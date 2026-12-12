@@ -12,6 +12,8 @@ is settled or sharpened.
 | **Stable id** | The id of a recipe, ingredient line, step, ingredient, category or tag: a lowercase uuid4 minted by the app, never reused, unchanged by reordering, edits, export or import. Patches and step inputs point at it. Order is a separate `position`. |
 | **Name key** | The form names are compared and de-duplicated by: NFKC, then casefold, then trimmed with whitespace collapsed (`  CRÈME ` and `Crème` share one). One domain function computes it for every lookup. |
 | **Flag** | A diet/allergen property an ingredient may have (`contains_gluten`, `animal_derived`), recorded as *yes* or *no*. No recorded value means **unknown** — never *no* — and a new flag starts unknown for every ingredient. |
+| **Leavening** | An ingredient that makes a dough or batter rise (baking soda, baking powder). Set once on the catalogue ingredient as yes/no, defaulting to no. It is not a flag, because "not a leavening" is a safe default. Scaling flags leavening lines because they don't scale linearly. |
+| **Tin size** | Free text on a recipe naming the tin or pan it is made in ("23 cm round"). Scaling flags it for review whenever the factor is not 1. |
 | **Item size** | The size of a counted item on a line: `s`, `m`, `l`, `xl`, or `each` for unsized items (a garlic clove). An ingredient has a weight per item size and may have a default size; a line with no size uses that default, else `each`. A missing weight is reported, never guessed. |
 | **Sub-recipe** | A recipe used as an ingredient line of another recipe, optionally naming one of its variants. |
 | **Normalised quantity** | A quantity converted to grams or millilitres; all conversion and scaling start from it. |

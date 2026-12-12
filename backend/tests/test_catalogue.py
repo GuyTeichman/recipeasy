@@ -61,3 +61,8 @@ def test_item_weight_must_be_positive(weight):
 def test_density_must_be_positive():
     with pytest.raises(ValueError):
         Ingredient(id=new_id(), name='Honey', density_g_per_ml=0)
+
+
+def test_ingredient_is_not_a_leavening_unless_said_so():
+    assert Ingredient(id=new_id(), name='Wheat flour').leavening is False
+    assert Ingredient(id=new_id(), name='Baking soda', leavening=True).leavening is True

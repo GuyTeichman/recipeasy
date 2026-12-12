@@ -664,3 +664,35 @@ def test_deleting_a_recipe_cascades_to_everything_it_owns(conn):
     assert {r[0] for r in conn.execute('SELECT recipe_id FROM step_input')} == {shortbread}
     # The shared catalogue is untouched.
     assert (count(conn, 'ingredient'), count(conn, 'tag')) == (2, 1)
+
+
+# ---- amendment: leavening and tin size (latest comment on #14) ----
+
+
+def test_ingredient_is_not_a_leavening_by_default(conn):
+    flour = add_ingredient(conn, 'Wheat flour')
+    assert conn.execute('SELECT leavening FROM ingredient WHERE id = ?', (flour,)).fetchone()[0] == 0
+
+
+def test_ingredient_may_be_a_leavening(conn):
+    soda = add_ingredient(conn, 'Baking soda', leavening=1)
+    assert conn.execute('SELECT leavening FROM ingredient WHERE id = ?', (soda,)).fetchone()[0] == 1
+
+
+@pytest.mark.parametrize('value', [2, -1, None])
+def test_leavening_is_a_boolean(conn, value):
+    with pytest.raises(sqlite3.IntegrityError):
+        add_ingredient(conn, 'Baking powder', leavening=value)
+
+
+@pytest.mark.parametrize('tin_size', ['', '   '])
+def test_blank_tin_size_is_rejected(conn, tin_size):
+    with pytest.raises(sqlite3.IntegrityError):
+        add_recipe(conn, tin_size=tin_size)
+
+
+def test_tin_size_is_optional_free_text(conn):
+    plain = add_recipe(conn, 'Shortbread')
+    round_tin = add_recipe(conn, 'Pound cake', tin_size='23 cm round')
+    rows = dict(conn.execute('SELECT id, tin_size FROM recipe').fetchall())
+    assert rows == {plain: None, round_tin: '23 cm round'}

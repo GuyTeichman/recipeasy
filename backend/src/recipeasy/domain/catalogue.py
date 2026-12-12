@@ -59,6 +59,9 @@ class Ingredient:
     aliases: tuple[str, ...] = ()
     # Flag key -> True ('yes') / False ('no'). A flag with no entry is unknown.
     flags: Mapping[str, bool] = field(default_factory=dict)
+    # Baking soda, baking powder, ...: scaling flags these because they don't scale linearly.
+    # A plain boolean, unlike flags, because "not a leavening" is a safe default.
+    leavening: bool = False
 
     def __post_init__(self) -> None:
         if self.density_g_per_ml is not None and not self.density_g_per_ml > 0:

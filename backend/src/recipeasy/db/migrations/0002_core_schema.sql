@@ -15,6 +15,7 @@ CREATE TABLE recipe (
   work_time_s    INTEGER CHECK (work_time_s >= 0),
   total_time_s   INTEGER CHECK (total_time_s >= 0),
   complexity     INTEGER CHECK (complexity BETWEEN 1 AND 3),
+  tin_size       TEXT CHECK (trim(tin_size) <> ''),   -- free text, e.g. 23 cm round
   photo          TEXT,                       -- path relative to RECIPEASY_DATA_DIR
   source         TEXT,
   notes          TEXT,
@@ -42,6 +43,8 @@ CREATE TABLE ingredient (
   density_g_per_ml  REAL CHECK (density_g_per_ml > 0),
   density_source    TEXT,
   default_item_size TEXT CHECK (default_item_size IN ('each','s','m','l','xl')),
+  -- A plain boolean, not a flag row: "not a leavening" is a safe default, unlike a diet flag.
+  leavening         INTEGER NOT NULL DEFAULT 0 CHECK (leavening IN (0,1)),
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 ) STRICT;
