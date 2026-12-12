@@ -47,13 +47,17 @@ class Migration:
     sql: str
 
 
-def connect(path: Path) -> sqlite3.Connection:
-    """Open the SQLite file at `path` with foreign keys on, WAL journal, busy timeout and name-addressable rows."""
+def connect(path: Path, *, check_same_thread: bool = True) -> sqlite3.Connection:
+    """Open the SQLite file at `path` with foreign keys on, WAL journal, busy timeout and name-addressable rows.
+
+    Pass `check_same_thread=False` only when the connection moves between threads but is never used
+    by two at once (a web request served across threadpool threads).
+    """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     # autocommit=True: no hidden transactions from the driver. Pragmas below need that, because
     # `PRAGMA foreign_keys` is silently ignored inside a transaction.
-    conn = sqlite3.connect(path, autocommit=True)
+    conn = sqlite3.connect(path, autocommit=True, check_same_thread=check_same_thread)
     conn.row_factory = sqlite3.Row
     conn.execute(f'PRAGMA busy_timeout = {BUSY_TIMEOUT_MS}')
     conn.execute('PRAGMA foreign_keys = ON')

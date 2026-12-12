@@ -1,0 +1,357 @@
+"""REST endpoints for the ingredient catalogue: /api/ingredients and /api/ingredient-categories.
+
+Every test drives a real app over a really migrated database (seed catalogue included) and builds
+its state through the API itself, using invented names the seed does not contain.
+"""
+
+import uuid
+
+import pytest
+from fastapi.testclient import TestClient
+
+from recipeasy import db
+from recipeasy.main import create_app
+
+
+@pytest.fixture
+def client(tmp_path):
+    with TestClient(create_app(data_dir=tmp_path)) as test_client:
+        yield test_client
+
+
+def add_flag(client, key):
+    # Flags arrive by data migration (#11); the API has no endpoint to define one.
+    conn = db.connect(client.app.state.db_path)
+    conn.execute('INSERT INTO flag (key, label) VALUES (?, ?)', (key, key))
+    conn.close()
+
+
+def post_category(client, name, parent_id=None):
+    response = client.post('/api/ingredient-categories', json={'name': name, 'parent_id': parent_id})
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def post_ingredient(client, **body):
+    response = client.post('/api/ingredients', json=body)
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+# ---- ingredients ----
+
+
+def test_create_ingredient_returns_it_with_a_new_id(client):
+    add_flag(client, 'contains_sesame')
+    pantry = post_category(client, 'Middle Eastern pantry')
+    body = {
+        'name': 'Tahini',
+        'aliases': ['Tahina', 'sesame paste'],
+        'category_id': pantry['id'],
+        'density_g_per_ml': 0.95,
+        'density_source': 'invented for the test',
+        'default_item_size': 'each',
+        'item_weights': {'each': {'weight_g': 15.0, 'source': 'one invented spoonful'}},
+        'flags': {'contains_sesame': True},
+        'leavening': False,
+    }
+    response = client.post('/api/ingredients', json=body)
+
+    assert response.status_code == 201
+    created = response.json()
+    assert str(uuid.UUID(created['id'])) == created['id']  # a lowercase uuid
+    assert created == {'id': created['id'], **body}
+    assert client.get(f'/api/ingredients/{created["id"]}').json() == created
+
+
+def test_minimal_ingredient_defaults_to_unknown(client):
+    created = post_ingredient(client, name='Sumac')
+    assert created == {
+        'id': created['id'],
+        'name': 'Sumac',
+        'aliases': [],
+        'category_id': None,
+        'density_g_per_ml': None,
+        'density_source': None,
+        'default_item_size': None,
+        'item_weights': {},
+        'flags': {},
+        'leavening': False,
+    }
+
+
+def test_list_ingredients_includes_created_ones(client):
+    created = post_ingredient(client, name='Sumac')
+    listed = client.get('/api/ingredients').json()
+    assert created in listed
+
+
+def test_lookup_by_name_or_alias(client):
+    created = post_ingredient(client, name='Tahini', aliases=['Sesame paste'])
+    assert client.get('/api/ingredients/lookup', params={'name': ' TAHINI'}).json() == created
+    assert client.get('/api/ingredients/lookup', params={'name': 'sesame paste'}).json() == created
+
+
+def test_lookup_unknown_name_is_404(client):
+    response = client.get('/api/ingredients/lookup', params={'name': 'Unobtainium'})
+    assert response.status_code == 404
+    assert response.json() == {'detail': "no ingredient named 'Unobtainium'"}
+
+
+FULL_PUT = {
+    'name': 'Ghost',
+    'aliases': [],
+    'category_id': None,
+    'density_g_per_ml': None,
+    'density_source': None,
+    'default_item_size': None,
+    'item_weights': {},
+    'flags': {},
+    'leavening': False,
+}
+
+
+def test_update_replaces_the_ingredient_with_the_full_body(client):
+    nuts = post_category(client, 'Tree nuts')
+    created = post_ingredient(
+        client, name='Pistachio', aliases=['Pista'], density_g_per_ml=0.5, item_weights={'each': {'weight_g': 0.7}}
+    )
+    body = {
+        'name': 'Pistachio kernel',
+        'aliases': ['Green almond'],
+        'category_id': nuts['id'],
+        'density_g_per_ml': 0.55,
+        'density_source': 'invented',
+        'default_item_size': 'l',
+        'item_weights': {'l': {'weight_g': 1.0, 'source': 'invented'}},
+        'flags': {},
+        'leavening': True,
+    }
+    response = client.put(f'/api/ingredients/{created["id"]}', json=body)
+    assert response.status_code == 200
+    assert response.json() == {'id': created['id'], **body}
+    assert client.get(f'/api/ingredients/{created["id"]}').json() == {'id': created['id'], **body}
+
+
+def test_update_clears_only_with_explicit_empty_values(client):
+    created = post_ingredient(client, name='Pistachio', aliases=['Pista'], density_g_per_ml=0.5)
+    body = FULL_PUT | {'name': 'Pistachio'}
+    response = client.put(f'/api/ingredients/{created["id"]}', json=body)
+    assert response.status_code == 200
+    assert response.json() == {'id': created['id'], **body}
+
+
+def test_name_only_put_is_422_and_changes_nothing(client):
+    nuts = post_category(client, 'Tree nuts')
+    created = post_ingredient(
+        client,
+        name='Pistachio',
+        aliases=['Pista'],
+        category_id=nuts['id'],
+        density_g_per_ml=0.5,
+        density_source='invented',
+        item_weights={'each': {'weight_g': 0.7, 'source': 'invented'}},
+        leavening=True,
+    )
+    response = client.put(f'/api/ingredients/{created["id"]}', json={'name': 'Pistachio kernel'})
+    assert response.status_code == 422
+    missing = {tuple(e['loc']) for e in response.json()['detail'] if e['type'] == 'missing'}
+    assert missing == {
+        ('body', field)
+        for field in (
+            'aliases',
+            'category_id',
+            'density_g_per_ml',
+            'density_source',
+            'default_item_size',
+            'item_weights',
+            'flags',
+            'leavening',
+        )
+    }
+    assert client.get(f'/api/ingredients/{created["id"]}').json() == created
+
+
+def test_delete_ingredient(client):
+    created = post_ingredient(client, name='Sumac')
+    assert client.delete(f'/api/ingredients/{created["id"]}').status_code == 204
+    assert client.get(f'/api/ingredients/{created["id"]}').status_code == 404
+
+
+def test_delete_ingredient_in_use_is_409(client):
+    created = post_ingredient(client, name='Quince paste')
+    conn = db.connect(client.app.state.db_path)
+    recipe_id = str(uuid.uuid4())
+    conn.execute("INSERT INTO recipe (id, title) VALUES (?, 'Quince tart')", (recipe_id,))
+    conn.execute(
+        'INSERT INTO ingredient_line (id, recipe_id, position, ingredient_id) VALUES (?, ?, 1, ?)',
+        (str(uuid.uuid4()), recipe_id, created['id']),
+    )
+    conn.close()
+    response = client.delete(f'/api/ingredients/{created["id"]}')
+    assert response.status_code == 409
+    assert response.json() == {
+        'detail': "ingredient 'Quince paste' is used by 1 recipe line(s); remove it from them first"
+    }
+
+
+@pytest.mark.parametrize('method', ['get', 'put', 'delete'])
+def test_missing_ingredient_is_404(client, method):
+    response = client.request(method, f'/api/ingredients/{uuid.uuid4()}', json=FULL_PUT)
+    assert response.status_code == 404
+    assert response.json()['detail'].startswith('no ingredient with id ')
+
+
+def test_duplicate_name_is_409(client):
+    post_ingredient(client, name='Tahini')
+    response = client.post('/api/ingredients', json={'name': 'tahini'})
+    assert response.status_code == 409
+    assert response.json() == {'detail': "'tahini' is already the name of ingredient 'Tahini'"}
+
+
+def test_name_taken_as_an_alias_is_409(client):
+    post_ingredient(client, name='Tahini', aliases=['Sesame paste'])
+    response = client.post('/api/ingredients', json={'name': 'Sesame Paste'})
+    assert response.status_code == 409
+    assert response.json() == {'detail': "'Sesame Paste' is already an alias of 'Tahini'"}
+
+
+@pytest.mark.parametrize(
+    ('body', 'loc'),
+    [
+        ({}, ['body', 'name']),
+        ({'name': '   '}, ['body', 'name']),
+        ({'name': 'Tahini', 'density_g_per_ml': 0}, ['body', 'density_g_per_ml']),
+        ({'name': 'Tahini', 'density_g_per_ml': -1.2}, ['body', 'density_g_per_ml']),
+        ({'name': 'Tahini', 'default_item_size': 'medium'}, ['body', 'default_item_size']),
+        ({'name': 'Tahini', 'item_weights': {'huge': {'weight_g': 1}}}, ['body', 'item_weights', 'huge', '[key]']),
+        ({'name': 'Tahini', 'item_weights': {'m': {'weight_g': 0}}}, ['body', 'item_weights', 'm', 'weight_g']),
+        ({'name': 'Tahini', 'aliases': ['ok', '']}, ['body', 'aliases', 1]),
+        ({'name': 'Tahini', 'flags': {'contains_nuts': 'maybe'}}, ['body', 'flags', 'contains_nuts']),
+        ({'name': 'Tahini', 'densty_g_per_ml': 1.0}, ['body', 'densty_g_per_ml']),
+    ],
+)
+def test_invalid_body_is_422_with_the_field_path(client, body, loc):
+    response = client.post('/api/ingredients', json=body)
+    assert response.status_code == 422
+    assert loc in [error['loc'] for error in response.json()['detail']]
+
+
+@pytest.mark.parametrize(
+    ('body', 'loc'),
+    [
+        ({'name': 'Tahini', 'aliases': ['Tahina', 'TAHINI']}, ['body', 'aliases', 1]),
+        ({'name': 'Tahini', 'aliases': ['Tahina', 'tahina']}, ['body', 'aliases', 1]),
+        ({'name': 'Tahini', 'category_id': '00000000-0000-4000-8000-000000000000'}, ['body', 'category_id']),
+        ({'name': 'Tahini', 'flags': {'contains_unicorn': True}}, ['body', 'flags', 'contains_unicorn']),
+    ],
+)
+def test_domain_validation_errors_are_422_with_the_field_path(client, body, loc):
+    response = client.post('/api/ingredients', json=body)
+    assert response.status_code == 422
+    errors = response.json()['detail']
+    assert [error['loc'] for error in errors] == [loc]
+    assert errors[0]['msg']
+
+
+# ---- categories ----
+
+
+def test_create_and_read_categories(client):
+    nuts = post_category(client, 'Tree nuts')
+    pistachios = post_category(client, 'Pistachios', parent_id=nuts['id'])
+    assert pistachios == {'id': pistachios['id'], 'name': 'Pistachios', 'parent_id': nuts['id']}
+    assert client.get(f'/api/ingredient-categories/{pistachios["id"]}').json() == pistachios
+    listed = client.get('/api/ingredient-categories').json()
+    assert nuts in listed and pistachios in listed
+
+
+def test_update_category(client):
+    pantry = post_category(client, 'Pantry')
+    preserves = post_category(client, 'Preserves')
+    response = client.put(
+        f'/api/ingredient-categories/{preserves["id"]}', json={'name': 'Jams', 'parent_id': pantry['id']}
+    )
+    assert response.status_code == 200
+    assert response.json() == {'id': preserves['id'], 'name': 'Jams', 'parent_id': pantry['id']}
+
+
+def test_name_only_category_put_is_422_and_keeps_the_parent(client):
+    nuts = post_category(client, 'Tree nuts')
+    pistachios = post_category(client, 'Pistachios', parent_id=nuts['id'])
+    response = client.put(f'/api/ingredient-categories/{pistachios["id"]}', json={'name': 'Pistachio nuts'})
+    assert response.status_code == 422
+    assert [(e['type'], e['loc']) for e in response.json()['detail']] == [('missing', ['body', 'parent_id'])]
+    assert client.get(f'/api/ingredient-categories/{pistachios["id"]}').json() == pistachios
+
+
+def test_category_cycle_is_409(client):
+    a = post_category(client, 'Level a')
+    b = post_category(client, 'Level b', parent_id=a['id'])
+    response = client.put(f'/api/ingredient-categories/{a["id"]}', json={'name': 'Level a', 'parent_id': b['id']})
+    assert response.status_code == 409
+    assert response.json() == {'detail': "category 'Level a' cannot be placed under 'Level b', which is inside it"}
+
+
+def test_duplicate_category_is_409(client):
+    post_category(client, 'Tree nuts')
+    response = client.post('/api/ingredient-categories', json={'name': 'tree NUTS'})
+    assert response.status_code == 409
+
+
+def test_delete_category_in_use_is_409_and_unused_is_204(client):
+    nuts = post_category(client, 'Tree nuts')
+    post_ingredient(client, name='Pistachio', category_id=nuts['id'])
+    response = client.delete(f'/api/ingredient-categories/{nuts["id"]}')
+    assert response.status_code == 409
+    assert response.json() == {
+        'detail': "category 'Tree nuts' still has 1 ingredient(s) and 0 subcategory(ies); move them first"
+    }
+    empty = post_category(client, 'Preserves')
+    assert client.delete(f'/api/ingredient-categories/{empty["id"]}').status_code == 204
+    assert client.get(f'/api/ingredient-categories/{empty["id"]}').status_code == 404
+
+
+def test_unknown_parent_is_422(client):
+    response = client.post('/api/ingredient-categories', json={'name': 'Orphans', 'parent_id': str(uuid.uuid4())})
+    assert response.status_code == 422
+    assert [e['loc'] for e in response.json()['detail']] == [['body', 'parent_id']]
+
+
+@pytest.mark.parametrize('method', ['get', 'put', 'delete'])
+def test_missing_category_is_404(client, method):
+    response = client.request(
+        method, f'/api/ingredient-categories/{uuid.uuid4()}', json={'name': 'Ghost', 'parent_id': None}
+    )
+    assert response.status_code == 404
+
+
+# ---- OpenAPI ----
+
+
+def test_endpoints_are_documented_in_openapi(client):
+    paths = client.get('/openapi.json').json()['paths']
+    assert set(paths['/api/ingredients']) == {'get', 'post'}
+    assert set(paths['/api/ingredients/lookup']) == {'get'}
+    assert set(paths['/api/ingredients/{ingredient_id}']) == {'get', 'put', 'delete'}
+    assert set(paths['/api/ingredient-categories']) == {'get', 'post'}
+    assert set(paths['/api/ingredient-categories/{category_id}']) == {'get', 'put', 'delete'}
+    assert {'404', '409', '422'} <= set(paths['/api/ingredients/{ingredient_id}']['put']['responses'])
+    assert {'409', '422'} <= set(paths['/api/ingredients']['post']['responses'])
+    assert '409' in paths['/api/ingredient-categories/{category_id}']['delete']['responses']
+
+
+def _body_schema(spec, path, method):
+    ref = spec['paths'][path][method]['requestBody']['content']['application/json']['schema']['$ref']
+    return spec['components']['schemas'][ref.rsplit('/', 1)[1]]
+
+
+def test_put_bodies_require_every_field_and_post_bodies_only_the_name(client):
+    spec = client.get('/openapi.json').json()
+    ingredient_fields = set(FULL_PUT)
+    put = _body_schema(spec, '/api/ingredients/{ingredient_id}', 'put')
+    assert set(put['required']) == set(put['properties']) == ingredient_fields
+    assert _body_schema(spec, '/api/ingredients', 'post')['required'] == ['name']
+    category_put = _body_schema(spec, '/api/ingredient-categories/{category_id}', 'put')
+    assert set(category_put['required']) == {'name', 'parent_id'}
+    assert _body_schema(spec, '/api/ingredient-categories', 'post')['required'] == ['name']

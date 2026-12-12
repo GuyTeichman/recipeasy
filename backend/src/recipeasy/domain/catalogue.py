@@ -84,6 +84,13 @@ class Ingredient:
         """The key this ingredient's name is looked up and de-duplicated by."""
         return name_key(self.name)
 
+    def weight_per_item(self, size: ItemSize | str | None) -> float | None:
+        """Grams per item for a line's size (else the default size, else EACH); None when that weight is unknown."""
+        chosen = ItemSize(size) if size is not None else (self.default_item_size or ItemSize.EACH)
+        # No fallback to another size: a missing weight is reported, never guessed (rule 7).
+        weight = self.item_weights.get(chosen)
+        return weight.weight_g if weight is not None else None
+
     def flag(self, key: str) -> bool | None:
         """Whether the ingredient has the flagged property: True, False, or None when unknown."""
         return self.flags.get(key)

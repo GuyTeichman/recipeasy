@@ -1,0 +1,292 @@
+"""The ingredient catalogue: ingredients (with aliases, item weights and flags) and their categories."""
+
+import json
+import sqlite3
+from collections.abc import Iterable
+
+from recipeasy import db
+from recipeasy.domain.catalogue import Ingredient, IngredientCategory, ItemSize, ItemWeight
+from recipeasy.domain.errors import CycleError, InUseError, InvalidFieldError, NameTakenError, NotFoundError
+from recipeasy.domain.names import name_key
+
+_INGREDIENT_COLUMNS = 'id, name, category_id, density_g_per_ml, density_source, default_item_size, leavening'
+
+# ---- ingredients ----
+
+
+def get_ingredient(conn: sqlite3.Connection, ingredient_id: str) -> Ingredient:
+    """Return the ingredient with this id, or raise NotFoundError."""
+    found = _load_ingredients(conn, 'WHERE id = ?', (ingredient_id,))
+    if not found:
+        raise NotFoundError(f'no ingredient with id {ingredient_id}')
+    return found[0]
+
+
+def list_ingredients(conn: sqlite3.Connection) -> list[Ingredient]:
+    """Return every ingredient, ordered by name key."""
+    return _load_ingredients(conn, '', ())
+
+
+def find_ingredient(conn: sqlite3.Connection, name: str) -> Ingredient | None:
+    """Return the ingredient whose name or alias has the same name key as `name`, or None."""
+    key = name_key(name)
+    row = conn.execute(
+        'SELECT id FROM ingredient WHERE name_key = ? UNION ALL SELECT ingredient_id FROM ingredient_alias '
+        'WHERE alias_key = ?',
+        (key, key),
+    ).fetchone()
+    return get_ingredient(conn, row[0]) if row else None
+
+
+def create_ingredient(conn: sqlite3.Connection, ingredient: Ingredient) -> Ingredient:
+    """Store a new ingredient with its aliases, item weights and flags; return it as stored."""
+    with db.transaction(conn):
+        _check_ingredient(conn, ingredient)
+        conn.execute(
+            f'INSERT INTO ingredient ({_INGREDIENT_COLUMNS}, name_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+            (*_ingredient_values(ingredient), name_key(ingredient.name)),
+        )
+        _insert_owned_rows(conn, ingredient)
+    return get_ingredient(conn, ingredient.id)
+
+
+def update_ingredient(conn: sqlite3.Connection, ingredient: Ingredient) -> Ingredient:
+    """Replace every field of a stored ingredient; aliases, weights or flags left out are removed."""
+    with db.transaction(conn):
+        _require(conn, 'ingredient', ingredient.id)
+        _check_ingredient(conn, ingredient)
+        # Owned rows are replaced wholesale: a flag dropped from the update goes back to unknown
+        # (no row), never to 'no'. Aliases go first so a name and an alias can swap places.
+        for table in ('ingredient_alias', 'ingredient_item_weight', 'ingredient_flag'):
+            conn.execute(f'DELETE FROM {table} WHERE ingredient_id = ?', (ingredient.id,))
+        conn.execute(
+            'UPDATE ingredient SET name = ?, category_id = ?, density_g_per_ml = ?, density_source = ?, '
+            'default_item_size = ?, leavening = ?, name_key = ?, '
+            "updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?",
+            (*_ingredient_values(ingredient)[1:], name_key(ingredient.name), ingredient.id),
+        )
+        _insert_owned_rows(conn, ingredient)
+    return get_ingredient(conn, ingredient.id)
+
+
+def delete_ingredient(conn: sqlite3.Connection, ingredient_id: str) -> None:
+    """Delete an ingredient and what it owns; refused with InUseError while a recipe line uses it."""
+    name = get_ingredient(conn, ingredient_id).name
+    try:
+        conn.execute('DELETE FROM ingredient WHERE id = ?', (ingredient_id,))
+    except sqlite3.IntegrityError as exc:
+        # The schema refuses the delete (NO ACTION foreign key); count the users for a useful message.
+        lines = conn.execute('SELECT count(*) FROM ingredient_line WHERE ingredient_id = ?', (ingredient_id,))
+        raise InUseError(
+            f'ingredient {name!r} is used by {lines.fetchone()[0]} recipe line(s); remove it from them first'
+        ) from exc
+
+
+def _ingredient_values(ingredient: Ingredient) -> tuple:
+    """The ingredient's own columns, in `_INGREDIENT_COLUMNS` order."""
+    size = ingredient.default_item_size
+    return (
+        ingredient.id,
+        ingredient.name,
+        ingredient.category_id,
+        ingredient.density_g_per_ml,
+        ingredient.density_source,
+        size.value if size is not None else None,
+        int(ingredient.leavening),
+    )
+
+
+def _insert_owned_rows(conn: sqlite3.Connection, ingredient: Ingredient) -> None:
+    """Insert the aliases, item weights and flags of an ingredient whose own row exists."""
+    conn.executemany(
+        'INSERT INTO ingredient_alias (alias_key, alias, ingredient_id) VALUES (?, ?, ?)',
+        [(name_key(alias), alias, ingredient.id) for alias in ingredient.aliases],
+    )
+    conn.executemany(
+        'INSERT INTO ingredient_item_weight (ingredient_id, size, weight_g, source) VALUES (?, ?, ?, ?)',
+        [(ingredient.id, size.value, w.weight_g, w.source) for size, w in ingredient.item_weights.items()],
+    )
+    # Only recorded values become rows; an unknown flag has no row (rule 7).
+    conn.executemany(
+        'INSERT INTO ingredient_flag (ingredient_id, flag, value) VALUES (?, ?, ?)',
+        [(ingredient.id, key, 'yes' if value else 'no') for key, value in ingredient.flags.items()],
+    )
+
+
+def _check_ingredient(conn: sqlite3.Connection, ingredient: Ingredient) -> None:
+    """Refuse a blank or taken name or alias, an unknown category or an undefined flag, before writing."""
+    key = name_key(ingredient.name)
+    if not key:
+        raise InvalidFieldError(('name',), 'name must not be blank')
+    _check_name_free(conn, ingredient.id, key, ingredient.name)
+    seen = {key}
+    for index, alias in enumerate(ingredient.aliases):
+        alias_key = name_key(alias)
+        loc = ('aliases', index)
+        if not alias_key:
+            raise InvalidFieldError(loc, 'alias must not be blank')
+        if alias_key == key:
+            raise InvalidFieldError(loc, f'alias {alias!r} is the same as the name {ingredient.name!r}')
+        if alias_key in seen:
+            raise InvalidFieldError(loc, f'alias {alias!r} is listed twice')
+        seen.add(alias_key)
+        _check_name_free(conn, ingredient.id, alias_key, alias)
+    if ingredient.category_id is not None and not _exists(conn, 'ingredient_category', ingredient.category_id):
+        raise InvalidFieldError(('category_id',), f'no ingredient category with id {ingredient.category_id}')
+    for flag in ingredient.flags:
+        if not conn.execute('SELECT 1 FROM flag WHERE key = ?', (flag,)).fetchone():
+            raise InvalidFieldError(('flags', flag), f'no flag {flag!r} is defined')
+
+
+def _check_name_free(conn: sqlite3.Connection, own_id: str, key: str, typed: str) -> None:
+    """Raise NameTakenError if another ingredient already has this key as its name or one of its aliases."""
+    # Names and aliases share one namespace (plan Q8): otherwise a lookup could match two ingredients.
+    row = conn.execute('SELECT name FROM ingredient WHERE name_key = ? AND id <> ?', (key, own_id)).fetchone()
+    if row:
+        raise NameTakenError(f'{typed!r} is already the name of ingredient {row[0]!r}')
+    row = conn.execute(
+        'SELECT i.name FROM ingredient_alias a JOIN ingredient i ON i.id = a.ingredient_id '
+        'WHERE a.alias_key = ? AND a.ingredient_id <> ?',
+        (key, own_id),
+    ).fetchone()
+    if row:
+        raise NameTakenError(f'{typed!r} is already an alias of {row[0]!r}')
+
+
+def _load_ingredients(conn: sqlite3.Connection, where: str, params: tuple) -> list[Ingredient]:
+    """Read ingredients matching `where` together with their owned rows, in four queries in all."""
+    rows = conn.execute(f'SELECT {_INGREDIENT_COLUMNS} FROM ingredient {where} ORDER BY name_key', params).fetchall()
+    if not rows:
+        return []
+    ids = [row['id'] for row in rows]
+    aliases = _group(conn, 'SELECT ingredient_id, alias FROM ingredient_alias', ids, 'ORDER BY rowid')
+    weights = _group(conn, 'SELECT ingredient_id, size, weight_g, source FROM ingredient_item_weight', ids)
+    flags = _group(conn, 'SELECT ingredient_id, flag, value FROM ingredient_flag', ids)
+    return [
+        Ingredient(
+            id=row['id'],
+            name=row['name'],
+            category_id=row['category_id'],
+            density_g_per_ml=row['density_g_per_ml'],
+            density_source=row['density_source'],
+            default_item_size=row['default_item_size'],
+            item_weights={
+                ItemSize(w['size']): ItemWeight(w['weight_g'], w['source']) for w in weights.get(row['id'], [])
+            },
+            aliases=tuple(a['alias'] for a in aliases.get(row['id'], [])),
+            flags={f['flag']: f['value'] == 'yes' for f in flags.get(row['id'], [])},
+            leavening=bool(row['leavening']),
+        )
+        for row in rows
+    ]
+
+
+def _group(conn: sqlite3.Connection, select: str, ids: Iterable[str], order: str = '') -> dict[str, list]:
+    """Run `select` for the given ingredient ids and group the rows by ingredient_id."""
+    ids = list(ids)
+    # json_each takes the whole id list as one parameter, so a long list can't hit SQLite's
+    # limit on the number of `?` placeholders.
+    rows = conn.execute(
+        f'{select} WHERE ingredient_id IN (SELECT value FROM json_each(?)) {order}', (json.dumps(ids),)
+    ).fetchall()
+    grouped: dict[str, list] = {}
+    for row in rows:
+        grouped.setdefault(row['ingredient_id'], []).append(row)
+    return grouped
+
+
+# ---- categories ----
+
+
+def get_category(conn: sqlite3.Connection, category_id: str) -> IngredientCategory:
+    """Return the category with this id, or raise NotFoundError."""
+    row = conn.execute('SELECT id, name, parent_id FROM ingredient_category WHERE id = ?', (category_id,)).fetchone()
+    if row is None:
+        raise NotFoundError(f'no ingredient category with id {category_id}')
+    return IngredientCategory(row['id'], row['name'], row['parent_id'])
+
+
+def list_categories(conn: sqlite3.Connection) -> list[IngredientCategory]:
+    """Return every category, ordered by name key."""
+    rows = conn.execute('SELECT id, name, parent_id FROM ingredient_category ORDER BY name_key').fetchall()
+    return [IngredientCategory(row['id'], row['name'], row['parent_id']) for row in rows]
+
+
+def create_category(conn: sqlite3.Connection, category: IngredientCategory) -> IngredientCategory:
+    """Store a new category; return it as stored."""
+    with db.transaction(conn):
+        _check_category(conn, category)
+        conn.execute(
+            'INSERT INTO ingredient_category (id, name, name_key, parent_id) VALUES (?, ?, ?, ?)',
+            (category.id, category.name, name_key(category.name), category.parent_id),
+        )
+    return get_category(conn, category.id)
+
+
+def update_category(conn: sqlite3.Connection, category: IngredientCategory) -> IngredientCategory:
+    """Rename or move a category; refused with CycleError if it would end up under itself."""
+    with db.transaction(conn):
+        _require(conn, 'ingredient_category', category.id)
+        _check_category(conn, category)
+        conn.execute(
+            'UPDATE ingredient_category SET name = ?, name_key = ?, parent_id = ? WHERE id = ?',
+            (category.name, name_key(category.name), category.parent_id, category.id),
+        )
+    return get_category(conn, category.id)
+
+
+def delete_category(conn: sqlite3.Connection, category_id: str) -> None:
+    """Delete a category; refused with InUseError while ingredients or subcategories point at it."""
+    name = get_category(conn, category_id).name
+    try:
+        conn.execute('DELETE FROM ingredient_category WHERE id = ?', (category_id,))
+    except sqlite3.IntegrityError as exc:
+        ingredients, children = conn.execute(
+            'SELECT (SELECT count(*) FROM ingredient WHERE category_id = ?), '
+            '(SELECT count(*) FROM ingredient_category WHERE parent_id = ?)',
+            (category_id, category_id),
+        ).fetchone()
+        raise InUseError(
+            f'category {name!r} still has {ingredients} ingredient(s) and {children} subcategory(ies); move them first'
+        ) from exc
+
+
+def _check_category(conn: sqlite3.Connection, category: IngredientCategory) -> None:
+    """Refuse a blank or taken name, an unknown parent, or a parent that would close a cycle."""
+    key = name_key(category.name)
+    if not key:
+        raise InvalidFieldError(('name',), 'name must not be blank')
+    row = conn.execute(
+        'SELECT name FROM ingredient_category WHERE name_key = ? AND id <> ?', (key, category.id)
+    ).fetchone()
+    if row:
+        raise NameTakenError(f'{category.name!r} is already the name of category {row[0]!r}')
+    if category.parent_id is None:
+        return
+    if not _exists(conn, 'ingredient_category', category.parent_id):
+        raise InvalidFieldError(('parent_id',), f'no ingredient category with id {category.parent_id}')
+    # Walk up from the proposed parent: meeting this category means the parent is the category
+    # itself or one of its descendants, and the hierarchy would loop.
+    ancestors = conn.execute(
+        'WITH RECURSIVE up(id, name, parent_id) AS ('
+        '  SELECT id, name, parent_id FROM ingredient_category WHERE id = ?'
+        '  UNION SELECT c.id, c.name, c.parent_id FROM ingredient_category c JOIN up ON c.id = up.parent_id'
+        ') SELECT id FROM up',
+        (category.parent_id,),
+    ).fetchall()
+    if any(row['id'] == category.id for row in ancestors):
+        parent = get_category(conn, category.parent_id).name
+        raise CycleError(f'category {category.name!r} cannot be placed under {parent!r}, which is inside it')
+
+
+# ---- shared ----
+
+
+def _exists(conn: sqlite3.Connection, table: str, row_id: str) -> bool:
+    return conn.execute(f'SELECT 1 FROM {table} WHERE id = ?', (row_id,)).fetchone() is not None
+
+
+def _require(conn: sqlite3.Connection, table: str, row_id: str) -> None:
+    if not _exists(conn, table, row_id):
+        kind = 'ingredient category' if table == 'ingredient_category' else table
+        raise NotFoundError(f'no {kind} with id {row_id}')
