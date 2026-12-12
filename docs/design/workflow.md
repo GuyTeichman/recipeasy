@@ -13,9 +13,10 @@ clean-context agent review stands in for a second pair of eyes. Only the author 
 - **Sub-issues** are the unit of work: one branch, one PR. Each links the design-doc section it
   implements, lists acceptance criteria, and names what it is blocked by. Read that section before
   starting; if the issue and the design doc disagree, ask, then fix whichever is wrong.
-- **Order:** finish a phase's sub-issues roughly in number order; don't start one whose blockers
-  are open. A `decision` issue is closed by recording the answer (in an ADR if it's hard to
-  reverse, otherwise in the design doc) — not by code.
+- **Order:** finish a phase's sub-issues roughly in number order. A blocker that is still an
+  *open issue* blocks; a blocker that is an *open PR* doesn't — stack on it (see [Stacked
+  PRs](#stacked-prs)). A `decision` issue is closed by recording the answer (in an ADR if it's
+  hard to reverse, otherwise in the design doc) — not by code.
 - New work found mid-task becomes a new sub-issue under the right umbrella, not scope creep in the
   current PR.
 
@@ -39,6 +40,27 @@ clean-context agent review stands in for a second pair of eyes. Only the author 
    (nothing is posted to GitHub), fix the real ones, and push.
 8. **Merge.** When CI is green the author merges (squash by default). The branch is deleted
    automatically and the issue closes.
+
+## Stacked PRs
+
+Preferred whenever an issue builds on work that is still in review: don't wait for the blocker to
+merge — stack on it. Independent issues run in parallel, dependent ones stack, and the author
+reviews a whole stack in one sitting, bottom to top.
+
+- **Branch off the parent's branch**, not `main`, and open the PR with `--base <parent-branch>`,
+  so its diff shows only its own changes. CI runs on it as on any PR.
+- **First line of the body:** `Stacked on #<parent PR> — review and merge that first.` Each PR
+  still has its own issue, `Closes #<N>`, review, changelog line and screenshots.
+- **Merge bottom-up only.** Merging a child first would merge it into the parent's *branch*, not
+  `main`. Several children may share one parent (a tree is fine); keep stacks shallow (≤ 3).
+- **After the parent squash-merges**, GitHub deletes its branch and retargets the children to
+  `main` automatically, but each child's diff then repeats the parent's changes (the squash
+  commit is new). Fix it by merging `main` into the child — `git merge origin/main`, resolve,
+  push. No force-push needed; this falls under the standing authorization below.
+- **Review feedback on the parent** that changes something a child relies on: fix it in the
+  parent, then merge the parent's branch into the child and re-run its tests.
+- Don't stack on a PR whose design is still in question (an unapproved rule-6 plan, an open
+  review finding about its API) — the rework would cascade.
 
 ## Standing authorization
 

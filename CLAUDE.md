@@ -37,7 +37,8 @@ public, the author's recipes are not.
    `data/`. The gitleaks + `forbid-private-data` pre-commit hooks and the `secrets` CI job (which re-runs
    that check) are a backstop, not permission to be careless.
 2. **PRs only.** `main` is protected: no direct pushes, no force pushes. Branch per issue
-   (`issue-<N>-<slug>`), open a PR into `main`, and let the author merge. Claude never merges.
+   (`issue-<N>-<slug>`), open a PR into `main` — or stacked on an open parent PR when the issue
+   builds on it (preferred over waiting; see workflow.md) — and let the author merge. Claude never merges.
 3. **TDD for anything with real logic.** Red → green → refactor (use the `tdd` skill). New logic
    ships with tests; the `test` CI check must pass. Pure UI scaffolding with no logic is exempt.
    State plainly what you could not run.
