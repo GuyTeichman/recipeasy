@@ -11,7 +11,7 @@ is settled or sharpened.
 | **Ingredient** | A shared catalogue entry (butter, flour) with aliases, density, weight per item, category, and diet/allergen flags. |
 | **Stable id** | The id of a recipe, ingredient line, step, ingredient, category or tag: a lowercase uuid4 minted by the app, never reused, unchanged by reordering, edits, export or import. Patches and step inputs point at it. Order is a separate `position`. |
 | **Name key** | The form names are compared and de-duplicated by: NFKC, invisible format characters (zero-width space, soft hyphen, BOM, …) dropped, then casefold, then trimmed with whitespace collapsed (`  CRÈME ` and `Crème` share one). One domain function computes it for every lookup. |
-| **Flag** | A diet/allergen property an ingredient may have (`contains_gluten`, `animal_derived`), recorded as *yes* or *no*. No recorded value means **unknown** — never *no* — and a new flag starts unknown for every ingredient. |
+| **Flag** | A diet/allergen property an ingredient may have (`gluten`, `animal_derived`, `chametz`; the list is in the design doc's Derived tags section), recorded as *yes* or *no*. No recorded value means **unknown** — never *no* — and a new flag starts unknown for every ingredient. |
 | **Leavening** | An ingredient that makes a dough or batter rise (baking soda, baking powder). Set once on the catalogue ingredient as yes/no, defaulting to no. It is not a flag, because "not a leavening" is a safe default. Scaling flags leavening lines because they don't scale linearly. |
 | **Tin size** | Free text on a recipe naming the tin or pan it is made in ("23 cm round"). Scaling flags it for review whenever the factor is not 1. |
 | **Item size** | The size of a counted item on a line: `s`, `m`, `l`, `xl`, or `each` for unsized items (a garlic clove). An ingredient has a weight per item size and may have a default size; a line with no size uses that default, else `each`. A missing weight is reported, never guessed. |
@@ -26,6 +26,8 @@ is settled or sharpened.
 | **Resolved recipe** | The flattened result for one base or one named variant: final lines, derived tags, search text, times. The only thing search reads. Rebuilt on change. |
 | **Needs review** | State of a variant whose patch targets a line or step the base no longer has. Its derived tags are hidden until it's fixed. |
 | **Manual tag** | A tag set by hand (type, cuisine, occasion). Set on the base, inherited by variants, which may add or remove them. |
-| **Derived tag** | A diet/allergen tag (vegan, gluten free, nut free) computed from the resolved ingredients. "Unknown" if any ingredient is unclassified. |
+| **Derived tag** | A diet/allergen tag (vegan, gluten free, kosher, …) computed from the flags of the resolved ingredients. *No* when a recorded *yes* fails it; *yes* only when every flag it reads is recorded and none fails it; otherwise **unknown**. Kosher, Kosher for Passover and Halal assume suitably sourced ingredients. |
+| **Meat/dairy/parve** | A recipe's kosher label from the `meat` and `dairy` flags: meat, dairy, parve (both recorded *no* for every ingredient), or meat and dairy (fails Kosher). |
+| **Kitniyot setting** | Whether Kosher for Passover also excludes kitniyot (rice, corn, legumes). On by default (Ashkenazi custom). |
 | **Import job** | One capture (URL, PDF, photo, typed text) plus its original, the extracted draft, and its review status. |
 | **Draft** | The structured, unsaved form of an import, reviewed beside the original before saving. |
