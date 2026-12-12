@@ -789,3 +789,65 @@ def test_every_uuid_id_must_be_36_characters(conn, table, bad_id):
 def test_every_uuid_table_accepts_a_uuid(conn, table):
     _insert_with_id(conn, table, new_id())
     assert count(conn, table) == 1
+
+
+# ---- amendment: blank name keys, lowercase ids, NO ACTION (latest comment on #14) ----
+
+# SQLite's trim() strips ASCII spaces only, so these pass `trim(name) <> ''`; their name key is ''.
+INVISIBLE_NAMES = ['\t', '\n', ' \t\n ', '\u00a0', '\u200b']
+
+
+@pytest.mark.parametrize('name', INVISIBLE_NAMES)
+def test_name_with_an_empty_name_key_is_rejected_on_every_named_table(conn, name):
+    assert name_key(name) == ''
+    with pytest.raises(sqlite3.IntegrityError):
+        add_ingredient(conn, name)
+    with pytest.raises(sqlite3.IntegrityError):
+        add_category(conn, name)
+    with pytest.raises(sqlite3.IntegrityError):
+        add_tag(conn, name)
+    egg = add_ingredient(conn, 'Egg')
+    rejects(
+        conn,
+        'INSERT INTO ingredient_alias (alias_key, alias, ingredient_id) VALUES (?, ?, ?)',
+        (name_key(name), name, egg),
+    )
+    assert count(conn, 'ingredient') == 1
+    assert count(conn, 'ingredient_category') + count(conn, 'tag') + count(conn, 'ingredient_alias') == 0
+
+
+@pytest.mark.parametrize('table', UUID_TABLES)
+def test_uppercase_uuid_id_is_rejected(conn, table):
+    with pytest.raises(sqlite3.IntegrityError):
+        _insert_with_id(conn, table, str(uuid.uuid4()).upper())
+
+
+def test_generated_ids_are_lowercase_and_accepted(conn):
+    # str(uuid4()) is lowercase; the schema relies on that so one id has only one spelling.
+    rid = new_id()
+    assert rid == rid.lower() and len(rid) == 36
+    add_recipe(conn, id=rid)
+    assert conn.execute('SELECT id FROM recipe').fetchone()[0] == rid
+
+
+def test_deleting_a_recipe_together_with_the_recipe_that_uses_it_succeeds(conn):
+    pound_cake = add_recipe(conn, 'Pound cake')
+    layer_cake = add_recipe(conn, 'Layer cake')
+    butter = add_ingredient(conn, 'Butter')
+    add_line(conn, pound_cake, 1, ingredient_id=butter, quantity=250, unit='g')
+    add_line(conn, layer_cake, 1, sub_recipe_id=pound_cake, quantity=2, unit='x')
+
+    # One statement (as a wipe-and-restore import would issue): by its end nothing points at the
+    # pound cake any more, so NO ACTION lets it through where RESTRICT would refuse mid-statement.
+    conn.execute('DELETE FROM recipe WHERE id IN (?, ?)', (pound_cake, layer_cake))
+
+    assert count(conn, 'recipe') == 0
+    assert count(conn, 'ingredient_line') == 0
+    assert count(conn, 'ingredient') == 1
+
+
+def test_deleting_a_category_together_with_its_child_succeeds(conn):
+    nuts = add_category(conn, 'Nuts')
+    add_category(conn, 'Tree nuts', parent_id=nuts)
+    conn.execute('DELETE FROM ingredient_category')
+    assert count(conn, 'ingredient_category') == 0

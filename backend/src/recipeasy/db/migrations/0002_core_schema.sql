@@ -4,9 +4,16 @@
 -- Ids are app-generated lowercase uuid4 text, so they survive export/import and can be referenced
 -- from inside JSON patches. Order lives in `position`, never in the id. Times are in seconds.
 -- A flag or item weight with no row is unknown: that is the only representation of unknown.
+--
+-- What a recipe or ingredient owns is deleted with it (ON DELETE CASCADE). Every other reference
+-- (ingredient, sub-recipe, category, parent category, tag kind, flag) uses the default NO ACTION:
+-- deleting something still in use is refused, never silently un-linked (an un-categorised walnut
+-- would pass "exclude nuts"). NO ACTION rather than RESTRICT because SQLite checks it at the end
+-- of the statement, so one DELETE that also removes everything using the row (a wipe-and-restore
+-- import) still works.
 
 CREATE TABLE recipe (
-  id             TEXT PRIMARY KEY CHECK (length(id) = 36),
+  id             TEXT PRIMARY KEY CHECK (length(id) = 36 AND id = lower(id)),
   title          TEXT NOT NULL CHECK (trim(title) <> ''),
   description    TEXT,
   yield_quantity REAL CHECK (yield_quantity > 0),
@@ -27,19 +34,19 @@ CREATE TABLE recipe (
 ) STRICT;
 
 CREATE TABLE ingredient_category (
-  id        TEXT PRIMARY KEY CHECK (length(id) = 36),
+  id        TEXT PRIMARY KEY CHECK (length(id) = 36 AND id = lower(id)),
   name      TEXT NOT NULL CHECK (trim(name) <> ''),
-  name_key  TEXT NOT NULL UNIQUE,
-  parent_id TEXT REFERENCES ingredient_category(id) ON DELETE RESTRICT,
+  name_key  TEXT NOT NULL UNIQUE CHECK (name_key <> ''),
+  parent_id TEXT REFERENCES ingredient_category(id),
   CHECK (parent_id <> id)                    -- longer cycles: app (#16)
 ) STRICT;
 CREATE INDEX ingredient_category_parent ON ingredient_category(parent_id);
 
 CREATE TABLE ingredient (
-  id                TEXT PRIMARY KEY CHECK (length(id) = 36),
+  id                TEXT PRIMARY KEY CHECK (length(id) = 36 AND id = lower(id)),
   name              TEXT NOT NULL CHECK (trim(name) <> ''),
-  name_key          TEXT NOT NULL UNIQUE,
-  category_id       TEXT REFERENCES ingredient_category(id) ON DELETE RESTRICT,
+  name_key          TEXT NOT NULL UNIQUE CHECK (name_key <> ''),
+  category_id       TEXT REFERENCES ingredient_category(id),
   density_g_per_ml  REAL CHECK (density_g_per_ml > 0),
   density_source    TEXT,
   default_item_size TEXT CHECK (default_item_size IN ('each','s','m','l','xl')),
@@ -59,7 +66,7 @@ CREATE TABLE ingredient_item_weight (        -- no row for a size = weight unkno
 ) STRICT, WITHOUT ROWID;
 
 CREATE TABLE ingredient_alias (
-  alias_key     TEXT PRIMARY KEY,
+  alias_key     TEXT PRIMARY KEY CHECK (alias_key <> ''),
   alias         TEXT NOT NULL CHECK (trim(alias) <> ''),
   ingredient_id TEXT NOT NULL REFERENCES ingredient(id) ON DELETE CASCADE
 ) STRICT;
@@ -72,7 +79,7 @@ CREATE TABLE flag (
 
 CREATE TABLE ingredient_flag (               -- no row = unknown
   ingredient_id TEXT NOT NULL REFERENCES ingredient(id) ON DELETE CASCADE,
-  flag          TEXT NOT NULL REFERENCES flag(key) ON DELETE RESTRICT,
+  flag          TEXT NOT NULL REFERENCES flag(key),
   value         TEXT NOT NULL CHECK (value IN ('yes','no')),
   PRIMARY KEY (ingredient_id, flag)
 ) STRICT, WITHOUT ROWID;
@@ -81,10 +88,10 @@ CREATE TABLE tag_kind (key TEXT PRIMARY KEY, label TEXT NOT NULL) STRICT;
 INSERT INTO tag_kind VALUES ('type','Type'), ('cuisine','Cuisine'), ('occasion','Occasion'), ('other','Other');
 
 CREATE TABLE tag (                           -- manual tags only; diet tags are derived
-  id       TEXT PRIMARY KEY CHECK (length(id) = 36),
+  id       TEXT PRIMARY KEY CHECK (length(id) = 36 AND id = lower(id)),
   name     TEXT NOT NULL CHECK (trim(name) <> ''),
-  name_key TEXT NOT NULL UNIQUE,
-  kind     TEXT NOT NULL REFERENCES tag_kind(key) ON DELETE RESTRICT
+  name_key TEXT NOT NULL UNIQUE CHECK (name_key <> ''),
+  kind     TEXT NOT NULL REFERENCES tag_kind(key)
 ) STRICT;
 
 CREATE TABLE recipe_tag (
@@ -95,7 +102,7 @@ CREATE TABLE recipe_tag (
 CREATE INDEX recipe_tag_tag ON recipe_tag(tag_id);
 
 CREATE TABLE ingredient_line (
-  id                  TEXT PRIMARY KEY CHECK (length(id) = 36),
+  id                  TEXT PRIMARY KEY CHECK (length(id) = 36 AND id = lower(id)),
   recipe_id           TEXT NOT NULL REFERENCES recipe(id) ON DELETE CASCADE,
   position            INTEGER NOT NULL,
   group_label         TEXT,
@@ -105,8 +112,8 @@ CREATE TABLE ingredient_line (
   item_size           TEXT CHECK (item_size IN ('each','s','m','l','xl')),
   normalised_quantity REAL CHECK (normalised_quantity >= 0),
   normalised_unit     TEXT CHECK (normalised_unit IN ('g','ml')),
-  ingredient_id       TEXT REFERENCES ingredient(id) ON DELETE RESTRICT,
-  sub_recipe_id       TEXT REFERENCES recipe(id) ON DELETE RESTRICT,   -- phase 2 (#25)
+  ingredient_id       TEXT REFERENCES ingredient(id),
+  sub_recipe_id       TEXT REFERENCES recipe(id),   -- phase 2 (#25)
   optional            INTEGER NOT NULL DEFAULT 0 CHECK (optional IN (0,1)),
   prep_note           TEXT,
   UNIQUE (recipe_id, position),
@@ -121,7 +128,7 @@ CREATE INDEX ingredient_line_ingredient ON ingredient_line(ingredient_id);
 CREATE INDEX ingredient_line_sub_recipe ON ingredient_line(sub_recipe_id) WHERE sub_recipe_id IS NOT NULL;
 
 CREATE TABLE step (
-  id               TEXT PRIMARY KEY CHECK (length(id) = 36),
+  id               TEXT PRIMARY KEY CHECK (length(id) = 36 AND id = lower(id)),
   recipe_id        TEXT NOT NULL REFERENCES recipe(id) ON DELETE CASCADE,
   position         INTEGER NOT NULL,
   text             TEXT NOT NULL CHECK (trim(text) <> ''),
