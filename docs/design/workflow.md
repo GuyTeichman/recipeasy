@@ -25,7 +25,7 @@ clean-context agent review stands in for a second pair of eyes. Only the author 
    but anything with a design question gets one.
 2. **Branch.** `issue-<N>-<slug>` off an up-to-date `main` (e.g. `issue-12-unit-conversion`).
    No issue → a short descriptive name (`chore-bump-deps`).
-3. **Build it TDD.** Failing test → implementation → refactor. Run `uv run pytest`, ruff, and
+3. **Build it TDD.** Failing test → implementation → refactor. Run `uv run pytest` (in `backend/`), ruff, and
    `uvx pre-commit run --all-files` before pushing (CI fails on formatting diffs).
 4. **Changelog.** Add a line under `## [Unreleased]` in `CHANGELOG.md` for any user-visible change
    (Added / Changed / Fixed / Removed). Internal-only changes may skip it — label the PR
@@ -44,7 +44,8 @@ clean-context agent review stands in for a second pair of eyes. Only the author 
 
 When the author points Claude at a specific issue, Claude may create the branch, push it, and
 open the PR (`gh pr create`) without asking each time, and may push follow-up commits to that
-PR's branch. This does **not** cover: merging, force-pushing, pushing to `main`, changing repo
+PR's branch. This includes the screenshot flow for that PR: pushing images under `pr-<N>/` to
+the `assets` branch and commenting on or editing that PR to attach them. This does **not** cover: merging, force-pushing, pushing to `main`, changing repo
 settings or rulesets, creating releases or tags, or anything outside that issue.
 
 ## Attaching screenshots to a PR
@@ -56,8 +57,9 @@ never the author's real recipes.
 
 `gh` cannot upload image attachments, so images are hosted on the orphan **`assets`** branch:
 
-1. Capture: `uv run tools/capture_ui.py http://127.0.0.1:5173/recipes/1 --out .ui_shots`
-   (see `uv run tools/capture_ui.py --help`; `--viewport phone|desktop|both`).
+1. Capture, from the repo root: `uv run tools/capture_ui.py http://127.0.0.1:5173/recipes/1`
+   (once per machine first: `uv run tools/capture_ui.py --install`; see `--help` for
+   `--viewport phone|desktop|both`). Output goes to the gitignored `.ui_shots/`.
 2. In a throwaway worktree of `assets`, copy the PNGs to `pr-<N>/`, commit, `git push origin
    assets` (rebase and retry if the push is rejected — parallel PRs share the branch).
 3. Link them in the PR body or a comment as

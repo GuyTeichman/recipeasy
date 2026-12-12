@@ -1,18 +1,20 @@
 # /// script
 # requires-python = ">=3.13"
-# dependencies = ["playwright>=1.50"]
+# dependencies = ["playwright==1.58.0"]  # pinned: browser builds match the version
 # ///
 """Capture PNG screenshots of running Recipeasy pages for PR review.
 
-Usage:
+Usage (from the repo root):
+    uv run tools/capture_ui.py --install          # once per machine: download the matching Chromium
     uv run tools/capture_ui.py URL [URL ...] [--out DIR] [--viewport phone|desktop|both] [--full-page]
 
-First run on a machine: `uv run --with playwright playwright install chromium`.
 Point it at a dev server loaded with SAMPLE data only — never the author's real recipes.
 """
 
 import argparse
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
@@ -52,6 +54,13 @@ def main() -> None:
     )
     parser.add_argument("--full-page", action="store_true")
     args = parser.parse_args()
+    if args.install:
+        subprocess.run(
+            [sys.executable, "-m", "playwright", "install", "chromium"], check=True
+        )
+        return
+    if not args.urls:
+        parser.error("give at least one URL (or --install)")
 
     names = ["phone", "desktop"] if args.viewport == "both" else [args.viewport]
     args.out.mkdir(parents=True, exist_ok=True)

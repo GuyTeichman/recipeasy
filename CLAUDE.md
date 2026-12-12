@@ -34,8 +34,8 @@ public, the author's recipes are not.
    database, photos, import originals, backups, exports, `.env` files, API keys or tokens. All of
    that lives in `RECIPEASY_DATA_DIR` (default `./data`, gitignored). Tests and fixtures use only
    invented sample recipes. If you need a real recipe to debug, keep it outside the repo or in
-   `data/`. The gitleaks + `forbid-private-data` pre-commit hooks and the `secrets` CI job are a
-   backstop, not permission to be careless.
+   `data/`. The gitleaks + `forbid-private-data` pre-commit hooks and the `secrets` CI job (which re-runs
+   that check) are a backstop, not permission to be careless.
 2. **PRs only.** `main` is protected: no direct pushes, no force pushes. Branch per issue
    (`issue-<N>-<slug>`), open a PR into `main`, and let the author merge. Claude never merges.
 3. **TDD for anything with real logic.** Red → green → refactor (use the `tdd` skill). New logic
@@ -79,10 +79,13 @@ uv run ruff check . && uv run ruff format .
 uv run recipeasy             # serve on http://127.0.0.1:8000
 uvx pre-commit install       # once per clone (run from the repo root)
 uvx pre-commit run --all-files
+# from the repo root:
+uv run tools/capture_ui.py --install   # once per machine: browser for UI screenshots
 ```
 
-CI (`.github/workflows/ci.yml`) runs `test` (ruff + pytest) and `secrets` (gitleaks over full
-history) on every PR; both are required to merge.
+CI (`.github/workflows/ci.yml`) runs `test` (ruff + pytest) and `secrets` (gitleaks over the PR's
+commits, plus the `forbid-private-data` check over every tracked file) on every PR; both are
+required to merge. `.env` and the data dir are resolved from the repo root, whatever the cwd.
 
 ## Style
 

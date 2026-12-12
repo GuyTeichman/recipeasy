@@ -26,8 +26,9 @@ its assets branch are public.
 ## 3. Capture
 
 ```bash
-uv run --with playwright playwright install chromium     # once per machine
-uv run tools/capture_ui.py http://127.0.0.1:5173/recipes/1 --viewport both --out .ui_shots
+# from the repo root
+uv run tools/capture_ui.py --install                      # once per machine (same Playwright as the script)
+uv run tools/capture_ui.py http://127.0.0.1:5173/recipes/1 --viewport both   # -> .ui_shots/ (gitignored)
 ```
 
 Phone first (the kitchen device); add desktop when the layout differs. Look at every PNG before
@@ -41,7 +42,7 @@ git worktree add ../recipeasy-assets origin/assets --detach
 mkdir -p ../recipeasy-assets/pr-<N> && cp .ui_shots/*.png ../recipeasy-assets/pr-<N>/
 cd ../recipeasy-assets && git add pr-<N> && git commit -m "Screenshots for PR #<N>"
 git push origin HEAD:assets || (git pull --rebase origin assets && git push origin HEAD:assets)
-sha=$(git rev-parse HEAD); cd - && git worktree remove ../recipeasy-assets
+sha=$(git rev-parse HEAD); cd - && git worktree remove ../recipeasy-assets && rm -rf .ui_shots
 ```
 
 If `assets` doesn't exist yet, create it once as an orphan branch with a README saying it holds PR

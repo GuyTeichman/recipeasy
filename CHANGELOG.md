@@ -8,4 +8,5 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 - Project scaffold: FastAPI backend with a health endpoint, CI, secret scanning.
+- Settings read `.env` and resolve the data dir from the repo root, whatever the working directory.
 - Contribution rules and workflow: PR-only `main`, issue/PR templates, release process.
