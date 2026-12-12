@@ -17,24 +17,29 @@ jobs:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
       - run: uv sync --locked
-      - run: uv run ruff check .
-      - run: uv run ruff format --check .
+      # Every pre-commit hook (ruff check + format, whitespace, large files) over all files, so a
+      # commit made without the local hook still fails here. The two data/secret hooks run in `secrets`.
+      - name: pre-commit hooks
+        working-directory: .
+        run: uvx pre-commit run --all-files --show-diff-on-failure
+        env:
+          SKIP: gitleaks,forbid-private-data
       - run: uv run pytest -q
 
   secrets:
     name: secrets
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: gitleaks/gitleaks-action@v2
+      - uses: gitleaks/gitleaks-action@v3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
       # Backstop for the local hook (which only runs if installed): fail if any tracked file is
       # private data — databases, data/ dirs, env files, screenshots.
       - name: No private data tracked

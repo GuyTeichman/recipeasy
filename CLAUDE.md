@@ -16,8 +16,8 @@ public, the author's recipes are not.
 - `backend/` — Python 3.13, FastAPI, SQLite, managed by **uv**. All domain logic lives here:
   units, scaling, patch resolution, derived tags, import. Pure domain code (`recipeasy.domain`,
   once it exists) must not import FastAPI or touch the database — it is tested without either.
-- `web/` — front end (installable web app). Not started; framework undecided (SvelteKit vs React,
-  see [ADR-0001](docs/adr/0001-python-backend-sqlite.md)).
+- `web/` — front end (installable web app). Not started; React + TypeScript on Vite, stack fixed in
+  [ADR-0001](docs/adr/0001-python-backend-sqlite.md).
 - [`CONTEXT.md`](CONTEXT.md) — domain glossary (base recipe, variant, patch, resolved recipe, …).
   Use these terms in code, tests and issues; add or sharpen a term the moment it's settled.
 - [`docs/design/design-doc.md`](docs/design/design-doc.md) — **the full design**: data model, units/scaling, variants, search, import, security. Read the relevant section before implementing an issue.
@@ -37,7 +37,8 @@ public, the author's recipes are not.
    `data/`. The gitleaks + `forbid-private-data` pre-commit hooks and the `secrets` CI job (which re-runs
    that check) are a backstop, not permission to be careless.
 2. **PRs only.** `main` is protected: no direct pushes, no force pushes. Branch per issue
-   (`issue-<N>-<slug>`), open a PR into `main`, and let the author merge. Claude never merges.
+   (`issue-<N>-<slug>`), open a PR into `main` — or stacked on an open parent PR when the issue
+   builds on it (preferred over waiting; see workflow.md) — and let the author merge. Claude never merges.
 3. **TDD for anything with real logic.** Red → green → refactor (use the `tdd` skill). New logic
    ships with tests; the `test` CI check must pass. Pure UI scaffolding with no logic is exempt.
    State plainly what you could not run.
@@ -77,13 +78,14 @@ uv sync                      # install (creates backend/.venv)
 uv run pytest                # tests
 uv run ruff check . && uv run ruff format .
 uv run recipeasy             # serve on http://127.0.0.1:8000
-uvx pre-commit install       # once per clone (run from the repo root)
+uv tool install pre-commit   # once per machine: a persistent install (a uvx hook breaks on cache clean)
+pre-commit install           # once per clone, from the repo root: blocks commits that fail the hooks
 uvx pre-commit run --all-files
 # from the repo root:
 uv run tools/capture_ui.py --install   # once per machine: browser for UI screenshots
 ```
 
-CI (`.github/workflows/ci.yml`) runs `test` (ruff + pytest) and `secrets` (gitleaks over the PR's
+CI (`.github/workflows/ci.yml`) runs `test` (every pre-commit hook except the two data/secret ones, then pytest) and `secrets` (gitleaks over the PR's
 commits, plus the `forbid-private-data` check over every tracked file) on every PR; both are
 required to merge. `.env` and the data dir are resolved from the repo root, whatever the cwd.
 
