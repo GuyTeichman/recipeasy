@@ -14,8 +14,8 @@ clean-context agent review stands in for a second pair of eyes. Only the author 
   implements, lists acceptance criteria, and names what it is blocked by. Read that section before
   starting; if the issue and the design doc disagree, ask, then fix whichever is wrong.
 - **Order:** finish a phase's sub-issues roughly in number order. A blocker that is still an
-  *open issue* blocks; a blocker that is an *open PR* doesn't — stack on it (see [Stacked
-  PRs](#stacked-prs)). A `decision` issue is closed by recording the answer (in an ADR if it's
+  *open issue* blocks; a blocker that is an *open PR* usually doesn't — stack on it, unless its
+  design is still in question (see [Stacked PRs](#stacked-prs)). A `decision` issue is closed by recording the answer (in an ADR if it's
   hard to reverse, otherwise in the design doc) — not by code.
 - New work found mid-task becomes a new sub-issue under the right umbrella, not scope creep in the
   current PR.
@@ -24,15 +24,17 @@ clean-context agent review stands in for a second pair of eyes. Only the author 
 
 1. **Issue.** Work starts from a GitHub issue (bug or feature form). Small chores may skip this,
    but anything with a design question gets one.
-2. **Branch.** `issue-<N>-<slug>` off an up-to-date `main` (e.g. `issue-12-unit-conversion`).
-   No issue → a short descriptive name (`chore-bump-deps`).
+2. **Branch.** `issue-<N>-<slug>` off an up-to-date `main` (e.g. `issue-12-unit-conversion`) —
+   or off the parent PR's branch when stacking. No issue → a short descriptive name
+   (`chore-bump-deps`).
 3. **Build it TDD.** Failing test → implementation → refactor. Run `uv run pytest` (in `backend/`), ruff, and
    `uvx pre-commit run --all-files` before pushing (CI fails on formatting diffs).
 4. **Changelog.** Add a line under `## [Unreleased]` in `CHANGELOG.md` for any user-visible change
    (Added / Changed / Fixed / Removed). Internal-only changes may skip it — label the PR
    `skip-changelog`.
 5. **Screenshots** if a screen changed (below).
-6. **PR.** Push and open a PR into `main` using the template; body includes `Closes #<N>`.
+6. **PR.** Push and open a PR into `main` (or `--base <parent-branch>` when stacking) using the
+   template; body includes `Closes #<N>`.
    Label it (`bug`, `enhancement`, `ui`, `breaking`, `dependencies`, `chore`, `documentation`) —
    labels group the release notes.
 7. **Review.** Immediately after opening the PR, run `/code-review` in a clean-context subagent,
@@ -56,9 +58,13 @@ reviews a whole stack in one sitting, bottom to top.
 - **After the parent squash-merges**, GitHub deletes its branch and retargets the children to
   `main` automatically, but each child's diff then repeats the parent's changes (the squash
   commit is new). Fix it by merging `main` into the child — `git merge origin/main`, resolve,
-  push. No force-push needed; this falls under the standing authorization below.
+  re-run the tests, push. Expect conflicts: at least `CHANGELOG.md` (keep both lines), plus any
+  code the child built on (keep the child's version, which already contains the parent's). No
+  force-push needed; this falls under the standing authorization below.
 - **Review feedback on the parent** that changes something a child relies on: fix it in the
-  parent, then merge the parent's branch into the child and re-run its tests.
+  parent, then merge the parent's branch into the child and re-run its tests. Pushing to the
+  parent is covered only if the author pointed Claude at the parent's issue too (e.g. "work
+  through phase 1"); otherwise ask.
 - Don't stack on a PR whose design is still in question (an unapproved rule-6 plan, an open
   review finding about its API) — the rework would cascade.
 
