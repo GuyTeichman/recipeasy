@@ -16,8 +16,8 @@ public, the author's recipes are not.
 - `backend/` — Python 3.13, FastAPI, SQLite, managed by **uv**. All domain logic lives here:
   units, scaling, patch resolution, derived tags, import. Pure domain code (`recipeasy.domain`,
   once it exists) must not import FastAPI or touch the database — it is tested without either.
-- `web/` — front end (installable web app). Not started; framework undecided (SvelteKit vs React,
-  see [ADR-0001](docs/adr/0001-python-backend-sqlite.md)).
+- `web/` — front end (installable web app). Not started; React + TypeScript on Vite, stack fixed in
+  [ADR-0001](docs/adr/0001-python-backend-sqlite.md).
 - [`CONTEXT.md`](CONTEXT.md) — domain glossary (base recipe, variant, patch, resolved recipe, …).
   Use these terms in code, tests and issues; add or sharpen a term the moment it's settled.
 - [`docs/design/design-doc.md`](docs/design/design-doc.md) — **the full design**: data model, units/scaling, variants, search, import, security. Read the relevant section before implementing an issue.

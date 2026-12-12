@@ -7,7 +7,7 @@ The long-form source is [`design-doc.md`](design-doc.md); this is the short summ
 - **Backend** (`backend/`): FastAPI + SQLite. Domain logic (units, scaling, resolution, derived
   tags, import parsing) lives in plain Python modules with no web or DB imports, so it is tested
   directly. A thin persistence layer and API sit on top.
-- **Front end** (`web/`): an installable web app for phone and computer. Framework TBD.
+- **Front end** (`web/`): an installable web app for phone and computer, in React + TypeScript (ADR-0001).
 - **Data** (`RECIPEASY_DATA_DIR`): the SQLite file, photos, and import originals. Never in git.
 
 ## Data model (summary)

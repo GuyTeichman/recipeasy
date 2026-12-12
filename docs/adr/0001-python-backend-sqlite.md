@@ -1,6 +1,6 @@
 # ADR-0001: Python (FastAPI) backend with SQLite; separate web front end
 
-- **Status:** accepted (front-end framework still open)
+- **Status:** accepted (front end: React, decided 2026-12-12 — see #7)
 - **Date:** 2026-12-12
 
 ## Context
@@ -12,9 +12,24 @@ Python), plus a phone-friendly UI that may work offline. It has one user.
 
 - Backend in Python with FastAPI; all domain logic in Python.
 - SQLite as the only database: one file, FTS5 for search, JSON support, trivial backup.
-- A separate installable web front end in `web/`. SvelteKit is the leaning (less boilerplate,
-  simpler offline/installable setup); React remains an option for its richer component
-  ecosystem. Decide before phase 1's recipe view (#7).
+- A separate installable web front end in `web/`, in **React with TypeScript** (decided in #7),
+  with a fixed stack so each screen doesn't re-open the choice: Vite (build), React Router
+  (pages), TanStack Query (server data), a typed API client generated from FastAPI's OpenAPI
+  schema, `vite-plugin-pwa` (installable; offline later if #9 needs it), Vitest (tests). Built as
+  static files; no Next.js or server rendering, since FastAPI is the server.
+
+### Why React over SvelteKit
+
+Nearly all front-end code is AI-written and the author reviews logic and the end product rather
+than syntax, so the deciding question was which framework AI tools write most reliably. Our
+judgement is React: it has by far the most code and examples to learn from, while Svelte 5's
+syntax is recent and AI output often falls back to the older Svelte 4 style. Both ecosystems
+cover the editors the later phases need (React: dnd-kit, React Flow, Radix/shadcn; Svelte:
+svelte-dnd-action, Svelte Flow, Bits UI/shadcn-svelte); React's options are more numerous and more
+mature, which is a mild plus rather than a deciding one. Offline/installability was not a
+differentiator: both use the same service-worker tooling. Costs: more code per screen than Svelte, and
+React-specific bugs (effects, stale closures, over-rendering) — front-end reviews should look for
+those.
 
 ## Alternatives considered
 
