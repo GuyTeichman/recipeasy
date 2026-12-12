@@ -10,9 +10,11 @@ What does not scale cleanly is scaled but flagged with a reason, never silently 
 silently left alone:
 
 - a counted item (eggs, a bare "3 lemons") whose result is not a whole number;
-- a leavening line (marked by ``IngredientLine.leavening``, never guessed from the name);
+- a leavening line: one whose ingredient id the caller lists as a leavener (the catalogue's
+  ``ingredient.leavening``), never guessed from the line's name. The list is a required argument
+  so a caller cannot skip the check by omission;
 - the tin size, which stays as written;
-- steps with a time or temperature, which stay as written;
+- every step, which stays as written: times, heat and pan sizes may live only in its text;
 - a quantity in a unit the table does not know ("2 cans"), which is left unchanged, since a
   free-text unit may or may not be proportional.
 
@@ -22,6 +24,7 @@ Sub-recipes (#26) and display rounding (#20) are out of scope here.
 import math
 import re
 import unicodedata
+from collections.abc import Collection
 from dataclasses import dataclass, replace
 from enum import StrEnum
 
@@ -83,7 +86,7 @@ class FlagReason(StrEnum):
     UNKNOWN_UNIT = 'unknown_unit'  # not scaled: the unit is free text
     UNREADABLE_RANGE = 'unreadable_range'  # scaled, but the typed range's low end could not be read
     TIN_SIZE = 'tin_size'  # unchanged: a bigger batch needs a bigger or another tin
-    STEP_TIME_TEMPERATURE = 'step_time_temperature'  # unchanged: time and heat do not scale linearly
+    STEP_NEEDS_REVIEW = 'step_needs_review'  # unchanged: times, heat or text amounts may not fit the new batch
 
 
 @dataclass(frozen=True)
@@ -154,7 +157,9 @@ def _count_flag(line: IngredientLine, quantity: float, scaled_by: float) -> Scal
     return ScalingFlag(FlagTarget.LINE, line.id, FlagReason.FRACTIONAL_COUNT)
 
 
-def _scale_line(line: IngredientLine, factor: float) -> tuple[IngredientLine, list[ScalingFlag]]:
+def _scale_line(
+    line: IngredientLine, factor: float, leavening_ids: Collection[str]
+) -> tuple[IngredientLine, list[ScalingFlag]]:
     if line.quantity is None:
         return line, []  # "to taste": nothing to scale
     flag = ScalingFlag(FlagTarget.LINE, line.id, FlagReason.UNKNOWN_UNIT)
@@ -170,13 +175,13 @@ def _scale_line(line: IngredientLine, factor: float) -> tuple[IngredientLine, li
     flags = []
     if counted and (count_flag := _count_flag(line, quantity, scaled_by)) is not None:
         flags.append(count_flag)
-    if line.leavening:
+    if line.ingredient_id is not None and line.ingredient_id in leavening_ids:
         flags.append(ScalingFlag(FlagTarget.LINE, line.id, FlagReason.LEAVENING))
     # The typed text ("1 1/2 cups", "2-3") is kept; scaled_by records that it is now out of date.
     return replace(line, quantity=quantity, scaled_by=scaled_by), flags
 
 
-def scale(recipe: Recipe, factor: float) -> ScaleResult:
+def scale(recipe: Recipe, factor: float, *, leavening_ingredient_ids: Collection[str]) -> ScaleResult:
     """Scale a recipe by `factor`, returning a new recipe and flags; the input is not modified."""
     _require_positive_finite(factor, 'scale factor')
     if factor == 1:
@@ -184,16 +189,12 @@ def scale(recipe: Recipe, factor: float) -> ScaleResult:
     flags: list[ScalingFlag] = []
     lines = []
     for line in recipe.lines:
-        scaled, line_flags = _scale_line(line, factor)
+        scaled, line_flags = _scale_line(line, factor, leavening_ingredient_ids)
         lines.append(scaled)
         flags.extend(line_flags)
     if recipe.tin_size is not None:
         flags.append(ScalingFlag(FlagTarget.RECIPE, recipe.id, FlagReason.TIN_SIZE))
-    flags.extend(
-        ScalingFlag(FlagTarget.STEP, step.id, FlagReason.STEP_TIME_TEMPERATURE)
-        for step in recipe.steps
-        if step.duration_s is not None or step.temperature is not None
-    )
+    flags.extend(ScalingFlag(FlagTarget.STEP, step.id, FlagReason.STEP_NEEDS_REVIEW) for step in recipe.steps)
     yield_quantity = None if recipe.yield_quantity is None else recipe.yield_quantity * factor
     scaled = replace(recipe, lines=tuple(lines), yield_quantity=yield_quantity)
     return ScaleResult(scaled, factor, tuple(flags))
@@ -219,7 +220,9 @@ def _target_in_recipe_unit(recipe_unit: str, amount: float, unit: str) -> float:
         raise IncompatibleYieldError(f'cannot scale a yield in {recipe_unit!r} to {unit!r}') from error
 
 
-def scale_to_yield(recipe: Recipe, amount: float, unit: str | None = None) -> ScaleResult:
+def scale_to_yield(
+    recipe: Recipe, amount: float, unit: str | None = None, *, leavening_ingredient_ids: Collection[str]
+) -> ScaleResult:
     """Scale a recipe so it yields `amount` `unit` (default: the recipe's own yield unit)."""
     _require_positive_finite(amount, 'target yield')
     if recipe.yield_quantity is None or not recipe.yield_quantity > 0:
@@ -230,4 +233,4 @@ def scale_to_yield(recipe: Recipe, amount: float, unit: str | None = None) -> Sc
     # A target equal to the yield up to float error (250 ml as 1.0566882094325938 US cups) is no change.
     if math.isclose(factor, 1.0):
         factor = 1.0
-    return scale(recipe, factor)
+    return scale(recipe, factor, leavening_ingredient_ids=leavening_ingredient_ids)

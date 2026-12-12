@@ -34,9 +34,6 @@ class IngredientLine:
     optional: bool = False
     prep_note: str | None = None
     group_label: str | None = None
-    # Set explicitly by whoever builds the line (later: from the ingredient's catalogue category),
-    # never inferred from the name. Leavening does not scale linearly, so scaling flags it.
-    leavening: bool = False
 
 
 @dataclass(frozen=True, kw_only=True)
