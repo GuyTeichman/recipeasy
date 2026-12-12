@@ -20,8 +20,13 @@ jobs:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
       - run: uv sync --locked
-      - run: uv run ruff check .
-      - run: uv run ruff format --check .
+      # Every pre-commit hook (ruff check + format, whitespace, large files) over all files, so a
+      # commit made without the local hook still fails here. The two data/secret hooks run in `secrets`.
+      - name: pre-commit hooks
+        working-directory: .
+        run: uvx pre-commit run --all-files --show-diff-on-failure
+        env:
+          SKIP: gitleaks,forbid-private-data
       - run: uv run pytest -q
 
   secrets:

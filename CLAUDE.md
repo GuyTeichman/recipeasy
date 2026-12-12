@@ -77,13 +77,14 @@ uv sync                      # install (creates backend/.venv)
 uv run pytest                # tests
 uv run ruff check . && uv run ruff format .
 uv run recipeasy             # serve on http://127.0.0.1:8000
-uvx pre-commit install       # once per clone (run from the repo root)
+uv tool install pre-commit   # once per machine: a persistent install (a uvx hook breaks on cache clean)
+pre-commit install           # once per clone, from the repo root: blocks commits that fail the hooks
 uvx pre-commit run --all-files
 # from the repo root:
 uv run tools/capture_ui.py --install   # once per machine: browser for UI screenshots
 ```
 
-CI (`.github/workflows/ci.yml`) runs `test` (ruff + pytest) and `secrets` (gitleaks over the PR's
+CI (`.github/workflows/ci.yml`) runs `test` (every pre-commit hook except the two data/secret ones, then pytest) and `secrets` (gitleaks over the PR's
 commits, plus the `forbid-private-data` check over every tracked file) on every PR; both are
 required to merge. `.env` and the data dir are resolved from the repo root, whatever the cwd.
 

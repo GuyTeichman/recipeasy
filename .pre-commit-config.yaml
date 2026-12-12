@@ -3,12 +3,23 @@ repos:
     rev: v8.30.0
     hooks:
       - id: gitleaks
-  - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.17.7
+  # Ruff runs from backend's locked dev environment, not a separately pinned hook repo, so the hook,
+  # CI and `uv run ruff` always use the same version (Dependabot bumps uv.lock, not this file).
+  # Either hook changing a file fails the commit; re-stage and commit again.
+  - repo: local
     hooks:
       - id: ruff-check
-        args: [--fix]
+        name: ruff check (locked version)
+        language: system
+        entry: uv run --project backend --locked ruff check --fix
+        types_or: [python, pyi]
+        require_serial: true
       - id: ruff-format
+        name: ruff format (locked version)
+        language: system
+        entry: uv run --project backend --locked ruff format
+        types_or: [python, pyi]
+        require_serial: true
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
     hooks:
