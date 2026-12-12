@@ -5,8 +5,9 @@ own transaction, and anything that must be all-or-nothing goes inside `with tran
 
 Adding a migration: drop `NNNN_short_name.sql` into `migrations/`, numbered one past the current
 highest. It runs once, in order, at start-up, inside a transaction together with its row in
-`schema_version`. Do not put BEGIN/COMMIT/ROLLBACK/SAVEPOINT in it, and never edit or renumber a
-migration that has shipped — write a new one.
+`schema_version`, with foreign-key enforcement off (so a table rebuild cannot cascade-delete child
+rows) and a `PRAGMA foreign_key_check` before commit. Do not put BEGIN/COMMIT/ROLLBACK/SAVEPOINT or
+`PRAGMA foreign_keys` in it, and never edit or renumber a migration that has shipped — write a new one.
 """
 
 import re
@@ -24,6 +25,8 @@ BUSY_TIMEOUT_MS = 5000
 _MIGRATION_FILENAME = re.compile(r'^(\d{4})_[a-z0-9_]+\.sql$')
 # Statements that would end or nest the runner's transaction and so break its all-or-nothing guarantee.
 _TRANSACTION_CONTROL = re.compile(r'^(BEGIN|COMMIT|END|ROLLBACK|SAVEPOINT|RELEASE)\b', re.IGNORECASE)
+# The runner owns this setting; inside a transaction it is silently ignored anyway.
+_FOREIGN_KEYS_PRAGMA = re.compile(r'^PRAGMA\s+(\w+\s*\.\s*)?foreign_keys\b', re.IGNORECASE)
 _LEADING_COMMENTS = re.compile(r'^(\s+|--[^\n]*(\n|$)|/\*.*?\*/)+', re.DOTALL)
 
 
@@ -73,8 +76,14 @@ def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
         if conn.in_transaction:
             conn.execute('ROLLBACK')
         raise
-    else:
+    try:
         conn.execute('COMMIT')
+    except BaseException:
+        # COMMIT can fail (deferred foreign key, SQLITE_BUSY/FULL) and leave the transaction open,
+        # holding the write lock; roll back so the connection is usable again.
+        if conn.in_transaction:
+            conn.execute('ROLLBACK')
+        raise
 
 
 def load_migrations(directory: Path = MIGRATIONS_DIR) -> list[Migration]:
@@ -118,22 +127,53 @@ def migrate(conn: sqlite3.Connection, directory: Path = MIGRATIONS_DIR) -> list[
     for migration in migrations[current:]:
         _statements(migration)  # validate every pending file before running any of them
     applied = []
-    for migration in migrations[current:]:
+    if not migrations[current:]:
+        return applied
+    # SQLite's documented procedure for schema changes: enforcement off *outside* the transaction
+    # (the pragma is a no-op inside one), so DROP TABLE in a rebuild does not cascade into child
+    # rows; then foreign_key_check before commit, so a migration cannot leave dangling references.
+    _set_foreign_keys(conn, on=False)
+    try:
+        for migration in migrations[current:]:
+            if _apply(conn, migration):
+                applied.append(migration.version)
+    finally:
+        _set_foreign_keys(conn, on=True)
+    return applied
+
+
+def _apply(conn: sqlite3.Connection, migration: Migration) -> bool:
+    """Run one migration and record it, all in one transaction; False if it was already applied."""
+    try:
         with transaction(conn):
             # Re-read inside the write lock: another process may have migrated since we looked.
             if schema_version(conn) >= migration.version:
-                continue
+                return False
             for statement in _statements(migration):
-                try:
-                    conn.execute(statement)
-                except sqlite3.Error as exc:
-                    raise MigrationError(f'migration {migration.name} failed: {exc}') from exc
+                conn.execute(statement)
+            dangling = conn.execute('PRAGMA foreign_key_check').fetchall()
+            if dangling:
+                tables = sorted({row[0] for row in dangling})
+                raise MigrationError(
+                    f'migration {migration.name} leaves {len(dangling)} row(s) with dangling foreign keys '
+                    f'in {", ".join(tables)}'
+                )
             conn.execute(
                 'INSERT INTO schema_version (version, name, applied_at) VALUES (?, ?, ?)',
                 (migration.version, migration.name, datetime.now(UTC).isoformat(timespec='seconds')),
             )
-        applied.append(migration.version)
-    return applied
+    except MigrationError:
+        raise
+    except sqlite3.Error as exc:  # a failing statement, or COMMIT itself
+        raise MigrationError(f'migration {migration.name} failed: {exc}') from exc
+    return True
+
+
+def _set_foreign_keys(conn: sqlite3.Connection, *, on: bool) -> None:
+    """Switch foreign-key enforcement and verify it took (it silently doesn't inside a transaction)."""
+    conn.execute(f'PRAGMA foreign_keys = {"ON" if on else "OFF"}')
+    if conn.execute('PRAGMA foreign_keys').fetchone()[0] != int(on):
+        raise MigrationError(f'could not turn foreign keys {"on" if on else "off"}; is a transaction open?')
 
 
 def open_database(data_dir: Path) -> sqlite3.Connection:
@@ -168,6 +208,11 @@ def _statements(migration: Migration) -> list[str]:
             raise MigrationError(
                 f'migration {migration.name} must not contain transaction control ({body.split()[0]}); '
                 'the runner wraps each migration in its own transaction'
+            )
+        if _FOREIGN_KEYS_PRAGMA.match(body):
+            raise MigrationError(
+                f'migration {migration.name} must not set PRAGMA foreign_keys; '
+                'the runner turns enforcement off while migrating and checks foreign keys before commit'
             )
         result.append(statement)
     return result

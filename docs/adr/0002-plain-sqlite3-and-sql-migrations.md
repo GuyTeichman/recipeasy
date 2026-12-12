@@ -36,7 +36,10 @@ existing data loading (CLAUDE.md rule 6).
 
 Queries are hand-written SQL with `?` parameters and rows come back as `sqlite3.Row`; mapping to
 domain objects is our code. Moving to Postgres (ADR-0001) would mean rewriting SQL that uses SQLite
-features, not just swapping a driver. Migrations cannot contain `BEGIN`/`COMMIT`; a future
-migration that must rebuild a table with foreign keys off (SQLite's 12-step `ALTER` procedure)
-will need a small extension to the runner, since `PRAGMA foreign_keys` is ignored inside a
-transaction. A shipped migration is never edited — fixes go in a new numbered file.
+features, not just swapping a driver. Migrations cannot contain `BEGIN`/`COMMIT` or
+`PRAGMA foreign_keys`: following SQLite's documented procedure for schema changes, the runner turns
+foreign-key enforcement off before (outside) the migration transactions, so a table rebuild
+(the 12-step `ALTER` procedure: create new, copy, drop old, rename) cannot cascade-delete child
+rows; it runs `PRAGMA foreign_key_check` before each commit, rolling back any migration that leaves
+dangling references, and turns enforcement back on afterwards, whether migrating succeeded or not.
+A shipped migration is never edited — fixes go in a new numbered file.

@@ -272,3 +272,142 @@ def test_open_database_creates_and_migrates_file_in_data_dir(tmp_path):
 def test_conn_fixture_is_migrated_with_settings(conn):
     assert db.schema_version(conn) == len(load_migrations())
     assert conn.execute('PRAGMA foreign_keys').fetchone()[0] == 1
+
+
+# ---- foreign keys during migrations (review findings on #57) ----
+
+RECIPE_WITH_COMPONENT = (
+    'CREATE TABLE recipe (id INTEGER PRIMARY KEY, title TEXT NOT NULL);\n'
+    'CREATE TABLE component (\n'
+    '    id INTEGER PRIMARY KEY,\n'
+    '    recipe_id INTEGER NOT NULL REFERENCES recipe (id) ON DELETE CASCADE,\n'
+    '    label TEXT NOT NULL\n'
+    ');\n'
+)
+# SQLite's documented 12-step rebuild, in its minimal form: add a column by copying the table.
+REBUILD_RECIPE = (
+    'CREATE TABLE recipe_new (id INTEGER PRIMARY KEY, title TEXT NOT NULL, notes TEXT);\n'
+    'INSERT INTO recipe_new (id, title) SELECT id, title FROM recipe;\n'
+    'DROP TABLE recipe;\n'
+    'ALTER TABLE recipe_new RENAME TO recipe;\n'
+)
+
+
+def test_table_rebuild_migration_keeps_child_rows(tmp_path):
+    folder = write_migrations(
+        tmp_path / 'm', {'0001_schema_version.sql': BOOKKEEPING, '0002_recipe.sql': RECIPE_WITH_COMPONENT}
+    )
+    conn = connect(tmp_path / 'test.db')
+    assert migrate(conn, folder) == [1, 2]
+    conn.execute("INSERT INTO recipe (id, title) VALUES (1, 'layer cake')")
+    conn.execute("INSERT INTO component (id, recipe_id, label) VALUES (10, 1, 'buttercream')")
+
+    write_migrations(folder, {'0003_rebuild_recipe.sql': REBUILD_RECIPE})
+    assert migrate(conn, folder) == [3]
+
+    # DROP TABLE recipe must not have cascaded into component.
+    assert [tuple(r) for r in conn.execute('SELECT id, recipe_id, label FROM component')] == [(10, 1, 'buttercream')]
+    assert [tuple(r) for r in conn.execute('SELECT id, title, notes FROM recipe')] == [(1, 'layer cake', None)]
+    assert conn.execute('PRAGMA foreign_keys').fetchone()[0] == 1
+    # The child's foreign key still points at (and is enforced against) the rebuilt table.
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute("INSERT INTO component (recipe_id, label) VALUES (99, 'ghost')")
+
+
+def test_migration_leaving_dangling_foreign_key_is_rolled_back(tmp_path):
+    folder = write_migrations(
+        tmp_path / 'm', {'0001_schema_version.sql': BOOKKEEPING, '0002_recipe.sql': RECIPE_WITH_COMPONENT}
+    )
+    conn = connect(tmp_path / 'test.db')
+    migrate(conn, folder)
+    conn.execute("INSERT INTO recipe (id, title) VALUES (1, 'layer cake')")
+    conn.execute("INSERT INTO component (id, recipe_id, label) VALUES (10, 1, 'buttercream')")
+
+    # Rebuilds recipe but forgets to copy the rows: component 10 would point at nothing.
+    write_migrations(
+        folder,
+        {
+            '0003_lossy_rebuild.sql': (
+                'CREATE TABLE recipe_new (id INTEGER PRIMARY KEY, title TEXT NOT NULL);\n'
+                'DROP TABLE recipe;\n'
+                'ALTER TABLE recipe_new RENAME TO recipe;\n'
+            )
+        },
+    )
+    with pytest.raises(MigrationError, match='0003_lossy_rebuild'):
+        migrate(conn, folder)
+    assert not conn.in_transaction
+    assert schema_version(conn) == 2
+    assert [tuple(r) for r in conn.execute('SELECT id, title FROM recipe')] == [(1, 'layer cake')]
+    assert [tuple(r) for r in conn.execute('SELECT id, recipe_id, label FROM component')] == [(10, 1, 'buttercream')]
+    assert conn.execute('PRAGMA foreign_keys').fetchone()[0] == 1
+
+
+def test_foreign_keys_are_on_after_successful_migrate(tmp_path):
+    conn = connect(tmp_path / 'test.db')
+    migrate(conn)
+    assert conn.execute('PRAGMA foreign_keys').fetchone()[0] == 1
+
+
+def test_foreign_keys_are_on_after_failed_migrate(tmp_path):
+    folder = write_migrations(
+        tmp_path / 'm', {'0001_schema_version.sql': BOOKKEEPING, '0002_broken.sql': 'SELECT * FROM missing;'}
+    )
+    conn = connect(tmp_path / 'test.db')
+    with pytest.raises(MigrationError):
+        migrate(conn, folder)
+    assert conn.execute('PRAGMA foreign_keys').fetchone()[0] == 1
+
+
+@pytest.mark.parametrize('pragma', ['PRAGMA foreign_keys = OFF;', 'pragma main.foreign_keys=ON;'])
+def test_migration_must_not_set_foreign_keys(tmp_path, pragma):
+    folder = write_migrations(
+        tmp_path / 'm',
+        {'0001_schema_version.sql': BOOKKEEPING, '0002_fk.sql': pragma + '\nCREATE TABLE x (id INTEGER);'},
+    )
+    conn = connect(tmp_path / 'test.db')
+    with pytest.raises(MigrationError, match='foreign_keys'):
+        migrate(conn, folder)
+    assert schema_version(conn) == 0
+
+
+class _FailingCommit:
+    """Wraps a connection so COMMIT fails like SQLITE_BUSY/FULL would, to test the error path."""
+
+    def __init__(self, conn: sqlite3.Connection):
+        self._conn = conn
+
+    def execute(self, sql, *args):
+        if sql.strip().upper() == 'COMMIT':
+            raise sqlite3.OperationalError('database is locked')
+        return self._conn.execute(sql, *args)
+
+    def __getattr__(self, name):
+        return getattr(self._conn, name)
+
+
+def test_commit_failure_in_migrate_is_migration_error_and_rolls_back(tmp_path):
+    conn = connect(tmp_path / 'test.db')
+    with pytest.raises(MigrationError, match='0001_schema_version'):
+        migrate(_FailingCommit(conn))
+    assert not conn.in_transaction
+    assert schema_version(conn) == 0
+    assert conn.execute('PRAGMA foreign_keys').fetchone()[0] == 1
+
+
+# ---- transaction() when COMMIT itself fails ----
+
+
+def test_failed_commit_is_rolled_back_and_connection_reusable(tmp_path):
+    conn = connect(tmp_path / 'test.db')
+    conn.execute('CREATE TABLE p (id INTEGER PRIMARY KEY)')
+    conn.execute('CREATE TABLE c (p_id INTEGER REFERENCES p (id) DEFERRABLE INITIALLY DEFERRED)')
+    with pytest.raises(sqlite3.IntegrityError), db.transaction(conn):
+        conn.execute('INSERT INTO c (p_id) VALUES (42)')  # only checked at COMMIT
+    assert not conn.in_transaction
+    assert conn.execute('SELECT count(*) FROM c').fetchone()[0] == 0
+
+    with db.transaction(conn):
+        conn.execute('INSERT INTO p (id) VALUES (1)')
+        conn.execute('INSERT INTO c (p_id) VALUES (1)')
+    assert [tuple(r) for r in conn.execute('SELECT p_id FROM c')] == [(1,)]
