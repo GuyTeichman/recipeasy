@@ -1,0 +1,178 @@
+"""Scaling one recipe by a factor or to a target yield (see design doc, "Units and scaling").
+
+Every measured line's quantity is multiplied by the factor, in the unit it was entered in; since
+every unit is a fixed multiple of its base unit, that is the same as scaling the normalised
+quantity. Counted items stay counts (whatever their item size). For a range, ``quantity`` is the
+high end, so that is what scales. The typed ``quantity_text`` is never rewritten: the line's
+``scaled_by`` records how far the quantity has moved from it.
+
+What does not scale cleanly is scaled but flagged with a reason, never silently changed or
+silently left alone:
+
+- a counted item (eggs, a bare "3 lemons") whose result is not a whole number;
+- a leavening line (marked by ``IngredientLine.leavening``, never guessed from the name);
+- the tin size, which stays as written;
+- steps with a time or temperature, which stay as written;
+- a quantity in a unit the table does not know ("2 cans"), which is left unchanged, since a
+  free-text unit may or may not be proportional.
+
+Sub-recipes (#26) and display rounding (#20) are out of scope here.
+"""
+
+import math
+from dataclasses import dataclass, replace
+from enum import StrEnum
+
+from recipeasy.domain.recipe import IngredientLine, Recipe
+from recipeasy.domain.units import Dimension, Quantity, UnitError, UnknownUnitError, convert, get_unit
+
+__all__ = [
+    'FlagReason',
+    'FlagTarget',
+    'IncompatibleYieldError',
+    'NoYieldError',
+    'ScaleResult',
+    'ScalingError',
+    'ScalingFlag',
+    'scale',
+    'scale_to_yield',
+]
+
+# A counted result within this relative distance of a whole number is whole: 3 x (2/3) is 2.
+_WHOLE_TOLERANCE = 1e-9
+
+
+class ScalingError(ValueError):
+    """Base class for errors scaling a recipe."""
+
+
+class NoYieldError(ScalingError):
+    """Scaling to a target yield needs a recipe with a positive yield quantity."""
+
+
+class IncompatibleYieldError(ScalingError):
+    """The target yield's unit cannot be compared with the recipe's yield unit."""
+
+
+class FlagTarget(StrEnum):
+    """What a flag points at; its ``target_id`` is that line's, step's or recipe's id."""
+
+    LINE = 'line'
+    STEP = 'step'
+    RECIPE = 'recipe'
+
+
+class FlagReason(StrEnum):
+    """Why a scaled value needs a cook's review."""
+
+    FRACTIONAL_COUNT = 'fractional_count'  # scaled, but e.g. 2.5 eggs
+    LEAVENING = 'leavening'  # scaled, but leavening does not scale linearly
+    UNKNOWN_UNIT = 'unknown_unit'  # not scaled: the unit is free text
+    TIN_SIZE = 'tin_size'  # unchanged: a bigger batch needs a bigger or another tin
+    STEP_TIME_TEMPERATURE = 'step_time_temperature'  # unchanged: time and heat do not scale linearly
+
+
+@dataclass(frozen=True)
+class ScalingFlag:
+    """One value in a scaled recipe that a cook should review."""
+
+    target: FlagTarget
+    target_id: str
+    reason: FlagReason
+
+
+@dataclass(frozen=True)
+class ScaleResult:
+    """A scaled copy of a recipe, the factor used, and the flags in recipe order (lines, tin, steps)."""
+
+    recipe: Recipe
+    factor: float
+    flags: tuple[ScalingFlag, ...]
+
+    def flags_for(self, target_id: str) -> tuple[ScalingFlag, ...]:
+        """The flags on one line, step or recipe."""
+        return tuple(flag for flag in self.flags if flag.target_id == target_id)
+
+
+def _require_positive_finite(value: float, what: str) -> None:
+    if not (value > 0 and math.isfinite(value)):  # also rejects NaN
+        raise ValueError(f'{what} must be positive and finite, got {value!r}')
+
+
+def _is_whole(value: float) -> bool:
+    return math.isclose(value, round(value), rel_tol=_WHOLE_TOLERANCE)
+
+
+def _scale_line(line: IngredientLine, factor: float) -> tuple[IngredientLine, list[ScalingFlag]]:
+    if line.quantity is None:
+        return line, []  # "to taste": nothing to scale
+    flag = ScalingFlag(FlagTarget.LINE, line.id, FlagReason.UNKNOWN_UNIT)
+    if line.unit is None:
+        counted = True  # a bare number counts items: "3 lemons"
+    else:
+        try:
+            counted = get_unit(line.unit).dimension is Dimension.COUNT
+        except UnknownUnitError:
+            return line, [flag]
+    quantity = line.quantity * factor
+    flags = []
+    if counted and not _is_whole(quantity):
+        flags.append(ScalingFlag(FlagTarget.LINE, line.id, FlagReason.FRACTIONAL_COUNT))
+    if line.leavening:
+        flags.append(ScalingFlag(FlagTarget.LINE, line.id, FlagReason.LEAVENING))
+    # The typed text ("1 1/2 cups", "2-3") is kept; scaled_by records that it is now out of date.
+    return replace(line, quantity=quantity, scaled_by=line.scaled_by * factor), flags
+
+
+def scale(recipe: Recipe, factor: float) -> ScaleResult:
+    """Scale a recipe by `factor`, returning a new recipe and flags; the input is not modified."""
+    _require_positive_finite(factor, 'scale factor')
+    if factor == 1:
+        return ScaleResult(recipe, factor, ())
+    flags: list[ScalingFlag] = []
+    lines = []
+    for line in recipe.lines:
+        scaled, line_flags = _scale_line(line, factor)
+        lines.append(scaled)
+        flags.extend(line_flags)
+    if recipe.tin_size is not None:
+        flags.append(ScalingFlag(FlagTarget.RECIPE, recipe.id, FlagReason.TIN_SIZE))
+    flags.extend(
+        ScalingFlag(FlagTarget.STEP, step.id, FlagReason.STEP_TIME_TEMPERATURE)
+        for step in recipe.steps
+        if step.duration_s is not None or step.temperature is not None
+    )
+    yield_quantity = None if recipe.yield_quantity is None else recipe.yield_quantity * factor
+    scaled = replace(recipe, lines=tuple(lines), yield_quantity=yield_quantity)
+    return ScaleResult(scaled, factor, tuple(flags))
+
+
+def _free_text_key(unit: str) -> str:
+    return ' '.join(unit.lower().split())
+
+
+def _target_in_recipe_unit(recipe_unit: str | None, amount: float, unit: str) -> float:
+    """Express the target amount in the recipe's yield unit, or raise IncompatibleYieldError."""
+    if recipe_unit is None:
+        raise IncompatibleYieldError(f'the recipe yield has no unit; cannot scale to {unit!r}')
+    try:
+        source, target = get_unit(unit), get_unit(recipe_unit)
+    except UnknownUnitError:
+        # Free-text yield units ("cookies") only compare equal to themselves; "cookie" != "cookies".
+        if _free_text_key(unit) == _free_text_key(recipe_unit):
+            return amount
+        raise IncompatibleYieldError(f'cannot scale a yield in {recipe_unit!r} to {unit!r}') from None
+    try:
+        # No density or weight per item: a yield has no single ingredient to supply them.
+        return convert(Quantity(amount, source), target).amount
+    except UnitError as error:
+        raise IncompatibleYieldError(f'cannot scale a yield in {recipe_unit!r} to {unit!r}') from error
+
+
+def scale_to_yield(recipe: Recipe, amount: float, unit: str | None = None) -> ScaleResult:
+    """Scale a recipe so it yields `amount` `unit` (default: the recipe's own yield unit)."""
+    _require_positive_finite(amount, 'target yield')
+    if recipe.yield_quantity is None or not recipe.yield_quantity > 0:
+        raise NoYieldError(f'recipe {recipe.id!r} has no yield quantity to scale from')
+    target = amount if unit is None else _target_in_recipe_unit(recipe.yield_unit, amount, unit)
+    return scale(recipe, target / recipe.yield_quantity)
