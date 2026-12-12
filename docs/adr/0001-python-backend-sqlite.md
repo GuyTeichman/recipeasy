@@ -21,11 +21,13 @@ Python), plus a phone-friendly UI that may work offline. It has one user.
 ### Why React over SvelteKit
 
 Nearly all front-end code is AI-written and the author reviews logic and the end product rather
-than syntax. React is what coding models write most reliably; Svelte 5's newer syntax is
-frequently confused with Svelte 4. React's ecosystem also covers the hard editors out of the box
-(dnd-kit for reordering, React Flow for the step graph and flow chart, Radix/shadcn for accessible
-components), leaving less custom code to review. Offline/installability was not a differentiator:
-both use the same service-worker tooling. Costs: more code per screen than Svelte, and
+than syntax, so the deciding question was which framework AI tools write most reliably. Our
+judgement is React: it has by far the most code and examples to learn from, while Svelte 5's
+syntax is recent and AI output often falls back to the older Svelte 4 style. Both ecosystems
+cover the editors the later phases need (React: dnd-kit, React Flow, Radix/shadcn; Svelte:
+svelte-dnd-action, Svelte Flow, Bits UI/shadcn-svelte); React's options are more numerous and more
+mature, which is a mild plus rather than a deciding one. Offline/installability was not a
+differentiator: both use the same service-worker tooling. Costs: more code per screen than Svelte, and
 React-specific bugs (effects, stale closures, over-rendering) — front-end reviews should look for
 those.
 

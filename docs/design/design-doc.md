@@ -2,8 +2,8 @@
 
 > Imported from the author's original design doc (2026-11-17). This copy in the repo is the
 > reference for contributors and agents; update it in a PR when a design decision changes.
-> Decisions made since: stack **A** (Python/FastAPI + SQLite + separate web front end) — see
-> [ADR-0001](../adr/0001-python-backend-sqlite.md). The build phases below are tracked as umbrella
+> Decisions made since: stack **A** (Python/FastAPI + SQLite + separate web front end), with a
+> React + TypeScript front end (#7) — see [ADR-0001](../adr/0001-python-backend-sqlite.md). The build phases below are tracked as umbrella
 > issues on GitHub, with one sub-issue per task.
 
 ## Overview
