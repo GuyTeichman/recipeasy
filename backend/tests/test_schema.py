@@ -696,3 +696,96 @@ def test_tin_size_is_optional_free_text(conn):
     round_tin = add_recipe(conn, 'Pound cake', tin_size='23 cm round')
     rows = dict(conn.execute('SELECT id, tin_size FROM recipe').fetchall())
     assert rows == {plain: None, round_tin: '23 cm round'}
+
+
+# ---- constraints the first review found untested ----
+
+
+def test_deleting_a_step_drops_its_own_inputs(conn):
+    rid, butter, sugar = add_recipe(conn), add_ingredient(conn, 'Butter'), add_ingredient(conn, 'Sugar')
+    l1, l2 = add_line(conn, rid, 1, ingredient_id=butter), add_line(conn, rid, 2, ingredient_id=sugar)
+    s1, s2, s3 = add_step(conn, rid, 1), add_step(conn, rid, 2, text='Chill.'), add_step(conn, rid, 3, text='Bake.')
+    add_input(conn, rid, s1, line_id=l1)
+    add_input(conn, rid, s2, line_id=l2)
+    add_input(conn, rid, s2, from_step_id=s1)
+    add_input(conn, rid, s3, from_step_id=s1)
+
+    # s2 takes inputs but nothing takes s2 as input: only the step_id foreign key can remove its rows.
+    conn.execute('DELETE FROM step WHERE id = ?', (s2,))
+
+    rows = conn.execute('SELECT step_id, line_id, from_step_id FROM step_input').fetchall()
+    assert sorted(tuple(r) for r in rows) == sorted([(s1, l1, None), (s3, None, s1)])
+    assert count(conn, 'ingredient_line') == 2  # the lines themselves stay
+
+
+def test_blank_yield_label_is_rejected(conn):
+    rejects(conn, "INSERT INTO recipe (id, title, yield_label) VALUES (?, 'Pound cake', '  ')", (new_id(),))
+
+
+def test_negative_total_time_is_rejected(conn):
+    rejects(conn, "INSERT INTO recipe (id, title, total_time_s) VALUES (?, 'Pound cake', -1)", (new_id(),))
+
+
+@pytest.mark.parametrize('table', ['ingredient', 'ingredient_category'])
+@pytest.mark.parametrize('name', ['', '   '])
+def test_blank_catalogue_name_is_rejected(conn, table, name):
+    rejects(conn, f'INSERT INTO {table} (id, name, name_key) VALUES (?, ?, ?)', (new_id(), name, f'key {table}'))
+
+
+@pytest.mark.parametrize('name', ['', '   '])
+def test_blank_tag_name_is_rejected(conn, name):
+    rejects(conn, "INSERT INTO tag (id, name, name_key, kind) VALUES (?, ?, 'blank', 'type')", (new_id(), name))
+
+
+def test_blank_alias_is_rejected(conn):
+    egg = add_ingredient(conn, 'Egg')
+    rejects(conn, "INSERT INTO ingredient_alias (alias_key, alias, ingredient_id) VALUES ('blank', '  ', ?)", (egg,))
+
+
+def test_negative_step_duration_is_rejected(conn):
+    rid = add_recipe(conn)
+    with pytest.raises(sqlite3.IntegrityError):
+        add_step(conn, rid, duration_s=-1)
+
+
+def test_negative_normalised_quantity_is_rejected(conn):
+    rid, butter = add_recipe(conn), add_ingredient(conn, 'Butter')
+    with pytest.raises(sqlite3.IntegrityError):
+        add_line(conn, rid, ingredient_id=butter, quantity=1, unit='g', normalised_quantity=-1, normalised_unit='g')
+
+
+def _insert_with_id(conn, table: str, row_id: str) -> None:
+    """Insert one otherwise-valid row into `table` with the given id."""
+    if table == 'recipe':
+        conn.execute("INSERT INTO recipe (id, title) VALUES (?, 'Pound cake')", (row_id,))
+    elif table in ('ingredient', 'ingredient_category'):
+        conn.execute(f"INSERT INTO {table} (id, name, name_key) VALUES (?, 'Nuts', 'nuts')", (row_id,))
+    elif table == 'tag':
+        conn.execute("INSERT INTO tag (id, name, name_key, kind) VALUES (?, 'Dessert', 'dessert', 'type')", (row_id,))
+    elif table == 'ingredient_line':
+        rid, butter = add_recipe(conn), add_ingredient(conn, 'Butter')
+        conn.execute(
+            'INSERT INTO ingredient_line (id, recipe_id, position, ingredient_id) VALUES (?, ?, 1, ?)',
+            (row_id, rid, butter),
+        )
+    elif table == 'step':
+        rid = add_recipe(conn)
+        conn.execute("INSERT INTO step (id, recipe_id, position, text) VALUES (?, ?, 1, 'Bake.')", (row_id, rid))
+    else:
+        raise AssertionError(table)
+
+
+UUID_TABLES = ['recipe', 'ingredient_category', 'ingredient', 'tag', 'ingredient_line', 'step']
+
+
+@pytest.mark.parametrize('table', UUID_TABLES)
+@pytest.mark.parametrize('bad_id', ['1', 'not-a-uuid', str(uuid.uuid4()) + 'x'])
+def test_every_uuid_id_must_be_36_characters(conn, table, bad_id):
+    with pytest.raises(sqlite3.IntegrityError):
+        _insert_with_id(conn, table, bad_id)
+
+
+@pytest.mark.parametrize('table', UUID_TABLES)
+def test_every_uuid_table_accepts_a_uuid(conn, table):
+    _insert_with_id(conn, table, new_id())
+    assert count(conn, table) == 1

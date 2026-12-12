@@ -36,3 +36,21 @@ def test_different_names_keep_different_keys():
 
 def test_blank_name_has_empty_key():
     assert name_key(' \t ') == ''
+
+
+@pytest.mark.parametrize(
+    'pasted',
+    [
+        'butter\u200b',  # zero-width space
+        'but\u00adter',  # soft hyphen
+        '\ufeffbutter',  # byte-order mark
+        'but\u200cter',  # zero-width non-joiner
+        'but\u200dter',  # zero-width joiner
+    ],
+)
+def test_invisible_format_characters_are_dropped(pasted):
+    assert name_key(pasted) == name_key('butter') == 'butter'
+
+
+def test_format_character_between_words_does_not_hide_a_space():
+    assert name_key('brown \u200bsugar') == 'brown sugar'

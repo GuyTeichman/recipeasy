@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
+from types import MappingProxyType
 
 from recipeasy.domain.names import name_key
 
@@ -63,9 +64,20 @@ class Ingredient:
     # A plain boolean, unlike flags, because "not a leavening" is a safe default.
     leavening: bool = False
 
+    # Equal by value, but deliberately unhashable: the read-only mappings below are not hashable,
+    # and an ingredient is identified by `id` wherever a key is needed.
+    __hash__ = None  # type: ignore[assignment]
+
     def __post_init__(self) -> None:
         if self.density_g_per_ml is not None and not self.density_g_per_ml > 0:
             raise ValueError(f'density must be positive, got {self.density_g_per_ml}')
+        # ItemSize(...) raises ValueError on an unknown size, so 'medium' cannot slip through.
+        if self.default_item_size is not None:
+            object.__setattr__(self, 'default_item_size', ItemSize(self.default_item_size))
+        # Read-only copies: the caller's dicts can change later without changing this frozen value.
+        weights = {ItemSize(size): weight for size, weight in self.item_weights.items()}
+        object.__setattr__(self, 'item_weights', MappingProxyType(weights))
+        object.__setattr__(self, 'flags', MappingProxyType(dict(self.flags)))
 
     @property
     def name_key(self) -> str:

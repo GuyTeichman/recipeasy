@@ -66,3 +66,53 @@ def test_density_must_be_positive():
 def test_ingredient_is_not_a_leavening_unless_said_so():
     assert Ingredient(id=new_id(), name='Wheat flour').leavening is False
     assert Ingredient(id=new_id(), name='Baking soda', leavening=True).leavening is True
+
+
+def test_ingredient_does_not_change_when_the_callers_dicts_do():
+    weights = {ItemSize.M: ItemWeight(53.0)}
+    flags = {'contains_gluten': False}
+    egg = Ingredient(id=new_id(), name='Egg', item_weights=weights, flags=flags)
+    weights[ItemSize.L] = ItemWeight(63.0)
+    flags['contains_gluten'] = True
+    assert dict(egg.item_weights) == {ItemSize.M: ItemWeight(53.0)}
+    assert egg.flag('contains_gluten') is False
+
+
+def test_ingredient_mappings_are_read_only():
+    egg = Ingredient(id=new_id(), name='Egg', flags={'animal_derived': True})
+    with pytest.raises(TypeError):
+        egg.flags['animal_derived'] = False  # type: ignore[index]
+    with pytest.raises(TypeError):
+        egg.item_weights[ItemSize.M] = ItemWeight(53.0)  # type: ignore[index]
+
+
+def test_ingredients_compare_by_value_but_are_not_hashable():
+    iid = new_id()
+    a = Ingredient(id=iid, name='Egg', flags={'animal_derived': True})
+    b = Ingredient(id=iid, name='Egg', flags={'animal_derived': True})
+    assert a == b
+    assert a != Ingredient(id=iid, name='Egg', flags={'animal_derived': False})
+    with pytest.raises(TypeError):
+        hash(a)
+
+
+def test_categories_and_tags_are_hashable():
+    assert len({IngredientCategory(id='c', name='Nuts'), IngredientCategory(id='c', name='Nuts')}) == 1
+    assert len({Tag(id='t', name='Dessert', kind='type')}) == 1
+
+
+def test_item_sizes_given_as_text_become_item_sizes():
+    egg = Ingredient(id=new_id(), name='Egg', default_item_size='m', item_weights={'l': ItemWeight(63.0)})
+    assert egg.default_item_size is ItemSize.M
+    assert list(egg.item_weights) == [ItemSize.L]
+    assert all(type(size) is ItemSize for size in egg.item_weights)
+
+
+def test_unknown_default_item_size_is_rejected():
+    with pytest.raises(ValueError):
+        Ingredient(id=new_id(), name='Egg', default_item_size='medium')
+
+
+def test_unknown_item_weight_size_is_rejected():
+    with pytest.raises(ValueError):
+        Ingredient(id=new_id(), name='Egg', item_weights={'medium': ItemWeight(53.0)})
