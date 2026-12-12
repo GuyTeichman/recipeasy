@@ -1,1 +1,1 @@
-"""Pure domain code: no FastAPI, no database. Tested without either."""
+"""Pure domain logic: no FastAPI, no database. Tested without either."""
