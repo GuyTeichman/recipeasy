@@ -1,4 +1,5 @@
 import sqlite3
+import threading
 from pathlib import Path
 
 import pytest
@@ -61,6 +62,39 @@ def test_connect_creates_missing_parent_directory(tmp_path):
     path = tmp_path / 'nested' / 'dir' / 'test.db'
     connect(path).close()
     assert path.is_file()
+
+
+def test_connection_is_bound_to_its_thread_by_default(tmp_path):
+    conn = connect(tmp_path / 'test.db')
+    errors = []
+    worker = threading.Thread(target=lambda: _try(errors, lambda: conn.execute('SELECT 1')))
+    worker.start()
+    worker.join()
+    assert len(errors) == 1 and isinstance(errors[0], sqlite3.ProgrammingError)
+    conn.close()
+
+
+def test_connection_may_opt_out_of_the_same_thread_check(tmp_path):
+    conn = connect(tmp_path / 'test.db', check_same_thread=False)
+    errors, results = [], []
+
+    def read() -> None:
+        results.append(conn.execute('SELECT 1').fetchone()[0])
+
+    worker = threading.Thread(target=lambda: _try(errors, read))
+    worker.start()
+    worker.join()
+    assert (errors, results) == ([], [1])
+    # The other settings still apply.
+    assert conn.execute('PRAGMA foreign_keys').fetchone()[0] == 1
+    conn.close()
+
+
+def _try(errors, action):
+    try:
+        action()
+    except Exception as exc:
+        errors.append(exc)
 
 
 # ---- transactions ----

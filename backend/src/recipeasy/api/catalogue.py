@@ -1,0 +1,207 @@
+"""REST endpoints for the ingredient catalogue: ingredients and ingredient categories."""
+
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter, Query, Response
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+
+from recipeasy.api.deps import Connection
+from recipeasy.api.errors import CONFLICT, NOT_FOUND
+from recipeasy.domain.catalogue import Ingredient, IngredientCategory, ItemSize, ItemWeight
+from recipeasy.domain.errors import NotFoundError
+from recipeasy.domain.names import name_key
+from recipeasy.repositories import catalogue as repo
+
+router = APIRouter(prefix='/api')
+
+
+def _not_blank(value: str) -> str:
+    # The name key drops all Unicode whitespace and invisible characters, so this also refuses
+    # names made only of tabs, no-break spaces or zero-width spaces.
+    if not name_key(value):
+        raise ValueError('must not be blank')
+    return value
+
+
+Name = Annotated[str, AfterValidator(_not_blank)]
+Id = Annotated[str, Field(description='A lowercase uuid')]
+
+
+class ItemWeightModel(BaseModel):
+    """The weight of one item of a size, and where the figure came from."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    weight_g: float = Field(gt=0, allow_inf_nan=False)
+    source: str | None = None
+
+
+class IngredientIn(BaseModel):
+    """An ingredient as written by a client. Anything left out is unknown, never assumed."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    name: Name
+    aliases: list[Name] = Field(default_factory=list, description='Other names; looked up like the name')
+    category_id: Id | None = None
+    density_g_per_ml: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    density_source: str | None = None
+    default_item_size: ItemSize | None = Field(default=None, description='Size a line with no size means')
+    item_weights: dict[ItemSize, ItemWeightModel] = Field(
+        default_factory=dict, description='Grams per item, by size; a missing size has an unknown weight'
+    )
+    flags: dict[str, bool] = Field(
+        default_factory=dict, description='Diet/allergen flags recorded as yes (true) or no (false); absent = unknown'
+    )
+    leavening: bool = False
+
+    def to_domain(self, ingredient_id: str) -> Ingredient:
+        """Build the domain ingredient this body describes."""
+        return Ingredient(
+            id=ingredient_id,
+            name=self.name,
+            aliases=tuple(self.aliases),
+            category_id=self.category_id,
+            density_g_per_ml=self.density_g_per_ml,
+            density_source=self.density_source,
+            default_item_size=self.default_item_size,
+            item_weights={size: ItemWeight(w.weight_g, w.source) for size, w in self.item_weights.items()},
+            flags=self.flags,
+            leavening=self.leavening,
+        )
+
+
+class IngredientOut(IngredientIn):
+    """A stored ingredient."""
+
+    id: Id
+
+    @classmethod
+    def from_domain(cls, ingredient: Ingredient) -> 'IngredientOut':
+        """Describe a domain ingredient."""
+        return cls(
+            id=ingredient.id,
+            name=ingredient.name,
+            aliases=list(ingredient.aliases),
+            category_id=ingredient.category_id,
+            density_g_per_ml=ingredient.density_g_per_ml,
+            density_source=ingredient.density_source,
+            default_item_size=ingredient.default_item_size,
+            item_weights={
+                size: ItemWeightModel(weight_g=w.weight_g, source=w.source)
+                for size, w in ingredient.item_weights.items()
+            },
+            flags=dict(ingredient.flags),
+            leavening=ingredient.leavening,
+        )
+
+
+class CategoryIn(BaseModel):
+    """An ingredient category as written by a client."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    name: Name
+    parent_id: Id | None = None
+
+    def to_domain(self, category_id: str) -> IngredientCategory:
+        """Build the domain category this body describes."""
+        return IngredientCategory(id=category_id, name=self.name, parent_id=self.parent_id)
+
+
+class CategoryOut(CategoryIn):
+    """A stored ingredient category."""
+
+    id: Id
+
+    @classmethod
+    def from_domain(cls, category: IngredientCategory) -> 'CategoryOut':
+        """Describe a domain category."""
+        return cls(id=category.id, name=category.name, parent_id=category.parent_id)
+
+
+def _new_id() -> str:
+    return str(uuid.uuid4())
+
+
+# ---- ingredients ----
+
+
+@router.get('/ingredients', tags=['ingredients'])
+def list_ingredients(conn: Connection) -> list[IngredientOut]:
+    """List every ingredient in the catalogue, ordered by name."""
+    return [IngredientOut.from_domain(i) for i in repo.list_ingredients(conn)]
+
+
+@router.get('/ingredients/lookup', tags=['ingredients'], responses=NOT_FOUND)
+def lookup_ingredient(conn: Connection, name: Annotated[str, Query(description='A name or alias')]) -> IngredientOut:
+    """Find the ingredient with this name or alias, compared by name key (case, accents, spacing)."""
+    found = repo.find_ingredient(conn, name)
+    if found is None:
+        raise NotFoundError(f'no ingredient named {name!r}')
+    return IngredientOut.from_domain(found)
+
+
+@router.post('/ingredients', status_code=201, tags=['ingredients'], responses=CONFLICT)
+def create_ingredient(conn: Connection, body: IngredientIn) -> IngredientOut:
+    """Add an ingredient; 409 if its name or an alias is already taken."""
+    return IngredientOut.from_domain(repo.create_ingredient(conn, body.to_domain(_new_id())))
+
+
+@router.get('/ingredients/{ingredient_id}', tags=['ingredients'], responses=NOT_FOUND)
+def get_ingredient(conn: Connection, ingredient_id: str) -> IngredientOut:
+    """Read one ingredient."""
+    return IngredientOut.from_domain(repo.get_ingredient(conn, ingredient_id))
+
+
+@router.put('/ingredients/{ingredient_id}', tags=['ingredients'], responses=NOT_FOUND | CONFLICT)
+def update_ingredient(conn: Connection, ingredient_id: str, body: IngredientIn) -> IngredientOut:
+    """Replace an ingredient: aliases, item weights and flags left out are removed (flags become unknown)."""
+    return IngredientOut.from_domain(repo.update_ingredient(conn, body.to_domain(ingredient_id)))
+
+
+@router.delete('/ingredients/{ingredient_id}', status_code=204, tags=['ingredients'], responses=NOT_FOUND | CONFLICT)
+def delete_ingredient(conn: Connection, ingredient_id: str) -> Response:
+    """Delete an ingredient; 409 while a recipe uses it."""
+    repo.delete_ingredient(conn, ingredient_id)
+    return Response(status_code=204)
+
+
+# ---- categories ----
+
+
+@router.get('/ingredient-categories', tags=['ingredient categories'])
+def list_categories(conn: Connection) -> list[CategoryOut]:
+    """List every ingredient category, ordered by name."""
+    return [CategoryOut.from_domain(c) for c in repo.list_categories(conn)]
+
+
+@router.post('/ingredient-categories', status_code=201, tags=['ingredient categories'], responses=CONFLICT)
+def create_category(conn: Connection, body: CategoryIn) -> CategoryOut:
+    """Add a category, optionally under a parent; 409 if the name is taken."""
+    return CategoryOut.from_domain(repo.create_category(conn, body.to_domain(_new_id())))
+
+
+@router.get('/ingredient-categories/{category_id}', tags=['ingredient categories'], responses=NOT_FOUND)
+def get_category(conn: Connection, category_id: str) -> CategoryOut:
+    """Read one category."""
+    return CategoryOut.from_domain(repo.get_category(conn, category_id))
+
+
+@router.put('/ingredient-categories/{category_id}', tags=['ingredient categories'], responses=NOT_FOUND | CONFLICT)
+def update_category(conn: Connection, category_id: str, body: CategoryIn) -> CategoryOut:
+    """Rename or move a category; 409 if the name is taken or the new parent is inside it."""
+    return CategoryOut.from_domain(repo.update_category(conn, body.to_domain(category_id)))
+
+
+@router.delete(
+    '/ingredient-categories/{category_id}',
+    status_code=204,
+    tags=['ingredient categories'],
+    responses=NOT_FOUND | CONFLICT,
+)
+def delete_category(conn: Connection, category_id: str) -> Response:
+    """Delete a category; 409 while ingredients or subcategories are in it."""
+    repo.delete_category(conn, category_id)
+    return Response(status_code=204)

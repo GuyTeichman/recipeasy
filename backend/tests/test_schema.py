@@ -6,12 +6,33 @@ database (the `conn` fixture), then checks one CHECK / FOREIGN KEY / UNIQUE rule
 
 import sqlite3
 import uuid
+from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 
 from recipeasy import db
 from recipeasy.domain.catalogue import ItemSize
 from recipeasy.domain.names import name_key
+
+
+@pytest.fixture
+def schema_0002(tmp_path) -> Path:
+    """A migrations dir holding only 0001 and 0002: these tests check 0002 itself, before any data seeds."""
+    directory = tmp_path / 'migrations_to_0002'
+    directory.mkdir()
+    for migration in db.load_migrations()[:2]:
+        (directory / f'{migration.name}.sql').write_text(migration.sql, encoding='utf-8')
+    return directory
+
+
+@pytest.fixture
+def conn(tmp_path, schema_0002) -> Iterator[sqlite3.Connection]:
+    """A fresh database migrated to schema 0002 (overrides conftest's fully migrated, seeded one)."""
+    connection = db.connect(tmp_path / 'schema.db')
+    db.migrate(connection, schema_0002)
+    yield connection
+    connection.close()
 
 
 def new_id() -> str:
@@ -112,9 +133,9 @@ CORE_TABLES = {
 }
 
 
-def test_migrating_an_empty_database_gives_version_2_and_the_core_tables(tmp_path):
+def test_migrating_an_empty_database_gives_version_2_and_the_core_tables(tmp_path, schema_0002):
     conn = db.connect(tmp_path / 'fresh.db')
-    assert db.migrate(conn) == [1, 2]
+    assert db.migrate(conn, schema_0002) == [1, 2]
     assert db.schema_version(conn) == 2
     tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
     assert tables == CORE_TABLES
