@@ -25,7 +25,7 @@ uv run pytest
 uv run recipeasy              # serves http://127.0.0.1:8000/api/health
 ```
 
-Enable the git hooks once: `uvx pre-commit install`.
+Enable the git hooks once: `uv tool install pre-commit`, then `pre-commit install` in the repo root. Commits that fail ruff (lint or formatting) or the private-data checks are then blocked.
 
 ## Your data stays out of this repo
 
