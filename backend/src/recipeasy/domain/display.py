@@ -131,12 +131,9 @@ _VULGAR = {
     Fraction(1, 8): '⅛',
     Fraction(1, 4): '¼',
     Fraction(1, 3): '⅓',
-    Fraction(3, 8): '⅜',
     Fraction(1, 2): '½',
-    Fraction(5, 8): '⅝',
     Fraction(2, 3): '⅔',
     Fraction(3, 4): '¾',
-    Fraction(7, 8): '⅞',
 }
 
 
@@ -147,7 +144,11 @@ def display_quantity(
     density: float | None = None,
     weight_per_item: float | None = None,
 ) -> DisplayQuantity:
-    """Convert `quantity` to the preferred units where possible, then round and format it."""
+    """Convert `quantity` to the preferred units where possible, then round and format it.
+
+    `density` and `weight_per_item` must be positive when given: invalid values raise ValueError,
+    they are not treated as missing, so bad stored data fails loudly instead of showing a note.
+    """
     if not (math.isfinite(quantity.amount) and quantity.amount >= 0):
         raise ValueError(f'amount must be finite and not negative, got {quantity.amount!r}')
     dimension = quantity.unit.dimension

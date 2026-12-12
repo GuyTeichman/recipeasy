@@ -321,3 +321,14 @@ def test_every_unit_has_a_display_label(name):
 def test_rejects_negative_or_non_finite_amounts(amount):
     with pytest.raises(ValueError):
         display_quantity(q(amount, 'g'), AS_ENTERED)
+
+
+@pytest.mark.parametrize('density', [0.0, -0.5, float('nan')])
+def test_invalid_density_raises_rather_than_being_treated_as_missing(density):
+    with pytest.raises(ValueError):
+        display_quantity(q(1, 'cup'), METRIC_WEIGHT, density=density)
+
+
+def test_invalid_weight_per_item_raises_rather_than_being_treated_as_missing():
+    with pytest.raises(ValueError):
+        display_quantity(q(2, 'egg'), METRIC_WEIGHT, weight_per_item=0.0)
