@@ -68,6 +68,11 @@ class Recipe:
     # scale with the batch, so scaling flags it rather than changing it.
     tin_size: str | None = None
 
+    def __post_init__(self) -> None:
+        # Same rule as the schema: a yield quantity means nothing without its unit, and vice versa.
+        if (self.yield_quantity is None) != (self.yield_unit is None):
+            raise ValueError('yield_quantity and yield_unit must be given together or not at all')
+
     def input_lines(self, step: Step) -> tuple[IngredientLine, ...]:
         """The step's input lines as this recipe has them (scaled, if it was scaled); KeyError if one is missing."""
         lines = {line.id: line for line in self.lines}

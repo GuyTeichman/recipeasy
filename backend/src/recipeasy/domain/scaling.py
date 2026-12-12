@@ -20,6 +20,8 @@ Sub-recipes (#26) and display rounding (#20) are out of scope here.
 """
 
 import math
+import re
+import unicodedata
 from dataclasses import dataclass, replace
 from enum import StrEnum
 
@@ -40,6 +42,17 @@ __all__ = [
 
 # A counted result within this relative distance of a whole number is whole: 3 x (2/3) is 2.
 _WHOLE_TOLERANCE = 1e-9
+
+# A typed range of counted items: "1-2", "1 to 2", "1\u00bd\u20132", "1 1/2-3 large". The number forms
+# are mixed ("1 1/2"), slash ("1/2"), decimal with an optional vulgar fraction ("1\u00bd"), or a lone
+# vulgar fraction ("\u00bd"); mixed comes first so "1 1/2" is not read as "1".
+_FRACTIONS = '\u00bc\u00bd\u00be\u2150-\u215e'
+_NUMBER = rf'(?:\d+\s+\d+/\d+|\d+/\d+|\d+(?:\.\d+)?\s*[{_FRACTIONS}]?|[{_FRACTIONS}])'
+_SEPARATOR = r'(?:[-\u2013\u2014]|\bto\b)'
+_RANGE = re.compile(rf'\s*({_NUMBER})\s*{_SEPARATOR}\s*{_NUMBER}')
+# Anything with a separator next to a number might be a range, so one that _RANGE cannot read is
+# flagged rather than passed as clean. A hyphen inside a word ("extra-large") is not next to a number.
+_RANGE_LIKE = re.compile(rf'[\d{_FRACTIONS}]\s*{_SEPARATOR}|{_SEPARATOR}\s*[\d{_FRACTIONS}]')
 
 
 class ScalingError(ValueError):
@@ -68,6 +81,7 @@ class FlagReason(StrEnum):
     FRACTIONAL_COUNT = 'fractional_count'  # scaled, but e.g. 2.5 eggs
     LEAVENING = 'leavening'  # scaled, but leavening does not scale linearly
     UNKNOWN_UNIT = 'unknown_unit'  # not scaled: the unit is free text
+    UNREADABLE_RANGE = 'unreadable_range'  # scaled, but the typed range's low end could not be read
     TIN_SIZE = 'tin_size'  # unchanged: a bigger batch needs a bigger or another tin
     STEP_TIME_TEMPERATURE = 'step_time_temperature'  # unchanged: time and heat do not scale linearly
 
@@ -103,11 +117,48 @@ def _is_whole(value: float) -> bool:
     return math.isclose(value, round(value), rel_tol=_WHOLE_TOLERANCE)
 
 
+def _parse_number(text: str) -> float:
+    """Value of one _NUMBER match: "2", "1.5", "1/2", "1 1/2", "\u00bd", "1\u00bd"."""
+    text = text.strip()
+    if '/' in text:
+        whole, _, fraction = text.rpartition(' ')
+        numerator, denominator = fraction.split('/')
+        return (float(whole) if whole else 0.0) + int(numerator) / int(denominator)
+    if text[-1] in '0123456789':
+        return float(text)
+    return (float(text[:-1]) if text[:-1].strip() else 0.0) + unicodedata.numeric(text[-1])
+
+
+def _range_low_end(quantity_text: str | None) -> float | None:
+    """The low end of a typed range ("1-2" -> 1); None if the text is not a range; NaN if unreadable."""
+    if quantity_text is None:
+        return None
+    match = _RANGE.match(quantity_text)
+    if match is not None:
+        try:
+            return _parse_number(match.group(1))
+        except (ValueError, ZeroDivisionError):
+            return math.nan
+    return math.nan if _RANGE_LIKE.search(quantity_text) else None
+
+
+def _count_flag(line: IngredientLine, quantity: float, scaled_by: float) -> ScalingFlag | None:
+    """Flag a counted line if its scaled amount, or its typed range's scaled low end, is not whole."""
+    low = _range_low_end(line.quantity_text)
+    if low is not None and math.isnan(low):
+        return ScalingFlag(FlagTarget.LINE, line.id, FlagReason.UNREADABLE_RANGE)
+    # quantity holds a range's high end; the low end is only in the typed text, so scale it from there.
+    ends = (quantity,) if low is None else (low * scaled_by, quantity)
+    if all(_is_whole(end) for end in ends):
+        return None
+    return ScalingFlag(FlagTarget.LINE, line.id, FlagReason.FRACTIONAL_COUNT)
+
+
 def _scale_line(line: IngredientLine, factor: float) -> tuple[IngredientLine, list[ScalingFlag]]:
     if line.quantity is None:
         return line, []  # "to taste": nothing to scale
     flag = ScalingFlag(FlagTarget.LINE, line.id, FlagReason.UNKNOWN_UNIT)
-    if line.unit is None:
+    if line.unit is None or not line.unit.strip():
         counted = True  # a bare number counts items: "3 lemons"
     else:
         try:
@@ -115,13 +166,14 @@ def _scale_line(line: IngredientLine, factor: float) -> tuple[IngredientLine, li
         except UnknownUnitError:
             return line, [flag]
     quantity = line.quantity * factor
+    scaled_by = line.scaled_by * factor
     flags = []
-    if counted and not _is_whole(quantity):
-        flags.append(ScalingFlag(FlagTarget.LINE, line.id, FlagReason.FRACTIONAL_COUNT))
+    if counted and (count_flag := _count_flag(line, quantity, scaled_by)) is not None:
+        flags.append(count_flag)
     if line.leavening:
         flags.append(ScalingFlag(FlagTarget.LINE, line.id, FlagReason.LEAVENING))
     # The typed text ("1 1/2 cups", "2-3") is kept; scaled_by records that it is now out of date.
-    return replace(line, quantity=quantity, scaled_by=line.scaled_by * factor), flags
+    return replace(line, quantity=quantity, scaled_by=scaled_by), flags
 
 
 def scale(recipe: Recipe, factor: float) -> ScaleResult:
@@ -151,10 +203,8 @@ def _free_text_key(unit: str) -> str:
     return ' '.join(unit.lower().split())
 
 
-def _target_in_recipe_unit(recipe_unit: str | None, amount: float, unit: str) -> float:
+def _target_in_recipe_unit(recipe_unit: str, amount: float, unit: str) -> float:
     """Express the target amount in the recipe's yield unit, or raise IncompatibleYieldError."""
-    if recipe_unit is None:
-        raise IncompatibleYieldError(f'the recipe yield has no unit; cannot scale to {unit!r}')
     try:
         source, target = get_unit(unit), get_unit(recipe_unit)
     except UnknownUnitError:
@@ -174,5 +224,10 @@ def scale_to_yield(recipe: Recipe, amount: float, unit: str | None = None) -> Sc
     _require_positive_finite(amount, 'target yield')
     if recipe.yield_quantity is None or not recipe.yield_quantity > 0:
         raise NoYieldError(f'recipe {recipe.id!r} has no yield quantity to scale from')
+    # Recipe guarantees a yield quantity comes with a unit.
     target = amount if unit is None else _target_in_recipe_unit(recipe.yield_unit, amount, unit)
-    return scale(recipe, target / recipe.yield_quantity)
+    factor = target / recipe.yield_quantity
+    # A target equal to the yield up to float error (250 ml as 1.0566882094325938 US cups) is no change.
+    if math.isclose(factor, 1.0):
+        factor = 1.0
+    return scale(recipe, factor)

@@ -207,6 +207,78 @@ def test_bare_number_without_unit_is_a_count():
     assert result.flags == (ScalingFlag(FlagTarget.LINE, 'l-lemons', FlagReason.FRACTIONAL_COUNT),)
 
 
+def test_blank_unit_is_a_bare_count():
+    recipe = replace(cookies(), steps=(), lines=(line('l-lemons', 0, 3, '  ', 'lemon', text='3'),))
+    result = scale(recipe, 1.5)
+    assert by_id(result.recipe)['l-lemons'].quantity == approx(4.5)  # 3 lemons x 1.5 = 4.5, not left unchanged
+    assert result.flags == (ScalingFlag(FlagTarget.LINE, 'l-lemons', FlagReason.FRACTIONAL_COUNT),)
+
+
+def eggs(text: str, high: float) -> Recipe:
+    """A one-line recipe: a range of eggs; quantity holds the high end."""
+    return replace(cookies(), steps=(), lines=(line('l-eggs', 0, high, 'egg', 'egg', text=text),))
+
+
+@pytest.mark.parametrize(
+    ('text', 'high', 'factor'),
+    [
+        ('1-2', 2, 1.5),  # 1-2 eggs x 1.5 = 1.5-3: the high end is whole, the low end is not
+        ('1 to 2', 2, 1.5),  # same range in words
+        ('1\u20132 large', 2, 1.5),  # en dash, with a size word after
+        ('1/2-2', 2, 1.5),  # 1/2-2 eggs x 1.5 = 0.75-3
+        ('\u00bd-1', 1, 3),  # 1/2-1 egg x 3 = 1.5-3
+    ],
+)
+def test_counted_range_with_fractional_low_end_is_flagged(text, high, factor):
+    result = scale(eggs(text, high), factor)
+    assert by_id(result.recipe)['l-eggs'].quantity == approx(3)  # the high end is whole in every case
+    assert result.flags == (ScalingFlag(FlagTarget.LINE, 'l-eggs', FlagReason.FRACTIONAL_COUNT),)
+
+
+@pytest.mark.parametrize(
+    ('text', 'high', 'factor'),
+    [
+        ('2-4', 4, 1.5),  # 2-4 eggs x 1.5 = 3-6: both whole
+        ('1\u20132', 2, 2),  # 1-2 eggs x 2 = 2-4: both whole
+        ('2\u20144', 4, 0.5),  # em dash; 2-4 x 0.5 = 1-2
+        ('1 1/2-3', 3, 2),  # 1 1/2-3 x 2 = 3-6
+        ('½-1', 1, 2),  # 1/2-1 x 2 = 1-2
+        ('1½ to 3', 3, 2),  # 1 1/2 to 3 x 2 = 3-6
+        ('2.5-3', 3, 2),  # 2.5-3 x 2 = 5-6
+    ],
+)
+def test_counted_range_with_whole_ends_is_not_flagged(text, high, factor):
+    result = scale(eggs(text, high), factor)
+    assert by_id(result.recipe)['l-eggs'].quantity == approx(high * factor)
+    assert result.flags == ()
+
+
+def test_counted_range_low_end_uses_cumulative_factor():
+    # 1-2 eggs x 2 = 2-4 (whole), then x 0.75 = 1.5-3: the low end comes from the typed 1 x 2 x 0.75.
+    once = scale(eggs('1-2', 2), 2)
+    assert once.flags == ()
+    twice = scale(once.recipe, 0.75)
+    assert by_id(twice.recipe)['l-eggs'].quantity == approx(3)  # 2 x 2 x 0.75 = 3
+    assert twice.flags == (ScalingFlag(FlagTarget.LINE, 'l-eggs', FlagReason.FRACTIONAL_COUNT),)
+
+
+@pytest.mark.parametrize('text', ['1,5-2', 'one to 2', '2 or 3-ish', 'a-2'])
+def test_counted_range_that_cannot_be_read_is_flagged(text):
+    # Can't tell where the low end lands, so say so rather than pass it as clean.
+    result = scale(eggs(text, 2), 2)
+    assert result.flags == (ScalingFlag(FlagTarget.LINE, 'l-eggs', FlagReason.UNREADABLE_RANGE),)
+
+
+def test_hyphen_in_a_word_is_not_a_range():
+    result = scale(eggs('2 extra-large', 2), 2)  # 2 x 2 = 4: whole, and no range
+    assert result.flags == ()
+
+
+def test_range_on_a_weight_is_not_checked():
+    recipe = replace(cookies(), steps=(), lines=(line('l-flour', 0, 300, 'g', 'flour', text='250-300'),))
+    assert scale(recipe, 1.5).flags == ()  # 375-450 g: fractional grams are fine anyway
+
+
 def test_fractional_weight_is_not_flagged():
     recipe = replace(cookies(), steps=(), lines=(line('l-flour', 0, 125, 'g', 'flour'),))
     result = scale(recipe, 1.25)
@@ -351,11 +423,41 @@ def test_incompatible_yield_units_raise(recipe_unit, target_unit):
         scale_to_yield(recipe, 36, target_unit)
 
 
-def test_yield_without_unit_needs_target_without_unit():
-    recipe = replace(cookies(), yield_unit=None)  # "makes 24"
-    assert scale_to_yield(recipe, 36).factor == approx(1.5)
-    with pytest.raises(IncompatibleYieldError):
-        scale_to_yield(recipe, 36, 'cookies')
+@pytest.mark.parametrize(
+    ('yield_quantity', 'yield_unit'),
+    [
+        (24, None),  # "makes 24" of what? The schema needs both or neither.
+        (None, 'cookies'),
+    ],
+)
+def test_yield_quantity_and_unit_come_together(yield_quantity, yield_unit):
+    with pytest.raises(ValueError):
+        Recipe(id='r-x', title='X', yield_quantity=yield_quantity, yield_unit=yield_unit)
+
+
+def test_label_only_yield_is_valid_but_cannot_be_scaled_to():
+    recipe = Recipe(id='r-x', title='X', yield_label='one tray')
+    assert scale(recipe, 2).recipe.yield_label == 'one tray'
+    with pytest.raises(NoYieldError):
+        scale_to_yield(recipe, 2, 'trays')
+
+
+def test_target_equal_to_yield_after_float_round_trip_is_a_no_op():
+    sauce = Recipe(
+        id='r-sauce',
+        title='Sauce',
+        yield_quantity=250,
+        yield_unit='ml',
+        tin_size='1 l jug',
+        lines=(line('l-stock', 0, 200, 'ml', 'stock'),),
+        steps=(Step(id='s-simmer', position=0, text='Simmer.', duration_s=600),),
+    )
+    # 1.0566882094325938 US cup x 236.5882365 ml = 250 ml, but 250.00000000000003 in floats:
+    # the factor is 1 up to float error, so nothing changes and nothing is flagged.
+    result = scale_to_yield(sauce, 1.0566882094325938, 'us_cup')
+    assert result.factor == 1.0
+    assert result.recipe == sauce
+    assert result.flags == ()
 
 
 @pytest.mark.parametrize('target', [0, -12, math.nan, math.inf])
@@ -382,4 +484,14 @@ def test_domain_module_has_no_framework_or_db_imports(module):
             imported.update(alias.name.split('.')[0] for alias in node.names)
         elif isinstance(node, ast.ImportFrom) and node.module:
             imported.add(node.module.split('.')[0])
-    assert imported <= {'dataclasses', 'enum', 'math', 'typing', 'collections', 'recipeasy', '__future__'}
+    assert imported <= {
+        'dataclasses',
+        'enum',
+        'math',
+        're',
+        'unicodedata',
+        'typing',
+        'collections',
+        'recipeasy',
+        '__future__',
+    }
