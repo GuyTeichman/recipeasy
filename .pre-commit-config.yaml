@@ -24,7 +24,9 @@ repos:
     rev: v6.0.0
     hooks:
       - id: check-added-large-files
-        args: [--maxkb=500]
+        # --enforce-all: without it the hook only checks files staged in this run, so in CI (nothing
+        # staged) it could never fail.
+        args: [--maxkb=500, --enforce-all]
       - id: end-of-file-fixer
       - id: trailing-whitespace
   - repo: local
