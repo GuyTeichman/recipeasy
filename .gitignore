@@ -1,0 +1,42 @@
+# ---- Private data: never commit ----
+# Recipe database, photos, import originals, backups, exports
+data/
+**/data/
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.sqlite-*
+backups/
+exports/
+uploads/
+media/
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/
+
+# ---- Front end (web/) ----
+node_modules/
+.svelte-kit/
+web/build/
+
+# ---- Editors / OS ----
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
