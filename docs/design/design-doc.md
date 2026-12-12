@@ -233,17 +233,17 @@ The Cooking for Engineers chart needs no new data: it is a second view of the st
 
 ## Open questions and build phases
 
-The build runs in five phases, each usable on its own. Open questions are tracked as decision issues.
+The build runs in five phases, each usable on its own. Open questions are tracked as decision issues under #1; phases are #2–#6.
 
 **Open questions**
 
 - [x] Which language is most comfortable: Python, TypeScript, or either? → Python (ADR-0001)
-- [ ] Is there an always-on device at home, or should this run on a rented server?
-- [ ] Does it need to work offline in the kitchen, or is a connection always available?
-- [ ] Is anyone else going to use it, even read-only?
-- [ ] Which diet and allergen tags matter enough to derive automatically?
-- [ ] Should a variant be able to build on another variant?
-- [ ] Front end: SvelteKit or React?
+- [ ] Is there an always-on device at home, or should this run on a rented server? (#8)
+- [ ] Does it need to work offline in the kitchen, or is a connection always available? (#9)
+- [ ] Is anyone else going to use it, even read-only? (#10)
+- [ ] Which diet and allergen tags matter enough to derive automatically? (#11)
+- [ ] Should a variant be able to build on another variant? (#12)
+- [ ] Front end: SvelteKit or React? (#7)
 
 **Build phases**
 

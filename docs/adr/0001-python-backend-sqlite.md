@@ -14,7 +14,7 @@ Python), plus a phone-friendly UI that may work offline. It has one user.
 - SQLite as the only database: one file, FTS5 for search, JSON support, trivial backup.
 - A separate installable web front end in `web/`. SvelteKit is the leaning (less boilerplate,
   simpler offline/installable setup); React remains an option for its richer component
-  ecosystem. Decide before phase 1's recipe view.
+  ecosystem. Decide before phase 1's recipe view (#7).
 
 ## Alternatives considered
 
