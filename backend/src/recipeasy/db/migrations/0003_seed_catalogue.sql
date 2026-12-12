@@ -54,8 +54,8 @@ INSERT INTO ingredient (id, name, name_key, category_id, density_g_per_ml, densi
   ('b8073b7c-4616-45a6-8bf3-09c19f21a706', 'Plain yogurt', 'plain yogurt', 'cbb4a47b-1919-4f85-8aa4-2eaa06cef714', 1.036, 'USDA FoodData Central, SR Legacy FDC ID 171284 (Yogurt, plain, whole milk): 1 cup (8 fl oz) = 245 g; 1 US cup = 236.588 ml', NULL, 0),
   ('0c5a3c41-f678-4307-abc6-422b00cad81b', 'Cream cheese', 'cream cheese', '6b9d87eb-465a-4954-8ff3-aa59bc5e2106', 0.981, 'USDA FoodData Central, SR Legacy FDC ID 173418 (Cheese, cream): 1 cup = 232 g; 1 US cup = 236.588 ml', NULL, 0),
   ('a3a6b963-6907-4629-95a0-320bde2fd067', 'Egg', 'egg', '4adbe0c3-8749-4ef1-97d1-bc84f8cde474', 1.027, 'USDA FoodData Central, SR Legacy FDC ID 171287 (Egg, whole, raw, fresh): 1 cup (4.86 large eggs) = 243 g; 1 US cup = 236.588 ml', 'l', 0),
-  ('e8683088-8ea9-43c2-8126-c70777236012', 'Egg white', 'egg white', '4adbe0c3-8749-4ef1-97d1-bc84f8cde474', 1.027, 'USDA FoodData Central, SR Legacy FDC ID 172183 (Egg, white, raw, fresh): 1 cup = 243 g; 1 US cup = 236.588 ml', NULL, 0),
-  ('2a3ae74a-bfd0-4927-b3a9-64ab6458da4b', 'Egg yolk', 'egg yolk', '4adbe0c3-8749-4ef1-97d1-bc84f8cde474', 1.027, 'USDA FoodData Central, SR Legacy FDC ID 172184 (Egg, yolk, raw, fresh): 1 cup = 243 g; 1 US cup = 236.588 ml', NULL, 0),
+  ('e8683088-8ea9-43c2-8126-c70777236012', 'Egg white', 'egg white', '4adbe0c3-8749-4ef1-97d1-bc84f8cde474', 1.027, 'USDA FoodData Central, SR Legacy FDC ID 172183 (Egg, white, raw, fresh): 1 cup = 243 g; 1 US cup = 236.588 ml', 'l', 0),
+  ('2a3ae74a-bfd0-4927-b3a9-64ab6458da4b', 'Egg yolk', 'egg yolk', '4adbe0c3-8749-4ef1-97d1-bc84f8cde474', 1.027, 'USDA FoodData Central, SR Legacy FDC ID 172184 (Egg, yolk, raw, fresh): 1 cup = 243 g; 1 US cup = 236.588 ml', 'l', 0),
   ('33b406e9-619c-4cfd-8344-1da1fdb8a231', 'Baking soda', 'baking soda', '20485708-f76b-4793-b829-289fe6972b76', 0.933, 'USDA FoodData Central, SR Legacy FDC ID 175040 (Leavening agents, baking soda): 1 tsp = 4.6 g; 1 US tsp = 4.92892 ml', NULL, 1),
   ('7d0b4883-eb0e-46f9-b29c-65b6dd10fd4b', 'Baking powder', 'baking powder', '20485708-f76b-4793-b829-289fe6972b76', 0.933, 'USDA FoodData Central, SR Legacy FDC ID 172804 (Leavening agents, baking powder, double-acting, straight phosphate): 1 tsp = 4.6 g; 1 US tsp = 4.92892 ml', NULL, 1),
   ('5050b32b-81b3-4a50-bb3b-e4fae162369b', 'Active dry yeast', 'active dry yeast', '20485708-f76b-4793-b829-289fe6972b76', 0.812, 'USDA FoodData Central, SR Legacy FDC ID 175043 (Leavening agents, yeast, baker''s, active dry): 1 tbsp = 12 g; 1 US tbsp = 14.7868 ml', NULL, 1),
@@ -109,9 +109,10 @@ INSERT INTO ingredient_alias (alias_key, alias, ingredient_id) VALUES
 -- weight per dozen, in shell). USDA publishes a measured edible-portion weight (out of shell) for
 -- each of these sizes, which EU sizing (in-shell weight bands, S < 53 g ... XL >= 73 g) does not,
 -- so it is the only convention with a citable per-size edible weight. Egg weights per size depend
--- on the region the recipe comes from; that is a known gap handled in a follow-up issue.
+-- on the region the recipe comes from; that is a known gap, tracked in #67.
 -- Egg white and yolk: USDA gives a large egg only; other sizes stay unknown (no row).
--- Egg's default size is large, the size US recipes assume when none is named.
+-- Egg's default size is large, the size US recipes assume when none is named. Egg white and yolk
+-- default to large too: it is their only weight, so an unsized "4 egg whites" still converts.
 INSERT INTO ingredient_item_weight (ingredient_id, size, weight_g, source) VALUES
   ('a3a6b963-6907-4629-95a0-320bde2fd067', 's', 38, 'USDA FoodData Central, SR Legacy FDC ID 171287 (Egg, whole, raw, fresh): 1 small = 38 g'),
   ('a3a6b963-6907-4629-95a0-320bde2fd067', 'm', 44, 'USDA FoodData Central, SR Legacy FDC ID 171287 (Egg, whole, raw, fresh): 1 medium = 44 g'),

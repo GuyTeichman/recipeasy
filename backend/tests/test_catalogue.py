@@ -116,3 +116,38 @@ def test_unknown_default_item_size_is_rejected():
 def test_unknown_item_weight_size_is_rejected():
     with pytest.raises(ValueError):
         Ingredient(id=new_id(), name='Egg', item_weights={'medium': ItemWeight(53.0)})
+
+
+# ---- weight per item for a line: the line's size, else the ingredient's default, else EACH ----
+
+
+def _sized_egg(**fields) -> Ingredient:
+    return Ingredient(
+        id=new_id(),
+        name='Quail egg',
+        item_weights={ItemSize.EACH: ItemWeight(9.0), ItemSize.M: ItemWeight(10.0), ItemSize.L: ItemWeight(12.0)},
+        **fields,
+    )
+
+
+def test_weight_per_item_uses_the_lines_own_size_first():
+    assert _sized_egg(default_item_size=ItemSize.L).weight_per_item(ItemSize.M) == 10.0
+
+
+def test_weight_per_item_falls_back_to_the_ingredients_default_size():
+    assert _sized_egg(default_item_size=ItemSize.L).weight_per_item(None) == 12.0
+
+
+def test_weight_per_item_falls_back_to_each_without_a_default():
+    assert _sized_egg().weight_per_item(None) == 9.0
+
+
+def test_weight_per_item_for_a_size_with_no_weight_is_unknown_never_another_size():
+    # Only s is missing here; a guess from a neighbouring size would be a claim the data can't support.
+    assert _sized_egg(default_item_size=ItemSize.L).weight_per_item(ItemSize.S) is None
+    assert Ingredient(id=new_id(), name='Lemon').weight_per_item(None) is None
+
+
+def test_weight_per_item_accepts_a_size_given_as_text():
+    # Recipe lines (recipe.IngredientLine) carry the size as a plain 'each'/'s'/... string.
+    assert _sized_egg().weight_per_item('l') == 12.0

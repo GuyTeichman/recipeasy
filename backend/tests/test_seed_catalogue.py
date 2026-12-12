@@ -11,6 +11,8 @@ import pytest
 from recipeasy import db
 from recipeasy.domain.catalogue import ItemSize, ItemWeight
 from recipeasy.domain.names import name_key
+from recipeasy.domain.recipe import IngredientLine
+from recipeasy.domain.units import GRAM, Quantity, get_unit, normalise
 from recipeasy.repositories import catalogue as repo
 
 US_CUP_ML = 236.5882365
@@ -99,6 +101,26 @@ def test_egg_white_and_yolk_are_separate_ingredients_with_a_large_weight_only(co
         )
     }
     assert len({white.id, yolk.id, seeded(conn, 'Egg').id}) == 3
+    # Large is their only weight, so it is also their default: an unsized "4 egg whites" must use it.
+    assert white.default_item_size is ItemSize.L
+    assert yolk.default_item_size is ItemSize.L
+
+
+@pytest.mark.parametrize(
+    ('name', 'count', 'grams'),
+    [
+        ('Egg white', 4, 4 * 33),  # USDA: 1 large egg white = 33 g
+        ('Egg yolk', 3, 3 * 17),  # USDA: 1 large egg yolk = 17 g
+        ('Egg', 2, 2 * 50),  # USDA: 1 large egg = 50 g
+    ],
+)
+def test_unsized_count_line_converts_to_grams_through_the_default_size(conn, name, count, grams):
+    ingredient = seeded(conn, name)
+    line = IngredientLine(id='line-1', position=1, quantity=count, unit='piece', ingredient_id=ingredient.id)
+    assert line.item_size is None  # the recipe names no size
+    weight = ingredient.weight_per_item(line.item_size)
+    normalised = normalise(Quantity(line.quantity, get_unit(line.unit)), weight_per_item=weight)
+    assert normalised == Quantity(grams, GRAM)
 
 
 def test_leavening_is_set_on_leavening_agents_only(conn):
