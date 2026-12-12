@@ -26,8 +26,8 @@ is settled or sharpened.
 | **Resolved recipe** | The flattened result for one base or one named variant: final lines, derived tags, search text, times. The only thing search reads. Rebuilt on change. |
 | **Needs review** | State of a variant whose patch targets a line or step the base no longer has. Its derived tags are hidden until it's fixed. |
 | **Manual tag** | A tag set by hand (type, cuisine, occasion). Set on the base, inherited by variants, which may add or remove them. |
-| **Derived tag** | A diet/allergen tag (vegan, gluten free, kosher, …) computed from the flags of the resolved ingredients. *No* when a recorded *yes* fails it; *yes* only when every flag it reads is recorded and none fails it; otherwise **unknown**. Kosher, Kosher for Passover and Halal assume suitably sourced ingredients. |
-| **Meat/dairy/parve** | A recipe's kosher label from the `meat` and `dairy` flags: meat, dairy, parve (both recorded *no* for every ingredient), or meat and dairy (fails Kosher). |
+| **Derived tag** | A diet/allergen tag (vegan, gluten free, kosher, …) computed from the flags of the resolved ingredients. *No* when a recorded *yes* fails it; *yes* only when every flag it reads is recorded and none fails it; otherwise **unknown**. A recipe with no ingredient lines is unknown. Kosher, Kosher for Passover and Halal assume suitably sourced ingredients. |
+| **Meat/dairy/parve** | A recipe's kosher label from the `meat` and `dairy` flags: meat and dairy (fails Kosher), meat or dairy (only when the other flag is recorded *no* for every ingredient), parve (both recorded *no* everywhere), else unknown. |
 | **Kitniyot setting** | Whether Kosher for Passover also excludes kitniyot (rice, corn, legumes). On by default (Ashkenazi custom). |
 | **Import job** | One capture (URL, PDF, photo, typed text) plus its original, the extracted draft, and its review status. |
 | **Draft** | The structured, unsaved form of an import, reviewed beside the original before saving. |

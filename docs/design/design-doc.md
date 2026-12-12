@@ -119,7 +119,7 @@ Search reads only the resolved recipe table, so a base and each of its variants 
 
 - Manual tags (type, cuisine, occasion) are set on the base and inherited; a variant can add or remove them.
 - Diet and allergen tags are derived from the resolved ingredients, including sub-recipes; the list is under [Derived tags](#derived-tags).
-- If any ingredient in a recipe is unclassified, its diet tags read "unknown", never a positive claim.
+- If any ingredient in a recipe is unclassified, a diet tag can read "no" or "unknown", never "yes".
 - Optional ingredients count towards exclusion, shown as "contains optional nuts".
 
 **Derived tags**
@@ -130,19 +130,19 @@ Decided in #11. Each tag is computed from per-ingredient **flags**. A flag is re
 |---|---|
 | `meat` | Flesh, fat, stock or bones of land animals and birds (lard, suet, chicken stock) |
 | `fish` | Fish and fish products (anchovy, fish sauce) |
-| `shellfish` | Crustaceans and molluscs |
-| `slaughter_byproduct` | Other products that need an animal killed: gelatin, animal rennet, carmine (E120), isinglass |
-| `animal_derived` | Any animal product: everything above, plus dairy, egg, honey. Saving an ingredient with any of `meat`, `fish`, `shellfish`, `slaughter_byproduct`, `dairy` or `egg` set to *yes* also sets this to *yes* |
+| `shellfish` | Crustaceans and molluscs and their products (oyster sauce, shrimp paste, crab stock) |
+| `slaughter_byproduct` | Other products that need an animal killed: gelatin, animal rennet, blood, isinglass, insects (carmine E120, cricket flour) |
+| `animal_derived` | Any animal product: everything above, plus dairy, egg, honey. Saving an ingredient with any of `meat`, `fish`, `shellfish`, `slaughter_byproduct`, `dairy` or `egg` set to *yes* fills this in as *yes* if unknown, and refuses it as *no* |
 | `dairy` | Milk and milk products (butter, cheese, whey, casein) |
 | `egg` | Eggs and egg products |
 | `gluten` | Wheat, barley, rye, spelt and their products; oats unless certified gluten-free |
 | `peanut` | Peanuts and peanut products |
-| `tree_nut` | Almond, hazelnut, walnut, cashew, pecan, pistachio, macadamia, Brazil nut and their products; not coconut |
+| `tree_nut` | Tree nuts and their products, for example almond, hazelnut, walnut, cashew, pecan, pistachio, macadamia, Brazil nut, pine nut, chestnut. Examples, not an exhaustive list. Not coconut |
 | `soy` | Soy and soy products |
 | `sesame` | Sesame and sesame products (tahini, halva) |
-| `alcohol` | Contains alcohol, including extracts made with it (vanilla extract) |
-| `not_kosher` | Forbidden whatever the sourcing: pork, shellfish, fish without fins and scales, insects (carmine), blood |
-| `not_halal` | Forbidden whatever the sourcing: pork and its products (lard, pork gelatin), blood, carnivorous animals |
+| `alcohol` | Contains alcohol: drinks, extracts made with it (vanilla extract), and wine or spirits used in cooking, even if cooked off. A condiment counts if its label lists alcohol. Vinegar does not count |
+| `not_kosher` | Forbidden whatever the sourcing: non-kosher species (pork, rabbit, horse, birds of prey, reptiles, amphibians), shellfish, fish without fins and scales, insects (carmine), blood, and products of any of these (their milk, eggs, roe, fat, gelatin) |
+| `not_halal` | Forbidden whatever the sourcing: pork, carnivorous animals and birds of prey, donkeys and mules, blood, insects (carmine), and products of any of these (lard, pork gelatin) |
 | `chametz` | The five grains (wheat, barley, rye, oats, spelt) and their products, malt, sourdough starter, grain alcohol. Not matzah, matzah meal or matzah cake meal |
 | `kitniyot` | Rice, corn (including cornstarch, so most baking powder), legumes including soy and peanuts, and other seeds by Ashkenazi custom |
 
@@ -150,28 +150,31 @@ Decided in #11. Each tag is computed from per-ingredient **flags**. A flag is re
 |---|---|---|
 | Vegetarian | `meat`, `fish`, `shellfish`, `slaughter_byproduct` | any is *yes* |
 | Pescatarian | `meat`, `slaughter_byproduct` | any is *yes* |
-| Vegan | `animal_derived` | it is *yes* |
+| Vegan | `animal_derived`, and the six flags that imply it | any is *yes*. Checked when the tag is computed, so a stale `animal_derived` (e.g. from an old export) can't make butter vegan. *Yes* needs `animal_derived` recorded *no* |
 | Gluten free, dairy free, egg free, peanut free, tree-nut free, soy free, sesame free, fish free, shellfish free | the matching flag | it is *yes* |
 | Alcohol free | `alcohol` | it is *yes* |
 | Kosher | `not_kosher`, `shellfish`, `meat`, `dairy`, `fish` | `not_kosher` or `shellfish` is *yes*, or the recipe has both `meat` and `dairy`, or both `meat` and `fish` |
-| Kosher for Passover | the Kosher flags, plus `chametz` and `kitniyot` | Kosher fails, or `chametz` is *yes*, or `kitniyot` is *yes* while the kitniyot setting is on |
+| Kosher for Passover | the Kosher flags, plus `chametz`, plus `kitniyot` only while the kitniyot setting is on | Kosher fails, or `chametz` is *yes*, or the setting is on and `kitniyot` is *yes* |
 | Halal | `not_halal`, `alcohol` | either is *yes* (strict: any alcohol, including vanilla extract) |
 
 Meat, dairy or parve is a label, not a yes/no tag:
-- **Meat** if any ingredient has `meat` = *yes*.
-- **Dairy** if any ingredient has `dairy` = *yes*.
-- **Parve** only if every ingredient has both flags recorded as *no*. Fish and egg are parve.
-- A recipe with both meat and dairy is labelled *meat and dairy* and fails Kosher.
+- **Meat and dairy** if some ingredient has `meat` = *yes* and some has `dairy` = *yes*. It fails Kosher.
+- **Meat** if some ingredient has `meat` = *yes* and every ingredient has `dairy` recorded *no*.
+- **Dairy** if some ingredient has `dairy` = *yes* and every ingredient has `meat` recorded *no*.
+- **Parve** if every ingredient has both flags recorded *no*. Fish and egg are parve.
+- **Unknown** otherwise, e.g. dairy with an unclassified ingredient that might be meat.
 
 How a tag's value is decided, over the resolved ingredients (sub-recipes flattened, optional lines included):
 - **No:** a recorded *yes* triggers a fail rule. This may be shown even when other ingredients are unknown, because it rests only on recorded facts.
 - **Yes:** every ingredient has every flag the tag reads recorded, and no fail rule triggers.
-- **Unknown:** anything else. A line without a catalogue ingredient counts as unknown on every flag.
+- **Unknown:** anything else, including a recipe with no resolved ingredient lines. An empty recipe never reads *yes*.
 
 Further rules:
 - **Sourcing.** Kosher, Kosher for Passover and Halal are judged on ingredients alone. They assume the cook sources each ingredient to that standard (certified cheese, halal meat). The recipe page says "assumes suitably sourced ingredients" beside them.
 - **Method is not checked.** Steps are free text, so the app can't check a rule about method, such as matzah baked within 18 minutes. Flour from the five grains is therefore always chametz. Home-made matzah reads as not Kosher for Passover: wrong, but in the safe direction.
-- **Kitniyot** is a setting: on (Ashkenazi custom) by default, off (Sephardi custom).
+- **Kitniyot** is an app setting: on (Ashkenazi custom) by default, off (Sephardi custom). It is stored in the database and included in export. Changing it rebuilds every resolved recipe.
+- **Flags are classified directly.** Apart from the `animal_derived` rule above, no flag is filled in from another; for example, `soy` = *yes* does not set `kitniyot`. A missing value reads unknown, so nothing unsafe follows.
+- **Pescatarian fails on fish gelatin and isinglass** because they sit under `slaughter_byproduct`. That is wrong in the safe direction, and accepted.
 - **Gebrochts** is not tracked.
 - **Kitchen practice is out of scope:** separate meat and dairy equipment, waiting times, checking eggs.
 - **Adding flags later is safe.** A new flag starts unknown for every ingredient, so tags that read it show unknown until ingredients are classified. EU-only allergens (celery, mustard, lupin, sulphites), low-FODMAP and keto are not derived for now.
@@ -270,7 +273,7 @@ The app is private by default, treats everything it imports as untrusted, and ne
 
 **Food safety**
 
-- Diet and allergen tags are derived, show "unknown" when data is missing, and are hidden on variants that need review.
+- Diet and allergen tags are derived, never read "yes" when data is missing, and are hidden on variants that need review.
 - Imports are reviewed against the original before saving.
 - The app states that derived tags depend on how ingredients are classified and do not cover traces or brand differences.
 
