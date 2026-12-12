@@ -1,0 +1,323 @@
+"""Tests for quantity display: unit preference, rounding, fractions and labels.
+
+Expected values are worked out by hand from the exact unit definitions (see test_units.py):
+  1 US cup = 236.5882365 ml, 1 US tbsp = 14.78676478125 ml, 1 US tsp = 4.92892159375 ml,
+  1 oz = 28.349523125 g, 1 lb = 453.59237 g, 1 UK cup = 284.130625 ml.
+"""
+
+import pytest
+
+from recipeasy.domain.display import DisplayNote, DisplayPreference, DisplayQuantity, display_quantity
+from recipeasy.domain.units import UNITS, Quantity, get_unit
+
+AS_ENTERED = DisplayPreference.AS_ENTERED
+METRIC_WEIGHT = DisplayPreference.METRIC_WEIGHT
+METRIC_VOLUME = DisplayPreference.METRIC_VOLUME
+
+
+def q(amount, unit_name):
+    return Quantity(amount, get_unit(unit_name))
+
+
+def text(amount, unit_name, preference=AS_ENTERED, **kwargs):
+    return display_quantity(q(amount, unit_name), preference, **kwargs).text
+
+
+# --- metric rounding: grams --------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ('grams', 'expected'),
+    [
+        # >= 10 g: whole grams (a kitchen scale reads 1 g).
+        (125.39, '125 g'),
+        (125.5, '126 g'),  # half rounds up, not to even
+        (10.2, '10 g'),
+        (999.4, '999 g'),
+        # 1-10 g: nearest 0.5 g (salt, yeast: 0.5 g is >= 5 % there).
+        (2.3, '2.5 g'),  # 2.3 is 0.2 from 2.5, 0.3 from 2.0
+        (2.2, '2 g'),
+        (2.25, '2.5 g'),  # half-step rounds up
+        (7, '7 g'),
+        (9.8, '10 g'),
+        (1, '1 g'),
+        # < 1 g: nearest 0.1 g (saffron, xanthan on a pocket scale).
+        (0.34, '0.3 g'),
+        (0.25, '0.3 g'),
+        (0.97, '1 g'),
+        (0.05, '0.1 g'),
+    ],
+)
+def test_grams_rounding(grams, expected):
+    assert text(grams, 'g') == expected
+
+
+@pytest.mark.parametrize(
+    ('grams', 'expected'),
+    [
+        # >= 1000 g after rounding: kilograms to 0.01 kg (10 g, <= 1 %), trailing zeros dropped.
+        (1000, '1 kg'),
+        (999.6, '1 kg'),  # rounds to 1000 g, so it is shown as kg
+        (1250, '1.25 kg'),
+        (1234, '1.23 kg'),
+        (1235, '1.24 kg'),  # half rounds up
+        (1500, '1.5 kg'),
+        (12345, '12.35 kg'),  # 12.345 -> 12.35
+    ],
+)
+def test_large_mass_switches_to_kilograms(grams, expected):
+    assert text(grams, 'g') == expected
+
+
+def test_kilograms_as_entered_that_are_small_are_shown_in_grams():
+    # 0.25 kg = 250 g; g vs kg is chosen by size, within the metric system.
+    assert text(0.25, 'kg') == '250 g'
+
+
+def test_tiny_nonzero_mass_is_never_shown_as_zero():
+    result = display_quantity(q(0.02, 'g'), AS_ENTERED)
+    assert result.text == '<0.1 g'
+    assert result.less_than is True
+    assert result.amount == 0.1
+    assert result.unit == get_unit('g')
+
+
+def test_zero_is_shown_as_zero():
+    result = display_quantity(q(0, 'g'), AS_ENTERED)
+    assert result.text == '0 g'
+    assert result.less_than is False
+    assert result.amount == 0
+
+
+# --- metric rounding: millilitres ---------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ('ml', 'expected'),
+    [
+        (236.5882365, '237 ml'),
+        (12.4, '12 ml'),
+        (4.92892159375, '5 ml'),  # 1 tsp: 0.5 ml step -> 5.0
+        (1.23, '1 ml'),  # 1/4 tsp: 1.23 -> 1.0
+        (2.46, '2.5 ml'),
+        (0.62, '0.6 ml'),  # 1/8 tsp: 0.616 -> 0.6
+        (1000, '1 l'),
+        (1500, '1.5 l'),
+        (2365.882365, '2.37 l'),
+    ],
+)
+def test_millilitre_rounding(ml, expected):
+    assert text(ml, 'ml') == expected
+
+
+def test_tiny_nonzero_volume_is_never_shown_as_zero():
+    result = display_quantity(q(0.01, 'ml'), AS_ENTERED)
+    assert (result.text, result.less_than, result.amount) == ('<0.1 ml', True, 0.1)
+
+
+# --- fractions: spoons, cups, imperial ----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ('amount', 'expected'),
+    [
+        (1, '1 tsp'),
+        (0.5, '½ tsp'),
+        (0.25, '¼ tsp'),
+        (0.125, '⅛ tsp'),
+        (0.75, '¾ tsp'),
+        (1.5, '1½ tsp'),
+        (2, '2 tsp'),
+        (0.3, '¼ tsp'),  # 0.05 from ¼, 0.2 from ½; spoon sets have no ⅓
+        (0.4, '½ tsp'),  # 0.1 from ½, 0.15 from ¼
+        (0.95, '1 tsp'),  # 0.05 from 1, 0.2 from ¾
+        (2.9, '3 tsp'),
+        (0.0625, '⅛ tsp'),  # exactly halfway between 0 and ⅛: ties go up
+    ],
+)
+def test_teaspoons_snap_to_spoon_fractions(amount, expected):
+    assert text(amount, 'tsp') == expected
+
+
+def test_tablespoons_use_spoon_fractions():
+    assert text(1.75, 'tbsp') == '1¾ tbsp'
+    assert text(0.33, 'tbsp') == '¼ tbsp'  # no ⅓ spoon: 0.08 from ¼, 0.17 from ½
+
+
+def test_tiny_spoon_amount_is_less_than_the_smallest_fraction():
+    # 0.05 tsp is nearer 0 than ⅛, but it is not nothing.
+    result = display_quantity(q(0.05, 'tsp'), AS_ENTERED)
+    assert (result.text, result.less_than, result.amount) == ('<⅛ tsp', True, 0.125)
+
+
+@pytest.mark.parametrize(
+    ('amount', 'expected'),
+    [
+        (1, '1 cup'),
+        (2, '2 cups'),
+        (0.5, '½ cup'),
+        (1 / 3, '⅓ cup'),
+        (0.333, '⅓ cup'),
+        (2 / 3, '⅔ cup'),
+        (0.25, '¼ cup'),
+        (0.75, '¾ cup'),
+        (0.125, '⅛ cup'),
+        (1.5, '1½ cups'),
+        (2.6, '2⅔ cups'),  # 0.067 from ⅔, 0.1 from ½
+        (1.3, '1⅓ cups'),  # 0.033 from ⅓, 0.05 from ¼
+    ],
+)
+def test_cups_snap_to_measuring_cup_fractions(amount, expected):
+    assert text(amount, 'cup') == expected
+
+
+def test_uk_cups_are_labelled_as_uk():
+    assert text(1, 'uk cup') == '1 UK cup'
+    assert text(1.5, 'uk cup') == '1½ UK cups'
+
+
+@pytest.mark.parametrize(
+    ('amount', 'unit', 'expected'),
+    [
+        (2.3, 'oz', '2¼ oz'),
+        (1.6, 'lb', '1½ lb'),  # 0.1 from ½, 0.15 from ¾
+        (0.4, 'fl oz', '½ fl oz'),
+        (1, 'uk fl oz', '1 UK fl oz'),
+        (1, 'pint', '1 pint'),
+        (2.5, 'pint', '2½ pints'),
+        (0.5, 'uk pint', '½ UK pint'),
+    ],
+)
+def test_imperial_units_snap_to_quarters(amount, unit, expected):
+    assert text(amount, unit) == expected
+
+
+def test_fraction_amount_is_the_snapped_value():
+    result = display_quantity(q(0.3, 'cup'), AS_ENTERED)  # 0.033 from ⅓, 0.05 from ¼
+    assert result.text == '⅓ cup'
+    assert result.amount == pytest.approx(1 / 3)
+    assert result.unit == get_unit('cup')
+    assert result.less_than is False
+    assert result.note is None
+
+
+# --- counted items ------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ('amount', 'unit', 'expected'),
+    [
+        (1, 'egg', '1 egg'),
+        (3, 'egg', '3 eggs'),
+        (0.5, 'egg', '½ egg'),
+        (1.5, 'egg', '1½ eggs'),
+        (2.2, 'egg', '2 eggs'),
+        (2.3, 'egg', '2½ eggs'),  # 0.2 from ½, 0.3 from 0
+        (1, 'clove', '1 clove'),
+        (4, 'clove', '4 cloves'),
+        (1, 'piece', '1 piece'),
+        (2, 'piece', '2 pieces'),
+    ],
+)
+def test_counted_items_are_whole_or_half(amount, unit, expected):
+    assert text(amount, unit) == expected
+
+
+def test_tiny_count_is_less_than_half():
+    result = display_quantity(q(0.2, 'egg'), AS_ENTERED)
+    assert (result.text, result.less_than) == ('<½ egg', True)
+
+
+# --- preference: metric weight ------------------------------------------------------------------
+
+
+def test_metric_weight_converts_volume_with_density():
+    # 1 US cup flour at 0.53 g/ml -> 236.5882365 * 0.53 = 125.3917653 g -> '125 g'
+    result = display_quantity(q(1, 'cup'), METRIC_WEIGHT, density=0.53)
+    assert result == DisplayQuantity(amount=125, unit=get_unit('g'), text='125 g', less_than=False, note=None)
+
+
+def test_metric_weight_converts_imperial_mass_without_density():
+    # 8 oz = 8 * 28.349523125 = 226.796185 g -> '227 g'
+    assert text(8, 'oz', METRIC_WEIGHT) == '227 g'
+    # 2.5 lb = 1133.980925 g -> 1.133980925 kg -> '1.13 kg'
+    assert text(2.5, 'lb', METRIC_WEIGHT) == '1.13 kg'
+
+
+def test_metric_weight_converts_counted_items_with_weight_per_item():
+    # 3 eggs at 50 g each = 150 g
+    assert text(3, 'egg', METRIC_WEIGHT, weight_per_item=50) == '150 g'
+
+
+def test_metric_weight_small_spoon_amount():
+    # 1/4 tsp salt at 1.2 g/ml -> 4.92892159375 / 4 * 1.2 = 1.478676478 g -> 0.5 g step -> '1.5 g'
+    assert text(0.25, 'tsp', METRIC_WEIGHT, density=1.2) == '1.5 g'
+
+
+def test_metric_weight_without_density_falls_back_to_as_entered_with_a_note():
+    result = display_quantity(q(1.5, 'cup'), METRIC_WEIGHT)
+    assert result == DisplayQuantity(
+        amount=1.5, unit=get_unit('cup'), text='1½ cups', less_than=False, note=DisplayNote.MISSING_DENSITY
+    )
+
+
+def test_metric_weight_without_weight_per_item_falls_back_with_a_note():
+    result = display_quantity(q(3, 'egg'), METRIC_WEIGHT)
+    assert result == DisplayQuantity(
+        amount=3, unit=get_unit('egg'), text='3 eggs', less_than=False, note=DisplayNote.MISSING_WEIGHT_PER_ITEM
+    )
+
+
+# --- preference: metric volume ------------------------------------------------------------------
+
+
+def test_metric_volume_converts_cups_and_spoons():
+    # 1 cup = 236.5882365 ml -> '237 ml'; 1 tbsp = 14.786... ml -> '15 ml'
+    assert text(1, 'cup', METRIC_VOLUME) == '237 ml'
+    assert text(1, 'tbsp', METRIC_VOLUME) == '15 ml'
+    # 1 UK pint = 568.26125 ml -> '568 ml'; 2 UK pints = 1136.5225 ml -> '1.14 l'
+    assert text(1, 'uk pint', METRIC_VOLUME) == '568 ml'
+    assert text(2, 'uk pint', METRIC_VOLUME) == '1.14 l'
+
+
+def test_metric_volume_converts_mass_with_density():
+    # 200 g honey at 1.42 g/ml -> 140.8450704 ml -> '141 ml'
+    assert text(200, 'g', METRIC_VOLUME, density=1.42) == '141 ml'
+
+
+def test_metric_volume_without_density_falls_back_with_a_note():
+    result = display_quantity(q(200, 'g'), METRIC_VOLUME)
+    assert result == DisplayQuantity(
+        amount=200, unit=get_unit('g'), text='200 g', less_than=False, note=DisplayNote.MISSING_DENSITY
+    )
+
+
+def test_metric_volume_keeps_counted_items_as_counts():
+    # A volume of eggs is not a kitchen measure; counts stay counts, and that is not a fallback.
+    result = display_quantity(q(2, 'egg'), METRIC_VOLUME, density=1.03, weight_per_item=50)
+    assert (result.text, result.note) == ('2 eggs', None)
+
+
+# --- preference: as entered ---------------------------------------------------------------------
+
+
+def test_as_entered_never_converts_across_systems():
+    result = display_quantity(q(1, 'cup'), AS_ENTERED, density=0.53)
+    assert (result.text, result.unit, result.note) == ('1 cup', get_unit('cup'), None)
+    assert text(8, 'oz') == '8 oz'
+
+
+# --- labels and input checks --------------------------------------------------------------------
+
+
+@pytest.mark.parametrize('name', sorted(UNITS))
+def test_every_unit_has_a_display_label(name):
+    # A new unit must get a label here rather than leak its internal name ('us_tsp').
+    shown = text(2, name)
+    assert '_' not in shown
+
+
+@pytest.mark.parametrize('amount', [-1, float('nan'), float('inf')])
+def test_rejects_negative_or_non_finite_amounts(amount):
+    with pytest.raises(ValueError):
+        display_quantity(q(amount, 'g'), AS_ENTERED)
