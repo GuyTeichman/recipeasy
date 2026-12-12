@@ -9,11 +9,17 @@ is settled or sharpened.
 | **Yield** | What a recipe makes: a quantity + unit (`1 kg`, `24 cookies`) or a label. Composition and scaling depend on it. |
 | **Ingredient line** | One line of a recipe: the quantity and unit as entered, the normalised quantity, and *either* an ingredient *or* a sub-recipe. Has a stable id. |
 | **Ingredient** | A shared catalogue entry (butter, flour) with aliases, density, weight per item, category, and diet/allergen flags. |
+| **Stable id** | The id of a recipe, ingredient line, step, ingredient, category or tag: a lowercase uuid4 minted by the app, never reused, unchanged by reordering, edits, export or import. Patches and step inputs point at it. Order is a separate `position`. |
+| **Name key** | The form names are compared and de-duplicated by: NFKC, invisible format characters (zero-width space, soft hyphen, BOM, …) dropped, then casefold, then trimmed with whitespace collapsed (`  CRÈME ` and `Crème` share one). One domain function computes it for every lookup. |
+| **Flag** | A diet/allergen property an ingredient may have (`contains_gluten`, `animal_derived`), recorded as *yes* or *no*. No recorded value means **unknown** — never *no* — and a new flag starts unknown for every ingredient. |
+| **Leavening** | An ingredient that makes a dough or batter rise (baking soda, baking powder). Set once on the catalogue ingredient as yes/no, defaulting to no. It is not a flag, because "not a leavening" is a safe default. Scaling flags leavening lines because they don't scale linearly. |
+| **Tin size** | Free text on a recipe naming the tin or pan it is made in ("23 cm round"). Scaling flags it for review whenever the factor is not 1. |
+| **Item size** | The size of a counted item on a line: `s`, `m`, `l`, `xl`, or `each` for unsized items (a garlic clove). An ingredient has a weight per item size and may have a default size; a line with no size uses that default, else `each`. A missing weight is reported, never guessed. |
 | **Sub-recipe** | A recipe used as an ingredient line of another recipe, optionally naming one of its variants. |
 | **Normalised quantity** | A quantity converted to grams or millilitres; all conversion and scaling start from it. |
 | **Unit** | What a quantity is measured in: mass (g, kg, oz, lb), volume (ml, l, tsp, tbsp, cup, fl oz, pint — US and UK distinct; unqualified means US) or count (piece, clove, egg). |
 | **Density** | An ingredient's grams per millilitre; the only bridge between volume and weight. Missing means "can't convert", never a guess. |
-| **Weight per item** | An ingredient's grams per counted item (one egg, one clove); the only bridge from a count to weight. |
+| **Weight per item** | An ingredient's grams per counted item (one egg, one clove), recorded per **item size**; the only bridge from a count to weight. |
 | **Variant** | A named change to a base recipe, stored as a **patch**, never as a copy. Patches a base only, not another variant. |
 | **Patch** | An ordered list of operations (replace/add/remove/rescale a line, switch a sub-recipe's variant, edit a step, add/remove a tag, override metadata) that target line and step ids, not positions. |
 | **Resolution** | Applying a variant's patch to its base and resolving each sub-recipe line in turn, to give a resolved recipe. |

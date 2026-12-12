@@ -48,7 +48,7 @@ Recipes are stored once as a base; variants are stored as patches; a separate re
 
 | Entity | Key fields | Notes |
 | --- | --- | --- |
-| Recipe | Title, description, yield (quantity + unit or label), work time, total time, complexity (1–3), photo, source, notes | Yield is what makes composition and scaling work |
+| Recipe | Title, description, yield (quantity + unit or label), work time, total time, complexity (1–10), photo, source, notes | Yield is what makes composition and scaling work |
 | Ingredient line | Quantity and unit as entered, normalised quantity (g or ml), ingredient *or* sub-recipe (+ optional variant), optional flag, prep note, group label | Each line has a stable id so patches and steps can point at it |
 | Ingredient | Name, aliases, density (g/ml), weight per item, category, diet and allergen flags | Shared across recipes; the basis for conversion and derived tags |
 | Ingredient category | Name, parent | Small hierarchy, e.g. dairy > butter, nuts > walnut |
