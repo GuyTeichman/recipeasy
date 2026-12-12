@@ -72,7 +72,24 @@ class IngredientIn(BaseModel):
         )
 
 
-class IngredientOut(IngredientIn):
+class IngredientReplace(IngredientIn):
+    """The full replacement for a stored ingredient (PUT): every field is required.
+
+    PUT replaces the whole ingredient, so a field left out would silently erase what is stored
+    (its density, aliases, weights...). Requiring each field makes clearing one explicit: [], {} or null.
+    """
+
+    aliases: list[Name]
+    category_id: Id | None
+    density_g_per_ml: float | None = Field(gt=0, allow_inf_nan=False)
+    density_source: str | None
+    default_item_size: ItemSize | None
+    item_weights: dict[ItemSize, ItemWeightModel]
+    flags: dict[str, bool]
+    leavening: bool
+
+
+class IngredientOut(IngredientReplace):
     """A stored ingredient."""
 
     id: Id
@@ -110,7 +127,13 @@ class CategoryIn(BaseModel):
         return IngredientCategory(id=category_id, name=self.name, parent_id=self.parent_id)
 
 
-class CategoryOut(CategoryIn):
+class CategoryReplace(CategoryIn):
+    """The full replacement for a stored category (PUT): `parent_id` is required, null for a top-level category."""
+
+    parent_id: Id | None
+
+
+class CategoryOut(CategoryReplace):
     """A stored ingredient category."""
 
     id: Id
@@ -156,8 +179,8 @@ def get_ingredient(conn: Connection, ingredient_id: str) -> IngredientOut:
 
 
 @router.put('/ingredients/{ingredient_id}', tags=['ingredients'], responses=NOT_FOUND | CONFLICT)
-def update_ingredient(conn: Connection, ingredient_id: str, body: IngredientIn) -> IngredientOut:
-    """Replace an ingredient: aliases, item weights and flags left out are removed (flags become unknown)."""
+def update_ingredient(conn: Connection, ingredient_id: str, body: IngredientReplace) -> IngredientOut:
+    """Replace an ingredient with the full body; every field is required, and an omitted flag key is unknown."""
     return IngredientOut.from_domain(repo.update_ingredient(conn, body.to_domain(ingredient_id)))
 
 
@@ -190,7 +213,7 @@ def get_category(conn: Connection, category_id: str) -> CategoryOut:
 
 
 @router.put('/ingredient-categories/{category_id}', tags=['ingredient categories'], responses=NOT_FOUND | CONFLICT)
-def update_category(conn: Connection, category_id: str, body: CategoryIn) -> CategoryOut:
+def update_category(conn: Connection, category_id: str, body: CategoryReplace) -> CategoryOut:
     """Rename or move a category; 409 if the name is taken or the new parent is inside it."""
     return CategoryOut.from_domain(repo.update_category(conn, body.to_domain(category_id)))
 
