@@ -1,0 +1,254 @@
+# Recipe Database — Design Doc
+
+> Imported from the author's original design doc (2026-11-17). This copy in the repo is the
+> reference for contributors and agents; update it in a PR when a design decision changes.
+> Decisions made since: stack **A** (Python/FastAPI + SQLite + separate web front end) — see
+> [ADR-0001](../adr/0001-python-backend-sqlite.md). The build phases below are tracked as umbrella
+> issues on GitHub, with one sub-issue per task.
+
+## Overview
+
+A single-user recipe store built around a structured data model: recipes compose from other recipes, variants are patches on a base recipe, and search runs over the resolved result of both.
+
+**Goals**
+
+- Capture recipes from websites, PDFs, photos, and manual entry into one structured format.
+- Convert units and scale recipes, including through nested sub-recipes.
+- Keep variants in sync with their base while making each one separately searchable.
+- Use it from a phone or a computer.
+- Keep the data private, backed up, and exportable.
+
+**Assumed out of scope for now**
+
+- Multiple users, sharing, or public access.
+- Meal planning, shopping lists, and nutrition data.
+- A native mobile app; a web app installable on the phone covers access.
+
+## Requirements
+
+| Area | Requirement |
+| --- | --- |
+| Import | Websites, PDFs, pictures, and manual entry |
+| Units | Convert between units, including volume to weight |
+| Scaling | Scale a recipe up or down, through sub-recipes |
+| Composition | A recipe can use other recipes as ingredients, e.g. layer cake = 2× pound cake + 1× buttercream |
+| Variants | A variant changes a base recipe, e.g. replace some flour with cocoa powder |
+| Variant search | Variants are searchable separately; a variant can turn a vegan recipe non-vegan or the reverse |
+| Tags | Recipe type (cake, cookie) and other tags (vegan, gluten free) |
+| Search | By tags or free text |
+| Filters | Include or exclude tags, ingredient types, and similar |
+| Metadata | Optional photo, work time, total time, and complexity |
+| Access | Phone and computer |
+| Safety | Security, backups, and safe handling of imported content |
+| Future | Recipe flow chart in the style of Cooking for Engineers |
+
+## Data model
+
+Recipes are stored once as a base; variants are stored as patches; a separate resolved table holds what search and the cooking view actually read.
+
+| Entity | Key fields | Notes |
+| --- | --- | --- |
+| Recipe | Title, description, yield (quantity + unit or label), work time, total time, complexity (1–3), photo, source, notes | Yield is what makes composition and scaling work |
+| Ingredient line | Quantity and unit as entered, normalised quantity (g or ml), ingredient *or* sub-recipe (+ optional variant), optional flag, prep note, group label | Each line has a stable id so patches and steps can point at it |
+| Ingredient | Name, aliases, density (g/ml), weight per item, category, diet and allergen flags | Shared across recipes; the basis for conversion and derived tags |
+| Ingredient category | Name, parent | Small hierarchy, e.g. dairy > butter, nuts > walnut |
+| Step | Action text, inputs (ingredient lines and/or earlier steps), duration, temperature | Inputs are optional; a plain-text step is valid |
+| Variant | Base recipe, name, list of patch operations, status (ok / needs review) | Never a copy of the base |
+| Tag | Name, kind (type, diet, cuisine, occasion) | Manual tags attach to a recipe; a variant can add or remove them |
+| Resolved recipe | One row per base and per named variant: final ingredient list, derived tags, searchable text, times | Rebuilt on change; the only thing search reads |
+| Import job | Source (URL or file), original artefact, extracted draft, status | Keeps the original for side-by-side review |
+
+**Patch operations**
+
+- Replace, add, remove, or rescale an ingredient line.
+- Switch which variant of a sub-recipe a line uses.
+- Edit, add, or remove a step.
+- Add or remove a manual tag; override time, complexity, or photo.
+
+Patches target line and step ids, not positions, so reordering the base does not break them.
+
+## Units and scaling
+
+Every quantity is stored twice: as entered, and normalised to grams or millilitres; all conversion and scaling works from the normalised value.
+
+**Conversion**
+
+- Weight to weight and volume to volume use fixed factors.
+- Volume to weight uses the ingredient's density. If the density is missing, the app says so instead of guessing.
+- Counted items (eggs, cloves) use the ingredient's weight per item.
+- US and UK cups, pints, and fluid ounces are distinct units; an import records which one the source meant.
+- Display is a per-user choice (metric weight, metric volume, or as entered), with sensible rounding.
+
+**Scaling**
+
+- A scale factor multiplies every line and passes down through sub-recipes.
+- A sub-recipe line can ask for a multiple ("2× pound cake") or an amount ("400 g buttercream"); the amount is converted to a factor using the sub-recipe's yield.
+- Quantities that do not scale cleanly are flagged, not silently changed: eggs, leavening, tin size, and times.
+- Step text refers to its input lines, so quantities shown in the method scale too.
+
+## Variants and composition
+
+A variant is resolved by applying its patch to the base, then resolving each sub-recipe line with the variant that line names.
+
+**Resolution**
+
+1. Load the base recipe's lines and steps.
+2. Apply the variant's patch operations in order.
+3. For each sub-recipe line, resolve that recipe (and its chosen variant) the same way.
+4. Compute derived tags, times, and searchable text from the result.
+5. Save the result as a resolved recipe row.
+
+**Rules**
+
+- A sub-recipe line points at a recipe and optionally one of its variants, e.g. "2× pound cake (chocolate)".
+- A variant of the parent can switch sub-variants, so a vegan layer cake is the vegan sponge plus the vegan buttercream.
+- Saving is refused if it would make a recipe contain itself, directly or through sub-recipes.
+- Only named variants are resolved and indexed, not every possible combination.
+- Variants patch a base only, not another variant, to keep resolution simple. This can be relaxed later.
+
+**Stale patches**
+
+- If a base edit removes a line or step that a patch targets, the variant is marked "needs review".
+- A variant in that state stays visible but its diet and allergen tags are hidden until it is fixed.
+
+## Search and filtering
+
+Search reads only the resolved recipe table, so a base and each of its variants are separate hits with their own tags.
+
+**Tags**
+
+- Manual tags (type, cuisine, occasion) are set on the base and inherited; a variant can add or remove them.
+- Diet and allergen tags (vegan, vegetarian, gluten free, nut free) are derived from the resolved ingredients, including sub-recipes.
+- If any ingredient in a recipe is unclassified, its diet tags read "unknown", never a positive claim.
+- Optional ingredients count towards exclusion, shown as "contains optional nuts".
+
+**Queries**
+
+- Free text over title, ingredient names, step text, and notes, using a full-text index.
+- Include tags (all must match) and exclude tags (none may match).
+- Include or exclude specific ingredients or whole ingredient categories.
+- Limit by work time, total time, and complexity.
+
+**Results**
+
+- Variants appear as their own cards with a "variant of" link to the base.
+- An option groups variants under their base, highlighting the ones that match.
+
+**Freshness**
+
+- A resolved row is rebuilt when its base, its patch, any sub-recipe it uses, or an ingredient's classification changes.
+- At personal scale, rebuilding every row on each save is acceptable and simplest.
+
+## Import pipeline
+
+Every source is turned into the same draft format and nothing is saved until it has been reviewed against the original.
+
+1. **Capture.** Take a URL, a PDF, a photo, or typed text, and store the original.
+2. **Extract.** For websites, read the page's embedded schema.org Recipe data first. For PDFs, photos, and pages without that data, a vision-capable language model extracts into the draft format.
+3. **Structure.** Parse each ingredient line into quantity, unit, ingredient, and prep note. Match ingredients to existing ones or propose new ones.
+4. **Link steps.** Suggest which lines each step uses. This is optional and can be skipped.
+5. **Review.** Show the draft beside the original, highlighting low-confidence fields, unmatched ingredients, and unusual quantities.
+6. **Save.** Write the recipe and rebuild its resolved row.
+
+**Notes**
+
+- Manual entry uses the same review form with an empty draft.
+- The most likely errors are unit misreads (tsp as tbsp) and dropped fractions, so quantities get the most review attention.
+- The model's output is validated against the draft schema; anything that fails is shown as raw text to fix by hand.
+- Sub-recipes and variants are not detected automatically on import; they are linked by hand afterwards.
+
+## Stack options
+
+Recommended starting point: SQLite, a Python backend, and a small installable web front end, hosted either at home behind a private network or on a small server. *(Decided: option A — see ADR-0001.)*
+
+**Database**
+
+| Option | For | Against |
+| --- | --- | --- |
+| SQLite (chosen) | One file; built-in full-text search (FTS5) and JSON; trivial to back up and move | One writer at a time, which does not matter for one user |
+| Postgres | Richer types and search; easier to grow to several users | A server to run, patch, and back up |
+
+**Application**
+
+| Option | For | Against |
+| --- | --- | --- |
+| A. Python API (FastAPI) + separate web front end (SvelteKit or React) — **chosen** | Domain logic in Python, where the scraping, unit, and model libraries are strongest; front end can work offline | Two codebases and two languages |
+| B. Python, server-rendered (Django + HTMX) | One codebase; Django's admin gives a data-entry interface for free; least front-end work | Offline use and rich editors (patches, step graph) are harder |
+| C. TypeScript throughout (SvelteKit or Next.js) | One language for everything; best installable-app and offline support | Import and unit libraries are thinner than Python's |
+| D. Backend-in-a-box (PocketBase) | Login, file storage, and admin interface out of the box | Patch resolution and derived tags fit poorly in its hook model; still on 0.x and its GitHub repository showed as archived on 26 Oct 2026, so check its status first ([releases](https://github.com/pocketbase/pocketbase/releases)) |
+
+**Hosting**
+
+| Option | For | Against |
+| --- | --- | --- |
+| Home machine (mini PC, NAS, Raspberry Pi) on a private network such as Tailscale | Nothing exposed to the internet; no monthly fee | Needs an always-on device; the phone must be on the private network |
+| Small rented server with automatic HTTPS (e.g. Caddy) | Reachable from anywhere | You maintain and patch it; login must be solid |
+| Managed app platform | Least maintenance | Monthly cost; needs a persistent disk for SQLite |
+
+**Supporting pieces**
+
+- Import: a vision-capable model API for PDFs and photos; a schema.org parser for websites.
+- Units: a units library for fixed conversions plus the app's own density table.
+- Backup: continuous replication of the SQLite file to object storage with [Litestream](https://litestream.io/how-it-works/), or a nightly copy using SQLite's backup command.
+- Photos and original import files: stored on disk beside the database and included in backups.
+
+## Security, backup, and safety
+
+The app is private by default, treats everything it imports as untrusted, and never makes a diet or allergen claim it cannot support.
+
+**Access**
+
+- Either the app is only reachable on a private network, or every page sits behind a login (passkey or strong password, HTTPS only).
+- One user account; no public sign-up.
+
+**Imported content**
+
+- Imported text is stored as plain text or sanitised markup, never rendered as raw HTML.
+- The URL fetcher only requests public web addresses, with size and time limits, so it cannot be pointed at devices on the home network.
+- Uploaded files are checked for type and size and are never executed.
+- Text inside an imported page or PDF is treated as data for extraction, not as instructions to the model.
+
+**Backup and export**
+
+- Automatic backups of the database, photos, and import originals to a second location.
+- A restore is tested when the backup is first set up.
+- One-click export of all recipes to JSON, plus readable Markdown, so the data outlives the app.
+
+**Food safety**
+
+- Diet and allergen tags are derived, show "unknown" when data is missing, and are hidden on variants that need review.
+- Imports are reviewed against the original before saving.
+- The app states that derived tags depend on how ingredients are classified and do not cover traces or brand differences.
+
+## Future: recipe flow chart
+
+The Cooking for Engineers chart needs no new data: it is a second view of the step model, which is why steps record their inputs from the start.
+
+- Ingredients are the rows, in the order they are first used.
+- Each step is a cell spanning the rows it combines; a step that uses an earlier step's output sits to its right.
+- Oven temperature and time come from the step's own fields.
+- A sub-recipe appears as one row, with an option to expand it into its own ingredients and steps.
+- Recipes whose steps have no inputs recorded show the written method only.
+- Quantities in the chart use the same conversion and scaling as the rest of the app.
+
+## Open questions and build phases
+
+The build runs in five phases, each usable on its own. Open questions are tracked as decision issues under #1; phases are #2–#6.
+
+**Open questions**
+
+- [x] Which language is most comfortable: Python, TypeScript, or either? → Python (ADR-0001)
+- [ ] Is there an always-on device at home, or should this run on a rented server? (#8)
+- [ ] Does it need to work offline in the kitchen, or is a connection always available? (#9)
+- [ ] Is anyone else going to use it, even read-only? (#10)
+- [ ] Which diet and allergen tags matter enough to derive automatically? (#11)
+- [ ] Should a variant be able to build on another variant? (#12)
+- [ ] Front end: SvelteKit or React? (#7)
+
+**Build phases**
+
+1. **Core.** Data model, manual entry, unit conversion, scaling, and the recipe view on phone and computer.
+2. **Composition and variants.** Sub-recipe lines, patches, resolution, and stale-patch handling.
+3. **Search.** Resolved table, derived tags, full-text search, and filters.
+4. **Import.** Websites first, then PDFs and photos, with the review screen.
+5. **Hardening and extras.** Backups, export, login or private network, then the flow chart.

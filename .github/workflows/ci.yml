@@ -5,8 +5,13 @@ on:
     branches: [main]
   pull_request:
 
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  backend:
+  test:
+    name: test
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -20,6 +25,7 @@ jobs:
       - run: uv run pytest -q
 
   secrets:
+    name: secrets
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -28,3 +34,8 @@ jobs:
       - uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: astral-sh/setup-uv@v6
+      # Backstop for the local hook (which only runs if installed): fail if any tracked file is
+      # private data — databases, data/ dirs, env files, screenshots.
+      - name: No private data tracked
+        run: uvx pre-commit run forbid-private-data --all-files

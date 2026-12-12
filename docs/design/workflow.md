@@ -1,0 +1,84 @@
+# Development workflow
+
+Work is tracked as GitHub issues and reaches `main` only through pull requests. `main` is
+protected by a ruleset: no direct or force pushes, no deletion, and the `test` and `secrets` CI
+checks must pass before a PR can merge. No approving review is required (solo maintainer); a
+clean-context agent review stands in for a second pair of eyes. Only the author merges.
+
+## How the backlog is organised
+
+- **Umbrella issues**, one per build phase in [`design-doc.md`](design-doc.md) (label `umbrella` +
+  `phase-N`), plus one umbrella for open **decisions** (label `decision`). Each holds its tasks as
+  GitHub **sub-issues**, so the umbrella shows progress.
+- **Sub-issues** are the unit of work: one branch, one PR. Each links the design-doc section it
+  implements, lists acceptance criteria, and names what it is blocked by. Read that section before
+  starting; if the issue and the design doc disagree, ask, then fix whichever is wrong.
+- **Order:** finish a phase's sub-issues roughly in number order; don't start one whose blockers
+  are open. A `decision` issue is closed by recording the answer (in an ADR if it's hard to
+  reverse, otherwise in the design doc) — not by code.
+- New work found mid-task becomes a new sub-issue under the right umbrella, not scope creep in the
+  current PR.
+
+## The loop
+
+1. **Issue.** Work starts from a GitHub issue (bug or feature form). Small chores may skip this,
+   but anything with a design question gets one.
+2. **Branch.** `issue-<N>-<slug>` off an up-to-date `main` (e.g. `issue-12-unit-conversion`).
+   No issue → a short descriptive name (`chore-bump-deps`).
+3. **Build it TDD.** Failing test → implementation → refactor. Run `uv run pytest` (in `backend/`), ruff, and
+   `uvx pre-commit run --all-files` before pushing (CI fails on formatting diffs).
+4. **Changelog.** Add a line under `## [Unreleased]` in `CHANGELOG.md` for any user-visible change
+   (Added / Changed / Fixed / Removed). Internal-only changes may skip it — label the PR
+   `skip-changelog`.
+5. **Screenshots** if a screen changed (below).
+6. **PR.** Push and open a PR into `main` using the template; body includes `Closes #<N>`.
+   Label it (`bug`, `enhancement`, `ui`, `breaking`, `dependencies`, `chore`, `documentation`) —
+   labels group the release notes.
+7. **Review.** Immediately after opening the PR, run `/code-review` in a clean-context subagent,
+   steered toward correctness, data safety/privacy, security and YAGNI. Report findings in chat
+   (nothing is posted to GitHub), fix the real ones, and push.
+8. **Merge.** When CI is green the author merges (squash by default). The branch is deleted
+   automatically and the issue closes.
+
+## Standing authorization
+
+When the author points Claude at a specific issue, Claude may create the branch, push it, and
+open the PR (`gh pr create`) without asking each time, and may push follow-up commits to that
+PR's branch. This includes the screenshot flow for that PR: pushing images under `pr-<N>/` to
+the `assets` branch and commenting on or editing that PR to attach them. This does **not** cover: merging, force-pushing, pushing to `main`, changing repo
+settings or rulesets, creating releases or tags, or anything outside that issue.
+
+## Attaching screenshots to a PR
+
+Required for any PR that changes what a screen looks like: 1–3 images, before/after for an
+existing screen, phone viewport first (it's the main kitchen device), desktop when layout
+differs. Skip for changes with no visual surface. Screenshots must show **sample data only**,
+never the author's real recipes.
+
+`gh` cannot upload image attachments, so images are hosted on the orphan **`assets`** branch:
+
+1. Capture, from the repo root: `uv run tools/capture_ui.py http://127.0.0.1:5173/recipes/1`
+   (once per machine first: `uv run tools/capture_ui.py --install`; see `--help` for
+   `--viewport phone|desktop|both`). Output goes to the gitignored `.ui_shots/`.
+2. In a throwaway worktree of `assets`, copy the PNGs to `pr-<N>/`, commit, `git push origin
+   assets` (rebase and retry if the push is rejected — parallel PRs share the branch).
+3. Link them in the PR body or a comment as
+   `https://raw.githubusercontent.com/GuyTeichman/recipeasy/<assets-commit-sha>/pr-<N>/<file>.png`
+   — pinned to the commit SHA so the link survives later pushes.
+4. Note that the images live on the `assets` branch, not in the PR diff.
+
+Never merge `assets` into `main`. The `ui-screenshots` skill automates steps 1–4.
+
+## Releases
+
+Versions follow SemVer (pre-1.0: minor = features, patch = fixes). The single version source is
+`backend/pyproject.toml`. Maintainer-only; use the `release` skill. In short: move
+`[Unreleased]` in `CHANGELOG.md` to a dated version section and bump the version (`uv version
+--bump minor|patch`) in a `release-vX.Y.Z` PR; after it merges, tag `vX.Y.Z` on `main` and push
+the tag; `.github/workflows/release.yml` creates the GitHub Release with notes grouped by label.
+Deployment will be added to the release workflow once hosting is chosen.
+
+## Dependencies
+
+Dependabot opens weekly grouped PRs for Python (uv) and GitHub Actions, labelled `dependencies`.
+They go through the same CI gate; the author merges them.
