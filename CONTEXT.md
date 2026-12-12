@@ -11,6 +11,9 @@ is settled or sharpened.
 | **Ingredient** | A shared catalogue entry (butter, flour) with aliases, density, weight per item, category, and diet/allergen flags. |
 | **Sub-recipe** | A recipe used as an ingredient line of another recipe, optionally naming one of its variants. |
 | **Normalised quantity** | A quantity converted to grams or millilitres; all conversion and scaling start from it. |
+| **Unit** | What a quantity is measured in: mass (g, kg, oz, lb), volume (ml, l, tsp, tbsp, cup, fl oz, pint — US and UK distinct; unqualified means US) or count (piece, clove, egg). |
+| **Density** | An ingredient's grams per millilitre; the only bridge between volume and weight. Missing means "can't convert", never a guess. |
+| **Weight per item** | An ingredient's grams per counted item (one egg, one clove); the only bridge from a count to weight. |
 | **Variant** | A named change to a base recipe, stored as a **patch**, never as a copy. Patches a base only, not another variant. |
 | **Patch** | An ordered list of operations (replace/add/remove/rescale a line, switch a sub-recipe's variant, edit a step, add/remove a tag, override metadata) that target line and step ids, not positions. |
 | **Resolution** | Applying a variant's patch to its base and resolving each sub-recipe line in turn, to give a resolved recipe. |
