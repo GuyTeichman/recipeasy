@@ -76,7 +76,7 @@ Every quantity is stored twice: as entered, and normalised to grams or millilitr
 - Weight to weight and volume to volume use fixed factors.
 - Volume to weight uses the ingredient's density. If the density is missing, the app says so instead of guessing.
 - Counted items (eggs, cloves) use the ingredient's weight per item.
-- US and UK cups, pints, and fluid ounces are distinct units; an import records which one the source meant.
+- US and UK cups, pints, and fluid ounces are distinct units; an unqualified cup, pint, fl oz, tsp or tbsp means the US unit, and an import records which one the source meant.
 - Display is a per-user choice (metric weight, metric volume, or as entered), with sensible rounding.
 
 **Scaling**
@@ -188,7 +188,7 @@ Recommended starting point: SQLite, a Python backend, and a small installable we
 **Supporting pieces**
 
 - Import: a vision-capable model API for PDFs and photos; a schema.org parser for websites.
-- Units: a units library for fixed conversions plus the app's own density table.
+- Units: a small own table of fixed factors (`recipeasy.domain.units`) plus the app's own density table; `pint` was evaluated and not needed (see #15).
 - Backup: continuous replication of the SQLite file to object storage with [Litestream](https://litestream.io/how-it-works/), or a nightly copy using SQLite's backup command.
 - Photos and original import files: stored on disk beside the database and included in backups.
 

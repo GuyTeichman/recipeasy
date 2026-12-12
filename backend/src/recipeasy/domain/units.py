@@ -1,0 +1,191 @@
+"""Units and conversion: a small fixed table, normalising to grams or millilitres.
+
+Design choices (see docs/design/design-doc.md, "Units and scaling"):
+
+- Own table, not the `pint` library: recipes need ~15 units, recipe-specific aliases
+  ("cloves", "fl. oz.") and counted items, none of which pint gives for free, and pint's
+  bare "cup"/"pint" are US anyway. A table keeps the domain dependency-free.
+- Amounts are floats. Every factor below is an exact decimal definition; float error (~1e-16
+  relative) is far below any kitchen measurement, and floats store and serialise plainly
+  (SQLite REAL, JSON). Display rounding (#20) decides what the user sees.
+- An unqualified "cup", "pint" or "fl oz" (and "tsp"/"tbsp") is the US customary unit; UK
+  (imperial) units must be named as such. An import records which one the source meant.
+- Volume <-> weight needs the ingredient's density (g/ml); counted items need its weight per
+  item (g). Either one missing raises, never a guess.
+"""
+
+from dataclasses import dataclass, field
+from enum import StrEnum
+
+__all__ = [
+    'Dimension',
+    'GRAM',
+    'IncompatibleUnitsError',
+    'MILLILITRE',
+    'MissingDensityError',
+    'MissingWeightPerItemError',
+    'Quantity',
+    'UNITS',
+    'Unit',
+    'UnitError',
+    'UnknownUnitError',
+    'convert',
+    'get_unit',
+    'normalise',
+]
+
+
+class Dimension(StrEnum):
+    """What a unit measures; each has one base unit that normalised quantities use."""
+
+    MASS = 'mass'  # base: gram
+    VOLUME = 'volume'  # base: millilitre
+    COUNT = 'count'  # base: one item of the ingredient
+
+
+class UnitError(ValueError):
+    """Base class for unit lookup and conversion errors."""
+
+
+class UnknownUnitError(UnitError):
+    """The unit name or alias is not in the table."""
+
+
+class MissingDensityError(UnitError):
+    """Volume <-> weight was asked for but the ingredient has no density."""
+
+
+class MissingWeightPerItemError(UnitError):
+    """A counted unit was converted to weight or volume but the ingredient has no weight per item."""
+
+
+class IncompatibleUnitsError(UnitError):
+    """The two units can never be converted into each other (e.g. cloves to eggs)."""
+
+
+@dataclass(frozen=True)
+class Unit:
+    """A unit of measure; `factor` is how many base units (g, ml, items) one of it is."""
+
+    name: str
+    dimension: Dimension
+    factor: float
+    aliases: tuple[str, ...] = field(default=(), compare=False)
+
+
+@dataclass(frozen=True)
+class Quantity:
+    """An amount in a unit. Immutable; conversions return a new Quantity."""
+
+    amount: float
+    unit: Unit
+
+
+# Exact legal definitions; everything else is derived from these.
+_POUND_G = 453.59237  # international pound (1959)
+_US_FL_OZ_ML = 231 * 16.387064 / 128  # US gallon is 231 in^3; 1 in = 2.54 cm -> 29.5735295625
+_UK_FL_OZ_ML = 4546.09 / 160  # imperial gallon is 4.54609 l -> 28.4130625
+
+GRAM = Unit('g', Dimension.MASS, 1.0, ('gram', 'grams'))
+MILLILITRE = Unit('ml', Dimension.VOLUME, 1.0, ('millilitre', 'millilitres', 'milliliter', 'milliliters'))
+
+_TABLE = (
+    GRAM,
+    Unit('kg', Dimension.MASS, 1000.0, ('kilogram', 'kilograms', 'kilo', 'kilos', 'kgs')),
+    Unit('lb', Dimension.MASS, _POUND_G, ('lbs', 'pound', 'pounds')),
+    Unit('oz', Dimension.MASS, _POUND_G / 16, ('ounce', 'ounces')),
+    MILLILITRE,
+    Unit('l', Dimension.VOLUME, 1000.0, ('litre', 'litres', 'liter', 'liters')),
+    Unit('us_tsp', Dimension.VOLUME, _US_FL_OZ_ML / 6, ('tsp', 'teaspoon', 'teaspoons', 'us tsp', 'us teaspoon')),
+    Unit(
+        'us_tbsp', Dimension.VOLUME, _US_FL_OZ_ML / 2, ('tbsp', 'tablespoon', 'tablespoons', 'us tbsp', 'us tablespoon')
+    ),
+    Unit(
+        'us_fl_oz',
+        Dimension.VOLUME,
+        _US_FL_OZ_ML,
+        ('fl oz', 'floz', 'fl. oz', 'fluid ounce', 'fluid ounces', 'us fl oz', 'us fluid ounce', 'us fluid ounces'),
+    ),
+    Unit('us_cup', Dimension.VOLUME, 8 * _US_FL_OZ_ML, ('cup', 'cups', 'us cup', 'us cups')),
+    Unit('us_pint', Dimension.VOLUME, 16 * _US_FL_OZ_ML, ('pint', 'pints', 'pt', 'us pint', 'us pints')),
+    Unit(
+        'uk_fl_oz',
+        Dimension.VOLUME,
+        _UK_FL_OZ_ML,
+        ('uk fl oz', 'uk fluid ounce', 'uk fluid ounces', 'imperial fl oz', 'imperial fluid ounce'),
+    ),
+    # The imperial cup is half an imperial pint; the 250 ml "metric cup" is a different unit.
+    Unit('uk_cup', Dimension.VOLUME, 10 * _UK_FL_OZ_ML, ('uk cup', 'uk cups', 'imperial cup', 'imperial cups')),
+    Unit('uk_pint', Dimension.VOLUME, 20 * _UK_FL_OZ_ML, ('uk pint', 'uk pints', 'imperial pint', 'imperial pints')),
+    Unit('piece', Dimension.COUNT, 1.0, ('pieces', 'pc', 'pcs', 'item', 'items', 'whole')),
+    Unit('clove', Dimension.COUNT, 1.0, ('cloves',)),
+    Unit('egg', Dimension.COUNT, 1.0, ('eggs',)),
+)
+
+UNITS: dict[str, Unit] = {unit.name: unit for unit in _TABLE}
+"""Every known unit, by canonical name."""
+
+
+def _normalise_name(name: str) -> str:
+    """Lookup key: case-insensitive, dots and underscores ignored, whitespace collapsed."""
+    return ' '.join(name.lower().replace('.', ' ').replace('_', ' ').split())
+
+
+_BY_ALIAS: dict[str, Unit] = {_normalise_name(alias): unit for unit in _TABLE for alias in (unit.name, *unit.aliases)}
+
+
+def get_unit(name: str) -> Unit:
+    """Look up a unit by canonical name or alias; raise UnknownUnitError if there is none."""
+    try:
+        return _BY_ALIAS[_normalise_name(name)]
+    except KeyError:
+        raise UnknownUnitError(f'unknown unit: {name!r}') from None
+
+
+def _require_positive(value: float | None, what: str, missing: type[UnitError]) -> float:
+    if value is None:
+        raise missing(f'no {what} for this ingredient')
+    if not value > 0:  # also rejects NaN
+        raise ValueError(f'{what} must be positive, got {value!r}')
+    return value
+
+
+def _to_grams(base_amount: float, dimension: Dimension, density: float | None, weight_per_item: float | None) -> float:
+    match dimension:
+        case Dimension.MASS:
+            return base_amount
+        case Dimension.VOLUME:
+            return base_amount * _require_positive(density, 'density', MissingDensityError)
+        case Dimension.COUNT:
+            return base_amount * _require_positive(weight_per_item, 'weight per item', MissingWeightPerItemError)
+
+
+def _from_grams(grams: float, dimension: Dimension, density: float | None, weight_per_item: float | None) -> float:
+    match dimension:
+        case Dimension.MASS:
+            return grams
+        case Dimension.VOLUME:
+            return grams / _require_positive(density, 'density', MissingDensityError)
+        case Dimension.COUNT:
+            return grams / _require_positive(weight_per_item, 'weight per item', MissingWeightPerItemError)
+
+
+def convert(
+    quantity: Quantity, target: Unit, *, density: float | None = None, weight_per_item: float | None = None
+) -> Quantity:
+    """Convert to `target`, using density (g/ml) and weight per item (g) only where the dimensions differ."""
+    source = quantity.unit
+    base_amount = quantity.amount * source.factor
+    if source.dimension is target.dimension:
+        # Count units all have factor 1 but name different items; never treat a clove as an egg.
+        if source.dimension is Dimension.COUNT and source != target:
+            raise IncompatibleUnitsError(f'cannot convert {source.name} to {target.name}')
+        return Quantity(base_amount / target.factor, target)
+    grams = _to_grams(base_amount, source.dimension, density, weight_per_item)
+    return Quantity(_from_grams(grams, target.dimension, density, weight_per_item) / target.factor, target)
+
+
+def normalise(quantity: Quantity, *, weight_per_item: float | None = None) -> Quantity:
+    """Express a quantity in grams (mass, counted items) or millilitres (volume)."""
+    target = MILLILITRE if quantity.unit.dimension is Dimension.VOLUME else GRAM
+    return convert(quantity, target, weight_per_item=weight_per_item)
