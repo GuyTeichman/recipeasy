@@ -1,0 +1,63 @@
+import uuid
+
+import pytest
+
+from recipeasy.domain.catalogue import Ingredient, IngredientCategory, ItemSize, ItemWeight, Tag
+
+
+def new_id() -> str:
+    return str(uuid.uuid4())
+
+
+def test_item_sizes_are_each_and_s_to_xl():
+    assert [s.value for s in ItemSize] == ['each', 's', 'm', 'l', 'xl']
+
+
+def test_flag_without_a_value_is_unknown_never_no():
+    flour = Ingredient(id=new_id(), name='Wheat flour', flags={'contains_gluten': True})
+    assert flour.flag('contains_gluten') is True
+    assert flour.flag('contains_nuts') is None  # no value recorded = unknown
+
+
+def test_flag_recorded_as_no_reads_false():
+    rice = Ingredient(id=new_id(), name='Rice', flags={'contains_gluten': False})
+    assert rice.flag('contains_gluten') is False
+
+
+def test_ingredient_defaults_leave_everything_unknown():
+    egg = Ingredient(id=new_id(), name='Egg')
+    assert egg.category_id is None
+    assert egg.density_g_per_ml is None
+    assert egg.default_item_size is None
+    assert dict(egg.item_weights) == {}
+    assert egg.aliases == ()
+    assert dict(egg.flags) == {}
+
+
+def test_ingredient_keeps_weight_per_item_size():
+    egg = Ingredient(
+        id=new_id(),
+        name='Egg',
+        default_item_size=ItemSize.M,
+        item_weights={ItemSize.M: ItemWeight(53.0, 'invented'), ItemSize.L: ItemWeight(63.0)},
+    )
+    assert egg.item_weights[ItemSize.M].weight_g == 53.0
+    assert egg.item_weights[ItemSize.M].source == 'invented'
+    assert egg.item_weights[ItemSize.L].source is None
+
+
+def test_ingredient_name_key_follows_name():
+    assert Ingredient(id=new_id(), name='  Crème  Fraîche').name_key == 'crème fraîche'
+    assert IngredientCategory(id=new_id(), name='NUTS').name_key == 'nuts'
+    assert Tag(id=new_id(), name='Dessert', kind='type').name_key == 'dessert'
+
+
+@pytest.mark.parametrize('weight', [0, -5])
+def test_item_weight_must_be_positive(weight):
+    with pytest.raises(ValueError):
+        ItemWeight(weight)
+
+
+def test_density_must_be_positive():
+    with pytest.raises(ValueError):
+        Ingredient(id=new_id(), name='Honey', density_g_per_ml=0)

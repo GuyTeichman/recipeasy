@@ -1,0 +1,88 @@
+"""The shared catalogue (ingredients and their categories) and manual tags, as domain values."""
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from enum import StrEnum
+
+from recipeasy.domain.names import name_key
+
+
+class ItemSize(StrEnum):
+    """Size of a counted item; `EACH` is for unsized items such as a garlic clove."""
+
+    EACH = 'each'
+    S = 's'
+    M = 'm'
+    L = 'l'
+    XL = 'xl'
+
+
+@dataclass(frozen=True)
+class ItemWeight:
+    """The weight of one item of a given size, and where that figure came from."""
+
+    weight_g: float
+    source: str | None = None
+
+    def __post_init__(self) -> None:
+        if not self.weight_g > 0:
+            raise ValueError(f'weight per item must be positive, got {self.weight_g}')
+
+
+@dataclass(frozen=True)
+class IngredientCategory:
+    """A node in the small ingredient-category hierarchy (nuts > walnut)."""
+
+    id: str
+    name: str
+    parent_id: str | None = None
+
+    @property
+    def name_key(self) -> str:
+        """The key this category's name is looked up and de-duplicated by."""
+        return name_key(self.name)
+
+
+@dataclass(frozen=True)
+class Ingredient:
+    """A shared catalogue entry, the basis for unit conversion and derived diet/allergen tags."""
+
+    id: str
+    name: str
+    category_id: str | None = None
+    density_g_per_ml: float | None = None
+    density_source: str | None = None
+    # Used when a line names no item size; with no default either, a line means `EACH`.
+    default_item_size: ItemSize | None = None
+    # A size with no entry has an unknown weight: conversion must say so, never guess.
+    item_weights: Mapping[ItemSize, ItemWeight] = field(default_factory=dict)
+    aliases: tuple[str, ...] = ()
+    # Flag key -> True ('yes') / False ('no'). A flag with no entry is unknown.
+    flags: Mapping[str, bool] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if self.density_g_per_ml is not None and not self.density_g_per_ml > 0:
+            raise ValueError(f'density must be positive, got {self.density_g_per_ml}')
+
+    @property
+    def name_key(self) -> str:
+        """The key this ingredient's name is looked up and de-duplicated by."""
+        return name_key(self.name)
+
+    def flag(self, key: str) -> bool | None:
+        """Whether the ingredient has the flagged property: True, False, or None when unknown."""
+        return self.flags.get(key)
+
+
+@dataclass(frozen=True)
+class Tag:
+    """A manual tag of a kind such as type, cuisine or occasion. Diet tags are derived, never stored."""
+
+    id: str
+    name: str
+    kind: str
+
+    @property
+    def name_key(self) -> str:
+        """The key this tag's name is looked up and de-duplicated by."""
+        return name_key(self.name)

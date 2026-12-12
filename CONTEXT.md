@@ -9,6 +9,10 @@ is settled or sharpened.
 | **Yield** | What a recipe makes: a quantity + unit (`1 kg`, `24 cookies`) or a label. Composition and scaling depend on it. |
 | **Ingredient line** | One line of a recipe: the quantity and unit as entered, the normalised quantity, and *either* an ingredient *or* a sub-recipe. Has a stable id. |
 | **Ingredient** | A shared catalogue entry (butter, flour) with aliases, density, weight per item, category, and diet/allergen flags. |
+| **Stable id** | The id of a recipe, ingredient line, step, ingredient, category or tag: a lowercase uuid4 minted by the app, never reused, unchanged by reordering, edits, export or import. Patches and step inputs point at it. Order is a separate `position`. |
+| **Name key** | The form names are compared and de-duplicated by: NFKC, then casefold, then trimmed with whitespace collapsed (`  CRÈME ` and `Crème` share one). One domain function computes it for every lookup. |
+| **Flag** | A diet/allergen property an ingredient may have (`contains_gluten`, `animal_derived`), recorded as *yes* or *no*. No recorded value means **unknown** — never *no* — and a new flag starts unknown for every ingredient. |
+| **Item size** | The size of a counted item on a line: `s`, `m`, `l`, `xl`, or `each` for unsized items (a garlic clove). An ingredient has a weight per item size and may have a default size; a line with no size uses that default, else `each`. A missing weight is reported, never guessed. |
 | **Sub-recipe** | A recipe used as an ingredient line of another recipe, optionally naming one of its variants. |
 | **Normalised quantity** | A quantity converted to grams or millilitres; all conversion and scaling start from it. |
 | **Variant** | A named change to a base recipe, stored as a **patch**, never as a copy. Patches a base only, not another variant. |
