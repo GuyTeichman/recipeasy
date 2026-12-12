@@ -5,8 +5,13 @@ on:
     branches: [main]
   pull_request:
 
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  backend:
+  test:
+    name: test
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -20,6 +25,7 @@ jobs:
       - run: uv run pytest -q
 
   secrets:
+    name: secrets
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

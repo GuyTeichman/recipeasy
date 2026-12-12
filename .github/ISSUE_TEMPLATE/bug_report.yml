@@ -1,0 +1,37 @@
+name: Bug report
+description: Something works wrong or crashes.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "Please don't paste private recipes, photos or keys — use a made-up example."
+  - type: textarea
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Create a recipe with ...
+        2. Scale it by ...
+    validations:
+      required: true
+  - type: dropdown
+    attributes:
+      label: Area
+      options: [Recipes & editing, Units & scaling, Sub-recipes & variants, Search & tags, Import, Backup & export, Other]
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Device and browser
+      placeholder: e.g. Android phone, Chrome
+  - type: input
+    attributes:
+      label: Version or commit
+  - type: textarea
+    attributes:
+      label: Screenshots or logs
