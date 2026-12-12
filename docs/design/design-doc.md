@@ -172,7 +172,7 @@ Recommended starting point: SQLite, a Python backend, and a small installable we
 
 | Option | For | Against |
 | --- | --- | --- |
-| A. Python API (FastAPI) + separate web front end (SvelteKit or React) — **chosen** | Domain logic in Python, where the scraping, unit, and model libraries are strongest; front end can work offline | Two codebases and two languages |
+| A. Python API (FastAPI) + separate web front end (React; see ADR-0001) — **chosen** | Domain logic in Python, where the scraping, unit, and model libraries are strongest; front end can work offline | Two codebases and two languages |
 | B. Python, server-rendered (Django + HTMX) | One codebase; Django's admin gives a data-entry interface for free; least front-end work | Offline use and rich editors (patches, step graph) are harder |
 | C. TypeScript throughout (SvelteKit or Next.js) | One language for everything; best installable-app and offline support | Import and unit libraries are thinner than Python's |
 | D. Backend-in-a-box (PocketBase) | Login, file storage, and admin interface out of the box | Patch resolution and derived tags fit poorly in its hook model; still on 0.x and its GitHub repository showed as archived on 26 Oct 2026, so check its status first ([releases](https://github.com/pocketbase/pocketbase/releases)) |
@@ -243,7 +243,7 @@ The build runs in five phases, each usable on its own. Open questions are tracke
 - [ ] Is anyone else going to use it, even read-only? (#10)
 - [ ] Which diet and allergen tags matter enough to derive automatically? (#11)
 - [ ] Should a variant be able to build on another variant? (#12)
-- [ ] Front end: SvelteKit or React? (#7)
+- [x] Front end: SvelteKit or React? (#7) — **React** (TypeScript, Vite); see ADR-0001.
 
 **Build phases**
 
