@@ -14,7 +14,7 @@ CREATE TABLE recipe (
   yield_label    TEXT CHECK (trim(yield_label) <> ''),
   work_time_s    INTEGER CHECK (work_time_s >= 0),
   total_time_s   INTEGER CHECK (total_time_s >= 0),
-  complexity     INTEGER CHECK (complexity BETWEEN 1 AND 3),
+  complexity     INTEGER CHECK (complexity BETWEEN 1 AND 10),
   tin_size       TEXT CHECK (trim(tin_size) <> ''),   -- free text, e.g. 23 cm round
   photo          TEXT,                       -- path relative to RECIPEASY_DATA_DIR
   source         TEXT,

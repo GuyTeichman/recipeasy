@@ -159,13 +159,13 @@ def test_recipe_title_must_not_be_blank(conn, title):
     rejects(conn, 'INSERT INTO recipe (id, title) VALUES (?, ?)', (new_id(), title))
 
 
-@pytest.mark.parametrize('complexity', [0, 4])
-def test_complexity_outside_1_to_3_is_rejected(conn, complexity):
+@pytest.mark.parametrize('complexity', [0, 11, -1])
+def test_complexity_outside_1_to_10_is_rejected(conn, complexity):
     rejects(conn, "INSERT INTO recipe (id, title, complexity) VALUES (?, 'Pound cake', ?)", (new_id(), complexity))
 
 
-@pytest.mark.parametrize('complexity', [1, 2, 3])
-def test_complexity_1_to_3_is_accepted(conn, complexity):
+@pytest.mark.parametrize('complexity', [1, 4, 10])
+def test_complexity_1_to_10_is_accepted(conn, complexity):
     add_recipe(conn, complexity=complexity)
 
 
