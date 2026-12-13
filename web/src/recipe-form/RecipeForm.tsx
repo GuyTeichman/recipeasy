@@ -21,18 +21,21 @@ import {
   type StepDraft,
   type TagDraft,
   toRequest,
+  textUnchanged,
   validateDraft,
-  withQuantityText,
 } from './draft';
 import { type Catalogue, IngredientPicker } from './IngredientPicker';
 import { UnitPicker } from './UnitPicker';
-import { findUnit } from './units';
+import { findUnit, isMultiple } from './units';
+import { AmountNote, type ReadQuantity } from './AmountNote';
 
 export interface RecipeFormProps {
   /** The draft to start from: blank, a stored recipe, or an import to review. */
   initial: RecipeDraft;
   units: readonly UnitOut[];
   catalogue: Catalogue;
+  /** Asks the server what typed amount text will store, to warn about text it can't read. */
+  readQuantity?: ReadQuantity;
   /**
    * Save the request body. Reject with the API's error (`status`, `info`) to have a 422 placed on
    * the inputs it names; any other failure is shown at the top of the form.
@@ -61,6 +64,15 @@ const TAG_KIND_LABELS: Record<TagInKind, string> = {
 
 /** An input's id for an error path: "lines.new-3.quantity_text" -> "f-lines-new-3-quantity_text". */
 const inputId = (path: string) => `f-${path.replace(/\./g, '-')}`;
+
+/** Each item's first control, which takes focus when the item before it is removed. */
+const FIRST_FIELD: Record<'lines' | 'steps' | 'tags', string> = {
+  lines: 'quantity_text',
+  steps: 'text',
+  tags: 'name',
+};
+
+const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Recipe fields that have an input of their own; an error on any other top-level path is shown above the form. */
 const TOP_FIELDS = new Set([
@@ -92,6 +104,7 @@ export function RecipeForm({
   initial,
   units,
   catalogue,
+  readQuantity,
   onSubmit,
   submitLabel,
   onDirtyChange,
@@ -114,23 +127,37 @@ export function RecipeForm({
     const target =
       focusTarget.current === 'first-error'
         ? formRef.current?.querySelector<HTMLElement>(
-            ':is(input, select, textarea)[aria-invalid="true"], fieldset[aria-invalid="true"] input, .form-errors',
+            ':is(input, select, textarea)[aria-invalid="true"], fieldset[aria-invalid="true"] input, .item-error, .form-errors',
           )
         : document.getElementById(focusTarget.current);
     target?.focus();
     focusTarget.current = null;
   });
 
-  /** Change the draft and clear the errors of the paths it touches. */
+  /**
+   * Change the draft and clear the errors of the paths it touches: a path clears its own error and
+   * those below it by whole segments ("lines.k" clears "lines.k.unit", never "lines.k2").
+   */
   const update = (next: RecipeDraft, ...paths: string[]) => {
     setDraft(next);
-    if (paths.some((path) => Object.keys(errors).some((key) => key.startsWith(path)))) {
+    const touched = (key: string) => paths.some((p) => key === p || key.startsWith(`${p}.`));
+    if (Object.keys(errors).some(touched)) {
       setErrors((current) =>
-        Object.fromEntries(
-          Object.entries(current).filter(([key]) => !paths.some((p) => key.startsWith(p))),
-        ),
+        Object.fromEntries(Object.entries(current).filter(([key]) => !touched(key))),
       );
     }
+  };
+
+  /** Remove an item and send focus to the next one, else the previous one, else the Add button. */
+  const removeItem = (section: 'lines' | 'steps' | 'tags', index: number, next: RecipeDraft) => {
+    const items: { key: string }[] = draft[section];
+    const key = items[index]?.key ?? '';
+    update(next, `${section}.${key}`);
+    const neighbour = items[index + 1] ?? items[index - 1];
+    focusTarget.current =
+      neighbour === undefined
+        ? `add-${section}`
+        : inputId(`${section}.${neighbour.key}.${FIRST_FIELD[section]}`);
   };
 
   const field = (path: string) => ({
@@ -138,6 +165,7 @@ export function RecipeForm({
     'aria-invalid': path in errors || undefined,
     'aria-describedby': path in errors ? `${inputId(path)}-error` : undefined,
   });
+  const describedBy = (path: string) => (path in errors ? `${inputId(path)}-error` : undefined);
   const errorFor = (path: string) =>
     errors[path] ? (
       <span id={`${inputId(path)}-error`} className="field-error">
@@ -221,12 +249,20 @@ export function RecipeForm({
 
   const lineLabel = (line: LineDraft, index: number) => {
     const amount = line.quantityText.trim();
-    // Typed text that already names its unit ("1 1/2 cups") is not followed by the unit again.
+    const known = line.unit === null ? null : findUnit(units, line.unit);
+    const name = line.item?.name ?? '';
+    // The unit is left out when the typed text already names it ("1 1/2 cups") or the item's name
+    // does ("2-3" egg of Egg), so labels read "2-3 Egg", not "2-3 egg Egg".
+    const named = (word: string) =>
+      new RegExp(`(^|\\P{L})${escape(word)}(\\P{L}|$)`, 'iu').test(name);
     const unit =
-      line.unit === null || /\p{L}/u.test(amount)
+      line.unit === null || /\p{L}/u.test(amount) || isMultiple(line.unit)
         ? null
-        : (findUnit(units, line.unit)?.label ?? line.unit);
-    const words = [amount, unit, line.item?.name].filter(Boolean);
+        : known !== null && [known.name, ...known.aliases].some(named)
+          ? null
+          : (known?.label ?? line.unit);
+    const multiple = line.unit !== null && isMultiple(line.unit) && amount ? '×' : null;
+    const words = [amount, multiple, unit, name].filter(Boolean);
     return words.length > 0 ? words.join(' ') : `Line ${index + 1}`;
   };
 
@@ -247,7 +283,11 @@ export function RecipeForm({
           (p.startsWith(`${path}.`) && !SHOWN_FIELDS[section].includes(p.slice(path.length + 1))),
       )
       .map(([, message]) => message);
-    return messages.length > 0 ? <span className="field-error">{messages.join(' ')}</span> : null;
+    return messages.length > 0 ? (
+      <span id={`${inputId(path)}-item-error`} className="field-error item-error" tabIndex={-1}>
+        {messages.join(' ')}
+      </span>
+    ) : null;
   };
 
   return (
@@ -318,15 +358,7 @@ export function RecipeForm({
                       placeholder="e.g. 1 1/2"
                       value={line.quantityText}
                       onChange={(event) =>
-                        update(
-                          {
-                            ...draft,
-                            lines: draft.lines.map((l) =>
-                              l.key === line.key ? withQuantityText(l, event.target.value) : l,
-                            ),
-                          },
-                          `${path}.quantity_text`,
-                        )
+                        updateLine(line.key, { quantityText: event.target.value }, 'quantity_text')
                       }
                     />
                   </div>
@@ -334,6 +366,7 @@ export function RecipeForm({
                     <label htmlFor={inputId(`${path}.unit`)}>Unit</label>
                     <UnitPicker
                       id={inputId(`${path}.unit`)}
+                      lineLabel={label}
                       units={units}
                       value={line.unit}
                       allowMultiple={line.item?.kind === 'recipe'}
@@ -345,9 +378,12 @@ export function RecipeForm({
                     />
                   </div>
                   <div className="field item">
-                    <label htmlFor={inputId(`${path}.item`)}>Ingredient</label>
+                    <span className="field-label" id={`${inputId(`${path}.item`)}-label`}>
+                      Ingredient
+                    </span>
                     <IngredientPicker
                       id={inputId(`${path}.item`)}
+                      labelledBy={`${inputId(`${path}.item`)}-label`}
                       lineLabel={label}
                       value={line.item}
                       catalogue={catalogue}
@@ -358,15 +394,33 @@ export function RecipeForm({
                       onChange={(item) =>
                         updateLine(
                           line.key,
-                          { item, itemSize: item.kind === 'ingredient' ? line.itemSize : null },
+                          {
+                            item,
+                            itemSize: item.kind === 'ingredient' ? line.itemSize : null,
+                            // "× the recipe" means nothing for an ingredient.
+                            unit:
+                              item.kind === 'ingredient' &&
+                              line.unit !== null &&
+                              isMultiple(line.unit)
+                                ? null
+                                : line.unit,
+                          },
                           'item',
                           'item_size',
+                          'unit',
                         )
                       }
                     />
                   </div>
                 </div>
                 {errorFor(`${path}.quantity_text`)}
+                {readQuantity && !textUnchanged(line) && !(`${path}.quantity_text` in errors) && (
+                  <AmountNote
+                    text={line.quantityText}
+                    subRecipe={line.item?.kind === 'recipe'}
+                    readQuantity={readQuantity}
+                  />
+                )}
                 {errorFor(`${path}.unit`)}
                 {errorFor(`${path}.item`)}
                 <div className="line-extras">
@@ -441,7 +495,7 @@ export function RecipeForm({
                   index={index}
                   count={draft.lines.length}
                   onMove={(delta) => move('lines', index, delta, line.key)}
-                  onRemove={() => update(removeLine(draft, line.key), path, 'steps.')}
+                  onRemove={() => removeItem('lines', index, removeLine(draft, line.key))}
                 />
               </li>
             );
@@ -449,6 +503,7 @@ export function RecipeForm({
         </ol>
         <button
           type="button"
+          id="add-lines"
           className="add"
           onClick={() => update({ ...draft, lines: [...draft.lines, emptyLine()] })}
         >
@@ -528,23 +583,14 @@ export function RecipeForm({
                   </div>
                 </div>
                 {(draft.lines.length > 0 || stepChoices.length > 0) && (
-                  <details
-                    className="step-inputs"
-                    open={
-                      step.inputLineKeys.length + step.inputStepKeys.length > 0 ||
-                      `${path}.input_lines` in errors ||
-                      `${path}.input_steps` in errors ||
-                      undefined
-                    }
+                  <StepInputs
+                    count={step.inputLineKeys.length + step.inputStepKeys.length}
+                    hasError={`${path}.input_lines` in errors || `${path}.input_steps` in errors}
                   >
-                    <summary>
-                      Uses
-                      {step.inputLineKeys.length + step.inputStepKeys.length > 0 &&
-                        ` (${step.inputLineKeys.length + step.inputStepKeys.length})`}
-                    </summary>
                     <fieldset
                       id={inputId(`${path}.input_lines`)}
                       aria-invalid={`${path}.input_lines` in errors || undefined}
+                      aria-describedby={describedBy(`${path}.input_lines`)}
                     >
                       <legend className="sr-only">Ingredients {label} uses</legend>
                       {draft.lines.map((line, lineIndex) => (
@@ -573,6 +619,7 @@ export function RecipeForm({
                       <fieldset
                         id={inputId(`${path}.input_steps`)}
                         aria-invalid={`${path}.input_steps` in errors || undefined}
+                        aria-describedby={describedBy(`${path}.input_steps`)}
                       >
                         <legend className="sr-only">Earlier steps {label} uses</legend>
                         {stepChoices.map((choice) => {
@@ -607,7 +654,7 @@ export function RecipeForm({
                       </fieldset>
                     )}
                     {errorFor(`${path}.input_steps`)}
-                  </details>
+                  </StepInputs>
                 )}
                 {itemErrors('steps', step.key)}
                 <ItemActions
@@ -616,7 +663,7 @@ export function RecipeForm({
                   index={index}
                   count={draft.steps.length}
                   onMove={(delta) => move('steps', index, delta, step.key)}
-                  onRemove={() => update(removeStep(draft, step.key), 'steps.')}
+                  onRemove={() => removeItem('steps', index, removeStep(draft, step.key))}
                 />
               </li>
             );
@@ -624,6 +671,7 @@ export function RecipeForm({
         </ol>
         <button
           type="button"
+          id="add-steps"
           className="add"
           onClick={() => update({ ...draft, steps: [...draft.steps, emptyStep()] })}
         >
@@ -664,7 +712,10 @@ export function RecipeForm({
                     className="icon-button"
                     aria-label={`Remove tag ${index + 1}`}
                     onClick={() =>
-                      update({ ...draft, tags: draft.tags.filter((t) => t.key !== tag.key) }, path)
+                      removeItem('tags', index, {
+                        ...draft,
+                        tags: draft.tags.filter((t) => t.key !== tag.key),
+                      })
                     }
                   >
                     ✕
@@ -678,6 +729,7 @@ export function RecipeForm({
         </ul>
         <button
           type="button"
+          id="add-tags"
           className="add"
           onClick={() => update({ ...draft, tags: [...draft.tags, emptyTag()] })}
         >
@@ -707,6 +759,35 @@ export function RecipeForm({
         {cancel}
       </div>
     </form>
+  );
+}
+
+/**
+ * A step's "Uses" disclosure. It opens on its own when the step uses something or has an error, and
+ * otherwise stays as the user left it: unticking the last item does not snap it shut.
+ */
+function StepInputs({
+  count,
+  hasError,
+  children,
+}: {
+  count: number;
+  hasError: boolean;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(count > 0);
+  return (
+    <details
+      className="step-inputs"
+      open={open || hasError}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary>
+        Uses
+        {count > 0 && ` (${count})`}
+      </summary>
+      {children}
+    </details>
   );
 }
 

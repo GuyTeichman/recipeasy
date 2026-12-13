@@ -19,7 +19,7 @@ import math
 import re
 import unicodedata
 
-__all__ = ['quantity_text_problem', 'range_low_end', 'scaled_low_end']
+__all__ = ['QuantityTextError', 'quantity_from_text', 'quantity_text_problem', 'range_low_end', 'scaled_low_end']
 
 # The number forms are a US hyphenated mixed number ("1-1/2", one and a half), mixed ("1 1/2"),
 # slash ("1/2"), decimal (point or comma) with an optional vulgar fraction ("1\u00bd", "1,5"), or a
@@ -151,6 +151,49 @@ def quantity_text_problem(quantity_text: str | None, quantity: float | None) -> 
     if _matching(readings, quantity) is None:
         return f'{quantity_text!r} reads {_or(readings)}, but the quantity is {quantity}'
     return None
+
+
+class QuantityTextError(ValueError):
+    """Typed quantity text names a number that cannot be stored as it is; the message says why."""
+
+
+def quantity_from_text(quantity_text: str | None, *, allow_range: bool = True) -> float | None:
+    """The quantity a line's typed text gives: its number, or a range's high end; None when it has no number.
+
+    This is how a line saved with text alone gets its quantity, so the two always agree (see
+    `quantity_text_problem`, which checks a quantity sent alongside the text). Text that can't be read
+    ("a pinch", "2 to about 3", "1/0") has no quantity. Raises QuantityTextError for a number that
+    can't be decided ("1,000": a thousand or one), a range whose low end is above its high end, a
+    quantity of zero, or a range where `allow_range` is False.
+    """
+    if quantity_text is None or not quantity_text.strip():
+        return None
+    try:
+        match = _RANGE.match(quantity_text)
+        if match is not None:
+            lows, highs = _readings(match.group(1)), _readings(match.group(2))
+            if not allow_range:
+                raise QuantityTextError(f'{quantity_text!r} is a range; a multiple of a recipe must be one number')
+            readings = highs
+            if len(highs) == 1 and all(low > highs[0] for low in lows):
+                raise QuantityTextError(
+                    f'the range {quantity_text!r} has its low end {_or(lows)} above its high end {highs[0]:g}'
+                )
+        elif range_low_end(quantity_text) is not None:
+            return None  # looks like a range but can't be read: free text
+        elif (leading := _LEADING_NUMBER.match(quantity_text)) is not None:
+            readings = _readings(leading.group(1))
+        else:
+            return None
+    except (ValueError, ZeroDivisionError) as error:
+        if isinstance(error, QuantityTextError):
+            raise
+        return None  # "1/0": no number
+    if len(readings) > 1:
+        raise QuantityTextError(f'{quantity_text!r} reads {_or(readings)}: write the number without the separator')
+    if readings[0] <= 0:
+        raise QuantityTextError(f'{quantity_text!r} reads {readings[0]:g}: a quantity must be above zero')
+    return readings[0]
 
 
 def _matching(readings: tuple[float, ...], quantity: float | None) -> float | None:

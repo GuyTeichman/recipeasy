@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import {
   createRecipe,
+  readQuantityText,
   updateRecipe,
   useGetRecipe,
   useListRecipes,
@@ -15,6 +16,10 @@ import { useCatalogue } from '../recipe-form/useCatalogue';
 import { useUnsavedChangesWarning } from '../recipe-form/useUnsavedChangesWarning';
 
 const NO_UNITS: UnitOut[] = [];
+
+/** The server's reading of typed amount text, for the form's "will not scale" note. */
+const readQuantity = (text: string, subRecipe: boolean) =>
+  readQuantityText({ text, sub_recipe: subRecipe });
 
 /** /recipes/new: a blank form; saving creates the recipe and opens it. */
 export function NewRecipePage() {
@@ -120,6 +125,7 @@ function RecipeEditor({
         initial={initial}
         units={units.data ?? NO_UNITS}
         catalogue={catalogue}
+        readQuantity={readQuantity}
         onSubmit={onSubmit}
         submitLabel={submitLabel}
         onDirtyChange={setDirty}

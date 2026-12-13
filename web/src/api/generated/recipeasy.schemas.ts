@@ -190,7 +190,7 @@ export interface LineIn {
   group_label?: string | null;
   /** As typed ("2-3", "a pinch"). A number or range in it must agree with `quantity` (a range ends at it) */
   quantity_text?: string | null;
-  /** For a range, the high end; null for 'to taste' */
+  /** For a range, the high end; null for 'to taste'. Leave it out to have it read from `quantity_text` (a number, or a range's high end; null when the text has none) */
   quantity?: number | null;
   /** A unit name or alias, or free text; null is a bare count; 'x' is a multiple of a sub-recipe */
   unit?: string | null;
@@ -232,12 +232,13 @@ export interface LineOut {
 }
 
 /**
- * An ingredient line in a full replacement (PUT): every field is required except `id`.
+ * An ingredient line in a full replacement (PUT): every field is required except `id` and `quantity`.
  */
 export interface LineReplace {
   group_label: string | null;
   quantity_text: string | null;
-  quantity: number | null;
+  /** For a range, the high end; null for 'to taste'. Leave it out to have it read from `quantity_text` (a number, or a range's high end; null when the text has none) */
+  quantity?: number | null;
   unit: string | null;
   item_size: ItemSize | null;
   ingredient_id: string | null;
@@ -279,6 +280,16 @@ export interface LineView {
   /** Why the amount is not in the chosen units, or lost its range */
   note: DisplayNote | null;
   flags: FlagReason[];
+}
+
+/**
+ * What a line with this typed text and no `quantity` would store, or why it can't be saved.
+ */
+export interface QuantityReadingOut {
+  /** The number, or a range's high end; null for text with none */
+  quantity: number | null;
+  /** Why the text would be refused (422 on quantity_text); null if it would not */
+  problem: string | null;
 }
 
 export type StepInTemperatureUnit =
@@ -546,7 +557,7 @@ export interface RecipeView {
 }
 
 /**
- * us or uk for a unit that differs between them; null when shared
+ * metric (g, kg, ml, l); us or uk for a unit whose size differs between the two (cup, pint, fl oz, tsp, tbsp); null for a unit both share (lb, oz) and for counted items
  */
 export type UnitOutSystem = (typeof UnitOutSystem)[keyof typeof UnitOutSystem] | null;
 
@@ -564,7 +575,7 @@ export interface UnitOut {
   name: string;
   /** For a picker: "cup (US)", "cup (UK)", "g" */
   label: string;
-  /** us or uk for a unit that differs between them; null when shared */
+  /** metric (g, kg, ml, l); us or uk for a unit whose size differs between the two (cup, pint, fl oz, tsp, tbsp); null for a unit both share (lb, oz) and for counted items */
   system: UnitOutSystem;
   dimension: Dimension;
   /** Other names typed text may use; an unqualified "cup" is the US cup */
@@ -576,6 +587,13 @@ export type Health200 = { [key: string]: string };
 export type LookupIngredientParams = {
   /** A name or alias */
   name: string;
+};
+
+export type ReadQuantityTextParams = {
+  /** Quantity text as typed */
+  text: string;
+  /** For a sub-recipe line, which must be one number */
+  sub_recipe?: boolean;
 };
 
 export type ViewRecipeParams = {

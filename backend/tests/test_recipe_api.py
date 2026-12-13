@@ -507,6 +507,92 @@ def test_quantity_text_confidently_disagreeing_is_refused(client, ghee, text, qu
     assert response.json()['detail'][0]['loc'] == ['body', 'lines', 0, 'quantity_text']
 
 
+# ---- a quantity derived from the typed text ----
+
+
+def text_line(ingredient_id, quantity_text, unit, **fields):
+    """A line sent with its typed text and no `quantity`, for the server to derive it."""
+    return {'ingredient_id': ingredient_id, 'quantity_text': quantity_text, 'unit': unit, **fields}
+
+
+def test_line_without_quantity_gets_it_from_its_text(client, ghee, egg):
+    created = post_recipe(
+        client,
+        lines=[
+            text_line(ghee['id'], '1 1/2 kg', 'kg'),
+            text_line(egg['id'], '2-3', None),
+            text_line(ghee['id'], 'a pinch', None),
+        ],
+    )
+
+    got = [(x['quantity_text'], x['quantity'], x['normalised_quantity']) for x in created['lines']]
+    # 1.5 kg = 1500 g; a range stores its high end: 3 bantam eggs at size m, 3 * 40 g = 120 g; no number, no quantity
+    assert got == [('1 1/2 kg', 1.5, 1500), ('2-3', 3, 120), ('a pinch', None, None)]
+
+
+def test_put_line_without_quantity_gets_it_from_its_new_text(client, ghee):
+    created = post_recipe(client, lines=[line(ghee['id'], 100, 'g', quantity_text='100 g')])
+    body = replace_body(created)
+    body['lines'][0]['quantity_text'] = '150-200 g'
+    del body['lines'][0]['quantity']
+
+    saved = client.put(f'/api/recipes/{created["id"]}', json=body)
+
+    assert saved.status_code == 200, saved.text
+    got = saved.json()['lines'][0]
+    assert (got['id'], got['quantity_text'], got['quantity'], got['normalised_quantity']) == (
+        created['lines'][0]['id'],
+        '150-200 g',
+        200,
+        200,
+    )
+
+
+@pytest.mark.parametrize(
+    ('text', 'message'),
+    [
+        ('1,000 g', "'1,000 g' reads 1000 or 1: write the number without the separator"),
+        ('3-2', "the range '3-2' has its low end 3 above its high end 2"),
+        ('0 g', "'0 g' reads 0: a quantity must be above zero"),
+    ],
+)
+def test_text_that_cannot_give_a_quantity_is_422_on_quantity_text(client, ghee, text, message):
+    response = client.post('/api/recipes', json={'title': 'Tart', 'lines': [text_line(ghee['id'], text, 'g')]})
+
+    assert response.status_code == 422
+    assert response.json()['detail'] == [
+        {'type': 'value_error', 'loc': ['body', 'lines', 0, 'quantity_text'], 'msg': message}
+    ]
+
+
+def test_sub_recipe_line_text_must_be_one_number(client):
+    curd = post_recipe(client, 'Test curd')
+    response = client.post(
+        '/api/recipes',
+        json={'title': 'Tart', 'lines': [{'sub_recipe_id': curd['id'], 'quantity_text': '1-2', 'unit': 'x'}]},
+    )
+
+    assert response.status_code == 422
+    assert response.json()['detail'][0]['loc'] == ['body', 'lines', 0, 'quantity_text']
+    ok = post_recipe(client, 'Tart', lines=[{'sub_recipe_id': curd['id'], 'quantity_text': '1/2', 'unit': 'x'}])
+    assert ok['lines'][0]['quantity'] == 0.5
+
+
+def test_explicit_null_quantity_is_still_checked_against_the_text(client, ghee):
+    # Sending quantity: null says "no quantity"; text with a number then disagrees, as before.
+    response = client.post(
+        '/api/recipes', json={'title': 'Tart', 'lines': [line(ghee['id'], None, 'g', quantity_text='2 g')]}
+    )
+    assert response.status_code == 422
+    assert response.json()['detail'][0]['loc'] == ['body', 'lines', 0, 'quantity_text']
+
+
+def test_explicit_quantity_keeps_unreadable_text_as_typed(client, ghee):
+    # An import (or a client re-saving an unchanged line) may know the number free text can't give.
+    created = post_recipe(client, lines=[line(ghee['id'], 3, 'g', quantity_text='2 to about 3 g')])
+    assert (created['lines'][0]['quantity_text'], created['lines'][0]['quantity']) == ('2 to about 3 g', 3)
+
+
 # ---- normalised quantities follow the ingredient ----
 
 
@@ -577,3 +663,29 @@ def test_duration_of_exactly_366_days_is_saved(client):
     # 366 days * 86400 s = 31 622 400 s: a year-long cure is the longest a recipe step plausibly takes.
     recipe = post_recipe(client, total_time_s=31_622_400, steps=[{'text': 'Age.', 'duration_s': 31_622_400}])
     assert (recipe['total_time_s'], recipe['steps'][0]['duration_s']) == (31_622_400, 31_622_400)
+
+
+# ---- reading typed quantity text, for a form ----
+
+
+@pytest.mark.parametrize(
+    ('params', 'expected'),
+    [
+        ({'text': '1 1/2 cups'}, {'quantity': 1.5, 'problem': None}),
+        ({'text': '2-3'}, {'quantity': 3, 'problem': None}),
+        ({'text': 'a pinch'}, {'quantity': None, 'problem': None}),
+        ({'text': '2 to about 3'}, {'quantity': None, 'problem': None}),
+        (
+            {'text': '1,000'},
+            {'quantity': None, 'problem': "'1,000' reads 1000 or 1: write the number without the separator"},
+        ),
+        (
+            {'text': '1-2', 'sub_recipe': 'true'},
+            {'quantity': None, 'problem': "'1-2' is a range; a multiple of a recipe must be one number"},
+        ),
+    ],
+)
+def test_read_quantity_text_says_what_a_line_would_store(client, params, expected):
+    response = client.get('/api/quantity-text', params=params)
+    assert response.status_code == 200, response.text
+    assert response.json() == expected

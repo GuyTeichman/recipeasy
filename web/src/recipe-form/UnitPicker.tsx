@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import type { UnitOut } from '../api/generated/recipeasy.schemas';
-import { findUnit, groupUnits, MULTIPLE, unitKey } from './units';
+import { findUnit, groupUnits, isMultiple, MULTIPLE } from './units';
 
 const OTHER = '__other__';
 interface UnitPickerProps {
   id: string;
+  /** Names the line in the typed unit's label: "line 2". */
+  lineLabel: string;
   units: readonly UnitOut[];
   /** The line's unit as stored: a canonical name, an alias, free text, or null for none. */
   value: string | null;
@@ -22,6 +24,7 @@ interface UnitPickerProps {
  */
 export function UnitPicker({
   id,
+  lineLabel,
   units,
   value,
   onChange,
@@ -30,13 +33,14 @@ export function UnitPicker({
   describedBy,
 }: UnitPickerProps) {
   const known = value === null ? null : findUnit(units, value);
-  const isMultiple = value !== null && unitKey(value) === MULTIPLE;
-  const [typing, setTyping] = useState(value !== null && known === null && !isMultiple);
+  // Only a sub-recipe line offers the multiple; on any other line it is just typed text.
+  const multiple = allowMultiple && value !== null && isMultiple(value);
+  const [typing, setTyping] = useState(value !== null && known === null && !multiple);
   const selected = typing
     ? OTHER
     : value === null
       ? ''
-      : isMultiple
+      : multiple
         ? MULTIPLE
         : (known?.name ?? OTHER);
 
@@ -60,7 +64,7 @@ export function UnitPicker({
         }}
       >
         <option value="">No unit</option>
-        {(allowMultiple || isMultiple) && <option value={MULTIPLE}>× the recipe</option>}
+        {allowMultiple && <option value={MULTIPLE}>× the recipe</option>}
         {groupUnits(units).map((group) => (
           <optgroup key={group.label} label={group.label}>
             {group.units.map((unit) => (
@@ -75,7 +79,7 @@ export function UnitPicker({
       {typing && (
         <input
           type="text"
-          aria-label="Unit, typed"
+          aria-label={`Unit of ${lineLabel}, typed`}
           value={value ?? ''}
           placeholder="e.g. handful"
           onChange={(event) => onChange(event.target.value === '' ? null : event.target.value)}

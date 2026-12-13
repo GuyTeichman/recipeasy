@@ -1,10 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { LineItem } from './draft';
+import { nameKey } from './names';
+
+/** A search match: what a line can use, with an ingredient's other names. */
+export interface SearchResult extends LineItem {
+  aliases?: string[];
+}
 
 /** How the form searches the catalogue and adds to it; the page supplies these, the form never fetches. */
 export interface Catalogue {
-  /** Ingredients (and recipes, for sub-recipe lines) matching what was typed. */
-  search: (query: string) => Promise<LineItem[]>;
+  /** Ingredients (and recipes, for sub-recipe lines) matching what was typed, by name or alias. */
+  search: (query: string) => Promise<SearchResult[]>;
   /** Add an ingredient by name; rejects with the server's error (409 when the name is taken). */
   createIngredient: (name: string) => Promise<LineItem>;
 }
@@ -14,6 +20,8 @@ export const SEARCH_DELAY_MS = 250;
 
 interface IngredientPickerProps {
   id: string;
+  /** The id of the element that labels the picker ("Ingredient"). */
+  labelledBy: string;
   /** Names the line in labels: "line 2". */
   lineLabel: string;
   value: LineItem | null;
@@ -26,8 +34,8 @@ interface IngredientPickerProps {
 type Results =
   | { state: 'idle' }
   | { state: 'searching' }
-  | { state: 'done'; items: LineItem[] }
-  | { state: 'failed' };
+  | { state: 'done'; query: string; items: SearchResult[] }
+  | { state: 'failed'; query: string };
 
 /**
  * Pick what a line uses: type to search the catalogue (after a short pause), choose a match, or
@@ -35,6 +43,7 @@ type Results =
  */
 export function IngredientPicker({
   id,
+  labelledBy,
   lineLabel,
   value,
   onChange,
@@ -47,7 +56,17 @@ export function IngredientPicker({
   const [results, setResults] = useState<Results>({ state: 'idle' });
   const [createError, setCreateError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  // Where focus goes after the next render: the input after "Change", the Change button after a pick.
+  const focusNext = useRef<'input' | 'change' | null>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const changeRef = useRef<HTMLButtonElement>(null);
   const trimmed = query.trim();
+
+  useEffect(() => {
+    if (focusNext.current === null) return;
+    (focusNext.current === 'input' ? inputRef : changeRef).current?.focus();
+    focusNext.current = null;
+  });
 
   useEffect(() => {
     if (!editing || trimmed === '') return;
@@ -55,8 +74,8 @@ export function IngredientPicker({
     const timer = setTimeout(() => {
       setResults({ state: 'searching' });
       catalogue.search(trimmed).then(
-        (items) => current && setResults({ state: 'done', items }),
-        () => current && setResults({ state: 'failed' }),
+        (items) => current && setResults({ state: 'done', query: trimmed, items }),
+        () => current && setResults({ state: 'failed', query: trimmed }),
       );
     }, SEARCH_DELAY_MS);
     // A newer query supersedes this one: its timer is cancelled and a late answer ignored.
@@ -66,12 +85,17 @@ export function IngredientPicker({
     };
   }, [catalogue, editing, trimmed]);
 
-  const choose = (item: LineItem) => {
-    onChange(item);
+  const stopEditing = () => {
     setEditing(false);
     setQuery('');
     setResults({ state: 'idle' });
     setCreateError(null);
+    focusNext.current = 'change';
+  };
+
+  const choose = (item: LineItem) => {
+    onChange(item);
+    stopEditing();
   };
 
   const create = async () => {
@@ -88,16 +112,20 @@ export function IngredientPicker({
 
   if (!editing && value !== null) {
     return (
-      <span className="picked">
+      <span className="picked" role="group" aria-labelledby={labelledBy}>
         <span id={id} className="picked-name">
           {value.name}
           {value.kind === 'recipe' && <span className="muted"> (recipe)</span>}
         </span>
         <button
+          ref={changeRef}
           type="button"
           className="link-button"
           aria-label={`Change the ingredient of ${lineLabel}`}
-          onClick={() => setEditing(true)}
+          onClick={() => {
+            setEditing(true);
+            focusNext.current = 'input';
+          }}
         >
           Change
         </button>
@@ -105,35 +133,46 @@ export function IngredientPicker({
     );
   }
 
-  const items = results.state === 'done' && trimmed !== '' ? results.items : [];
-  const exact = items.some((item) => item.kind === 'ingredient' && sameName(item.name, trimmed));
+  // Results answer the query typed now only once the search for it is back; until then nothing is
+  // offered, so "Create" never appears for a name the catalogue may already have.
+  const settled =
+    (results.state === 'done' || results.state === 'failed') && results.query === trimmed;
+  const items = settled && results.state === 'done' ? results.items : [];
+  const key = nameKey(trimmed);
+  const exact = items.some(
+    (item) =>
+      item.kind === 'ingredient' &&
+      [item.name, ...(item.aliases ?? [])].some((n) => nameKey(n) === key),
+  );
   const listId = `${id}-results`;
+  const showList = trimmed !== '' && settled;
   return (
     <span className="ingredient-picker">
       <input
+        ref={inputRef}
         id={id}
         type="search"
         autoComplete="off"
         placeholder="Search ingredients"
         value={query}
+        aria-labelledby={labelledBy}
         aria-invalid={invalid || undefined}
         aria-describedby={describedBy}
-        aria-controls={listId}
-        onChange={(event) => setQuery(event.target.value)}
+        aria-controls={showList ? listId : undefined}
+        onChange={(event) => {
+          setQuery(event.target.value);
+          setCreateError(null);
+        }}
       />
       {value !== null && (
-        <button type="button" className="link-button" onClick={() => setEditing(false)}>
+        <button type="button" className="link-button" onClick={stopEditing}>
           Keep {value.name}
         </button>
       )}
       <span role="status" className="sr-only">
-        {results.state === 'searching'
-          ? 'Searching…'
-          : results.state === 'done' && trimmed !== ''
-            ? `${items.length} found`
-            : ''}
+        {trimmed === '' ? '' : settled ? `${items.length} found` : 'Searching…'}
       </span>
-      {trimmed !== '' && (
+      {showList && (
         <ul id={listId} className="picker-results" aria-label={`Matches for ${lineLabel}`}>
           {items.map((item) => (
             <li key={`${item.kind}-${item.id}`}>
@@ -161,8 +200,6 @@ export function IngredientPicker({
     </span>
   );
 }
-
-const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 function createFailure(error: unknown): string {
   const { status, info } = (error ?? {}) as { status?: number; info?: { detail?: unknown } };

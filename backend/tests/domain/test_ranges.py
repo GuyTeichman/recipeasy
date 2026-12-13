@@ -7,7 +7,7 @@ import math
 
 import pytest
 
-from recipeasy.domain.ranges import quantity_text_problem, range_low_end
+from recipeasy.domain.ranges import QuantityTextError, quantity_from_text, quantity_text_problem, range_low_end
 
 # ---- the shared parser: comma decimals, the fraction slash, thousands separators ----
 
@@ -136,3 +136,58 @@ def test_ambiguous_number_matching_one_of_its_readings_has_no_problem(text, quan
 )
 def test_ambiguous_number_matching_neither_reading_is_a_problem(text, quantity, message):
     assert message in quantity_text_problem(text, quantity)
+
+
+# ---- deriving the quantity from typed text ----
+
+
+@pytest.mark.parametrize(
+    ('text', 'quantity'),
+    [
+        ('2', 2),
+        ('250 g', 250),
+        ('1,5 kg', 1.5),  # decimal comma
+        ('0,125', 0.125),  # a zero whole part is no thousands separator
+        ('1 1/2 cups', 1.5),
+        ('1-1/2 cups', 1.5),  # US hyphenated mixed number, not a range
+        ('\u00bd', 0.5),
+        ('1\u00bd', 1.5),
+        ('1\u20444', 0.25),  # fraction slash
+        ('2-3', 3),  # a range: its high end, the most you need
+        ('1 to 2 cups', 2),
+        ('250g-300g', 300),
+        ('1-1 1/2', 1.5),
+    ],
+)
+def test_quantity_from_text_reads_numbers_and_range_high_ends(text, quantity):
+    assert quantity_from_text(text) == pytest.approx(quantity)
+
+
+@pytest.mark.parametrize('text', [None, '', '   ', 'a pinch', 'to taste', '2 to about 3', '1/0'])
+def test_quantity_from_text_is_none_for_no_number(text):
+    assert quantity_from_text(text) is None
+
+
+@pytest.mark.parametrize(
+    ('text', 'message'),
+    [
+        ('1,000 g', "'1,000 g' reads 1000 or 1: write the number without the separator"),
+        ('1-1.500', "'1-1.500' reads 1500 or 1.5: write the number without the separator"),
+        ('3-2', "the range '3-2' has its low end 3 above its high end 2"),
+        ('0', "'0' reads 0: a quantity must be above zero"),
+        ('0-0', "'0-0' reads 0: a quantity must be above zero"),
+    ],
+)
+def test_quantity_from_text_refuses_what_it_cannot_decide(text, message):
+    with pytest.raises(QuantityTextError) as error:
+        quantity_from_text(text)
+    assert str(error.value) == message
+
+
+def test_quantity_from_text_can_refuse_a_range():
+    # A sub-recipe line is a multiple of a recipe: "1-2" batches has no one amount to scale.
+    with pytest.raises(QuantityTextError) as error:
+        quantity_from_text('1-2', allow_range=False)
+    assert str(error.value) == "'1-2' is a range; a multiple of a recipe must be one number"
+    assert quantity_from_text('1 1/2', allow_range=False) == 1.5
+    assert quantity_from_text('1-1/2', allow_range=False) == 1.5

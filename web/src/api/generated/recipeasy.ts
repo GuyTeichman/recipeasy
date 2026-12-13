@@ -31,6 +31,8 @@ import type {
   IngredientOut,
   IngredientReplace,
   LookupIngredientParams,
+  QuantityReadingOut,
+  ReadQuantityTextParams,
   RecipeIn,
   RecipeOut,
   RecipeReplace,
@@ -1686,6 +1688,183 @@ export const useDeleteCategory = <
 > => {
   return useMutation(getDeleteCategoryMutationOptions(options), queryClient);
 };
+
+export const getReadQuantityTextUrl = (params: ReadQuantityTextParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/quantity-text?${stringifiedParams}`
+    : `/api/quantity-text`;
+};
+
+/**
+ * Read typed quantity text as saving a line without `quantity` would, so a form can say what it will store.
+ * @summary Read Quantity Text
+ */
+export const readQuantityText = async (
+  params: ReadQuantityTextParams,
+  options?: RequestInit,
+): Promise<QuantityReadingOut> => {
+  const res = await fetch(getReadQuantityTextUrl(params), {
+    ...options,
+    method: 'GET',
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: QuantityReadingOut; status?: number } =
+      new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: QuantityReadingOut = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export const getReadQuantityTextQueryKey = (params?: ReadQuantityTextParams) => {
+  const queryKey = [`/api/quantity-text`, ...(params ? [params] : [])] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof readQuantityText>>,
+    globalThis.Error & { info?: HTTPValidationError; status?: number }
+  >;
+};
+
+export const getReadQuantityTextQueryOptions = <
+  TData = Awaited<ReturnType<typeof readQuantityText>>,
+  TError = globalThis.Error & { info?: HTTPValidationError; status?: number },
+>(
+  params: ReadQuantityTextParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof readQuantityText>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getReadQuantityTextQueryKey(params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof readQuantityText>>> = ({ signal }) =>
+    readQuantityText(params, { signal, ...fetchOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof readQuantityText>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof readQuantityText>>, TError> };
+};
+
+export type ReadQuantityTextQueryResult = NonNullable<Awaited<ReturnType<typeof readQuantityText>>>;
+export type ReadQuantityTextQueryError = globalThis.Error & {
+  info?: HTTPValidationError;
+  status?: number;
+};
+
+/**
+ * Read typed quantity text as saving a line without `quantity` would, so a form can say what it will store.
+ * @summary Read Quantity Text
+ */
+export function useReadQuantityText<
+  TData = Awaited<ReturnType<typeof readQuantityText>>,
+  TError = globalThis.Error & { info?: HTTPValidationError; status?: number },
+>(
+  params: ReadQuantityTextParams,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof readQuantityText>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof readQuantityText>>,
+          TError,
+          Awaited<ReturnType<typeof readQuantityText>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof readQuantityText>>, TError>;
+};
+/**
+ * Read typed quantity text as saving a line without `quantity` would, so a form can say what it will store.
+ * @summary Read Quantity Text
+ */
+export function useReadQuantityText<
+  TData = Awaited<ReturnType<typeof readQuantityText>>,
+  TError = globalThis.Error & { info?: HTTPValidationError; status?: number },
+>(
+  params: ReadQuantityTextParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof readQuantityText>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof readQuantityText>>,
+          TError,
+          Awaited<ReturnType<typeof readQuantityText>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof readQuantityText>>, TError>;
+};
+/**
+ * Read typed quantity text as saving a line without `quantity` would, so a form can say what it will store.
+ * @summary Read Quantity Text
+ */
+export function useReadQuantityText<
+  TData = Awaited<ReturnType<typeof readQuantityText>>,
+  TError = globalThis.Error & { info?: HTTPValidationError; status?: number },
+>(
+  params: ReadQuantityTextParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof readQuantityText>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof readQuantityText>>, TError>;
+};
+/**
+ * Read typed quantity text as saving a line without `quantity` would, so a form can say what it will store.
+ * @summary Read Quantity Text
+ */
+export function useReadQuantityText<
+  TData = Awaited<ReturnType<typeof readQuantityText>>,
+  TError = globalThis.Error & { info?: HTTPValidationError; status?: number },
+>(
+  params: ReadQuantityTextParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof readQuantityText>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof readQuantityText>>, TError>;
+} {
+  const queryOptions = getReadQuantityTextQueryOptions(params, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof readQuantityText>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
 
 export const getListRecipesUrl = () => {
   return `/api/recipes`;

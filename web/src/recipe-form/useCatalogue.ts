@@ -8,7 +8,7 @@ import {
   listRecipes,
 } from '../api/generated/recipeasy';
 import type { LineItem } from './draft';
-import type { Catalogue } from './IngredientPicker';
+import type { Catalogue, SearchResult } from './IngredientPicker';
 
 /** Matches shown per kind, so a short query doesn't list the whole catalogue. */
 const LIMIT = 8;
@@ -53,7 +53,7 @@ export function useCatalogue(excludeRecipeId?: string): Catalogue {
   const queryClient = useQueryClient();
   return useMemo(
     () => ({
-      search: async (query: string): Promise<LineItem[]> => {
+      search: async (query: string): Promise<SearchResult[]> => {
         const [ingredients, recipes] = await Promise.all([
           queryClient.fetchQuery({
             queryKey: getListIngredientsQueryKey(),
@@ -71,7 +71,12 @@ export function useCatalogue(excludeRecipeId?: string): Catalogue {
           query,
           (i) => [i.name, ...i.aliases],
           (i) => i.name,
-        ).map((i): LineItem => ({ kind: 'ingredient', id: i.id, name: i.name }));
+        ).map((i): SearchResult => ({
+          kind: 'ingredient',
+          id: i.id,
+          name: i.name,
+          aliases: i.aliases,
+        }));
         const recipeItems = rank(
           recipes.filter((r) => r.id !== excludeRecipeId),
           query,

@@ -12,7 +12,6 @@ import {
   removeStep,
   toRequest,
   validateDraft,
-  withQuantityText,
   type RecipeDraft,
 } from './draft';
 
@@ -92,7 +91,7 @@ describe('draftFromRecipe', () => {
     expect(draft.workTime).toBe('15');
     expect(draft.totalTime).toBe('60');
     expect(draft.yieldQuantity).toBe('12');
-    expect(draft.lines.map((l) => [l.key, l.id, l.quantityText, l.quantity])).toEqual([
+    expect(draft.lines.map((l) => [l.key, l.id, l.quantityText, l.known?.quantity])).toEqual([
       ['l-flour', 'l-flour', '1 1/2 cups', 1.5],
       ['l-butter', 'l-butter', '100', 100],
       // Saved without typed text: shows its number.
@@ -254,10 +253,48 @@ describe('toRequest', () => {
     });
   });
 
-  it('derives the quantity from what was typed', () => {
-    const typed = withQuantityText(emptyLine(), '2-3');
-    expect([typed.quantityText, typed.quantity]).toEqual(['2-3', 3]);
-    expect(withQuantityText(typed, 'a pinch').quantity).toBeNull();
+  it("sends a stored line's quantity while its text is unchanged, and only the text once edited", () => {
+    const recipe = shortbread();
+    recipe.lines = [
+      // Free text the server can't read, stored with the number an import knew.
+      line('l-eggs', 'egg', { quantity_text: '2 to about 3', quantity: 3, unit: null }),
+      line('l-milk', 'milk', { quantity_text: '100 ml', quantity: 100, unit: 'ml' }),
+    ];
+    const draft = draftFromRecipe(recipe);
+    const edited = {
+      ...draft,
+      lines: draft.lines.map((l) => (l.key === 'l-milk' ? { ...l, quantityText: '150 ml' } : l)),
+      steps: [],
+    };
+
+    const [eggs, milk] = toRequest(edited).lines;
+
+    expect([eggs?.quantity_text, eggs?.quantity]).toEqual(['2 to about 3', 3]);
+    // Edited: the server reads 150 from the text, so no quantity is sent.
+    expect(milk?.quantity_text).toBe('150 ml');
+    expect(Object.keys(milk ?? {})).not.toContain('quantity');
+  });
+
+  it('sends a new line as text alone', () => {
+    const added = {
+      ...emptyLine(),
+      quantityText: ' 2-3 ',
+      item: { kind: 'ingredient' as const, id: 'i', name: 'egg' },
+    };
+    const [sent] = toRequest({ ...emptyDraft(), title: 'X', lines: [added] }).lines;
+    expect(sent?.quantity_text).toBe('2-3');
+    expect(Object.keys(sent ?? {})).not.toContain('quantity');
+  });
+
+  it('reads a comma as a decimal point in yield, times and temperature', () => {
+    const body = toRequest({
+      ...emptyDraft(),
+      title: 'X',
+      yieldQuantity: '1,5',
+      yieldUnit: 'kg',
+      workTime: '2,5',
+    });
+    expect([body.yield_quantity, body.work_time_s]).toEqual([1.5, 150]);
   });
 });
 
@@ -270,7 +307,7 @@ describe('validateDraft', () => {
     const errors = validateDraft({
       ...draft,
       yieldQuantity: '4',
-      lines: [withQuantityText(blankLine, '1,000')],
+      lines: [{ ...blankLine, quantityText: '1,000' }],
       steps: [blankStep],
     });
 
@@ -279,10 +316,34 @@ describe('validateDraft', () => {
         'title',
         'yield_unit',
         `lines.${blankLine.key}.item`,
-        `lines.${blankLine.key}.quantity_text`,
+        // The amount is the server's to read; it answers with a 422 on quantity_text.
         `steps.${blankStep.key}.text`,
       ].sort(),
     );
+  });
+
+  it('refuses a comma that may be a thousands separator, asking for a rewrite', () => {
+    const step = { ...emptyStep(), text: 'Bake.', temperature: '1,800' };
+    const errors = validateDraft({
+      ...emptyDraft(),
+      title: 'X',
+      yieldQuantity: '1,000',
+      yieldUnit: 'g',
+      workTime: '2,500',
+      totalTime: '3,000',
+      complexity: '1,000',
+      steps: [step],
+    });
+
+    expect(errors).toEqual({
+      yield_quantity: 'Write it without the comma: 1000 or 1.000.',
+      work_time_s: 'Write it without the comma: 2500 or 2.500.',
+      total_time_s: 'Write it without the comma: 3000 or 3.000.',
+      complexity: 'Write it without the comma: 1000 or 1.000.',
+      [`steps.${step.key}.temperature`]: 'Write it without the comma: 1800 or 1.800.',
+    });
+    // A zero whole part is no thousands separator.
+    expect(validateDraft({ ...emptyDraft(), title: 'X', workTime: '0,125' })).toEqual({});
   });
 
   it('checks complexity and that total time covers work time', () => {

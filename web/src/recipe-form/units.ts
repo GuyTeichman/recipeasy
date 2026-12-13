@@ -2,10 +2,17 @@ import type { UnitOut } from '../api/generated/recipeasy.schemas';
 
 /** A sub-recipe line's unit: a multiple of that recipe's yield. */
 export const MULTIPLE = 'x';
+// Spellings of the multiple a stored or imported line may carry ('x' is what the form sends).
+const MULTIPLE_KEYS = new Set([MULTIPLE, '\u00d7', 'recipe', 'recipes', 'batch', 'batches']);
 
 /** The backend's lookup key for a unit name: case, dots, underscores and spacing ignored. */
 export function unitKey(name: string): string {
   return name.toLowerCase().replace(/[._]/g, ' ').split(/\s+/).filter(Boolean).join(' ');
+}
+
+/** Whether a unit is a multiple of a sub-recipe ("× the recipe"), which only a sub-recipe line has. */
+export function isMultiple(unit: string): boolean {
+  return MULTIPLE_KEYS.has(unitKey(unit));
 }
 
 /** The canonical unit a stored name or alias stands for ("cup" is the US cup); null for free text. */

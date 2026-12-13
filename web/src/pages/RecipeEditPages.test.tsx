@@ -143,6 +143,7 @@ describe('edit recipe page', () => {
       'GET /api/recipes': () => [200, []],
       'GET /api/recipes/r-soda': () => [200, sodaBread()],
       'PUT /api/recipes/r-soda': () => [200, sodaBread()],
+      'GET /api/quantity-text': () => [200, { quantity: 450, problem: null }],
       'GET /api/recipes/r-soda/view': () => [404, { detail: 'not in this test' }],
     });
     renderApp('/recipes/r-soda/edit');
@@ -163,8 +164,8 @@ describe('edit recipe page', () => {
       {
         id: 'l-flour',
         group_label: null,
+        // Edited text goes alone: the server reads 450 from it.
         quantity_text: '450 g',
-        quantity: 450,
         unit: 'g',
         item_size: null,
         ingredient_id: 'i-flour',

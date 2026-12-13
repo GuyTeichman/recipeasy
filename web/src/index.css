@@ -718,3 +718,15 @@ h3 {
 .inline-inputs input.narrow {
   flex: 0 1 7rem;
 }
+
+.field > .field-label {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.field-note:not(:empty) {
+  display: block;
+  margin: 0 0 0.5rem;
+  font-size: 0.875rem;
+  color: var(--flag-ink);
+}

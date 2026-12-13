@@ -10,7 +10,6 @@ import type {
   TagInKind,
   ValidationError,
 } from '../api/generated/recipeasy.schemas';
-import { quantityFor, quantityProblem } from './quantity';
 
 /** What an ingredient line uses: a catalogue ingredient or another recipe (a sub-recipe). */
 export interface LineItem {
@@ -27,9 +26,13 @@ export interface LineDraft {
   key: string;
   id?: string;
   groupLabel: string;
-  /** As typed; the stored `quantity` is derived from it (see quantity.ts). */
+  /** As typed. The server reads the quantity from it (domain/ranges.py), so the form sends the text alone. */
   quantityText: string;
-  quantity: number | null;
+  /**
+   * A quantity known to go with one exact text: a stored line's, or an import's reading. It is sent
+   * while the text is unchanged, so text the server can't read ("2 to about 3") keeps its number.
+   */
+  known?: { quantityText: string; quantity: number | null };
   unit: string | null;
   itemSize: ItemSize | null;
   item: LineItem | null;
@@ -97,7 +100,6 @@ export function emptyLine(): LineDraft {
     key: newKey(),
     groupLabel: '',
     quantityText: '',
-    quantity: null,
     unit: null,
     itemSize: null,
     item: null,
@@ -166,28 +168,31 @@ export function draftFromRecipe(
     tinSize: text(recipe.tin_size),
     source: text(recipe.source),
     notes: text(recipe.notes),
-    lines: recipe.lines.map((line) => ({
-      key: line.id,
-      id: line.id,
-      groupLabel: text(line.group_label),
+    lines: recipe.lines.map((line) => {
       // A line saved without typed text (by the API) shows its number, which reads back the same.
-      quantityText: line.quantity_text ?? number(line.quantity),
-      quantity: line.quantity,
-      unit: line.unit,
-      itemSize: line.item_size,
-      item:
-        line.sub_recipe_id !== null
-          ? {
-              kind: 'recipe',
-              id: line.sub_recipe_id,
-              name: recipeTitles.get(line.sub_recipe_id) ?? 'Recipe',
-            }
-          : line.ingredient_id !== null
-            ? { kind: 'ingredient', id: line.ingredient_id, name: line.ingredient_name ?? '' }
-            : null,
-      optional: line.optional,
-      prepNote: text(line.prep_note),
-    })),
+      const quantityText = line.quantity_text ?? number(line.quantity);
+      return {
+        key: line.id,
+        id: line.id,
+        groupLabel: text(line.group_label),
+        quantityText,
+        known: { quantityText, quantity: line.quantity },
+        unit: line.unit,
+        itemSize: line.item_size,
+        item:
+          line.sub_recipe_id !== null
+            ? {
+                kind: 'recipe',
+                id: line.sub_recipe_id,
+                name: recipeTitles.get(line.sub_recipe_id) ?? 'Recipe',
+              }
+            : line.ingredient_id !== null
+              ? { kind: 'ingredient', id: line.ingredient_id, name: line.ingredient_name ?? '' }
+              : null,
+        optional: line.optional,
+        prepNote: text(line.prep_note),
+      };
+    }),
     steps: recipe.steps.map((step) => ({
       key: step.id,
       id: step.id,
@@ -211,9 +216,9 @@ export function moveItem<T>(items: readonly T[], index: number, delta: number): 
   return moved;
 }
 
-/** A line's new typed quantity, with the stored number re-derived from it. */
-export function withQuantityText(line: LineDraft, quantityText: string): LineDraft {
-  return { ...line, quantityText, quantity: quantityFor(quantityText) };
+/** Whether the line's text is still the one its known quantity goes with. */
+export function textUnchanged(line: LineDraft): boolean {
+  return line.known !== undefined && line.known.quantityText === line.quantityText;
 }
 
 /** The draft without the line `key`, dropped from every step's inputs too. */
@@ -241,10 +246,32 @@ export function removeStep(draft: RecipeDraft, key: string): RecipeDraft {
 const blank = (value: string) => value.trim() === '';
 const orNull = (value: string) => (blank(value) ? null : value.trim());
 
+/**
+ * "1,000": a thousand, or one with three decimals, depending on where the recipe is from. The
+ * backend never guesses (domain/ranges.py), so neither does the form. A zero whole part is clear.
+ */
+function ambiguousComma(value: string): string | null {
+  const match = /^(\d+),(\d{3})$/.exec(value.trim());
+  if (match === null || Number(match[1]) === 0) return null;
+  return `Write it without the comma: ${match[1]}${match[2]} or ${match[1]}.${match[2]}.`;
+}
+
+/** A typed number: a comma is a decimal point, except where it may be a thousands separator (NaN). */
 function parseNumber(value: string): number | null {
   if (blank(value)) return null;
+  if (ambiguousComma(value) !== null) return Number.NaN;
   const parsed = Number(value.trim().replace(',', '.'));
   return Number.isFinite(parsed) ? parsed : Number.NaN;
+}
+
+/** Every number field's ambiguous comma, by error path; these replace the field's other errors. */
+function commaErrors(fields: Record<string, string>): FieldErrors {
+  return Object.fromEntries(
+    Object.entries(fields).flatMap(([path, value]) => {
+      const problem = ambiguousComma(value);
+      return problem === null ? [] : [[path, problem]];
+    }),
+  );
 }
 
 const toSeconds = (value: string) => {
@@ -278,10 +305,9 @@ export function validateDraft(draft: RecipeDraft): FieldErrors {
     errors.complexity = 'Enter a whole number from 1 to 10.';
   }
 
+  // The amount's text is read by the server, which says what it can't store (a 422 on quantity_text).
   draft.lines.forEach((line) => {
     if (line.item === null) errors[`lines.${line.key}.item`] = 'Choose an ingredient or recipe.';
-    const problem = quantityProblem(line.quantityText, line.quantity);
-    if (problem !== null) errors[`lines.${line.key}.quantity_text`] = problem;
   });
 
   const lineKeys = new Set(draft.lines.map((line) => line.key));
@@ -309,13 +335,29 @@ export function validateDraft(draft: RecipeDraft): FieldErrors {
   draft.tags.forEach((tag) => {
     if (blank(tag.name)) errors[`tags.${tag.key}.name`] = 'Name the tag, or remove it.';
   });
-  return errors;
+  return {
+    ...errors,
+    ...commaErrors({
+      yield_quantity: draft.yieldQuantity,
+      work_time_s: draft.workTime,
+      total_time_s: draft.totalTime,
+      complexity: draft.complexity,
+      ...Object.fromEntries(
+        draft.steps.flatMap((step) => [
+          [`steps.${step.key}.duration_s`, step.duration],
+          [`steps.${step.key}.temperature`, step.temperature],
+        ]),
+      ),
+    }),
+  };
 }
 
 /**
  * The request body for a draft that passed `validateDraft`: a full PUT body, which is also a valid
  * POST body for a draft with no stored ids. Lines and steps keep their stored id (wherever they were
- * moved); new ones are sent without one. Step inputs become indexes into this body's lists.
+ * moved); new ones are sent without one. Step inputs become indexes into this body's lists. A
+ * line's quantity is left out for the server to read from its text, unless the text is unchanged
+ * from the one its known quantity goes with.
  */
 export function toRequest(draft: RecipeDraft): RecipeReplace {
   const lineIndex = new Map(draft.lines.map((line, index) => [line.key, index]));
@@ -337,7 +379,7 @@ export function toRequest(draft: RecipeDraft): RecipeReplace {
       ...(line.id !== undefined && { id: line.id }),
       group_label: orNull(line.groupLabel),
       quantity_text: orNull(line.quantityText),
-      quantity: line.quantity,
+      ...(line.known !== undefined && textUnchanged(line) && { quantity: line.known.quantity }),
       unit: line.unit,
       item_size: line.item?.kind === 'ingredient' ? line.itemSize : null,
       ingredient_id: line.item?.kind === 'ingredient' ? line.item.id : null,
@@ -363,7 +405,7 @@ export function toRequest(draft: RecipeDraft): RecipeReplace {
 
 // A server field that has no input of its own is shown on the input it comes from.
 const LINE_FIELDS: Record<string, string> = {
-  quantity: 'quantity_text', // derived from the typed text
+  quantity: 'quantity_text', // read from the typed text
   ingredient_id: 'item',
   sub_recipe_id: 'item',
 };

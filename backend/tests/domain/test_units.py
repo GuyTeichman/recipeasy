@@ -294,3 +294,27 @@ def test_domain_package_has_no_framework_or_database_imports():
                 continue
             for name in names:
                 assert not any(name == f or name.startswith(f + '.') for f in forbidden), f'{path.name}: {name}'
+
+
+def test_each_unit_names_its_measuring_system():
+    # Metric units; US and UK units that differ between the two; units both share, and counts, have none.
+    systems = {name: unit.system for name, unit in units.UNITS.items()}
+    assert systems == {
+        'g': 'metric',
+        'kg': 'metric',
+        'ml': 'metric',
+        'l': 'metric',
+        'lb': None,
+        'oz': None,
+        'us_tsp': 'us',
+        'us_tbsp': 'us',
+        'us_fl_oz': 'us',
+        'us_cup': 'us',
+        'us_pint': 'us',
+        'uk_fl_oz': 'uk',
+        'uk_cup': 'uk',
+        'uk_pint': 'uk',
+        'piece': None,
+        'clove': None,
+        'egg': None,
+    }

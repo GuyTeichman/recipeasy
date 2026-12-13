@@ -590,6 +590,63 @@
         }
       }
     },
+    "/api/quantity-text": {
+      "get": {
+        "tags": [
+          "recipes"
+        ],
+        "summary": "Read Quantity Text",
+        "description": "Read typed quantity text as saving a line without `quantity` would, so a form can say what it will store.",
+        "operationId": "read_quantity_text",
+        "parameters": [
+          {
+            "name": "text",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Quantity text as typed",
+              "title": "Text"
+            },
+            "description": "Quantity text as typed"
+          },
+          {
+            "name": "sub_recipe",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "For a sub-recipe line, which must be one number",
+              "default": false,
+              "title": "Sub Recipe"
+            },
+            "description": "For a sub-recipe line, which must be one number"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuantityReadingOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/recipes": {
       "get": {
         "tags": [
@@ -1503,7 +1560,7 @@
               }
             ],
             "title": "Quantity",
-            "description": "For a range, the high end; null for 'to taste'"
+            "description": "For a range, the high end; null for 'to taste'. Leave it out to have it read from `quantity_text` (a number, or a range's high end; null when the text has none)"
           },
           "unit": {
             "anyOf": [
@@ -1766,7 +1823,8 @@
                 "type": "null"
               }
             ],
-            "title": "Quantity"
+            "title": "Quantity",
+            "description": "For a range, the high end; null for 'to taste'. Leave it out to have it read from `quantity_text` (a number, or a range's high end; null when the text has none)"
           },
           "unit": {
             "anyOf": [
@@ -1847,7 +1905,6 @@
         "required": [
           "group_label",
           "quantity_text",
-          "quantity",
           "unit",
           "item_size",
           "ingredient_id",
@@ -1856,7 +1913,7 @@
           "prep_note"
         ],
         "title": "LineReplace",
-        "description": "An ingredient line in a full replacement (PUT): every field is required except `id`."
+        "description": "An ingredient line in a full replacement (PUT): every field is required except `id` and `quantity`."
       },
       "LineView": {
         "properties": {
@@ -2005,6 +2062,41 @@
         ],
         "title": "LineView",
         "description": "An ingredient line ready to show: its amount as text, what it measures, and its scaling flags."
+      },
+      "QuantityReadingOut": {
+        "properties": {
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity",
+            "description": "The number, or a range's high end; null for text with none"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem",
+            "description": "Why the text would be refused (422 on quantity_text); null if it would not"
+          }
+        },
+        "type": "object",
+        "required": [
+          "quantity",
+          "problem"
+        ],
+        "title": "QuantityReadingOut",
+        "description": "What a line with this typed text and no `quantity` would store, or why it can't be saved."
       },
       "RecipeIn": {
         "properties": {
@@ -3281,7 +3373,7 @@
               }
             ],
             "title": "System",
-            "description": "us or uk for a unit that differs between them; null when shared"
+            "description": "metric (g, kg, ml, l); us or uk for a unit whose size differs between the two (cup, pint, fl oz, tsp, tbsp); null for a unit both share (lb, oz) and for counted items"
           },
           "dimension": {
             "$ref": "#/components/schemas/Dimension"

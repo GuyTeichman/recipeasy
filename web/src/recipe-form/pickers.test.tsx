@@ -19,6 +19,7 @@ function ControlledUnit({
       <label htmlFor="unit">Unit</label>
       <UnitPicker
         id="unit"
+        lineLabel="line 1"
         units={UNITS}
         value={value}
         onChange={(next) => {
@@ -78,14 +79,37 @@ describe('UnitPicker', () => {
     render(<ControlledUnit initial={null} onChange={onChange} />);
 
     fireEvent.change(screen.getByLabelText('Unit'), { target: { value: '__other__' } });
-    fireEvent.change(screen.getByLabelText('Unit, typed'), { target: { value: 'handful' } });
+    fireEvent.change(screen.getByLabelText('Unit of line 1, typed'), {
+      target: { value: 'handful' },
+    });
 
     expect(onChange).toHaveBeenLastCalledWith('handful');
   });
 
   it('shows a stored free-text unit in the typed box', () => {
     render(<ControlledUnit initial="sprig" onChange={() => {}} />);
-    expect(screen.getByLabelText('Unit, typed')).toHaveValue('sprig');
+    expect(screen.getByLabelText('Unit of line 1, typed')).toHaveValue('sprig');
+  });
+
+  it('offers "× the recipe" only on a sub-recipe line', () => {
+    const { rerender } = render(
+      <UnitPicker id="u" lineLabel="line 1" units={UNITS} value={null} onChange={() => {}} />,
+    );
+    expect(screen.queryByRole('option', { name: '× the recipe' })).not.toBeInTheDocument();
+
+    rerender(
+      <UnitPicker
+        id="u"
+        lineLabel="line 1"
+        units={UNITS}
+        value="x"
+        allowMultiple
+        onChange={() => {}}
+      />,
+    );
+    expect(
+      screen.getByRole('option', { name: '× the recipe', selected: true }),
+    ).toBeInTheDocument();
   });
 });
 
@@ -99,9 +123,10 @@ function ControlledPicker({
   const [value, setValue] = useState<LineItem | null>(null);
   return (
     <>
-      <label htmlFor="item">Ingredient</label>
+      <span id="item-label">Ingredient</span>
       <IngredientPicker
         id="item"
+        labelledBy="item-label"
         lineLabel="line 1"
         value={value}
         catalogue={catalogue}
@@ -192,5 +217,71 @@ describe('IngredientPicker', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       "Could not create it: name 'sea salt' is taken",
     );
+  });
+
+  it('offers nothing, not even "create", until the search for what was typed is back', async () => {
+    let answer: (items: Awaited<ReturnType<Catalogue['search']>>) => void = () => {};
+    const search = vi.fn<Catalogue['search']>(() => new Promise((resolve) => (answer = resolve)));
+    render(
+      <ControlledPicker
+        catalogue={{ search, createIngredient: vi.fn<Catalogue['createIngredient']>() }}
+        onChange={() => {}}
+      />,
+    );
+    const input = screen.getByLabelText('Ingredient');
+
+    fireEvent.change(input, { target: { value: 'ap flour' } });
+    expect(input).not.toHaveAttribute('aria-controls');
+    await waitFor(() => expect(search).toHaveBeenCalledWith('ap flour'));
+    expect(screen.queryByRole('button', { name: /Create/ })).not.toBeInTheDocument();
+
+    // The name is taken as an alias, in another case: still no "create".
+    answer([{ kind: 'ingredient', id: 'i-ap', name: 'Plain flour', aliases: ['AP Flour'] }]);
+    expect(await screen.findByRole('button', { name: 'Plain flour' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Create/ })).not.toBeInTheDocument();
+    expect(input).toHaveAttribute('aria-controls', 'item-results');
+  });
+
+  it('clears a refused create on the next keystroke', async () => {
+    const createIngredient = vi.fn<Catalogue['createIngredient']>(async () => {
+      throw Object.assign(new Error(), { status: 409, info: { detail: 'taken' } });
+    });
+    render(
+      <ControlledPicker
+        catalogue={{ search: async () => [], createIngredient }}
+        onChange={() => {}}
+      />,
+    );
+    const input = screen.getByLabelText('Ingredient');
+    fireEvent.change(input, { target: { value: 'dukkah' } });
+    fireEvent.click(await screen.findByRole('button', { name: /Create “dukkah”/ }));
+    await screen.findByRole('alert');
+
+    fireEvent.change(input, { target: { value: 'dukka' } });
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('moves focus: to Change after a pick, to the search after Change, to Change after Keep', async () => {
+    const search = vi.fn<Catalogue['search']>(async () => [
+      { kind: 'ingredient', id: 'i-rye', name: 'rye flour' },
+    ]);
+    render(
+      <ControlledPicker
+        catalogue={{ search, createIngredient: vi.fn<Catalogue['createIngredient']>() }}
+        onChange={() => {}}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText('Ingredient'), { target: { value: 'rye' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'rye flour' }));
+    const change = screen.getByRole('button', { name: 'Change the ingredient of line 1' });
+    expect(change).toHaveFocus();
+
+    fireEvent.click(change);
+    expect(screen.getByLabelText('Ingredient')).toHaveFocus();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Keep rye flour' }));
+    expect(screen.getByRole('button', { name: 'Change the ingredient of line 1' })).toHaveFocus();
   });
 });
