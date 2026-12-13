@@ -418,11 +418,21 @@ def test_shared_unit_also_applies_to_volume():
     assert line_text(ingredient(1000, 'ml', '750-1000')) == '0.75\u20131 l'
 
 
-def test_low_end_below_the_shared_units_step_is_shown_as_less_than():
-    # 3-1500 g: the high end is 1.5 kg; 3 g is 0.003 kg, below the 0.01 kg step, so "<0.01".
-    result = display_line(ingredient(1500, 'g', '3-1500'), AS_ENTERED)
-    assert result.text == '<0.01\u20131.5 kg'
-    assert result.low.less_than
+@pytest.mark.parametrize(
+    ('quantity', 'text', 'expected'),
+    [
+        # 1 g in kg is 0.001, below the 0.01 kg step: "<0.01–1 kg" hides it, so 1 g keeps its own unit.
+        (1000, '1-1000', '1 g\u20131 kg'),
+        # 3 g is 0.003 kg, also below 0.01 kg: 3 g stays in g; 1500 g -> 1.5 kg.
+        (1500, '3-1500', '3 g\u20131.5 kg'),
+        # 5 g is 0.005 kg, which rounds half up to 0.01 kg: not "<", so the shared unit holds.
+        (1500, '5-1500', '0.01\u20131.5 kg'),
+    ],
+)
+def test_low_end_too_small_for_the_shared_unit_keeps_its_own(quantity, text, expected):
+    result = display_line(ingredient(quantity, 'g', text), AS_ENTERED)
+    assert result.text == expected
+    assert not result.low.less_than
 
 
 def test_range_converted_to_metric_weight():
@@ -447,10 +457,72 @@ def test_range_whose_ends_round_to_the_same_amount_shows_one_amount():
     assert result.text == '1 egg'
 
 
-def test_unreadable_range_shows_its_high_end_only():
-    # "a-2" cannot be read as a range (scale() flags it); 2 eggs x 2 = 4 eggs, the most you'll need.
-    line = scaled(ingredient(2, 'egg', 'a-2'), 2)
-    assert display_line(line, AS_ENTERED) == display_quantity(q(4, 'egg'), AS_ENTERED)
+@pytest.mark.parametrize(
+    ('quantity', 'unit', 'text', 'factor', 'expected'),
+    [
+        (2, 'egg', 'a-2', 2, '4 eggs'),  # 2 eggs x 2 = 4 eggs
+        (2, 'cup', 'about 1-2 cups', 2, '4 cups'),  # 2 cups x 2 = 4 cups
+        (1, 'cup', '.5-1', 2, '2 cups'),  # 1 cup x 2 = 2 cups
+        (1, 'cup', '~1/2-1', 1, '1 cup'),  # unscaled: still no readable low end
+        # A low end above the high end is not a range either.
+        (2, 'egg', '3-2', 1, '2 eggs'),
+        (800, 'g', '1500-800', 1, '800 g'),
+        (800, 'g', '1500-800', 2, '1.6 kg'),  # 800 g x 2 = 1600 g -> 1.6 kg
+    ],
+)
+def test_unreadable_range_shows_its_high_end_with_a_note(quantity, unit, text, factor, expected):
+    # The high end is the most you'll need; the note says a low end was there but could not be shown.
+    result = display_line(scaled(ingredient(quantity, unit, text), factor), AS_ENTERED)
+    assert isinstance(result, DisplayQuantity)
+    assert (result.text, result.note) == (expected, DisplayNote.UNREADABLE_RANGE)
+
+
+def test_unreadable_bare_count_range_keeps_its_note():
+    # "a-3 lemons", no unit: 3 x 2 = 6, shown as "6" with the note.
+    result = display_line(scaled(ingredient(3, None, 'a-3'), 2), AS_ENTERED)
+    assert (result.text, result.note) == ('6', DisplayNote.UNREADABLE_RANGE)
+
+
+@pytest.mark.parametrize(
+    ('quantity', 'unit', 'text', 'factor', 'expected'),
+    [
+        # 1-2 tsp x 0.05 = 0.05-0.1 tsp: 0.05 is nearer 0 than ⅛ ("<⅛"); 0.1 is nearer ⅛ than 0 (⅛).
+        (2, 'tsp', '1-2', 0.05, '\u215b tsp'),
+        # 0.04-0.1 g: 0.04 rounds to 0.0 ("<0.1"); 0.1 g stays 0.1 g.
+        (0.1, 'g', '0.04-0.1', 1, '0.1 g'),
+    ],
+)
+def test_less_than_low_end_equal_to_the_high_end_collapses(quantity, unit, text, factor, expected):
+    # "<⅛–⅛ tsp" says nothing "⅛ tsp" does not.
+    assert line_text(scaled(ingredient(quantity, unit, text), factor)) == expected
+
+
+@pytest.mark.parametrize(
+    ('quantity', 'text', 'factor', 'expected'),
+    [
+        # US mixed numbers: "1-1/2" is one and a half, not 1 to ½.
+        (1.5, '1-1/2 cups', 1, '1\u00bd cups'),
+        (1.5, '1-1/2 cups', 2, '3 cups'),  # 1½ x 2 = 3
+        (2, '1-1/2 - 2 cups', 1, '1\u00bd\u20132 cups'),  # 1½ to 2
+        (2, '1-1/2-2', 2, '3\u20134 cups'),  # 1½-2 x 2 = 3-4, no spaces
+    ],
+)
+def test_hyphenated_mixed_number_is_one_number(quantity, text, factor, expected):
+    result = display_line(scaled(ingredient(quantity, 'cup', text), factor), AS_ENTERED)
+    assert (result.text, result.note) == (expected, None)
+
+
+@pytest.mark.parametrize(
+    ('text', 'expected'),
+    [
+        ('250g-300g', '250\u2013300 g'),  # a unit on both ends
+        ('250 g - 300 g', '250\u2013300 g'),
+        ('250g-300', '250\u2013300 g'),
+    ],
+)
+def test_range_with_units_on_its_ends(text, expected):
+    result = display_line(ingredient(300, 'g', text), AS_ENTERED)
+    assert (result.text, result.note) == (expected, None)
 
 
 @pytest.mark.parametrize(

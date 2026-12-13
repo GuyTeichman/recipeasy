@@ -1,34 +1,42 @@
 """Reading a typed range ("1-2", "1 to 2", "1½–3 large") out of a line's quantity text.
 
-Shared by scaling (to flag a counted range whose scaled low end is not whole) and display (to show
-both ends of a scaled range). A line's ``quantity`` holds a range's high end; the low end exists
-only in the typed text, so this is the one place it is read from.
+Shared by scaling (to flag a range it cannot read, or a counted range whose scaled low end is not
+whole) and display (to show both ends of a scaled range). A line's ``quantity`` holds a range's
+high end; the low end exists only in the typed text, so this is the one place it is read from.
+
+Precondition: ``quantity_text`` is the typed form of the line's ``quantity`` and ``unit``, so a
+number read from it is in the line's unit. Text naming another unit ("1/2-1 kg" on a line in g) is
+not detected here; saving a line (#17) is where the two are made to agree.
 """
 
 import math
 import re
 import unicodedata
 
-__all__ = ['range_low_end']
+__all__ = ['range_low_end', 'scaled_low_end']
 
-# A typed range of counted items: "1-2", "1 to 2", "1\u00bd\u20132", "1 1/2-3 large". The number forms
-# are mixed ("1 1/2"), slash ("1/2"), decimal with an optional vulgar fraction ("1\u00bd"), or a lone
-# vulgar fraction ("\u00bd"); mixed comes first so "1 1/2" is not read as "1".
+# The number forms are a US hyphenated mixed number ("1-1/2", one and a half), mixed ("1 1/2"),
+# slash ("1/2"), decimal with an optional vulgar fraction ("1\u00bd"), or a lone vulgar fraction
+# ("\u00bd"). The group is atomic, so "1-1/2" is never backtracked into the range 1 to 1/2.
 _FRACTIONS = '\u00bc\u00bd\u00be\u2150-\u215e'
-_NUMBER = rf'(?:\d+\s+\d+/\d+|\d+/\d+|\d+(?:\.\d+)?\s*[{_FRACTIONS}]?|[{_FRACTIONS}])'
+_MIXED_HYPHEN = r'\d+-\d+/\d+'
+_NUMBER = rf'(?>{_MIXED_HYPHEN}|\d+\s+\d+/\d+|\d+/\d+|\d+(?:\.\d+)?\s*[{_FRACTIONS}]?|[{_FRACTIONS}])'
 _SEPARATOR = r'(?:[-\u2013\u2014]|\bto\b)'
-_RANGE = re.compile(rf'\s*({_NUMBER})\s*{_SEPARATOR}\s*{_NUMBER}')
+# A unit word may follow the low end, as in "250g-300g" or "1 cup - 2 cups".
+_UNIT_WORD = r'(?:[^\W\d_]+\.?\s*)?'
+_RANGE = re.compile(rf'\s*({_NUMBER})\s*{_UNIT_WORD}{_SEPARATOR}\s*{_NUMBER}')
 # Anything with a separator next to a number might be a range, so one that _RANGE cannot read is
 # reported as unreadable rather than passed as no range. A hyphen inside a word ("extra-large") is
-# not next to a number.
+# not next to a number, and the hyphen of a mixed number ("1-1/2") is not a separator.
 _RANGE_LIKE = re.compile(rf'[\d{_FRACTIONS}]\s*{_SEPARATOR}|{_SEPARATOR}\s*[\d{_FRACTIONS}]')
+_MIXED_HYPHEN_RE = re.compile(_MIXED_HYPHEN)
 
 
 def _parse_number(text: str) -> float:
-    """Value of one _NUMBER match: "2", "1.5", "1/2", "1 1/2", "\u00bd", "1\u00bd"."""
+    """Value of one _NUMBER match: "2", "1.5", "1/2", "1 1/2", "1-1/2", "\u00bd", "1\u00bd"."""
     text = text.strip()
     if '/' in text:
-        whole, _, fraction = text.rpartition(' ')
+        whole, _, fraction = text.replace('-', ' ').rpartition(' ')
         numerator, denominator = fraction.split('/')
         return (float(whole) if whole else 0.0) + int(numerator) / int(denominator)
     if text[-1] in '0123456789':
@@ -46,4 +54,20 @@ def range_low_end(quantity_text: str | None) -> float | None:
             return _parse_number(match.group(1))
         except (ValueError, ZeroDivisionError):
             return math.nan
-    return math.nan if _RANGE_LIKE.search(quantity_text) else None
+    return math.nan if _RANGE_LIKE.search(_MIXED_HYPHEN_RE.sub(' ', quantity_text)) else None
+
+
+def scaled_low_end(quantity_text: str | None, quantity: float, scaled_by: float) -> float | None:
+    """A line's current low end, in its unit: the typed one times `scaled_by`.
+
+    `quantity` is the line's current (high-end) quantity. None if the text is not a range; NaN if
+    the range cannot be read or its low end is above `quantity` ("3-2"), which no one means.
+    """
+    low = range_low_end(quantity_text)
+    if low is None or math.isnan(low):
+        return low
+    low *= scaled_by
+    # Equal ends can differ by float error after repeated scaling; only a real excess is unreadable.
+    if low > quantity and not math.isclose(low, quantity):
+        return math.nan
+    return low

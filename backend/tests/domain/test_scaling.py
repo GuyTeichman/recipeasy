@@ -273,6 +273,42 @@ def test_counted_range_that_cannot_be_read_is_flagged(text):
     assert result.flags == (ScalingFlag(FlagTarget.LINE, 'l-eggs', FlagReason.UNREADABLE_RANGE),)
 
 
+@pytest.mark.parametrize(
+    ('quantity', 'unit', 'text'),
+    [
+        (2, 'cup', 'about 1-2 cups'),
+        (1, 'cup', '.5-1'),
+        (1, 'cup', '~1/2-1'),
+        (300, 'g', 'roughly 250-300'),
+        (2, 'tbsp', 'a-2'),
+        # A low end above the high end: not a range anyone meant.
+        (2, 'egg', '3-2'),
+        (800, 'g', '1500-800'),
+    ],
+)
+def test_unreadable_range_is_flagged_whatever_the_unit(quantity, unit, text):
+    recipe = replace(cookies(), steps=(), lines=(line('l-x', 0, quantity, unit, 'x', text=text),))
+    result = scale(recipe, 2, leavening_ingredient_ids=LEAVENERS)
+    assert by_id(result.recipe)['l-x'].quantity == approx(quantity * 2)  # still scaled
+    assert result.flags == (ScalingFlag(FlagTarget.LINE, 'l-x', FlagReason.UNREADABLE_RANGE),)
+
+
+@pytest.mark.parametrize(
+    ('quantity', 'unit', 'text', 'factor'),
+    [
+        (1.5, 'cup', '1-1/2 cups', 2),  # one and a half cups, not 1 to ½
+        (2, 'cup', '1-1/2 - 2 cups', 2),
+        (1.5, 'egg', '1-1/2', 2),  # 1½ eggs x 2 = 3: whole, and not a range 1-½ (2-1 after scaling)
+        (300, 'g', '250g-300g', 1.5),
+        (2, 'egg', '2-2', 1 / 3),  # equal ends stay equal through float error: 2/3-2/3 is fractional, not unreadable
+    ],
+)
+def test_readable_ranges_and_mixed_numbers_are_not_unreadable(quantity, unit, text, factor):
+    recipe = replace(cookies(), steps=(), lines=(line('l-x', 0, quantity, unit, 'x', text=text),))
+    flags = scale(recipe, factor, leavening_ingredient_ids=LEAVENERS).flags
+    assert ScalingFlag(FlagTarget.LINE, 'l-x', FlagReason.UNREADABLE_RANGE) not in flags
+
+
 def test_hyphen_in_a_word_is_not_a_range():
     result = scale(eggs('2 extra-large', 2), 2, leavening_ingredient_ids=LEAVENERS)  # 2 x 2 = 4: whole, and no range
     assert result.flags == ()

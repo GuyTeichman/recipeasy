@@ -10,6 +10,8 @@ What does not scale cleanly is scaled but flagged with a reason, never silently 
 silently left alone:
 
 - a counted item (eggs, a bare "3 lemons") whose result is not a whole number;
+- a typed range, in any unit, whose low end cannot be read ("about 1-2 cups") or is above its high
+  end ("3-2"): only the high end is known, so the range cannot be shown;
 - a leavening line: one whose ingredient id the caller lists as a leavener (the catalogue's
   ``ingredient.leavening``), never guessed from the line's name. The list is a required argument
   so a caller cannot skip the check by omission;
@@ -26,7 +28,7 @@ from collections.abc import Collection
 from dataclasses import dataclass, replace
 from enum import StrEnum
 
-from recipeasy.domain.ranges import range_low_end
+from recipeasy.domain.ranges import scaled_low_end
 from recipeasy.domain.recipe import IngredientLine, Recipe
 from recipeasy.domain.units import Dimension, Quantity, UnitError, UnknownUnitError, convert, get_unit
 
@@ -72,7 +74,7 @@ class FlagReason(StrEnum):
     FRACTIONAL_COUNT = 'fractional_count'  # scaled, but e.g. 2.5 eggs
     LEAVENING = 'leavening'  # scaled, but leavening does not scale linearly
     UNKNOWN_UNIT = 'unknown_unit'  # not scaled: the unit is free text
-    UNREADABLE_RANGE = 'unreadable_range'  # scaled, but the typed range's low end could not be read
+    UNREADABLE_RANGE = 'unreadable_range'  # scaled, but the typed range's low end is unreadable or above its high end
     TIN_SIZE = 'tin_size'  # unchanged: a bigger batch needs a bigger or another tin
     STEP_NEEDS_REVIEW = 'step_needs_review'  # unchanged: times, heat or text amounts may not fit the new batch
 
@@ -108,14 +110,17 @@ def _is_whole(value: float) -> bool:
     return math.isclose(value, round(value), rel_tol=_WHOLE_TOLERANCE)
 
 
-def _count_flag(line: IngredientLine, quantity: float, scaled_by: float) -> ScalingFlag | None:
-    """Flag a counted line if its scaled amount, or its typed range's scaled low end, is not whole."""
-    low = range_low_end(line.quantity_text)
-    if low is not None and math.isnan(low):
-        return ScalingFlag(FlagTarget.LINE, line.id, FlagReason.UNREADABLE_RANGE)
+def _range_or_count_flag(
+    line: IngredientLine, quantity: float, scaled_by: float, *, counted: bool
+) -> ScalingFlag | None:
+    """Flag any line whose typed range cannot be read; flag a counted line whose amount is not whole."""
     # quantity holds a range's high end; the low end is only in the typed text, so scale it from there.
-    ends = (quantity,) if low is None else (low * scaled_by, quantity)
-    if all(_is_whole(end) for end in ends):
+    low = scaled_low_end(line.quantity_text, quantity, scaled_by)
+    if low is not None and math.isnan(low):
+        # Whatever the unit: display could otherwise show the high end as if it were the whole amount.
+        return ScalingFlag(FlagTarget.LINE, line.id, FlagReason.UNREADABLE_RANGE)
+    ends = (quantity,) if low is None else (low, quantity)
+    if not counted or all(_is_whole(end) for end in ends):
         return None
     return ScalingFlag(FlagTarget.LINE, line.id, FlagReason.FRACTIONAL_COUNT)
 
@@ -136,8 +141,8 @@ def _scale_line(
     quantity = line.quantity * factor
     scaled_by = line.scaled_by * factor
     flags = []
-    if counted and (count_flag := _count_flag(line, quantity, scaled_by)) is not None:
-        flags.append(count_flag)
+    if (range_flag := _range_or_count_flag(line, quantity, scaled_by, counted=counted)) is not None:
+        flags.append(range_flag)
     if line.ingredient_id is not None and line.ingredient_id in leavening_ids:
         flags.append(ScalingFlag(FlagTarget.LINE, line.id, FlagReason.LEAVENING))
     # The typed text ("1 1/2 cups", "2-3") is kept; scaled_by records that it is now out of date.

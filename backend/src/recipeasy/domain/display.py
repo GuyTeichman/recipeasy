@@ -38,16 +38,22 @@ Unqualified US units are shown without "US"; UK ones are labelled "UK".
 
 Ingredient lines (`display_line`) are shown from `quantity`, `unit` and `scaled_by`, never from the
 typed `quantity_text`, which is stale once a line is scaled. The text is read only for a range's
-low end ("2-3": `quantity` holds the high end, 3), which is scaled by `scaled_by` here:
+low end ("2-3": `quantity` holds the high end, 3), which is scaled by `scaled_by` here. The text
+must be the typed form of `quantity` and `unit` (see `ranges`): its numbers are read in `unit`.
 
 - Each end is converted and rounded on its own by the rules above: "1-2 eggs" x 1.5 -> "1½–3 eggs".
 - Both ends are shown in one unit, the one the high end's rounding picks, so the range reads as a
-  range: 900-1200 g -> "0.9–1.2 kg", not "900 g–1.2 kg". The low end is rounded in that unit (to
-  0.01 kg or l, "<0.01" if smaller). Only metric units are re-chosen by size, so only they need it.
-- The label follows the high end ("½–1 cup", "1–2 cups"); if both ends round to the same amount,
-  one amount is shown ("1 egg", not "1–1 egg").
-- A range the text has but that cannot be read is shown by its high end, the most you'll need;
-  scaling flags it for review.
+  range: 900-1200 g -> "0.9–1.2 kg", not "900 g–1.2 kg". The low end is rounded in that unit, to
+  0.01 kg or l. If that would show it as "<0.01", it keeps its own unit instead, since "<0.01–1 kg"
+  hides the amount: 1-1000 g -> "1 g–1 kg". Only metric units are re-chosen by size, so only they
+  need this.
+- The label follows the high end ("½–1 cup", "1–2 cups"). If both ends show the same amount, one
+  amount is shown ("1 egg", not "1–1 egg"; "⅛ tsp", not "<⅛–⅛ tsp").
+- A range that cannot be read ("about 1-2 cups"), or whose low end is above its high end ("3-2"),
+  is shown by its high end, the most you'll need, with note UNREADABLE_RANGE so the missing low
+  end is never silent; scaling flags the same lines. That note takes the place of a conversion
+  note: an unconverted amount is visible from its unit, a dropped low end is not.
+- "1-1/2" is the US way of writing one and a half, not the range 1 to ½.
 - A bare count ("3 lemons", no unit) is shown as a number alone ("4½"); the ingredient name
   supplies the noun. Converted to grams it gets its unit ("300 g").
 """
@@ -59,7 +65,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
 from fractions import Fraction
 
-from recipeasy.domain.ranges import range_low_end
+from recipeasy.domain.ranges import scaled_low_end
 from recipeasy.domain.recipe import IngredientLine
 from recipeasy.domain.units import (
     GRAM,
@@ -85,10 +91,11 @@ class DisplayPreference(StrEnum):
 
 
 class DisplayNote(StrEnum):
-    """Why a quantity is shown as entered instead of in the preferred units."""
+    """Why a quantity is not shown as asked: as entered instead of in the preferred units, or without its range."""
 
     MISSING_DENSITY = 'missing_density'
     MISSING_WEIGHT_PER_ITEM = 'missing_weight_per_item'
+    UNREADABLE_RANGE = 'unreadable_range'  # only the high end is shown: the low end is unreadable or above it
 
 
 @dataclass(frozen=True)
@@ -198,16 +205,22 @@ def display_line(
     bare = line.unit is None or not line.unit.strip()
     unit = _PIECE if bare else get_unit(line.unit)
     high = _format(*_convert(Quantity(line.quantity, unit), preference, density, weight_per_item))
-    low_typed = range_low_end(line.quantity_text)
-    if low_typed is None or math.isnan(low_typed):
+    low_end = scaled_low_end(line.quantity_text, line.quantity, line.scaled_by)
+    if low_end is not None and math.isnan(low_end):
+        high = replace(high, note=DisplayNote.UNREADABLE_RANGE)
+    if low_end is None or math.isnan(low_end):
         return _unlabelled(high) if bare else high
-    low_quantity, note = _convert(Quantity(low_typed * line.scaled_by, unit), preference, density, weight_per_item)
-    low = _format(low_quantity, note, large=high.unit in (_KILOGRAM, _LITRE))
+    low_quantity, note = _convert(Quantity(low_end, unit), preference, density, weight_per_item)
+    low = _format(low_quantity, note, force_large=high.unit in (_KILOGRAM, _LITRE))
     if bare:
         low, high = _unlabelled(low), _unlabelled(high)
+    if low.unit != high.unit:  # a low end too small for the high end's kg or l keeps its own unit
+        return DisplayRange(low=low, high=high, text=f'{low.text}\u2013{high.text}', note=high.note)
     # Numbers never contain a space, so the first word of a text is its number ("<⅛", "0.9", "1½").
     low_number, high_number = low.text.split(' ', 1)[0], high.text.split(' ', 1)[0]
-    text = high.text if low_number == high_number else f'{low_number}\u2013{high.text}'
+    # "<⅛–⅛ tsp" says no more than "⅛ tsp".
+    same = low_number == high_number or (low.less_than and low.amount == high.amount)
+    text = high.text if same else f'{low_number}\u2013{high.text}'
     return DisplayRange(low=low, high=high, text=text, note=high.note)
 
 
@@ -246,11 +259,11 @@ def _preferred_unit(dimension: Dimension, preference: DisplayPreference) -> Unit
             return None
 
 
-def _format(quantity: Quantity, note: DisplayNote | None = None, *, large: bool | None = None) -> DisplayQuantity:
-    # `large` forces a metric quantity into kg/l (True) or g/ml (False); None chooses by size.
+def _format(quantity: Quantity, note: DisplayNote | None = None, *, force_large: bool = False) -> DisplayQuantity:
+    # `force_large` puts a metric quantity in kg/l whatever its size, unless it would read "<0.01".
     unit = quantity.unit
     if unit.dimension is not Dimension.COUNT and unit.name not in _FRACTIONS_BY_UNIT:
-        return _format_metric(quantity, note, large)
+        return _format_metric(quantity, note, force_large)
     return _format_fraction(quantity, _FRACTIONS_BY_UNIT.get(unit.name, _HALVES), note)
 
 
@@ -260,19 +273,15 @@ def _round_half_up(value: float, step: str) -> Decimal:
     return (Decimal(repr(value)) / step_d).quantize(Decimal(1), rounding=ROUND_HALF_UP) * step_d
 
 
-def _format_metric(quantity: Quantity, note: DisplayNote | None, large: bool | None = None) -> DisplayQuantity:
+def _format_metric(quantity: Quantity, note: DisplayNote | None, force_large: bool = False) -> DisplayQuantity:
     # Metric units (g, kg, ml, l): re-chosen by size from the base amount (rules 1, 2, 8).
     is_mass = quantity.unit.dimension is Dimension.MASS
     small_unit, large_unit = (GRAM, _KILOGRAM) if is_mass else (MILLILITRE, _LITRE)
     base = quantity.amount * quantity.unit.factor
     step = '1' if base >= 10 else '0.5' if base >= 1 else '0.1'
     rounded = _round_half_up(base, step)
-    if large is None:
-        large = rounded >= 1000
-    if large:
-        in_large = _round_half_up(base / large_unit.factor, '0.01')
-        if in_large == 0 and base > 0:
-            return _make(0.01, large_unit, _decimal_text, note, less_than=True)
+    in_large = _round_half_up(base / large_unit.factor, '0.01')
+    if rounded >= 1000 or (force_large and not (in_large == 0 and base > 0)):
         return _make(float(in_large), large_unit, _decimal_text, note)
     if rounded == 0 and base > 0:
         return _make(0.1, small_unit, _decimal_text, note, less_than=True)
