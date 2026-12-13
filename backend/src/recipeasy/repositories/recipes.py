@@ -46,6 +46,7 @@ _LINE_COLUMNS = (
     'normalised_unit',
     'ingredient_id',
     'sub_recipe_id',
+    'sub_recipe_variant_id',
     'optional',
     'prep_note',
 )
@@ -126,12 +127,13 @@ def update_recipe(conn: sqlite3.Connection, recipe: Recipe, *, minted_ids: Colle
 
 
 def delete_recipe(conn: sqlite3.Connection, recipe_id: str) -> str | None:
-    """Delete a recipe and what it owns; refused with InUseError while another recipe uses it as a sub-recipe.
+    """Delete a recipe and what it owns; refused with InUseError while it has variants or is another's sub-recipe.
 
     Returns the recipe's stored photo path, if any, for the caller to delete once this has committed.
     """
     with db.transaction(conn):
         recipe = get_recipe(conn, recipe_id)
+        _check_has_no_variants(conn, recipe)
         try:
             conn.execute('DELETE FROM recipe WHERE id = ?', (recipe_id,))
         except sqlite3.IntegrityError as exc:
@@ -147,6 +149,16 @@ def delete_recipe(conn: sqlite3.Connection, recipe_id: str) -> str | None:
                 f'recipe {recipe.title!r} is a sub-recipe of {names}; remove it from {whom} first'
             ) from exc
         return recipe.photo
+
+
+def _check_has_no_variants(conn: sqlite3.Connection, recipe: Recipe) -> None:
+    """Refuse to delete a base that has variants, naming them: deleting them is the user's call (#27)."""
+    rows = conn.execute('SELECT name, name_key FROM variant WHERE base_recipe_id = ?', (recipe.id,)).fetchall()
+    if not rows:
+        return
+    names = ', '.join(repr(row['name']) for row in sorted(rows, key=lambda row: row['name_key']))
+    what, them = ('a variant', 'it') if len(rows) == 1 else ('variants', 'them')
+    raise InUseError(f'recipe {recipe.title!r} has {what} {names}; delete {them} first')
 
 
 def get_photo(conn: sqlite3.Connection, recipe_id: str) -> str | None:
@@ -201,6 +213,8 @@ def _check(conn: sqlite3.Connection, recipe: Recipe, minted_ids: Collection[str]
             raise InvalidFieldError(('lines', index, 'ingredient_id'), f'no ingredient with id {line.ingredient_id}')
         if line.sub_recipe_id is not None and not _exists(conn, 'recipe', line.sub_recipe_id):
             raise InvalidFieldError(('lines', index, 'sub_recipe_id'), f'no recipe with id {line.sub_recipe_id}')
+        if line.sub_recipe_variant_id is not None:
+            _check_variant_of_sub_recipe(conn, index, line)
     _check_normalised(conn, recipe)
     _check_cycles(conn, recipe)
     _check_sub_recipe_amounts(conn, recipe)
@@ -227,6 +241,23 @@ def _check_ids(
             )
         if row['recipe_id'] != recipe_id:
             raise InvalidFieldError((field, index, 'id'), f'{kind} {item.id} belongs to another recipe')
+
+
+def _check_variant_of_sub_recipe(conn: sqlite3.Connection, index: int, line: IngredientLine) -> None:
+    """A line's variant must exist and be a variant of the line's own sub-recipe."""
+    row = conn.execute(
+        'SELECT v.name, v.base_recipe_id, r.title FROM variant v JOIN recipe r ON r.id = v.base_recipe_id '
+        'WHERE v.id = ?',
+        (line.sub_recipe_variant_id,),
+    ).fetchone()
+    loc = ('lines', index, 'sub_recipe_variant_id')
+    if row is None:
+        raise InvalidFieldError(loc, f'no variant with id {line.sub_recipe_variant_id}')
+    if row['base_recipe_id'] != line.sub_recipe_id:
+        sub_title = conn.execute('SELECT title FROM recipe WHERE id = ?', (line.sub_recipe_id,)).fetchone()['title']
+        raise InvalidFieldError(
+            loc, f'{row["name"]!r} is a variant of {row["title"]!r}, not of the sub-recipe {sub_title!r}'
+        )
 
 
 def _check_normalised(conn: sqlite3.Connection, recipe: Recipe) -> None:
@@ -409,6 +440,7 @@ def _line_values(conn: sqlite3.Connection, line: IngredientLine) -> tuple:
         *normalised_columns(line, ingredient),
         line.ingredient_id,
         line.sub_recipe_id,
+        line.sub_recipe_variant_id,
         int(line.optional),
         line.prep_note,
     )
@@ -500,6 +532,7 @@ def _line(row: sqlite3.Row) -> IngredientLine:
         ingredient_id=row['ingredient_id'],
         ingredient_name=row['ingredient_name'],
         sub_recipe_id=row['sub_recipe_id'],
+        sub_recipe_variant_id=row['sub_recipe_variant_id'],
         sub_recipe_yield_quantity=row['sub_recipe_yield_quantity'],
         sub_recipe_yield_unit=row['sub_recipe_yield_unit'],
         optional=bool(row['optional']),

@@ -63,6 +63,8 @@ class IngredientLine:
     ingredient_id: str | None = None
     ingredient_name: str | None = None
     sub_recipe_id: str | None = None  # a line names an ingredient or a sub-recipe, never both
+    # One of the sub-recipe's variants ("2x sponge (chocolate)"); None means the sub-recipe itself.
+    sub_recipe_variant_id: str | None = None
     # The sub-recipe's yield, read with the line (like `ingredient_name`) so the line's factor can be
     # worked out with `scaling.sub_recipe_factor`. Not stored on the line; None for an ingredient line.
     # Not compared either: a stored line and the same line as sent by a client must be equal.
@@ -251,6 +253,10 @@ def _validate_lines(lines: tuple[IngredientLine, ...]) -> None:
         if (line.ingredient_id is None) == (line.sub_recipe_id is None):
             raise InvalidFieldError(
                 ('lines', index, 'ingredient_id'), 'a line names exactly one of ingredient_id and sub_recipe_id'
+            )
+        if line.sub_recipe_variant_id is not None and line.sub_recipe_id is None:
+            raise InvalidFieldError(
+                ('lines', index, 'sub_recipe_variant_id'), 'only a sub-recipe line can name a variant'
             )
         if line.item_size is not None and line.ingredient_id is None:
             raise InvalidFieldError(('lines', index, 'item_size'), 'only an ingredient line has an item size')
