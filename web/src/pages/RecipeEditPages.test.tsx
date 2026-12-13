@@ -208,26 +208,43 @@ describe('edit recipe page', () => {
     ]);
   });
 
-  it('says on the saved recipe what the method uses more than all of', async () => {
+  it('says once, on the saved recipe, what the method uses more than all of', async () => {
     const saved: RecipeOut = {
       ...sodaBread(),
-      warnings: [{ target: 'line', target_id: 'l-flour', reason: 'portion_overused' }],
+      warnings: [
+        { target: 'line', target_id: 'l-flour', reason: 'portion_overused' },
+        { target: 'line', target_id: 'l-crumb', reason: 'portion_overused' },
+        { target: 'step', target_id: 's-mix', reason: 'portion_overused' },
+      ],
+    };
+    const view: RecipeView = {
+      ...sodaView(),
+      lines: [viewLine('l-flour', 'wholemeal flour'), viewLine('l-crumb', 'Test crumble')],
+      steps: [viewStep('s-mix')],
     };
     fakeApi({
       'GET /api/units': () => [200, UNITS],
       'GET /api/recipes': () => [200, []],
       'GET /api/recipes/r-soda': () => [200, sodaBread()],
       'PUT /api/recipes/r-soda': () => [200, saved],
-      'GET /api/recipes/r-soda/view': () => [200, sodaView()],
+      'GET /api/recipes/r-soda/view': () => [200, view],
     });
-    renderApp('/recipes/r-soda/edit');
+    const { router } = renderApp('/recipes/r-soda/edit');
 
     fireEvent.click(await screen.findByRole('button', { name: 'Save changes' }));
 
-    await screen.findByRole('heading', { name: 'Test soda bread' });
-    expect(screen.getByText(/^Saved, but the method uses more than all of/)).toHaveTextContent(
-      'Saved, but the method uses more than all of the wholemeal flour. Check the portions of its steps.',
+    // Named as the view names them: an ingredient, a sub-recipe by its title, a step by its number.
+    const notice = await screen.findByText(/^Saved, but the method uses more than all of/);
+    expect(notice).toHaveTextContent(
+      'Saved, but the method uses more than all of the wholemeal flour, the Test crumble and step 1. ' +
+        'Check the portions of its steps.',
     );
+    // Focused, so a screen reader reads it out as the page opens.
+    await waitFor(() => expect(notice).toHaveFocus());
+    // Said once: the history entry no longer carries it, so a reload or coming back shows none.
+    await waitFor(() => expect(router.state.location.state).toBeNull());
+    expect(router.state.location.pathname).toBe('/recipes/r-soda');
+    expect(screen.getByText(/^Saved, but/)).toBeInTheDocument();
   });
 
   it('says nothing more after a save with no warnings', async () => {
@@ -252,6 +269,41 @@ describe('edit recipe page', () => {
     expect(await screen.findByRole('heading', { name: 'Recipe not found' })).toBeInTheDocument();
   });
 });
+
+/** A line of a recipe view, named `name`. */
+function viewLine(id: string, name: string): RecipeView['lines'][number] {
+  return {
+    id,
+    group_label: null,
+    text: '100 g',
+    quantity_text: '100 g',
+    name,
+    ingredient_id: null,
+    sub_recipe_id: null,
+    item_size: null,
+    optional: false,
+    prep_note: null,
+    note: null,
+    flags: ['portion_overused'],
+    sub_recipe: null,
+  };
+}
+
+/** A step of a recipe view. */
+function viewStep(id: string): RecipeView['steps'][number] {
+  return {
+    id,
+    text: 'Mix and bake.',
+    duration_s: null,
+    temperature: null,
+    temperature_unit: null,
+    input_line_ids: [],
+    input_step_ids: [],
+    portions: {},
+    photos: [],
+    flags: [],
+  };
+}
 
 /** The soda bread as its view (GET /api/recipes/:id/view) shows it, without lines or steps. */
 function sodaView(): RecipeView {

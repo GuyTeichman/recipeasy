@@ -1,11 +1,12 @@
-import { type ReactNode, useId, useState } from 'react';
-import { Link, useLocation, useParams, useSearchParams } from 'react-router';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useViewRecipe } from '../api/generated/recipeasy';
 import {
   DisplayPreference,
   type FlagReason,
   type LineView,
   type RecipeView,
+  type ScalingFlagOut,
   type StepView,
   type SubRecipeView,
 } from '../api/generated/recipeasy.schemas';
@@ -29,7 +30,8 @@ import { useWakeLock } from '../recipe/useWakeLock';
 
 /** What a save hands the recipe view through the router: what the method uses more than all of. */
 export interface SavedState {
-  overused: string[];
+  recipeId: string;
+  overused: ScalingFlagOut[];
 }
 
 /** One recipe, to cook from: scaled, in the chosen units, with what needs checking flagged. */
@@ -38,7 +40,7 @@ export function RecipeViewPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const scale = scaleFromParams(searchParams);
   const [units, setUnits] = useUnitPreference();
-  const saved = useLocation().state as SavedState | null;
+  const saved = useSaveNotice();
   useWakeLock();
   const view = useViewRecipe(
     recipeId,
@@ -99,11 +101,8 @@ export function RecipeViewPage() {
         </Link>
       </p>
       <h1>{recipe.title}</h1>
-      {saved !== null && saved.overused.length > 0 && (
-        <p className="save-notice" role="status">
-          Saved, but the method uses more than all of {listed(saved.overused)}. Check the portions
-          of its steps.
-        </p>
+      {saved?.recipeId === recipe.id && saved.overused.length > 0 && (
+        <SaveNotice names={saved.overused.map((flag) => overusedName(flag, recipe))} />
       )}
       {recipe.description && <p className="description">{recipe.description}</p>}
       <RecipePhoto url={recipe.photo_url} title={recipe.title} />
@@ -420,4 +419,41 @@ function failureText(error: { status?: number; info?: unknown }): string {
 /** "a", "a and b", "a, b and c". */
 function listed(names: string[]): string {
   return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+}
+
+/**
+ * What the save that opened this page handed it, kept for as long as the page is open; the history
+ * entry is cleared at once, so a reload or coming back to it does not say it again.
+ */
+function useSaveNotice(): SavedState | null {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [saved] = useState(() => location.state as SavedState | null);
+  const carriesState = location.state !== null;
+  useEffect(() => {
+    if (carriesState) {
+      void navigate(location.pathname + location.search, { replace: true, state: null });
+    }
+  }, [carriesState, navigate, location.pathname, location.search]);
+  return saved;
+}
+
+/** The notice a save with over-use warnings opens the recipe with, focused so a screen reader reads it. */
+function SaveNotice({ names }: { names: string[] }) {
+  const notice = useRef<HTMLParagraphElement>(null);
+  useEffect(() => notice.current?.focus(), []);
+  return (
+    <p className="save-notice" role="status" tabIndex={-1} ref={notice}>
+      Saved, but the method uses more than all of {listed(names)}. Check the portions of its steps.
+    </p>
+  );
+}
+
+/** A flagged line or step as the view names it: "the wholemeal flour", "the Pound cake", "step 2". */
+function overusedName(flag: ScalingFlagOut, recipe: RecipeView): string {
+  if (flag.target === 'step') {
+    return `step ${recipe.steps.findIndex((step) => step.id === flag.target_id) + 1}`;
+  }
+  const line = recipe.lines.find((l) => l.id === flag.target_id);
+  return line?.name ? `the ${line.name}` : 'a line';
 }

@@ -13,10 +13,14 @@ export function renderApp(
   queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
 ) {
   const router = createMemoryRouter(routes, { initialEntries: [path] });
-  return render(
-    <QueryClientProvider client={queryClient}>
-      <RouterProvider router={router} />
-    </QueryClientProvider>,
+  // The router too, for a test that reads its location or goes back.
+  return Object.assign(
+    render(
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    ),
+    { router },
   );
 }
 

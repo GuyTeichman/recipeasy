@@ -31,19 +31,6 @@ const readQuantity = (text: string, subRecipe: boolean) =>
 
 const afterSaving = () => <StepPhotosAfterSaving />;
 
-/** What the saved recipe's method uses more than all of, by name: "the wholemeal flour", "step 2". */
-function overused(saved: RecipeOut): string[] {
-  return saved.warnings
-    .filter((flag) => flag.reason === 'portion_overused')
-    .map((flag) => {
-      if (flag.target === 'step') {
-        return `step ${saved.steps.findIndex((step) => step.id === flag.target_id) + 1}`;
-      }
-      const line = saved.lines.find((l) => l.id === flag.target_id);
-      return `the ${line?.ingredient_name ?? 'sub-recipe'}`;
-    });
-}
-
 const removeStepQuestion = (stepNumber: number, photos: number) =>
   `Remove step ${stepNumber}? ${
     photos === 1 ? 'Its photo' : `Its ${photos} photos`
@@ -168,7 +155,10 @@ function RecipeEditor({
     await queryClient.invalidateQueries();
     allowLeaving();
     // Flagged on save, not refused: the saved recipe says so once, as it opens.
-    const state: SavedState = { overused: overused(saved) };
+    const state: SavedState = {
+      recipeId: saved.id,
+      overused: saved.warnings.filter((flag) => flag.reason === 'portion_overused'),
+    };
     navigate(`/recipes/${saved.id}`, { state });
   };
 
