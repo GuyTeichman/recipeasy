@@ -289,7 +289,8 @@ h1 {
   color: #8a1c12;
 }
 
-.scaled-banner {
+.scaled-banner,
+.save-notice {
   margin: 0 0 1rem;
   padding: 0.5rem 0.75rem;
   border-left: 4px solid var(--flag-border);

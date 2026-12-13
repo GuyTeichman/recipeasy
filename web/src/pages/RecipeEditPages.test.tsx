@@ -208,12 +208,76 @@ describe('edit recipe page', () => {
     ]);
   });
 
+  it('says on the saved recipe what the method uses more than all of', async () => {
+    const saved: RecipeOut = {
+      ...sodaBread(),
+      warnings: [{ target: 'line', target_id: 'l-flour', reason: 'portion_overused' }],
+    };
+    fakeApi({
+      'GET /api/units': () => [200, UNITS],
+      'GET /api/recipes': () => [200, []],
+      'GET /api/recipes/r-soda': () => [200, sodaBread()],
+      'PUT /api/recipes/r-soda': () => [200, saved],
+      'GET /api/recipes/r-soda/view': () => [200, sodaView()],
+    });
+    renderApp('/recipes/r-soda/edit');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Save changes' }));
+
+    await screen.findByRole('heading', { name: 'Test soda bread' });
+    expect(screen.getByText(/^Saved, but the method uses more than all of/)).toHaveTextContent(
+      'Saved, but the method uses more than all of the wholemeal flour. Check the portions of its steps.',
+    );
+  });
+
+  it('says nothing more after a save with no warnings', async () => {
+    fakeApi({
+      'GET /api/units': () => [200, UNITS],
+      'GET /api/recipes': () => [200, []],
+      'GET /api/recipes/r-soda': () => [200, sodaBread()],
+      'PUT /api/recipes/r-soda': () => [200, sodaBread()],
+      'GET /api/recipes/r-soda/view': () => [200, sodaView()],
+    });
+    renderApp('/recipes/r-soda/edit');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Save changes' }));
+
+    await screen.findByRole('heading', { name: 'Test soda bread' });
+    expect(screen.queryByText(/more than all of/)).not.toBeInTheDocument();
+  });
+
   it('says so for a recipe that does not exist', async () => {
     fakeApi({ 'GET /api/units': () => [200, UNITS], 'GET /api/recipes': () => [200, []] });
     renderApp('/recipes/missing/edit');
     expect(await screen.findByRole('heading', { name: 'Recipe not found' })).toBeInTheDocument();
   });
 });
+
+/** The soda bread as its view (GET /api/recipes/:id/view) shows it, without lines or steps. */
+function sodaView(): RecipeView {
+  return {
+    id: 'r-soda',
+    title: 'Test soda bread',
+    description: null,
+    factor: 1,
+    units: 'metric_weight',
+    yield_quantity: 1,
+    yield_unit: 'loaf',
+    yield_label: null,
+    yield_text: '1 loaf',
+    work_time_s: null,
+    total_time_s: null,
+    complexity: null,
+    tin_size: null,
+    photo_url: null,
+    source: null,
+    notes: null,
+    tags: [],
+    flags: [],
+    lines: [],
+    steps: [],
+  };
+}
 
 describe('photo on the edit page', () => {
   const withPhoto = () => ({ ...sodaBread(), photo_url: '/api/recipes/r-soda/photo?v=old' });

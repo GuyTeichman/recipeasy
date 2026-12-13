@@ -9,7 +9,7 @@ import {
   useListRecipes,
   useListUnits,
 } from '../api/generated/recipeasy';
-import type { RecipeReplace, UnitOut } from '../api/generated/recipeasy.schemas';
+import type { RecipeOut, RecipeReplace, UnitOut } from '../api/generated/recipeasy.schemas';
 import {
   draftFromRecipe,
   emptyDraft,
@@ -21,6 +21,7 @@ import { StepPhotoEditor, StepPhotosAfterSaving } from '../recipe-form/StepPhoto
 import { RecipeForm } from '../recipe-form/RecipeForm';
 import { useCatalogue } from '../recipe-form/useCatalogue';
 import { useUnsavedChangesWarning } from '../recipe-form/useUnsavedChangesWarning';
+import type { SavedState } from './RecipeViewPage';
 
 const NO_UNITS: UnitOut[] = [];
 
@@ -29,6 +30,19 @@ const readQuantity = (text: string, subRecipe: boolean) =>
   readQuantityText({ text, sub_recipe: subRecipe });
 
 const afterSaving = () => <StepPhotosAfterSaving />;
+
+/** What the saved recipe's method uses more than all of, by name: "the wholemeal flour", "step 2". */
+function overused(saved: RecipeOut): string[] {
+  return saved.warnings
+    .filter((flag) => flag.reason === 'portion_overused')
+    .map((flag) => {
+      if (flag.target === 'step') {
+        return `step ${saved.steps.findIndex((step) => step.id === flag.target_id) + 1}`;
+      }
+      const line = saved.lines.find((l) => l.id === flag.target_id);
+      return `the ${line?.ingredient_name ?? 'sub-recipe'}`;
+    });
+}
 
 const removeStepQuestion = (stepNumber: number, photos: number) =>
   `Remove step ${stepNumber}? ${
@@ -137,7 +151,7 @@ function RecipeEditor({
   /** Each step's photo area, saved on its own like the recipe photo. */
   stepPhotos: (step: StepDraft, stepNumber: number) => ReactNode;
   confirmRemoveStep?: (step: StepDraft, stepNumber: number) => boolean;
-  save: (body: RecipeReplace) => Promise<{ id: string }>;
+  save: (body: RecipeReplace) => Promise<RecipeOut>;
 }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -153,7 +167,9 @@ function RecipeEditor({
     // Every list, view and scaled view of recipes may now be out of date.
     await queryClient.invalidateQueries();
     allowLeaving();
-    navigate(`/recipes/${saved.id}`);
+    // Flagged on save, not refused: the saved recipe says so once, as it opens.
+    const state: SavedState = { overused: overused(saved) };
+    navigate(`/recipes/${saved.id}`, { state });
   };
 
   return (

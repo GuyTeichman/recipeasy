@@ -1,5 +1,5 @@
 import { type ReactNode, useId, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router';
+import { Link, useLocation, useParams, useSearchParams } from 'react-router';
 import { useViewRecipe } from '../api/generated/recipeasy';
 import {
   DisplayPreference,
@@ -27,12 +27,18 @@ import { scaleFromParams, scaleToParams, scaleToQuery } from '../recipe/scale';
 import { useUnitPreference } from '../recipe/useUnitPreference';
 import { useWakeLock } from '../recipe/useWakeLock';
 
+/** What a save hands the recipe view through the router: what the method uses more than all of. */
+export interface SavedState {
+  overused: string[];
+}
+
 /** One recipe, to cook from: scaled, in the chosen units, with what needs checking flagged. */
 export function RecipeViewPage() {
   const { recipeId = '' } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const scale = scaleFromParams(searchParams);
   const [units, setUnits] = useUnitPreference();
+  const saved = useLocation().state as SavedState | null;
   useWakeLock();
   const view = useViewRecipe(
     recipeId,
@@ -93,6 +99,12 @@ export function RecipeViewPage() {
         </Link>
       </p>
       <h1>{recipe.title}</h1>
+      {saved !== null && saved.overused.length > 0 && (
+        <p className="save-notice" role="status">
+          Saved, but the method uses more than all of {listed(saved.overused)}. Check the portions
+          of its steps.
+        </p>
+      )}
       {recipe.description && <p className="description">{recipe.description}</p>}
       <RecipePhoto url={recipe.photo_url} title={recipe.title} />
       <Metadata recipe={recipe} />
@@ -403,4 +415,9 @@ function failureText(error: { status?: number; info?: unknown }): string {
       : 'This recipe cannot be scaled that way.';
   }
   return 'Could not load the recipe. Check that the server is running, then reload.';
+}
+
+/** "a", "a and b", "a, b and c". */
+function listed(names: string[]): string {
+  return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
 }
