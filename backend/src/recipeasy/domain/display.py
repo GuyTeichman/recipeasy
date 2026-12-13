@@ -24,7 +24,7 @@ Rounding rules (rounding is half-up, not half-to-even, so 2.25 g shows as 2.5 g)
    There is no ⅓ spoon, so 0.33 tbsp shows as ¼ tbsp.
 4. Cups (US and UK) snap to the nearest of ⅛ ¼ ⅓ ½ ⅔ ¾: measuring cups plus the common
    two-thirds and three-quarters.
-5. Other imperial units (oz, lb, fl oz, pints) snap to the nearest quarter: ¼ ½ ¾.
+5. Other imperial units (oz, lb, fl oz, pints, quarts) snap to the nearest quarter: ¼ ½ ¾.
 6. Counted items (eggs, cloves, pieces) are whole or ½.
 7. Fractions are Unicode vulgar fractions, joined to the whole part: "1½ cups". A tie between two
    fractions goes to the larger one.
@@ -33,7 +33,7 @@ Rounding rules (rounding is half-up, not half-to-even, so 2.25 g shows as 2.5 g)
    Zero itself shows as "0 g".
 
 Labels: metric and abbreviated units (g, kg, ml, l, tsp, tbsp, oz, lb, fl oz) never pluralise;
-word units (cup, pint, egg, clove, piece) take an "s" above 1 ("½ cup", "1 cup", "1½ cups").
+word units (cup, pint, quart, egg, clove, piece) take an "s" above 1 ("½ cup", "1 cup", "1½ cups").
 Unqualified US units are shown without "US"; UK ones are labelled "UK".
 
 Ingredient lines (`display_line`) are shown from `quantity`, `unit` and `scaled_by`, never from the
@@ -136,9 +136,11 @@ _LABELS: dict[str, tuple[str, str]] = {
     'us_fl_oz': ('fl oz', 'fl oz'),
     'us_cup': ('cup', 'cups'),
     'us_pint': ('pint', 'pints'),
+    'us_quart': ('quart', 'quarts'),
     'uk_fl_oz': ('UK fl oz', 'UK fl oz'),
     'uk_cup': ('UK cup', 'UK cups'),
     'uk_pint': ('UK pint', 'UK pints'),
+    'uk_quart': ('UK quart', 'UK quarts'),
     'piece': ('piece', 'pieces'),
     'clove': ('clove', 'cloves'),
     'egg': ('egg', 'eggs'),
@@ -160,6 +162,8 @@ _FRACTIONS_BY_UNIT: dict[str, tuple[Fraction, ...]] = {
     'uk_fl_oz': _QUARTERS,
     'us_pint': _QUARTERS,
     'uk_pint': _QUARTERS,
+    'us_quart': _QUARTERS,
+    'uk_quart': _QUARTERS,
 }
 
 _VULGAR = {

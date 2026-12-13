@@ -195,6 +195,10 @@ def test_uk_cups_are_labelled_as_uk():
         (1, 'pint', '1 pint'),
         (2.5, 'pint', '2½ pints'),
         (0.5, 'uk pint', '½ UK pint'),
+        (1, 'quart', '1 quart'),
+        (1.3, 'quart', '1¼ quarts'),  # 0.05 from ¼, 0.2 from ½
+        (0.75, 'uk quart', '¾ UK quart'),
+        (2, 'uk quart', '2 UK quarts'),
     ],
 )
 def test_imperial_units_snap_to_quarters(amount, unit, expected):
@@ -287,6 +291,9 @@ def test_metric_volume_converts_cups_and_spoons():
     # 1 UK pint = 568.26125 ml -> '568 ml'; 2 UK pints = 1136.5225 ml -> '1.14 l'
     assert text(1, 'uk pint', METRIC_VOLUME) == '568 ml'
     assert text(2, 'uk pint', METRIC_VOLUME) == '1.14 l'
+    # 1 US quart = 946.352946 ml -> '946 ml'; 1 UK quart = 1136.5225 ml -> '1.14 l'
+    assert text(1, 'quart', METRIC_VOLUME) == '946 ml'
+    assert text(1, 'uk quart', METRIC_VOLUME) == '1.14 l'
 
 
 def test_metric_volume_converts_mass_with_density():

@@ -8,7 +8,7 @@ Design choices (see docs/design/design-doc.md, "Units and scaling"):
 - Amounts are floats. Every factor below is an exact decimal definition; float error (~1e-16
   relative) is far below any kitchen measurement, and floats store and serialise plainly
   (SQLite REAL, JSON). Display rounding (#20) decides what the user sees.
-- An unqualified "cup", "pint" or "fl oz" (and "tsp"/"tbsp") is the US customary unit; UK
+- An unqualified "cup", "pint", "quart" or "fl oz" (and "tsp"/"tbsp") is the US customary unit; UK
   (imperial) units must be named as such. An import records which one the source meant.
 - Volume <-> weight needs the ingredient's density (g/ml); counted items need its weight per
   item (g). Either one missing raises, never a guess.
@@ -108,6 +108,7 @@ _TABLE = (
     ),
     Unit('us_cup', Dimension.VOLUME, 8 * _US_FL_OZ_ML, ('cup', 'cups', 'us cup', 'us cups')),
     Unit('us_pint', Dimension.VOLUME, 16 * _US_FL_OZ_ML, ('pint', 'pints', 'pt', 'us pint', 'us pints')),
+    Unit('us_quart', Dimension.VOLUME, 32 * _US_FL_OZ_ML, ('quart', 'quarts', 'qt', 'qts', 'us quart', 'us quarts')),
     Unit(
         'uk_fl_oz',
         Dimension.VOLUME,
@@ -117,6 +118,9 @@ _TABLE = (
     # The imperial cup is half an imperial pint; the 250 ml "metric cup" is a different unit.
     Unit('uk_cup', Dimension.VOLUME, 10 * _UK_FL_OZ_ML, ('uk cup', 'uk cups', 'imperial cup', 'imperial cups')),
     Unit('uk_pint', Dimension.VOLUME, 20 * _UK_FL_OZ_ML, ('uk pint', 'uk pints', 'imperial pint', 'imperial pints')),
+    Unit(
+        'uk_quart', Dimension.VOLUME, 40 * _UK_FL_OZ_ML, ('uk quart', 'uk quarts', 'imperial quart', 'imperial quarts')
+    ),
     Unit('piece', Dimension.COUNT, 1.0, ('pieces', 'pc', 'pcs', 'item', 'items', 'whole')),
     Unit('clove', Dimension.COUNT, 1.0, ('cloves',)),
     Unit('egg', Dimension.COUNT, 1.0, ('eggs',)),

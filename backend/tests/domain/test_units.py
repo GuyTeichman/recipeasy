@@ -7,12 +7,14 @@ Every expected value is derived by hand from the exact legal definitions, not fr
   1 US fl oz = 1/128 US gal   = 29.5735295625 ml
   1 US cup   = 8 US fl oz     = 236.5882365 ml
   1 US pint  = 16 US fl oz    = 473.176473 ml
+  1 US quart = 32 US fl oz    = 946.352946 ml  (two US pints, a quarter US gallon)
   1 US tbsp  = 1/2 US fl oz   = 14.78676478125 ml
   1 US tsp   = 1/6 US fl oz   = 4.92892159375 ml
   1 UK gal   = 4.54609 l      (Weights and Measures Act 1985)
   1 UK fl oz = 1/160 UK gal   = 28.4130625 ml
   1 UK cup   = 10 UK fl oz    = 284.130625 ml  (imperial half pint)
   1 UK pint  = 20 UK fl oz    = 568.26125 ml
+  1 UK quart = 40 UK fl oz    = 1136.5225 ml   (two UK pints, a quarter UK gallon)
 """
 
 import ast
@@ -72,9 +74,11 @@ def test_mass_units_normalise_to_grams(name, grams):
         ('us_fl_oz', 29.5735295625),
         ('us_cup', 236.5882365),
         ('us_pint', 473.176473),
+        ('us_quart', 946.352946),
         ('uk_fl_oz', 28.4130625),
         ('uk_cup', 284.130625),
         ('uk_pint', 568.26125),
+        ('uk_quart', 1136.5225),
     ],
 )
 def test_volume_units_normalise_to_millilitres(name, millilitres):
@@ -92,6 +96,7 @@ def test_us_and_uk_volumes_are_distinct_units():
     assert get_unit('us_cup') != get_unit('uk_cup')
     assert get_unit('us_pint') != get_unit('uk_pint')
     assert get_unit('us_fl_oz') != get_unit('uk_fl_oz')
+    assert get_unit('us_quart') != get_unit('uk_quart')
 
 
 def test_weight_to_weight():
@@ -105,6 +110,11 @@ def test_volume_to_volume():
     assert convert(q(1, 'us_cup'), get_unit('us_tbsp')).amount == approx(16)
     assert convert(q(1, 'uk_pint'), get_unit('us_pint')).amount == approx(568.26125 / 473.176473)
     assert convert(q(1, 'uk_pint'), get_unit('uk_fl_oz')).amount == approx(20)
+    # 1 quart = 2 pints = 4 cups in its own system; 1 UK quart = 1136.5225 / 946.352946 US quart
+    assert convert(q(1, 'us_quart'), get_unit('us_pint')).amount == approx(2)
+    assert convert(q(1, 'us_quart'), get_unit('us_cup')).amount == approx(4)
+    assert convert(q(1, 'uk_quart'), get_unit('uk_pint')).amount == approx(2)
+    assert convert(q(1, 'uk_quart'), get_unit('us_quart')).amount == approx(1136.5225 / 946.352946)
 
 
 def test_convert_returns_target_unit():
@@ -233,6 +243,15 @@ def test_non_positive_weight_per_item_is_rejected(bad):
         ('pt', 'us_pint'),
         ('UK pint', 'uk_pint'),
         ('imperial pints', 'uk_pint'),
+        ('quart', 'us_quart'),
+        ('Quarts', 'us_quart'),
+        ('qt', 'us_quart'),
+        ('qt.', 'us_quart'),
+        ('qts', 'us_quart'),
+        ('US quart', 'us_quart'),
+        ('UK quart', 'uk_quart'),
+        ('uk quarts', 'uk_quart'),
+        ('imperial quart', 'uk_quart'),
         ('fl oz', 'us_fl_oz'),
         ('fl. oz.', 'us_fl_oz'),
         ('fluid ounces', 'us_fl_oz'),
@@ -246,10 +265,12 @@ def test_get_unit_by_alias(alias, canonical):
     assert get_unit(alias).name == canonical
 
 
-def test_bare_cup_pint_and_fl_oz_mean_us():
-    # Documented decision: an unqualified cup / pint / fl oz is the US unit.
+def test_bare_cup_pint_quart_and_fl_oz_mean_us():
+    # Documented decision: an unqualified cup / pint / quart / fl oz is the US unit.
     assert get_unit('cup') is get_unit('us_cup')
     assert get_unit('pint') is get_unit('us_pint')
+    assert get_unit('quart') is get_unit('us_quart')
+    assert get_unit('qt') is get_unit('us_quart')
     assert get_unit('fl oz') is get_unit('us_fl_oz')
 
 
