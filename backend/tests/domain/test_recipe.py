@@ -4,10 +4,12 @@ Every expected value is worked out by hand in a comment next to it, not taken fr
 Sample ingredients are invented.
 """
 
+from dataclasses import replace
+
 import pytest
 
 from recipeasy.domain.catalogue import Ingredient, ItemSize, ItemWeight
-from recipeasy.domain.recipe import IngredientLine, normalise_line
+from recipeasy.domain.recipe import IngredientLine, is_multiple_unit, normalise_line, normalise_multiple
 
 EGG = Ingredient(
     id='i-egg',
@@ -85,3 +87,39 @@ def test_a_lines_sub_recipe_yield_is_not_part_of_its_equality():
     stored = IngredientLine(**{**request.__dict__, 'sub_recipe_yield_quantity': 1, 'sub_recipe_yield_unit': 'kg'})
     assert stored == request
     assert hash(stored) == hash(request)
+
+
+# ---- a sub-recipe multiple, however it is spelled ----
+
+
+@pytest.mark.parametrize('unit', ['x', 'X', ' x ', '×', 'times', 'recipe', 'Recipes', 'batch', 'BATCHES'])
+def test_every_spelling_of_a_multiple_is_one(unit):
+    assert is_multiple_unit(unit)
+
+
+@pytest.mark.parametrize('unit', [None, '', 'g', 'cookies', 'batchs', 'xx'])
+def test_other_units_are_not_a_multiple(unit):
+    assert not is_multiple_unit(unit)
+
+
+@pytest.mark.parametrize(
+    ('quantity', 'unit'),
+    [(0.5, '×'), (0.5, 'recipe'), (1, 'Batch'), (0.5, None), (0.5, '  '), (2, 'x')],
+)
+def test_a_sub_recipe_multiple_is_stored_as_x_keeping_its_text(quantity, unit):
+    typed = replace(line(quantity, unit, sub_recipe_id='r-ganache'), quantity_text='as typed')
+    stored = normalise_multiple(typed)
+    assert stored == replace(typed, unit='x')  # only the unit changes: quantity and text are kept
+
+
+@pytest.mark.parametrize(
+    'typed',
+    [
+        line(400, 'g', sub_recipe_id='r-ganache'),  # an amount, not a multiple
+        line(None, None, sub_recipe_id='r-ganache'),  # "as needed": no number for a bare unit to describe
+        line(2, None, ingredient_id=EGG.id),  # a bare count of an ingredient stays a count
+        line(2, 'batch', ingredient_id=EGG.id),  # only a sub-recipe has multiples
+    ],
+)
+def test_other_lines_keep_their_unit(typed):
+    assert normalise_multiple(typed) == typed

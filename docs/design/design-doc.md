@@ -82,8 +82,8 @@ Every quantity is stored twice: as entered, and normalised to grams or millilitr
 **Scaling**
 
 - A scale factor multiplies every line and passes down through sub-recipes.
-- A sub-recipe line can ask for a multiple ("2× pound cake") or an amount ("400 g buttercream"); the amount is converted to a factor using the sub-recipe's yield.
-- Quantities that do not scale cleanly are flagged, not silently changed: eggs, leavening, tin size, and times.
+- A sub-recipe line can ask for a multiple ("2× pound cake") or an amount ("400 g buttercream"); the amount is converted to a factor using the sub-recipe's yield. A multiple may be written `x`, `×`, `times`, `recipe(s)`, `batch(es)`, or as a bare number ("½ ganache" is half the recipe); all are stored as `x`. A sub-recipe line may have no quantity ("as needed"): it is shown unscaled, and flagged when its recipe is scaled.
+- Quantities that do not scale cleanly are flagged, not silently changed: eggs, leavening, tin size, times, and a yield counted in items that stops being whole ("2.5 layers").
 - Step text refers to its input lines, so quantities shown in the method scale too.
 
 ## Variants and composition

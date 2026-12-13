@@ -167,11 +167,11 @@ export interface IngredientReplace {
  */
 export interface LineIn {
   group_label?: string | null;
-  /** As typed ("2-3", "a pinch"). A number or range in it must agree with `quantity` (a range ends at it) */
+  /** As typed ("2-3", "a pinch"). A number or range in it must agree with `quantity` (a range ends at it), or a bracketed amount in `unit` must ("1 stick (113 g)" saved as 113 g) */
   quantity_text?: string | null;
-  /** For a range, the high end; null for 'to taste', on an ingredient line only */
+  /** For a range, the high end; null for 'to taste', or 'as needed' on a sub-recipe line */
   quantity?: number | null;
-  /** A unit name or alias, or free text; null is a bare count; 'x' is a multiple of a sub-recipe */
+  /** A unit name or alias, or free text; null is a bare count. On a sub-recipe line a multiple: 'x', '×', 'times', 'recipe(s)', 'batch(es)' or null, all stored as 'x' */
   unit?: string | null;
   /** Ingredient lines only; null means the ingredient's default size */
   item_size?: ItemSize | null;
@@ -208,9 +208,9 @@ export interface LineOut {
   /** In grams or millilitres; null when unknown */
   normalised_quantity: number | null;
   normalised_unit: LineOutNormalisedUnit;
-  /** How many times `quantity` (and `normalised_quantity`) has been scaled since it was typed: 1 for a stored line. Once it is not 1, `quantity_text` is out of date; show `quantity` and `unit` */
+  /** How many times `quantity` (and `normalised_quantity`) has been scaled since it was typed: 1 for a stored line. Once it is not 1, `quantity_text` is out of date; show `quantity` and `unit`. Rounded to 10 significant digits */
   scaled_by: number;
-  /** How many times the line takes its sub-recipe: a multiple ('x') as is, an amount divided by the sub-recipe's current yield. Null for an ingredient line, and for a sub-recipe line whose amount the yield can no longer be converted to (saved before that was checked) */
+  /** How many times the line takes its sub-recipe: a multiple ('x') as is, an amount divided by the sub-recipe's current yield, rounded to 10 significant digits. Null for an ingredient line, for a sub-recipe line with no quantity ('as needed'), and for one whose amount the yield can no longer be converted to (saved before that was checked) */
   sub_recipe_factor: number | null;
 }
 
@@ -449,7 +449,7 @@ export interface ScalingFlagOut {
   target: FlagTarget;
   /** A lowercase uuid */
   target_id: string;
-  /** fractional_count, leavening, unreadable_range: scaled, but check it. unknown_unit: the line was left unscaled. tin_size, step_needs_review: unchanged, but may not fit the new batch. unknown_sub_recipe_factor: on a sub-recipe line whose factor cannot be worked out; that sub-recipe is shown unscaled */
+  /** fractional_count, leavening, unreadable_range: scaled, but check it (fractional_count on the recipe: its yield in a counted or free-text unit is not whole, e.g. 2.5 layers). unknown_unit: the line was left unscaled. tin_size, step_needs_review: unchanged, but may not fit the new batch. unknown_sub_recipe_factor: on a sub-recipe line whose factor cannot be worked out, or with no quantity ('as needed') in a scaled recipe; that sub-recipe is shown unscaled */
   reason: FlagReason;
 }
 
@@ -459,11 +459,11 @@ export interface ScalingFlagOut {
 export interface ScaledRecipeOut {
   /** The sub-recipe line this recipe is scaled for; null at the top */
   line_id: string | null;
-  /** How many times this recipe is made, counted from the top. Null when it cannot be worked out (the line above is flagged unknown_sub_recipe_factor): the recipe is then shown as stored */
+  /** How many times this recipe is made, counted from the top, rounded to 10 significant digits. Null when it cannot be worked out, or the line above has no quantity ('as needed'): the recipe is then shown as stored */
   factor: number | null;
   /** Its lines and yield scaled by `factor`; steps and tin as stored */
   recipe: RecipeOut;
-  /** This recipe's own flags: lines, then tin, then steps */
+  /** This recipe's own flags: lines, then yield and tin, then steps */
   flags: ScalingFlagOut[];
   /** One per sub-recipe line, in line order */
   sub_recipes: ScaledRecipeOut[];

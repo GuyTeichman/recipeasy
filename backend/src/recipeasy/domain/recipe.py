@@ -4,16 +4,34 @@ Field names follow the database schema (#14). Ids are strings (UUIDs) and indepe
 so patches and step inputs survive reordering.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Literal
 
 from recipeasy.domain.catalogue import Ingredient, Tag
 from recipeasy.domain.errors import InvalidFieldError
 from recipeasy.domain.names import name_key
-from recipeasy.domain.ranges import quantity_text_problem, range_low_end
+from recipeasy.domain.ranges import quantity_text_problem, typed_range_low_end
 from recipeasy.domain.units import Quantity, UnitError, get_unit, normalise
 
-__all__ = ['IngredientLine', 'ItemSize', 'Recipe', 'Step', 'normalise_line', 'validate_recipe']
+__all__ = [
+    'MULTIPLE_UNIT',
+    'IngredientLine',
+    'ItemSize',
+    'Recipe',
+    'Step',
+    'asks_for_multiple',
+    'is_multiple_unit',
+    'normalise_line',
+    'normalise_multiple',
+    'validate_recipe',
+]
+
+MULTIPLE_UNIT = 'x'
+"""The unit of a sub-recipe line asking for a multiple of the whole recipe ("2 x sponge"), as stored."""
+
+# How cooks write a multiple; compared case-insensitively, whitespace trimmed. Saving stores any of
+# them as MULTIPLE_UNIT, but scaling and display read them all, so an unsaved line works the same.
+_MULTIPLE_SPELLINGS = frozenset({MULTIPLE_UNIT, '\u00d7', 'times', 'recipe', 'recipes', 'batch', 'batches'})
 
 ItemSize = Literal['each', 's', 'm', 'l', 'xl']
 """Size of a counted item; the ingredient has a weight per size, and a missing one is unknown."""
@@ -30,7 +48,9 @@ class IngredientLine:
     quantity_text: str | None = None
     # For a range ("2-3"), the high end: the most you'll need. None for unmeasured lines ("to taste").
     quantity: float | None = None
-    unit: str | None = None  # a name or alias from the unit table, or free text ("cans"); None = bare count
+    # A name or alias from the unit table, or free text ("cans"). None is a bare count on an ingredient
+    # line ("3 lemons"), and a multiple on a sub-recipe line ("½" ganache is half the recipe).
+    unit: str | None = None
     item_size: ItemSize | None = None  # for counted items; None means the ingredient's default size
     # How many times `quantity` has been scaled since it was typed. Not stored: a saved line is
     # always 1. Lets display (#20) tell typed text from a scaled amount and rescale a range's low end.
@@ -104,6 +124,33 @@ class Recipe:
         return tuple(lines[line_id] for line_id in step.input_line_ids)
 
 
+def is_multiple_unit(unit: str | None) -> bool:
+    """Whether `unit` spells a sub-recipe multiple: 'x', '×', 'times', 'recipe(s)' or 'batch(es)'."""
+    return unit is not None and unit.strip().casefold() in _MULTIPLE_SPELLINGS
+
+
+def _bare(unit: str | None) -> bool:
+    return unit is None or not unit.strip()
+
+
+def asks_for_multiple(line: IngredientLine) -> bool:
+    """Whether the line takes a multiple of its sub-recipe: a multiple's spelling, or a bare number."""
+    return line.sub_recipe_id is not None and (_bare(line.unit) or is_multiple_unit(line.unit))
+
+
+def normalise_multiple(line: IngredientLine) -> IngredientLine:
+    """The line with a sub-recipe multiple's unit stored as MULTIPLE_UNIT; its typed text is kept.
+
+    A bare number on a sub-recipe line is a multiple too: "½" ganache is half the recipe. A line with
+    no quantity ("as needed") has no number for a bare unit to describe, so it keeps its unit.
+    """
+    if line.sub_recipe_id is None:
+        return line
+    if is_multiple_unit(line.unit) or (_bare(line.unit) and line.quantity is not None):
+        return replace(line, unit=MULTIPLE_UNIT)
+    return line
+
+
 def normalise_line(line: IngredientLine, ingredient: Ingredient | None) -> Quantity | None:
     """The line's quantity in grams or millilitres, or None when it can't be converted without guessing.
 
@@ -112,6 +159,8 @@ def normalise_line(line: IngredientLine, ingredient: Ingredient | None) -> Quant
     """
     if line.quantity is None:
         return None  # "to taste"
+    if asks_for_multiple(line):
+        return None  # a number of batches has no grams of its own
     try:
         # A bare number counts items ("3 lemons"), as in scaling.
         unit = get_unit(line.unit) if line.unit is not None and line.unit.strip() else get_unit('piece')
@@ -168,13 +217,18 @@ def _validate_lines(lines: tuple[IngredientLine, ...]) -> None:
             raise InvalidFieldError(('lines', index, 'item_size'), 'only an ingredient line has an item size')
         # A factor is one number: the high end of "200-300 g" would pass for an exact 300 g. Text that
         # merely looks like a range ("200 to about 300") is refused too, rather than guessed at.
-        if line.sub_recipe_id is not None and range_low_end(line.quantity_text) is not None:
+        if (
+            line.sub_recipe_id is not None
+            and typed_range_low_end(line.quantity_text, line.quantity, line.unit) is not None
+        ):
             raise InvalidFieldError(
                 ('lines', index, 'quantity_text'), 'a sub-recipe line takes a single amount or multiple, not a range'
             )
         # Display and scaling read a range's low end from the typed text: stale text would show wrong amounts.
-        if (problem := quantity_text_problem(line.quantity_text, line.quantity)) is not None:
-            raise InvalidFieldError(('lines', index, 'quantity_text'), problem)
+        if (problem := quantity_text_problem(line.quantity_text, line.quantity, line.unit)) is not None:
+            # A number typed with no quantity is a missing quantity, not wrong text.
+            field = 'quantity' if line.quantity is None else 'quantity_text'
+            raise InvalidFieldError(('lines', index, field), problem)
 
 
 def _validate_steps(steps: tuple[Step, ...], line_ids: set[str]) -> None:

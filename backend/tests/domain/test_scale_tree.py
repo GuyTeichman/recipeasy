@@ -225,8 +225,12 @@ def test_layer_cake_at_one_and_a_half():
     assert top['l-cream'].quantity == approx(600)  # 400 g x 1.5 = 600 g buttercream
     assert top['l-jam'].quantity == approx(150)  # 100 g x 1.5 = 150 g
     assert tree.recipe.yield_quantity == approx(1.5)  # 1 cake x 1.5
-    # Its own flags: only its one step. No tin, no leavening, no unknown unit for "2 x".
-    assert tree.flags == (ScalingFlag(FlagTarget.STEP, 'l-stack', FlagReason.STEP_NEEDS_REVIEW),)
+    # Its own flags: its yield of 1.5 cakes (a count, not whole) and its one step. No tin, no
+    # leavening, no unknown unit for "2 x".
+    assert tree.flags == (
+        ScalingFlag(FlagTarget.RECIPE, 'r-layer', FlagReason.FRACTIONAL_COUNT),
+        ScalingFlag(FlagTarget.STEP, 'l-stack', FlagReason.STEP_NEEDS_REVIEW),
+    )
     assert [node.line_id for node in tree.sub_recipes] == ['l-sponge', 'l-cream']  # line order
 
     # Pound cake: 1.5 x 2 = 3 batches.
@@ -266,6 +270,7 @@ def test_layer_cake_at_one_and_a_half():
 def test_every_flag_in_the_tree_names_its_recipe():
     tree = scale_tree(layer_cake(), 1.5, LOAD, leavening_ingredient_ids=LEAVENERS)
     assert [(recipe_id, flag.reason) for recipe_id, flag in every_flag(tree)] == [
+        ('r-layer', FlagReason.FRACTIONAL_COUNT),  # 1.5 cakes
         ('r-layer', FlagReason.STEP_NEEDS_REVIEW),
         ('r-pound', FlagReason.LEAVENING),
         ('r-pound', FlagReason.TIN_SIZE),
@@ -525,3 +530,47 @@ def test_line_factor_that_cannot_be_computed_for_any_reason_is_flagged_not_raise
     tree = scale_tree(recipe, 2, LOAD, leavening_ingredient_ids=LEAVENERS)
     assert child(tree, 'l-cream').factor is None
     assert ScalingFlag(FlagTarget.LINE, 'l-cream', FlagReason.UNKNOWN_SUB_RECIPE_FACTOR) in tree.flags
+
+
+# --- multiples however spelled, and "as needed" ----------------------------------------------------
+
+
+@pytest.mark.parametrize('unit', ['×', 'batch', 'Recipes', 'times', None, ''])
+def test_spelled_or_bare_multiple_scales_as_a_multiple(unit):
+    recipe = replace(layer_cake(), lines=(sub('l-sponge', 0, 0.5, unit, pound_cake()),))
+    tree = scale_tree(recipe, 1.5, LOAD, leavening_ingredient_ids=LEAVENERS)
+    # Half a pound cake x 1.5 = 0.75 of one: a multiple, never a fractional count or an unknown unit.
+    assert tree.recipe.lines[0].quantity == approx(0.75)
+    assert flags_on(tree, 'l-sponge') == ()
+    assert child(tree, 'l-sponge').factor == approx(0.75)
+
+
+def ganache() -> Recipe:
+    return Recipe(id='r-ganache', title='Ganache', yield_quantity=300, yield_unit='g')
+
+
+def garnished() -> Recipe:
+    """Invented: a layer cake with an optional ganache drizzle "as needed" (no quantity)."""
+    drizzle = replace(sub('l-drizzle', 3, None, None, ganache()), optional=True)
+    return replace(layer_cake(), lines=(*layer_cake().lines, drizzle))
+
+
+def test_as_needed_sub_recipe_at_factor_one_is_shown_as_stored_without_a_flag():
+    tree = scale_tree(
+        garnished(), 1, library(pound_cake(), buttercream(), ganache()), leavening_ingredient_ids=LEAVENERS
+    )
+    drizzle = child(tree, 'l-drizzle')
+    assert (drizzle.factor, drizzle.recipe, drizzle.flags) == (None, ganache(), ())
+    assert flags_on(tree, 'l-drizzle') == ()  # nothing was scaled, so nothing needs review
+
+
+def test_as_needed_sub_recipe_in_a_scaled_recipe_is_shown_as_stored_and_flagged():
+    tree = scale_tree(
+        garnished(), 2, library(pound_cake(), buttercream(), ganache()), leavening_ingredient_ids=LEAVENERS
+    )
+    drizzle = child(tree, 'l-drizzle')
+    assert (drizzle.factor, drizzle.recipe) == (None, ganache())
+    assert by_id(tree.recipe)['l-drizzle'].quantity is None
+    assert flags_on(tree, 'l-drizzle') == (
+        ScalingFlag(FlagTarget.LINE, 'l-drizzle', FlagReason.UNKNOWN_SUB_RECIPE_FACTOR),
+    )

@@ -39,7 +39,8 @@ Unqualified US units are shown without "US"; UK ones are labelled "UK".
 Ingredient lines (`display_line`) are shown from `quantity`, `unit` and `scaled_by`, never from the
 typed `quantity_text`, which is stale once a line is scaled. The text is read only for a range's
 low end ("2-3": `quantity` holds the high end, 3), which is scaled by `scaled_by` here. The text
-must be the typed form of `quantity` and `unit` (see `ranges`): its numbers are read in `unit`.
+must be the typed form of `quantity` and `unit` (see `ranges`): its numbers are read in `unit`. When
+the stored amount is the text's bracketed one ("1-2 sticks (226 g)" as 226 g), the text is no range.
 
 - Each end is converted and rounded on its own by the rules above: "1-2 eggs" x 1.5 -> "1½–3 eggs".
 - Both ends are shown in one unit, the one the high end's rounding picks, so the range reads as a
@@ -56,7 +57,8 @@ must be the typed form of `quantity` and `unit` (see `ranges`): its numbers are 
 - "1-1/2" is the US way of writing one and a half, not the range 1 to ½.
 - A bare count ("3 lemons", no unit) is shown as a number alone ("4½"); the ingredient name
   supplies the noun. Converted to grams it gets its unit ("300 g").
-- A sub-recipe multiple (unit "x") is shown as times the batch, "3×", to 0.01 with trailing zeros
+- A sub-recipe multiple (unit "x", any other spelling of it, or a bare number on a sub-recipe line)
+  is shown as times the batch, "3×", to 0.01 with trailing zeros
   dropped ("2.5×", "0.75×", "<0.01×"), and never converted: a batch is not a count, so 0.75× must
   not round to 1.
 - A unit the table does not know ("cans") is shown only once scaling has scaled it, which it does
@@ -73,7 +75,7 @@ from enum import StrEnum
 from fractions import Fraction
 
 from recipeasy.domain.ranges import scaled_low_end
-from recipeasy.domain.recipe import IngredientLine
+from recipeasy.domain.recipe import IngredientLine, asks_for_multiple
 from recipeasy.domain.units import (
     GRAM,
     MILLILITRE,
@@ -213,9 +215,9 @@ def display_line(
     """
     if line.quantity is None:
         return None
-    bare = line.unit is None or not line.unit.strip()
-    if line.sub_recipe_id is not None and not bare and line.unit.strip().lower() == _MULTIPLE.name:
+    if asks_for_multiple(line):
         return _format_multiple(line.quantity)
+    bare = line.unit is None or not line.unit.strip()
     try:
         unit = _PIECE if bare else get_unit(line.unit)
     except UnknownUnitError:
@@ -223,7 +225,7 @@ def display_line(
             raise
         return _format_free_text(line.quantity, line.unit.strip())
     high = _format(*_convert(Quantity(line.quantity, unit), preference, density, weight_per_item))
-    low_end = scaled_low_end(line.quantity_text, line.quantity, line.scaled_by)
+    low_end = scaled_low_end(line.quantity_text, line.quantity, line.scaled_by, unit=line.unit)
     if low_end is not None and math.isnan(low_end):
         high = replace(high, note=DisplayNote.UNREADABLE_RANGE)
     if low_end is None or math.isnan(low_end):

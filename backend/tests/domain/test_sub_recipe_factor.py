@@ -13,9 +13,11 @@ def approx(value):
     return pytest.approx(value, rel=1e-12)
 
 
-@pytest.mark.parametrize('unit', ['x', 'X', ' x '])
+@pytest.mark.parametrize(
+    'unit', ['x', 'X', ' x ', '\u00d7', 'times', 'Recipe', 'recipes', 'batch', 'Batches', None, '', ' ']
+)
 def test_a_multiple_is_the_factor_itself(unit):
-    # "2x sponge": two whole sponges, whatever the sponge yields.
+    # "2x sponge", "2 batches", or a bare "2": two whole sponges, whatever the sponge yields.
     assert sub_recipe_factor(2, unit, yield_quantity=1, yield_unit='kg') == 2
 
 
@@ -34,7 +36,7 @@ def test_a_multiple_needs_no_convertible_yield(yield_quantity, yield_unit):
         (1, 'cup', 2, 'us_cup', 0.5),  # an alias of the yield's own unit
         (6, 'cookies', 24, 'cookies', 0.25),  # free text, same word: 6 of 24
         (6, 'Cookies', 24, 'cookies', 0.25),  # free text compares case-insensitively
-        (3, None, 12, 'pieces', 0.25),  # a bare count is pieces: 3 of 12
+        (3, 'pieces', 12, 'pieces', 0.25),  # pieces must be named: a bare number is a multiple
     ],
 )
 def test_an_amount_is_divided_by_the_yield_in_the_same_unit(quantity, unit, yield_quantity, yield_unit, expected):
@@ -47,7 +49,6 @@ def test_an_amount_is_divided_by_the_yield_in_the_same_unit(quantity, unit, yiel
         ('g', 'cookies'),  # weight of a counted, free-text yield: unknown
         ('g', 'l'),  # weight of a volume yield: no density for a whole recipe, so never guessed
         ('cookie', 'cookies'),  # free text matches only itself
-        (None, 'cookies'),  # a bare count is pieces, not cookies
         ('cans', 'g'),  # an unknown unit converts to nothing
     ],
 )

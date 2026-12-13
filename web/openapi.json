@@ -1406,7 +1406,7 @@
               }
             ],
             "title": "Quantity Text",
-            "description": "As typed (\"2-3\", \"a pinch\"). A number or range in it must agree with `quantity` (a range ends at it)"
+            "description": "As typed (\"2-3\", \"a pinch\"). A number or range in it must agree with `quantity` (a range ends at it), or a bracketed amount in `unit` must (\"1 stick (113 g)\" saved as 113 g)"
           },
           "quantity": {
             "anyOf": [
@@ -1419,7 +1419,7 @@
               }
             ],
             "title": "Quantity",
-            "description": "For a range, the high end; null for 'to taste', on an ingredient line only"
+            "description": "For a range, the high end; null for 'to taste', or 'as needed' on a sub-recipe line"
           },
           "unit": {
             "anyOf": [
@@ -1431,7 +1431,7 @@
               }
             ],
             "title": "Unit",
-            "description": "A unit name or alias, or free text; null is a bare count; 'x' is a multiple of a sub-recipe"
+            "description": "A unit name or alias, or free text; null is a bare count. On a sub-recipe line a multiple: 'x', '×', 'times', 'recipe(s)', 'batch(es)' or null, all stored as 'x'"
           },
           "item_size": {
             "anyOf": [
@@ -1631,7 +1631,7 @@
           "scaled_by": {
             "type": "number",
             "title": "Scaled By",
-            "description": "How many times `quantity` (and `normalised_quantity`) has been scaled since it was typed: 1 for a stored line. Once it is not 1, `quantity_text` is out of date; show `quantity` and `unit`"
+            "description": "How many times `quantity` (and `normalised_quantity`) has been scaled since it was typed: 1 for a stored line. Once it is not 1, `quantity_text` is out of date; show `quantity` and `unit`. Rounded to 10 significant digits"
           },
           "sub_recipe_factor": {
             "anyOf": [
@@ -1643,7 +1643,7 @@
               }
             ],
             "title": "Sub Recipe Factor",
-            "description": "How many times the line takes its sub-recipe: a multiple ('x') as is, an amount divided by the sub-recipe's current yield. Null for an ingredient line, and for a sub-recipe line whose amount the yield can no longer be converted to (saved before that was checked)"
+            "description": "How many times the line takes its sub-recipe: a multiple ('x') as is, an amount divided by the sub-recipe's current yield, rounded to 10 significant digits. Null for an ingredient line, for a sub-recipe line with no quantity ('as needed'), and for one whose amount the yield can no longer be converted to (saved before that was checked)"
           }
         },
         "type": "object",
@@ -2474,7 +2474,7 @@
               }
             ],
             "title": "Factor",
-            "description": "How many times this recipe is made, counted from the top. Null when it cannot be worked out (the line above is flagged unknown_sub_recipe_factor): the recipe is then shown as stored"
+            "description": "How many times this recipe is made, counted from the top, rounded to 10 significant digits. Null when it cannot be worked out, or the line above has no quantity ('as needed'): the recipe is then shown as stored"
           },
           "recipe": {
             "$ref": "#/components/schemas/RecipeOut",
@@ -2486,7 +2486,7 @@
             },
             "type": "array",
             "title": "Flags",
-            "description": "This recipe's own flags: lines, then tin, then steps"
+            "description": "This recipe's own flags: lines, then yield and tin, then steps"
           },
           "sub_recipes": {
             "items": {
@@ -2520,7 +2520,7 @@
           },
           "reason": {
             "$ref": "#/components/schemas/FlagReason",
-            "description": "fractional_count, leavening, unreadable_range: scaled, but check it. unknown_unit: the line was left unscaled. tin_size, step_needs_review: unchanged, but may not fit the new batch. unknown_sub_recipe_factor: on a sub-recipe line whose factor cannot be worked out; that sub-recipe is shown unscaled"
+            "description": "fractional_count, leavening, unreadable_range: scaled, but check it (fractional_count on the recipe: its yield in a counted or free-text unit is not whole, e.g. 2.5 layers). unknown_unit: the line was left unscaled. tin_size, step_needs_review: unchanged, but may not fit the new batch. unknown_sub_recipe_factor: on a sub-recipe line whose factor cannot be worked out, or with no quantity ('as needed') in a scaled recipe; that sub-recipe is shown unscaled"
           }
         },
         "type": "object",

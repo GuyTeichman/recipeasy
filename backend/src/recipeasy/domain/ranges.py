@@ -9,6 +9,13 @@ number read from it is in the line's unit. Text naming another unit ("1/2-1 kg" 
 not detected here; saving a line (#17) is where the two are made to agree, with
 ``quantity_text_problem``.
 
+Recipes often give an amount twice, the second in brackets: "1 stick (113 g)", "2 cups (475 ml)".
+Either may be the stored one. The text agrees with the line when its leading amount gives the
+quantity, as for any text, or when a bracketed amount in the line's unit (compared through the unit
+table's aliases) does. When it is the bracketed amount that was stored, the leading amount is in
+another unit, so a range there ("1-2 sticks (226 g)") has no low end in the line's unit and the text
+is read as no range.
+
 A number is read only when it is unambiguous. A decimal comma is read ("1,5" is 1.5), but a comma
 or point followed by exactly three digits after a non-zero whole part ("1,000", "1.000") may be a
 thousands separator or a decimal, depending on where the recipe came from, and is never guessed:
@@ -19,7 +26,9 @@ import math
 import re
 import unicodedata
 
-__all__ = ['quantity_text_problem', 'range_low_end', 'scaled_low_end']
+from recipeasy.domain.units import UnitError, get_unit
+
+__all__ = ['quantity_text_problem', 'range_low_end', 'scaled_low_end', 'typed_range_low_end']
 
 # The number forms are a US hyphenated mixed number ("1-1/2", one and a half), mixed ("1 1/2"),
 # slash ("1/2"), decimal (point or comma) with an optional vulgar fraction ("1\u00bd", "1,5"), or a
@@ -44,6 +53,9 @@ _LEADING_NUMBER = re.compile(rf'\s*({_NUMBER})')
 # not next to a number, and the hyphen of a mixed number ("1-1/2") is not a separator.
 _RANGE_LIKE = re.compile(rf'[\d{_FRACTIONS}]\s*{_SEPARATOR}|{_SEPARATOR}\s*[\d{_FRACTIONS}]')
 _MIXED_HYPHEN_RE = re.compile(_MIXED_HYPHEN)
+# A bracketed amount with a unit word: "(113 g)", "(113g)", "(4 fl. oz)". The unit is checked against
+# the unit table separately, so anything up to the closing bracket is taken as its name.
+_ALTERNATIVE = re.compile(rf'\(\s*({_NUMBER})\s*([^\W\d_][^()\d]*?)\s*\)')
 
 
 def _readings(text: str) -> tuple[float, ...]:
@@ -98,13 +110,26 @@ def range_low_end(quantity_text: str | None) -> float | None:
     return math.nan if _RANGE_LIKE.search(_MIXED_HYPHEN_RE.sub(' ', quantity_text)) else None
 
 
-def scaled_low_end(quantity_text: str | None, quantity: float, scaled_by: float) -> float | None:
+def typed_range_low_end(quantity_text: str | None, quantity: float | None, unit: str | None) -> float | None:
+    """`range_low_end` of a line's typed text, for the line's typed `quantity` and `unit`.
+
+    None also when the stored amount is the text's bracketed one ("1-2 sticks (226 g)" stored as
+    226 g): the leading range is then in another unit, so it has no low end in this one.
+    """
+    if quantity_text is not None and _reads_alternative(quantity_text, quantity, unit):
+        return None
+    return range_low_end(quantity_text)
+
+
+def scaled_low_end(quantity_text: str | None, quantity: float, scaled_by: float, *, unit: str | None) -> float | None:
     """A line's current low end, in its unit: the typed one times `scaled_by`.
 
-    `quantity` is the line's current (high-end) quantity. None if the text is not a range; NaN if
-    the range cannot be read or its low end is above `quantity` ("3-2"), which no one means.
+    `quantity` is the line's current (high-end) quantity and `unit` its unit. None if the text is not
+    a range (or the range is not in the line's unit, see `typed_range_low_end`); NaN if the range
+    cannot be read or its low end is above `quantity` ("3-2"), which no one means.
     """
-    low = range_low_end(quantity_text)
+    # The typed quantity is the current one before scaling, up to float error far inside the tolerance.
+    low = typed_range_low_end(quantity_text, quantity / scaled_by, unit)
     if low is None or math.isnan(low):
         return low
     low *= scaled_by
@@ -118,7 +143,7 @@ def scaled_low_end(quantity_text: str | None, quantity: float, scaled_by: float)
 _TEXT_TOLERANCE = 1e-6
 
 
-def quantity_text_problem(quantity_text: str | None, quantity: float | None) -> str | None:
+def quantity_text_problem(quantity_text: str | None, quantity: float | None, unit: str | None = None) -> str | None:
     """Why the typed text disagrees with the line's quantity, or None when it agrees or can't be read.
 
     Display and scaling read a range's low end from the typed text, so text left stale by an edit
@@ -126,9 +151,12 @@ def quantity_text_problem(quantity_text: str | None, quantity: float | None) -> 
     start above it; text starting with a readable number must give the quantity. A possible
     thousands separator ("1,000") must give the quantity in one of its two readings. Text that can't
     be read ("a pinch", "2 to about 3", "1/0") is accepted as is: only a reading that disagrees is a
-    problem.
+    problem. A bracketed amount in the line's `unit` that gives the quantity also agrees ("1 stick
+    (113 g)" as 113 g); a bare count (`unit` None) has no unit for one to be in.
     """
     if quantity_text is None:
+        return None
+    if _reads_alternative(quantity_text, quantity, unit):
         return None
     try:
         match = _RANGE.match(quantity_text)
@@ -136,7 +164,7 @@ def quantity_text_problem(quantity_text: str | None, quantity: float | None) -> 
             lows, highs = _readings(match.group(1)), _readings(match.group(2))
             high = _matching(highs, quantity)
             if high is None:
-                return f'the range {quantity_text!r} has high end {_or(highs)}, but the quantity is {quantity}'
+                return f'the range {quantity_text!r} has high end {_or(highs)}, but {_the_quantity(quantity)}'
             if all(low > high for low in lows):
                 return f'the range {quantity_text!r} has its low end {_or(lows)} above its high end {high:g}'
             return None
@@ -149,8 +177,49 @@ def quantity_text_problem(quantity_text: str | None, quantity: float | None) -> 
     except (ValueError, ZeroDivisionError):
         return None  # "1/0": no number
     if _matching(readings, quantity) is None:
-        return f'{quantity_text!r} reads {_or(readings)}, but the quantity is {quantity}'
+        return f'{quantity_text!r} reads {_or(readings)}, but {_the_quantity(quantity)}'
     return None
+
+
+def _the_quantity(quantity: float | None) -> str:
+    return 'the quantity is missing' if quantity is None else f'the quantity is {quantity}'
+
+
+def _leading_matches(quantity_text: str, quantity: float | None) -> bool:
+    """Whether the text's leading amount (a range's high end) gives the quantity."""
+    try:
+        match = _RANGE.match(quantity_text)
+        if match is not None:
+            return _matching(_readings(match.group(2)), quantity) is not None
+        match = _LEADING_NUMBER.match(quantity_text)
+        return match is not None and _matching(_readings(match.group(1)), quantity) is not None
+    except (ValueError, ZeroDivisionError):
+        return False
+
+
+def _alternative_matches(quantity_text: str, quantity: float | None, unit: str | None) -> bool:
+    """Whether a bracketed amount in the text ("(113 g)") is the quantity in the line's unit."""
+    if quantity is None or unit is None or not unit.strip():
+        return False
+    try:
+        line_unit = get_unit(unit)
+    except UnitError:
+        return False  # free text ("cans") has no aliases to compare through
+    for match in _ALTERNATIVE.finditer(quantity_text):
+        try:
+            if get_unit(match.group(2)) != line_unit:
+                continue
+            readings = _readings(match.group(1))
+        except (UnitError, ValueError, ZeroDivisionError):
+            continue
+        if _matching(readings, quantity) is not None:
+            return True
+    return False
+
+
+def _reads_alternative(quantity_text: str, quantity: float | None, unit: str | None) -> bool:
+    """Whether the stored amount is the text's bracketed one, rather than its leading one."""
+    return not _leading_matches(quantity_text, quantity) and _alternative_matches(quantity_text, quantity, unit)
 
 
 def _matching(readings: tuple[float, ...], quantity: float | None) -> float | None:

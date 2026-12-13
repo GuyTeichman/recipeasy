@@ -7,7 +7,7 @@ import math
 
 import pytest
 
-from recipeasy.domain.ranges import quantity_text_problem, range_low_end
+from recipeasy.domain.ranges import quantity_text_problem, range_low_end, scaled_low_end
 
 # ---- the shared parser: comma decimals, the fraction slash, thousands separators ----
 
@@ -84,6 +84,60 @@ def test_consistent_or_unreadable_quantity_text_has_no_problem(text, quantity):
 )
 def test_inconsistent_quantity_text_is_a_problem(text, quantity, message):
     assert message in quantity_text_problem(text, quantity)
+
+
+@pytest.mark.parametrize(
+    ('text', 'message'),
+    [
+        ('1 cup', "'1 cup' reads 1, but the quantity is missing"),
+        ('1-2', "the range '1-2' has high end 2, but the quantity is missing"),
+    ],
+)
+def test_a_number_without_a_quantity_says_the_quantity_is_missing(text, message):
+    problem = quantity_text_problem(text, None)
+    assert problem == message
+    assert 'None' not in problem
+
+
+# ---- dual units: a parenthesised amount may be the stored one ----
+
+
+@pytest.mark.parametrize(
+    ('text', 'quantity', 'unit'),
+    [
+        ('1 stick (113g)', 113, 'g'),  # the parenthesised 113 g is what was stored
+        ('1 stick (113 g)', 113, 'grams'),  # units compare through their aliases
+        ('2 cups (475 ml)', 475, 'ml'),
+        ('1/2 c (100 g)', 100, 'g'),
+        ('1 stick (113 g)', 113.00000001, 'g'),  # within the float tolerance
+        ('2 cups (475 ml)', 2, 'cups'),  # the leading amount, as before
+        ('1-2 sticks (226 g)', 226, 'g'),  # a leading range that is not the stored amount
+    ],
+)
+def test_parenthesised_amount_in_the_lines_unit_agrees(text, quantity, unit):
+    assert quantity_text_problem(text, quantity, unit) is None
+
+
+@pytest.mark.parametrize(
+    ('text', 'quantity', 'unit'),
+    [
+        ('1 stick (113g)', 200, 'g'),  # neither 1 nor 113 is 200
+        ('1 cup (475 ml)', 475, 'g'),  # 475, but in ml, not g
+        ('1 stick (113 g)', 113, None),  # a bare count has no unit for the parenthesised amount to match
+        ('1 stick (113 cans)', 113, 'cans'),  # free text is not in the unit table: no alias to match through
+    ],
+)
+def test_parenthesised_amount_must_match_quantity_and_unit(text, quantity, unit):
+    assert quantity_text_problem(text, quantity, unit) == f'{text!r} reads 1, but the quantity is {quantity}'
+
+
+def test_range_low_end_is_read_only_when_the_leading_amount_is_stored():
+    # Stored as 2 cups: the leading range 1-2 is the stored amount, so its low end 1 counts (x 1).
+    assert scaled_low_end('1-2 cups (475 ml)', 2, 1, unit='cup') == 1
+    # Stored as 226 g: the leading "1-2 sticks" is not the stored amount, so there is no range in g.
+    assert scaled_low_end('1-2 sticks (226 g)', 226, 1, unit='g') is None
+    # Scaled x 2 to 452 g: still the parenthesised amount (452 / 2 = 226 as typed), still no range.
+    assert scaled_low_end('1-2 sticks (226 g)', 452, 2, unit='g') is None
 
 
 # ---- a possible thousands separator has two readings, never guessed between ----

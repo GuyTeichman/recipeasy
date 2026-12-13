@@ -1,5 +1,6 @@
 """REST endpoints for recipes, with their ingredient lines, steps and manual tags."""
 
+import math
 import uuid
 from typing import Annotated, Literal
 
@@ -62,14 +63,16 @@ class LineIn(BaseModel):
     quantity_text: str | None = Field(
         default=None,
         description='As typed ("2-3", "a pinch"). A number or range in it must agree with `quantity` '
-        '(a range ends at it)',
+        '(a range ends at it), or a bracketed amount in `unit` must ("1 stick (113 g)" saved as 113 g)',
     )
     quantity: Amount | None = Field(
-        default=None, description="For a range, the high end; null for 'to taste', on an ingredient line only"
+        default=None,
+        description="For a range, the high end; null for 'to taste', or 'as needed' on a sub-recipe line",
     )
     unit: str | None = Field(
         default=None,
-        description="A unit name or alias, or free text; null is a bare count; 'x' is a multiple of a sub-recipe",
+        description='A unit name or alias, or free text; null is a bare count. On a sub-recipe line a multiple: '
+        "'x', '×', 'times', 'recipe(s)', 'batch(es)' or null, all stored as 'x'",
     )
     item_size: ItemSize | None = Field(
         default=None, description="Ingredient lines only; null means the ingredient's default size"
@@ -113,13 +116,23 @@ class LineOut(BaseModel):
     normalised_unit: Literal['g', 'ml'] | None
     scaled_by: float = Field(
         description='How many times `quantity` (and `normalised_quantity`) has been scaled since it was typed: '
-        '1 for a stored line. Once it is not 1, `quantity_text` is out of date; show `quantity` and `unit`'
+        '1 for a stored line. Once it is not 1, `quantity_text` is out of date; show `quantity` and `unit`. '
+        'Rounded to 10 significant digits'
     )
     sub_recipe_factor: float | None = Field(
         description="How many times the line takes its sub-recipe: a multiple ('x') as is, an amount divided by "
-        "the sub-recipe's current yield. Null for an ingredient line, and for a sub-recipe line whose amount the "
-        'yield can no longer be converted to (saved before that was checked)'
+        "the sub-recipe's current yield, rounded to 10 significant digits. Null for an ingredient line, for a "
+        "sub-recipe line with no quantity ('as needed'), and for one whose amount the yield can no longer be "
+        'converted to (saved before that was checked)'
     )
+
+
+def _significant(value: float | None) -> float | None:
+    """`value` to 10 significant digits, so float noise (0.37499999999999994) reads as meant (0.375).
+
+    For responses only: the domain computes with full floats, and only what a client is shown is rounded.
+    """
+    return None if value is None else float(f'{value:.10g}')
 
 
 def _factor(line: IngredientLine) -> float | None:
@@ -127,7 +140,7 @@ def _factor(line: IngredientLine) -> float | None:
     if line.sub_recipe_id is None or line.quantity is None:
         return None
     try:
-        return sub_recipe_factor(
+        factor = sub_recipe_factor(
             line.quantity,
             line.unit,
             yield_quantity=line.sub_recipe_yield_quantity,
@@ -136,6 +149,8 @@ def _factor(line: IngredientLine) -> float | None:
     except ScalingError:
         # Saving and yield changes refuse this now; only a line stranded before those checks gets here.
         return None
+    # Saving refuses an out-of-range factor too; JSON has no infinity to send for one stored before.
+    return _significant(factor) if math.isfinite(factor) else None
 
 
 class StepIn(BaseModel):
@@ -347,7 +362,7 @@ class RecipeOut(RecipeSummaryOut):
                     prep_note=line.prep_note,
                     normalised_quantity=line.normalised_quantity,
                     normalised_unit=line.normalised_unit,
-                    scaled_by=line.scaled_by,
+                    scaled_by=_significant(line.scaled_by),
                     sub_recipe_factor=_factor(line),
                 )
                 for line in recipe.lines
@@ -373,10 +388,11 @@ class ScalingFlagOut(BaseModel):
     target: FlagTarget
     target_id: Id
     reason: FlagReason = Field(
-        description='fractional_count, leavening, unreadable_range: scaled, but check it. unknown_unit: the line was '
+        description='fractional_count, leavening, unreadable_range: scaled, but check it (fractional_count on the '
+        'recipe: its yield in a counted or free-text unit is not whole, e.g. 2.5 layers). unknown_unit: the line was '
         'left unscaled. tin_size, step_needs_review: unchanged, but may not fit the new batch. '
-        'unknown_sub_recipe_factor: on a sub-recipe line whose factor cannot be worked out; that sub-recipe is shown '
-        'unscaled'
+        'unknown_sub_recipe_factor: on a sub-recipe line whose factor cannot be worked out, or with no quantity '
+        "('as needed') in a scaled recipe; that sub-recipe is shown unscaled"
     )
 
 
@@ -385,11 +401,12 @@ class ScaledRecipeOut(BaseModel):
 
     line_id: Id | None = Field(description='The sub-recipe line this recipe is scaled for; null at the top')
     factor: float | None = Field(
-        description='How many times this recipe is made, counted from the top. Null when it cannot be worked out '
-        '(the line above is flagged unknown_sub_recipe_factor): the recipe is then shown as stored'
+        description='How many times this recipe is made, counted from the top, rounded to 10 significant digits. '
+        "Null when it cannot be worked out, or the line above has no quantity ('as needed'): the recipe is then "
+        'shown as stored'
     )
     recipe: RecipeOut = Field(description='Its lines and yield scaled by `factor`; steps and tin as stored')
-    flags: list[ScalingFlagOut] = Field(description="This recipe's own flags: lines, then tin, then steps")
+    flags: list[ScalingFlagOut] = Field(description="This recipe's own flags: lines, then yield and tin, then steps")
     sub_recipes: list['ScaledRecipeOut'] = Field(description='One per sub-recipe line, in line order')
 
     @classmethod
@@ -397,7 +414,7 @@ class ScaledRecipeOut(BaseModel):
         """Describe a scaled recipe tree."""
         return cls(
             line_id=tree.line_id,
-            factor=tree.factor,
+            factor=_significant(tree.factor),
             recipe=RecipeOut.from_domain(tree.recipe),
             flags=[ScalingFlagOut(target=f.target, target_id=f.target_id, reason=f.reason) for f in tree.flags],
             sub_recipes=[cls.from_domain(node) for node in tree.sub_recipes],

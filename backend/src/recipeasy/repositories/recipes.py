@@ -2,18 +2,21 @@
 
 A save is one transaction: the recipe row, its lines (with their normalised quantities), steps,
 step inputs and tags are all written, or none are. Lines and steps keep their stable ids across
-edits and reordering; their order is their position in the recipe's tuples.
+edits and reordering; their order is their position in the recipe's tuples. A sub-recipe multiple is
+stored with unit 'x', however it was spelled ("batch", "×", or a bare number), its typed text kept.
 """
 
 import json
+import math
 import sqlite3
 from collections.abc import Collection, Iterable
+from dataclasses import replace
 
 from recipeasy import db
 from recipeasy.domain.catalogue import Tag
 from recipeasy.domain.errors import CycleError, InUseError, InvalidFieldError, NotFoundError
 from recipeasy.domain.names import name_key
-from recipeasy.domain.recipe import IngredientLine, Recipe, Step, validate_recipe
+from recipeasy.domain.recipe import IngredientLine, Recipe, Step, normalise_line, normalise_multiple, validate_recipe
 from recipeasy.domain.scaling import IncompatibleYieldError, NoYieldError, ScaledTree, scale_tree, sub_recipe_factor
 from recipeasy.repositories import catalogue
 from recipeasy.repositories.lines import normalised_columns
@@ -85,6 +88,7 @@ def create_recipe(conn: sqlite3.Connection, recipe: Recipe, *, minted_ids: Colle
     `minted_ids` are the line and step ids the caller has just generated for new items. A new recipe
     owns no lines or steps yet, so every line and step id must be among them.
     """
+    recipe = _with_multiples_normalised(recipe)
     with db.transaction(conn):
         _check(conn, recipe, minted_ids)
         columns = ', '.join(_WRITABLE)
@@ -103,6 +107,7 @@ def update_recipe(conn: sqlite3.Connection, recipe: Recipe, *, minted_ids: Colle
     fields); one with an id in `minted_ids` is added; the recipe's lines and steps left out are deleted.
     Any other id, including one belonging to another recipe, is refused with InvalidFieldError.
     """
+    recipe = _with_multiples_normalised(recipe)
     with db.transaction(conn):
         if conn.execute('SELECT 1 FROM recipe WHERE id = ?', (recipe.id,)).fetchone() is None:
             raise NotFoundError(f'no recipe with id {recipe.id}')
@@ -129,7 +134,13 @@ def delete_recipe(conn: sqlite3.Connection, recipe_id: str) -> None:
             (recipe_id,),
         ).fetchall()
         names = ', '.join(repr(row['title']) for row in users)
-        raise InUseError(f'recipe {title!r} is a sub-recipe of {names}; remove it from them first') from exc
+        whom = 'that recipe' if len(users) == 1 else 'them'
+        raise InUseError(f'recipe {title!r} is a sub-recipe of {names}; remove it from {whom} first') from exc
+
+
+def _with_multiples_normalised(recipe: Recipe) -> Recipe:
+    """The recipe with every sub-recipe multiple's unit stored as 'x', so display and scaling read one form."""
+    return replace(recipe, lines=tuple(normalise_multiple(line) for line in recipe.lines))
 
 
 # ---- checks before writing ----
@@ -145,6 +156,7 @@ def _check(conn: sqlite3.Connection, recipe: Recipe, minted_ids: Collection[str]
             raise InvalidFieldError(('lines', index, 'ingredient_id'), f'no ingredient with id {line.ingredient_id}')
         if line.sub_recipe_id is not None and not _exists(conn, 'recipe', line.sub_recipe_id):
             raise InvalidFieldError(('lines', index, 'sub_recipe_id'), f'no recipe with id {line.sub_recipe_id}')
+    _check_normalised(conn, recipe)
     _check_cycles(conn, recipe)
     _check_sub_recipe_amounts(conn, recipe)
     _check_tags(conn, recipe.tags)
@@ -172,6 +184,18 @@ def _check_ids(
             raise InvalidFieldError((field, index, 'id'), f'{kind} {item.id} belongs to another recipe')
 
 
+def _check_normalised(conn: sqlite3.Connection, recipe: Recipe) -> None:
+    """Refuse a quantity too large to express in grams or millilitres: infinity is no amount to store."""
+    for index, line in enumerate(recipe.lines):
+        ingredient = catalogue.get_ingredient(conn, line.ingredient_id) if line.ingredient_id is not None else None
+        normalised = normalise_line(line, ingredient)
+        if normalised is not None and not math.isfinite(normalised.amount):
+            amount = f'{line.quantity:g} {line.unit}' if line.unit is not None else f'{line.quantity:g}'
+            raise InvalidFieldError(
+                ('lines', index, 'quantity'), f'{amount} is too large to convert to {normalised.unit.name}'
+            )
+
+
 def _check_cycles(conn: sqlite3.Connection, recipe: Recipe) -> None:
     """Refuse a sub-recipe that is this recipe, or already contains it at any depth."""
     for line in recipe.lines:
@@ -197,21 +221,17 @@ def _check_cycles(conn: sqlite3.Connection, recipe: Recipe) -> None:
 
 
 def _check_sub_recipe_amounts(conn: sqlite3.Connection, recipe: Recipe) -> None:
-    """A sub-recipe line needs a quantity: a multiple, or an amount its sub-recipe's yield converts to."""
+    """A sub-recipe line takes a multiple, an amount its sub-recipe's yield converts to, or nothing ("as needed")."""
     for index, line in enumerate(recipe.lines):
         if line.sub_recipe_id is None:
             continue
-        if line.quantity is None:
-            raise InvalidFieldError(
-                ('lines', index, 'quantity'),
-                'a sub-recipe line needs a quantity: a multiple (unit "x") or an amount of its yield',
-            )
         sub = conn.execute(
             'SELECT title, yield_quantity, yield_unit FROM recipe WHERE id = ?', (line.sub_recipe_id,)
         ).fetchone()
         problem = _amount_problem(line.quantity, line.unit, sub['title'], sub['yield_quantity'], sub['yield_unit'])
         if problem is not None:
-            raise InvalidFieldError(('lines', index, 'unit'), problem)
+            field, message = problem
+            raise InvalidFieldError(('lines', index, field), message)
 
 
 def _check_yield_still_serves_users(conn: sqlite3.Connection, recipe: Recipe) -> None:
@@ -235,29 +255,32 @@ def _check_yield_still_serves_users(conn: sqlite3.Connection, recipe: Recipe) ->
     )
     if stranded:
         names = ', '.join(repr(title) for title in stranded)
+        takes, which = ('takes', 'that recipe') if len(stranded) == 1 else ('take', 'those recipes')
         raise InUseError(
-            f'{names} take an amount of {recipe.title!r} that its new yield cannot be converted to; '
-            'change those lines first (a multiple, unit "x", works with any yield)'
+            f'{names} {takes} an amount of {recipe.title!r} that its new yield cannot be converted to or scaled '
+            f'from; change {which} first (a multiple, unit "x", works with any yield)'
         )
 
 
 def _amount_problem(
     quantity: float | None, unit: str | None, title: str, yield_quantity: float | None, yield_unit: str | None
-) -> str | None:
-    """Why `quantity` `unit` of the sub-recipe `title` has no factor, or None when it has one."""
+) -> tuple[str, str] | None:
+    """The field at fault and why `quantity` `unit` of the sub-recipe `title` has no factor; None if it has one."""
     if quantity is None:
-        # Only a line stored before saving required a quantity: it has no factor to lose, so it is never flagged.
-        return None
+        return None  # "as needed": no amount, so no factor to lose
     amount = f'{quantity:g} {unit}' if unit is not None and unit.strip() else f'{quantity:g}'
     try:
-        sub_recipe_factor(quantity, unit, yield_quantity=yield_quantity, yield_unit=yield_unit)
+        factor = sub_recipe_factor(quantity, unit, yield_quantity=yield_quantity, yield_unit=yield_unit)
     except NoYieldError:
-        return f'{title!r} has no yield quantity to take {amount} from; ask for a multiple (unit "x") instead'
+        return 'unit', f'{title!r} has no yield quantity to take {amount} from; ask for a multiple (unit "x") instead'
     except IncompatibleYieldError:
-        return (
+        return 'unit', (
             f'{title!r} yields {yield_quantity:g} {yield_unit}, which {amount} cannot be converted to without '
             f'guessing; ask for a multiple (unit "x") or an amount in {yield_unit}'
         )
+    # A factor of infinity or 0 (1e10 cups of a 1e-300 cup yield) is no number of batches to scale by.
+    if not (factor > 0 and math.isfinite(factor)):
+        return 'quantity', f'{amount} of {title!r} is out of range for its yield ({factor:g} batches)'
     return None
 
 
