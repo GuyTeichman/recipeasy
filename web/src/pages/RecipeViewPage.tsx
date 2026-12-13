@@ -8,6 +8,7 @@ import {
   type RecipeView,
   type StepView,
 } from '../api/generated/recipeasy.schemas';
+import { RecipePhoto } from '../recipe/RecipePhoto';
 import { ScaleControl } from '../recipe/ScaleControl';
 import {
   FLAG_LABELS,
@@ -85,6 +86,7 @@ export function RecipeViewPage() {
       </p>
       <h1>{recipe.title}</h1>
       {recipe.description && <p className="description">{recipe.description}</p>}
+      <RecipePhoto url={recipe.photo_url} title={recipe.title} />
       <Metadata recipe={recipe} />
       <section className="controls" aria-label="Scale and units">
         <ScaleControl

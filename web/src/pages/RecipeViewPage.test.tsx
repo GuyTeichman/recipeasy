@@ -126,6 +126,36 @@ describe('recipe view', () => {
     );
   });
 
+  it('shows the photo, described by the recipe title', async () => {
+    stubView(() => ({ ...biscuits(), photo_url: '/api/recipes/r1/photo?v=abc' }));
+    renderApp('/recipes/r1');
+
+    const photo = await screen.findByRole('img', { name: 'Photo of Lemon-thyme biscuits' });
+    expect(photo).toHaveAttribute('src', '/api/recipes/r1/photo?v=abc');
+    // Fixed dimensions reserve its box before it loads.
+    expect(photo).toHaveAttribute('width');
+    expect(photo).toHaveAttribute('height');
+  });
+
+  it('shows no photo, and no empty frame, for a recipe without one', async () => {
+    stubView();
+    renderApp('/recipes/r1');
+
+    await screen.findByRole('heading', { level: 1, name: 'Lemon-thyme biscuits' });
+    expect(screen.queryByRole('img')).toBeNull();
+    expect(document.querySelector('.recipe-photo')).toBeNull();
+  });
+
+  it('drops the frame when the photo fails to load', async () => {
+    stubView(() => ({ ...biscuits(), photo_url: '/api/recipes/r1/photo?v=gone' }));
+    renderApp('/recipes/r1');
+
+    fireEvent.error(await screen.findByRole('img', { name: 'Photo of Lemon-thyme biscuits' }));
+
+    expect(screen.queryByRole('img')).toBeNull();
+    expect(document.querySelector('.recipe-photo')).toBeNull();
+  });
+
   it('shows ingredients by group, the amounts as the backend wrote them, and optional lines marked', async () => {
     stubView();
     renderApp('/recipes/r1');
