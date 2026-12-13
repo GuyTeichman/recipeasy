@@ -143,7 +143,7 @@ export interface LineIn {
   group_label?: string | null;
   /** As typed ("2-3", "a pinch"). A number or range in it must agree with `quantity` (a range ends at it) */
   quantity_text?: string | null;
-  /** For a range, the high end; null for 'to taste' */
+  /** For a range, the high end; null for 'to taste', on an ingredient line only */
   quantity?: number | null;
   /** A unit name or alias, or free text; null is a bare count; 'x' is a multiple of a sub-recipe */
   unit?: string | null;
@@ -182,6 +182,8 @@ export interface LineOut {
   /** In grams or millilitres; null when unknown */
   normalised_quantity: number | null;
   normalised_unit: LineOutNormalisedUnit;
+  /** How many times the line takes its sub-recipe: a multiple ('x') as is, an amount divided by the sub-recipe's current yield. Null for an ingredient line, and for a sub-recipe line whose amount the yield can no longer be converted to (saved before that was checked) */
+  sub_recipe_factor: number | null;
 }
 
 /**

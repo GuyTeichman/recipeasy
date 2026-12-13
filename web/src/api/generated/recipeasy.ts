@@ -2111,7 +2111,10 @@ export const getUpdateRecipeUrl = (recipeId: string) => {
 };
 
 /**
- * Replace a recipe with the full body; 409 if a sub-recipe would make it contain itself.
+ * Replace a recipe with the full body.
+ *
+ * 409 if a sub-recipe would make it contain itself, or if another recipe takes an amount of it that
+ * its new yield cannot be converted to.
  * @summary Update Recipe
  */
 export const updateRecipe = async (
@@ -2188,7 +2191,10 @@ export type UpdateRecipeMutationError = globalThis.Error & {
 export type UpdateRecipeMutationVariables = { recipeId: string; data: RecipeReplace };
 
 /**
- * Replace a recipe with the full body; 409 if a sub-recipe would make it contain itself.
+ * Replace a recipe with the full body.
+ *
+ * 409 if a sub-recipe would make it contain itself, or if another recipe takes an amount of it that
+ * its new yield cannot be converted to.
  * @summary Update Recipe
  */
 export const useUpdateRecipe = <
