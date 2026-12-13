@@ -1,7 +1,7 @@
 import { Link } from 'react-router';
 import { useListRecipes } from '../api/generated/recipeasy';
 import type { RecipeSummaryOut } from '../api/generated/recipeasy.schemas';
-import { PhotoPlaceholder } from '../recipe/PhotoPlaceholder';
+import { RecipeThumbnail } from '../recipe/RecipePhoto';
 import { formatDuration } from '../recipe/format';
 
 /** Every recipe, by title: the start page. */
@@ -44,8 +44,7 @@ function RecipeCard({ recipe }: { recipe: RecipeSummaryOut }) {
   ].filter((time) => time !== null);
   return (
     <Link to={`/recipes/${recipe.id}`} className="recipe-card">
-      {/* The list does not show photos yet; every card gets the same neutral placeholder. */}
-      <PhotoPlaceholder />
+      <RecipeThumbnail url={recipe.photo_url} />
       <span className="recipe-card-body">
         <span className="recipe-card-title">{recipe.title}</span>
         {times.length > 0 && <span className="muted">{times.join(' · ')}</span>}

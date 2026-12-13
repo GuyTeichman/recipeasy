@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { RecipeSummaryOut } from '../api/generated/recipeasy.schemas';
 import { renderApp, stubFetch } from '../test/render';
@@ -39,6 +39,38 @@ describe('recipe list', () => {
     expect(galette).toHaveTextContent('Work 20 min · Total 1 h 30 min');
     // No times recorded: none shown, not "0 min".
     expect(within(items[1]!).getByRole('link')).toHaveTextContent(/^Quince tart$/);
+  });
+
+  it('shows the photo as a thumbnail, and the placeholder for a recipe without one', async () => {
+    stubFetch(200, [
+      summary({ id: 'a', title: 'Fig galette', photo_url: '/api/recipes/a/photo?v=abc' }),
+      summary({ id: 'b', title: 'Quince tart' }),
+    ]);
+    renderApp('/');
+
+    const items = await screen.findAllByRole('listitem');
+    const thumbnail = items[0]!.querySelector('img');
+    expect(thumbnail).toHaveAttribute('src', '/api/recipes/a/photo?v=abc');
+    // Beside the title in the same link, the thumbnail adds nothing a screen reader needs.
+    expect(thumbnail).toHaveAttribute('alt', '');
+    expect(within(items[0]!).getByRole('link')).toHaveAccessibleName('Fig galette');
+    // Fixed dimensions reserve its box before it loads.
+    expect(thumbnail).toHaveAttribute('width');
+    expect(thumbnail).toHaveAttribute('height');
+    expect(items[0]!.querySelector('.photo-placeholder')).toBeNull();
+    expect(items[1]!.querySelector('img')).toBeNull();
+    expect(items[1]!.querySelector('.photo-placeholder')).not.toBeNull();
+  });
+
+  it('falls back to the placeholder when the photo fails to load', async () => {
+    stubFetch(200, [summary({ id: 'a', photo_url: '/api/recipes/a/photo?v=gone' })]);
+    renderApp('/');
+
+    const [item] = await screen.findAllByRole('listitem');
+    fireEvent.error(item!.querySelector('img')!);
+
+    expect(item!.querySelector('img')).toBeNull();
+    expect(item!.querySelector('.photo-placeholder')).not.toBeNull();
   });
 
   it('says so when there are no recipes', async () => {
