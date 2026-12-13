@@ -18,7 +18,7 @@ function sodaBread(): RecipeOut {
     total_time_s: 3000,
     complexity: 2,
     tin_size: null,
-    photo: null,
+    photo_url: null,
     tags: [],
     created_at: '2026-01-01T00:00:00Z',
     updated_at: '2026-01-01T00:00:00Z',

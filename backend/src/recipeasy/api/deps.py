@@ -2,6 +2,7 @@
 
 import sqlite3
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Annotated
 
 from fastapi import Depends, Request
@@ -22,3 +23,11 @@ def get_connection(request: Request) -> Iterator[sqlite3.Connection]:
 
 
 Connection = Annotated[sqlite3.Connection, Depends(get_connection)]
+
+
+def get_data_dir(request: Request) -> Path:
+    """The app's data dir, which holds the database and the photos."""
+    return request.app.state.data_dir
+
+
+DataDir = Annotated[Path, Depends(get_data_dir)]

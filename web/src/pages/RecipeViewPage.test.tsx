@@ -36,7 +36,7 @@ function biscuits(): RecipeView {
     total_time_s: 2700,
     complexity: 3,
     tin_size: '2 flat trays',
-    photo: null,
+    photo_url: null,
     source: 'https://example.com/biscuits',
     notes: 'Keeps a week.',
     tags: [{ id: 't1', name: 'Biscuit', kind: 'type' }],

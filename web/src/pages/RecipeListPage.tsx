@@ -43,7 +43,7 @@ function RecipeCard({ recipe }: { recipe: RecipeSummaryOut }) {
   ].filter((time) => time !== null);
   return (
     <Link to={`/recipes/${recipe.id}`} className="recipe-card">
-      {/* Photos are not served by the API yet (#18); every card gets the same neutral placeholder. */}
+      {/* The list does not show photos yet; every card gets the same neutral placeholder. */}
       <PhotoPlaceholder />
       <span className="recipe-card-body">
         <span className="recipe-card-title">{recipe.title}</span>

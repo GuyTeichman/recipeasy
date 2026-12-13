@@ -62,7 +62,7 @@ function shortbread(): RecipeOut {
     total_time_s: 3600,
     complexity: 2,
     tin_size: '20 cm square',
-    photo: null,
+    photo_url: null,
     tags: [{ id: 't1', name: 'Biscuit', kind: 'type' }],
     created_at: '2026-01-01T00:00:00Z',
     updated_at: '2026-01-01T00:00:00Z',

@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 
 from recipeasy.api.deps import Connection
 from recipeasy.api.errors import NOT_FOUND
-from recipeasy.api.recipes import Id, TagOut
+from recipeasy.api.recipes import Id, TagOut, photo_url_of
 from recipeasy.domain.catalogue import Ingredient
 from recipeasy.domain.display import DisplayNote, DisplayPreference, display_line, display_quantity
 from recipeasy.domain.recipe import IngredientLine, Recipe
@@ -76,7 +76,7 @@ class RecipeView(BaseModel):
     total_time_s: int | None
     complexity: int | None
     tin_size: str | None
-    photo: str | None
+    photo_url: str | None = Field(description='Where to GET the photo, as on the recipe; null when there is none')
     source: str | None
     notes: str | None
     tags: list[TagOut]
@@ -127,7 +127,7 @@ def view_recipe(
         total_time_s=scaled.total_time_s,
         complexity=scaled.complexity,
         tin_size=scaled.tin_size,
-        photo=scaled.photo,
+        photo_url=photo_url_of(scaled),
         source=scaled.source,
         notes=scaled.notes,
         tags=[TagOut(id=t.id, name=t.name, kind=t.kind) for t in scaled.tags],

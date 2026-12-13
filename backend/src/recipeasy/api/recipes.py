@@ -1,16 +1,18 @@
-"""REST endpoints for recipes, with their ingredient lines, steps and manual tags."""
+"""REST endpoints for recipes, with their ingredient lines, steps, manual tags and photo."""
 
 import math
 import uuid
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException, Query, Response
+from fastapi import APIRouter, File, HTTPException, Query, Response, UploadFile
+from fastapi.responses import FileResponse
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
-from recipeasy.api.deps import Connection
-from recipeasy.api.errors import CONFLICT, NOT_FOUND
+from recipeasy import photos
+from recipeasy.api.deps import Connection, DataDir
+from recipeasy.api.errors import CONFLICT, NOT_FOUND, TOO_LARGE, UNSUPPORTED
 from recipeasy.domain.catalogue import ItemSize, Tag
-from recipeasy.domain.errors import InvalidFieldError
+from recipeasy.domain.errors import InvalidFieldError, NotFoundError
 from recipeasy.domain.names import name_key
 from recipeasy.domain.ranges import QuantityTextError, quantity_from_text
 from recipeasy.domain.recipe import IngredientLine, Recipe, Step
@@ -348,7 +350,10 @@ class RecipeSummaryOut(BaseModel):
     total_time_s: int | None
     complexity: int | None
     tin_size: str | None
-    photo: str | None = Field(description='Set by photo upload; read-only here')
+    photo_url: str | None = Field(
+        description='Where to GET the photo, null when there is none; the query changes with each upload, '
+        'so a cached copy is never shown for a new photo'
+    )
     tags: list[TagOut]
     created_at: str
     updated_at: str
@@ -356,8 +361,24 @@ class RecipeSummaryOut(BaseModel):
     @classmethod
     def from_domain(cls, recipe: Recipe) -> 'RecipeSummaryOut':
         """Describe a domain recipe, leaving out its lines and steps."""
-        fields = {name: getattr(recipe, name) for name in RecipeSummaryOut.model_fields if name != 'tags'}
-        return cls(**fields, tags=[TagOut(id=t.id, name=t.name, kind=t.kind) for t in recipe.tags])
+        fields = {name: getattr(recipe, name) for name in RecipeSummaryOut.model_fields if name not in _COMPUTED}
+        return cls(
+            **fields,
+            photo_url=photo_url_of(recipe),
+            tags=[TagOut(id=t.id, name=t.name, kind=t.kind) for t in recipe.tags],
+        )
+
+
+_COMPUTED = ('photo_url', 'tags')
+
+
+def photo_url_of(recipe: Recipe) -> str | None:
+    """Where to GET the recipe's photo, versioned by its stored name; None without one."""
+    if recipe.photo is None:
+        return None
+    # The stored name is random and new on every upload, so it makes a cache-busting version.
+    version = recipe.photo.rsplit('/', 1)[-1].split('.', 1)[0]
+    return f'/api/recipes/{recipe.id}/photo?v={version}'
 
 
 class RecipeOut(RecipeSummaryOut):
@@ -540,7 +561,81 @@ def update_recipe(conn: Connection, recipe_id: str, body: RecipeReplace) -> Reci
 
 
 @router.delete('/recipes/{recipe_id}', status_code=204, responses=NOT_FOUND | CONFLICT)
-def delete_recipe(conn: Connection, recipe_id: str) -> Response:
-    """Delete a recipe with its lines, steps and tag links; 409 while another recipe uses it as a sub-recipe."""
-    repo.delete_recipe(conn, recipe_id)
+def delete_recipe(conn: Connection, data_dir: DataDir, recipe_id: str) -> Response:
+    """Delete a recipe with its lines, steps, tag links and photo; 409 while another recipe uses it as a sub-recipe."""
+    photo = repo.delete_recipe(conn, recipe_id)
+    if photo is not None:
+        photos.remove(data_dir, photo)  # only now that the delete has committed
+    return Response(status_code=204)
+
+
+# ---- photo ----
+
+# Room for the multipart boundaries and part headers around the file itself.
+_MULTIPART_OVERHEAD = 64 * 1024
+_PHOTO_CONTENT = {
+    media_type: {'schema': {'type': 'string', 'format': 'binary'}} for media_type in photos.MEDIA_TYPES.values()
+}
+
+
+@router.put(
+    '/recipes/{recipe_id}/photo',
+    responses=NOT_FOUND | TOO_LARGE | UNSUPPORTED,
+    # Refuses a larger body from its Content-Length, or while it streams in, before it is stored anywhere.
+    max_body_size=photos.MAX_PHOTO_BYTES + _MULTIPART_OVERHEAD,
+)
+def put_recipe_photo(
+    conn: Connection,
+    data_dir: DataDir,
+    recipe_id: str,
+    file: Annotated[
+        UploadFile,
+        File(description='A JPEG, PNG or WebP image: at most 10 MiB, and 120 megapixels (JPEG) or 40 (PNG, WebP)'),
+    ],
+) -> RecipeOut:
+    """Upload or replace a recipe's photo.
+
+    The type is read from the content, not the file name. The image is stored upright, at most 2048 px on
+    its long edge, in sRGB, with its metadata (EXIF including GPS, XMP, colour profile) stripped. 413 if too
+    large, 415 if not a JPEG, PNG or WebP image.
+    """
+    repo.get_photo(conn, recipe_id)  # an unknown recipe is a cheap 404, before the image is examined
+    # Sync endpoint, so it runs in the threadpool: decoding and re-encoding never block the event loop.
+    data = file.file.read(photos.MAX_PHOTO_BYTES + 1)
+    stored = photos.save(data_dir, photos.prepare(data))
+    try:
+        previous = repo.set_photo(conn, recipe_id, stored)
+    except BaseException:
+        photos.remove(data_dir, stored)  # the database never pointed at it: no orphan
+        raise
+    if previous is not None:
+        photos.remove(data_dir, previous)  # only now that nothing refers to it
+    return RecipeOut.from_domain(repo.get_recipe(conn, recipe_id))
+
+
+@router.get(
+    '/recipes/{recipe_id}/photo',
+    response_class=FileResponse,
+    responses={200: {'description': 'The photo', 'content': _PHOTO_CONTENT}} | NOT_FOUND,
+)
+def get_recipe_photo(conn: Connection, data_dir: DataDir, recipe_id: str) -> FileResponse:
+    """Download a recipe's photo; 404 if the recipe has none."""
+    stored = repo.get_photo(conn, recipe_id)
+    # locate() accepts only a path the app itself wrote, so no other file in the data dir is ever served.
+    path = photos.locate(data_dir, stored) if stored is not None else None
+    if path is None:
+        raise NotFoundError(f'recipe {recipe_id} has no photo')
+    return FileResponse(
+        path,
+        media_type=photos.media_type(stored),
+        headers={'X-Content-Type-Options': 'nosniff', 'Content-Disposition': 'inline'},
+    )
+
+
+@router.delete('/recipes/{recipe_id}/photo', status_code=204, responses=NOT_FOUND)
+def delete_recipe_photo(conn: Connection, data_dir: DataDir, recipe_id: str) -> Response:
+    """Remove a recipe's photo; 204 also when it had none."""
+    previous = repo.set_photo(conn, recipe_id, None)
+    if previous is not None:
+        photos.remove(data_dir, previous)  # only now that the change has committed
     return Response(status_code=204)

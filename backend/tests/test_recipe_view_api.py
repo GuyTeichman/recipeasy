@@ -132,7 +132,8 @@ def test_unscaled_view_shows_lines_as_entered_with_no_flags(client, biscuits):
     assert (body['work_time_s'], body['total_time_s'], body['complexity']) == (1200, 2700, 3)
     assert (body['source'], body['notes']) == ('Invented for tests', 'Keeps a week.')
     assert [tag['name'] for tag in body['tags']] == ['Biscuit']
-    assert body['photo'] is None
+    assert body['photo_url'] is None
+    assert 'photo' not in body  # the stored file name is never sent
 
 
 def test_factor_scales_lines_and_flags_what_does_not_scale_cleanly(client, biscuits):

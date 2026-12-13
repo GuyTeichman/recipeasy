@@ -21,6 +21,7 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  BodyPutRecipePhoto,
   CategoryIn,
   CategoryOut,
   CategoryReplace,
@@ -2409,7 +2410,7 @@ export const getDeleteRecipeUrl = (recipeId: string) => {
 };
 
 /**
- * Delete a recipe with its lines, steps and tag links; 409 while another recipe uses it as a sub-recipe.
+ * Delete a recipe with its lines, steps, tag links and photo; 409 while another recipe uses it as a sub-recipe.
  * @summary Delete Recipe
  */
 export const deleteRecipe = async (recipeId: string, options?: RequestInit): Promise<void> => {
@@ -2480,7 +2481,7 @@ export type DeleteRecipeMutationError = globalThis.Error & {
 export type DeleteRecipeMutationVariables = { recipeId: string };
 
 /**
- * Delete a recipe with its lines, steps and tag links; 409 while another recipe uses it as a sub-recipe.
+ * Delete a recipe with its lines, steps, tag links and photo; 409 while another recipe uses it as a sub-recipe.
  * @summary Delete Recipe
  */
 export const useDeleteRecipe = <
@@ -2706,6 +2707,394 @@ export function useGetScaledRecipe<
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+export const getPutRecipePhotoUrl = (recipeId: string) => {
+  return `/api/recipes/${recipeId}/photo`;
+};
+
+/**
+ * Upload or replace a recipe's photo.
+ *
+ * The type is read from the content, not the file name. The image is stored upright, at most 2048 px on
+ * its long edge, in sRGB, with its metadata (EXIF including GPS, XMP, colour profile) stripped. 413 if too
+ * large, 415 if not a JPEG, PNG or WebP image.
+ * @summary Put Recipe Photo
+ */
+export const putRecipePhoto = async (
+  recipeId: string,
+  bodyPutRecipePhoto: BodyPutRecipePhoto,
+  options?: RequestInit,
+): Promise<RecipeOut> => {
+  const formData = new FormData();
+  formData.append(`file`, bodyPutRecipePhoto.file);
+
+  const res = await fetch(getPutRecipePhotoUrl(recipeId), {
+    ...options,
+    method: 'PUT',
+    body: formData,
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: RecipeOut; status?: number } = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: RecipeOut = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export const getPutRecipePhotoMutationKey = () => ['putRecipePhoto'] as const;
+
+export const getPutRecipePhotoMutationOptions = <
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof putRecipePhoto>>,
+    TError,
+    PutRecipePhotoMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof putRecipePhoto>>,
+  TError,
+  PutRecipePhotoMutationVariables,
+  TContext
+> => {
+  const mutationKey = getPutRecipePhotoMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof putRecipePhoto>>,
+    PutRecipePhotoMutationVariables
+  > = (props) => {
+    const { recipeId, data } = props ?? {};
+
+    return putRecipePhoto(recipeId, data, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type PutRecipePhotoMutationResult = NonNullable<Awaited<ReturnType<typeof putRecipePhoto>>>;
+export type PutRecipePhotoMutationBody = BodyPutRecipePhoto;
+export type PutRecipePhotoMutationError = globalThis.Error & {
+  info?: ErrorMessage | HTTPValidationError;
+  status?: number;
+};
+export type PutRecipePhotoMutationVariables = { recipeId: string; data: BodyPutRecipePhoto };
+
+/**
+ * Upload or replace a recipe's photo.
+ *
+ * The type is read from the content, not the file name. The image is stored upright, at most 2048 px on
+ * its long edge, in sRGB, with its metadata (EXIF including GPS, XMP, colour profile) stripped. 413 if too
+ * large, 415 if not a JPEG, PNG or WebP image.
+ * @summary Put Recipe Photo
+ */
+export const usePutRecipePhoto = <
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof putRecipePhoto>>,
+      TError,
+      PutRecipePhotoMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof putRecipePhoto>>,
+  TError,
+  PutRecipePhotoMutationVariables,
+  TContext
+> => {
+  return useMutation(getPutRecipePhotoMutationOptions(options), queryClient);
+};
+
+export const getGetRecipePhotoUrl = (recipeId: string) => {
+  return `/api/recipes/${recipeId}/photo`;
+};
+
+/**
+ * Download a recipe's photo; 404 if the recipe has none.
+ * @summary Get Recipe Photo
+ */
+export const getRecipePhoto = async (recipeId: string, options?: RequestInit): Promise<Blob> => {
+  const res = await fetch(getGetRecipePhotoUrl(recipeId), {
+    ...options,
+    method: 'GET',
+  });
+
+  if (!res.ok) {
+    const errorBody = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+    const err: globalThis.Error & { info?: Blob; status?: number } = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = errorBody ? JSON.parse(errorBody) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const body = [204, 205, 304].includes(res.status) ? null : await res.blob();
+  const data: Blob = body as Blob;
+  return data;
+};
+
+export const getGetRecipePhotoQueryKey = (recipeId: string) => {
+  const queryKey = [`/api/recipes/${recipeId}/photo`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getRecipePhoto>>,
+    globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number }
+  >;
+};
+
+export const getGetRecipePhotoQueryOptions = <
+  TData = Awaited<ReturnType<typeof getRecipePhoto>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getRecipePhoto>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetRecipePhotoQueryKey(recipeId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getRecipePhoto>>> = ({ signal }) =>
+    getRecipePhoto(recipeId, { signal, ...fetchOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: recipeId !== null && recipeId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof getRecipePhoto>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getRecipePhoto>>, TError>;
+  };
+};
+
+export type GetRecipePhotoQueryResult = NonNullable<Awaited<ReturnType<typeof getRecipePhoto>>>;
+export type GetRecipePhotoQueryError = globalThis.Error & {
+  info?: ErrorMessage | HTTPValidationError;
+  status?: number;
+};
+
+/**
+ * Download a recipe's photo; 404 if the recipe has none.
+ * @summary Get Recipe Photo
+ */
+export function useGetRecipePhoto<
+  TData = Awaited<ReturnType<typeof getRecipePhoto>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof getRecipePhoto>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getRecipePhoto>>,
+          TError,
+          Awaited<ReturnType<typeof getRecipePhoto>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getRecipePhoto>>, TError>;
+};
+/**
+ * Download a recipe's photo; 404 if the recipe has none.
+ * @summary Get Recipe Photo
+ */
+export function useGetRecipePhoto<
+  TData = Awaited<ReturnType<typeof getRecipePhoto>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getRecipePhoto>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getRecipePhoto>>,
+          TError,
+          Awaited<ReturnType<typeof getRecipePhoto>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getRecipePhoto>>, TError>;
+};
+/**
+ * Download a recipe's photo; 404 if the recipe has none.
+ * @summary Get Recipe Photo
+ */
+export function useGetRecipePhoto<
+  TData = Awaited<ReturnType<typeof getRecipePhoto>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getRecipePhoto>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getRecipePhoto>>, TError>;
+};
+/**
+ * Download a recipe's photo; 404 if the recipe has none.
+ * @summary Get Recipe Photo
+ */
+export function useGetRecipePhoto<
+  TData = Awaited<ReturnType<typeof getRecipePhoto>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getRecipePhoto>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getRecipePhoto>>, TError>;
+} {
+  const queryOptions = getGetRecipePhotoQueryOptions(recipeId, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getRecipePhoto>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getDeleteRecipePhotoUrl = (recipeId: string) => {
+  return `/api/recipes/${recipeId}/photo`;
+};
+
+/**
+ * Remove a recipe's photo; 204 also when it had none.
+ * @summary Delete Recipe Photo
+ */
+export const deleteRecipePhoto = async (recipeId: string, options?: RequestInit): Promise<void> => {
+  const res = await fetch(getDeleteRecipePhotoUrl(recipeId), {
+    ...options,
+    method: 'DELETE',
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: void; status?: number } = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: void = body ? JSON.parse(body) : undefined;
+  return data;
+};
+
+export const getDeleteRecipePhotoMutationKey = () => ['deleteRecipePhoto'] as const;
+
+export const getDeleteRecipePhotoMutationOptions = <
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteRecipePhoto>>,
+    TError,
+    DeleteRecipePhotoMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof deleteRecipePhoto>>,
+  TError,
+  DeleteRecipePhotoMutationVariables,
+  TContext
+> => {
+  const mutationKey = getDeleteRecipePhotoMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof deleteRecipePhoto>>,
+    DeleteRecipePhotoMutationVariables
+  > = (props) => {
+    const { recipeId } = props ?? {};
+
+    return deleteRecipePhoto(recipeId, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DeleteRecipePhotoMutationResult = NonNullable<
+  Awaited<ReturnType<typeof deleteRecipePhoto>>
+>;
+
+export type DeleteRecipePhotoMutationError = globalThis.Error & {
+  info?: ErrorMessage | HTTPValidationError;
+  status?: number;
+};
+export type DeleteRecipePhotoMutationVariables = { recipeId: string };
+
+/**
+ * Remove a recipe's photo; 204 also when it had none.
+ * @summary Delete Recipe Photo
+ */
+export const useDeleteRecipePhoto = <
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof deleteRecipePhoto>>,
+      TError,
+      DeleteRecipePhotoMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof deleteRecipePhoto>>,
+  TError,
+  DeleteRecipePhotoMutationVariables,
+  TContext
+> => {
+  return useMutation(getDeleteRecipePhotoMutationOptions(options), queryClient);
+};
 
 export const getViewRecipeUrl = (recipeId: string, params?: ViewRecipeParams) => {
   const normalizedParams = new URLSearchParams();

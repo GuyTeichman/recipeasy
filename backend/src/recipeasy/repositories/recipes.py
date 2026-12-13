@@ -21,7 +21,7 @@ from recipeasy.domain.scaling import IncompatibleYieldError, NoYieldError, Scale
 from recipeasy.repositories import catalogue
 from recipeasy.repositories.lines import normalised_columns
 
-# Everything a client writes. `photo` is not among them: photo upload (#18) sets it, and an update keeps it.
+# Everything a client writes in a recipe body. `photo` is not among them: `set_photo` sets it, and an update keeps it.
 _WRITABLE = (
     'title',
     'description',
@@ -121,21 +121,54 @@ def update_recipe(conn: sqlite3.Connection, recipe: Recipe, *, minted_ids: Colle
         return get_recipe(conn, recipe.id)
 
 
-def delete_recipe(conn: sqlite3.Connection, recipe_id: str) -> None:
-    """Delete a recipe and what it owns; refused with InUseError while another recipe uses it as a sub-recipe."""
-    title = get_recipe(conn, recipe_id).title
-    try:
-        conn.execute('DELETE FROM recipe WHERE id = ?', (recipe_id,))
-    except sqlite3.IntegrityError as exc:
-        # The schema refuses the delete (NO ACTION foreign key); name the users for a useful message.
-        users = conn.execute(
-            'SELECT DISTINCT r.title FROM ingredient_line l JOIN recipe r ON r.id = l.recipe_id '
-            'WHERE l.sub_recipe_id = ? ORDER BY r.title',
-            (recipe_id,),
-        ).fetchall()
-        names = ', '.join(repr(row['title']) for row in users)
-        whom = 'that recipe' if len(users) == 1 else 'them'
-        raise InUseError(f'recipe {title!r} is a sub-recipe of {names}; remove it from {whom} first') from exc
+def delete_recipe(conn: sqlite3.Connection, recipe_id: str) -> str | None:
+    """Delete a recipe and what it owns; refused with InUseError while another recipe uses it as a sub-recipe.
+
+    Returns the recipe's stored photo path, if any, for the caller to delete once this has committed.
+    """
+    with db.transaction(conn):
+        recipe = get_recipe(conn, recipe_id)
+        try:
+            conn.execute('DELETE FROM recipe WHERE id = ?', (recipe_id,))
+        except sqlite3.IntegrityError as exc:
+            # The schema refuses the delete (NO ACTION foreign key); name the users for a useful message.
+            users = conn.execute(
+                'SELECT DISTINCT r.title FROM ingredient_line l JOIN recipe r ON r.id = l.recipe_id '
+                'WHERE l.sub_recipe_id = ? ORDER BY r.title',
+                (recipe_id,),
+            ).fetchall()
+            names = ', '.join(repr(row['title']) for row in users)
+            whom = 'that recipe' if len(users) == 1 else 'them'
+            raise InUseError(
+                f'recipe {recipe.title!r} is a sub-recipe of {names}; remove it from {whom} first'
+            ) from exc
+        return recipe.photo
+
+
+def get_photo(conn: sqlite3.Connection, recipe_id: str) -> str | None:
+    """Return the recipe's stored photo path, or None if it has none; NotFoundError if there is no recipe."""
+    row = conn.execute('SELECT photo FROM recipe WHERE id = ?', (recipe_id,)).fetchone()
+    if row is None:
+        raise NotFoundError(f'no recipe with id {recipe_id}')
+    return row['photo']
+
+
+def photo_paths(conn: sqlite3.Connection) -> set[str]:
+    """Every stored photo path some recipe refers to."""
+    return {row['photo'] for row in conn.execute('SELECT photo FROM recipe WHERE photo IS NOT NULL')}
+
+
+def set_photo(conn: sqlite3.Connection, recipe_id: str, photo: str | None) -> str | None:
+    """Point the recipe at a stored photo path, or at none; return the path it had before.
+
+    Committed when this returns (unless called inside an enclosing transaction), so the caller can then
+    delete the old file knowing the database no longer refers to it.
+    """
+    with db.transaction(conn):
+        previous = get_photo(conn, recipe_id)
+        if previous != photo:
+            conn.execute(f'UPDATE recipe SET photo = ?, updated_at = {_NOW} WHERE id = ?', (photo, recipe_id))
+        return previous
 
 
 def _with_multiples_normalised(conn: sqlite3.Connection, recipe: Recipe) -> Recipe:
