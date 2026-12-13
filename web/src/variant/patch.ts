@@ -61,6 +61,13 @@ export interface Diff {
    */
   origins: string[];
   inexpressible: Inexpressible[];
+  /** The ids of the lines and steps the edits change (target of an operation not kept from before review). */
+  touched: Set<string>;
+  /**
+   * Places in `keep` of kept operations aimed at a line or step the edits already change: saving
+   * both would show the cook one value and store another, so the page refuses until one goes.
+   */
+  conflicts: number[];
 }
 
 type LineRequest = LineReplace;
@@ -90,9 +97,28 @@ function lineBody(request: LineRequest): Record<string, unknown> {
   return body;
 }
 
+/**
+ * A line as `base` would read it: when its amount text is the base line's own, it means the base's
+ * quantity, so typing the base's text back is no change (the form only knows quantities it loaded).
+ */
+function againstBase(request: LineRequest, base: LineRequest): LineRequest {
+  const text = request.quantity_text;
+  if (text === null || text !== base.quantity_text || !('quantity' in base)) return request;
+  return { ...request, quantity: base.quantity };
+}
+
 /** Whether two lines have the same body, amount included (the variant is compared apart). */
 const sameBody = (a: LineRequest, b: LineRequest) =>
   JSON.stringify(lineBody(a)) === JSON.stringify(lineBody(b));
+
+/** The line or step an operation targets (an added one's own id), or null for tags and metadata. */
+function targetOf(op: Operation): string | null {
+  if ('line_id' in op) return op.line_id;
+  if ('step_id' in op) return op.step_id;
+  if (op.op === 'add_line') return op.line.id;
+  if (op.op === 'add_step') return op.step.id;
+  return null;
+}
 
 /** The variant id a line ends up with, or null for the sub-recipe itself. */
 const variantOf = (request: LineRequest) => request.sub_recipe_variant_id ?? null;
@@ -187,20 +213,7 @@ export function diffToOperations(input: DiffInput): Diff {
 
   // Operations stored before, by target, in their order; stale ones are the page's to keep or drop.
   const live = previous.filter((_, index) => !stale.has(index));
-  const previousFor = (id: string) =>
-    live.filter(
-      (op) =>
-        (op.op === 'replace_line' || op.op === 'rescale_line' || op.op === 'switch_sub_variant') &&
-        op.line_id === id,
-    );
-  const previousAddLine = (id: string) =>
-    live.find((op) => op.op === 'add_line' && op.line.id === id);
-  const previousStep = (id: string) =>
-    live.find(
-      (op) =>
-        (op.op === 'replace_step' && op.step_id === id) ||
-        (op.op === 'add_step' && op.step.id === id),
-    );
+  const previousFor = (id: string) => live.filter((op) => targetOf(op) === id);
 
   // Ids: a stored line or step keeps its id (a base one, or one an earlier save added); new ones get one.
   const lineIds = new Map(draft.lines.map((line) => [line.key, line.id ?? mintId()]));
@@ -228,9 +241,10 @@ export function diffToOperations(input: DiffInput): Diff {
         // Not edited: sent back exactly as stored, so the server sees nothing new.
         previousFor(id).forEach((op) => add(op, origin));
       } else {
-        const replaced = !sameBody(request, baseLine);
+        const asBase = againstBase(request, baseLine);
+        const replaced = !sameBody(asBase, baseLine);
         if (replaced) {
-          add({ op: 'replace_line', line_id: id, line: lineBody(request) }, origin);
+          add({ op: 'replace_line', line_id: id, line: lineBody(asBase) }, origin);
         }
         // replace_line keeps the variant while the sub-recipe is the same, and drops it otherwise.
         const variantNow =
@@ -246,12 +260,24 @@ export function diffToOperations(input: DiffInput): Diff {
         }
       }
     } else {
-      const stored = previousAddLine(id);
-      const body =
-        untouched && stored?.op === 'add_line' ? stored.line : { id, ...lineBody(request) };
-      add({ op: 'add_line', after_line_id: anchor, line: body as never }, origin);
-      if (variantOf(request) !== null) {
-        add({ op: 'switch_sub_variant', line_id: id, variant_id: variantOf(request) }, origin);
+      const stored = previousFor(id);
+      if (untouched && stored[0]?.op === 'add_line') {
+        // Not edited: its add (re-anchored, as the line before it may have changed) and every
+        // later operation on it, as stored.
+        add({ ...stored[0], after_line_id: anchor }, origin);
+        stored.slice(1).forEach((op) => add(op, origin));
+      } else {
+        // Edited (or new): one fresh add from the form, folding in whatever was stored for it.
+        add(
+          { op: 'add_line', after_line_id: anchor, line: { id, ...lineBody(request) } as never },
+          origin,
+        );
+        if (variantOf(request) !== null) {
+          add({ op: 'switch_sub_variant', line_id: id, variant_id: variantOf(request) }, origin);
+        }
+        if (before !== undefined && before.quantityText === line.quantityText) {
+          stored.filter((op) => op.op === 'rescale_line').forEach((op) => add(op, origin));
+        }
       }
     }
     anchor = id;
@@ -266,18 +292,22 @@ export function diffToOperations(input: DiffInput): Diff {
 
   const initialSteps = byKey(initial.steps);
   // A base step as it is once this patch's removals have dropped their inputs from it.
+  // Read as the form would send it (trimmed text, minutes back to seconds), so only edits differ.
   const baseSteps = new Map<string, StepFields>(
-    base.steps.map((step) => [
-      step.id,
-      {
-        text: step.text,
-        duration_s: step.duration_s,
-        temperature: step.temperature,
-        temperature_unit: step.temperature === null ? null : step.temperature_unit,
-        input_line_ids: step.input_line_ids.filter((id) => !removedLines.has(id)),
-        input_step_ids: step.input_step_ids.filter((id) => !removedSteps.has(id)),
-      },
-    ]),
+    base.steps.map((step, index) => {
+      const sent = baseRequest.steps[index]!;
+      return [
+        step.id,
+        {
+          text: sent.text,
+          duration_s: sent.duration_s,
+          temperature: sent.temperature,
+          temperature_unit: sent.temperature_unit,
+          input_line_ids: step.input_line_ids.filter((id) => !removedLines.has(id)),
+          input_step_ids: step.input_step_ids.filter((id) => !removedSteps.has(id)),
+        },
+      ];
+    }),
   );
   let stepAnchor: string | null = null;
   draft.steps.forEach((step, index) => {
@@ -294,16 +324,18 @@ export function diffToOperations(input: DiffInput): Diff {
     };
     const before = initialSteps.get(step.key);
     const untouched = before !== undefined && stepState(before) === stepState(step);
-    const stored = previousStep(id);
+    const stored = previousFor(id);
     const baseStep = baseSteps.get(id);
     if (baseStep !== undefined) {
-      if (untouched && stored?.op === 'replace_step') add(stored, origin);
+      if (untouched && stored.length > 0) stored.forEach((op) => add(op, origin));
       else if (stepComparable(fields) !== stepComparable(baseStep)) {
         add({ op: 'replace_step', step_id: id, step: stepBody(fields) as never }, origin);
       }
+    } else if (untouched && stored[0]?.op === 'add_step') {
+      add({ ...stored[0], after_step_id: stepAnchor }, origin);
+      stored.slice(1).forEach((op) => add(op, origin));
     } else {
-      const body =
-        untouched && stored?.op === 'add_step' ? stored.step : { id, ...stepBody(fields) };
+      const body = { id, ...stepBody(fields) };
       add({ op: 'add_step', after_step_id: stepAnchor, step: body as never }, origin);
     }
     stepAnchor = id;
@@ -339,44 +371,87 @@ export function diffToOperations(input: DiffInput): Diff {
     }
   }
 
-  // Nothing edited: send back the stored operations in their stored order.
+  // Nothing edited: send back the stored operations in their stored order. Otherwise the patch is
+  // rebuilt in the form's order; where several stored adds shared an anchor, that is an equivalent
+  // re-encoding (the same lines in the same places), not a change.
   const sameOps = (a: readonly Operation[], b: readonly Operation[]) =>
     JSON.stringify(a.map((op) => JSON.stringify(op)).sort()) ===
     JSON.stringify(b.map((op) => JSON.stringify(op)).sort());
+  const unedited = JSON.stringify(draft) === JSON.stringify(initial);
+  const originOf = (op: Operation) => {
+    const target = targetOf(op);
+    const found = out.find(([o]) => JSON.stringify(o) === JSON.stringify(op));
+    if (found) return found[1];
+    if (target === null) return op.op === 'set_meta' ? 'meta' : 'tags';
+    return draft.lines.some((l) => l.key === target) || baseLineIds.includes(target)
+      ? `lines.${target}`
+      : `steps.${target}`;
+  };
   const ordered: [Operation, string][] =
     live.length > 0 &&
-    sameOps(
-      live,
-      out.map(([op]) => op),
-    )
-      ? live.map((op) => [op, out.find(([o]) => JSON.stringify(o) === JSON.stringify(op))![1]])
+    (unedited ||
+      sameOps(
+        live,
+        out.map(([op]) => op),
+      ))
+      ? live.map((op) => [op, originOf(op)])
       : out;
 
+  const touched = new Set(
+    ordered.flatMap(([op]) => {
+      const target = targetOf(op);
+      return target === null ? [] : [target];
+    }),
+  );
+  const conflicts = keep.flatMap((op, index) => {
+    const target = targetOf(op);
+    return target !== null && touched.has(target) ? [index] : [];
+  });
   keep.forEach((op, index) => ordered.push([op, `kept.${index}`]));
   return {
     operations: ordered.map(([op]) => op),
     origins: ordered.map(([, origin]) => origin),
     inexpressible,
+    touched,
+    conflicts,
   };
+}
+
+/** Where a resolved variant came from, to read its lines' quantities without float noise. */
+export interface ResolvedSource {
+  base: RecipeOut;
+  operations: readonly Operation[];
+  stale: ReadonlySet<number>;
 }
 
 /**
  * The draft for a variant resolved (GET …/resolved). A rescaled line keeps its typed text with the
- * quantity moved (`scaled_by`); its known quantity is taken back to the one the text gives, so a
- * save that leaves the text alone sends the text's own quantity and keeps the rescale apart.
+ * quantity moved (`scaled_by`); its known quantity is the one its text was stored with (the last
+ * live body for it, else the base line's), so a save that leaves the text alone sends the text's
+ * own quantity and keeps the rescale apart. Dividing back by `scaled_by` would add float noise.
  */
 export function draftFromResolved(
   resolved: RecipeOut,
-  recipeTitles: ReadonlyMap<string, string> = new Map(),
+  recipeTitles: ReadonlyMap<string, string>,
+  source: ResolvedSource,
 ): RecipeDraft {
   const draft = draftFromRecipe(resolved, recipeTitles);
   const scaled = new Map(resolved.lines.map((line) => [line.id, line.scaled_by]));
+  const unscaled = (id: string): number | null | undefined => {
+    let quantity: number | null | undefined = source.base.lines.find((l) => l.id === id)?.quantity;
+    source.operations.forEach((op, index) => {
+      if (source.stale.has(index)) return;
+      if (op.op === 'replace_line' && op.line_id === id) quantity = op.line.quantity;
+      if (op.op === 'add_line' && op.line.id === id) quantity = op.line.quantity;
+    });
+    return quantity;
+  };
   return {
     ...draft,
     lines: draft.lines.map((line) => {
-      const by = scaled.get(line.key) ?? 1;
-      if (by === 1 || line.known?.quantity == null) return line;
-      return { ...line, known: { ...line.known, quantity: line.known.quantity / by } };
+      if ((scaled.get(line.key) ?? 1) === 1 || line.known === undefined) return line;
+      const quantity = unscaled(line.key);
+      return quantity === undefined ? line : { ...line, known: { ...line.known, quantity } };
     }),
   };
 }

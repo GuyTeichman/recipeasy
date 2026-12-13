@@ -156,7 +156,7 @@ const editStep = (
 
 describe('diffToOperations on a new variant', () => {
   it('makes no operation for an unchanged form', () => {
-    expect(diff(baseDraft())).toEqual({ operations: [], origins: [], inexpressible: [] });
+    expect(diff(baseDraft())).toMatchObject({ operations: [], origins: [], inexpressible: [] });
   });
 
   it('replaces a line whose amount changed, letting the server read the new text', () => {
@@ -211,7 +211,7 @@ describe('diffToOperations on a new variant', () => {
   it('removes a line without replacing the steps that lose it as an input', () => {
     // remove_line drops the step input itself, so the creaming step needs no replace_step.
     const draft = removeLine(baseDraft(), 'l-sugar');
-    expect(diff(draft)).toEqual({
+    expect(diff(draft)).toMatchObject({
       operations: [{ op: 'remove_line', line_id: 'l-sugar' }],
       origins: ['lines.l-sugar'],
       inexpressible: [],
@@ -256,7 +256,11 @@ describe('diffToOperations on a new variant', () => {
 
   it('cannot express moving the base lines: no operation, but it says so', () => {
     const draft = { ...baseDraft(), lines: moveItem(baseDraft().lines, 0, 1) };
-    expect(diff(draft)).toEqual({ operations: [], origins: [], inexpressible: ['line_order'] });
+    expect(diff(draft)).toMatchObject({
+      operations: [],
+      origins: [],
+      inexpressible: ['line_order'],
+    });
   });
 
   it('can place an added line anywhere among the base lines', () => {
@@ -267,7 +271,7 @@ describe('diffToOperations on a new variant', () => {
     };
     // Added at the end, then moved up above the curd: base order unchanged.
     const lines = moveItem([...start.lines, nibs], 4, -1);
-    expect(diff({ ...start, lines })).toEqual({
+    expect(diff({ ...start, lines })).toMatchObject({
       operations: [
         { op: 'add_line', after_line_id: 'l-sugar', line: { id: 'n1', ingredient_id: 'i-nibs' } },
       ],
@@ -369,7 +373,7 @@ describe('diffToOperations on a new variant', () => {
   it('overrides only the times and complexity that differ, a cleared one as null', () => {
     // 20 min -> 30 min of work: 1800 s; complexity cleared; total time unchanged.
     const draft = { ...baseDraft(), workTime: '30', complexity: '' };
-    expect(diff(draft)).toEqual({
+    expect(diff(draft)).toMatchObject({
       operations: [{ op: 'set_meta', work_time_s: 1800, complexity: null }],
       origins: ['meta'],
       inexpressible: [],
@@ -440,7 +444,7 @@ describe('diffToOperations on a new variant', () => {
       source: 'A friend',
       notes: 'Freezes well.',
     };
-    expect(diff(draft)).toEqual({
+    expect(diff(draft)).toMatchObject({
       operations: [],
       origins: [],
       inexpressible: ['title', 'description', 'yield', 'tin_size', 'source', 'notes'],
@@ -505,9 +509,18 @@ function veganResolved(): RecipeOut {
   };
 }
 
+/** The editor's starting point for the vegan variant. */
+function veganInitial(): RecipeDraft {
+  return draftFromResolved(veganResolved(), titles, {
+    base: shortbread(),
+    operations: veganOps,
+    stale: new Set(),
+  });
+}
+
 function editDiff(draft: RecipeDraft, overrides: Partial<DiffInput> = {}) {
   return diff(draft, {
-    initial: draftFromResolved(veganResolved(), titles),
+    initial: veganInitial(),
     previous: veganOps,
     ...overrides,
   });
@@ -515,9 +528,9 @@ function editDiff(draft: RecipeDraft, overrides: Partial<DiffInput> = {}) {
 
 describe('draftFromResolved', () => {
   it('takes a rescaled line’s quantity back to the one its typed text gives', () => {
-    const draft = draftFromResolved(veganResolved(), titles);
+    const draft = veganInitial();
     const sugar = draft.lines.find((l) => l.key === 'l-sugar')!;
-    // 25 / 0.5 = 50, which "50 g" reads as.
+    // The base's 50 g, which "50 g" reads as (not 25 / 0.5, which float noise can move).
     expect(sugar.known).toEqual({ quantityText: '50 g', quantity: 50 });
     expect(draft.lines.map((l) => l.key)).toEqual([
       'l-flour',
@@ -542,12 +555,12 @@ describe('rescaledLines', () => {
 
 describe('diffToOperations on an existing variant', () => {
   it('sends back exactly what was stored when nothing changed', () => {
-    const initial = draftFromResolved(veganResolved(), titles);
+    const initial = veganInitial();
     expect(editDiff(initial).operations).toEqual(veganOps);
   });
 
   it('rebuilds only the touched line, keeping its rescale when its amount text is unchanged', () => {
-    const initial = draftFromResolved(veganResolved(), titles);
+    const initial = veganInitial();
     const draft = editLine(initial, 'l-sugar', { prepNote: 'golden' });
     // Operations follow the form's order: the oil line, then butter, then sugar.
     expect(editDiff(draft).operations).toEqual([
@@ -571,7 +584,7 @@ describe('diffToOperations on an existing variant', () => {
   });
 
   it('drops a rescale once the amount is retyped', () => {
-    const initial = draftFromResolved(veganResolved(), titles);
+    const initial = veganInitial();
     const draft = editLine(initial, 'l-sugar', { quantityText: '30 g' });
     expect(editDiff(draft).operations).toContainEqual({
       op: 'replace_line',
@@ -582,7 +595,7 @@ describe('diffToOperations on an existing variant', () => {
   });
 
   it('drops the replacement of a line changed back to the base', () => {
-    const initial = draftFromResolved(veganResolved(), titles);
+    const initial = veganInitial();
     const draft = editLine(initial, 'l-butter', {
       item: { kind: 'ingredient', id: 'i-butter', name: 'butter' },
       prepNote: 'soft',
@@ -596,7 +609,7 @@ describe('diffToOperations on an existing variant', () => {
   });
 
   it('re-anchors an added line whose line before it was removed', () => {
-    const initial = draftFromResolved(veganResolved(), titles);
+    const initial = veganInitial();
     const draft = removeLine(initial, 'l-flour');
     expect(editDiff(draft).operations.slice(0, 3)).toEqual([
       { op: 'remove_line', line_id: 'l-flour' },
@@ -607,7 +620,7 @@ describe('diffToOperations on an existing variant', () => {
   });
 
   it('rebuilds the metadata override from the base once a time is edited', () => {
-    const initial = draftFromResolved(veganResolved(), titles);
+    const initial = veganInitial();
     // Complexity 3 equals the base's, so only the new work time is overridden.
     const draft = { ...initial, workTime: '25' };
     expect(editDiff(draft).operations.at(-1)).toEqual({ op: 'set_meta', work_time_s: 1500 });
@@ -621,7 +634,7 @@ describe('diffToOperations on an existing variant', () => {
       variant_id: 'v-deleted',
     };
     const previous = [...veganOps, gone, switchGone];
-    const initial = draftFromResolved(veganResolved(), titles);
+    const initial = veganInitial();
     const result = editDiff(initial, { previous, stale: new Set([5, 6]), keep: [gone] });
     expect(result.operations).toEqual([...veganOps, gone]);
     expect(result.origins.at(-1)).toBe('kept.0');
@@ -665,5 +678,225 @@ describe('variantErrorsToForm', () => {
       { loc: ['body', 'lines', 2], msg: 'no line', type: 'x' },
       { loc: ['body', 'name'], msg: 'blank', type: 'x' },
     ]);
+  });
+});
+
+describe('review fixes', () => {
+  it('makes no replacement for an amount typed back to the base’s text', () => {
+    // The variant replaced the sugar with 30 g; the cook types the base's "50 g" back.
+    const ops: Operation[] = [
+      {
+        op: 'replace_line',
+        line_id: 'l-sugar',
+        line: { quantity_text: '30 g', quantity: 30, unit: 'g', ingredient_id: 'i-sugar' },
+      },
+    ];
+    const base = shortbread();
+    const resolved = {
+      ...base,
+      lines: base.lines.map((l) =>
+        l.id === 'l-sugar' ? { ...l, quantity_text: '30 g', quantity: 30 } : l,
+      ),
+    };
+    const initial = draftFromResolved(resolved, titles, {
+      base,
+      operations: ops,
+      stale: new Set(),
+    });
+    const draft = editLine(initial, 'l-sugar', { quantityText: '50 g' });
+    expect(diff(draft, { initial, previous: ops }).operations).toEqual([]);
+  });
+
+  it('replaces with the base’s quantity a line whose amount text is the base’s', () => {
+    const ops: Operation[] = [
+      {
+        op: 'replace_line',
+        line_id: 'l-sugar',
+        line: { quantity_text: '30 g', quantity: 30, unit: 'g', ingredient_id: 'i-sugar' },
+      },
+    ];
+    const base = shortbread();
+    const resolved = {
+      ...base,
+      lines: base.lines.map((l) =>
+        l.id === 'l-sugar' ? { ...l, quantity_text: '30 g', quantity: 30 } : l,
+      ),
+    };
+    const initial = draftFromResolved(resolved, titles, {
+      base,
+      operations: ops,
+      stale: new Set(),
+    });
+    const draft = editLine(initial, 'l-sugar', { quantityText: '50 g', prepNote: 'golden' });
+    expect(diff(draft, { initial, previous: ops }).operations).toEqual([
+      {
+        op: 'replace_line',
+        line_id: 'l-sugar',
+        line: {
+          quantity_text: '50 g',
+          quantity: 50,
+          unit: 'g',
+          ingredient_id: 'i-sugar',
+          prep_note: 'golden',
+        },
+      },
+    ]);
+  });
+
+  it('reports a kept broken operation aimed at a line or step the edits already change', () => {
+    const kept: Operation[] = [
+      { op: 'remove_line', line_id: 'l-butter' },
+      { op: 'remove_step', step_id: 's-cream' },
+      { op: 'remove_line', line_id: 'l-flour' },
+    ];
+    let draft = editLine(baseDraft(), 'l-butter', { quantityText: '120 g' });
+    draft = removeStep(draft, 's-cream');
+    expect(diff(draft, { keep: kept }).conflicts).toEqual([0, 1]);
+  });
+
+  it('lists the lines and steps the edits change, to leave them out of retargeting', () => {
+    let draft = editLine(baseDraft(), 'l-butter', { quantityText: '120 g' });
+    draft = removeLine(draft, 'l-sugar');
+    draft = editStep(draft, 's-bake', { text: 'Bake.' });
+    const result = diff(draft);
+    expect(result.touched).toEqual(new Set(['l-butter', 'l-sugar', 's-bake']));
+  });
+
+  it('carries every stored operation on an untouched added line, and folds them once it is edited', () => {
+    const ops: Operation[] = [
+      {
+        op: 'add_line',
+        after_line_id: 'l-curd',
+        line: { id: 'a-nib', quantity: 10, unit: 'g', ingredient_id: 'i-nibs' },
+      },
+      {
+        op: 'replace_line',
+        line_id: 'a-nib',
+        line: { quantity_text: '20 g', quantity: 20, unit: 'g', ingredient_id: 'i-nibs' },
+      },
+      { op: 'add_step', after_step_id: 's-bake', step: { id: 'a-dust', text: 'Dust.' } },
+      {
+        op: 'replace_step',
+        step_id: 'a-dust',
+        step: { text: 'Dust with nibs.', input_line_ids: ['a-nib'] },
+      },
+    ];
+    const base = shortbread();
+    const resolved: RecipeOut = {
+      ...base,
+      lines: [
+        ...base.lines,
+        line('a-nib', 'nibs', { quantity_text: '20 g', quantity: 20, ingredient_id: 'i-nibs' }),
+      ],
+      steps: [...base.steps, step('a-dust', 'Dust with nibs.', { input_line_ids: ['a-nib'] })],
+    };
+    const initial = draftFromResolved(resolved, titles, {
+      base,
+      operations: ops,
+      stale: new Set(),
+    });
+    // Something else edited, these two not: their four operations go back unchanged.
+    const other = { ...initial, workTime: '25' };
+    expect(diff(other, { initial, previous: ops }).operations).toEqual([
+      ...ops.slice(0, 2),
+      ...ops.slice(2),
+      { op: 'set_meta', work_time_s: 1500 },
+    ]);
+    // Edited: one fresh add each, from the form.
+    let draft = editLine(initial, 'a-nib', { prepNote: 'crushed' });
+    draft = editStep(draft, 'a-dust', { duration: '1' });
+    expect(diff(draft, { initial, previous: ops }).operations).toEqual([
+      {
+        op: 'add_line',
+        after_line_id: 'l-curd',
+        line: {
+          id: 'a-nib',
+          quantity_text: '20 g',
+          quantity: 20,
+          unit: 'g',
+          ingredient_id: 'i-nibs',
+          prep_note: 'crushed',
+        },
+      },
+      {
+        op: 'add_step',
+        after_step_id: 's-bake',
+        step: { id: 'a-dust', text: 'Dust with nibs.', duration_s: 60, input_line_ids: ['a-nib'] },
+      },
+    ]);
+  });
+
+  it('compares base steps as the form sends them: stray spaces in the stored text change nothing', () => {
+    const base = shortbread();
+    base.steps = base.steps.map((s) =>
+      s.id === 's-bake' ? { ...s, text: '  Fold in the flour; bake.\n' } : s,
+    );
+    const initial = draftFromRecipe(base, titles);
+    const draft = editLine(initial, 'l-butter', { prepNote: 'cold' });
+    expect(diff(draft, { base, initial }).operations.map((op) => op.op)).toEqual(['replace_line']);
+  });
+
+  it('takes a rescaled line’s quantity from its stored body, not by dividing', () => {
+    // 0.1 x 3 is 0.30000000000000004 in floats; dividing back gives 0.10000000000000002.
+    const ops: Operation[] = [
+      {
+        op: 'replace_line',
+        line_id: 'l-sugar',
+        line: { quantity_text: '0.1 kg', quantity: 0.1, unit: 'kg', ingredient_id: 'i-sugar' },
+      },
+      { op: 'rescale_line', line_id: 'l-sugar', factor: 3 },
+    ];
+    const base = shortbread();
+    const resolved = {
+      ...base,
+      lines: base.lines.map((l) =>
+        l.id === 'l-sugar'
+          ? { ...l, quantity_text: '0.1 kg', quantity: 0.1 * 3, unit: 'kg', scaled_by: 3 }
+          : l,
+      ),
+    };
+    const initial = draftFromResolved(resolved, titles, {
+      base,
+      operations: ops,
+      stale: new Set(),
+    });
+    expect(initial.lines.find((l) => l.key === 'l-sugar')!.known).toEqual({
+      quantityText: '0.1 kg',
+      quantity: 0.1,
+    });
+  });
+
+  it('sends back two added lines anchored to the same line exactly as stored when nothing changed', () => {
+    const ops: Operation[] = [
+      { op: 'add_line', after_line_id: 'l-flour', line: { id: 'a-1', ingredient_id: 'i-one' } },
+      { op: 'add_line', after_line_id: 'l-flour', line: { id: 'a-2', ingredient_id: 'i-two' } },
+    ];
+    const base = shortbread();
+    // The second add goes right after the flour, before the first.
+    const resolved: RecipeOut = {
+      ...base,
+      lines: [
+        base.lines[0]!,
+        line('a-2', 'two', {
+          quantity_text: null,
+          quantity: null,
+          unit: null,
+          ingredient_id: 'i-two',
+        }),
+        line('a-1', 'one', {
+          quantity_text: null,
+          quantity: null,
+          unit: null,
+          ingredient_id: 'i-one',
+        }),
+        ...base.lines.slice(1),
+      ],
+    };
+    const initial = draftFromResolved(resolved, titles, {
+      base,
+      operations: ops,
+      stale: new Set(),
+    });
+    expect(diff(initial, { initial, previous: ops }).operations).toEqual(ops);
   });
 });

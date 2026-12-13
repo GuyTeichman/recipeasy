@@ -325,6 +325,24 @@ describe('variant view', () => {
     expect(screen.getByText('10 min').parentElement).toHaveTextContent('10 minChanged');
   });
 
+  it('shows a time or complexity the variant clears as the base’s, struck through and marked removed', async () => {
+    api({
+      'GET /api/recipes/r1/variants/v-vegan': () => [
+        200,
+        { ...vegan(), operations: [{ op: 'set_meta', complexity: null }] },
+      ],
+      'GET /api/recipes/r1/variants/v-vegan/view': () => [
+        200,
+        { ...veganView(), work_time_s: 900, complexity: null },
+      ],
+    });
+    renderApp('/recipes/r1/variants/v-vegan');
+
+    const complexity = (await screen.findByText('Complexity')).parentElement!;
+    await waitFor(() => expect(complexity).toHaveTextContent('2 / 10Removed'));
+    expect(complexity.querySelector('del')).toHaveTextContent('2 / 10');
+  });
+
   it('shows a needs-review banner naming each broken change in plain words, with a way to fix it', async () => {
     api({
       'GET /api/recipes/r1/variants/v-vegan/view': () => [
@@ -610,6 +628,47 @@ describe('edit variant page', () => {
       name: 'plant',
       operations: [...veganOps, brokenOp],
     });
+  });
+
+  it('offers no line the cook has edited as a new target for a broken change', async () => {
+    editApi();
+    renderApp('/recipes/r1/variants/v-vegan/edit');
+
+    const panel = await screen.findByRole('region', { name: 'Needs review' });
+    const target = within(panel).getByLabelText('Apply to the line');
+    expect(within(target).getByRole('option', { name: '200 g Spelt flour' })).toBeInTheDocument();
+    // Butter is already replaced by the variant itself, so it is not offered either.
+    expect(within(target).queryByRole('option', { name: /Coconut oil|Butter/ })).toBeNull();
+
+    fireEvent.change(
+      within(screen.getByRole('listitem', { name: 'Ingredient 1' })).getByLabelText('Amount'),
+      { target: { value: '220 g' } },
+    );
+    expect(within(target).queryByRole('option', { name: '200 g Spelt flour' })).toBeNull();
+  });
+
+  it('refuses to save a broken change aimed at a line the cook then edited, before storing any tag', async () => {
+    const calls = editApi({
+      'POST /api/tags': () => [200, { id: 't-x', name: 'Crisp', kind: 'other' }],
+    });
+    renderApp('/recipes/r1/variants/v-vegan/edit');
+
+    const panel = await screen.findByRole('region', { name: 'Needs review' });
+    fireEvent.change(within(panel).getByLabelText('Apply to the line'), {
+      target: { value: 'flour' },
+    });
+    fireEvent.change(
+      within(screen.getByRole('listitem', { name: 'Ingredient 1' })).getByLabelText('Amount'),
+      { target: { value: '220 g' } },
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Add tag' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Tag 2' }), {
+      target: { value: 'Crisp' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save variant' }));
+
+    expect(await screen.findByText(/you also edited that line/)).toBeInTheDocument();
+    expect(calls.some((c) => c.method === 'PUT' || c.path === '/api/tags')).toBe(false);
   });
 
   it('says why a variant from a newer Recipeasy cannot be edited', async () => {

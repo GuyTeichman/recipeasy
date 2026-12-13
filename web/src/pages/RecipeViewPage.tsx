@@ -169,6 +169,7 @@ export function RecipeViewPage() {
       <Metadata
         recipe={recipe}
         changedMeta={marks.meta}
+        base={changes ? base : undefined}
         addedTags={changes?.tagsAdded}
         removedTags={removedTags}
       />
@@ -262,39 +263,45 @@ function MarkBadge({ mark }: { mark: Mark | undefined }) {
 function Metadata({
   recipe,
   changedMeta = new Set(),
+  base,
   addedTags = new Set(),
   removedTags = [],
 }: {
   recipe: RecipeView;
   changedMeta?: ReadonlySet<MetaField>;
+  /** The base, for a variant: a time or complexity it clears shows the base's, struck through. */
+  base?: RecipeView;
   addedTags?: ReadonlySet<string>;
   removedTags?: readonly TagOut[];
 }) {
-  const changed = (field: MetaField) =>
-    changedMeta.has(field) ? <MarkBadge mark="changed" /> : null;
+  /** A time or complexity, marked when the variant changes it; one it clears shows the base's struck through. */
+  const metaFact = (term: string, field: MetaField, format: (value: number) => string) => {
+    const value = recipe[field];
+    if (value !== null) {
+      return (
+        <Fact term={term}>
+          {format(value)}
+          {changedMeta.has(field) && <MarkBadge mark="changed" />}
+        </Fact>
+      );
+    }
+    const was = base?.[field];
+    if (!changedMeta.has(field) || was === null || was === undefined) return null;
+    return (
+      <Fact term={term}>
+        <del>{format(was)}</del>
+        <MarkBadge mark="removed" />
+      </Fact>
+    );
+  };
   const url = recipe.source ? sourceUrl(recipe.source) : null;
   return (
     <>
       <dl className="metadata">
         {recipe.yield_text && <Fact term="Makes">{recipe.yield_text}</Fact>}
-        {recipe.work_time_s !== null && (
-          <Fact term="Work time">
-            {formatDuration(recipe.work_time_s)}
-            {changed('work_time_s')}
-          </Fact>
-        )}
-        {recipe.total_time_s !== null && (
-          <Fact term="Total time">
-            {formatDuration(recipe.total_time_s)}
-            {changed('total_time_s')}
-          </Fact>
-        )}
-        {recipe.complexity !== null && (
-          <Fact term="Complexity">
-            {recipe.complexity} / 10
-            {changed('complexity')}
-          </Fact>
-        )}
+        {metaFact('Work time', 'work_time_s', formatDuration)}
+        {metaFact('Total time', 'total_time_s', formatDuration)}
+        {metaFact('Complexity', 'complexity', (value) => `${value} / 10`)}
         {recipe.tin_size && (
           <Fact term="Tin">
             {recipe.tin_size}

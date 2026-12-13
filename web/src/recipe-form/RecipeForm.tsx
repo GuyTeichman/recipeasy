@@ -46,6 +46,8 @@ export interface RecipeFormProps {
   submitLabel: string;
   /** Told whenever the form starts or stops differing from `initial`. */
   onDirtyChange?: (dirty: boolean) => void;
+  /** Told the draft after every change, for a page that shows something derived from it. */
+  onDraftChange?: (draft: RecipeDraft) => void;
   /** Where "Cancel" goes; omitted, there is no Cancel. */
   cancel?: ReactNode;
   /**
@@ -134,6 +136,7 @@ export function RecipeForm({
   onSubmit,
   submitLabel,
   onDirtyChange,
+  onDraftChange,
   cancel,
   stepPhotos,
   confirmRemoveStep,
@@ -153,6 +156,7 @@ export function RecipeForm({
   const dirty = JSON.stringify(draft) !== initialJson;
 
   useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
+  useEffect(() => onDraftChange?.(draft), [draft, onDraftChange]);
 
   // After a move the moved item's button keeps focus; after a failed save the first error gets it.
   useEffect(() => {

@@ -123,8 +123,15 @@ export function EditVariantPage() {
   const view = useViewVariant(recipeId, variantId, undefined);
   const titles = useRecipeTitles();
   const initial = useMemo(
-    () => (resolved.data && titles ? draftFromResolved(resolved.data, titles) : null),
-    [resolved.data, titles],
+    () =>
+      resolved.data && titles && base.data && variant.data && view.data
+        ? draftFromResolved(resolved.data, titles, {
+            base: base.data,
+            operations: variant.data.operations,
+            stale: new Set(view.data.stale_operations.map((s) => s.index)),
+          })
+        : null,
+    [resolved.data, titles, base.data, variant.data, view.data],
   );
   const failed = [base, variant, resolved, view].find((query) => query.isError);
   if (failed?.error) {
@@ -196,6 +203,7 @@ function VariantEditor({
     stale.map((item) => ({ stale: item, operation: item.operation, removed: false })),
   );
   const [formDirty, setFormDirty] = useState(false);
+  const [liveDraft, setLiveDraft] = useState(initial);
   const dirty =
     formDirty ||
     name !== (variant?.name ?? '') ||
@@ -208,6 +216,36 @@ function VariantEditor({
   );
   const baseLineIds = useMemo(() => new Set(base.lines.map((l) => l.id)), [base]);
   const baseStepIds = useMemo(() => new Set(base.steps.map((s) => s.id)), [base]);
+  const keep = broken.filter((b) => !b.removed).map((b) => b.operation);
+
+  /** The patch for a draft with the tag ids known so far (none minted for good: ids are throwaway). */
+  const diffFor = (draft: RecipeDraft, tagIds: ReadonlyMap<string, string>) =>
+    diffToOperations({
+      base,
+      initial,
+      draft,
+      previous: variant?.operations ?? [],
+      stale: staleIndexes,
+      keep,
+      tagIds,
+      mintId: () => crypto.randomUUID(),
+    });
+  const knownTags = [...base.tags, ...resolvedTags];
+  // Lines and steps the edits already change: a broken change cannot also be pointed at them.
+  const touched = useMemo(
+    () =>
+      diffToOperations({
+        base,
+        initial,
+        draft: liveDraft,
+        previous: variant?.operations ?? [],
+        stale: staleIndexes,
+        keep: [],
+        tagIds: new Map(),
+        mintId: () => 'unsaved',
+      }).touched,
+    [base, initial, liveDraft, variant, staleIndexes],
+  );
 
   if (units.isPending) return <p role="status">Loading…</p>;
 
@@ -221,8 +259,21 @@ function VariantEditor({
     }
     setNameError(null);
 
+    // Refused saves are refused before anything is stored, a tag included.
+    const { ids, missing } = tagsNeedingIds(draft.tags, knownTags);
+    const first = diffFor(draft, ids);
+    if (first.inexpressible.length > 0) {
+      // The form locks these; reaching here means a change would be lost, so it is refused instead.
+      const what = first.inexpressible.map((item) => INEXPRESSIBLE_LABELS[item]).join(', ');
+      throw saveError(`a variant cannot change ${what}; undo that change`);
+    }
+    if (first.conflicts.length > 0) {
+      throw saveError(
+        'a change under “Needs review” would overwrite an edit of yours: you also edited that line or step in the form. Remove that change, or point it at another one',
+      );
+    }
+
     // A tag the variant does not have yet is found (or stored) by name, so the patch can add it by id.
-    const { ids, missing } = tagsNeedingIds(draft.tags, [...base.tags, ...resolvedTags]);
     for (const tag of missing) {
       try {
         const found = await ensureTag({ name: tag.name.trim(), kind: tag.kind });
@@ -243,22 +294,7 @@ function VariantEditor({
       }
     }
 
-    const keep = broken.filter((b) => !b.removed).map((b) => b.operation);
-    const diff = diffToOperations({
-      base,
-      initial,
-      draft,
-      previous: variant?.operations ?? [],
-      stale: staleIndexes,
-      keep,
-      tagIds: ids,
-      mintId: () => crypto.randomUUID(),
-    });
-    if (diff.inexpressible.length > 0) {
-      // The form locks these; reaching here means a change would be lost, so it is refused instead.
-      const what = diff.inexpressible.map((item) => INEXPRESSIBLE_LABELS[item]).join(', ');
-      throw saveError(`a variant cannot change ${what}; undo that change`);
-    }
+    const diff = diffFor(draft, ids);
     const body = { name: trimmed, operations: diff.operations };
     let saved: VariantOut;
     try {
@@ -329,6 +365,7 @@ function VariantEditor({
         <BrokenOperations
           base={base}
           broken={broken}
+          touched={touched}
           describe={(b) => describeStale(b.stale, names)}
           onChange={setBroken}
         />
@@ -349,6 +386,7 @@ function VariantEditor({
         onSubmit={onSubmit}
         submitLabel={variant ? 'Save variant' : 'Create variant'}
         onDirtyChange={setFormDirty}
+        onDraftChange={setLiveDraft}
         readOnlyFields={BASE_FIELDS}
         canMove={(section, key) =>
           !(section === 'lines' ? baseLineIds.has(key) : baseStepIds.has(key))
@@ -410,11 +448,14 @@ function lineLabel(line: RecipeOut['lines'][number], titles: (id: string) => str
 function BrokenOperations({
   base,
   broken,
+  touched,
   describe,
   onChange,
 }: {
   base: RecipeOut;
   broken: BrokenOp[];
+  /** Lines and steps the form's edits change: not offered as targets. */
+  touched: ReadonlySet<string>;
   describe: (op: BrokenOp) => string;
   onChange: (next: BrokenOp[]) => void;
 }) {
@@ -472,17 +513,21 @@ function BrokenOperations({
                   >
                     <option value="">The one it lost (leave it broken)</option>
                     {kind === 'line'
-                      ? base.lines.map((line) => (
-                          <option key={line.id} value={line.id}>
-                            {lineLabel(line, names.recipe)}
-                          </option>
-                        ))
-                      : base.steps.map((step, stepIndex) => (
-                          <option key={step.id} value={step.id}>
-                            Step {stepIndex + 1}:{' '}
-                            {step.text.length > 40 ? `${step.text.slice(0, 40)}…` : step.text}
-                          </option>
-                        ))}
+                      ? base.lines
+                          .filter((line) => !touched.has(line.id) || line.id === target)
+                          .map((line) => (
+                            <option key={line.id} value={line.id}>
+                              {lineLabel(line, names.recipe)}
+                            </option>
+                          ))
+                      : base.steps
+                          .filter((step) => !touched.has(step.id) || step.id === target)
+                          .map((step) => (
+                            <option key={step.id} value={step.id}>
+                              Step {base.steps.indexOf(step) + 1}:{' '}
+                              {step.text.length > 40 ? `${step.text.slice(0, 40)}…` : step.text}
+                            </option>
+                          ))}
                   </select>
                 </div>
               )}
