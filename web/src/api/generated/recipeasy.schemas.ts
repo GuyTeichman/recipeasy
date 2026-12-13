@@ -31,6 +31,28 @@ export interface CategoryReplace {
 }
 
 /**
+ * Why a quantity is not shown as asked: as entered instead of in the preferred units, or without its range.
+ */
+export type DisplayNote = (typeof DisplayNote)[keyof typeof DisplayNote];
+
+export const DisplayNote = {
+  missing_density: 'missing_density',
+  missing_weight_per_item: 'missing_weight_per_item',
+  unreadable_range: 'unreadable_range',
+} as const;
+
+/**
+ * How a user wants quantities shown.
+ */
+export type DisplayPreference = (typeof DisplayPreference)[keyof typeof DisplayPreference];
+
+export const DisplayPreference = {
+  as_entered: 'as_entered',
+  metric_weight: 'metric_weight',
+  metric_volume: 'metric_volume',
+} as const;
+
+/**
  * A 404 or 409 response: one human-readable message.
  */
 export interface ErrorMessage {
@@ -230,6 +252,39 @@ export interface LineReplace {
   prep_note: string | null;
   /** The line's stored id to keep it; leave out for a new line */
   id?: string | null;
+}
+
+export type LineViewItemSize = (typeof LineViewItemSize)[keyof typeof LineViewItemSize] | null;
+
+export const LineViewItemSize = {
+  each: 'each',
+  s: 's',
+  m: 'm',
+  l: 'l',
+  xl: 'xl',
+} as const;
+
+/**
+ * An ingredient line ready to show: its amount as text, what it measures, and its scaling flags.
+ */
+export interface LineView {
+  /** A lowercase uuid */
+  id: string;
+  group_label: string | null;
+  /** The amount and unit to show ('1½ cups', '3–4½ tbsp'); null if unmeasured */
+  text: string | null;
+  /** As typed; shown for an unmeasured line ('a pinch') */
+  quantity_text: string | null;
+  /** The ingredient, or the sub-recipe title */
+  name: string | null;
+  ingredient_id: string | null;
+  sub_recipe_id: string | null;
+  item_size: LineViewItemSize;
+  optional: boolean;
+  prep_note: string | null;
+  /** Why the amount is not in the chosen units, or lost its range */
+  note: DisplayNote | null;
+  flags: FlagReason[];
 }
 
 export type StepInTemperatureUnit =
@@ -443,6 +498,59 @@ export interface RecipeSummaryOut {
   updated_at: string;
 }
 
+export type StepViewTemperatureUnit =
+  (typeof StepViewTemperatureUnit)[keyof typeof StepViewTemperatureUnit] | null;
+
+export const StepViewTemperatureUnit = {
+  C: 'C',
+  F: 'F',
+} as const;
+
+/**
+ * A method step as written, with its scaling flags.
+ */
+export interface StepView {
+  /** A lowercase uuid */
+  id: string;
+  text: string;
+  duration_s: number | null;
+  temperature: number | null;
+  temperature_unit: StepViewTemperatureUnit;
+  input_line_ids: string[];
+  input_step_ids: string[];
+  flags: FlagReason[];
+}
+
+/**
+ * A recipe scaled by `factor`, its lines shown in `units`, every scaling flag beside what it is about.
+ */
+export interface RecipeView {
+  /** A lowercase uuid */
+  id: string;
+  title: string;
+  description: string | null;
+  factor: number;
+  units: DisplayPreference;
+  /** Scaled */
+  yield_quantity: number | null;
+  yield_unit: string | null;
+  yield_label: string | null;
+  /** The yield to show ('36 biscuits', '1.2 kg', a label); null if none */
+  yield_text: string | null;
+  work_time_s: number | null;
+  total_time_s: number | null;
+  complexity: number | null;
+  tin_size: string | null;
+  photo: string | null;
+  source: string | null;
+  notes: string | null;
+  tags: TagOut[];
+  /** Flags on the recipe itself, such as 'tin_size' */
+  flags: FlagReason[];
+  lines: LineView[];
+  steps: StepView[];
+}
+
 /**
  * One scaled value a cook should review; `target_id` is the id of the line, step or recipe it is on.
  */
@@ -484,4 +592,12 @@ export type GetScaledRecipeParams = {
    * @maximum 1000
    */
   factor: number;
+};
+
+export type ViewRecipeParams = {
+  factor?: number | null;
+  yield_amount?: number | null;
+  /** Default: the recipe's own yield unit */
+  yield_unit?: string | null;
+  units?: DisplayPreference;
 };

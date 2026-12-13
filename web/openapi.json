@@ -909,6 +909,121 @@
           }
         }
       }
+    },
+    "/api/recipes/{recipe_id}/view": {
+      "get": {
+        "tags": [
+          "recipes"
+        ],
+        "summary": "View Recipe",
+        "description": "Show a recipe scaled by `factor` or to a target yield (not both), its quantities in `units`.",
+        "operationId": "view_recipe",
+        "parameters": [
+          {
+            "name": "recipe_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Recipe Id"
+            }
+          },
+          {
+            "name": "factor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "maximum": 1000.0,
+                  "minimum": 0.001
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Factor"
+            }
+          },
+          {
+            "name": "yield_amount",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Yield Amount"
+            }
+          },
+          {
+            "name": "yield_unit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Default: the recipe's own yield unit",
+              "title": "Yield Unit"
+            },
+            "description": "Default: the recipe's own yield unit"
+          },
+          {
+            "name": "units",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/DisplayPreference",
+              "default": "as_entered"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipeView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1001,6 +1116,26 @@
         ],
         "title": "CategoryReplace",
         "description": "The full replacement for a stored category (PUT): `parent_id` is required, null for a top-level category."
+      },
+      "DisplayNote": {
+        "type": "string",
+        "enum": [
+          "missing_density",
+          "missing_weight_per_item",
+          "unreadable_range"
+        ],
+        "title": "DisplayNote",
+        "description": "Why a quantity is not shown as asked: as entered instead of in the preferred units, or without its range."
+      },
+      "DisplayPreference": {
+        "type": "string",
+        "enum": [
+          "as_entered",
+          "metric_weight",
+          "metric_volume"
+        ],
+        "title": "DisplayPreference",
+        "description": "How a user wants quantities shown."
       },
       "ErrorMessage": {
         "properties": {
@@ -1796,6 +1931,154 @@
         "title": "LineReplace",
         "description": "An ingredient line in a full replacement (PUT): every field is required except `id`."
       },
+      "LineView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "A lowercase uuid"
+          },
+          "group_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Label"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text",
+            "description": "The amount and unit to show ('1½ cups', '3–4½ tbsp'); null if unmeasured"
+          },
+          "quantity_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity Text",
+            "description": "As typed; shown for an unmeasured line ('a pinch')"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name",
+            "description": "The ingredient, or the sub-recipe title"
+          },
+          "ingredient_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "A lowercase uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ingredient Id"
+          },
+          "sub_recipe_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "A lowercase uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sub Recipe Id"
+          },
+          "item_size": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "each",
+                  "s",
+                  "m",
+                  "l",
+                  "xl"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Size"
+          },
+          "optional": {
+            "type": "boolean",
+            "title": "Optional"
+          },
+          "prep_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prep Note"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DisplayNote"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the amount is not in the chosen units, or lost its range"
+          },
+          "flags": {
+            "items": {
+              "$ref": "#/components/schemas/FlagReason"
+            },
+            "type": "array",
+            "title": "Flags"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "group_label",
+          "text",
+          "quantity_text",
+          "name",
+          "ingredient_id",
+          "sub_recipe_id",
+          "item_size",
+          "optional",
+          "prep_note",
+          "note",
+          "flags"
+        ],
+        "title": "LineView",
+        "description": "An ingredient line ready to show: its amount as text, what it measures, and its scaling flags."
+      },
       "RecipeIn": {
         "properties": {
           "title": {
@@ -2452,6 +2735,214 @@
         "title": "RecipeSummaryOut",
         "description": "A stored recipe without its lines and steps, for lists."
       },
+      "RecipeView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "A lowercase uuid"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "factor": {
+            "type": "number",
+            "title": "Factor"
+          },
+          "units": {
+            "$ref": "#/components/schemas/DisplayPreference"
+          },
+          "yield_quantity": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Yield Quantity",
+            "description": "Scaled"
+          },
+          "yield_unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Yield Unit"
+          },
+          "yield_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Yield Label"
+          },
+          "yield_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Yield Text",
+            "description": "The yield to show ('36 biscuits', '1.2 kg', a label); null if none"
+          },
+          "work_time_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Work Time S"
+          },
+          "total_time_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Time S"
+          },
+          "complexity": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Complexity"
+          },
+          "tin_size": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tin Size"
+          },
+          "photo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Photo"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "tags": {
+            "items": {
+              "$ref": "#/components/schemas/TagOut"
+            },
+            "type": "array",
+            "title": "Tags"
+          },
+          "flags": {
+            "items": {
+              "$ref": "#/components/schemas/FlagReason"
+            },
+            "type": "array",
+            "title": "Flags",
+            "description": "Flags on the recipe itself, such as 'tin_size'"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/LineView"
+            },
+            "type": "array",
+            "title": "Lines"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/StepView"
+            },
+            "type": "array",
+            "title": "Steps"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "description",
+          "factor",
+          "units",
+          "yield_quantity",
+          "yield_unit",
+          "yield_label",
+          "yield_text",
+          "work_time_s",
+          "total_time_s",
+          "complexity",
+          "tin_size",
+          "photo",
+          "source",
+          "notes",
+          "tags",
+          "flags",
+          "lines",
+          "steps"
+        ],
+        "title": "RecipeView",
+        "description": "A recipe scaled by `factor`, its lines shown in `units`, every scaling flag beside what it is about."
+      },
       "ScaledRecipeOut": {
         "properties": {
           "line_id": {
@@ -2774,6 +3265,92 @@
         ],
         "title": "StepReplace",
         "description": "A method step in a full replacement (PUT): every field is required except `id`."
+      },
+      "StepView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "A lowercase uuid"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
+          },
+          "temperature": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature"
+          },
+          "temperature_unit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "C",
+                  "F"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature Unit"
+          },
+          "input_line_ids": {
+            "items": {
+              "type": "string",
+              "description": "A lowercase uuid"
+            },
+            "type": "array",
+            "title": "Input Line Ids"
+          },
+          "input_step_ids": {
+            "items": {
+              "type": "string",
+              "description": "A lowercase uuid"
+            },
+            "type": "array",
+            "title": "Input Step Ids"
+          },
+          "flags": {
+            "items": {
+              "$ref": "#/components/schemas/FlagReason"
+            },
+            "type": "array",
+            "title": "Flags"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "text",
+          "duration_s",
+          "temperature",
+          "temperature_unit",
+          "input_line_ids",
+          "input_step_ids",
+          "flags"
+        ],
+        "title": "StepView",
+        "description": "A method step as written, with its scaling flags."
       },
       "TagIn": {
         "properties": {
