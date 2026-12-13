@@ -1,34 +1,50 @@
-import { useQueryClient } from '@tanstack/react-query';
 import { type ChangeEvent, useId, useRef, useState } from 'react';
-import {
-  deleteRecipePhoto,
-  getGetRecipeQueryKey,
-  getListRecipesQueryKey,
-  putRecipePhoto,
-} from '../api/generated/recipeasy';
-import type { RecipeOut } from '../api/generated/recipeasy.schemas';
+import { deleteRecipePhoto, putRecipePhoto } from '../api/generated/recipeasy';
 import { RecipePhoto } from '../recipe/RecipePhoto';
-
-/** What the file picker offers; the server still checks the content, whatever the picker allowed. */
-const ACCEPTED_TYPES = 'image/jpeg,image/png,image/webp';
+import { ACCEPTED_TYPES, photoErrorText, useRecipePhotoChanged } from './photoChanges';
 
 const REMOVE_PHOTO_QUESTION = 'Remove this photo? It is deleted, not kept anywhere.';
 
 /**
- * Why a photo upload or remove failed, in the server's own words when it gave any, so its limits
- * are stated in one place. Over its body limit the server refuses with a plain-text 413 and no
- * detail, hence the fallback.
+ * A file picker for one image, styled as a button: the input is visually hidden but stays the
+ * focusable control, and its label is what shows. Its value is cleared after each pick, so picking
+ * the same file again after a failure tries again instead of being ignored as "no change".
  */
-function photoErrorText(action: 'upload' | 'remove', error: unknown): string {
-  const { status, info } = (error ?? {}) as { status?: number; info?: { detail?: unknown } };
-  const detail = info?.detail;
-  const prefix = `Could not ${action} the photo`;
-  if (typeof detail === 'string' && detail.trim() !== '') {
-    return `${prefix}: ${detail.trim().replace(/\.$/, '')}.`;
-  }
-  if (status === 413) return `${prefix}: the file is too large.`;
-  if (status === undefined) return `${prefix}. Check that the server is running, then try again.`;
-  return `${prefix}. Try again.`;
+export function PhotoPicker({
+  label,
+  disabled,
+  onPick,
+}: {
+  label: string;
+  disabled: boolean;
+  onPick: (file: File) => Promise<void>;
+}) {
+  const inputId = useId();
+  const pick = async (event: ChangeEvent<HTMLInputElement>) => {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    if (file === undefined) return;
+    try {
+      await onPick(file);
+    } finally {
+      input.value = '';
+    }
+  };
+  return (
+    <>
+      <input
+        id={inputId}
+        type="file"
+        className="sr-only photo-input"
+        accept={ACCEPTED_TYPES}
+        disabled={disabled}
+        onChange={pick}
+      />
+      <label htmlFor={inputId} className="button-link">
+        {label}
+      </label>
+    </>
+  );
 }
 
 /**
@@ -45,33 +61,13 @@ export function PhotoEditor({
   title: string;
   url: string | null;
 }) {
-  const queryClient = useQueryClient();
+  const changed = useRecipePhotoChanged(recipeId);
   const headingId = useId();
-  const inputId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [busy, setBusy] = useState<'upload' | 'remove' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  /**
-   * Record a photo change. The cached recipe is updated in place (re-reading it would refetch the
-   * recipe under the form); the list and this recipe's views are invalidated, so an open one
-   * refetches even when the change lands after the editor has been left.
-   */
-  const changed = (update: (recipe: RecipeOut) => RecipeOut) => {
-    queryClient.setQueryData(getGetRecipeQueryKey(recipeId), (cached) =>
-      cached === undefined ? cached : update(cached),
-    );
-    void queryClient.invalidateQueries({
-      predicate: ({ queryKey: [path] }) =>
-        typeof path === 'string' &&
-        (path === getListRecipesQueryKey()[0] || path.startsWith(`/api/recipes/${recipeId}/`)),
-    });
-  };
-
-  const upload = async (event: ChangeEvent<HTMLInputElement>) => {
-    const input = event.currentTarget;
-    const file = input.files?.[0];
-    if (file === undefined) return;
+  const upload = async (file: File) => {
     setBusy('upload');
     setError(null);
     try {
@@ -81,8 +77,6 @@ export function PhotoEditor({
       setError(photoErrorText('upload', failure));
     } finally {
       setBusy(null);
-      // Picking the same file again after a failure should try again, not be ignored as "no change".
-      input.value = '';
     }
   };
 
@@ -113,18 +107,11 @@ export function PhotoEditor({
         <p className="muted">No photo yet.</p>
       )}
       <div className="photo-actions">
-        {/* Visually hidden, but still the focusable control; its label is styled as the button. */}
-        <input
-          id={inputId}
-          type="file"
-          className="sr-only"
-          accept={ACCEPTED_TYPES}
+        <PhotoPicker
+          label={url !== null ? 'Replace photo' : 'Add a photo'}
           disabled={busy !== null}
-          onChange={upload}
+          onPick={upload}
         />
-        <label htmlFor={inputId} className="button-link">
-          {url !== null ? 'Replace photo' : 'Add a photo'}
-        </label>
         {url !== null && (
           <button type="button" onClick={remove} disabled={busy !== null}>
             Remove photo
