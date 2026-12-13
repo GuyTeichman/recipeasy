@@ -1827,7 +1827,8 @@
           "unreadable_range",
           "tin_size",
           "step_needs_review",
-          "unknown_sub_recipe_factor"
+          "unknown_sub_recipe_factor",
+          "portion_overused"
         ],
         "title": "FlagReason",
         "description": "Why a scaled value needs a cook's review."
@@ -2758,6 +2759,154 @@
         "title": "LineView",
         "description": "An ingredient line ready to show: its amount as text, what it measures, and its scaling flags."
       },
+      "PortionIn": {
+        "properties": {
+          "line": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line",
+            "description": "Index into `lines` of this body; one of `line` and `step`"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step",
+            "description": "Index of an earlier step in `steps`"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text",
+            "description": "As typed: a number alone is a fraction (\"½\", \"1/3\", at most 1); with a unit, an amount (\"½ cup\"), converted to the line's unit (a step's output takes a fraction only). Or give `kind` and `value` instead"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "fraction",
+                  "amount"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value",
+            "description": "A fraction above 0 and at most 1, or an amount in the line's own unit"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "PortionIn",
+        "description": "How much of one of the step's inputs it uses: typed `text`, or `kind` and `value`.\n\nThe input is a line (`line`) or an earlier step (`step`), by its index in this body, and must be among\nthe step's `input_lines` or `input_steps`. An input with no portion uses the whole, or whatever is left."
+      },
+      "PortionOut": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "fraction",
+              "amount"
+            ],
+            "title": "Kind"
+          },
+          "value": {
+            "type": "number",
+            "title": "Value",
+            "description": "A fraction (at most 1), or an amount in the line's own unit"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text",
+            "description": "'½', '120 g', '2 pieces' (of a bare count)"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "value",
+          "text"
+        ],
+        "title": "PortionOut",
+        "description": "How much of an input a step uses, as stored, and as text the step editor shows (and reads back)."
+      },
+      "PortionView": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "fraction",
+              "amount"
+            ],
+            "title": "Kind"
+          },
+          "value": {
+            "type": "number",
+            "title": "Value",
+            "description": "A fraction, or an amount in the line's own unit, scaled with it"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text",
+            "description": "A fraction ('½', 'all'), or an amount in the chosen units ('120 ml')"
+          },
+          "amount_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Amount Text",
+            "description": "For a fraction of a measured line: the amount it comes to, in the chosen units ('300 g'); null for a step's output, an unmeasured line, or a multiple of a sub-recipe"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "value",
+          "text",
+          "amount_text"
+        ],
+        "title": "PortionView",
+        "description": "How much of an input a step uses, ready to show: \"½ of the jam (≈ 300 g)\", \"120 ml of the milk\"."
+      },
       "QuantityReadingOut": {
         "properties": {
           "quantity": {
@@ -3110,6 +3259,14 @@
             },
             "type": "array",
             "title": "Steps"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/ScalingFlagOut"
+            },
+            "type": "array",
+            "title": "Warnings",
+            "description": "What saving allowed but a cook should check: portion_overused, on a line or a step whose portions in the method add up to more than the whole"
           }
         },
         "type": "object",
@@ -3131,7 +3288,8 @@
           "source",
           "notes",
           "lines",
-          "steps"
+          "steps",
+          "warnings"
         ],
         "title": "RecipeOut",
         "description": "A stored recipe with its lines, steps and tags."
@@ -3729,7 +3887,7 @@
           },
           "reason": {
             "$ref": "#/components/schemas/FlagReason",
-            "description": "fractional_count, leavening, unreadable_range: scaled, but check it (fractional_count on the recipe: its yield in a counted or free-text unit is not whole, e.g. 2.5 layers). unknown_unit: the line was left unscaled. tin_size, step_needs_review: unchanged, but may not fit the new batch. unknown_sub_recipe_factor: on a sub-recipe line whose factor cannot be worked out, or with no quantity ('as needed') in a scaled recipe; that sub-recipe is shown unscaled"
+            "description": "fractional_count, leavening, unreadable_range: scaled, but check it (fractional_count on the recipe: its yield in a counted or free-text unit is not whole, e.g. 2.5 layers). unknown_unit: the line was left unscaled. tin_size, step_needs_review: unchanged, but may not fit the new batch. unknown_sub_recipe_factor: on a sub-recipe line whose factor cannot be worked out, or with no quantity ('as needed') in a scaled recipe; that sub-recipe is shown unscaled. portion_overused: the portions the method takes of a line or a step add up to more than the whole (at any factor)"
           }
         },
         "type": "object",
@@ -3803,6 +3961,14 @@
             "type": "array",
             "title": "Input Steps",
             "description": "Indexes of earlier steps in `steps`"
+          },
+          "portions": {
+            "items": {
+              "$ref": "#/components/schemas/PortionIn"
+            },
+            "type": "array",
+            "title": "Portions",
+            "description": "How much of an input it uses, for inputs that take less than the whole"
           }
         },
         "additionalProperties": false,
@@ -3877,6 +4043,14 @@
             "type": "array",
             "title": "Input Step Ids"
           },
+          "portions": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PortionOut"
+            },
+            "type": "object",
+            "title": "Portions",
+            "description": "By input id (a line's or an earlier step's): how much of it the step uses. An input not listed uses the whole"
+          },
           "photos": {
             "items": {
               "$ref": "#/components/schemas/StepPhotoOut"
@@ -3895,6 +4069,7 @@
           "temperature_unit",
           "input_line_ids",
           "input_step_ids",
+          "portions",
           "photos"
         ],
         "title": "StepOut",
@@ -4030,6 +4205,14 @@
             "title": "Input Steps",
             "description": "Indexes of earlier steps in `steps`"
           },
+          "portions": {
+            "items": {
+              "$ref": "#/components/schemas/PortionIn"
+            },
+            "type": "array",
+            "title": "Portions",
+            "description": "How much of an input it uses; [] for the whole of each"
+          },
           "id": {
             "anyOf": [
               {
@@ -4052,7 +4235,8 @@
           "temperature",
           "temperature_unit",
           "input_lines",
-          "input_steps"
+          "input_steps",
+          "portions"
         ],
         "title": "StepReplace",
         "description": "A method step in a full replacement (PUT): every field is required except `id`."
@@ -4121,6 +4305,14 @@
             "type": "array",
             "title": "Input Step Ids"
           },
+          "portions": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/PortionView"
+            },
+            "type": "object",
+            "title": "Portions",
+            "description": "By input id (a line's or an earlier step's); an input not listed uses the whole"
+          },
           "photos": {
             "items": {
               "$ref": "#/components/schemas/StepPhotoOut"
@@ -4146,6 +4338,7 @@
           "temperature_unit",
           "input_line_ids",
           "input_step_ids",
+          "portions",
           "photos",
           "flags"
         ],

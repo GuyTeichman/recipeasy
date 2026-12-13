@@ -52,6 +52,7 @@ def replace_body(recipe, **changes):
             'temperature_unit': step['temperature_unit'],
             'input_lines': [line_index[i] for i in step['input_line_ids']],
             'input_steps': [step_index[i] for i in step['input_step_ids']],
+            'portions': [],  # these tests' recipes take the whole of each input
         }
         for step in recipe['steps']
     ]
@@ -179,6 +180,7 @@ def test_create_recipe_returns_it_with_ids_and_normalised_quantities(client, ghe
         'photos': [],  # a new step has none; they are added through the step photo endpoints
         'input_line_ids': [],
         'input_step_ids': [whisk['id']],
+        'portions': {},  # it takes the whole of each input
     }
     assert [(t['name'], t['kind']) for t in recipe['tags']] == [('Dessert', 'type')]
     assert client.get(f'/api/recipes/{recipe["id"]}').json() == recipe
@@ -245,6 +247,7 @@ def test_put_reorders_and_edits_keeping_ids_and_adds_new_ones(client, ghee, egg)
             'temperature_unit': None,
             'input_lines': [2],
             'input_steps': [],
+            'portions': [],
         },
         body['steps'][0] | {'input_lines': [2, 0, 1], 'input_steps': [0]},
         body['steps'][1] | {'text': 'Bake until set.', 'input_steps': [1]},

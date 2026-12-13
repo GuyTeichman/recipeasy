@@ -33,6 +33,7 @@ from recipeasy.domain.errors import InvalidFieldError
 from recipeasy.domain.names import name_key
 from recipeasy.domain.recipe import (
     IngredientLine,
+    Portion,
     Recipe,
     Step,
     normalise_multiple,
@@ -51,6 +52,7 @@ __all__ = [
     'NewStep',
     'Operation',
     'PatchResult',
+    'PortionBody',
     'RemoveLine',
     'RemoveStep',
     'RemoveTag',
@@ -139,8 +141,25 @@ class NewLine(LineBody):
     id: Id
 
 
+class PortionBody(_Model):
+    """How much of an input a step uses (#76): a fraction (at most 1) or an amount in the line's own unit."""
+
+    kind: Literal['fraction', 'amount']
+    value: Amount
+
+    @model_validator(mode='after')
+    def _fraction_at_most_whole(self) -> 'PortionBody':
+        if self.kind == 'fraction' and self.value > 1:
+            raise ValueError('a fraction is at most 1, the whole')
+        return self
+
+
 class StepBody(_Model):
-    """A method step's fields as a patch stores them; inputs are line ids and earlier step ids."""
+    """A method step's fields as a patch stores them; inputs are line ids and earlier step ids.
+
+    `portions` maps an input's id to the portion of it the step uses; an input not in it uses the whole.
+    Added to v1 before its release (#76), so a step stored without it still parses.
+    """
 
     text: Text
     duration_s: Seconds | None = None
@@ -148,11 +167,21 @@ class StepBody(_Model):
     temperature_unit: Literal['C', 'F'] | None = None
     input_line_ids: list[Id] = Field(default_factory=list)
     input_step_ids: list[Id] = Field(default_factory=list)
+    portions: dict[Id, PortionBody] = Field(default_factory=dict)
 
     @model_validator(mode='after')
     def _temperature_with_unit(self) -> 'StepBody':
         if (self.temperature is None) != (self.temperature_unit is None):
             raise ValueError('temperature and temperature_unit go together')
+        return self
+
+    @model_validator(mode='after')
+    def _portions_of_inputs(self) -> 'StepBody':
+        for input_id, portion in self.portions.items():
+            if input_id not in self.input_line_ids and input_id not in self.input_step_ids:
+                raise ValueError(f'a portion of {input_id}, which is not an input of this step')
+            if input_id in self.input_step_ids and portion.kind != 'fraction':
+                raise ValueError("an earlier step's output has no amount; give a fraction")
         return self
 
 
@@ -425,6 +454,7 @@ def _step(body: StepBody, step_id: str) -> Step:
         temperature_unit=body.temperature_unit,
         input_line_ids=tuple(body.input_line_ids),
         input_step_ids=tuple(body.input_step_ids),
+        portions=tuple((id_, Portion(p.kind, p.value)) for id_, p in body.portions.items()),
     )
 
 
@@ -492,10 +522,7 @@ class _Patching:
         if (i := _find(self.lines, op.line_id)) is None:
             return op.line_id, StaleReason.MISSING
         del self.lines[i]
-        self.steps = [
-            replace(step, input_line_ids=tuple(id_ for id_ in step.input_line_ids if id_ != op.line_id))
-            for step in self.steps
-        ]
+        self.steps = [step.without_input(op.line_id) for step in self.steps]
         return None
 
     def _rescale_line(self, op: RescaleLine) -> _Problem:
@@ -566,10 +593,7 @@ class _Patching:
         if (i := _find(self.steps, op.step_id)) is None:
             return op.step_id, StaleReason.MISSING
         del self.steps[i]
-        self.steps = [
-            replace(step, input_step_ids=tuple(id_ for id_ in step.input_step_ids if id_ != op.step_id))
-            for step in self.steps
-        ]
+        self.steps = [step.without_input(op.step_id) for step in self.steps]
         return None
 
     def _add_tag(self, op: AddTag) -> _Problem:

@@ -53,7 +53,7 @@ Recipes are stored once as a base; variants are stored as patches; a separate re
 | Ingredient line | Quantity and unit as entered, normalised quantity (g or ml), ingredient *or* sub-recipe (+ optional variant), optional flag, prep note, group label | Each line has a stable id so patches and steps can point at it |
 | Ingredient | Name, aliases, density (g/ml), weight per item, category, diet and allergen flags | Shared across recipes; the basis for conversion and derived tags |
 | Ingredient category | Name, parent | Small hierarchy, e.g. dairy > butter, nuts > walnut |
-| Step | Action text, inputs (ingredient lines and/or earlier steps), duration, temperature, up to 6 photos (each with an optional caption) | Inputs are optional; a plain-text step is valid. Photos belong to the step: they survive edits and reordering, and go when the step goes |
+| Step | Action text, inputs (ingredient lines and/or earlier steps, each with an optional portion), duration, temperature, up to 6 photos (each with an optional caption) | Inputs are optional; a plain-text step is valid. A portion says how much of an input the step uses ("½" of the filling, "½ cup" of the milk); none means the whole (#76). Photos belong to the step: they survive edits and reordering, and go when the step goes |
 | Variant | Base recipe, name, patch format version, list of patch operations, status (ok / needs review) | Never a copy of the base; name unique per base |
 | Tag | Name, kind (type, diet, cuisine, occasion) | Manual tags attach to a recipe; a variant can add or remove them |
 | Resolved recipe | One row per base and per named variant: final ingredient list, derived tags, searchable text, times | Rebuilt on change; the only thing search reads |
@@ -88,7 +88,10 @@ Every quantity is stored twice: as entered, and normalised to grams or millilitr
 - A scale factor multiplies every line and passes down through sub-recipes.
 - A sub-recipe line can ask for a multiple ("2× pound cake") or an amount ("400 g buttercream"); the amount is converted to a factor using the sub-recipe's yield. A multiple may be written `x`, `×`, `times`, `recipe(s)`, `batch(es)`, or as a bare number ("½ ganache" is half the recipe, but "3 pieces" typed with no unit is refused); all are stored as `x`. "1 batch" of a recipe that yields "2 batches" is half its yield, not a multiple. A sub-recipe line may have no quantity ("as needed"): it is shown unscaled, and flagged when its recipe is scaled.
 - Quantities that do not scale cleanly are flagged, not silently changed: eggs, leavening, tin size, times, and a yield counted in items that stops being whole ("2.5 layers").
-- Step text refers to its input lines, so quantities shown in the method scale too.
+- Step text refers to its input lines, so quantities shown in the method scale too. A step's portion of a line scales the
+  same way: an amount ("reserve ½ cup") scales with the line, a fraction ("half the filling") stays that fraction and
+  shows what it comes to ("½ of the filling (≈ 200 g)"). Portions of a line that add up to more than the whole are
+  flagged, not refused.
 
 ## Variants and composition
 

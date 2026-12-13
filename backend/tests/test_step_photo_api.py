@@ -101,6 +101,7 @@ def kept_step(step):
         'temperature_unit': step['temperature_unit'],
         'input_lines': [],
         'input_steps': [],
+        'portions': [],
     }
 
 

@@ -65,9 +65,9 @@ def test_0006_upgrades_a_version_4_database_and_keeps_its_recipes(tmp_path):
     )
     conn.execute('INSERT INTO step_input (recipe_id, step_id, from_step_id) VALUES (?, ?, ?)', (tart, fold, whisk))
 
-    assert db.migrate(conn) == [5, 6]  # 0005 variants, 0006 step photos
+    assert db.migrate(conn) == [5, 6, 7]  # 0005 variants, 0006 step photos, 0007 step input portions
 
-    assert db.schema_version(conn) == 6
+    assert db.schema_version(conn) == 7
     assert conn.execute('PRAGMA foreign_key_check').fetchall() == []
     loaded = repo.get_recipe(conn, tart)
     assert [step.text for step in loaded.steps] == ['Whisk the whites.', 'Fold.']

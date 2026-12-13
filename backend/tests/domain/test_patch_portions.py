@@ -1,0 +1,151 @@
+"""Patch format v1, extended in place by #76 (v1 is unreleased): a step body's inputs may carry a portion.
+
+A stored step with no `portions` (every patch written before #76) still parses and means the whole of
+each input. The base is an invented apricot slice; expected values are worked out by hand.
+"""
+
+import pytest
+
+from recipeasy.domain.errors import InvalidFieldError
+from recipeasy.domain.patch import FORMAT_VERSION, apply, dump_operations, parse_operations
+from recipeasy.domain.recipe import IngredientLine, Portion, Recipe, Step
+
+
+def uid(n: int) -> str:
+    return f'00000000-0000-4000-8000-{n:012d}'
+
+
+SLICE, JAM_ID = uid(1), uid(2)
+JAM, OATS = uid(21), uid(22)
+SPREAD, TOP, NEW_STEP = uid(31), uid(32), uid(33)
+
+BASE = Recipe(
+    id=SLICE,
+    title='Apricot slice',
+    lines=(
+        IngredientLine(id=JAM, position=0, quantity=300, unit='g', ingredient_id=JAM_ID),
+        IngredientLine(id=OATS, position=1, quantity=200, unit='g', ingredient_id=JAM_ID),
+    ),
+    steps=(
+        Step(id=SPREAD, position=0, text='Spread half the jam.', input_line_ids=(JAM, OATS)),
+        Step(id=TOP, position=1, text='Top with the rest.', input_line_ids=(JAM,), input_step_ids=(SPREAD,)),
+    ),
+)
+
+
+def run(*raw_ops):
+    return apply(BASE, parse_operations(list(raw_ops), FORMAT_VERSION), tags={}, variant_bases={})
+
+
+def test_a_step_stored_without_portions_still_parses_and_uses_the_whole():
+    # The form every stored patch had before #76.
+    stored = [{'op': 'replace_step', 'step_id': SPREAD, 'step': {'text': 'Spread.', 'input_line_ids': [JAM]}}]
+    result = apply(BASE, parse_operations(stored, 1), tags={}, variant_bases={})
+    assert result.recipe.steps[0] == Step(id=SPREAD, position=0, text='Spread.', input_line_ids=(JAM,))
+    assert dump_operations(parse_operations(stored, 1)) == stored  # and is stored back unchanged
+
+
+def test_replace_and_add_step_carry_portions_by_input_id():
+    result = run(
+        {
+            'op': 'replace_step',
+            'step_id': SPREAD,
+            'step': {
+                'text': 'Spread a third of the jam.',
+                'input_line_ids': [JAM, OATS],
+                'portions': {JAM: {'kind': 'fraction', 'value': 0.5}, OATS: {'kind': 'amount', 'value': 120.0}},
+            },
+        },
+        {
+            'op': 'add_step',
+            'after_step_id': TOP,
+            'step': {
+                'id': NEW_STEP,
+                'text': 'Crumble a quarter over.',
+                'input_step_ids': [SPREAD],
+                'portions': {SPREAD: {'kind': 'fraction', 'value': 0.25}},
+            },
+        },
+    )
+    assert result.stale == ()
+    assert result.recipe.steps[0].portions == ((JAM, Portion('fraction', 0.5)), (OATS, Portion('amount', 120.0)))
+    assert result.recipe.steps[2].portions == ((SPREAD, Portion('fraction', 0.25)),)
+
+
+def test_a_portion_is_stored_as_given():
+    raw = [
+        {
+            'op': 'replace_step',
+            'step_id': TOP,
+            'step': {'text': 'Top.', 'input_line_ids': [JAM], 'portions': {JAM: {'kind': 'amount', 'value': 150.0}}},
+        }
+    ]
+    assert dump_operations(parse_operations(raw, 1)) == raw
+
+
+def test_removing_a_line_drops_its_portion_with_the_input():
+    replaced = {
+        'op': 'replace_step',
+        'step_id': SPREAD,
+        'step': {
+            'text': 'Spread.',
+            'input_line_ids': [JAM, OATS],
+            'portions': {JAM: {'kind': 'fraction', 'value': 0.5}, OATS: {'kind': 'fraction', 'value': 0.5}},
+        },
+    }
+    result = run(replaced, {'op': 'remove_line', 'line_id': OATS})
+    assert result.recipe.steps[0].input_line_ids == (JAM,)
+    assert result.recipe.steps[0].portions == ((JAM, Portion('fraction', 0.5)),)
+
+
+def test_removing_a_step_drops_later_portions_of_it():
+    added = {
+        'op': 'add_step',
+        'after_step_id': TOP,
+        'step': {
+            'id': NEW_STEP,
+            'text': 'Crumble.',
+            'input_step_ids': [SPREAD],
+            'portions': {SPREAD: {'kind': 'fraction', 'value': 0.25}},
+        },
+    }
+    result = run(added, {'op': 'remove_step', 'step_id': SPREAD})
+    assert result.recipe.steps[1].input_step_ids == ()
+    assert result.recipe.steps[1].portions == ()
+
+
+def refused(step_body: dict) -> InvalidFieldError:
+    with pytest.raises(InvalidFieldError) as caught:
+        parse_operations([{'op': 'replace_step', 'step_id': SPREAD, 'step': step_body}], 1)
+    return caught.value
+
+
+@pytest.mark.parametrize(
+    'portion',
+    [
+        {'kind': 'fraction', 'value': 1.5},  # past the whole
+        {'kind': 'fraction', 'value': 0},
+        {'kind': 'amount', 'value': -1.0},
+        {'kind': 'percent', 'value': 50.0},
+        {'kind': 'fraction', 'value': '0.5'},  # strict: a string is no number
+        {'kind': 'fraction', 'value': 0.5, 'unit': 'g'},  # no unknown field
+        {'kind': 'fraction'},
+    ],
+)
+def test_a_bad_portion_is_refused(portion):
+    error = refused({'text': 'Spread.', 'input_line_ids': [JAM], 'portions': {JAM: portion}})
+    assert error.loc[:4] == ('operations', 0, 'replace_step', 'step')
+
+
+def test_a_portion_must_be_for_one_of_the_steps_inputs():
+    error = refused(
+        {'text': 'Spread.', 'input_line_ids': [JAM], 'portions': {OATS: {'kind': 'fraction', 'value': 0.5}}}
+    )
+    assert 'not an input' in str(error)
+
+
+def test_an_input_from_a_step_takes_a_fraction_only():
+    error = refused(
+        {'text': 'Top.', 'input_step_ids': [SPREAD], 'portions': {SPREAD: {'kind': 'amount', 'value': 100.0}}}
+    )
+    assert 'fraction' in str(error)

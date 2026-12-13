@@ -24,6 +24,8 @@ __all__ = [
     'MULTIPLE_UNIT',
     'IngredientLine',
     'ItemSize',
+    'Portion',
+    'PortionKind',
     'Recipe',
     'Step',
     'StepPhoto',
@@ -98,6 +100,22 @@ class StepPhoto:
     caption: str | None = None
 
 
+PortionKind = Literal['fraction', 'amount']
+"""A share of the whole ("half the filling"), or an amount in the line's own unit ("reserve ½ cup")."""
+
+
+@dataclass(frozen=True)
+class Portion:
+    """How much of one of its inputs a step uses; an input with none uses the whole, or whatever is left.
+
+    A fraction (above 0, at most 1) stays the same share when the recipe scales. An amount is in the
+    line's own unit and scales with it; an input from an earlier step takes a fraction only.
+    """
+
+    kind: PortionKind
+    value: float
+
+
 @dataclass(frozen=True, kw_only=True)
 class Step:
     """One method step; its inputs are ingredient lines and/or earlier steps, by id."""
@@ -110,9 +128,25 @@ class Step:
     temperature_unit: Literal['C', 'F'] | None = None
     input_line_ids: tuple[str, ...] = ()
     input_step_ids: tuple[str, ...] = ()
+    # The portion of an input the step uses, by the input's id (a line's or an earlier step's). An input
+    # not listed uses the whole. Pairs, not a dict, so the step stays immutable.
+    portions: tuple[tuple[str, Portion], ...] = ()
     # In display order. Only the step photo operations write them: saving a recipe keeps a step's
     # photos by its id, whatever this field holds.
     photos: tuple[StepPhoto, ...] = ()
+
+    def portion(self, input_id: str) -> Portion | None:
+        """The portion of the input `input_id` this step uses; None for the whole."""
+        return next((portion for id_, portion in self.portions if id_ == input_id), None)
+
+    def without_input(self, input_id: str) -> 'Step':
+        """The step without the line or step input `input_id`, and without its portion."""
+        return replace(
+            self,
+            input_line_ids=tuple(id_ for id_ in self.input_line_ids if id_ != input_id),
+            input_step_ids=tuple(id_ for id_ in self.input_step_ids if id_ != input_id),
+            portions=tuple((id_, portion) for id_, portion in self.portions if id_ != input_id),
+        )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -255,7 +289,7 @@ def validate_recipe(recipe: Recipe) -> None:
     if recipe.work_time_s is not None and recipe.total_time_s is not None and recipe.total_time_s < recipe.work_time_s:
         raise InvalidFieldError(('total_time_s',), 'total time must not be shorter than work time')
     _validate_lines(recipe.lines)
-    _validate_steps(recipe.steps, {line.id for line in recipe.lines})
+    _validate_steps(recipe.steps, {line.id: line for line in recipe.lines})
     seen: set[str] = set()
     for index, tag in enumerate(recipe.tags):
         key = name_key(tag.name)
@@ -342,7 +376,7 @@ def quantity_given_by_text(
     return quantity
 
 
-def _validate_steps(steps: tuple[Step, ...], line_ids: set[str]) -> None:
+def _validate_steps(steps: tuple[Step, ...], lines: dict[str, IngredientLine]) -> None:
     earlier: set[str] = set()
     for index, step in enumerate(steps):
         if step.id in earlier:
@@ -353,8 +387,9 @@ def _validate_steps(steps: tuple[Step, ...], line_ids: set[str]) -> None:
             raise InvalidFieldError(
                 ('steps', index, 'temperature_unit'), 'temperature and temperature_unit go together'
             )
-        _validate_inputs(('steps', index, 'input_line_ids'), step.input_line_ids, line_ids, 'a line of this recipe')
+        _validate_inputs(('steps', index, 'input_line_ids'), step.input_line_ids, set(lines), 'a line of this recipe')
         _validate_inputs(('steps', index, 'input_step_ids'), step.input_step_ids, earlier, 'an earlier step')
+        _validate_portions(('steps', index, 'portions'), step, lines)
         earlier.add(step.id)
 
 
@@ -366,3 +401,23 @@ def _validate_inputs(loc: tuple[str | int, ...], ids: tuple[str, ...], allowed: 
         if input_id in seen:
             raise InvalidFieldError((*loc, index), f'step input {input_id} is listed twice')
         seen.add(input_id)
+
+
+def _validate_portions(loc: tuple[str | int, ...], step: Step, lines: dict[str, IngredientLine]) -> None:
+    """The step's portions: each for one of its inputs, once, and a value its kind and input can take."""
+    seen: set[str] = set()
+    for index, (input_id, portion) in enumerate(step.portions):
+        at = (*loc, index)
+        if input_id not in step.input_line_ids and input_id not in step.input_step_ids:
+            raise InvalidFieldError(at, f'a portion of {input_id}, which is not an input of this step')
+        if input_id in seen:
+            raise InvalidFieldError(at, f'input {input_id} has two portions')
+        seen.add(input_id)
+        if not (math.isfinite(portion.value) and portion.value > 0):
+            raise InvalidFieldError((*at, 'value'), 'a portion must be a number above zero')
+        if portion.kind == 'fraction' and portion.value > 1:
+            raise InvalidFieldError((*at, 'value'), 'a fraction is at most 1, the whole')
+        if portion.kind == 'amount' and input_id in step.input_step_ids:
+            raise InvalidFieldError((*at, 'kind'), "an earlier step's output has no amount; give a fraction")
+        if portion.kind == 'amount' and lines[input_id].quantity is None:
+            raise InvalidFieldError((*at, 'kind'), 'the line has no amount to take from; give a fraction')
