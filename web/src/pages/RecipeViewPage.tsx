@@ -72,6 +72,12 @@ export function RecipeViewPage() {
             <Link to={`/recipes/${recipeId}`}>Show it unscaled</Link>
           </p>
         )}
+        {view.error.status === 409 && (
+          // Its sub-recipes can't be followed (nested too deep, too many): the fix is in the editor.
+          <p>
+            <Link to={`/recipes/${recipeId}/edit`}>Edit the recipe</Link>
+          </p>
+        )}
       </div>
     );
   }
@@ -244,6 +250,15 @@ function Line({ line }: { line: LineView }) {
           {open ? 'Hide' : 'Show'} <span className="sr-only">{name}</span>
         </button>
       )}
+      {sub && sub.has_flags && !open && (
+        // Flags inside a closed sub-recipe would otherwise go unseen.
+        <ul className="flags">
+          <li className="flag">
+            <span aria-hidden="true">⚠ </span>
+            Something inside needs checking
+          </li>
+        </ul>
+      )}
       {sub && open && <SubRecipe id={panelId} sub={sub} />}
     </li>
   );
@@ -255,9 +270,9 @@ function Line({ line }: { line: LineView }) {
  */
 function SubRecipe({ id, sub }: { id: string; sub: SubRecipeView }) {
   const made =
-    sub.factor === null
+    sub.factor_text === null
       ? `Shown as written${sub.yield_text ? `: makes ${sub.yield_text}` : ''}`
-      : [sub.yield_text && `Makes ${sub.yield_text}`, `${formatFactor(sub.factor)} the recipe`]
+      : [sub.yield_text && `Makes ${sub.yield_text}`, `${sub.factor_text} the recipe`]
           .filter(Boolean)
           .join(' · ');
   return (
@@ -331,8 +346,8 @@ function failureText(error: { status?: number; info?: unknown }): string {
     // Sub-recipes nested too deep or too many to follow, or an amount out of range.
     const detail = (error.info as { detail?: unknown } | undefined)?.detail;
     return typeof detail === 'string'
-      ? `This recipe cannot be shown: ${detail.replace(/\.$/, '')}.`
-      : 'This recipe cannot be shown.';
+      ? `Could not work out this recipe: ${detail.replace(/\.$/, '')}.`
+      : 'Could not work out this recipe.';
   }
   if (error.status === 422) {
     const detail = (error.info as { detail?: unknown } | undefined)?.detail;

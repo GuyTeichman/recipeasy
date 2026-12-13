@@ -277,6 +277,18 @@ def _validate_lines(lines: tuple[IngredientLine, ...]) -> None:
                 f'{line.quantity_text!r} names {words_after_number(line.quantity_text)!r}, but the line has no unit; '
                 'set the unit, or use "x" for a multiple of the recipe',
             )
+        # Likewise "400 g" typed on a multiple: the text names an amount, so 400 whole recipes would be a guess.
+        if (
+            line.sub_recipe_id is not None
+            and is_multiple_unit(line.unit)
+            and line.quantity is not None
+            and not _names_no_unit(line.quantity_text)
+        ):
+            raise InvalidFieldError(
+                ('lines', index, 'unit'),
+                f'{line.quantity_text!r} names {words_after_number(line.quantity_text)!r}, but the line asks for a '
+                'multiple of the recipe; set the unit to that, or type only the number of times',
+            )
 
 
 def _validate_steps(steps: tuple[Step, ...], line_ids: set[str]) -> None:

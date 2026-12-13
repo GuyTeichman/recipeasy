@@ -13,6 +13,7 @@ from recipeasy.domain.display import (
     DisplayQuantity,
     DisplayRange,
     display_line,
+    display_multiple,
     display_quantity,
 )
 from recipeasy.domain.recipe import IngredientLine, Recipe
@@ -739,3 +740,12 @@ def test_parenthesised_amount_stored_is_shown_from_the_quantity():
 def test_leading_range_is_still_read_when_it_is_the_stored_amount():
     # Stored as 2 cups: the range 1-2 cups is the stored amount; x 1.5 = 1½-3 cups.
     assert line_text(scaled(ingredient(2, 'cup', '1-2 cups (475 ml)'), 1.5)) == '1½–3 cups'
+
+
+@pytest.mark.parametrize(
+    ('factor', 'text'),
+    [(3, '3\u00d7'), (0.75, '0.75\u00d7'), (2.5, '2.5\u00d7'), (0.005, '0.01\u00d7'), (0.002, '<0.01\u00d7')],
+)
+def test_display_multiple_shows_a_factor_to_a_hundredth(factor, text):
+    # 0.005 rounds half up to 0.01; 0.002 rounds to 0, which would hide a real amount.
+    assert display_multiple(factor).text == text

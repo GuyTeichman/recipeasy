@@ -4,11 +4,13 @@ The state is built through the API (ingredients, then a recipe), with an invente
 expected string is worked out by hand from the design doc's rounding rules, in the comments.
 """
 
+import sqlite3
 import uuid
 
 import pytest
 from fastapi.testclient import TestClient
 
+from recipeasy import db
 from recipeasy.main import create_app
 
 
@@ -351,6 +353,8 @@ def test_sub_recipe_lines_carry_the_sub_recipe_at_its_share(client, layer_cake):
 
     made = sponge_line['sub_recipe']
     assert (made['id'], made['title'], made['factor']) == (sponge['id'], 'Hazelnut sponge', 2)
+    assert made['factor_text'] == '2\u00d7'
+    assert made['has_flags'] is True  # its tin, leavening and step
     assert made['yield_text'] == '1.8 kg'  # 900 g x 2 = 1800 g -> kg rule
     assert made['tin_size'] == '20 cm round'
     assert made['flags'] == ['tin_size']
@@ -368,17 +372,22 @@ def test_sub_recipe_lines_carry_the_sub_recipe_at_its_share(client, layer_cake):
     assert browned['yield_text'] == '100 g'
     assert [line['text'] for line in browned['lines']] == ['120 g']
     assert browned['flags'] == [] and browned['lines'][0]['flags'] == []
+    assert (browned['factor_text'], browned['has_flags']) == ('1\u00d7', False)
 
     # 400 g of an 800 g yield: half.
     cream = cream_line['sub_recipe']
     assert (cream['id'], cream['factor'], cream['yield_text']) == (buttercream['id'], 0.5, '400 g')
     assert [line['text'] for line in cream['lines']] == ['120 g']  # 240 g x 0.5
+    assert cream['factor_text'] == '0.5\u00d7'
+    assert cream['has_flags'] is True  # made at half: its step is flagged
+    assert cream['steps'][0]['flags'] == ['step_needs_review']
 
     # As needed: no factor, the crumble exactly as stored.
     shown = crumble_line['sub_recipe']
     assert (shown['id'], shown['factor'], shown['yield_text']) == (crumble['id'], None, '150 g')
     assert [line['text'] for line in shown['lines']] == ['100 g']
     assert shown['flags'] == [] and shown['lines'][0]['flags'] == []
+    assert (shown['factor_text'], shown['has_flags']) == (None, False)
 
 
 def test_scaling_passes_down_and_flags_an_as_needed_sub_recipe(client, layer_cake):
@@ -426,3 +435,91 @@ def test_sub_recipes_nested_too_deep_is_409(client):
 
     assert response.status_code == 409
     assert 'deep' in response.json()['detail']
+
+
+def test_a_tiny_factor_reads_as_less_than_a_hundredth(client, layer_cake):
+    cake, *_ = layer_cake
+
+    body = view(client, cake['id'], factor=0.001)
+
+    made = body['lines'][0]['sub_recipe']
+    assert made['factor'] == pytest.approx(0.002)  # 2 x 0.001
+    assert made['factor_text'] == '<0.01\u00d7'
+
+
+def test_has_flags_reports_a_flag_anywhere_below(client):
+    cream = post(
+        client,
+        '/api/recipes',
+        {
+            'title': 'Whipped cream',
+            'yield_quantity': 200,
+            'yield_unit': 'g',
+            'steps': [{'text': 'Whip to soft peaks.'}],
+        },
+    )
+    # The filling has no steps or tin, and is made once: nothing of its own to flag.
+    filling = post(
+        client,
+        '/api/recipes',
+        {'title': 'Filling', 'lines': [{'sub_recipe_id': cream['id'], 'quantity': 100, 'unit': 'g'}]},
+    )
+    tart = post(
+        client,
+        '/api/recipes',
+        {'title': 'Tart', 'lines': [{'sub_recipe_id': filling['id'], 'quantity': 1, 'unit': 'x'}]},
+    )
+
+    body = view(client, tart['id'])
+
+    shown = body['lines'][0]['sub_recipe']
+    assert shown['factor'] == 1 and shown['flags'] == [] and shown['lines'][0]['flags'] == []
+    # 100 g of a 200 g cream: made at half, so its step is flagged, two levels down.
+    inner = shown['lines'][0]['sub_recipe']
+    assert (inner['factor'], inner['steps'][0]['flags'], inner['has_flags']) == (0.5, ['step_needs_review'], True)
+    assert shown['has_flags'] is True
+
+
+def test_target_yield_passes_its_factor_down(client, layer_cake):
+    _, sponge, *_ = layer_cake
+    trifle = post(
+        client,
+        '/api/recipes',
+        {
+            'title': 'Trifle',
+            'yield_quantity': 4,
+            'yield_unit': 'bowls',
+            'lines': [{'sub_recipe_id': sponge['id'], 'quantity': 1, 'unit': 'x'}],
+        },
+    )
+
+    body = view(client, trifle['id'], yield_amount=6)
+
+    assert body['factor'] == 1.5  # 6 / 4 bowls
+    assert body['yield_text'] == '6 bowls'
+    made = body['lines'][0]['sub_recipe']
+    assert (made['factor'], made['factor_text'], made['yield_text']) == (1.5, '1.5\u00d7', '1.35 kg')  # 900 g x 1.5
+    # 200 g x 1.5; 3 eggs x 1.5 = 4.5 (flagged); 1 tsp x 1.5 (leavening); ½ cup x 1.5 = ¾ cup; 50 g x 1.5.
+    assert [line['text'] for line in made['lines']] == ['300 g', '4\u00bd eggs', '1\u00bd tsp', '\u00be cup', '75 g']
+    assert [line['flags'] for line in made['lines']] == [[], ['fractional_count'], ['leavening'], [], []]
+    browned = made['lines'][4]['sub_recipe']
+    assert (browned['factor'], browned['lines'][0]['text']) == (0.75, '90 g')  # 1.5 x 50/100; 120 g x 0.75
+
+
+def test_a_sub_recipe_whose_factor_cannot_be_worked_out_is_shown_as_stored(client, tmp_path, layer_cake):
+    cake, _, buttercream, *_ = layer_cake
+    # A line stranded before saving checked it: 400 g of a buttercream that no longer has a yield.
+    # Saving and yield changes refuse this now, so only the database can set it up.
+    conn = sqlite3.connect(tmp_path / db.DATABASE_FILENAME)
+    with conn:
+        conn.execute('UPDATE recipe SET yield_quantity = NULL, yield_unit = NULL WHERE id = ?', (buttercream['id'],))
+    conn.close()
+
+    body = view(client, cake['id'])
+
+    cream_line = body['lines'][1]
+    assert (cream_line['text'], cream_line['flags']) == ('400 g', ['unknown_sub_recipe_factor'])
+    cream = cream_line['sub_recipe']
+    assert (cream['factor'], cream['factor_text'], cream['yield_text']) == (None, None, None)
+    assert [line['text'] for line in cream['lines']] == ['240 g']  # as stored
+    assert cream['steps'][0]['flags'] == [] and cream['has_flags'] is False

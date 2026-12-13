@@ -512,7 +512,7 @@ describe('RecipeForm: sub-recipe lines', () => {
   }
 
   /** A stored layer cake with one sub-recipe line, as the edit page builds it. */
-  function layerCake(unit: string, quantityText: string, quantity: number): RecipeDraft {
+  function layerCake(unit: string | null, quantityText: string, quantity: number): RecipeDraft {
     return {
       ...emptyDraft(),
       title: 'Layer cake',
@@ -538,19 +538,18 @@ describe('RecipeForm: sub-recipe lines', () => {
       throw Object.assign(new Error(), { status, info });
     });
 
-  it('takes a picked recipe as a multiple of it, and says how to give an amount instead', async () => {
+  it('sends a picked recipe with the unit as chosen, and says how much a number means', async () => {
     const onSubmit = renderForm({ ...emptyDraft(), title: 'Layer cake' }, undefined, {
       catalogue: recipes,
     });
 
     await addSpongeLine('2');
 
-    expect(
-      screen.getByRole('option', { name: '× the recipe', selected: true }),
-    ).toBeInTheDocument();
+    // The unit is left alone: the server stores a bare number as a multiple ("x") itself.
+    expect(screen.getByRole('option', { name: 'No unit', selected: true })).toBeInTheDocument();
     expect(screen.getByText(/makes it that many times \(2, ½\)/)).toHaveTextContent(
-      'How much: “× the recipe” makes it that many times (2, ½); a unit takes an amount of ' +
-        'what it makes (400 g). Leave the amount empty for “as needed”.',
+      'How much: a number alone, or with “× the recipe”, makes it that many times (2, ½); a ' +
+        'unit takes an amount of what it makes (400 g). Leave the amount empty for “as needed”.',
     );
     expect(screen.queryByLabelText('Size')).not.toBeInTheDocument(); // only an ingredient has one
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -558,12 +557,33 @@ describe('RecipeForm: sub-recipe lines', () => {
     expect(saved(onSubmit).lines).toEqual([
       expect.objectContaining({
         quantity_text: '2',
-        unit: 'x',
+        unit: null,
         sub_recipe_id: 'r-sponge',
         ingredient_id: null,
         item_size: null,
       }),
     ]);
+  });
+
+  it('never turns an amount typed before the recipe was picked into a multiple', async () => {
+    // What the server answers for "400 g" with no unit on a sub-recipe line.
+    const message =
+      "'400 g' names 'g', but the line has no unit; set the unit, or use \"x\" for a multiple of the recipe";
+    const onSubmit = refusal(422, {
+      detail: [{ type: 'value_error', loc: ['body', 'lines', 0, 'unit'], msg: message }],
+    });
+    renderForm({ ...emptyDraft(), title: 'Layer cake' }, onSubmit, { catalogue: recipes });
+
+    await addSpongeLine('400 g');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+    expect(onSubmit.mock.calls[0]?.[0].lines[0]).toMatchObject({
+      quantity_text: '400 g',
+      unit: null,
+      sub_recipe_id: 'r-sponge',
+    });
+    expect(screen.getByLabelText('Unit')).toHaveAccessibleDescription(`${message}.`);
   });
 
   it('takes an amount of a recipe in a unit', async () => {
@@ -614,7 +634,7 @@ describe('RecipeForm: sub-recipe lines', () => {
     const onSubmit = refusal(422, {
       detail: [{ type: 'value_error', loc: ['body', 'lines', 0, 'unit'], msg: message }],
     });
-    renderForm(layerCake('x', '3 pieces', 3), onSubmit);
+    renderForm(layerCake(null, '3 pieces', 3), onSubmit);
 
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 

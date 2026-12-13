@@ -26,7 +26,7 @@ import {
 } from './draft';
 import { type Catalogue, IngredientPicker } from './IngredientPicker';
 import { UnitPicker } from './UnitPicker';
-import { findUnit, isMultiple, MULTIPLE } from './units';
+import { findUnit, isMultiple } from './units';
 import { AmountNote, type ReadQuantity } from './AmountNote';
 
 export interface RecipeFormProps {
@@ -414,16 +414,15 @@ export function RecipeForm({
                             // line refuses ranges), so the server reads the text afresh.
                             known: item.kind === line.item?.kind ? line.known : undefined,
                             // "× the recipe" means nothing for an ingredient. A recipe picked
-                            // with no unit is taken as a multiple of it, said outright: a bare
-                            // number means that too, but "3 pieces" with no unit is refused.
+                            // with no unit keeps none: the server stores a bare number as a
+                            // multiple, and refuses text naming a unit ("400 g") rather than
+                            // guess, which a "×" set here would hide.
                             unit:
                               item.kind === 'ingredient' &&
                               line.unit !== null &&
                               isMultiple(line.unit)
                                 ? null
-                                : item.kind === 'recipe' && line.unit === null
-                                  ? MULTIPLE
-                                  : line.unit,
+                                : line.unit,
                           },
                           'item',
                           'item_size',
@@ -446,8 +445,9 @@ export function RecipeForm({
                 {errorFor(`${path}.item`)}
                 {line.item?.kind === 'recipe' && (
                   <p className="field-hint">
-                    How much: “× the recipe” makes it that many times (2, ½); a unit takes an amount
-                    of what it makes (400 g). Leave the amount empty for “as needed”.
+                    How much: a number alone, or with “× the recipe”, makes it that many times (2,
+                    ½); a unit takes an amount of what it makes (400 g). Leave the amount empty for
+                    “as needed”.
                   </p>
                 )}
                 <div className="line-extras">

@@ -69,6 +69,11 @@ def list_recipes(conn: sqlite3.Connection) -> list[Recipe]:
 
 def scale_recipe(conn: sqlite3.Connection, recipe_id: str, factor: float) -> ScaledTree:
     """Return the recipe scaled by `factor` with its sub-recipes (`scaling.scale_tree`); NotFoundError if missing."""
+    return scale_loaded(conn, get_recipe(conn, recipe_id), factor)
+
+
+def scale_loaded(conn: sqlite3.Connection, recipe: Recipe, factor: float) -> ScaledTree:
+    """Scale an already loaded recipe by `factor` with its sub-recipes, read from the database as needed."""
     loaded: dict[str, Recipe] = {}
 
     def load(sub_recipe_id: str) -> Recipe:
@@ -77,7 +82,6 @@ def scale_recipe(conn: sqlite3.Connection, recipe_id: str, factor: float) -> Sca
             loaded[sub_recipe_id] = get_recipe(conn, sub_recipe_id)
         return loaded[sub_recipe_id]
 
-    recipe = get_recipe(conn, recipe_id)
     leaveners = catalogue.leavening_ingredient_ids(conn)
     return scale_tree(recipe, factor, load, leavening_ingredient_ids=leaveners)
 

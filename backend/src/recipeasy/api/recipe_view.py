@@ -18,9 +18,15 @@ from recipeasy.api.deps import Connection
 from recipeasy.api.errors import CONFLICT, NOT_FOUND
 from recipeasy.api.recipes import Id, TagOut, photo_url_of
 from recipeasy.domain.catalogue import Ingredient
-from recipeasy.domain.display import DisplayNote, DisplayPreference, display_line, display_quantity
+from recipeasy.domain.display import (
+    DisplayNote,
+    DisplayPreference,
+    display_line,
+    display_multiple,
+    display_quantity,
+)
 from recipeasy.domain.recipe import IngredientLine, Recipe
-from recipeasy.domain.scaling import FlagReason, FlagTarget, ScaledTree, ScalingError, scale_to_yield, scale_tree
+from recipeasy.domain.scaling import FlagReason, FlagTarget, ScaledTree, ScalingError, scale_to_yield
 from recipeasy.domain.units import Quantity, UnknownUnitError, get_unit
 from recipeasy.repositories import catalogue as catalogue_repo
 from recipeasy.repositories import recipes as repo
@@ -73,6 +79,10 @@ class SubRecipeView(BaseModel):
     factor: float | None = Field(
         description='How many times it is made, counted from the top recipe as viewed. Null when that cannot be '
         "worked out or its line has no quantity ('as needed'): it is then shown as stored"
+    )
+    factor_text: str | None = Field(description="The factor to show ('2×', '0.75×', '<0.01×'); null with no factor")
+    has_flags: bool = Field(
+        description='Whether anything in it, or in a sub-recipe below it, is flagged: a closed line can say so'
     )
     yield_text: str | None = Field(description="What this share makes ('1.8 kg', '12 cookies', a label); null if none")
     tin_size: str | None
@@ -129,16 +139,8 @@ def view_recipe(
     too deep or too many to follow, or if a scaled amount is out of range.
     """
     recipe = repo.get_recipe(conn, recipe_id)
-    leaveners = catalogue_repo.leavening_ingredient_ids(conn)
-    top_factor = _factor(recipe, factor, yield_amount, yield_unit, leaveners)
-    loaded: dict[str, Recipe] = {}
+    top_factor = _factor(recipe, factor, yield_amount, yield_unit, catalogue_repo.leavening_ingredient_ids(conn))
     ingredients: dict[str, Ingredient] = {}
-
-    def load(sub_recipe_id: str) -> Recipe:
-        # A sub-recipe used in several places is read once.
-        if sub_recipe_id not in loaded:
-            loaded[sub_recipe_id] = repo.get_recipe(conn, sub_recipe_id)
-        return loaded[sub_recipe_id]
 
     def ingredient(ingredient_id: str | None) -> Ingredient | None:
         if ingredient_id is None:
@@ -148,7 +150,7 @@ def view_recipe(
         return ingredients[ingredient_id]
 
     try:
-        tree = scale_tree(recipe, top_factor, load, leavening_ingredient_ids=leaveners)
+        tree = repo.scale_loaded(conn, recipe, top_factor)
     except ScalingError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
     scaled = tree.recipe
@@ -213,10 +215,17 @@ def _contents(
 
 def _sub_recipe_view(node: ScaledTree, units: DisplayPreference, ingredient: IngredientOf) -> SubRecipeView:
     lines, steps, flags = _contents(node, units, ingredient)
+    flagged = (
+        bool(flags)
+        or any(line.flags or (line.sub_recipe is not None and line.sub_recipe.has_flags) for line in lines)
+        or any(step.flags for step in steps)
+    )
     return SubRecipeView(
         id=node.recipe.id,
         title=node.recipe.title,
         factor=node.factor,
+        factor_text=None if node.factor is None else display_multiple(node.factor).text,
+        has_flags=flagged,
         yield_text=_yield_text(node.recipe),
         tin_size=node.recipe.tin_size,
         flags=flags,

@@ -62,6 +62,8 @@ const brownButter: SubRecipeView = {
   id: 'r-bb',
   title: 'Brown butter',
   factor: 1,
+  factor_text: '1×',
+  has_flags: false,
   yield_text: '100 g',
   tin_size: null,
   flags: [],
@@ -73,6 +75,8 @@ const sponge: SubRecipeView = {
   id: 'r-sponge',
   title: 'Hazelnut sponge',
   factor: 2,
+  factor_text: '2×',
+  has_flags: true,
   yield_text: '1.8 kg',
   tin_size: '20 cm round',
   flags: ['tin_size'],
@@ -88,6 +92,8 @@ const crumble: SubRecipeView = {
   id: 'r-crumble',
   title: 'Nib crumble',
   factor: null,
+  factor_text: null,
+  has_flags: false,
   yield_text: '150 g',
   tin_size: null,
   flags: [],
@@ -141,6 +147,15 @@ describe('sub-recipe lines on the recipe view', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByText('Hazelnut flour')).not.toBeInTheDocument();
     expect(screen.queryByText('Whisk and bake.')).not.toBeInTheDocument();
+    // Something inside the closed sponge is flagged, so its line says so; the crumble has nothing.
+    const spongeLine = link.closest('li') as HTMLElement;
+    expect(within(spongeLine).getByText('Something inside needs checking')).toBeInTheDocument();
+    const crumbleLine = screen
+      .getByRole('link', { name: 'Nib crumble' })
+      .closest('li') as HTMLElement;
+    expect(
+      within(crumbleLine).queryByText('Something inside needs checking'),
+    ).not.toBeInTheDocument();
     // An ingredient line has nothing to open.
     expect(screen.queryByRole('button', { name: /Cocoa nibs/ })).not.toBeInTheDocument();
   });
@@ -152,6 +167,8 @@ describe('sub-recipe lines on the recipe view', () => {
 
     const toggle = screen.getByRole('button', { name: 'Hide Hazelnut sponge' });
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    // Open, the flags show themselves.
+    expect(screen.queryByText('Something inside needs checking')).not.toBeInTheDocument();
     const panel = document.getElementById(toggle.getAttribute('aria-controls') ?? '');
     expect(panel).not.toBeNull();
     const inside = within(panel as HTMLElement);
@@ -203,12 +220,43 @@ describe('sub-recipe lines on the recipe view', () => {
     expect(screen.getByText('100 g')).toBeInTheDocument();
   });
 
-  it('says why when sub-recipes cannot be followed (409)', async () => {
+  it('shows the factor as the backend words it', async () => {
+    const tiny = { ...sponge, factor: 0.002, factor_text: '<0.01×' };
+    stubApi(() => [200, { ...layerCake(), lines: [subLine('cake-sponge', '<0.01×', tiny)] }]);
+    renderApp('/recipes/r-cake');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Show Hazelnut sponge' }));
+
+    expect(screen.getByText('Makes 1.8 kg · <0.01× the recipe')).toBeInTheDocument();
+  });
+
+  it('says why sub-recipes cannot be followed (409), with a way to fix the recipe', async () => {
     stubApi(() => [409, { detail: 'sub-recipes are nested too deep (more than 16 levels)' }]);
     renderApp('/recipes/r-cake');
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'This recipe cannot be shown: sub-recipes are nested too deep (more than 16 levels).',
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(
+      'Could not work out this recipe: sub-recipes are nested too deep (more than 16 levels).',
     );
+    expect(within(alert).getByRole('link', { name: 'Edit the recipe' })).toHaveAttribute(
+      'href',
+      '/recipes/r-cake/edit',
+    );
+  });
+
+  it('keeps the last recipe on screen when a new scale gets a 409', async () => {
+    stubApi((url) =>
+      url.searchParams.get('factor') === '3'
+        ? [409, { detail: 'a scaled amount is out of range' }]
+        : [200, layerCake()],
+    );
+    renderApp('/recipes/r-cake');
+
+    fireEvent.click(await screen.findByRole('button', { name: '3×' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Could not work out this recipe: a scaled amount is out of range. Showing the recipe as last loaded.',
+    );
+    expect(screen.getByRole('link', { name: 'Hazelnut sponge' })).toBeInTheDocument();
   });
 });

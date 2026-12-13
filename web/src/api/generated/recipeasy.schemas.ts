@@ -313,6 +313,10 @@ export interface SubRecipeView {
   title: string;
   /** How many times it is made, counted from the top recipe as viewed. Null when that cannot be worked out or its line has no quantity ('as needed'): it is then shown as stored */
   factor: number | null;
+  /** The factor to show ('2×', '0.75×', '<0.01×'); null with no factor */
+  factor_text: string | null;
+  /** Whether anything in it, or in a sub-recipe below it, is flagged: a closed line can say so */
+  has_flags: boolean;
   /** What this share makes ('1.8 kg', '12 cookies', a label); null if none */
   yield_text: string | null;
   tin_size: string | null;
