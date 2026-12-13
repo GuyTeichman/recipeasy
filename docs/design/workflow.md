@@ -27,7 +27,9 @@ clean-context agent review stands in for a second pair of eyes. Only the author 
 2. **Branch.** `issue-<N>-<slug>` off an up-to-date `main` (e.g. `issue-12-unit-conversion`) —
    or off the parent PR's branch when stacking. No issue → a short descriptive name
    (`chore-bump-deps`).
-3. **Build it TDD.** Failing test → implementation → refactor. Run `uv run pytest` (in `backend/`), ruff, and
+3. **Build it TDD.** Failing test → implementation → refactor. Run `uv run pytest` (in `backend/`), ruff,
+   the `web/` checks if the front end or an endpoint changed (`npm test`, `npm run lint`, `npm run
+   typecheck`, `npm run api`), and
    `uvx pre-commit run --all-files` before pushing (CI fails on formatting diffs).
 4. **Changelog.** Add a line under `## [Unreleased]` in `CHANGELOG.md` for any user-visible change
    (Added / Changed / Fixed / Removed). Internal-only changes may skip it — label the PR
@@ -108,5 +110,7 @@ Deployment will be added to the release workflow once hosting is chosen.
 
 ## Dependencies
 
-Dependabot opens weekly grouped PRs for Python (uv) and GitHub Actions, labelled `dependencies`.
+Dependabot opens weekly grouped PRs for Python (uv), npm (`web/`) and GitHub Actions, labelled
+`dependencies`. A bump of FastAPI or orval can change the generated API client; if the `web` job
+reports it stale, run `npm run api` in `web/` and push the result to the Dependabot branch.
 They go through the same CI gate; the author merges them.

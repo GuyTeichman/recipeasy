@@ -37,10 +37,8 @@ dist/
 build/
 *.egg-info/
 
-# ---- Front end (web/) ----
+# ---- Front end (web/; web/.gitignore covers its build output) ----
 node_modules/
-.svelte-kit/
-web/build/
 
 # ---- Editors / OS ----
 .idea/

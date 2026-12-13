@@ -14,7 +14,9 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
     data_dir = Path(data_dir) if data_dir is not None else settings.data_dir
     data_dir.mkdir(parents=True, exist_ok=True)
 
-    app = FastAPI(title='Recipeasy')
+    # Operation ids are the route function names (not FastAPI's `health_api_health_get`), so the generated web
+    # client reads naturally: `listIngredients`, `useListIngredients`. Route function names must stay unique.
+    app = FastAPI(title='Recipeasy', generate_unique_id_function=lambda route: route.name)
     app.state.data_dir = data_dir
     # Migrate before serving: a failed migration or a database from a newer version stops start-up
     # here instead of surfacing later as a confusing query error.

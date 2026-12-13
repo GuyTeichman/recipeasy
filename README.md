@@ -10,12 +10,12 @@ Status: early scaffolding (phase 1, *Core*).
 
 ```
 backend/   Python API (FastAPI, SQLite) — domain logic: units, scaling, variant resolution, import
-web/       Front end (installable web app) — not started yet
+web/       Front end (installable web app) — React + TypeScript, Vite; a placeholder shell so far
 ```
 
 ## Development
 
-Requires [uv](https://docs.astral.sh/uv/).
+Requires [uv](https://docs.astral.sh/uv/) and, for the front end, [Node.js](https://nodejs.org/) 26 (see `web/.nvmrc`).
 
 ```bash
 cp .env.example .env          # optional; defaults work for local use
@@ -24,6 +24,25 @@ uv sync
 uv run pytest
 uv run recipeasy              # serves http://127.0.0.1:8000/api/health
 ```
+
+The front end, in a second terminal (the backend must be running for API calls):
+
+```bash
+cd web
+npm ci
+npm run dev                   # http://127.0.0.1:5173, proxies /api to the backend on :8000
+npm test                      # Vitest
+npm run lint                  # oxlint
+npm run typecheck             # tsc
+npm run format                # Prettier (format:check to only check)
+npm run build                 # static files in web/dist/, installable as an app (PWA)
+npm run api                   # regenerate the typed API client after changing a backend endpoint
+```
+
+The API client in `web/src/api/generated/` is generated from the backend's OpenAPI schema
+(`web/openapi.json`, dumped by `uv run recipeasy-openapi` without starting the server) and committed;
+CI fails if it is out of date. Never edit it by hand. The app icons in `web/public/` are generated
+from `web/public/favicon.svg` by `npm run icons`.
 
 Enable the git hooks once: `uv tool install pre-commit`, then `pre-commit install` in the repo root. Commits that fail ruff (lint or formatting) or the private-data checks are then blocked.
 

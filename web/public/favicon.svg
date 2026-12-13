@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- Placeholder app icon: a steaming bowl. Source for the PNG icons (npm run icons). -->
+  <rect width="512" height="512" rx="96" fill="#b5482f"/>
+  <path d="M104 256h304a152 152 0 0 1-304 0z" fill="#fff4e6"/>
+  <rect x="192" y="404" width="128" height="28" rx="14" fill="#fff4e6"/>
+  <g fill="none" stroke="#fff4e6" stroke-width="22" stroke-linecap="round">
+    <path d="M192 212c-26-30 26-54 0-100"/>
+    <path d="M256 212c-26-30 26-54 0-100"/>
+    <path d="M320 212c-26-30 26-54 0-100"/>
+  </g>
+</svg>
