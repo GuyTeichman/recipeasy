@@ -1,0 +1,158 @@
+"""Resolution: a base recipe or one named variant as its resolved tree (design doc, "Variants and composition").
+
+The design's resolution steps, and where each happens:
+
+1. Load the base recipe's lines and steps: the caller passes the top recipe; sub-recipes come from
+   the ``Library``.
+2. Apply the variant's patch operations in order (``patch.apply``). Lines a patch adds or replaces
+   carry no derived values, so they get theirs worked out as saving a recipe works them out
+   (``recipe.derive_line``): ingredient name, sub-recipe yield, a multiple stored as 'x', normalised
+   quantity. Lines the patch leaves alone stay exactly as stored.
+3. Resolve each sub-recipe line the same way, with the variant the line names (stored on the line,
+   or chosen by the parent's ``switch_sub_variant``), recursively.
+4. Derived tags, times and search text are computed from the resolved tree by their own code (#33
+   and the derived-tags work); the tree carries everything they read.
+5. Saving the result as a resolved-recipe row is #33's.
+
+An operation that cannot apply is stale: ``patch.apply`` reports a target line, step, tag or variant
+that is gone, and resolution adds one more case, a line body naming an ingredient or sub-recipe that
+no longer exists. Either way it is skipped and reported, and the rest of the patch applies. Stale
+operations are collected per variant (``ResolvedTree.stale_by_variant``) for the caller to record;
+nothing here stores a status.
+
+Resolution walks the tree with the same guard as scaling (``scaling.TreeWalk``): a recipe that
+contains itself, including through a variant's added line, raises SubRecipeCycleError, and a tree
+deeper or larger than the scaling limits raises ScalingError. A resolved tree scales with
+``scaling.scale_resolved``.
+"""
+
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, replace
+
+from recipeasy.domain.catalogue import Ingredient, Tag
+from recipeasy.domain.patch import AddLine, Operation, ReplaceLine, StaleOperation, apply
+from recipeasy.domain.recipe import IngredientLine, Recipe, derive_line
+from recipeasy.domain.scaling import TreeWalk
+from recipeasy.domain.variant import Variant
+
+__all__ = ['Library', 'ResolvedTree', 'resolve']
+
+
+@dataclass(frozen=True)
+class Library:
+    """What resolution looks up, by id. Missing lookups return None (or, for a variant, raise)."""
+
+    recipe: Callable[[str], Recipe | None]  # a recipe as stored, with its lines' derived values
+    variant: Callable[[str], Variant]  # called only for ids in `variant_bases`
+    ingredient: Callable[[str], Ingredient | None]
+    tags: Mapping[str, Tag]  # every stored tag, for `add_tag`
+    variant_bases: Mapping[str, str]  # every stored variant id -> its base recipe's id
+
+
+@dataclass(frozen=True)
+class ResolvedTree:
+    """One recipe resolved, with a node per sub-recipe line in line order (a sub-recipe used twice appears twice).
+
+    ``recipe`` keeps the base's id; ``variant_id`` says which of its variants it is (None for the base
+    itself), and ``stale`` lists that variant's operations that could not be applied.
+    """
+
+    line_id: str | None  # the parent's line asking for this recipe; None at the top
+    recipe: Recipe
+    variant_id: str | None
+    stale: tuple[StaleOperation, ...]
+    sub_recipes: tuple['ResolvedTree', ...]
+
+    def stale_by_variant(self) -> dict[str, tuple[StaleOperation, ...]]:
+        """Every variant resolved anywhere in the tree, once, with its stale operations (empty when there are none)."""
+        found: dict[str, tuple[StaleOperation, ...]] = {}
+        nodes = [self]
+        while nodes:
+            node = nodes.pop(0)
+            if node.variant_id is not None:
+                found.setdefault(node.variant_id, node.stale)
+            nodes.extend(node.sub_recipes)
+        return found
+
+
+def resolve(recipe: Recipe, variant: Variant | None, library: Library) -> ResolvedTree:
+    """Resolve `recipe`, or its `variant`, with every sub-recipe line resolved by the variant it names.
+
+    ValueError if `variant` is not a variant of `recipe`; SubRecipeCycleError for a recipe that contains
+    itself; ScalingError for a tree beyond the scaling limits. The inputs are not modified.
+    """
+    if variant is not None and variant.base_recipe_id != recipe.id:
+        raise ValueError(f'{variant.name!r} is not a variant of {recipe.title!r}')
+    return _resolve(recipe, variant, None, library, TreeWalk(), ())
+
+
+def _resolve(
+    recipe: Recipe,
+    variant: Variant | None,
+    line_id: str | None,
+    library: Library,
+    walk: TreeWalk,
+    path: tuple[str, ...],
+) -> ResolvedTree:
+    path = walk.enter(recipe, path)
+    stale: tuple[StaleOperation, ...] = ()
+    if variant is not None:
+        recipe, stale = _patched(recipe, variant, library)
+    subs = []
+    for line in recipe.lines:
+        if line.sub_recipe_id is None:
+            continue
+        sub = _recipe(library, line.sub_recipe_id)
+        sub_variant = library.variant(line.sub_recipe_variant_id) if line.sub_recipe_variant_id is not None else None
+        subs.append(_resolve(sub, sub_variant, line.id, library, walk, path))
+    return ResolvedTree(line_id, recipe, None if variant is None else variant.id, stale, tuple(subs))
+
+
+def _recipe(library: Library, recipe_id: str) -> Recipe:
+    found = library.recipe(recipe_id)
+    if found is None:  # a stored line's sub-recipe always exists; a patch's missing one was already made stale
+        raise LookupError(f'no recipe with id {recipe_id}')
+    return found
+
+
+def _patched(recipe: Recipe, variant: Variant, library: Library) -> tuple[Recipe, tuple[StaleOperation, ...]]:
+    """The recipe with the variant's patch applied and patched lines' derived values worked out, and the stale ops."""
+    kept: list[tuple[int, Operation]] = []
+    stale: list[StaleOperation] = []
+    for index, operation in enumerate(variant.operations):
+        if (missing := _missing_reference(operation, library)) is not None:
+            stale.append(StaleOperation(index, operation, missing))
+        else:
+            kept.append((index, operation))
+    result = apply(recipe, [op for _, op in kept], tags=library.tags, variant_bases=library.variant_bases)
+    # apply numbers its stale operations within the list it was given; report them by their place in the patch.
+    stale.extend(replace(found, index=kept[found.index][0]) for found in result.stale)
+    not_applied = {found.index for found in stale}
+    patched_ids = {
+        operation.line_id if isinstance(operation, ReplaceLine) else operation.line.id
+        for index, operation in kept
+        if isinstance(operation, ReplaceLine | AddLine) and index not in not_applied
+    }
+    lines = tuple(_derived(line, library) if line.id in patched_ids else line for line in result.recipe.lines)
+    return replace(result.recipe, lines=lines), tuple(sorted(stale, key=lambda found: found.index))
+
+
+def _derived(line: IngredientLine, library: Library) -> IngredientLine:
+    ingredient = library.ingredient(line.ingredient_id) if line.ingredient_id is not None else None
+    sub_yield: tuple[float | None, str | None] = (None, None)
+    if line.sub_recipe_id is not None:
+        sub = _recipe(library, line.sub_recipe_id)
+        sub_yield = (sub.yield_quantity, sub.yield_unit)
+    return derive_line(line, ingredient=ingredient, sub_recipe_yield=sub_yield)
+
+
+def _missing_reference(operation: Operation, library: Library) -> str | None:
+    """The ingredient or sub-recipe a line body names that no longer exists (a patch's JSON has no foreign keys)."""
+    if not isinstance(operation, ReplaceLine | AddLine):
+        return None
+    body = operation.line
+    if body.ingredient_id is not None and library.ingredient(body.ingredient_id) is None:
+        return body.ingredient_id
+    if body.sub_recipe_id is not None and library.recipe(body.sub_recipe_id) is None:
+        return body.sub_recipe_id
+    return None
