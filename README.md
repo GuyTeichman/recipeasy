@@ -25,6 +25,20 @@ uv run pytest
 uv run recipeasy              # serves http://127.0.0.1:8000/api/health
 ```
 
+To work against sample data instead of your own, seed a throwaway data dir with invented recipes
+and point the server at it. `--data-dir` is required (there is no fallback to `RECIPEASY_DATA_DIR`),
+and a database that already has recipes is refused:
+
+```bash
+dev=$(mktemp -d)                              # anywhere outside the repo; never ./data
+uv run recipeasy-seed --data-dir "$dev"
+RECIPEASY_DATA_DIR="$dev" uv run recipeasy
+```
+
+The seed is three invented recipes (a plain one; one with step inputs, groups, sized eggs, an optional
+line, a free-text unit and a drawn photo; one with ranges) and two new catalogue ingredients. It lives in
+`backend/src/recipeasy/seed_data.py`, to be extended as features land.
+
 The front end, in a second terminal (the backend must be running for API calls):
 
 ```bash

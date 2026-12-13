@@ -19,9 +19,18 @@ When unsure, capture.
 
 ## 2. Run with sample data only
 
-Start the backend and front end against a throwaway data dir seeded with invented recipes, e.g.
-`RECIPEASY_DATA_DIR=$(mktemp -d)`. **Never** screenshot the author's real data — the repo and
-its assets branch are public.
+Seed a throwaway data dir with the invented sample recipes, then start the backend against it and
+the front end as usual. **Never** screenshot the author's real data — the repo and its assets
+branch are public.
+
+```bash
+shots=$(mktemp -d)
+(cd backend && uv run recipeasy-seed --data-dir "$shots")   # refuses a dir that already has recipes
+(cd backend && RECIPEASY_DATA_DIR="$shots" uv run recipeasy)
+```
+
+If a screen needs data the seed lacks (a new field, a new kind of recipe), extend
+`backend/src/recipeasy/seed_data.py` in the same PR rather than typing it in by hand.
 
 ## 3. Capture
 
