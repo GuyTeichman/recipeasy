@@ -31,12 +31,14 @@ export const COMPLEXITY_BANDS: readonly { label: string; upTo: number }[] = [
   { label: '9–10', upTo: 10 },
 ];
 
-/** The row a duration in seconds falls in. */
+/** The row a duration in seconds falls in, on whole minutes so it agrees with the time as shown. */
 export function durationBucketIndex(seconds: number): number {
-  return DURATION_BUCKETS.findIndex((bucket) => seconds <= bucket.upTo);
+  const shown = Math.round(seconds / 60) * 60;
+  return DURATION_BUCKETS.findIndex((bucket) => shown <= bucket.upTo);
 }
 
-function complexityBandIndex(complexity: number): number {
+/** The column a complexity (1–10) falls in. */
+export function complexityBandIndex(complexity: number): number {
   return COMPLEXITY_BANDS.findIndex((band) => complexity <= band.upTo);
 }
 

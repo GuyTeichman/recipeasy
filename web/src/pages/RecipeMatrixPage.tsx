@@ -25,7 +25,10 @@ export function RecipeMatrixPage() {
   const recipes = useListRecipes();
   const [searchParams, setSearchParams] = useSearchParams();
   const timeField: TimeField = searchParams.get('time') === 'work' ? 'work_time_s' : 'total_time_s';
-  const chosenTags = searchParams.getAll('tag');
+  // A tag no recipe has (deleted, or a stale bookmark) is ignored: kept, it would empty the matrix
+  // with no ticked box on screen to explain why.
+  const knownTags = new Set(tagsInUse(recipes.data ?? []).map((tag) => tag.id));
+  const chosenTags = searchParams.getAll('tag').filter((id) => knownTags.has(id));
 
   function update(change: (params: URLSearchParams) => void) {
     const next = new URLSearchParams(searchParams);
@@ -35,7 +38,7 @@ export function RecipeMatrixPage() {
 
   function toggleTag(id: string, on: boolean) {
     update((params) => {
-      const kept = params.getAll('tag').filter((tag) => tag !== id);
+      const kept = chosenTags.filter((tag) => tag !== id);
       params.delete('tag');
       for (const tag of on ? [...kept, id] : kept) params.append('tag', tag);
     });
@@ -213,10 +216,10 @@ function MatrixResult({
 }
 
 function MatrixLink({ recipe, timeField }: { recipe: RecipeSummaryOut; timeField: TimeField }) {
-  // The cell only shows the band; the exact values go in the accessible name and the tooltip.
+  // The cell only shows the band; the exact values go in the accessible name (no title: it would repeat them).
   const details = `complexity ${recipe.complexity}, ${TIME_LABELS[timeField].short} ${formatDuration(recipe[timeField] ?? 0)}`;
   return (
-    <Link to={`/recipes/${recipe.id}`} title={details}>
+    <Link to={`/recipes/${recipe.id}`}>
       {recipe.title}
       <span className="sr-only">, {details}</span>
     </Link>

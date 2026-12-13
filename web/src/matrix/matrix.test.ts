@@ -3,6 +3,7 @@ import type { RecipeSummaryOut, TagOut } from '../api/generated/recipeasy.schema
 import {
   buildMatrix,
   COMPLEXITY_BANDS,
+  complexityBandIndex,
   DURATION_BUCKETS,
   durationBucketIndex,
   filterByTags,
@@ -75,16 +76,36 @@ describe('durationBucketIndex', () => {
   it.each([
     [0, '≤ 30 min'],
     [30 * MIN, '≤ 30 min'],
+    // Bucketed on whole minutes, as the time is shown: 30 min 20 s reads "30 min", 30 min 30 s "31 min".
+    [30 * MIN + 20, '≤ 30 min'],
+    [30 * MIN + 30, '30 min – 1 h'],
     [31 * MIN, '30 min – 1 h'],
     [HOUR, '30 min – 1 h'],
-    [HOUR + 1, '1 – 2 h'],
+    [HOUR + MIN, '1 – 2 h'],
     [2 * HOUR, '1 – 2 h'],
     [4 * HOUR, '2 – 4 h'],
     [12 * HOUR, '4 – 12 h'],
-    [12 * HOUR + 1, 'Over 12 h'],
+    [12 * HOUR + MIN, 'Over 12 h'],
     [3 * 24 * HOUR, 'Over 12 h'],
   ])('puts %i s in "%s"', (seconds, label) => {
     expect(DURATION_BUCKETS[durationBucketIndex(seconds)]!.label).toBe(label);
+  });
+});
+
+describe('complexityBandIndex', () => {
+  it.each([
+    [1, 0],
+    [2, 0],
+    [3, 1],
+    [4, 1],
+    [5, 2],
+    [6, 2],
+    [7, 3],
+    [8, 3],
+    [9, 4],
+    [10, 4],
+  ])('puts complexity %i in band %i', (complexity, band) => {
+    expect(complexityBandIndex(complexity)).toBe(band);
   });
 });
 
