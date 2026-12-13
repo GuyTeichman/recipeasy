@@ -607,3 +607,46 @@ def test_cycle_and_yield_checks_work_past_a_junk_element(conn, sponge):
     recipe_repo.update_recipe(conn, replace(curd, yield_quantity=1, yield_unit='kg'), minted_ids=())
     line = sub_line(sponge.id, v.id)
     create_recipe(conn, 'Layer cake', [line])
+
+
+# ---- a measured weight (#75) ----
+
+
+def test_removing_a_measured_weight_a_patch_amount_line_relies_on_is_refused_naming_the_variant(conn, sponge):
+    # V of the sponge adds 300 g of a crumble yielding "a tray" and weighed at 600 g: half of it.
+    crumble = recipe_repo.create_recipe(
+        conn, Recipe(id=new_id(), title='Crumble', yield_label='a tray', measured_weight_g=600), minted_ids=()
+    )
+    create_variant(
+        conn,
+        sponge,
+        'Crumble top',
+        operations=ops(add_line_op(quantity_text='300', quantity=300, unit='g', sub_recipe_id=crumble.id)),
+    )
+    with pytest.raises(InUseError) as error:
+        recipe_repo.update_recipe(conn, replace(crumble, measured_weight_g=None), minted_ids=())
+    assert "variant 'Crumble top' of 'Sponge'" in str(error.value)
+    assert recipe_repo.get_recipe(conn, crumble.id).measured_weight_g == 600
+
+
+def test_a_patch_amount_line_of_a_weighed_recipe_with_a_counted_yield_is_saved(conn, sponge):
+    crumble = recipe_repo.create_recipe(
+        conn,
+        Recipe(id=new_id(), title='Crumble', yield_quantity=12, yield_unit='bars', measured_weight_g=600),
+        minted_ids=(),
+    )
+    v = create_variant(
+        conn,
+        sponge,
+        'Crumble top',
+        operations=ops(add_line_op(quantity_text='300', quantity=300, unit='g', sub_recipe_id=crumble.id)),
+    )
+    assert repo.get_variant(conn, v.id).name == 'Crumble top'
+
+
+def test_set_meta_servings_and_measured_weight_are_stored_and_read_back(conn, sponge):
+    op = SetMeta(op='set_meta', servings_low=4, servings_high=None, measured_weight_g=500.0)
+    created = create_variant(conn, sponge, 'Small', operations=(op,))
+    stored = json.loads(conn.execute('SELECT operations FROM variant WHERE id = ?', (created.id,)).fetchone()[0])
+    assert stored == [{'op': 'set_meta', 'servings_low': 4, 'servings_high': None, 'measured_weight_g': 500.0}]
+    assert repo.get_variant(conn, created.id).operations == (op,)

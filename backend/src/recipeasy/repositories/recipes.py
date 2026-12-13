@@ -28,7 +28,7 @@ from recipeasy.domain.recipe import (
     normalise_multiple,
     validate_recipe,
 )
-from recipeasy.domain.scaling import IncompatibleYieldError, NoYieldError, sub_recipe_factor
+from recipeasy.domain.scaling import IncompatibleYieldError, NoYieldError, is_weight_unit, sub_recipe_factor
 from recipeasy.repositories import catalogue, patch_uses
 from recipeasy.repositories.lines import normalised_columns
 
@@ -43,6 +43,9 @@ _WRITABLE = (
     'total_time_s',
     'complexity',
     'tin_size',
+    'servings_low',
+    'servings_high',
+    'measured_weight_g',
     'source',
     'notes',
 )
@@ -481,26 +484,34 @@ def _check_sub_recipe_amounts(conn: sqlite3.Connection, recipe: Recipe) -> None:
 
 
 def _check_sub_recipe_amount(conn: sqlite3.Connection, line: IngredientLine, loc: tuple[str | int, ...]) -> None:
-    """A sub-recipe line takes a multiple, an amount its sub-recipe's yield converts to, or nothing ("as needed")."""
+    """A sub-recipe line takes a multiple, an amount its sub-recipe's yield (or, for a weight, its measured weight)
+    converts to, or nothing ("as needed")."""
     if line.sub_recipe_id is None:
         return
     sub = conn.execute(
-        'SELECT title, yield_quantity, yield_unit FROM recipe WHERE id = ?', (line.sub_recipe_id,)
+        'SELECT title, yield_quantity, yield_unit, measured_weight_g FROM recipe WHERE id = ?', (line.sub_recipe_id,)
     ).fetchone()
-    problem = _amount_problem(line.quantity, line.unit, sub['title'], sub['yield_quantity'], sub['yield_unit'])
+    problem = _amount_problem(
+        line.quantity, line.unit, sub['title'], sub['yield_quantity'], sub['yield_unit'], sub['measured_weight_g']
+    )
     if problem is not None:
         field, message = problem
         raise InvalidFieldError((*loc, field), message)
 
 
 def _check_yield_still_serves_users(conn: sqlite3.Connection, recipe: Recipe) -> None:
-    """Refuse a yield change that strands an amount line: it converted before and no longer does.
+    """Refuse a yield or measured weight change that strands an amount line: it converted before and no longer does.
 
-    The line may be another recipe's, or in a variant's patch (named "variant 'name' of 'base title'").
+    The line may be another recipe's, or in a variant's patch (named "variant 'name' of 'base title'"). A
+    weight amount of a recipe whose yield is not a weight relies on its measured weight, so removing that
+    is refused the same way.
     """
-    old = conn.execute('SELECT yield_quantity, yield_unit FROM recipe WHERE id = ?', (recipe.id,)).fetchone()
-    old_yield = (old['yield_quantity'], old['yield_unit'])
-    if old_yield == (recipe.yield_quantity, recipe.yield_unit):
+    old = conn.execute(
+        'SELECT yield_quantity, yield_unit, measured_weight_g FROM recipe WHERE id = ?', (recipe.id,)
+    ).fetchone()
+    old_yield = (old['yield_quantity'], old['yield_unit'], old['measured_weight_g'])
+    new_yield = (recipe.yield_quantity, recipe.yield_unit, recipe.measured_weight_g)
+    if old_yield == new_yield:
         return  # an edit that keeps the yield never blocks on a line stranded before this rule
     users = conn.execute(
         'SELECT r.title AS user, l.quantity, l.unit FROM ingredient_line l JOIN recipe r ON r.id = l.recipe_id '
@@ -524,9 +535,7 @@ def _check_yield_still_serves_users(conn: sqlite3.Connection, recipe: Recipe) ->
                 user
                 for user, row in rows
                 if _amount_problem(row['quantity'], row['unit'], recipe.title, *old_yield) is None
-                and _amount_problem(
-                    row['quantity'], row['unit'], recipe.title, recipe.yield_quantity, recipe.yield_unit
-                )
+                and _amount_problem(row['quantity'], row['unit'], recipe.title, *new_yield)
             }
         )
 
@@ -541,27 +550,40 @@ def _check_yield_still_serves_users(conn: sqlite3.Connection, recipe: Recipe) ->
         which = 'that recipe' if count == 1 else 'those recipes'
     else:
         which = 'it' if count == 1 else 'them'
+    changed = (('yield', old_yield[:2] != new_yield[:2]), ('measured weight', old_yield[2] != new_yield[2]))
+    what = ' and '.join(name for name, differs in changed if differs)
     raise InUseError(
-        f'{names} {takes} an amount of {recipe.title!r} that its new yield cannot be converted to or scaled '
+        f'{names} {takes} an amount of {recipe.title!r} that its new {what} cannot be converted to or scaled '
         f'from; change {which} first (a multiple, unit "x", works with any yield)'
     )
 
 
 def _amount_problem(
-    quantity: float | None, unit: str | None, title: str, yield_quantity: float | None, yield_unit: str | None
+    quantity: float | None,
+    unit: str | None,
+    title: str,
+    yield_quantity: float | None,
+    yield_unit: str | None,
+    measured_weight_g: float | None,
 ) -> tuple[str, str] | None:
     """The field at fault and why `quantity` `unit` of the sub-recipe `title` has no factor; None if it has one."""
     if quantity is None:
         return None  # "as needed": no amount, so no factor to lose
     amount = f'{quantity:g} {unit}' if unit is not None and unit.strip() else f'{quantity:g}'
+    # A weight would convert through a measured weight, which the sub-recipe does not have (yet).
+    weigh = f', or give {title!r} a measured weight' if is_weight_unit(unit) else ''
     try:
-        factor = sub_recipe_factor(quantity, unit, yield_quantity=yield_quantity, yield_unit=yield_unit)
+        factor = sub_recipe_factor(
+            quantity, unit, yield_quantity=yield_quantity, yield_unit=yield_unit, measured_weight_g=measured_weight_g
+        )
     except NoYieldError:
-        return 'unit', f'{title!r} has no yield quantity to take {amount} from; ask for a multiple (unit "x") instead'
+        return 'unit', (
+            f'{title!r} has no yield quantity to take {amount} from; ask for a multiple (unit "x") instead{weigh}'
+        )
     except IncompatibleYieldError:
         return 'unit', (
             f'{title!r} yields {yield_quantity:g} {yield_unit}, which {amount} cannot be converted to without '
-            f'guessing; ask for a multiple (unit "x") or an amount in {yield_unit}'
+            f'guessing; ask for a multiple (unit "x") or an amount in {yield_unit}{weigh}'
         )
     # A factor of infinity or 0 (1e10 cups of a 1e-300 cup yield) is no number of batches to scale by.
     if not (factor > 0 and math.isfinite(factor)):
@@ -684,7 +706,8 @@ def _load_recipes(conn: sqlite3.Connection, where: str, params: tuple) -> list[R
     lines = _group(
         conn.execute(
             f'SELECT l.*, i.name AS ingredient_name, s.yield_quantity AS sub_recipe_yield_quantity, '
-            f's.yield_unit AS sub_recipe_yield_unit FROM ingredient_line l '
+            f's.yield_unit AS sub_recipe_yield_unit, s.measured_weight_g AS sub_recipe_measured_weight_g '
+            f'FROM ingredient_line l '
             f'LEFT JOIN ingredient i ON i.id = l.ingredient_id LEFT JOIN recipe s ON s.id = l.sub_recipe_id '
             f'WHERE l.{in_recipes} ORDER BY l.position',
             (ids,),
@@ -754,6 +777,7 @@ def _line(row: sqlite3.Row) -> IngredientLine:
         sub_recipe_variant_id=row['sub_recipe_variant_id'],
         sub_recipe_yield_quantity=row['sub_recipe_yield_quantity'],
         sub_recipe_yield_unit=row['sub_recipe_yield_unit'],
+        sub_recipe_measured_weight_g=row['sub_recipe_measured_weight_g'],
         optional=bool(row['optional']),
         prep_note=row['prep_note'],
     )

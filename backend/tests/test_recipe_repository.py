@@ -832,3 +832,92 @@ def test_stale_bracketed_amount_is_invalid_on_the_quantity_text(conn, quince):
     with pytest.raises(InvalidFieldError, match='in brackets') as error:
         create(conn, lines=(new_line(200, 'g', quantity_text='a stick (113 g)', ingredient_id=quince.id),))
     assert error.value.loc == ('lines', 0, 'quantity_text')
+
+
+# ---- servings and a measured weight (#75) ----
+
+
+def test_servings_and_a_measured_weight_are_stored_and_edited(conn):
+    loaf = create(conn, 'Fig loaf', servings_low=8, servings_high=10, measured_weight_g=1200)
+    stored = repo.get_recipe(conn, loaf.id)
+    assert (stored.servings_low, stored.servings_high, stored.measured_weight_g) == (8, 10, 1200)
+    edited = update(conn, replace(stored, servings_low=6, servings_high=None, measured_weight_g=950.5))
+    assert (edited.servings_low, edited.servings_high, edited.measured_weight_g) == (6, None, 950.5)
+    cleared = update(conn, replace(edited, servings_low=None, measured_weight_g=None))
+    assert (cleared.servings_low, cleared.servings_high, cleared.measured_weight_g) == (None, None, None)
+
+
+def test_a_high_end_of_servings_without_a_low_one_is_invalid(conn):
+    with pytest.raises(InvalidFieldError) as error:
+        create(conn, 'Fig loaf', servings_high=10)
+    assert error.value.loc == ('servings_high',)
+    assert repo.list_recipes(conn) == []
+
+
+def sponge_layers(conn, measured_weight_g=1200.0) -> Recipe:
+    """An invented sponge yielding 2 layers, weighed at 1200 g."""
+    return create(conn, 'Sponge layers', yield_quantity=2, yield_unit='layers', measured_weight_g=measured_weight_g)
+
+
+def test_a_weight_of_a_sub_recipe_with_a_counted_yield_is_saved_when_it_has_a_measured_weight(conn):
+    sponge = sponge_layers(conn)
+    trifle = create(conn, 'Trifle', lines=(new_line(400, 'g', sub_recipe_id=sponge.id),))
+    (stored,) = repo.get_recipe(conn, trifle.id).lines
+    assert (stored.quantity, stored.unit) == (400, 'g')
+    # Read with the line, so its factor can be worked out: 400 g of 1200 g.
+    assert stored.sub_recipe_measured_weight_g == 1200
+
+
+@pytest.mark.parametrize(('quantity', 'unit'), [(400, 'ml'), (3, 'pieces')])
+def test_only_a_weight_amount_is_taken_from_the_measured_weight(conn, quantity, unit):
+    sponge = sponge_layers(conn)
+    with pytest.raises(InvalidFieldError) as error:
+        create(conn, 'Trifle', lines=(new_line(quantity, unit, sub_recipe_id=sponge.id),))
+    assert error.value.loc == ('lines', 0, 'unit')
+
+
+def test_a_weight_of_a_recipe_with_no_yield_but_a_measured_weight_is_saved(conn):
+    crumble = create(conn, 'Crumble', yield_label='a tray', measured_weight_g=600)
+    tart = create(conn, 'Apple tart', lines=(new_line(150, 'g', sub_recipe_id=crumble.id),))
+    assert tart.lines[0].sub_recipe_measured_weight_g == 600
+
+
+def test_without_a_measured_weight_the_amount_error_says_to_weigh_the_recipe(conn):
+    sponge = sponge_layers(conn, measured_weight_g=None)
+    with pytest.raises(InvalidFieldError, match='measured weight') as error:
+        create(conn, 'Trifle', lines=(new_line(400, 'g', sub_recipe_id=sponge.id),))
+    assert error.value.loc == ('lines', 0, 'unit')
+
+
+def test_removing_a_measured_weight_an_amount_line_relies_on_is_refused_naming_the_user(conn):
+    sponge = sponge_layers(conn)
+    create(conn, 'Trifle', lines=(new_line(400, 'g', sub_recipe_id=sponge.id),))
+    create(conn, 'Cake pops', lines=(new_line(1, 'x', sub_recipe_id=sponge.id),))  # a multiple: needs no weight
+    with pytest.raises(InUseError) as error:
+        update(conn, replace(sponge, measured_weight_g=None))
+    message = str(error.value)
+    assert "'Trifle' takes an amount of 'Sponge layers' that its new measured weight cannot" in message
+    assert 'Cake pops' not in message
+    assert repo.get_recipe(conn, sponge.id) == sponge
+
+
+def test_reweighing_a_recipe_an_amount_line_relies_on_is_saved(conn):
+    sponge = sponge_layers(conn)
+    trifle = create(conn, 'Trifle', lines=(new_line(400, 'g', sub_recipe_id=sponge.id),))
+    update(conn, replace(sponge, measured_weight_g=1500))
+    assert repo.get_recipe(conn, trifle.id).lines[0].sub_recipe_measured_weight_g == 1500
+
+
+def test_a_yield_change_is_saved_when_the_measured_weight_still_converts_the_users_amount(conn):
+    # 400 g of a 1 kg cream; the cream now yields 24 rosettes, but is weighed at 1 kg: 400 g still converts.
+    cream = create(conn, 'Cream', yield_quantity=1, yield_unit='kg')
+    create(conn, 'Layer cake', lines=(new_line(400, 'g', sub_recipe_id=cream.id),))
+    saved = update(conn, replace(cream, yield_quantity=24, yield_unit='rosettes', measured_weight_g=1000))
+    assert (saved.yield_quantity, saved.yield_unit, saved.measured_weight_g) == (24, 'rosettes', 1000)
+
+
+def test_changing_both_the_yield_and_the_measured_weight_names_both_in_the_refusal(conn):
+    sponge = sponge_layers(conn)
+    create(conn, 'Trifle', lines=(new_line(400, 'g', sub_recipe_id=sponge.id),))
+    with pytest.raises(InUseError, match='its new yield and measured weight cannot'):
+        update(conn, replace(sponge, yield_quantity=3, measured_weight_g=None))
