@@ -680,7 +680,7 @@ describe('RecipeForm: servings and measured weight', () => {
     const onSubmit = renderForm({ ...flapjack(), yieldQuantity: '12', yieldUnit: 'bars' });
 
     fireEvent.change(screen.getByLabelText('Serves'), { target: { value: '12' } });
-    fireEvent.change(screen.getByLabelText('to (optional)'), { target: { value: '16' } });
+    fireEvent.change(screen.getByLabelText('Serves up to (optional)'), { target: { value: '16' } });
     fireEvent.change(screen.getByLabelText('Weighs (g)'), { target: { value: '640' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
@@ -706,7 +706,7 @@ describe('RecipeForm: servings and measured weight', () => {
   it('says a high end of servings needs a low one, on the low input', () => {
     const onSubmit = renderForm(flapjack());
 
-    fireEvent.change(screen.getByLabelText('to (optional)'), { target: { value: '16' } });
+    fireEvent.change(screen.getByLabelText('Serves up to (optional)'), { target: { value: '16' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     const low = screen.getByLabelText('Serves');

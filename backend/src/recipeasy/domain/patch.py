@@ -65,6 +65,7 @@ __all__ = [
     'apply',
     'dump_operations',
     'line_from_body',
+    'meta_overrides',
     'parse_operations',
     'prepare_line_body',
     'upgrade',
@@ -404,6 +405,25 @@ def apply(
     return PatchResult(recipe, tuple(stale))
 
 
+def meta_overrides(operations: Sequence[Operation]) -> dict[str, Any]:
+    """The metadata the patch's set_meta operations override, folded in order exactly as ``apply`` folds them.
+
+    A set_meta always applies (it targets nothing that can go missing), so this is what the resolved
+    variant has wherever a field is a key here; a field not a key is the base's. Lets a check read one
+    field (a measured weight) without resolving the whole recipe.
+    """
+    meta: dict[str, Any] = {}
+    for operation in operations:
+        if isinstance(operation, SetMeta):
+            meta |= _set_fields(operation)
+    return meta
+
+
+def _set_fields(op: 'SetMeta') -> dict[str, Any]:
+    """The fields one set_meta sets: only those it was given, an explicit null kept."""
+    return {name: getattr(op, name) for name in op.model_fields_set - {'op'}}
+
+
 def _find(items: Sequence[IngredientLine] | Sequence[Step], item_id: str) -> int | None:
     return next((index for index, item in enumerate(items) if item.id == item_id), None)
 
@@ -490,7 +510,7 @@ class _Patching:
                 self.tags = [tag for tag in self.tags if tag.id != op.tag_id]
                 return None
             case SetMeta():
-                self.meta |= {name: getattr(op, name) for name in op.model_fields_set - {'op'}}
+                self.meta |= _set_fields(op)
                 return None
         raise TypeError(f'not a patch operation: {op!r}')  # pragma: no cover - the union is closed
 

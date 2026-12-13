@@ -372,6 +372,8 @@ export function RecipeForm({
             className: 'narrow',
           })}
           {text('servings_high', 'servingsHigh', 'to (optional)', {
+            // Read alone (a screen reader jumping to it), "to" needs what it belongs to; the visible text stays in it.
+            'aria-label': 'Serves up to (optional)',
             inputMode: 'numeric',
             className: 'narrow',
           })}

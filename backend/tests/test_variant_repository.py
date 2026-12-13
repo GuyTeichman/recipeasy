@@ -650,3 +650,126 @@ def test_set_meta_servings_and_measured_weight_are_stored_and_read_back(conn, sp
     stored = json.loads(conn.execute('SELECT operations FROM variant WHERE id = ?', (created.id,)).fetchone()[0])
     assert stored == [{'op': 'set_meta', 'servings_low': 4, 'servings_high': None, 'measured_weight_g': 500.0}]
     assert repo.get_variant(conn, created.id).operations == (op,)
+
+
+# ---- a line choosing a variant takes that variant's measured weight (#75 review) ----
+
+
+def weighed_sponge(conn, measured_weight_g=1200.0) -> Recipe:
+    """An invented sponge yielding 2 layers, weighed at 1200 g by default."""
+    return recipe_repo.create_recipe(
+        conn,
+        Recipe(
+            id=new_id(),
+            title='Layer sponge',
+            yield_quantity=2,
+            yield_unit='layers',
+            measured_weight_g=measured_weight_g,
+        ),
+        minted_ids=(),
+    )
+
+
+def weight_variant(conn, base, name, weight) -> Variant:
+    """A variant of `base` whose set_meta sets its measured weight (None clears it)."""
+    return create_variant(conn, base, name, operations=(SetMeta(op='set_meta', measured_weight_g=weight),))
+
+
+def amount_line(sub_recipe_id, variant_id=None, quantity=400.0) -> IngredientLine:
+    return IngredientLine(
+        id=new_id(),
+        position=0,
+        quantity_text=f'{quantity:g} g',
+        quantity=quantity,
+        unit='g',
+        sub_recipe_id=sub_recipe_id,
+        sub_recipe_variant_id=variant_id,
+    )
+
+
+def create_with_line(conn, title, line) -> Recipe:
+    return recipe_repo.create_recipe(conn, Recipe(id=new_id(), title=title, lines=(line,)), minted_ids={line.id})
+
+
+def test_a_weight_of_a_variant_that_clears_the_measured_weight_is_refused(conn):
+    sponge = weighed_sponge(conn)
+    unweighed = weight_variant(conn, sponge, 'Unweighed', None)
+    with pytest.raises(InvalidFieldError, match='measured weight') as error:
+        create_with_line(conn, 'Trifle', amount_line(sponge.id, unweighed.id))
+    assert error.value.loc == ('lines', 0, 'unit')
+
+
+def test_a_weight_of_a_variant_with_its_own_measured_weight_is_saved_and_read_with_it(conn):
+    sponge = weighed_sponge(conn, measured_weight_g=None)  # the base itself is not weighed
+    heavy = weight_variant(conn, sponge, 'Heavy', 800.0)
+    trifle = create_with_line(conn, 'Trifle', amount_line(sponge.id, heavy.id))
+    # Read with the variant's weight, so the line's factor is 400 g of 800 g, as scaling works it out.
+    assert recipe_repo.get_recipe(conn, trifle.id).lines[0].sub_recipe_measured_weight_g == 800
+
+
+def test_clearing_the_base_weight_is_allowed_when_the_line_s_variant_has_its_own(conn):
+    sponge = weighed_sponge(conn)
+    heavy = weight_variant(conn, sponge, 'Heavy', 1600.0)
+    create_with_line(conn, 'Trifle', amount_line(sponge.id, heavy.id))
+    saved = recipe_repo.update_recipe(conn, replace(sponge, measured_weight_g=None), minted_ids=()).recipe
+    assert saved.measured_weight_g is None
+
+
+def test_clearing_the_base_weight_a_variant_line_still_inherits_is_refused(conn):
+    sponge = weighed_sponge(conn)
+    tagged = create_variant(conn, sponge, 'Tagged', operations=(SetMeta(op='set_meta', complexity=3),))
+    create_with_line(conn, 'Trifle', amount_line(sponge.id, tagged.id))
+    with pytest.raises(InUseError, match="'Trifle'"):
+        recipe_repo.update_recipe(conn, replace(sponge, measured_weight_g=None), minted_ids=())
+
+
+def test_a_variant_s_weight_change_that_strands_a_line_choosing_it_is_refused_naming_the_user(conn):
+    sponge = weighed_sponge(conn, measured_weight_g=None)
+    heavy = weight_variant(conn, sponge, 'Heavy', 1600.0)
+    create_with_line(conn, 'Trifle', amount_line(sponge.id, heavy.id))
+    with pytest.raises(InUseError) as error:
+        repo.update_variant(conn, replace(heavy, operations=(SetMeta(op='set_meta', measured_weight_g=None),)))
+    assert "'Trifle'" in str(error.value)
+    assert 'measured weight' in str(error.value)
+    assert repo.get_variant(conn, heavy.id).operations == heavy.operations
+    # Reweighing it keeps the line's amount convertible: fine.
+    reweighed = replace(heavy, operations=(SetMeta(op='set_meta', measured_weight_g=1800.0),))
+    assert repo.update_variant(conn, reweighed).operations == reweighed.operations
+
+
+def test_a_variant_s_weight_change_that_strands_a_patch_switching_to_it_is_refused(conn):
+    # The cake takes 400 g of the weighed sponge; its variant 'Light' switches that line to the sponge's
+    # variant 'Airy', which weighs 1000 g. Clearing Airy's weight would strand the switched line.
+    sponge = weighed_sponge(conn)
+    airy = weight_variant(conn, sponge, 'Airy', 1000.0)
+    line = amount_line(sponge.id)
+    cake = create_with_line(conn, 'Cake', line)
+    switch = {'op': 'switch_sub_variant', 'line_id': line.id, 'variant_id': airy.id}
+    create_variant(conn, cake, 'Light', operations=ops(switch))
+    with pytest.raises(InUseError) as error:
+        repo.update_variant(conn, replace(airy, operations=(SetMeta(op='set_meta', measured_weight_g=None),)))
+    assert "variant 'Light' of 'Cake'" in str(error.value)
+
+
+def test_switching_an_amount_line_to_a_variant_that_clears_the_weight_is_refused(conn):
+    sponge = weighed_sponge(conn)
+    unweighed = weight_variant(conn, sponge, 'Unweighed', None)
+    line = amount_line(sponge.id)
+    cake = create_with_line(conn, 'Cake', line)
+    with pytest.raises(InvalidFieldError, match='measured weight') as error:
+        create_variant(
+            conn,
+            cake,
+            'Plain',
+            operations=ops({'op': 'switch_sub_variant', 'line_id': line.id, 'variant_id': unweighed.id}),
+        )
+    assert error.value.loc == ('operations', 0, 'variant_id')
+
+
+def test_a_yield_change_refusal_suggests_a_measured_weight_for_a_stranded_weight_line(conn):
+    cream = recipe_repo.create_recipe(
+        conn, Recipe(id=new_id(), title='Cream', yield_quantity=1, yield_unit='kg'), minted_ids=()
+    )
+    create_with_line(conn, 'Layer cake', amount_line(cream.id))
+    with pytest.raises(InUseError, match='measured weight'):
+        recipe_repo.update_recipe(conn, replace(cream, yield_quantity=24, yield_unit='rosettes'), minted_ids=())

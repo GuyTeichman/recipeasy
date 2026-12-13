@@ -527,7 +527,8 @@ class ScaledRecipeOut(BaseModel):
     )
     recipe: RecipeOut = Field(
         description='Its lines, yield and measured weight scaled by `factor`, rounded to 10 significant digits; its '
-        'servings scaled and rounded down to whole servings (0 when under one); steps and tin as stored'
+        'servings scaled and rounded down to whole servings, as the view shows them (ends equal once rounded '
+        'collapse to `servings_low`, `servings_high` null; 0 when under one); steps and tin as stored'
     )
     flags: list[ScalingFlagOut] = Field(description="This recipe's own flags: lines, then yield and tin, then steps")
     sub_recipes: list['ScaledRecipeOut'] = Field(description='One per sub-recipe line, in line order')
@@ -535,7 +536,7 @@ class ScaledRecipeOut(BaseModel):
     @classmethod
     def from_domain(cls, tree: ScaledTree) -> 'ScaledRecipeOut':
         """Describe a scaled recipe tree."""
-        # Servings in whole ones, rounded down as the view shows them: 12.5 servings is 12 (0 when under one).
+        # Whole servings, rounded down as the view shows them: 12.5 is 12, 4-4.5 is 4 (0 when under one).
         low, high = whole_servings(tree.recipe.servings_low, tree.recipe.servings_high)
         recipe = replace(tree.recipe, servings_low=low, servings_high=high)
         return cls(

@@ -26,6 +26,7 @@ from recipeasy.domain.patch import (
     SwitchSubVariant,
     apply,
     dump_operations,
+    meta_overrides,
     parse_operations,
     upgrade,
 )
@@ -799,3 +800,17 @@ def test_bad_servings_or_measured_weight_in_set_meta_are_refused(raw, loc):
     with pytest.raises(InvalidFieldError) as error:
         parse_operations([raw], FORMAT_VERSION)
     assert error.value.loc == loc
+
+
+def test_meta_overrides_fold_set_meta_in_order_as_apply_does():
+    raw = [
+        {'op': 'set_meta', 'measured_weight_g': 900.0},
+        {'op': 'remove_line', 'line_id': FLOUR},
+        {'op': 'set_meta', 'complexity': 2},
+        {'op': 'set_meta', 'measured_weight_g': None},  # the later one wins: cleared
+    ]
+    operations = parse_operations(raw, FORMAT_VERSION)
+    assert meta_overrides(operations) == {'measured_weight_g': None, 'complexity': 2}
+    applied = apply(replace(BASE, measured_weight_g=1200), operations, tags=TAGS, variant_bases={}).recipe
+    assert (applied.measured_weight_g, applied.complexity) == (None, 2)
+    assert meta_overrides(parse_operations([{'op': 'remove_line', 'line_id': FLOUR}], FORMAT_VERSION)) == {}

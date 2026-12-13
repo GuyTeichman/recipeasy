@@ -77,6 +77,7 @@ def update_variant(conn: sqlite3.Connection, variant: Variant) -> Variant:
         base_title = _base_title(conn, variant.base_recipe_id)
         key = _checked_name_key(conn, variant, base_title)
         operations = _prepared(conn, variant, base_title)
+        recipes.check_variant_weight_still_serves_users(conn, variant.id, variant.name, stored.operations, operations)
         conn.execute(
             'UPDATE variant SET name = ?, name_key = ?, format_version = ?, operations = ?, status = ?, '
             f'updated_at = {_NOW} WHERE id = ?',
@@ -140,8 +141,13 @@ def _prepared(conn: sqlite3.Connection, variant: Variant, base_title: str) -> tu
                 variant_id=variant.id,
             )
             op = op.model_copy(update={'line': body})
-        elif isinstance(op, SwitchSubVariant) and op.variant_id is not None:
-            _check_switch_cycle(conn, variant, op.variant_id, base_title)
+        elif isinstance(op, SwitchSubVariant):
+            if op.variant_id is not None:
+                _check_switch_cycle(conn, variant, op.variant_id, base_title)
+            # An amount line switched to a variant must still have a factor, as a stored line choosing it must.
+            recipes.check_switch_amount(
+                conn, variant.base_recipe_id, op.line_id, op.variant_id, ('operations', index, 'variant_id')
+            )
         prepared.append(op)
     return tuple(prepared)
 

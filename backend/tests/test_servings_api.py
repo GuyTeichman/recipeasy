@@ -4,10 +4,18 @@ State is built through the API with invented recipes. Every expected value is wo
 comments, from the rounding rules in the design doc: servings round down, weights as any quantity.
 """
 
+import uuid
+
 import pytest
 from fastapi.testclient import TestClient
 
+from recipeasy import db
+from recipeasy.domain.patch import SetMeta
+from recipeasy.domain.recipe import IngredientLine, Recipe
+from recipeasy.domain.variant import Variant
 from recipeasy.main import create_app
+from recipeasy.repositories import recipes as recipe_repo
+from recipeasy.repositories import variants as variant_repo
 
 
 @pytest.fixture
@@ -187,3 +195,43 @@ def test_a_target_weight_of_an_unweighed_counted_yield_is_still_a_422(client):
     unweighed = post(client, {'title': 'Sponge layers', 'yield_quantity': 2, 'yield_unit': 'layers'})
     response = client.get(f'/api/recipes/{unweighed["id"]}/view', params={'yield_amount': 1800, 'yield_unit': 'g'})
     assert response.status_code == 422
+
+
+def test_a_line_choosing_a_weighed_variant_reports_the_same_factor_as_scaling(client, tmp_path, sponge):
+    # The variant 'Dense' weighs 800 g (the sponge 1200 g). Lines can't name a variant through this API yet,
+    # so the variant and the trifle choosing it are stored through the repositories.
+    conn = db.connect(tmp_path / db.DATABASE_FILENAME)
+    dense = variant_repo.create_variant(
+        conn,
+        Variant(
+            id=str(uuid.uuid4()),
+            base_recipe_id=sponge['id'],
+            name='Dense',
+            operations=(SetMeta(op='set_meta', measured_weight_g=800.0),),
+        ),
+    )
+    line = IngredientLine(
+        id=str(uuid.uuid4()),
+        position=0,
+        quantity_text='400 g',
+        quantity=400,
+        unit='g',
+        sub_recipe_id=sponge['id'],
+        sub_recipe_variant_id=dense.id,
+    )
+    trifle = recipe_repo.create_recipe(
+        conn, Recipe(id=str(uuid.uuid4()), title='Trifle', lines=(line,)), minted_ids={line.id}
+    )
+    conn.close()
+
+    stored = client.get(f'/api/recipes/{trifle.id}').json()
+    scaled = client.get(f'/api/recipes/{trifle.id}/scaled', params={'factor': 1}).json()
+    assert stored['lines'][0]['sub_recipe_factor'] == pytest.approx(0.5)  # 400 g of 800 g, not of 1200 g
+    assert scaled['sub_recipes'][0]['factor'] == pytest.approx(0.5)
+
+
+def test_the_scaled_endpoint_collapses_equal_whole_servings_to_one_number(client):
+    loaf = post(client, {'title': 'Fig loaf', 'servings_low': 8, 'servings_high': 9})
+    scaled = client.get(f'/api/recipes/{loaf["id"]}/scaled', params={'factor': 0.5}).json()
+    # 8-9 x 0.5 = 4-4.5: both ends round down to 4, so one number, as the view shows "4"
+    assert (scaled['recipe']['servings_low'], scaled['recipe']['servings_high']) == (4, None)

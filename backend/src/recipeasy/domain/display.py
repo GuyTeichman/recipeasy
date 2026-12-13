@@ -276,8 +276,6 @@ def display_servings(low: float | None, high: float | None) -> str | None:
     low_whole, high_whole = whole_servings(low, high)
     if low_whole is None:
         return None
-    if high_whole == low_whole:
-        high_whole = None
     if low_whole >= 1:
         return f'{low_whole}' if high_whole is None else f'{low_whole}\u2013{high_whole}'
     if high_whole is not None and high_whole >= 1:
@@ -286,8 +284,13 @@ def display_servings(low: float | None, high: float | None) -> str | None:
 
 
 def whole_servings(low: float | None, high: float | None) -> tuple[int | None, int | None]:
-    """Each end of a (scaled) number of servings rounded down to whole servings, as ``display_servings`` rounds."""
-    return (None if low is None else _whole_down(low), None if high is None else _whole_down(high))
+    """Each end of a (scaled) number of servings rounded down to whole servings, as ``display_servings`` rounds.
+
+    Ends equal once rounded are one number: the high end is then None. Under one serving is 0.
+    """
+    low_whole = None if low is None else _whole_down(low)
+    high_whole = None if high is None else _whole_down(high)
+    return (low_whole, None if high_whole == low_whole else high_whole)
 
 
 def _whole_down(value: float) -> int:

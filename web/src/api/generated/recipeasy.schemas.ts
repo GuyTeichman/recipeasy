@@ -675,7 +675,7 @@ export interface ScaledRecipeOut {
   line_id: string | null;
   /** How many times this recipe is made, counted from the top, rounded to 10 significant digits. Null when it cannot be worked out, or the line above has no quantity ('as needed'): the recipe is then shown as stored */
   factor: number | null;
-  /** Its lines, yield and measured weight scaled by `factor`, rounded to 10 significant digits; its servings scaled and rounded down to whole servings (0 when under one); steps and tin as stored */
+  /** Its lines, yield and measured weight scaled by `factor`, rounded to 10 significant digits; its servings scaled and rounded down to whole servings, as the view shows them (ends equal once rounded collapse to `servings_low`, `servings_high` null; 0 when under one); steps and tin as stored */
   recipe: RecipeOut;
   /** This recipe's own flags: lines, then yield and tin, then steps */
   flags: ScalingFlagOut[];

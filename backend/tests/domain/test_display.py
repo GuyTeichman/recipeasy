@@ -784,8 +784,10 @@ def test_servings_display_as_whole_numbers_rounded_down(low, high, expected):
         (2.4, 3.0, (2, 3)),
         (4.9999999999, 6.2, (5, 6)),
         (0.6, None, (0, None)),  # under one serving: 0, never rounded up to 1
+        (5.5, 5.9, (5, None)),  # equal once rounded: one number, as display shows it
+        (4, 4, (4, None)),
         (None, None, (None, None)),
     ],
 )
-def test_whole_servings_round_each_end_down(low, high, expected):
+def test_whole_servings_round_each_end_down_and_collapse_equal_ends(low, high, expected):
     assert whole_servings(low, high) == expected
