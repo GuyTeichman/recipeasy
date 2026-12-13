@@ -1,8 +1,14 @@
 """`recipeasy-seed --data-dir <dir>`: fill a throwaway data dir with the invented sample recipes.
 
-For development and PR screenshots, so neither ever needs the author's real data. `--data-dir` is
-required and there is deliberately no fallback to RECIPEASY_DATA_DIR or ./data: a seed must never
-land in the real database by accident. A database that already holds any recipe is refused.
+For development and PR screenshots, so neither ever needs the author's real data. A seed must never
+land in real data by accident, so the target is checked before anything is written to it:
+
+- `--data-dir` is required, with no fallback to RECIPEASY_DATA_DIR or ./data;
+- it must be an absolute path (a relative one is ambiguous: the app anchors relative paths to the
+  repo root, a shell to the working directory);
+- it must not be the configured data dir (RECIPEASY_DATA_DIR, or <repo>/data), even when empty;
+- it must not exist yet or be an empty directory, so a real dir holding a catalogue but no recipe,
+  or only photos, is refused untouched (not even migrated).
 
 Everything goes through the same validation as the API (its request models, then the repositories)
 and photos through the upload pipeline, so seeded data is data the app itself could have written.
@@ -18,15 +24,16 @@ from pathlib import Path
 from recipeasy import db, photos
 from recipeasy.api.catalogue import IngredientIn
 from recipeasy.api.recipes import RecipeIn
+from recipeasy.config import Settings
 from recipeasy.repositories import catalogue as catalogue_repo
 from recipeasy.repositories import recipes as recipes_repo
 from recipeasy.seed_data import INGREDIENTS, RECIPES, RecipeSpec
 
-__all__ = ['INGREDIENTS', 'RECIPES', 'NotEmptyError', 'main', 'seed']
+__all__ = ['INGREDIENTS', 'RECIPES', 'RefusedError', 'check_target', 'main', 'seed']
 
 
-class NotEmptyError(Exception):
-    """The database already holds recipes, so seeding it would mix sample data into real data."""
+class RefusedError(Exception):
+    """The target is not a throwaway data dir, so seeding it could mix sample data into real data."""
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -38,23 +45,39 @@ def main(argv: list[str] | None = None) -> int:
         '--data-dir',
         required=True,
         type=Path,
-        help='The data dir to seed (created if missing). Never defaults to RECIPEASY_DATA_DIR.',
+        help='An absolute path to a new or empty directory. Never the configured RECIPEASY_DATA_DIR.',
     )
     args = parser.parse_args(argv)
-    data_dir = args.data_dir.resolve()
     try:
-        titles = seed(data_dir)
-    except NotEmptyError as exc:
+        titles = seed(args.data_dir)
+    except (RefusedError, OSError, sqlite3.Error, db.MigrationError, photos.PhotoError) as exc:
+        # A refusal, an unusable path or database: a message, not a traceback.
         print(f'recipeasy-seed: {exc}', file=sys.stderr)
         return 1
-    print(f'Seeded {len(titles)} recipes into {data_dir}:')
+    print(f'Seeded {len(titles)} recipes into {args.data_dir.resolve()}:')
     for title in titles:
         print(f'  - {title}')
     return 0
 
 
+def check_target(data_dir: Path) -> Path:
+    """Return the resolved target, or raise RefusedError if it may hold real data; reads, never writes."""
+    if not data_dir.is_absolute():
+        raise RefusedError(f'--data-dir must be an absolute path, got {str(data_dir)!r}')
+    resolved = data_dir.resolve()
+    if resolved == Settings().data_dir.resolve():
+        raise RefusedError(f'{resolved} is the configured data dir (RECIPEASY_DATA_DIR or <repo>/data); refusing')
+    if resolved.exists():
+        if not resolved.is_dir():
+            raise RefusedError(f'{resolved} exists and is not a directory')
+        if any(resolved.iterdir()):
+            raise RefusedError(f'{resolved} is not empty; seed only a new or empty, throwaway directory')
+    return resolved
+
+
 def seed(data_dir: Path) -> list[str]:
-    """Create or open the database in `data_dir`, add the sample ingredients and recipes; return the titles."""
+    """Create the database in a new or empty `data_dir`, add the sample ingredients and recipes; return the titles."""
+    data_dir = check_target(data_dir)
     data_dir.mkdir(parents=True, exist_ok=True)
     conn = db.open_database(data_dir)
     saved: list[str] = []
@@ -63,7 +86,8 @@ def seed(data_dir: Path) -> list[str]:
             # Checked inside the write transaction, so nothing can add a recipe between check and write.
             count = conn.execute('SELECT count(*) FROM recipe').fetchone()[0]
             if count:
-                raise NotEmptyError(f'{data_dir} already has recipes ({count}); seed only an empty, throwaway data dir')
+                # The dir was empty a moment ago; only a concurrent writer gets here.
+                raise RefusedError(f'{data_dir} already has recipes ({count}); refusing')
             for spec in INGREDIENTS:
                 if catalogue_repo.find_ingredient(conn, spec['name']) is None:
                     catalogue_repo.create_ingredient(conn, IngredientIn(**spec).to_domain(str(uuid.uuid4())))

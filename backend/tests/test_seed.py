@@ -6,12 +6,14 @@ are checked through the real app over the seeded dir, the way a developer would 
 
 import io
 import sqlite3
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
 from recipeasy import db, seed
+from recipeasy.config import REPO_ROOT, Settings
 from recipeasy.main import create_app
 
 EXPECTED_TITLES = ['Cocoa breakfast pancakes', 'Lemon thyme drizzle loaf', 'Plain oat biscuits']
@@ -118,7 +120,11 @@ def test_recipe_with_step_inputs_groups_optional_and_free_text_unit(client):
     assert {lines[i]['ingredient_name'] for i in first['input_line_ids']} == {'Granulated sugar', 'Lemon'}
     assert steps[1]['input_step_ids'] == [first['id']]
     assert (bake['duration_s'], bake['temperature'], bake['temperature_unit']) == (50 * 60, 180, 'C')
-    assert {lines[i]['ingredient_name'] for i in drizzle['input_line_ids']} == {'Powdered sugar', 'Fresh thyme'}
+    assert {lines[i]['ingredient_name'] for i in drizzle['input_line_ids']} == {
+        'Powdered sugar',
+        'Fresh thyme',
+        'Lemon',
+    }
     assert last['input_step_ids'] == [bake['id'], drizzle['id']]
 
     assert (recipe['work_time_s'], recipe['total_time_s'], recipe['complexity']) == (25 * 60, 90 * 60, 4)
@@ -180,24 +186,103 @@ def test_sources_are_only_example_com(client):
         assert source is None or source.startswith('https://example.com/')
 
 
+def tree(directory):
+    """Every file under `directory` with its bytes: a refused run must not write a single byte."""
+    return {str(p.relative_to(directory)): p.read_bytes() for p in sorted(directory.rglob('*')) if p.is_file()}
+
+
 def test_second_run_is_refused_and_leaves_the_data_unchanged(seeded, capsys):
-    before = snapshot(seeded)
+    before = tree(seeded)
     capsys.readouterr()
 
     assert seed.main(['--data-dir', str(seeded)]) == 1
 
-    assert 'already has recipes' in capsys.readouterr().err
-    assert snapshot(seeded) == before
+    assert 'not empty' in capsys.readouterr().err
+    assert tree(seeded) == before
 
 
-def test_refuses_a_database_with_any_recipe(data_dir, capsys):
+def test_refuses_a_dir_with_a_database_and_no_recipes(data_dir, capsys):
+    # A real data dir with a curated catalogue but no recipe yet must not get sample data mixed in.
     with TestClient(create_app(data_dir=data_dir)) as client:
-        assert client.post('/api/recipes', json={'title': 'Invented soup'}).status_code == 201
-    before = snapshot(data_dir)
+        assert client.post('/api/ingredients', json={'name': 'Invented spice'}).status_code == 201
+        assert client.get('/api/recipes').json() == []
+    before = tree(data_dir)
 
     assert seed.main(['--data-dir', str(data_dir)]) == 1
 
-    assert snapshot(data_dir) == before
+    assert 'not empty' in capsys.readouterr().err
+    assert tree(data_dir) == before
+
+
+def test_refuses_a_dir_holding_only_photos(data_dir):
+    (data_dir / 'photos').mkdir(parents=True)
+    (data_dir / 'photos' / 'kept.jpg').write_bytes(b'invented')
+
+    assert seed.main(['--data-dir', str(data_dir)]) == 1
+
+    assert tree(data_dir) == {str(Path('photos') / 'kept.jpg'): b'invented'}
+
+
+def test_seeds_an_existing_empty_dir(data_dir):
+    data_dir.mkdir()
+
+    assert seed.main(['--data-dir', str(data_dir)]) == 0
+
+    assert (data_dir / db.DATABASE_FILENAME).is_file()
+
+
+def test_refuses_the_configured_data_dir_even_when_empty(tmp_path, monkeypatch, capsys):
+    real = tmp_path / 'real-data'
+    monkeypatch.setenv('RECIPEASY_DATA_DIR', str(real))
+    # Spelled differently, it is still the same dir once resolved.
+    spelled = tmp_path / 'other' / '..' / 'real-data'
+
+    assert seed.main(['--data-dir', str(spelled)]) == 1
+
+    assert 'RECIPEASY_DATA_DIR' in capsys.readouterr().err
+    assert not real.exists()
+
+
+def test_refuses_the_default_repo_data_dir(monkeypatch, capsys):
+    monkeypatch.delenv('RECIPEASY_DATA_DIR')
+    # The repo-root .env could also set it; point the settings at a file that does not exist.
+    monkeypatch.setitem(Settings.model_config, 'env_file', None)
+
+    assert seed.main(['--data-dir', str(REPO_ROOT / 'data')]) == 1
+
+    assert 'RECIPEASY_DATA_DIR' in capsys.readouterr().err
+
+
+def test_refuses_a_relative_data_dir(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+
+    assert seed.main(['--data-dir', 'sample']) == 1
+
+    assert 'absolute' in capsys.readouterr().err
+    assert not (tmp_path / 'sample').exists()
+
+
+def test_a_file_path_is_a_clean_error(tmp_path, capsys):
+    target = tmp_path / 'a-file'
+    target.write_text('invented')
+
+    assert seed.main(['--data-dir', str(target)]) == 1
+
+    err = capsys.readouterr().err
+    assert err.startswith('recipeasy-seed: ')
+    assert 'Traceback' not in err
+    assert target.read_text() == 'invented'
+
+
+def test_a_database_error_is_a_clean_error(data_dir, monkeypatch, capsys):
+    def broken(_data_dir):
+        raise sqlite3.DatabaseError('file is not a database')
+
+    monkeypatch.setattr(seed.db, 'open_database', broken)
+
+    assert seed.main(['--data-dir', str(data_dir)]) == 1
+
+    assert capsys.readouterr().err == 'recipeasy-seed: file is not a database\n'
 
 
 def test_data_dir_is_required(capsys, tmp_path, monkeypatch):

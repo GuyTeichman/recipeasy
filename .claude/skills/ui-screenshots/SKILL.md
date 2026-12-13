@@ -25,7 +25,7 @@ branch are public.
 
 ```bash
 shots=$(mktemp -d)
-(cd backend && uv run recipeasy-seed --data-dir "$shots")   # refuses a dir that already has recipes
+(cd backend && uv run recipeasy-seed --data-dir "$shots")   # absolute path to a new or empty dir only
 (cd backend && RECIPEASY_DATA_DIR="$shots" uv run recipeasy)
 ```
 

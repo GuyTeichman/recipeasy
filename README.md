@@ -26,11 +26,12 @@ uv run recipeasy              # serves http://127.0.0.1:8000/api/health
 ```
 
 To work against sample data instead of your own, seed a throwaway data dir with invented recipes
-and point the server at it. `--data-dir` is required (there is no fallback to `RECIPEASY_DATA_DIR`),
-and a database that already has recipes is refused:
+and point the server at it. So that it can never touch real data, `--data-dir` is required (there is
+no fallback to `RECIPEASY_DATA_DIR`) and must be an absolute path to a directory that does not exist
+yet or is empty; the configured data dir (`RECIPEASY_DATA_DIR`, or `./data`) is refused even when empty:
 
 ```bash
-dev=$(mktemp -d)                              # anywhere outside the repo; never ./data
+dev=$(mktemp -d)                              # a new, empty dir outside the repo
 uv run recipeasy-seed --data-dir "$dev"
 RECIPEASY_DATA_DIR="$dev" uv run recipeasy
 ```

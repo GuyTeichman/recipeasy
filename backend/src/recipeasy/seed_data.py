@@ -10,7 +10,6 @@ ingredient by name or alias (`'ingredient': 'Egg'`) instead of by id, and a spec
 """
 
 import io
-from collections.abc import Callable
 from typing import Any
 
 from PIL import Image, ImageDraw
@@ -57,8 +56,6 @@ def loaf_photo() -> bytes:
     image.save(buffer, 'JPEG', quality=90)
     return buffer.getvalue()
 
-
-PhotoMaker = Callable[[], bytes]
 
 RECIPES: list[RecipeSpec] = [
     {
@@ -183,7 +180,7 @@ RECIPES: list[RecipeSpec] = [
             },
             {
                 'text': 'Stir the lemon juice, powdered sugar and thyme leaves into a thin drizzle.',
-                'input_lines': [6, 7],
+                'input_lines': [2, 6, 7],
             },
             {
                 'text': 'Prick the warm loaf all over and spoon the drizzle over it; cool in the tin.',
