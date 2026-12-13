@@ -10,6 +10,7 @@ from typing import Literal
 from recipeasy.domain.catalogue import Ingredient, Tag
 from recipeasy.domain.errors import InvalidFieldError
 from recipeasy.domain.names import name_key
+from recipeasy.domain.ranges import quantity_text_problem
 from recipeasy.domain.units import Quantity, UnitError, get_unit, normalise
 
 __all__ = ['IngredientLine', 'ItemSize', 'Recipe', 'Step', 'normalise_line', 'validate_recipe']
@@ -160,6 +161,9 @@ def _validate_lines(lines: tuple[IngredientLine, ...]) -> None:
             )
         if line.item_size is not None and line.ingredient_id is None:
             raise InvalidFieldError(('lines', index, 'item_size'), 'only an ingredient line has an item size')
+        # Display and scaling read a range's low end from the typed text: stale text would show wrong amounts.
+        if (problem := quantity_text_problem(line.quantity_text, line.quantity)) is not None:
+            raise InvalidFieldError(('lines', index, 'quantity_text'), problem)
 
 
 def _validate_steps(steps: tuple[Step, ...], line_ids: set[str]) -> None:

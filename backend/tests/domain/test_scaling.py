@@ -249,6 +249,7 @@ def test_counted_range_with_fractional_low_end_is_flagged(text, high, factor):
         ('½-1', 1, 2),  # 1/2-1 x 2 = 1-2
         ('1½ to 3', 3, 2),  # 1 1/2 to 3 x 2 = 3-6
         ('2.5-3', 3, 2),  # 2.5-3 x 2 = 5-6
+        ('1,5-2', 2, 2),  # decimal comma: 1.5-2 x 2 = 3-4
     ],
 )
 def test_counted_range_with_whole_ends_is_not_flagged(text, high, factor):
@@ -266,11 +267,47 @@ def test_counted_range_low_end_uses_cumulative_factor():
     assert twice.flags == (ScalingFlag(FlagTarget.LINE, 'l-eggs', FlagReason.FRACTIONAL_COUNT),)
 
 
-@pytest.mark.parametrize('text', ['1,5-2', 'one to 2', '2 or 3-ish', 'a-2'])
+@pytest.mark.parametrize('text', ['1,000-2,000', 'one to 2', '2 or 3-ish', 'a-2'])
 def test_counted_range_that_cannot_be_read_is_flagged(text):
     # Can't tell where the low end lands, so say so rather than pass it as clean.
     result = scale(eggs(text, 2), 2, leavening_ingredient_ids=LEAVENERS)
     assert result.flags == (ScalingFlag(FlagTarget.LINE, 'l-eggs', FlagReason.UNREADABLE_RANGE),)
+
+
+@pytest.mark.parametrize(
+    ('quantity', 'unit', 'text'),
+    [
+        (2, 'cup', 'about 1-2 cups'),
+        (1, 'cup', '.5-1'),
+        (1, 'cup', '~1/2-1'),
+        (300, 'g', 'roughly 250-300'),
+        (2, 'tbsp', 'a-2'),
+        # A low end above the high end: not a range anyone meant.
+        (2, 'egg', '3-2'),
+        (800, 'g', '1500-800'),
+    ],
+)
+def test_unreadable_range_is_flagged_whatever_the_unit(quantity, unit, text):
+    recipe = replace(cookies(), steps=(), lines=(line('l-x', 0, quantity, unit, 'x', text=text),))
+    result = scale(recipe, 2, leavening_ingredient_ids=LEAVENERS)
+    assert by_id(result.recipe)['l-x'].quantity == approx(quantity * 2)  # still scaled
+    assert result.flags == (ScalingFlag(FlagTarget.LINE, 'l-x', FlagReason.UNREADABLE_RANGE),)
+
+
+@pytest.mark.parametrize(
+    ('quantity', 'unit', 'text', 'factor'),
+    [
+        (1.5, 'cup', '1-1/2 cups', 2),  # one and a half cups, not 1 to ½
+        (2, 'cup', '1-1/2 - 2 cups', 2),
+        (1.5, 'egg', '1-1/2', 2),  # 1½ eggs x 2 = 3: whole, and not a range 1-½ (2-1 after scaling)
+        (300, 'g', '250g-300g', 1.5),
+        (2, 'egg', '2-2', 1 / 3),  # equal ends stay equal through float error: 2/3-2/3 is fractional, not unreadable
+    ],
+)
+def test_readable_ranges_and_mixed_numbers_are_not_unreadable(quantity, unit, text, factor):
+    recipe = replace(cookies(), steps=(), lines=(line('l-x', 0, quantity, unit, 'x', text=text),))
+    flags = scale(recipe, factor, leavening_ingredient_ids=LEAVENERS).flags
+    assert ScalingFlag(FlagTarget.LINE, 'l-x', FlagReason.UNREADABLE_RANGE) not in flags
 
 
 def test_hyphen_in_a_word_is_not_a_range():
@@ -532,44 +569,3 @@ def test_domain_module_has_no_framework_or_db_imports(module):
         'recipeasy',
         '__future__',
     }
-
-
-# ---- quantity text consistent with quantity (checked on save) ----
-
-
-@pytest.mark.parametrize(
-    ('text', 'quantity'),
-    [
-        ('2-3', 3),  # a range's high end is the quantity
-        ('1 1/2-2 cups', 2),  # trailing words are fine
-        ('\u00bd\u20131', 1),  # vulgar fraction low end, en dash
-        ('1 to 2', 2.0000000001),  # within float tolerance
-        ('2-2', 2),  # low end equal to high end
-        ('150', 150),
-        ('150 g', 150),
-        ('1 1/2 cups', 1.5),
-        ('1\u00bd', 1.5),
-        ('1/3', 0.333333333),  # 1/3 = 0.3333333333..., a client rounding it to 9 places is fine
-        ('a pinch', None),  # free text: accepted as is
-        ('to taste', 5),
-        (None, 2),
-        (None, None),
-    ],
-)
-def test_consistent_quantity_text_has_no_problem(text, quantity):
-    assert scaling.quantity_text_problem(text, quantity) is None
-
-
-@pytest.mark.parametrize(
-    ('text', 'quantity', 'message'),
-    [
-        ('2-3', 2, 'high end'),  # high end 3, quantity 2: stale after an edit
-        ('2-3', None, 'high end'),
-        ('3-2', 2, 'low end'),  # low end 3 above high end 2
-        ('2', 3, 'reads 2'),
-        ('1 1/2 cups', 2, 'reads 1.5'),
-        ('2', None, 'reads 2'),
-    ],
-)
-def test_inconsistent_quantity_text_is_a_problem(text, quantity, message):
-    assert message in scaling.quantity_text_problem(text, quantity)

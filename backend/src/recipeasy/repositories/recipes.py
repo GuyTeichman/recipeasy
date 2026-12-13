@@ -14,7 +14,6 @@ from recipeasy.domain.catalogue import Tag
 from recipeasy.domain.errors import CycleError, InUseError, InvalidFieldError, NotFoundError
 from recipeasy.domain.names import name_key
 from recipeasy.domain.recipe import IngredientLine, Recipe, Step, normalise_line, validate_recipe
-from recipeasy.domain.scaling import quantity_text_problem
 from recipeasy.repositories import catalogue
 
 # Everything a client writes. `photo` is not among them: photo upload (#18) sets it, and an update keeps it.
@@ -121,10 +120,6 @@ def delete_recipe(conn: sqlite3.Connection, recipe_id: str) -> None:
 def _check(conn: sqlite3.Connection, recipe: Recipe, minted_ids: Collection[str]) -> None:
     """Refuse the save, naming the field, before anything is written."""
     validate_recipe(recipe)
-    # Here rather than in validate_recipe: scaling imports recipe, so recipe cannot import scaling.
-    for index, line in enumerate(recipe.lines):
-        if (problem := quantity_text_problem(line.quantity_text, line.quantity)) is not None:
-            raise InvalidFieldError(('lines', index, 'quantity_text'), problem)
     _check_ids(conn, recipe.id, 'ingredient_line', 'lines', 'line', recipe.lines, minted_ids)
     _check_ids(conn, recipe.id, 'step', 'steps', 'step', recipe.steps, minted_ids)
     for index, line in enumerate(recipe.lines):

@@ -480,3 +480,28 @@ def test_put_with_stale_range_text_is_422_on_quantity_text(client, egg):
     saved = client.put(f'/api/recipes/{created["id"]}', json=body).json()
     # 4 bantam eggs at the default size m: 4 * 40 g = 160 g
     assert (saved['lines'][0]['quantity_text'], saved['lines'][0]['normalised_quantity']) == ('3-4', 160)
+
+
+@pytest.mark.parametrize(
+    ('text', 'quantity', 'unit'),
+    [
+        ('1,5', 1.5, 'kg'),  # decimal comma
+        ('0,5 l', 0.5, 'l'),
+        ('1-1/2 cups', 1.5, 'cups'),  # US hyphenated mixed number
+        ('100g-150g', 150, 'g'),  # unit on both ends; the high end is the quantity
+        ('1,000', 1000, 'g'),  # a thousand or one: unreadable, so accepted as free text
+        ('1.000 g', 1000, 'g'),
+    ],
+)
+def test_quantity_text_read_with_confidence_or_not_at_all_is_saved(client, ghee, text, quantity, unit):
+    created = post_recipe(client, lines=[line(ghee['id'], quantity, unit, quantity_text=text)])
+    assert (created['lines'][0]['quantity_text'], created['lines'][0]['quantity']) == (text, quantity)
+
+
+@pytest.mark.parametrize(('text', 'quantity'), [('3 cups', 2), ('1-2', 5)])
+def test_quantity_text_confidently_disagreeing_is_refused(client, ghee, text, quantity):
+    response = client.post(
+        '/api/recipes', json={'title': 'Tart', 'lines': [line(ghee['id'], quantity, 'cups', quantity_text=text)]}
+    )
+    assert response.status_code == 422
+    assert response.json()['detail'][0]['loc'] == ['body', 'lines', 0, 'quantity_text']
