@@ -96,7 +96,7 @@ def view_recipe(
     factor: Factor = None,
     yield_amount: YieldAmount = None,
     yield_unit: Annotated[str | None, Query(description="Default: the recipe's own yield unit")] = None,
-    units: DisplayPreference = DisplayPreference.AS_ENTERED,
+    units: DisplayPreference = DisplayPreference.METRIC_WEIGHT,
 ) -> RecipeView:
     """Show a recipe scaled by `factor` or to a target yield (not both), its quantities in `units`."""
     recipe = repo.get_recipe(conn, recipe_id)

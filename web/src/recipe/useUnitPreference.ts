@@ -7,14 +7,14 @@ function isPreference(value: unknown): value is DisplayPreference {
   return Object.values(DisplayPreference).includes(value as DisplayPreference);
 }
 
-/** The stored preference; as entered when none is stored, the stored one is unknown, or storage is off. */
+/** The stored preference; metric weight when none is stored, the stored one is unknown, or storage is off. */
 export function readUnitPreference(): DisplayPreference {
   try {
     const stored = localStorage.getItem(UNIT_PREFERENCE_KEY);
-    return isPreference(stored) ? stored : DisplayPreference.as_entered;
+    return isPreference(stored) ? stored : DisplayPreference.metric_weight;
   } catch {
     // Storage can throw (disabled, private mode); the default is still usable.
-    return DisplayPreference.as_entered;
+    return DisplayPreference.metric_weight;
   }
 }
 
