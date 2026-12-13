@@ -56,6 +56,13 @@ must be the typed form of `quantity` and `unit` (see `ranges`): its numbers are 
 - "1-1/2" is the US way of writing one and a half, not the range 1 to ½.
 - A bare count ("3 lemons", no unit) is shown as a number alone ("4½"); the ingredient name
   supplies the noun. Converted to grams it gets its unit ("300 g").
+- A sub-recipe multiple (unit "x") is shown as times the batch, "3×", to 0.01 with trailing zeros
+  dropped ("2.5×", "0.75×", "<0.01×"), and never converted: a batch is not a count, so 0.75× must
+  not round to 1.
+- A unit the table does not know ("cans") is shown only once scaling has scaled it, which it does
+  for a sub-recipe line in its sub-recipe's own yield unit ("6 cookies" of 24 cookies, x 1.5 ->
+  "9 cookies"): the number is rounded as a count (whole or ½) and the unit kept as typed. Unscaled,
+  such a line raises UnknownUnitError: its typed text is still current, so show that.
 """
 
 import math
@@ -75,6 +82,7 @@ from recipeasy.domain.units import (
     MissingWeightPerItemError,
     Quantity,
     Unit,
+    UnknownUnitError,
     convert,
     get_unit,
 )
@@ -122,6 +130,8 @@ class DisplayRange:
 _KILOGRAM = get_unit('kg')
 _PIECE = get_unit('piece')
 _LITRE = get_unit('l')
+# Not in the unit table, which holds only what converts; built here for showing a sub-recipe multiple.
+_MULTIPLE = Unit('x', Dimension.COUNT, 1.0)
 
 # (singular, plural) display labels by canonical unit name.
 _LABELS: dict[str, tuple[str, str]] = {
@@ -196,14 +206,22 @@ def display_line(
 ) -> DisplayQuantity | DisplayRange | None:
     """Show a line's current amount, scaled ranges included; None for an unmeasured line ("to taste").
 
-    A line that is not a range is shown exactly as `display_quantity` shows its quantity. A unit
-    the unit table does not know ("cans") raises UnknownUnitError: scaling never changes such a
-    line, so its typed text is still current.
+    A line that is not a range is shown exactly as `display_quantity` shows its quantity. A sub-recipe
+    multiple is shown as "3×". A unit the unit table does not know ("cans") raises UnknownUnitError
+    while the line is unscaled (its typed text is still current); once scaled, which happens only to a
+    sub-recipe line in its sub-recipe's yield unit, it is shown as a count in that unit ("9 cookies").
     """
     if line.quantity is None:
         return None
     bare = line.unit is None or not line.unit.strip()
-    unit = _PIECE if bare else get_unit(line.unit)
+    if line.sub_recipe_id is not None and not bare and line.unit.strip().lower() == _MULTIPLE.name:
+        return _format_multiple(line.quantity)
+    try:
+        unit = _PIECE if bare else get_unit(line.unit)
+    except UnknownUnitError:
+        if line.scaled_by == 1:
+            raise
+        return _format_free_text(line.quantity, line.unit.strip())
     high = _format(*_convert(Quantity(line.quantity, unit), preference, density, weight_per_item))
     low_end = scaled_low_end(line.quantity_text, line.quantity, line.scaled_by)
     if low_end is not None and math.isnan(low_end):
@@ -224,6 +242,29 @@ def display_line(
     return DisplayRange(low=low, high=high, text=text, note=high.note)
 
 
+def _format_multiple(amount: float) -> DisplayQuantity:
+    """A batch multiple to 0.01: "3×", "0.75×"; a nonzero one below that is "<0.01×"."""
+    _require_amount(amount)
+    rounded = _round_half_up(amount, '0.01')
+    if rounded == 0 and amount > 0:
+        return DisplayQuantity(amount=0.01, unit=_MULTIPLE, text='<0.01\u00d7', less_than=True)
+    return DisplayQuantity(amount=float(rounded), unit=_MULTIPLE, text=f'{_decimal_text(float(rounded))}\u00d7')
+
+
+def _format_free_text(amount: float, unit_text: str) -> DisplayQuantity:
+    """A scaled count in a free-text unit, kept as typed: "9 cookies", "7½ Cookies"."""
+    _require_amount(amount)
+    unit = Unit(unit_text, Dimension.COUNT, 1.0)
+    shown = _format_fraction(Quantity(amount, unit), _HALVES, None)
+    # Rebuilt from the number so a typed unit is never swapped for a table label.
+    return replace(shown, text=f'{shown.text.split(" ", 1)[0]} {unit_text}')
+
+
+def _require_amount(amount: float) -> None:
+    if not (math.isfinite(amount) and amount >= 0):
+        raise ValueError(f'amount must be finite and not negative, got {amount!r}')
+
+
 def _unlabelled(shown: DisplayQuantity) -> DisplayQuantity:
     """A bare count without the placeholder 'piece' label; converted amounts keep their unit."""
     if shown.unit != _PIECE:
@@ -235,8 +276,7 @@ def _convert(
     quantity: Quantity, preference: DisplayPreference, density: float | None, weight_per_item: float | None
 ) -> tuple[Quantity, DisplayNote | None]:
     """The quantity in the preferred unit, or as entered with a note saying why it could not be."""
-    if not (math.isfinite(quantity.amount) and quantity.amount >= 0):
-        raise ValueError(f'amount must be finite and not negative, got {quantity.amount!r}')
+    _require_amount(quantity.amount)
     target = _preferred_unit(quantity.unit.dimension, preference)
     if target is None:
         return quantity, None

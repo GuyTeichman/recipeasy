@@ -14,7 +14,7 @@ from recipeasy.domain.catalogue import Tag
 from recipeasy.domain.errors import CycleError, InUseError, InvalidFieldError, NotFoundError
 from recipeasy.domain.names import name_key
 from recipeasy.domain.recipe import IngredientLine, Recipe, Step, validate_recipe
-from recipeasy.domain.scaling import IncompatibleYieldError, NoYieldError, sub_recipe_factor
+from recipeasy.domain.scaling import IncompatibleYieldError, NoYieldError, ScaledTree, scale_tree, sub_recipe_factor
 from recipeasy.repositories import catalogue
 from recipeasy.repositories.lines import normalised_columns
 
@@ -62,6 +62,21 @@ def list_recipes(conn: sqlite3.Connection) -> list[Recipe]:
     """Return every recipe, ordered by the name key of its title."""
     # Sorted in Python: the name key folds case and accents beyond ASCII, which COLLATE NOCASE does not.
     return sorted(_load_recipes(conn, '', ()), key=lambda recipe: (name_key(recipe.title), recipe.id))
+
+
+def scale_recipe(conn: sqlite3.Connection, recipe_id: str, factor: float) -> ScaledTree:
+    """Return the recipe scaled by `factor` with its sub-recipes (`scaling.scale_tree`); NotFoundError if missing."""
+    loaded: dict[str, Recipe] = {}
+
+    def load(sub_recipe_id: str) -> Recipe:
+        # A sub-recipe used in several places is read once.
+        if sub_recipe_id not in loaded:
+            loaded[sub_recipe_id] = get_recipe(conn, sub_recipe_id)
+        return loaded[sub_recipe_id]
+
+    recipe = get_recipe(conn, recipe_id)
+    leaveners = catalogue.leavening_ingredient_ids(conn)
+    return scale_tree(recipe, factor, load, leavening_ingredient_ids=leaveners)
 
 
 def create_recipe(conn: sqlite3.Connection, recipe: Recipe, *, minted_ids: Collection[str]) -> Recipe:

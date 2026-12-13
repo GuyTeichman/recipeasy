@@ -25,6 +25,7 @@ import type {
   CategoryOut,
   CategoryReplace,
   ErrorMessage,
+  GetScaledRecipeParams,
   HTTPValidationError,
   Health200,
   IngredientIn,
@@ -35,6 +36,7 @@ import type {
   RecipeOut,
   RecipeReplace,
   RecipeSummaryOut,
+  ScaledRecipeOut,
 } from './recipeasy.schemas';
 
 const getHeaders = (
@@ -2321,3 +2323,204 @@ export const useDeleteRecipe = <
 > => {
   return useMutation(getDeleteRecipeMutationOptions(options), queryClient);
 };
+
+export const getGetScaledRecipeUrl = (recipeId: string, params: GetScaledRecipeParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/recipes/${recipeId}/scaled?${stringifiedParams}`
+    : `/api/recipes/${recipeId}/scaled`;
+};
+
+/**
+ * Read a recipe scaled by `factor`, each sub-recipe scaled by its share, with what needs a cook's review.
+ *
+ * Nothing is stored. 409 if sub-recipes are nested too deep or too many to follow, or if a scaled amount
+ * or factor is out of range.
+ * @summary Get Scaled Recipe
+ */
+export const getScaledRecipe = async (
+  recipeId: string,
+  params: GetScaledRecipeParams,
+  options?: RequestInit,
+): Promise<ScaledRecipeOut> => {
+  const res = await fetch(getGetScaledRecipeUrl(recipeId, params), {
+    ...options,
+    method: 'GET',
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: ScaledRecipeOut; status?: number } =
+      new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: ScaledRecipeOut = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export const getGetScaledRecipeQueryKey = (recipeId: string, params?: GetScaledRecipeParams) => {
+  const queryKey = [`/api/recipes/${recipeId}/scaled`, ...(params ? [params] : [])] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getScaledRecipe>>,
+    globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number }
+  >;
+};
+
+export const getGetScaledRecipeQueryOptions = <
+  TData = Awaited<ReturnType<typeof getScaledRecipe>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  params: GetScaledRecipeParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getScaledRecipe>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetScaledRecipeQueryKey(recipeId, params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getScaledRecipe>>> = ({ signal }) =>
+    getScaledRecipe(recipeId, params, { signal, ...fetchOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: recipeId !== null && recipeId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof getScaledRecipe>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getScaledRecipe>>, TError>;
+  };
+};
+
+export type GetScaledRecipeQueryResult = NonNullable<Awaited<ReturnType<typeof getScaledRecipe>>>;
+export type GetScaledRecipeQueryError = globalThis.Error & {
+  info?: ErrorMessage | HTTPValidationError;
+  status?: number;
+};
+
+/**
+ * Read a recipe scaled by `factor`, each sub-recipe scaled by its share, with what needs a cook's review.
+ *
+ * Nothing is stored. 409 if sub-recipes are nested too deep or too many to follow, or if a scaled amount
+ * or factor is out of range.
+ * @summary Get Scaled Recipe
+ */
+export function useGetScaledRecipe<
+  TData = Awaited<ReturnType<typeof getScaledRecipe>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  params: GetScaledRecipeParams,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof getScaledRecipe>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getScaledRecipe>>,
+          TError,
+          Awaited<ReturnType<typeof getScaledRecipe>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getScaledRecipe>>, TError>;
+};
+/**
+ * Read a recipe scaled by `factor`, each sub-recipe scaled by its share, with what needs a cook's review.
+ *
+ * Nothing is stored. 409 if sub-recipes are nested too deep or too many to follow, or if a scaled amount
+ * or factor is out of range.
+ * @summary Get Scaled Recipe
+ */
+export function useGetScaledRecipe<
+  TData = Awaited<ReturnType<typeof getScaledRecipe>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  params: GetScaledRecipeParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getScaledRecipe>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getScaledRecipe>>,
+          TError,
+          Awaited<ReturnType<typeof getScaledRecipe>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getScaledRecipe>>, TError>;
+};
+/**
+ * Read a recipe scaled by `factor`, each sub-recipe scaled by its share, with what needs a cook's review.
+ *
+ * Nothing is stored. 409 if sub-recipes are nested too deep or too many to follow, or if a scaled amount
+ * or factor is out of range.
+ * @summary Get Scaled Recipe
+ */
+export function useGetScaledRecipe<
+  TData = Awaited<ReturnType<typeof getScaledRecipe>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  params: GetScaledRecipeParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getScaledRecipe>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getScaledRecipe>>, TError>;
+};
+/**
+ * Read a recipe scaled by `factor`, each sub-recipe scaled by its share, with what needs a cook's review.
+ *
+ * Nothing is stored. 409 if sub-recipes are nested too deep or too many to follow, or if a scaled amount
+ * or factor is out of range.
+ * @summary Get Scaled Recipe
+ */
+export function useGetScaledRecipe<
+  TData = Awaited<ReturnType<typeof getScaledRecipe>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  params: GetScaledRecipeParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getScaledRecipe>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getScaledRecipe>>, TError>;
+} {
+  const queryOptions = getGetScaledRecipeQueryOptions(recipeId, params, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getScaledRecipe>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}

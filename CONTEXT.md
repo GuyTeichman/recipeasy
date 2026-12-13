@@ -15,7 +15,7 @@ is settled or sharpened.
 | **Leavening** | An ingredient that makes a dough or batter rise (baking soda, baking powder). Set once on the catalogue ingredient as yes/no, defaulting to no. It is not a flag, because "not a leavening" is a safe default. Scaling flags leavening lines because they don't scale linearly. |
 | **Tin size** | Free text on a recipe naming the tin or pan it is made in ("23 cm round"). Scaling flags it for review whenever the factor is not 1. |
 | **Item size** | The size of a counted item on a line: `s`, `m`, `l`, `xl`, or `each` for unsized items (a garlic clove). An ingredient has a weight per item size and may have a default size; a line with no size uses that default, else `each`. A missing weight is reported, never guessed. |
-| **Sub-recipe** | A recipe used as an ingredient line of another recipe, optionally naming one of its variants. |
+| **Sub-recipe** | A recipe used as an ingredient line of another recipe, optionally naming one of its variants. Scaling passes down: a sub-recipe is made (parent factor × the line's factor) times, and a sub-recipe whose factor cannot be worked out is shown unscaled and flagged, never guessed. |
 | **Normalised quantity** | A quantity converted to grams or millilitres; all conversion and scaling start from it. |
 | **Unit** | What a quantity is measured in: mass (g, kg, oz, lb), volume (ml, l, tsp, tbsp, cup, fl oz, pint — US and UK distinct; unqualified means US) or count (piece, clove, egg). |
 | **Density** | An ingredient's grams per millilitre; the only bridge between volume and weight. Missing means "can't convert", never a guess. |

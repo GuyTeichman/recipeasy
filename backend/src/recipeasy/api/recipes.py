@@ -3,7 +3,7 @@
 import uuid
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, HTTPException, Query, Response
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from recipeasy.api.deps import Connection
@@ -12,7 +12,7 @@ from recipeasy.domain.catalogue import ItemSize, Tag
 from recipeasy.domain.errors import InvalidFieldError
 from recipeasy.domain.names import name_key
 from recipeasy.domain.recipe import IngredientLine, Recipe, Step
-from recipeasy.domain.scaling import ScalingError, sub_recipe_factor
+from recipeasy.domain.scaling import FlagReason, FlagTarget, ScaledTree, ScalingError, sub_recipe_factor
 from recipeasy.repositories import recipes as repo
 
 router = APIRouter(prefix='/api', tags=['recipes'])
@@ -111,6 +111,10 @@ class LineOut(BaseModel):
     prep_note: str | None
     normalised_quantity: float | None = Field(description='In grams or millilitres; null when unknown')
     normalised_unit: Literal['g', 'ml'] | None
+    scaled_by: float = Field(
+        description='How many times `quantity` (and `normalised_quantity`) has been scaled since it was typed: '
+        '1 for a stored line. Once it is not 1, `quantity_text` is out of date; show `quantity` and `unit`'
+    )
     sub_recipe_factor: float | None = Field(
         description="How many times the line takes its sub-recipe: a multiple ('x') as is, an amount divided by "
         "the sub-recipe's current yield. Null for an ingredient line, and for a sub-recipe line whose amount the "
@@ -343,6 +347,7 @@ class RecipeOut(RecipeSummaryOut):
                     prep_note=line.prep_note,
                     normalised_quantity=line.normalised_quantity,
                     normalised_unit=line.normalised_unit,
+                    scaled_by=line.scaled_by,
                     sub_recipe_factor=_factor(line),
                 )
                 for line in recipe.lines
@@ -362,6 +367,47 @@ class RecipeOut(RecipeSummaryOut):
         )
 
 
+class ScalingFlagOut(BaseModel):
+    """One scaled value a cook should review; `target_id` is the id of the line, step or recipe it is on."""
+
+    target: FlagTarget
+    target_id: Id
+    reason: FlagReason = Field(
+        description='fractional_count, leavening, unreadable_range: scaled, but check it. unknown_unit: the line was '
+        'left unscaled. tin_size, step_needs_review: unchanged, but may not fit the new batch. '
+        'unknown_sub_recipe_factor: on a sub-recipe line whose factor cannot be worked out; that sub-recipe is shown '
+        'unscaled'
+    )
+
+
+class ScaledRecipeOut(BaseModel):
+    """A recipe scaled by a factor, with each of its sub-recipes scaled in turn."""
+
+    line_id: Id | None = Field(description='The sub-recipe line this recipe is scaled for; null at the top')
+    factor: float | None = Field(
+        description='How many times this recipe is made, counted from the top. Null when it cannot be worked out '
+        '(the line above is flagged unknown_sub_recipe_factor): the recipe is then shown as stored'
+    )
+    recipe: RecipeOut = Field(description='Its lines and yield scaled by `factor`; steps and tin as stored')
+    flags: list[ScalingFlagOut] = Field(description="This recipe's own flags: lines, then tin, then steps")
+    sub_recipes: list['ScaledRecipeOut'] = Field(description='One per sub-recipe line, in line order')
+
+    @classmethod
+    def from_domain(cls, tree: ScaledTree) -> 'ScaledRecipeOut':
+        """Describe a scaled recipe tree."""
+        return cls(
+            line_id=tree.line_id,
+            factor=tree.factor,
+            recipe=RecipeOut.from_domain(tree.recipe),
+            flags=[ScalingFlagOut(target=f.target, target_id=f.target_id, reason=f.reason) for f in tree.flags],
+            sub_recipes=[cls.from_domain(node) for node in tree.sub_recipes],
+        )
+
+
+MIN_SCALE_FACTOR = 0.001
+MAX_SCALE_FACTOR = 1000
+
+
 @router.get('/recipes')
 def list_recipes(conn: Connection) -> list[RecipeSummaryOut]:
     """List every recipe, ordered by title, without lines and steps."""
@@ -379,6 +425,32 @@ def create_recipe(conn: Connection, body: RecipeIn) -> RecipeOut:
 def get_recipe(conn: Connection, recipe_id: str) -> RecipeOut:
     """Read one recipe with its lines, steps and tags."""
     return RecipeOut.from_domain(repo.get_recipe(conn, recipe_id))
+
+
+@router.get('/recipes/{recipe_id}/scaled', responses=NOT_FOUND | CONFLICT)
+def get_scaled_recipe(
+    conn: Connection,
+    recipe_id: str,
+    factor: Annotated[
+        float,
+        Query(
+            ge=MIN_SCALE_FACTOR,
+            le=MAX_SCALE_FACTOR,
+            allow_inf_nan=False,
+            description='Scale factor: 1.5 makes one and a half times',
+        ),
+    ],
+) -> ScaledRecipeOut:
+    """Read a recipe scaled by `factor`, each sub-recipe scaled by its share, with what needs a cook's review.
+
+    Nothing is stored. 409 if sub-recipes are nested too deep or too many to follow, or if a scaled amount
+    or factor is out of range.
+    """
+    try:
+        tree = repo.scale_recipe(conn, recipe_id, factor)
+    except ScalingError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return ScaledRecipeOut.from_domain(tree)
 
 
 @router.put('/recipes/{recipe_id}', responses=NOT_FOUND | CONFLICT)
