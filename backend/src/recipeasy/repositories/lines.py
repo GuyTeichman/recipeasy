@@ -4,6 +4,7 @@ Its own module so both the recipe repository (saving lines) and the catalogue re
 an ingredient's weights or default size) can use it without importing each other.
 """
 
+import math
 import sqlite3
 
 from recipeasy import db
@@ -12,9 +13,15 @@ from recipeasy.domain.recipe import IngredientLine, normalise_line
 
 
 def normalised_columns(line: IngredientLine, ingredient: Ingredient | None) -> tuple[float | None, str | None]:
-    """The line's `normalised_quantity` and `normalised_unit` columns; both None when unknown."""
+    """The line's `normalised_quantity` and `normalised_unit` columns; both None when unknown.
+
+    An amount too large for a float (1e308 lb in grams) is unknown too, never stored as infinity.
+    Saving a recipe refuses such a line; this keeps an ingredient's new weight from storing one.
+    """
     normalised = normalise_line(line, ingredient)
-    return (normalised.amount, normalised.unit.name) if normalised is not None else (None, None)
+    if normalised is None or not math.isfinite(normalised.amount):
+        return (None, None)
+    return (normalised.amount, normalised.unit.name)
 
 
 def renormalise_lines(conn: sqlite3.Connection, ingredient: Ingredient) -> None:

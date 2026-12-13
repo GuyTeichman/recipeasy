@@ -492,11 +492,79 @@ def test_amount_the_sub_recipe_yield_cannot_convert_to_is_422_on_the_unit(client
     assert 'Shortbread' in error['msg'] and 'cookies' in error['msg']
 
 
-def test_sub_recipe_line_without_a_quantity_is_422(client):
-    cream = post_recipe(client, 'Cream', yield_quantity=1, yield_unit='kg')
-    response = client.post('/api/recipes', json={'title': 'Cake', 'lines': [{'sub_recipe_id': cream['id']}]})
+def test_sub_recipe_line_without_a_quantity_is_saved_as_needed(client):
+    ganache = post_recipe(client, 'Ganache', yield_quantity=300, yield_unit='g')
+    cake = post_recipe(
+        client, 'Cake', lines=[{'sub_recipe_id': ganache['id'], 'quantity_text': 'as needed', 'optional': True}]
+    )
+    (stored,) = cake['lines']
+    assert (stored['quantity'], stored['unit'], stored['quantity_text']) == (None, None, 'as needed')
+    assert stored['sub_recipe_factor'] is None  # no amount, so no factor
+
+
+def test_number_typed_without_a_quantity_is_422_on_the_quantity(client, ghee):
+    response = client.post(
+        '/api/recipes', json={'title': 'Tart', 'lines': [{'ingredient_id': ghee['id'], 'quantity_text': '1 cup'}]}
+    )
+    assert response.status_code == 422
+    (error,) = response.json()['detail']
+    assert error['loc'] == ['body', 'lines', 0, 'quantity']
+    assert error['msg'] == "'1 cup' reads 1, but the quantity is missing"
+    assert 'None' not in error['msg']
+
+
+@pytest.mark.parametrize(('unit', 'text'), [('\u00d7', '\u00bd \u00d7'), ('recipe', '1/2 recipe'), (None, '\u00bd')])
+def test_spelled_or_bare_multiple_is_stored_as_x(client, unit, text):
+    ganache = post_recipe(client, 'Ganache', yield_quantity=300, yield_unit='g')
+    cake = post_recipe(
+        client, 'Cake', lines=[{'sub_recipe_id': ganache['id'], 'quantity': 0.5, 'unit': unit, 'quantity_text': text}]
+    )
+    (stored,) = cake['lines']
+    assert (stored['quantity'], stored['unit'], stored['quantity_text'], stored['sub_recipe_factor']) == (
+        0.5,
+        'x',
+        text,
+        0.5,  # half the ganache
+    )
+
+
+def test_quantity_too_large_to_normalise_is_422_on_the_quantity(client, ghee):
+    # 1e308 lb x 453.59237 g/lb overflows a float: refused rather than stored as infinity.
+    response = client.post('/api/recipes', json={'title': 'Tart', 'lines': [line(ghee['id'], 1e308, 'lb')]})
     assert response.status_code == 422
     assert response.json()['detail'][0]['loc'] == ['body', 'lines', 0, 'quantity']
+
+
+def test_amount_whose_factor_is_infinite_is_422_on_the_quantity(client):
+    sponge = post_recipe(client, 'Sponge', yield_quantity=1e-300, yield_unit='cups')
+    response = client.post(
+        '/api/recipes',
+        json={'title': 'Cake', 'lines': [{'sub_recipe_id': sponge['id'], 'quantity': 1e10, 'unit': 'cups'}]},
+    )  # 1e10 / 1e-300 = 1e310 batches: beyond the largest float
+    assert response.status_code == 422
+    assert response.json()['detail'][0]['loc'] == ['body', 'lines', 0, 'quantity']
+
+
+def test_sub_recipe_factor_is_rounded_to_ten_significant_digits(client):
+    cream = post_recipe(client, 'Cream', yield_quantity=0.8, yield_unit='kg')
+    cake = post_recipe(client, 'Cake', lines=[{'sub_recipe_id': cream['id'], 'quantity': 0.3, 'unit': 'kg'}])
+    # 0.3 / 0.8 = 0.375, which floats compute as 0.37499999999999994.
+    assert cake['lines'][0]['sub_recipe_factor'] == 0.375
+
+
+@pytest.mark.parametrize(('text', 'quantity', 'unit'), [('1 stick (113g)', 113, 'g'), ('2 cups (475 ml)', 475, 'ml')])
+def test_dual_unit_text_is_saved_as_its_parenthesised_amount(client, ghee, text, quantity, unit):
+    created = post_recipe(client, lines=[line(ghee['id'], quantity, unit, quantity_text=text)])
+    assert (created['lines'][0]['quantity_text'], created['lines'][0]['quantity']) == (text, quantity)
+
+
+def test_dual_unit_text_matching_neither_amount_is_422(client, ghee):
+    response = client.post(
+        '/api/recipes',
+        json={'title': 'Tart', 'lines': [line(ghee['id'], 200, 'g', quantity_text='1 stick (113g)')]},
+    )
+    assert response.status_code == 422
+    assert response.json()['detail'][0]['loc'] == ['body', 'lines', 0, 'quantity_text']
 
 
 def test_changing_a_yield_an_amount_line_relies_on_is_409(client):
@@ -680,3 +748,47 @@ def test_range_on_a_sub_recipe_line_is_422_on_quantity_text(client):
     (error,) = response.json()['detail']
     assert error['loc'] == ['body', 'lines', 0, 'quantity_text']
     assert 'single amount or multiple' in error['msg']
+
+
+def test_bare_sub_recipe_number_naming_a_unit_is_422_on_the_unit(client):
+    ganache = post_recipe(client, 'Ganache', yield_quantity=300, yield_unit='g')
+    response = client.post(
+        '/api/recipes',
+        json={'title': 'Cake', 'lines': [{'sub_recipe_id': ganache['id'], 'quantity': 3, 'quantity_text': '3 pieces'}]},
+    )
+    assert response.status_code == 422
+    assert response.json()['detail'][0]['loc'] == ['body', 'lines', 0, 'unit']
+
+
+def test_batch_of_a_recipe_yielding_batches_gives_a_share(client):
+    stock = post_recipe(client, 'Stock', yield_quantity=2, yield_unit='batches')
+    soup = post_recipe(client, 'Soup', lines=[{'sub_recipe_id': stock['id'], 'quantity': 1, 'unit': 'batch'}])
+    assert soup['lines'][0]['sub_recipe_factor'] == 0.5  # 1 of 2 batches
+
+
+@pytest.mark.parametrize('method', ['post', 'put'])
+def test_quantity_text_longer_than_200_characters_is_422(client, ghee, method):
+    long_line = line(ghee['id'], 1, 'g', quantity_text='1' + ' ' * 200)
+    if method == 'post':
+        response = client.post('/api/recipes', json={'title': 'Tart', 'lines': [long_line]})
+    else:
+        created = post_recipe(client)
+        response = client.put(
+            f'/api/recipes/{created["id"]}',
+            json=replace_body(
+                created,
+                lines=[
+                    long_line
+                    | {
+                        'id': None,
+                        'group_label': None,
+                        'item_size': None,
+                        'sub_recipe_id': None,
+                        'optional': False,
+                        'prep_note': None,
+                    }
+                ],
+            ),
+        )
+    assert response.status_code == 422
+    assert response.json()['detail'][0]['loc'][-1] == 'quantity_text'

@@ -647,3 +647,22 @@ def test_unscaled_free_text_sub_recipe_line_still_cannot_be_displayed():
 def test_x_on_an_ingredient_line_is_still_an_unknown_unit():
     with pytest.raises(UnknownUnitError):
         display_line(ingredient(2, 'x', '2 x'), AS_ENTERED)
+
+
+@pytest.mark.parametrize('unit', ['×', 'batch', 'Recipes', 'times', None, ' '])
+def test_spelled_or_bare_multiple_shows_as_times(unit):
+    # "½ batch" x 1.5 = 0.75x; a bare "½" on a sub-recipe line is a multiple too, not half a piece.
+    assert line_text(scaled(sub_line(0.5, unit, '½'), 1.5)) == '0.75×'
+
+
+# --- dual units: the parenthesised amount stored --------------------------------------------------
+
+
+def test_parenthesised_amount_stored_is_shown_from_the_quantity():
+    # "1 stick (113g)" stored as 113 g, x 2 = 226 g.
+    assert line_text(scaled(ingredient(113, 'g', '1 stick (113g)'), 2)) == '226 g'
+
+
+def test_leading_range_is_still_read_when_it_is_the_stored_amount():
+    # Stored as 2 cups: the range 1-2 cups is the stored amount; x 1.5 = 1½-3 cups.
+    assert line_text(scaled(ingredient(2, 'cup', '1-2 cups (475 ml)'), 1.5)) == '1½–3 cups'

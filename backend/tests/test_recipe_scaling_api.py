@@ -177,3 +177,50 @@ def test_amounts_out_of_range_are_409_not_500(client, layer_cake):
     response = client.get(f'/api/recipes/{huge["id"]}/scaled', params={'factor': 1000})
     assert response.status_code == 409
     assert 'out of range' in response.json()['detail']
+
+
+def test_factors_are_rounded_to_ten_significant_digits(client):
+    sponge = post(client, '/api/recipes', {'title': 'Sponge', 'yield_quantity': 1, 'yield_unit': 'kg'})
+    trifle = post(
+        client,
+        '/api/recipes',
+        {'title': 'Trifle', 'lines': [{'sub_recipe_id': sponge['id'], 'quantity': 3, 'unit': 'x'}]},
+    )
+    tree = client.get(f'/api/recipes/{trifle["id"]}/scaled', params={'factor': 0.1}).json()
+    # 0.1 x 3 = 0.3, which floats compute as 0.30000000000000004.
+    (line,) = tree['recipe']['lines']
+    assert (line['quantity'], line['sub_recipe_factor'], line['scaled_by']) == (pytest.approx(0.3), 0.3, 0.1)
+    (node,) = tree['sub_recipes']
+    assert node['factor'] == 0.3
+
+
+def test_free_text_yield_scaled_to_a_fraction_is_flagged(client):
+    sponge = post(client, '/api/recipes', {'title': 'Sponge', 'yield_quantity': 2, 'yield_unit': 'layers'})
+    tree = client.get(f'/api/recipes/{sponge["id"]}/scaled', params={'factor': 1.25}).json()
+    assert tree['recipe']['yield_quantity'] == pytest.approx(2.5)  # 2 layers x 1.25
+    assert tree['flags'] == [{'target': 'recipe', 'target_id': sponge['id'], 'reason': 'fractional_count'}]
+
+
+def test_as_needed_sub_recipe_is_shown_unscaled_and_flagged_when_scaled(client):
+    ganache = post(client, '/api/recipes', {'title': 'Ganache', 'yield_quantity': 300, 'yield_unit': 'g'})
+    cake = post(
+        client,
+        '/api/recipes',
+        {'title': 'Cake', 'lines': [{'sub_recipe_id': ganache['id'], 'quantity_text': 'as needed', 'optional': True}]},
+    )
+    line_id = cake['lines'][0]['id']
+    tree = client.get(f'/api/recipes/{cake["id"]}/scaled', params={'factor': 2}).json()
+    assert tree['flags'] == [{'target': 'line', 'target_id': line_id, 'reason': 'unknown_sub_recipe_factor'}]
+    (node,) = tree['sub_recipes']
+    assert (node['factor'], node['recipe']['yield_quantity']) == (None, 300)
+    unscaled = client.get(f'/api/recipes/{cake["id"]}/scaled', params={'factor': 1}).json()
+    assert unscaled['flags'] == []
+
+
+def test_scaled_and_normalised_quantities_are_rounded_to_ten_significant_digits(client):
+    sugar = post(client, '/api/ingredients', {'name': 'Muscovado'})
+    tart = post(client, '/api/recipes', {'title': 'Tart', 'lines': [ingredient_line(sugar, 3, 'g')]})
+    tree = client.get(f'/api/recipes/{tart["id"]}/scaled', params={'factor': 0.1}).json()
+    # 3 g x 0.1 = 0.3 g, which floats compute as 0.30000000000000004.
+    (line,) = tree['recipe']['lines']
+    assert (line['quantity'], line['normalised_quantity']) == (0.3, 0.3)
