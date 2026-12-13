@@ -180,6 +180,24 @@ def test_cups_snap_to_measuring_cup_fractions(amount, expected):
     assert text(amount, 'cup') == expected
 
 
+@pytest.mark.parametrize(
+    ('amount', 'unit', 'expected'),
+    [
+        # A quarter quart is a whole cup, too coarse a step; quarts use the cup grid ⅛ ¼ ⅓ ½ ⅔ ¾.
+        (1, 'quart', '1 quart'),
+        (1 / 3, 'quart', '⅓ quart'),  # 1 qt x ⅓: exactly ⅓, not ¼
+        (2 / 3, 'quart', '⅔ quart'),
+        (0.1, 'quart', '⅛ quart'),  # 0.025 from ⅛, 0.1 from 0
+        (0.05, 'quart', '<⅛ quart'),  # 0.05 from 0, 0.075 from ⅛
+        (1.3, 'quart', '1⅓ quarts'),  # 0.033 from ⅓, 0.05 from ¼
+        (0.75, 'uk quart', '¾ UK quart'),
+        (2, 'uk quart', '2 UK quarts'),
+    ],
+)
+def test_quarts_snap_to_cup_fractions(amount, unit, expected):
+    assert text(amount, unit) == expected
+
+
 def test_uk_cups_are_labelled_as_uk():
     assert text(1, 'uk cup') == '1 UK cup'
     assert text(1.5, 'uk cup') == '1½ UK cups'
@@ -195,10 +213,6 @@ def test_uk_cups_are_labelled_as_uk():
         (1, 'pint', '1 pint'),
         (2.5, 'pint', '2½ pints'),
         (0.5, 'uk pint', '½ UK pint'),
-        (1, 'quart', '1 quart'),
-        (1.3, 'quart', '1¼ quarts'),  # 0.05 from ¼, 0.2 from ½
-        (0.75, 'uk quart', '¾ UK quart'),
-        (2, 'uk quart', '2 UK quarts'),
     ],
 )
 def test_imperial_units_snap_to_quarters(amount, unit, expected):

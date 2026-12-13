@@ -23,8 +23,9 @@ Rounding rules (rounding is half-up, not half-to-even, so 2.25 g shows as 2.5 g)
 3. Spoons (tsp, tbsp) snap to the nearest of ⅛ ¼ ½ ¾, the sizes in a measuring-spoon set.
    There is no ⅓ spoon, so 0.33 tbsp shows as ¼ tbsp.
 4. Cups (US and UK) snap to the nearest of ⅛ ¼ ⅓ ½ ⅔ ¾: measuring cups plus the common
-   two-thirds and three-quarters.
-5. Other imperial units (oz, lb, fl oz, pints, quarts) snap to the nearest quarter: ¼ ½ ¾.
+   two-thirds and three-quarters. Quarts use the same grid: a quarter quart is a whole cup, too
+   coarse a step (⅓ quart would show as ¼, 25 % low).
+5. Other imperial units (oz, lb, fl oz, pints) snap to the nearest quarter: ¼ ½ ¾.
 6. Counted items (eggs, cloves, pieces) are whole or ½.
 7. Fractions are Unicode vulgar fractions, joined to the whole part: "1½ cups". A tie between two
    fractions goes to the larger one.
@@ -162,8 +163,8 @@ _FRACTIONS_BY_UNIT: dict[str, tuple[Fraction, ...]] = {
     'uk_fl_oz': _QUARTERS,
     'us_pint': _QUARTERS,
     'uk_pint': _QUARTERS,
-    'us_quart': _QUARTERS,
-    'uk_quart': _QUARTERS,
+    'us_quart': _CUP_FRACTIONS,
+    'uk_quart': _CUP_FRACTIONS,
 }
 
 _VULGAR = {

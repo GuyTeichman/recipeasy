@@ -107,8 +107,13 @@ _TABLE = (
         ('fl oz', 'floz', 'fl. oz', 'fluid ounce', 'fluid ounces', 'us fl oz', 'us fluid ounce', 'us fluid ounces'),
     ),
     Unit('us_cup', Dimension.VOLUME, 8 * _US_FL_OZ_ML, ('cup', 'cups', 'us cup', 'us cups')),
-    Unit('us_pint', Dimension.VOLUME, 16 * _US_FL_OZ_ML, ('pint', 'pints', 'pt', 'us pint', 'us pints')),
-    Unit('us_quart', Dimension.VOLUME, 32 * _US_FL_OZ_ML, ('quart', 'quarts', 'qt', 'qts', 'us quart', 'us quarts')),
+    Unit('us_pint', Dimension.VOLUME, 16 * _US_FL_OZ_ML, ('pint', 'pints', 'pt', 'us pint', 'us pints', 'us pt')),
+    Unit(
+        'us_quart',
+        Dimension.VOLUME,
+        32 * _US_FL_OZ_ML,
+        ('quart', 'quarts', 'qt', 'qts', 'us quart', 'us quarts', 'us qt'),
+    ),
     Unit(
         'uk_fl_oz',
         Dimension.VOLUME,
@@ -117,9 +122,17 @@ _TABLE = (
     ),
     # The imperial cup is half an imperial pint; the 250 ml "metric cup" is a different unit.
     Unit('uk_cup', Dimension.VOLUME, 10 * _UK_FL_OZ_ML, ('uk cup', 'uk cups', 'imperial cup', 'imperial cups')),
-    Unit('uk_pint', Dimension.VOLUME, 20 * _UK_FL_OZ_ML, ('uk pint', 'uk pints', 'imperial pint', 'imperial pints')),
     Unit(
-        'uk_quart', Dimension.VOLUME, 40 * _UK_FL_OZ_ML, ('uk quart', 'uk quarts', 'imperial quart', 'imperial quarts')
+        'uk_pint',
+        Dimension.VOLUME,
+        20 * _UK_FL_OZ_ML,
+        ('uk pint', 'uk pints', 'uk pt', 'imperial pint', 'imperial pints', 'imperial pt'),
+    ),
+    Unit(
+        'uk_quart',
+        Dimension.VOLUME,
+        40 * _UK_FL_OZ_ML,
+        ('uk quart', 'uk quarts', 'uk qt', 'imperial quart', 'imperial quarts', 'imperial qt'),
     ),
     Unit('piece', Dimension.COUNT, 1.0, ('pieces', 'pc', 'pcs', 'item', 'items', 'whole')),
     Unit('clove', Dimension.COUNT, 1.0, ('cloves',)),
