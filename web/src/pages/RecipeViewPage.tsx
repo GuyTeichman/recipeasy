@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useId, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { useViewRecipe } from '../api/generated/recipeasy';
 import {
@@ -7,6 +7,7 @@ import {
   type LineView,
   type RecipeView,
   type StepView,
+  type SubRecipeView,
 } from '../api/generated/recipeasy.schemas';
 import { ScaleControl } from '../recipe/ScaleControl';
 import {
@@ -193,29 +194,34 @@ function Ingredients({ lines }: { lines: LineView[] }) {
   return (
     <section className="ingredients" aria-labelledby="ingredients-heading">
       <h2 id="ingredients-heading">Ingredients</h2>
-      {lines.length === 0 ? (
-        <p className="muted">No ingredients.</p>
-      ) : (
-        groupLines(lines).map((group, index) => (
-          <div key={group.label ?? `ungrouped-${index}`} className="line-group">
-            {group.label && <h3>{group.label}</h3>}
-            <ul>
-              {group.lines.map((line) => (
-                <Line key={line.id} line={line} />
-              ))}
-            </ul>
-          </div>
-        ))
-      )}
+      {lines.length === 0 ? <p className="muted">No ingredients.</p> : <LineGroups lines={lines} />}
     </section>
   );
 }
 
+/** Lines under their group labels; a sub-recipe's own groups use a lower heading level. */
+function LineGroups({ lines, nested = false }: { lines: LineView[]; nested?: boolean }) {
+  const Heading = nested ? 'h4' : 'h3';
+  return groupLines(lines).map((group, index) => (
+    <div key={group.label ?? `ungrouped-${index}`} className="line-group">
+      {group.label && <Heading>{group.label}</Heading>}
+      <ul>
+        {group.lines.map((line) => (
+          <Line key={line.id} line={line} />
+        ))}
+      </ul>
+    </div>
+  ));
+}
+
 function Line({ line }: { line: LineView }) {
+  const [open, setOpen] = useState(false);
+  const panelId = useId();
   // An unmeasured line shows its typed text ("a pinch"); `text` is the backend's display string.
   const amount = line.text ?? line.quantity_text;
   const size = itemSizeLabel(line.item_size);
   const name = line.name ?? 'Unnamed';
+  const sub = line.sub_recipe;
   return (
     <li className={line.flags.length > 0 ? 'line flagged' : 'line'}>
       <span className="line-main">
@@ -226,7 +232,51 @@ function Line({ line }: { line: LineView }) {
       </span>
       {line.note && <span className="line-note">{NOTE_LABELS[line.note]}</span>}
       <Flags flags={line.flags} />
+      {sub && (
+        <button
+          type="button"
+          className="sub-recipe-toggle"
+          aria-expanded={open}
+          aria-controls={open ? panelId : undefined}
+          onClick={() => setOpen(!open)}
+        >
+          <span aria-hidden="true">{open ? '▾ ' : '▸ '}</span>
+          {open ? 'Hide' : 'Show'} <span className="sr-only">{name}</span>
+        </button>
+      )}
+      {sub && open && <SubRecipe id={panelId} sub={sub} />}
     </li>
+  );
+}
+
+/**
+ * A sub-recipe opened in place under its line, at the share the line asks for: the backend has
+ * already scaled it and put it in the chosen units, so this only lays it out.
+ */
+function SubRecipe({ id, sub }: { id: string; sub: SubRecipeView }) {
+  const made =
+    sub.factor === null
+      ? `Shown as written${sub.yield_text ? `: makes ${sub.yield_text}` : ''}`
+      : [sub.yield_text && `Makes ${sub.yield_text}`, `${formatFactor(sub.factor)} the recipe`]
+          .filter(Boolean)
+          .join(' · ');
+  return (
+    <div id={id} className="sub-recipe">
+      <p className="muted">{made}</p>
+      {sub.tin_size && <p className="muted">Tin: {sub.tin_size}</p>}
+      <Flags flags={sub.flags} />
+      {sub.lines.length === 0 ? (
+        <p className="muted">No ingredients.</p>
+      ) : (
+        <LineGroups lines={sub.lines} nested />
+      )}
+      {sub.steps.length > 0 && (
+        <>
+          <h4>Method</h4>
+          <StepList steps={sub.steps} />
+        </>
+      )}
+    </div>
   );
 }
 
@@ -234,28 +284,30 @@ function Steps({ steps }: { steps: StepView[] }) {
   return (
     <section className="steps" aria-labelledby="method-heading">
       <h2 id="method-heading">Method</h2>
-      {steps.length === 0 ? (
-        <p className="muted">No steps.</p>
-      ) : (
-        <ol>
-          {steps.map((step) => {
-            const details = [
-              step.duration_s !== null ? formatDuration(step.duration_s) : null,
-              step.temperature !== null
-                ? formatTemperature(step.temperature, step.temperature_unit)
-                : null,
-            ].filter((detail) => detail !== null);
-            return (
-              <li key={step.id} className={step.flags.length > 0 ? 'step flagged' : 'step'}>
-                <p>{step.text}</p>
-                {details.length > 0 && <p className="muted">{details.join(' · ')}</p>}
-                <Flags flags={step.flags} />
-              </li>
-            );
-          })}
-        </ol>
-      )}
+      {steps.length === 0 ? <p className="muted">No steps.</p> : <StepList steps={steps} />}
     </section>
+  );
+}
+
+function StepList({ steps }: { steps: StepView[] }) {
+  return (
+    <ol>
+      {steps.map((step) => {
+        const details = [
+          step.duration_s !== null ? formatDuration(step.duration_s) : null,
+          step.temperature !== null
+            ? formatTemperature(step.temperature, step.temperature_unit)
+            : null,
+        ].filter((detail) => detail !== null);
+        return (
+          <li key={step.id} className={step.flags.length > 0 ? 'step flagged' : 'step'}>
+            <p>{step.text}</p>
+            {details.length > 0 && <p className="muted">{details.join(' · ')}</p>}
+            <Flags flags={step.flags} />
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 
@@ -275,6 +327,13 @@ function Flags({ flags }: { flags: FlagReason[] }) {
 
 /** What went wrong, in words: the backend's reason for a refused scale, else a generic failure. */
 function failureText(error: { status?: number; info?: unknown }): string {
+  if (error.status === 409) {
+    // Sub-recipes nested too deep or too many to follow, or an amount out of range.
+    const detail = (error.info as { detail?: unknown } | undefined)?.detail;
+    return typeof detail === 'string'
+      ? `This recipe cannot be shown: ${detail.replace(/\.$/, '')}.`
+      : 'This recipe cannot be shown.';
+  }
   if (error.status === 422) {
     const detail = (error.info as { detail?: unknown } | undefined)?.detail;
     const reason = Array.isArray(detail) ? (detail[0] as { msg?: unknown } | undefined)?.msg : null;
