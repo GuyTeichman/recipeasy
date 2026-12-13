@@ -125,7 +125,33 @@ h1 {
   background: #f3e3d1;
 }
 
+/* The same box as the placeholder, so a card does not change size when its photo arrives. */
+.recipe-thumbnail {
+  flex: none;
+  width: 4.5rem;
+  height: 4.5rem;
+  border-radius: 0.5rem;
+  object-fit: cover;
+  background: #f3e3d1;
+}
+
 /* ---- recipe view ---- */
+
+/* A fixed 4:3 frame: the page keeps its layout while the photo loads, whatever its own shape. */
+.recipe-photo {
+  max-width: 40rem;
+  margin: 0 0 1rem;
+}
+
+.recipe-photo img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 3;
+  border-radius: 0.75rem;
+  object-fit: cover;
+  background: #f3e3d1;
+}
 
 .recipe .back {
   margin: 0 0 0.5rem;
@@ -410,7 +436,8 @@ h3 {
 }
 
 .button-link,
-.recipe-form button {
+.recipe-form button,
+.photo-editor button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -433,9 +460,39 @@ h3 {
   background: var(--accent);
 }
 
-.recipe-form button:disabled {
+.recipe-form button:disabled,
+.photo-editor button:disabled,
+.photo-editor input:disabled + label {
   cursor: default;
   opacity: 0.45;
+}
+
+/* ---- photo editor ---- */
+
+.photo-editor {
+  max-width: 48rem;
+  margin-bottom: 1rem;
+}
+
+.photo-editor .recipe-photo {
+  max-width: 20rem;
+}
+
+.photo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+/* The file input is visually hidden; its label is the visible control, so it shows the focus. */
+.photo-editor input[type='file']:focus-visible + label {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.photo-editor .hint {
+  margin-bottom: 0;
+  font-size: 0.875rem;
 }
 
 /* ---- recipe form ---- */
