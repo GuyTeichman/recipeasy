@@ -53,33 +53,60 @@ const RECIPES = [
   summary({ id: 'soup', title: 'Leek soup', total_time_s: 1800, tags: [SOUP] }),
 ];
 
-/** The grid cell for a duration row and complexity column, found by their header text. */
-function cell(rowLabel: string, column: number): HTMLElement {
-  const row = screen.getByRole('rowheader', { name: rowLabel }).closest('tr')!;
-  return within(row).getAllByRole('cell')[column]!;
+/** The scatter plot, found by its accessible name. */
+function plot(name: RegExp = /scatter plot/i): HTMLElement {
+  return screen.getByRole('group', { name });
+}
+
+/** Where each plotted point links, in tab order (left to right along the time axis). */
+function plottedHrefs(): (string | null)[] {
+  return within(plot())
+    .getAllByRole('link')
+    .map((a) => a.getAttribute('href'));
 }
 
 describe('recipe matrix', () => {
-  it('places each recipe by total time and complexity, linking to it', async () => {
+  it('plots each recipe by total time and complexity, linking to it', async () => {
     stubFetch(200, RECIPES);
     renderApp('/matrix');
 
-    const table = await screen.findByRole('table', { name: /complexity.*total time/i });
-    expect(
-      within(table)
-        .getAllByRole('columnheader')
-        .map((th) => th.textContent),
-    ).toEqual(['Total time', '1–2', '3–4', '5–6', '7–8', '9–10']);
-    const cookies = within(cell('≤ 30 min', 0)).getByRole('link');
-    expect(cookies).toHaveAttribute('href', '/recipes/cookies');
+    const chart = await screen.findByRole('group', { name: /scatter plot.*total time/i });
+    // Left to right: 25 min, 1 h, 5 h.
+    expect(plottedHrefs()).toEqual(['/recipes/cookies', '/recipes/sponge', '/recipes/opera']);
+    const cookies = within(chart).getAllByRole('link')[0]!;
     expect(cookies).toHaveAccessibleName('Oat cookies, complexity 2, total 25 min');
     // Said once: a title attribute would repeat the details as the description.
     expect(cookies).not.toHaveAttribute('title');
-    expect(within(cell('30 min – 1 h', 1)).getByRole('link')).toHaveAccessibleName(
-      'Lemon sponge, complexity 4, total 1 h',
+    expect(within(chart).getAllByRole('link')[2]).toHaveAccessibleName(
+      'Hazelnut opera cake, complexity 9, total 5 h',
     );
-    expect(within(cell('4 – 12 h', 4)).getByRole('link')).toHaveAttribute('href', '/recipes/opera');
-    expect(within(table).getAllByRole('link')).toHaveLength(3);
+    // Each point is labelled with its title on the chart.
+    expect(chart).toHaveTextContent('Oat cookies');
+  });
+
+  it('shows the full title and exact values when a point is focused', async () => {
+    stubFetch(200, RECIPES);
+    renderApp('/matrix');
+
+    await screen.findByRole('group', { name: /scatter plot/i });
+    fireEvent.focus(within(plot()).getAllByRole('link')[2]!);
+    expect(screen.getByText('5 h total · complexity 9')).toBeInTheDocument();
+    expect(screen.getAllByText('Hazelnut opera cake').length).toBeGreaterThan(0);
+  });
+
+  it('has a table view of the plotted recipes, by complexity', async () => {
+    stubFetch(200, RECIPES);
+    renderApp('/matrix');
+
+    await screen.findByRole('group', { name: /scatter plot/i });
+    const table = screen.getByRole('table', { name: /plotted recipes/i });
+    const rows = within(table).getAllByRole('row').slice(1);
+    expect(rows.map((row) => row.textContent)).toEqual([
+      'Oat cookies225 min',
+      'Lemon sponge41 h',
+      'Hazelnut opera cake95 h',
+    ]);
+    expect(within(rows[0]!).getByRole('link')).toHaveAttribute('href', '/recipes/cookies');
   });
 
   it('lists recipes it cannot place, saying what is missing', async () => {
@@ -102,8 +129,13 @@ describe('recipe matrix', () => {
 
     fireEvent.click(await screen.findByRole('radio', { name: 'Work time' }));
 
-    expect(screen.getByRole('table', { name: /complexity.*work time/i })).toBeInTheDocument();
-    expect(within(cell('1 – 2 h', 4)).getByRole('link')).toHaveAccessibleName(
+    const chart = plot(/scatter plot.*work time/i);
+    expect(
+      within(chart)
+        .getAllByRole('link')
+        .map((a) => a.getAttribute('href')),
+    ).toEqual(['/recipes/cookies', '/recipes/opera']);
+    expect(within(chart).getAllByRole('link')[1]).toHaveAccessibleName(
       'Hazelnut opera cake, complexity 9, work 2 h',
     );
     // The sponge has no work time, so it moves to the unplaced list.
@@ -117,22 +149,12 @@ describe('recipe matrix', () => {
     renderApp('/matrix');
 
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Multi-layer cake' }));
-    let table = screen.getByRole('table');
-    expect(
-      within(table)
-        .getAllByRole('link')
-        .map((a) => a.getAttribute('href')),
-    ).toEqual(['/recipes/sponge', '/recipes/opera']);
+    expect(plottedHrefs()).toEqual(['/recipes/sponge', '/recipes/opera']);
     expect(screen.queryByRole('region', { name: 'Not rated or no time' })).not.toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('2 of 4 recipes');
 
     fireEvent.click(screen.getByRole('checkbox', { name: 'French' }));
-    table = screen.getByRole('table');
-    expect(
-      within(table)
-        .getAllByRole('link')
-        .map((a) => a.getAttribute('href')),
-    ).toEqual(['/recipes/opera']);
+    expect(plottedHrefs()).toEqual(['/recipes/opera']);
 
     fireEvent.click(screen.getByRole('button', { name: 'Clear tags' }));
     expect(screen.getByRole('status')).toHaveTextContent('4 recipes');
@@ -144,7 +166,7 @@ describe('recipe matrix', () => {
 
     expect(await screen.findByRole('radio', { name: 'Work time' })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: 'French' })).toBeChecked();
-    expect(within(screen.getByRole('table')).getAllByRole('link')).toHaveLength(1);
+    expect(plottedHrefs()).toEqual(['/recipes/opera']);
   });
 
   it('says so when no recipe has every chosen tag', async () => {
@@ -154,14 +176,26 @@ describe('recipe matrix', () => {
     expect(screen.getByRole('status')).toHaveTextContent('0 of 4 recipes');
   });
 
+  it('draws no empty chart when none of the chosen recipes can be plotted', async () => {
+    stubFetch(200, RECIPES);
+    renderApp('/matrix?tag=t-soup');
+
+    expect(
+      await screen.findByText('None of these recipes has both a complexity and a total time yet.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: /scatter plot/i })).not.toBeInTheDocument();
+    const area = screen.getByRole('region', { name: 'Not rated or no time' });
+    expect(within(area).getByRole('link', { name: 'Leek soup' })).toBeInTheDocument();
+  });
+
   it('ignores a tag in the address that no recipe has', async () => {
     stubFetch(200, RECIPES);
     renderApp('/matrix?tag=t-gone');
 
     // A deleted or mistyped tag would otherwise empty the matrix with nothing on screen to explain it.
-    await screen.findByRole('table');
+    await screen.findByRole('group', { name: /scatter plot/i });
     expect(screen.getByRole('status')).toHaveTextContent(/^4 recipes$/);
-    expect(within(screen.getByRole('table')).getAllByRole('link')).toHaveLength(3);
+    expect(plottedHrefs()).toHaveLength(3);
     expect(screen.queryByRole('button', { name: 'Clear tags' })).not.toBeInTheDocument();
   });
 
@@ -169,14 +203,10 @@ describe('recipe matrix', () => {
     stubFetch(200, RECIPES);
     renderApp('/matrix?tag=t-gone&tag=t-french');
 
-    await screen.findByRole('table');
+    await screen.findByRole('group', { name: /scatter plot/i });
     expect(screen.getByRole('status')).toHaveTextContent('1 of 4 recipes');
     expect(screen.getByRole('checkbox', { name: 'French' })).toBeChecked();
-    expect(
-      within(screen.getByRole('table'))
-        .getAllByRole('link')
-        .map((a) => a.getAttribute('href')),
-    ).toEqual(['/recipes/opera']);
+    expect(plottedHrefs()).toEqual(['/recipes/opera']);
   });
 
   it('reports a failed request', async () => {

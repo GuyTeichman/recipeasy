@@ -2,24 +2,23 @@ import { Link, useSearchParams } from 'react-router';
 import { useListRecipes } from '../api/generated/recipeasy';
 import type { RecipeSummaryOut } from '../api/generated/recipeasy.schemas';
 import {
-  buildMatrix,
-  COMPLEXITY_BANDS,
-  DURATION_BUCKETS,
   filterByTags,
+  partitionPlotted,
   tagsInUse,
   type TimeField,
   type Unplaced,
 } from '../matrix/matrix';
-import { formatDuration } from '../recipe/format';
+import { RecipeScatter } from '../matrix/RecipeScatter';
 
-const TIME_LABELS: Record<TimeField, { axis: string; short: string }> = {
-  total_time_s: { axis: 'Total time', short: 'total' },
-  work_time_s: { axis: 'Work time', short: 'work' },
+const TIME_LABELS: Record<TimeField, { axis: string }> = {
+  total_time_s: { axis: 'Total time' },
+  work_time_s: { axis: 'Work time' },
 };
 
 /**
- * Recipes on a grid of complexity against duration, filtered by manual tags. The chosen tags and
- * time axis live in the address (`?tag=<id>&time=work`), so a filtered matrix can be bookmarked.
+ * Recipes on a scatter plot of complexity against duration, filtered by manual tags. The chosen
+ * tags and time axis live in the address (`?tag=<id>&time=work`), so a filtered matrix can be
+ * bookmarked.
  */
 export function RecipeMatrixPage() {
   const recipes = useListRecipes();
@@ -163,66 +162,20 @@ function MatrixResult({
       </>
     );
   }
-  const { rows, unplaced } = buildMatrix(shown, timeField);
+  const { plotted, unplaced } = partitionPlotted(shown, timeField);
   const time = TIME_LABELS[timeField];
   return (
     <>
       <p role="status" className="muted">
         {count}
       </p>
-      <div className="matrix-scroll">
-        <table className="matrix">
-          <caption>
-            Recipes by complexity (1 easiest, 10 hardest, across) and {time.axis.toLowerCase()}{' '}
-            (down)
-          </caption>
-          <thead>
-            <tr>
-              <th scope="col" className="matrix-corner">
-                {time.axis}
-              </th>
-              {COMPLEXITY_BANDS.map((band) => (
-                <th scope="col" key={band.label}>
-                  {band.label}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row, r) => (
-              <tr key={DURATION_BUCKETS[r]!.label}>
-                <th scope="row">{DURATION_BUCKETS[r]!.label}</th>
-                {row.cells.map((cell, c) => (
-                  <td key={COMPLEXITY_BANDS[c]!.label}>
-                    {cell.length > 0 && (
-                      <ul>
-                        {cell.map((recipe) => (
-                          <li key={recipe.id}>
-                            <MatrixLink recipe={recipe} timeField={timeField} />
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      {plotted.length > 0 ? (
+        <RecipeScatter plotted={plotted} timeField={timeField} />
+      ) : (
+        <p>None of these recipes has both a complexity and a {time.axis.toLowerCase()} yet.</p>
+      )}
       {unplaced.length > 0 && <UnplacedList unplaced={unplaced} timeLabel={time.axis} />}
     </>
-  );
-}
-
-function MatrixLink({ recipe, timeField }: { recipe: RecipeSummaryOut; timeField: TimeField }) {
-  // The cell only shows the band; the exact values go in the accessible name (no title: it would repeat them).
-  const details = `complexity ${recipe.complexity}, ${TIME_LABELS[timeField].short} ${formatDuration(recipe[timeField] ?? 0)}`;
-  return (
-    <Link to={`/recipes/${recipe.id}`}>
-      {recipe.title}
-      <span className="sr-only">, {details}</span>
-    </Link>
   );
 }
 
@@ -231,7 +184,7 @@ function UnplacedList({ unplaced, timeLabel }: { unplaced: Unplaced[]; timeLabel
     <section className="matrix-unplaced" aria-labelledby="matrix-unplaced-heading">
       <h2 id="matrix-unplaced-heading">Not rated or no time</h2>
       <p className="muted">
-        These recipes need a complexity or a {timeLabel.toLowerCase()} to go on the grid.
+        These recipes need a complexity or a {timeLabel.toLowerCase()} to go on the chart.
       </p>
       <ul>
         {unplaced.map(({ recipe, missingComplexity, missingTime }) => (
