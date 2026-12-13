@@ -3,7 +3,7 @@ from pathlib import Path
 from fastapi import FastAPI
 
 from recipeasy import db
-from recipeasy.api import catalogue
+from recipeasy.api import catalogue, recipes
 from recipeasy.api.errors import install_error_handlers
 from recipeasy.config import Settings
 
@@ -28,6 +28,7 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
         return {'status': 'ok'}
 
     app.include_router(catalogue.router)
+    app.include_router(recipes.router)
     install_error_handlers(app)
 
     return app

@@ -249,6 +249,7 @@ def test_counted_range_with_fractional_low_end_is_flagged(text, high, factor):
         ('½-1', 1, 2),  # 1/2-1 x 2 = 1-2
         ('1½ to 3', 3, 2),  # 1 1/2 to 3 x 2 = 3-6
         ('2.5-3', 3, 2),  # 2.5-3 x 2 = 5-6
+        ('1,5-2', 2, 2),  # decimal comma: 1.5-2 x 2 = 3-4
     ],
 )
 def test_counted_range_with_whole_ends_is_not_flagged(text, high, factor):
@@ -266,7 +267,7 @@ def test_counted_range_low_end_uses_cumulative_factor():
     assert twice.flags == (ScalingFlag(FlagTarget.LINE, 'l-eggs', FlagReason.FRACTIONAL_COUNT),)
 
 
-@pytest.mark.parametrize('text', ['1,5-2', 'one to 2', '2 or 3-ish', 'a-2'])
+@pytest.mark.parametrize('text', ['1,000-2,000', 'one to 2', '2 or 3-ish', 'a-2'])
 def test_counted_range_that_cannot_be_read_is_flagged(text):
     # Can't tell where the low end lands, so say so rather than pass it as clean.
     result = scale(eggs(text, 2), 2, leavening_ingredient_ids=LEAVENERS)

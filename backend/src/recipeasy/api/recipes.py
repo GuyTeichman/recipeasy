@@ -1,0 +1,370 @@
+"""REST endpoints for recipes, with their ingredient lines, steps and manual tags."""
+
+import uuid
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Response
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+
+from recipeasy.api.deps import Connection
+from recipeasy.api.errors import CONFLICT, NOT_FOUND
+from recipeasy.domain.catalogue import ItemSize, Tag
+from recipeasy.domain.errors import InvalidFieldError
+from recipeasy.domain.names import name_key
+from recipeasy.domain.recipe import IngredientLine, Recipe, Step
+from recipeasy.repositories import recipes as repo
+
+router = APIRouter(prefix='/api', tags=['recipes'])
+
+
+def _not_blank(value: str) -> str:
+    # The name key drops all Unicode whitespace and invisible characters, so this also refuses
+    # text made only of tabs, no-break spaces or zero-width spaces.
+    if not name_key(value):
+        raise ValueError('must not be blank')
+    return value
+
+
+Name = Annotated[str, AfterValidator(_not_blank)]
+Id = Annotated[str, Field(description='A lowercase uuid')]
+TagKind = Literal['type', 'cuisine', 'occasion', 'other']
+Index = Annotated[int, Field(ge=0)]
+Amount = Annotated[float, Field(gt=0, allow_inf_nan=False)]
+# Bounded so a huge number is a 422, not an overflow (SQLite INTEGER is 64-bit) and a 500.
+MAX_DURATION_S = 366 * 24 * 60 * 60
+Seconds = Annotated[int, Field(ge=0, le=MAX_DURATION_S)]
+Complexity = Annotated[int, Field(ge=1, le=10)]
+Temperature = Annotated[float, Field(allow_inf_nan=False)]
+
+
+class TagIn(BaseModel):
+    """A manual tag, found by name (compared by name key) or created if new."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    name: Name
+    kind: TagKind
+
+
+class TagOut(TagIn):
+    """A stored manual tag."""
+
+    id: Id
+
+
+class LineIn(BaseModel):
+    """An ingredient line of a new recipe: exactly one of `ingredient_id` and `sub_recipe_id`."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    group_label: str | None = None
+    quantity_text: str | None = Field(
+        default=None,
+        description='As typed ("2-3", "a pinch"). A number or range in it must agree with `quantity` '
+        '(a range ends at it)',
+    )
+    quantity: Amount | None = Field(default=None, description="For a range, the high end; null for 'to taste'")
+    unit: str | None = Field(
+        default=None,
+        description="A unit name or alias, or free text; null is a bare count; 'x' is a multiple of a sub-recipe",
+    )
+    item_size: ItemSize | None = Field(
+        default=None, description="Ingredient lines only; null means the ingredient's default size"
+    )
+    ingredient_id: Id | None = None
+    sub_recipe_id: Id | None = None
+    optional: bool = False
+    prep_note: str | None = None
+
+
+class LineReplace(LineIn):
+    """An ingredient line in a full replacement (PUT): every field is required except `id`."""
+
+    id: Id | None = Field(default=None, description="The line's stored id to keep it; leave out for a new line")
+    group_label: str | None
+    quantity_text: str | None
+    quantity: Amount | None
+    unit: str | None
+    item_size: ItemSize | None
+    ingredient_id: Id | None
+    sub_recipe_id: Id | None
+    optional: bool
+    prep_note: str | None
+
+
+class LineOut(BaseModel):
+    """A stored ingredient line; `normalised_quantity` is computed on save, null when it can't be converted."""
+
+    id: Id
+    group_label: str | None
+    quantity_text: str | None
+    quantity: float | None
+    unit: str | None
+    item_size: ItemSize | None
+    ingredient_id: Id | None
+    ingredient_name: str | None
+    sub_recipe_id: Id | None
+    optional: bool
+    prep_note: str | None
+    normalised_quantity: float | None = Field(description='In grams or millilitres; null when unknown')
+    normalised_unit: Literal['g', 'ml'] | None
+
+
+class StepIn(BaseModel):
+    """A method step of a new recipe. Inputs are indexes into this same body's `lines` and `steps`."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    text: str
+    duration_s: Seconds | None = None
+    temperature: Temperature | None = None
+    temperature_unit: Literal['C', 'F'] | None = None
+    input_lines: list[Index] = Field(default_factory=list, description='Indexes into `lines` of this body')
+    input_steps: list[Index] = Field(default_factory=list, description='Indexes of earlier steps in `steps`')
+
+
+class StepReplace(StepIn):
+    """A method step in a full replacement (PUT): every field is required except `id`."""
+
+    id: Id | None = Field(default=None, description="The step's stored id to keep it; leave out for a new step")
+    duration_s: Seconds | None
+    temperature: Temperature | None
+    temperature_unit: Literal['C', 'F'] | None
+    input_lines: list[Index] = Field(description='Indexes into `lines` of this body')
+    input_steps: list[Index] = Field(description='Indexes of earlier steps in `steps`')
+
+
+class StepOut(BaseModel):
+    """A stored method step; its inputs are line and step ids."""
+
+    id: Id
+    text: str
+    duration_s: int | None
+    temperature: float | None
+    temperature_unit: Literal['C', 'F'] | None
+    input_line_ids: list[Id]
+    input_step_ids: list[Id]
+
+
+class RecipeIn(BaseModel):
+    """A new recipe. A yield is a quantity with a unit, or a label, or neither."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    title: Name
+    description: str | None = None
+    yield_quantity: Amount | None = None
+    yield_unit: str | None = Field(default=None, description='Free text: g, kg, cookies, slices…')
+    yield_label: str | None = None
+    work_time_s: Seconds | None = None
+    total_time_s: Seconds | None = Field(default=None, description='At least `work_time_s`')
+    complexity: Complexity | None = None
+    tin_size: str | None = Field(default=None, description='Free text, e.g. "23 cm round"')
+    source: str | None = None
+    notes: str | None = None
+    lines: list[LineIn] = Field(default_factory=list)
+    steps: list[StepIn] = Field(default_factory=list)
+    tags: list[TagIn] = Field(default_factory=list)
+
+    def to_domain(self, recipe_id: str) -> tuple[Recipe, set[str]]:
+        """Build the domain recipe, minting ids for new lines and steps; also return the minted ids."""
+        minted: set[str] = set()
+
+        def keep_or_mint(item: LineIn | StepIn) -> str:
+            given = getattr(item, 'id', None)  # only a PUT body carries ids
+            if given is not None:
+                return given
+            minted.add(new := str(uuid.uuid4()))
+            return new
+
+        line_ids = [keep_or_mint(line) for line in self.lines]
+        step_ids = [keep_or_mint(step) for step in self.steps]
+        lines = tuple(
+            IngredientLine(
+                id=line_id,
+                position=position,
+                group_label=line.group_label,
+                quantity_text=line.quantity_text,
+                quantity=line.quantity,
+                unit=line.unit,
+                item_size=line.item_size.value if line.item_size is not None else None,
+                ingredient_id=line.ingredient_id,
+                sub_recipe_id=line.sub_recipe_id,
+                optional=line.optional,
+                prep_note=line.prep_note,
+            )
+            for position, (line_id, line) in enumerate(zip(line_ids, self.lines, strict=True))
+        )
+        steps = tuple(
+            Step(
+                id=step_id,
+                position=position,
+                text=step.text,
+                duration_s=step.duration_s,
+                temperature=step.temperature,
+                temperature_unit=step.temperature_unit,
+                input_line_ids=_inputs(position, 'input_lines', step.input_lines, line_ids, len(line_ids)),
+                input_step_ids=_inputs(position, 'input_steps', step.input_steps, step_ids, position),
+            )
+            for position, (step_id, step) in enumerate(zip(step_ids, self.steps, strict=True))
+        )
+        # Recipe() itself refuses a yield quantity without a unit, naming the missing field.
+        recipe = Recipe(
+            id=recipe_id,
+            title=self.title,
+            description=self.description,
+            yield_quantity=self.yield_quantity,
+            yield_unit=self.yield_unit,
+            yield_label=self.yield_label,
+            work_time_s=self.work_time_s,
+            total_time_s=self.total_time_s,
+            complexity=self.complexity,
+            tin_size=self.tin_size,
+            source=self.source,
+            notes=self.notes,
+            lines=lines,
+            steps=steps,
+            tags=tuple(Tag(str(uuid.uuid4()), tag.name, tag.kind) for tag in self.tags),
+        )
+        return recipe, minted
+
+
+def _inputs(step: int, field: str, indexes: list[int], ids: list[str], limit: int) -> tuple[str, ...]:
+    """Turn a step's input indexes into ids; each must be below `limit` (an earlier step) and listed once."""
+    what = 'line' if field == 'input_lines' else 'earlier step'
+    for k, index in enumerate(indexes):
+        if index >= limit:
+            raise InvalidFieldError(('steps', step, field, k), f'there is no {what} at index {index}')
+        if index in indexes[:k]:
+            raise InvalidFieldError(('steps', step, field, k), f'{what} {index} is listed twice')
+    return tuple(ids[index] for index in indexes)
+
+
+class RecipeReplace(RecipeIn):
+    """The full replacement for a stored recipe (PUT): every field is required.
+
+    PUT replaces the whole recipe, so a field left out would silently erase what is stored. Requiring
+    each field makes clearing one explicit: null or []. Lines and steps sent with their stored id keep
+    it (edited and reordered freely); ones without an id are new; stored ones left out are deleted.
+    """
+
+    description: str | None
+    yield_quantity: Amount | None
+    yield_unit: str | None
+    yield_label: str | None
+    work_time_s: Seconds | None
+    total_time_s: Seconds | None
+    complexity: Complexity | None
+    tin_size: str | None
+    source: str | None
+    notes: str | None
+    lines: list[LineReplace]
+    steps: list[StepReplace]
+    tags: list[TagIn]
+
+
+class RecipeSummaryOut(BaseModel):
+    """A stored recipe without its lines and steps, for lists."""
+
+    id: Id
+    title: str
+    description: str | None
+    yield_quantity: float | None
+    yield_unit: str | None
+    yield_label: str | None
+    work_time_s: int | None
+    total_time_s: int | None
+    complexity: int | None
+    tin_size: str | None
+    photo: str | None = Field(description='Set by photo upload; read-only here')
+    tags: list[TagOut]
+    created_at: str
+    updated_at: str
+
+    @classmethod
+    def from_domain(cls, recipe: Recipe) -> 'RecipeSummaryOut':
+        """Describe a domain recipe, leaving out its lines and steps."""
+        fields = {name: getattr(recipe, name) for name in RecipeSummaryOut.model_fields if name != 'tags'}
+        return cls(**fields, tags=[TagOut(id=t.id, name=t.name, kind=t.kind) for t in recipe.tags])
+
+
+class RecipeOut(RecipeSummaryOut):
+    """A stored recipe with its lines, steps and tags."""
+
+    source: str | None
+    notes: str | None
+    lines: list[LineOut]
+    steps: list[StepOut]
+
+    @classmethod
+    def from_domain(cls, recipe: Recipe) -> 'RecipeOut':
+        """Describe a domain recipe."""
+        summary = RecipeSummaryOut.from_domain(recipe)
+        return cls(
+            **dict(summary),
+            source=recipe.source,
+            notes=recipe.notes,
+            lines=[
+                LineOut(
+                    id=line.id,
+                    group_label=line.group_label,
+                    quantity_text=line.quantity_text,
+                    quantity=line.quantity,
+                    unit=line.unit,
+                    item_size=line.item_size,
+                    ingredient_id=line.ingredient_id,
+                    ingredient_name=line.ingredient_name,
+                    sub_recipe_id=line.sub_recipe_id,
+                    optional=line.optional,
+                    prep_note=line.prep_note,
+                    normalised_quantity=line.normalised_quantity,
+                    normalised_unit=line.normalised_unit,
+                )
+                for line in recipe.lines
+            ],
+            steps=[
+                StepOut(
+                    id=step.id,
+                    text=step.text,
+                    duration_s=step.duration_s,
+                    temperature=step.temperature,
+                    temperature_unit=step.temperature_unit,
+                    input_line_ids=list(step.input_line_ids),
+                    input_step_ids=list(step.input_step_ids),
+                )
+                for step in recipe.steps
+            ],
+        )
+
+
+@router.get('/recipes')
+def list_recipes(conn: Connection) -> list[RecipeSummaryOut]:
+    """List every recipe, ordered by title, without lines and steps."""
+    return [RecipeSummaryOut.from_domain(r) for r in repo.list_recipes(conn)]
+
+
+@router.post('/recipes', status_code=201)
+def create_recipe(conn: Connection, body: RecipeIn) -> RecipeOut:
+    """Add a recipe; lines and steps get new ids, and each line's normalised quantity is computed."""
+    recipe, minted = body.to_domain(str(uuid.uuid4()))
+    return RecipeOut.from_domain(repo.create_recipe(conn, recipe, minted_ids=minted))
+
+
+@router.get('/recipes/{recipe_id}', responses=NOT_FOUND)
+def get_recipe(conn: Connection, recipe_id: str) -> RecipeOut:
+    """Read one recipe with its lines, steps and tags."""
+    return RecipeOut.from_domain(repo.get_recipe(conn, recipe_id))
+
+
+@router.put('/recipes/{recipe_id}', responses=NOT_FOUND | CONFLICT)
+def update_recipe(conn: Connection, recipe_id: str, body: RecipeReplace) -> RecipeOut:
+    """Replace a recipe with the full body; 409 if a sub-recipe would make it contain itself."""
+    recipe, minted = body.to_domain(recipe_id)
+    return RecipeOut.from_domain(repo.update_recipe(conn, recipe, minted_ids=minted))
+
+
+@router.delete('/recipes/{recipe_id}', status_code=204, responses=NOT_FOUND | CONFLICT)
+def delete_recipe(conn: Connection, recipe_id: str) -> Response:
+    """Delete a recipe with its lines, steps and tag links; 409 while another recipe uses it as a sub-recipe."""
+    repo.delete_recipe(conn, recipe_id)
+    return Response(status_code=204)
