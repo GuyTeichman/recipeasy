@@ -281,6 +281,47 @@ export const LineViewItemSize = {
   xl: 'xl',
 } as const;
 
+export type StepViewTemperatureUnit =
+  (typeof StepViewTemperatureUnit)[keyof typeof StepViewTemperatureUnit] | null;
+
+export const StepViewTemperatureUnit = {
+  C: 'C',
+  F: 'F',
+} as const;
+
+/**
+ * A method step as written, with its scaling flags.
+ */
+export interface StepView {
+  /** A lowercase uuid */
+  id: string;
+  text: string;
+  duration_s: number | null;
+  temperature: number | null;
+  temperature_unit: StepViewTemperatureUnit;
+  input_line_ids: string[];
+  input_step_ids: string[];
+  flags: FlagReason[];
+}
+
+/**
+ * A sub-recipe as its line asks for it: scaled by `factor`, its lines in the same units, with its own flags.
+ */
+export interface SubRecipeView {
+  /** A lowercase uuid */
+  id: string;
+  title: string;
+  /** How many times it is made, counted from the top recipe as viewed. Null when that cannot be worked out or its line has no quantity ('as needed'): it is then shown as stored */
+  factor: number | null;
+  /** What this share makes ('1.8 kg', '12 cookies', a label); null if none */
+  yield_text: string | null;
+  tin_size: string | null;
+  /** Flags on the sub-recipe itself, such as 'tin_size' */
+  flags: FlagReason[];
+  lines: LineView[];
+  steps: StepView[];
+}
+
 /**
  * An ingredient line ready to show: its amount as text, what it measures, and its scaling flags.
  */
@@ -302,6 +343,8 @@ export interface LineView {
   /** Why the amount is not in the chosen units, or lost its range */
   note: DisplayNote | null;
   flags: FlagReason[];
+  /** On a sub-recipe line: that recipe at the share the line asks for; null on any other line */
+  sub_recipe: SubRecipeView | null;
 }
 
 /**
@@ -523,29 +566,6 @@ export interface RecipeSummaryOut {
   tags: TagOut[];
   created_at: string;
   updated_at: string;
-}
-
-export type StepViewTemperatureUnit =
-  (typeof StepViewTemperatureUnit)[keyof typeof StepViewTemperatureUnit] | null;
-
-export const StepViewTemperatureUnit = {
-  C: 'C',
-  F: 'F',
-} as const;
-
-/**
- * A method step as written, with its scaling flags.
- */
-export interface StepView {
-  /** A lowercase uuid */
-  id: string;
-  text: string;
-  duration_s: number | null;
-  temperature: number | null;
-  temperature_unit: StepViewTemperatureUnit;
-  input_line_ids: string[];
-  input_step_ids: string[];
-  flags: FlagReason[];
 }
 
 /**

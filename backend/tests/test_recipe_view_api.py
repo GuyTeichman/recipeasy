@@ -262,3 +262,167 @@ def test_unknown_recipe_is_404(client):
     response = client.get(f'/api/recipes/{uuid.uuid4()}/view')
 
     assert response.status_code == 404
+
+
+@pytest.fixture
+def layer_cake(client):
+    """Hazelnut layer cake: 2x sponge (which takes 50 g of a 100 g brown butter), 400 g of an 800 g
+    buttercream, and a crumble as needed. Built through the API, sub-recipes first."""
+    flour = post(client, '/api/ingredients', {'name': 'Hazelnut flour'})
+    egg = post(client, '/api/ingredients', {'name': 'Hen egg', 'item_weights': {'each': {'weight_g': 50}}})
+    powder = post(client, '/api/ingredients', {'name': 'Rising powder', 'leavening': True})
+    milk = post(client, '/api/ingredients', {'name': 'Oat milk', 'density_g_per_ml': 1.0})
+    butter = post(client, '/api/ingredients', {'name': 'Cultured butter'})
+    nibs = post(client, '/api/ingredients', {'name': 'Cocoa nibs'})
+    brown_butter = post(
+        client,
+        '/api/recipes',
+        {
+            'title': 'Brown butter',
+            'yield_quantity': 100,
+            'yield_unit': 'g',
+            'lines': [{'ingredient_id': butter['id'], 'quantity': 120, 'unit': 'g'}],
+        },
+    )
+    sponge = post(
+        client,
+        '/api/recipes',
+        {
+            'title': 'Hazelnut sponge',
+            'yield_quantity': 900,
+            'yield_unit': 'g',
+            'tin_size': '20 cm round',
+            'lines': [
+                {'ingredient_id': flour['id'], 'quantity': 200, 'unit': 'g'},
+                {'ingredient_id': egg['id'], 'quantity': 3, 'unit': 'egg'},
+                {'ingredient_id': powder['id'], 'quantity': 1, 'unit': 'tsp'},
+                {'ingredient_id': milk['id'], 'quantity_text': '1/2', 'quantity': 0.5, 'unit': 'cup'},
+                {'sub_recipe_id': brown_butter['id'], 'quantity': 50, 'unit': 'g'},
+            ],
+            'steps': [{'text': 'Whisk and bake.', 'temperature': 170, 'temperature_unit': 'C'}],
+        },
+    )
+    buttercream = post(
+        client,
+        '/api/recipes',
+        {
+            'title': 'Coffee buttercream',
+            'yield_quantity': 800,
+            'yield_unit': 'g',
+            'lines': [{'ingredient_id': butter['id'], 'quantity': 240, 'unit': 'g'}],
+            'steps': [{'text': 'Beat until pale.'}],
+        },
+    )
+    crumble = post(
+        client,
+        '/api/recipes',
+        {
+            'title': 'Nib crumble',
+            'yield_quantity': 150,
+            'yield_unit': 'g',
+            'lines': [{'ingredient_id': nibs['id'], 'quantity': 100, 'unit': 'g'}],
+        },
+    )
+    cake = post(
+        client,
+        '/api/recipes',
+        {
+            'title': 'Hazelnut layer cake',
+            'lines': [
+                {'sub_recipe_id': sponge['id'], 'quantity': 2, 'unit': 'x'},
+                {'sub_recipe_id': buttercream['id'], 'quantity': 400, 'unit': 'g'},
+                {'sub_recipe_id': crumble['id'], 'quantity_text': 'as needed', 'optional': True},
+                {'ingredient_id': nibs['id'], 'quantity': 10, 'unit': 'g'},
+            ],
+        },
+    )
+    return cake, sponge, buttercream, crumble, brown_butter
+
+
+def test_sub_recipe_lines_carry_the_sub_recipe_at_its_share(client, layer_cake):
+    cake, sponge, buttercream, crumble, brown_butter = layer_cake
+
+    body = view(client, cake['id'])
+
+    sponge_line, cream_line, crumble_line, nibs_line = body['lines']
+    assert nibs_line['sub_recipe'] is None  # an ingredient line has none
+    assert texts(body) == ['2\u00d7', '400 g', None, '10 g']
+    assert all(line['flags'] == [] for line in body['lines'])  # unscaled: "as needed" is as the recipe says
+
+    made = sponge_line['sub_recipe']
+    assert (made['id'], made['title'], made['factor']) == (sponge['id'], 'Hazelnut sponge', 2)
+    assert made['yield_text'] == '1.8 kg'  # 900 g x 2 = 1800 g -> kg rule
+    assert made['tin_size'] == '20 cm round'
+    assert made['flags'] == ['tin_size']
+    # 200 g x 2; 3 eggs x 2; 1 tsp x 2 (leavening, flagged); ½ cup x 2 = 1 cup; 50 g of brown butter x 2.
+    assert [line['text'] for line in made['lines']] == ['400 g', '6 eggs', '2 tsp', '1 cup', '100 g']
+    assert [line['flags'] for line in made['lines']] == [[], [], ['leavening'], [], []]
+    assert [line['name'] for line in made['lines']][:2] == ['Hazelnut flour', 'Hen egg']
+    assert [step['text'] for step in made['steps']] == ['Whisk and bake.']
+    assert made['steps'][0]['flags'] == ['step_needs_review']
+    assert (made['steps'][0]['temperature'], made['steps'][0]['temperature_unit']) == (170, 'C')
+
+    # Two levels down: 50 g of a 100 g yield is half, of a sponge made twice: once.
+    browned = made['lines'][4]['sub_recipe']
+    assert (browned['id'], browned['title'], browned['factor']) == (brown_butter['id'], 'Brown butter', 1)
+    assert browned['yield_text'] == '100 g'
+    assert [line['text'] for line in browned['lines']] == ['120 g']
+    assert browned['flags'] == [] and browned['lines'][0]['flags'] == []
+
+    # 400 g of an 800 g yield: half.
+    cream = cream_line['sub_recipe']
+    assert (cream['id'], cream['factor'], cream['yield_text']) == (buttercream['id'], 0.5, '400 g')
+    assert [line['text'] for line in cream['lines']] == ['120 g']  # 240 g x 0.5
+
+    # As needed: no factor, the crumble exactly as stored.
+    shown = crumble_line['sub_recipe']
+    assert (shown['id'], shown['factor'], shown['yield_text']) == (crumble['id'], None, '150 g')
+    assert [line['text'] for line in shown['lines']] == ['100 g']
+    assert shown['flags'] == [] and shown['lines'][0]['flags'] == []
+
+
+def test_scaling_passes_down_and_flags_an_as_needed_sub_recipe(client, layer_cake):
+    cake, *_ = layer_cake
+
+    body = view(client, cake['id'], factor=1.5)
+
+    sponge_line, cream_line, crumble_line, nibs_line = body['lines']
+    assert texts(body) == ['3\u00d7', '600 g', None, '15 g']
+    assert crumble_line['flags'] == ['unknown_sub_recipe_factor']
+    made = sponge_line['sub_recipe']
+    assert made['factor'] == 3  # 2 x 1.5
+    assert made['yield_text'] == '2.7 kg'  # 900 g x 3
+    assert [line['text'] for line in made['lines']] == ['600 g', '9 eggs', '3 tsp', '1½ cups', '150 g']
+    assert made['lines'][4]['sub_recipe']['factor'] == 1.5  # 3 x (50 / 100)
+    assert made['lines'][4]['sub_recipe']['lines'][0]['text'] == '180 g'  # 120 g x 1.5
+    cream = cream_line['sub_recipe']
+    assert (cream['factor'], cream['lines'][0]['text']) == (0.75, '180 g')  # 600 / 800; 240 g x 0.75
+    shown = crumble_line['sub_recipe']
+    assert (shown['factor'], shown['lines'][0]['text'], shown['lines'][0]['flags']) == (None, '100 g', [])
+
+
+def test_sub_recipe_lines_are_shown_in_the_chosen_units(client, layer_cake):
+    cake, *_ = layer_cake
+
+    body = view(client, cake['id'], units='metric_weight')
+
+    made = body['lines'][0]['sub_recipe']
+    # 3 eggs x 2 x 50 g = 300 g. ½ US cup x 2 = 236.59 ml x 1.0 g/ml -> 237 g. No density for the
+    # powder: as entered, with a note.
+    assert [line['text'] for line in made['lines']] == ['400 g', '300 g', '2 tsp', '237 g', '100 g']
+    assert made['lines'][2]['note'] == 'missing_density'
+
+
+def test_sub_recipes_nested_too_deep_is_409(client):
+    recipe = post(client, '/api/recipes', {'title': 'Level 0'})
+    for level in range(1, 18):  # 17 levels below the top: one more than scaling follows
+        recipe = post(
+            client,
+            '/api/recipes',
+            {'title': f'Level {level}', 'lines': [{'sub_recipe_id': recipe['id'], 'quantity': 1, 'unit': 'x'}]},
+        )
+
+    response = client.get(f'/api/recipes/{recipe["id"]}/view')
+
+    assert response.status_code == 409
+    assert 'deep' in response.json()['detail']
