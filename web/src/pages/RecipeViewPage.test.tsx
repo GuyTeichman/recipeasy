@@ -1,5 +1,5 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LineView, RecipeView } from '../api/generated/recipeasy.schemas';
 import { UNIT_PREFERENCE_KEY } from '../recipe/useUnitPreference';
 import { renderApp, requestedUrls, stubApi } from '../test/render';
@@ -310,5 +310,104 @@ describe('recipe view', () => {
     renderApp('/recipes/r1');
 
     expect(await screen.findByRole('heading', { name: 'Recipe not found' })).toBeInTheDocument();
+  });
+
+  it('waits for typing to pause, so a target typed digit by digit is asked for once', async () => {
+    const fetchMock = stubView((url) =>
+      url.searchParams.get('yield_amount') === '30' ? scaledBiscuits() : biscuits(),
+    );
+    renderApp('/recipes/r1');
+
+    fireEvent.click(await screen.findByRole('radio', { name: 'To yield' }));
+    const makes = screen.getByRole('textbox', { name: /Makes/ });
+    fireEvent.change(makes, { target: { value: '3' } });
+    fireEvent.change(makes, { target: { value: '30' } });
+
+    expect(await screen.findByText('2½ eggs')).toBeInTheDocument();
+    const targets = viewRequests(fetchMock).map((params) => params.get('yield_amount'));
+    expect(targets.filter((t) => t !== null)).toEqual(['30']);
+  });
+
+  it('never sends a target yield more than 1000 times off, and says what it accepts', async () => {
+    const fetchMock = stubView();
+    renderApp('/recipes/r1');
+
+    fireEvent.click(await screen.findByRole('radio', { name: 'To yield' }));
+    const makes = screen.getByRole('textbox', { name: /Makes/ });
+    fireEvent.change(makes, { target: { value: '24001' } }); // 24 biscuits x 1000 = 24 000
+
+    expect(screen.getByText('Enter an amount from 0.024 to 24000 biscuits.')).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 400)); // past the typing delay
+    expect(viewRequests(fetchMock).every((params) => !params.has('yield_amount'))).toBe(true);
+  });
+
+  it('keeps the recipe and the scale control on screen when the backend refuses a scale', async () => {
+    stubApi((url) =>
+      url.searchParams.has('yield_amount')
+        ? [
+            422,
+            {
+              detail: [{ type: 'value_error', loc: ['query', 'yield_amount'], msg: 'too far off' }],
+            },
+          ]
+        : [200, biscuits()],
+    );
+    renderApp('/recipes/r1');
+
+    fireEvent.click(await screen.findByRole('radio', { name: 'To yield' }));
+    fireEvent.change(screen.getByRole('textbox', { name: /Makes/ }), { target: { value: '30' } });
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This recipe cannot be scaled that way: too far off. Showing the recipe as last loaded.',
+    );
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Lemon-thyme biscuits' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: /Makes/ })).toHaveValue('30');
+    expect(screen.getByText('250 g')).toBeInTheDocument();
+  });
+
+  it('shows a failed refetch as a notice above the recipe it keeps showing', async () => {
+    stubApi((url) =>
+      url.searchParams.get('units') === 'metric_weight'
+        ? [500, { detail: 'boom' }]
+        : [200, biscuits()],
+    );
+    renderApp('/recipes/r1');
+
+    fireEvent.click(await screen.findByRole('radio', { name: 'Metric weight' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the recipe');
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Lemon-thyme biscuits' }),
+    ).toBeInTheDocument();
+  });
+
+  it('shows loading, not the previous recipe, while another recipe loads', async () => {
+    const other = { ...biscuits(), id: 'r2', title: 'Thyme cream' };
+    let answerOther: (() => void) | undefined;
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(String(input), 'http://app.test');
+      if (url.pathname.startsWith('/api/recipes/r2')) {
+        await new Promise<void>((resolve) => (answerOther = resolve));
+        return new Response(JSON.stringify(other), { status: 200 });
+      }
+      const view = {
+        ...biscuits(),
+        lines: [line({ id: 'c', name: 'Thyme cream', text: '150 g', sub_recipe_id: 'r2' })],
+      };
+      return new Response(JSON.stringify(view), { status: 200 });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    renderApp('/recipes/r1');
+
+    fireEvent.click(await screen.findByRole('link', { name: 'Thyme cream' }));
+
+    expect(await screen.findByText('Loading recipe…')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Lemon-thyme biscuits' })).not.toBeInTheDocument();
+    answerOther?.();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Thyme cream' }),
+    ).toBeInTheDocument();
   });
 });

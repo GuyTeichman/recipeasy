@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseAmount, scaleFromParams, scaleToParams, scaleToQuery } from './scale';
+import { isValidScale, parseAmount, scaleFromParams, scaleToParams, scaleToQuery } from './scale';
 
 describe('parseAmount', () => {
   it.each([
@@ -49,5 +49,27 @@ describe('scaleToQuery', () => {
     expect(scaleToQuery({ kind: 'factor', value: 2 })).toEqual({ factor: 2 });
     expect(scaleToQuery({ kind: 'yield', value: 36 })).toEqual({ yield_amount: 36 });
     expect(scaleToQuery(null)).toEqual({});
+  });
+});
+
+describe('isValidScale', () => {
+  it('checks a factor against 1/1000..1000', () => {
+    expect(isValidScale('factor', 0.001)).toBe(true);
+    expect(isValidScale('factor', 1000)).toBe(true);
+    expect(isValidScale('factor', 0.0009)).toBe(false);
+    expect(isValidScale('factor', 1001)).toBe(false);
+    expect(isValidScale('factor', null)).toBe(false);
+  });
+
+  it('checks a target yield through the factor it implies', () => {
+    // 24 biscuits: from 0.024 (factor 1/1000) to 24 000 (factor 1000).
+    expect(isValidScale('yield', 3, 24)).toBe(true);
+    expect(isValidScale('yield', 24000, 24)).toBe(true);
+    expect(isValidScale('yield', 24001, 24)).toBe(false);
+    expect(isValidScale('yield', 0.02, 24)).toBe(false);
+  });
+
+  it('accepts any positive target when the unscaled yield is not known', () => {
+    expect(isValidScale('yield', 5)).toBe(true);
   });
 });

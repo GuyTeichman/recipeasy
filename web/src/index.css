@@ -286,6 +286,9 @@ h1 {
   .ingredients {
     position: sticky;
     top: 1rem;
+    /* A long list scrolls on its own instead of running past the bottom of the screen. */
+    max-height: calc(100vh - 2rem);
+    overflow-y: auto;
   }
 }
 
@@ -365,4 +368,13 @@ h3 {
 
 .notes {
   white-space: pre-line;
+}
+
+.inline-error {
+  margin: 0 0 1rem;
+  padding: 0.5rem 0.75rem;
+  border-left: 4px solid #8a1c12;
+  border-radius: 0.25rem;
+  color: #8a1c12;
+  background: #f7dcd6;
 }

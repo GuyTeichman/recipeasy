@@ -246,6 +246,8 @@ def test_no_yield_gives_no_yield_text(client):
         {'yield_unit': 'biscuits'},
         {'yield_amount': 2, 'yield_unit': 'kg'},  # biscuits are not a mass
         {'yield_amount': 24001},  # factor 1000.04: above the limit
+        {'yield_amount': 0.01},  # factor 1/2400: below the limit
+        {'yield_amount': 5e-324},  # the factor underflows to 0
         {'units': 'imperial'},
     ],
 )

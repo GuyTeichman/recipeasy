@@ -1,8 +1,10 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { formatFactor } from './format';
 import { isValidScale, MAX_FACTOR, parseAmount, type Scale } from './scale';
 
 const PRESETS = [0.5, 1, 2, 3];
+/** How long typing must pause before a typed value is sent, so "36" does not first ask for "3". */
+export const TYPING_DELAY_MS = 300;
 
 interface ScaleControlProps {
   /** The factor the shown recipe is scaled by. */
@@ -28,6 +30,8 @@ export function ScaleControl({
   onChange,
 }: ScaleControlProps) {
   const canTargetYield = yieldQuantity !== null && yieldUnit !== null;
+  // The unscaled yield: a target is checked through the factor it implies.
+  const baseYield = yieldQuantity !== null ? yieldQuantity / factor : null;
   const startKind = canTargetYield ? initialKind : 'factor';
   const [kind, setKind] = useState<Scale['kind']>(startKind);
   const [text, setText] = useState(() =>
@@ -35,9 +39,17 @@ export function ScaleControl({
   );
   const id = useId();
   const hintId = `${id}-hint`;
-  const valid = isValidScale(kind, parseAmount(text));
+  const valid = isValidScale(kind, parseAmount(text), baseYield);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  const send = (scale: Scale | null) => {
+    clearTimeout(timer.current);
+    onChange(scale);
+  };
 
   const choose = (next: Scale['kind']) => {
+    clearTimeout(timer.current);
     setKind(next);
     // Start from what is shown now, so switching changes nothing until the number is edited.
     setText(trimmed(next === 'factor' ? factor : (yieldQuantity ?? 1)));
@@ -45,16 +57,26 @@ export function ScaleControl({
 
   const edit = (value: string) => {
     setText(value);
+    clearTimeout(timer.current);
     const amount = parseAmount(value);
-    if (isValidScale(kind, amount))
-      onChange(amount === 1 && kind === 'factor' ? null : { kind, value: amount });
+    if (!isValidScale(kind, amount, baseYield)) return;
+    const scale = amount === 1 && kind === 'factor' ? null : { kind, value: amount };
+    timer.current = setTimeout(() => onChange(scale), TYPING_DELAY_MS);
   };
 
   const preset = (value: number) => {
     setKind('factor');
     setText(trimmed(value));
-    onChange(value === 1 ? null : { kind: 'factor', value });
+    send(value === 1 ? null : { kind: 'factor', value });
   };
+
+  let hint = `Enter a number above 0, up to ${MAX_FACTOR}.`;
+  if (kind === 'yield' && baseYield !== null) {
+    // Three significant figures: 0.024 must not show as 0.02, which would be refused.
+    const low = String(Number((baseYield / MAX_FACTOR).toPrecision(3)));
+    const high = String(Number((baseYield * MAX_FACTOR).toPrecision(3)));
+    hint = `Enter an amount from ${low} to ${high} ${yieldUnit ?? ''}.`.replace(' .', '.');
+  }
 
   return (
     <fieldset className="scale-control">
@@ -112,9 +134,7 @@ export function ScaleControl({
       </div>
       {!valid && (
         <p id={hintId} className="field-hint">
-          {kind === 'factor'
-            ? `Enter a number above 0, up to ${MAX_FACTOR}.`
-            : 'Enter an amount above 0.'}
+          {hint}
         </p>
       )}
     </fieldset>

@@ -18,7 +18,7 @@ from recipeasy.api.recipes import Id, TagOut
 from recipeasy.domain.catalogue import Ingredient
 from recipeasy.domain.display import DisplayNote, DisplayPreference, display_line, display_quantity
 from recipeasy.domain.recipe import IngredientLine, Recipe
-from recipeasy.domain.scaling import FlagReason, FlagTarget, ScaleResult, ScalingError, scale, scale_to_yield
+from recipeasy.domain.scaling import FlagReason, FlagTarget, ScaleResult, scale, scale_to_yield
 from recipeasy.domain.units import Quantity, UnknownUnitError, get_unit
 from recipeasy.repositories import catalogue as catalogue_repo
 from recipeasy.repositories import recipes as repo
@@ -175,7 +175,9 @@ def _scale(
         return scale(recipe, factor or 1.0, leavening_ingredient_ids=leaveners)
     try:
         result = scale_to_yield(recipe, yield_amount, yield_unit, leavening_ingredient_ids=leaveners)
-    except ScalingError as error:
+    # ScalingError: no yield or an incompatible unit. A plain ValueError: the factor underflowed to 0
+    # (yield_amount=5e-324), which the factor bound below would refuse anyway.
+    except ValueError as error:
         raise _invalid('yield_amount', str(error)) from error
     if not MIN_FACTOR <= result.factor <= MAX_FACTOR:
         raise _invalid('yield_amount', f'the target is more than {MAX_FACTOR:g} times off')

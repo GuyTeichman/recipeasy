@@ -6,7 +6,7 @@ import { routes } from '../routes';
 
 /**
  * Render the app's routes at `path`. The default query client fails fast instead of retrying; pass
- * `new QueryClient()` to test with the app's real defaults.
+ * `createQueryClient()` (../queryClient) to test with the app's real defaults.
  */
 export function renderApp(
   path = '/',

@@ -12,16 +12,30 @@ export function parseAmount(text: string): number | null {
   return Number.isFinite(value) && value > 0 ? value : null;
 }
 
-/** Whether a typed value can be sent for this kind of scale. */
-export function isValidScale(kind: Scale['kind'], value: number | null): value is number {
+/** Whether a factor is within what the backend accepts. */
+export function isFactorInRange(factor: number): boolean {
+  return factor >= 1 / MAX_FACTOR && factor <= MAX_FACTOR;
+}
+
+/**
+ * Whether a typed value can be sent for this kind of scale. A target yield is checked through the
+ * factor it implies (target / unscaled yield, both in the recipe's yield unit) when that yield is known.
+ */
+export function isValidScale(
+  kind: Scale['kind'],
+  value: number | null,
+  baseYield: number | null = null,
+): value is number {
   if (value === null) return false;
-  return kind === 'yield' || (value >= 1 / MAX_FACTOR && value <= MAX_FACTOR);
+  if (kind === 'factor') return isFactorInRange(value);
+  return baseYield === null || (baseYield > 0 && isFactorInRange(value / baseYield));
 }
 
 /** The scale in a page's search params (?factor=2 or ?yield=36); null for none or a bad value. */
 export function scaleFromParams(params: URLSearchParams): Scale | null {
   const factor = parseAmount(params.get('factor') ?? '');
   if (isValidScale('factor', factor)) return { kind: 'factor', value: factor };
+  // The unscaled yield is not known yet; the backend refuses a target too far off, shown inline.
   const target = parseAmount(params.get('yield') ?? '');
   if (isValidScale('yield', target)) return { kind: 'yield', value: target };
   return null;

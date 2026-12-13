@@ -1,5 +1,4 @@
-import { keepPreviousData } from '@tanstack/react-query';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { useViewRecipe } from '../api/generated/recipeasy';
 import {
@@ -35,12 +34,25 @@ export function RecipeViewPage() {
   const view = useViewRecipe(
     recipeId,
     { ...scaleToQuery(scale), units },
-    // Keep showing the last result while a new scale or unit loads, instead of flashing "Loading".
-    { query: { placeholderData: keepPreviousData } },
+    {
+      query: {
+        // Keep showing the recipe while a new scale or unit loads, instead of flashing "Loading";
+        // but never another recipe's data: the first key part is the recipe's path.
+        placeholderData: (previous, previousQuery) =>
+          previousQuery?.queryKey[0] === `/api/recipes/${recipeId}/view` ? previous : undefined,
+      },
+    },
   );
+  // The last recipe shown, so a refused scale (422) or a failed refetch keeps it on screen with
+  // the error beside the controls; TanStack drops placeholder data once the new query fails.
+  const [lastShown, setLastShown] = useState<RecipeView | null>(null);
+  if (view.data !== undefined && !view.isPlaceholderData && view.data !== lastShown) {
+    setLastShown(view.data);
+  }
+  const recipe = view.data ?? (lastShown?.id === recipeId ? lastShown : undefined);
 
-  if (view.isPending) return <p role="status">Loading recipe…</p>;
-  if (view.isError) {
+  if (recipe === undefined) {
+    if (!view.isError) return <p role="status">Loading recipe…</p>;
     if (view.error.status === 404) {
       return (
         <>
@@ -53,11 +65,7 @@ export function RecipeViewPage() {
     }
     return (
       <div role="alert" className="error">
-        <p>
-          {view.error.status === 422
-            ? 'This recipe cannot be scaled that way.'
-            : 'Could not load the recipe. Check that the server is running, then reload.'}
-        </p>
+        <p>{failureText(view.error)}</p>
         {scale !== null && (
           <p>
             <Link to={`/recipes/${recipeId}`}>Show it unscaled</Link>
@@ -67,7 +75,6 @@ export function RecipeViewPage() {
     );
   }
 
-  const recipe = view.data;
   return (
     <article className="recipe">
       <p className="back">
@@ -104,6 +111,11 @@ export function RecipeViewPage() {
           </div>
         </fieldset>
       </section>
+      {view.isError && (
+        <p role="alert" className="inline-error">
+          {failureText(view.error)} Showing the recipe as last loaded.
+        </p>
+      )}
       {recipe.factor !== 1 && (
         <p className="scaled-banner" role="status">
           Scaled {formatFactor(recipe.factor)}. Check the flagged lines and steps.
@@ -256,4 +268,16 @@ function Flags({ flags }: { flags: FlagReason[] }) {
       ))}
     </ul>
   );
+}
+
+/** What went wrong, in words: the backend's reason for a refused scale, else a generic failure. */
+function failureText(error: { status?: number; info?: unknown }): string {
+  if (error.status === 422) {
+    const detail = (error.info as { detail?: unknown } | undefined)?.detail;
+    const reason = Array.isArray(detail) ? (detail[0] as { msg?: unknown } | undefined)?.msg : null;
+    return typeof reason === 'string'
+      ? `This recipe cannot be scaled that way: ${reason.replace(/\.$/, '')}.`
+      : 'This recipe cannot be scaled that way.';
+  }
+  return 'Could not load the recipe. Check that the server is running, then reload.';
 }
