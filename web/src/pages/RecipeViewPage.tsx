@@ -1,6 +1,6 @@
 import { type ReactNode, useId, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
-import { useViewRecipe } from '../api/generated/recipeasy';
+import { useGetVariant, useViewRecipe, useViewVariant } from '../api/generated/recipeasy';
 import {
   DisplayPreference,
   type FlagReason,
@@ -8,7 +8,17 @@ import {
   type RecipeView,
   type StepView,
   type SubRecipeView,
+  type TagOut,
+  type VariantView,
 } from '../api/generated/recipeasy.schemas';
+import {
+  type Mark,
+  type MetaField,
+  variantChanges,
+  variantTitle,
+  withRemoved,
+} from '../variant/changes';
+import { DeleteVariant, NeedsReview, VariantSwitcher } from '../variant/VariantParts';
 import { RecipePhoto } from '../recipe/RecipePhoto';
 import { StepPhotos } from '../recipe/StepPhotos';
 import { ScaleControl } from '../recipe/ScaleControl';
@@ -27,39 +37,62 @@ import { scaleFromParams, scaleToParams, scaleToQuery } from '../recipe/scale';
 import { useUnitPreference } from '../recipe/useUnitPreference';
 import { useWakeLock } from '../recipe/useWakeLock';
 
-/** One recipe, to cook from: scaled, in the chosen units, with what needs checking flagged. */
+/** Which item of the view a mark is for: an item's id, or a time or complexity. */
+interface Marks {
+  lines: Map<string, Mark>;
+  steps: Map<string, Mark>;
+  meta: Set<MetaField>;
+}
+
+const NO_MARKS: Marks = { lines: new Map(), steps: new Map(), meta: new Set() };
+
+/**
+ * One recipe, or one of its variants resolved (/recipes/:id/variants/:vid), to cook from: scaled,
+ * in the chosen units, with what needs checking flagged. A variant shows what differs from its base.
+ */
 export function RecipeViewPage() {
-  const { recipeId = '' } = useParams();
+  const { recipeId = '', variantId } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const scale = scaleFromParams(searchParams);
   const [units, setUnits] = useUnitPreference();
   useWakeLock();
-  const view = useViewRecipe(
-    recipeId,
-    { ...scaleToQuery(scale), units },
-    {
-      query: {
-        // Keep showing the recipe while a new scale or unit loads, instead of flashing "Loading";
-        // but never another recipe's data: the first key part is the recipe's path.
-        placeholderData: (previous, previousQuery) =>
-          previousQuery?.queryKey[0] === `/api/recipes/${recipeId}/view` ? previous : undefined,
-      },
-    },
-  );
+  const params = { ...scaleToQuery(scale), units };
+  // Keep showing the recipe while a new scale or unit loads, instead of flashing "Loading"; but
+  // never another recipe's (or variant's) data: the first key part is its path.
+  const keepFrom =
+    (path: string) =>
+    <T,>(previous: T | undefined, previousQuery?: { queryKey: readonly unknown[] }) =>
+      previousQuery?.queryKey[0] === path ? previous : undefined;
+  const baseView = useViewRecipe(recipeId, params, {
+    // A variant view reads the base at the same scale, to show the lines and steps it removed.
+    query: { placeholderData: keepFrom(`/api/recipes/${recipeId}/view`) },
+  });
+  const variantPath = `/api/recipes/${recipeId}/variants/${variantId}/view`;
+  const variantView = useViewVariant(recipeId, variantId ?? '', params, {
+    query: { enabled: variantId !== undefined, placeholderData: keepFrom(variantPath) },
+  });
+  const variant = useGetVariant(recipeId, variantId ?? '', {
+    query: { enabled: variantId !== undefined },
+  });
+  const view = variantId === undefined ? baseView : variantView;
   // The last recipe shown, so a refused scale (422) or a failed refetch keeps it on screen with
   // the error beside the controls; TanStack drops placeholder data once the new query fails.
-  const [lastShown, setLastShown] = useState<RecipeView | null>(null);
+  const [lastShown, setLastShown] = useState<RecipeView | VariantView | null>(null);
   if (view.data !== undefined && !view.isPlaceholderData && view.data !== lastShown) {
     setLastShown(view.data);
   }
-  const recipe = view.data ?? (lastShown?.id === recipeId ? lastShown : undefined);
+  const shownVariant = (shown: RecipeView | VariantView | null) =>
+    shown !== null && isVariantView(shown) ? shown.variant.id : undefined;
+  const recipe =
+    view.data ??
+    (lastShown?.id === recipeId && shownVariant(lastShown) === variantId ? lastShown : undefined);
 
   if (recipe === undefined) {
     if (!view.isError) return <p role="status">Loading recipe…</p>;
     if (view.error.status === 404) {
       return (
         <>
-          <h1>Recipe not found</h1>
+          <h1>{variantId === undefined ? 'Recipe not found' : 'Variant not found'}</h1>
           <p>
             <Link to="/">All recipes</Link>
           </p>
@@ -71,10 +104,15 @@ export function RecipeViewPage() {
         <p>{failureText(view.error)}</p>
         {scale !== null && (
           <p>
-            <Link to={`/recipes/${recipeId}`}>Show it unscaled</Link>
+            <Link to={pagePath(recipeId, variantId)}>Show it unscaled</Link>
           </p>
         )}
-        {view.error.status === 409 && (
+        {variantId !== undefined && (
+          <p>
+            <Link to={`/recipes/${recipeId}`}>Open the base recipe</Link>
+          </p>
+        )}
+        {view.error.status === 409 && variantId === undefined && (
           // Its sub-recipes can't be followed (nested too deep, too many): the fix is in the editor.
           <p>
             <Link to={`/recipes/${recipeId}/edit`}>Edit the recipe</Link>
@@ -84,18 +122,57 @@ export function RecipeViewPage() {
     );
   }
 
+  const asVariant = isVariantView(recipe) ? recipe : null;
+  // What the variant changes, from its stored operations (skipping the stale ones), once loaded.
+  const changes =
+    asVariant !== null && variant.data !== undefined
+      ? variantChanges(
+          variant.data.operations,
+          new Set(asVariant.stale_operations.map((stale) => stale.index)),
+        )
+      : null;
+  const base = baseView.data;
+  const marks: Marks = changes ?? NO_MARKS;
+  const removed = (map: Map<string, Mark>) =>
+    new Set([...map].filter(([, mark]) => mark === 'removed').map(([id]) => id));
+  const lines =
+    changes && base ? withRemoved(recipe.lines, base.lines, removed(changes.lines)) : recipe.lines;
+  const steps =
+    changes && base ? withRemoved(recipe.steps, base.steps, removed(changes.steps)) : recipe.steps;
+  const removedTags =
+    changes && base ? base.tags.filter((tag) => changes.tagsRemoved.has(tag.id)) : [];
+  const title = asVariant ? variantTitle(recipe.title, asVariant.variant.name) : recipe.title;
+  const editPath = asVariant
+    ? `/recipes/${recipe.id}/variants/${asVariant.variant.id}/edit`
+    : `/recipes/${recipe.id}/edit`;
+
   return (
     <article className="recipe">
       <p className="back recipe-nav">
         <Link to="/">All recipes</Link>
-        <Link to={`/recipes/${recipe.id}/edit`} className="button-link">
-          Edit
+        <Link to={editPath} className="button-link">
+          {asVariant ? 'Edit variant' : 'Edit'}
         </Link>
       </p>
-      <h1>{recipe.title}</h1>
+      <h1>{title}</h1>
+      {asVariant && (
+        <p className="variant-of">
+          Variant of <Link to={`/recipes/${recipe.id}`}>{recipe.title}</Link>
+        </p>
+      )}
+      <VariantSwitcher recipeId={recipe.id} currentVariantId={asVariant?.variant.id} />
+      {asVariant && asVariant.stale_operations.length > 0 && (
+        <NeedsReview stale={asVariant.stale_operations} editPath={editPath} />
+      )}
       {recipe.description && <p className="description">{recipe.description}</p>}
       <RecipePhoto url={recipe.photo_url} title={recipe.title} />
-      <Metadata recipe={recipe} />
+      <Metadata
+        recipe={recipe}
+        changedMeta={marks.meta}
+        base={changes ? base : undefined}
+        addedTags={changes?.tagsAdded}
+        removedTags={removedTags}
+      />
       <section className="controls" aria-label="Scale and units">
         <ScaleControl
           // A new recipe starts its own control state.
@@ -134,9 +211,14 @@ export function RecipeViewPage() {
           Scaled {formatFactor(recipe.factor)}. Check the flagged lines and steps.
         </p>
       )}
+      {changes && (
+        <p className="muted variant-legend">
+          Marked lines and steps differ from {recipe.title}: changed, added or removed.
+        </p>
+      )}
       <div className="recipe-body">
-        <Ingredients lines={recipe.lines} />
-        <Steps steps={recipe.steps} />
+        <Ingredients lines={lines} marks={marks.lines} />
+        <Steps steps={steps} marks={marks.steps} />
       </div>
       {recipe.notes && (
         <section>
@@ -144,25 +226,97 @@ export function RecipeViewPage() {
           <p className="notes">{recipe.notes}</p>
         </section>
       )}
+      {asVariant && (
+        <DeleteVariant
+          recipeId={recipe.id}
+          variantId={asVariant.variant.id}
+          name={asVariant.variant.name}
+        />
+      )}
     </article>
   );
 }
 
-function Metadata({ recipe }: { recipe: RecipeView }) {
+function isVariantView(view: RecipeView | VariantView): view is VariantView {
+  return 'variant' in view;
+}
+
+/** The page of a recipe, or of one of its variants. */
+function pagePath(recipeId: string, variantId: string | undefined): string {
+  return variantId === undefined
+    ? `/recipes/${recipeId}`
+    : `/recipes/${recipeId}/variants/${variantId}`;
+}
+
+const MARK_LABELS: Record<Mark, string> = {
+  changed: 'Changed',
+  added: 'Added',
+  removed: 'Removed',
+};
+
+/** A word saying how an item differs from the base: the colour is a second cue, never the only one. */
+function MarkBadge({ mark }: { mark: Mark | undefined }) {
+  if (mark === undefined) return null;
+  return <span className={`mark-badge mark-badge-${mark}`}>{MARK_LABELS[mark]}</span>;
+}
+
+function Metadata({
+  recipe,
+  changedMeta = new Set(),
+  base,
+  addedTags = new Set(),
+  removedTags = [],
+}: {
+  recipe: RecipeView;
+  changedMeta?: ReadonlySet<MetaField>;
+  /** The base, for a variant: a time or complexity it clears shows the base's, struck through. */
+  base?: RecipeView;
+  addedTags?: ReadonlySet<string>;
+  removedTags?: readonly TagOut[];
+}) {
+  /**
+   * A time, complexity, servings or weight (`show` gives its text, or null when unset), marked when
+   * the variant changes it; one it clears shows the base's struck through.
+   */
+  const metaFact = (term: string, field: MetaField, show: (view: RecipeView) => string | null) => {
+    const value = show(recipe);
+    if (value !== null) {
+      return (
+        <Fact term={term}>
+          {value}
+          {changedMeta.has(field) && <MarkBadge mark="changed" />}
+        </Fact>
+      );
+    }
+    const was = base === undefined ? null : show(base);
+    if (!changedMeta.has(field) || was === null) return null;
+    return (
+      <Fact term={term}>
+        <del>{was}</del>
+        <MarkBadge mark="removed" />
+      </Fact>
+    );
+  };
+  const formatted =
+    (field: 'work_time_s' | 'total_time_s' | 'complexity', format: (value: number) => string) =>
+    (view: RecipeView) => {
+      const value = view[field];
+      return value === null ? null : format(value);
+    };
   const url = recipe.source ? sourceUrl(recipe.source) : null;
   return (
     <>
       <dl className="metadata">
         {recipe.yield_text && <Fact term="Makes">{recipe.yield_text}</Fact>}
-        {recipe.servings_text && <Fact term="Serves">{recipe.servings_text}</Fact>}
-        {recipe.measured_weight_text && <Fact term="Weighs">{recipe.measured_weight_text}</Fact>}
-        {recipe.work_time_s !== null && (
-          <Fact term="Work time">{formatDuration(recipe.work_time_s)}</Fact>
+        {metaFact('Serves', 'servings', (view) => view.servings_text || null)}
+        {metaFact('Weighs', 'measured_weight_g', (view) => view.measured_weight_text || null)}
+        {metaFact('Work time', 'work_time_s', formatted('work_time_s', formatDuration))}
+        {metaFact('Total time', 'total_time_s', formatted('total_time_s', formatDuration))}
+        {metaFact(
+          'Complexity',
+          'complexity',
+          formatted('complexity', (value) => `${value} / 10`),
         )}
-        {recipe.total_time_s !== null && (
-          <Fact term="Total time">{formatDuration(recipe.total_time_s)}</Fact>
-        )}
-        {recipe.complexity !== null && <Fact term="Complexity">{recipe.complexity} / 10</Fact>}
         {recipe.tin_size && (
           <Fact term="Tin">
             {recipe.tin_size}
@@ -181,10 +335,19 @@ function Metadata({ recipe }: { recipe: RecipeView }) {
           </Fact>
         )}
       </dl>
-      {recipe.tags.length > 0 && (
+      {(recipe.tags.length > 0 || removedTags.length > 0) && (
         <ul className="tags" aria-label="Tags">
           {recipe.tags.map((tag) => (
-            <li key={tag.id}>{tag.name}</li>
+            <li key={tag.id} className={addedTags.has(tag.id) ? 'mark-added' : undefined}>
+              {tag.name}
+              {addedTags.has(tag.id) && <MarkBadge mark="added" />}
+            </li>
+          ))}
+          {removedTags.map((tag) => (
+            <li key={tag.id} className="mark-removed">
+              <del>{tag.name}</del>
+              <MarkBadge mark="removed" />
+            </li>
           ))}
         </ul>
       )}
@@ -201,45 +364,69 @@ function Fact({ term, children }: { term: string; children: ReactNode }) {
   );
 }
 
-function Ingredients({ lines }: { lines: LineView[] }) {
+function Ingredients({ lines, marks }: { lines: LineView[]; marks: Map<string, Mark> }) {
   return (
     <section className="ingredients" aria-labelledby="ingredients-heading">
       <h2 id="ingredients-heading">Ingredients</h2>
-      {lines.length === 0 ? <p className="muted">No ingredients.</p> : <LineGroups lines={lines} />}
+      {lines.length === 0 ? (
+        <p className="muted">No ingredients.</p>
+      ) : (
+        <LineGroups lines={lines} marks={marks} />
+      )}
     </section>
   );
 }
 
 /** Lines under their group labels; a sub-recipe's own groups use a lower heading level. */
-function LineGroups({ lines, nested = false }: { lines: LineView[]; nested?: boolean }) {
+function LineGroups({
+  lines,
+  nested = false,
+  marks,
+}: {
+  lines: LineView[];
+  nested?: boolean;
+  marks?: Map<string, Mark>;
+}) {
   const Heading = nested ? 'h4' : 'h3';
   return groupLines(lines).map((group, index) => (
     <div key={group.label ?? `ungrouped-${index}`} className="line-group">
       {group.label && <Heading>{group.label}</Heading>}
       <ul>
         {group.lines.map((line) => (
-          <Line key={line.id} line={line} />
+          <Line key={line.id} line={line} mark={marks?.get(line.id)} />
         ))}
       </ul>
     </div>
   ));
 }
 
-function Line({ line }: { line: LineView }) {
+function Line({ line, mark }: { line: LineView; mark?: Mark }) {
   const [open, setOpen] = useState(false);
   const panelId = useId();
   // An unmeasured line shows its typed text ("a pinch"); `text` is the backend's display string.
   const amount = line.text ?? line.quantity_text;
   const size = itemSizeLabel(line.item_size);
   const name = line.name ?? 'Unnamed';
-  const sub = line.sub_recipe;
+  // A removed line is the base's, shown struck through; it opens nothing.
+  const sub = mark === 'removed' ? null : line.sub_recipe;
+  const content = (
+    <>
+      {amount && <span className="amount">{amount}</span>} {size && <span>{size} </span>}
+      {line.sub_recipe_id && mark !== 'removed' ? (
+        <Link to={`/recipes/${line.sub_recipe_id}`}>{name}</Link>
+      ) : (
+        name
+      )}
+      {line.prep_note && <span className="muted">, {line.prep_note}</span>}
+      {line.optional && <span className="optional"> (optional)</span>}
+    </>
+  );
+  const classes = ['line', line.flags.length > 0 && 'flagged', mark && `mark-${mark}`];
   return (
-    <li className={line.flags.length > 0 ? 'line flagged' : 'line'}>
+    <li className={classes.filter(Boolean).join(' ')}>
       <span className="line-main">
-        {amount && <span className="amount">{amount}</span>} {size && <span>{size} </span>}
-        {line.sub_recipe_id ? <Link to={`/recipes/${line.sub_recipe_id}`}>{name}</Link> : name}
-        {line.prep_note && <span className="muted">, {line.prep_note}</span>}
-        {line.optional && <span className="optional"> (optional)</span>}
+        {mark === 'removed' ? <del>{content}</del> : content}
+        <MarkBadge mark={mark} />
       </span>
       {line.note && <span className="line-note">{NOTE_LABELS[line.note]}</span>}
       <Flags flags={line.flags} />
@@ -300,30 +487,59 @@ function SubRecipe({ id, sub }: { id: string; sub: SubRecipeView }) {
   );
 }
 
-function Steps({ steps }: { steps: StepView[] }) {
+function Steps({ steps, marks }: { steps: StepView[]; marks: Map<string, Mark> }) {
   return (
     <section className="steps" aria-labelledby="method-heading">
       <h2 id="method-heading">Method</h2>
-      {steps.length === 0 ? <p className="muted">No steps.</p> : <StepList steps={steps} />}
+      {steps.length === 0 ? (
+        <p className="muted">No steps.</p>
+      ) : (
+        <StepList steps={steps} marks={marks} />
+      )}
     </section>
   );
 }
 
-function StepList({ steps }: { steps: StepView[] }) {
+function StepList({ steps, marks }: { steps: StepView[]; marks?: Map<string, Mark> }) {
+  // A removed step (the base's, struck through) takes no number; the steps after it keep counting.
+  const numbers = new Map<string, number>();
+  for (const step of steps) {
+    if (marks?.get(step.id) !== 'removed') numbers.set(step.id, numbers.size + 1);
+  }
   return (
     <ol>
-      {steps.map((step, index) => {
+      {steps.map((step) => {
+        const mark = marks?.get(step.id);
+        const number = numbers.get(step.id) ?? 0;
         const details = [
           step.duration_s !== null ? formatDuration(step.duration_s) : null,
           step.temperature !== null
             ? formatTemperature(step.temperature, step.temperature_unit)
             : null,
         ].filter((detail) => detail !== null);
+        const classes = ['step', step.flags.length > 0 && 'flagged', mark && `mark-${mark}`];
+        if (mark === 'removed') {
+          return (
+            <li key={step.id} className={classes.filter(Boolean).join(' ')}>
+              <p>
+                <del>{step.text}</del> <MarkBadge mark={mark} />
+              </p>
+            </li>
+          );
+        }
         return (
-          <li key={step.id} className={step.flags.length > 0 ? 'step flagged' : 'step'}>
-            <p>{step.text}</p>
+          <li key={step.id} value={number} className={classes.filter(Boolean).join(' ')}>
+            <p>
+              {step.text}
+              {mark && (
+                <>
+                  {' '}
+                  <MarkBadge mark={mark} />
+                </>
+              )}
+            </p>
             {details.length > 0 && <p className="muted">{details.join(' · ')}</p>}
-            <StepPhotos photos={step.photos} stepNumber={index + 1} />
+            <StepPhotos photos={step.photos} stepNumber={number} />
             <Flags flags={step.flags} />
           </li>
         );

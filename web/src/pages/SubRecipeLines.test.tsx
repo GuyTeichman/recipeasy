@@ -6,7 +6,7 @@ import type {
   StepView,
   SubRecipeView,
 } from '../api/generated/recipeasy.schemas';
-import { renderApp, stubApi } from '../test/render';
+import { renderApp, stubApi, withoutVariants } from '../test/render';
 
 // Sub-recipe lines on the recipe view, with the invented layer cake as the backend would send it:
 // every amount, factor and flag below is the backend's, so these tests only check what is shown.
@@ -140,7 +140,7 @@ const ingredientList = () => screen.getByRole('region', { name: 'Ingredients' })
 
 beforeEach(() => {
   localStorage.clear();
-  stubApi(() => [200, layerCake()]);
+  stubApi(withoutVariants(() => [200, layerCake()]));
 });
 
 describe('sub-recipe lines on the recipe view', () => {
@@ -228,7 +228,12 @@ describe('sub-recipe lines on the recipe view', () => {
 
   it('shows the factor as the backend words it', async () => {
     const tiny = { ...sponge, factor: 0.002, factor_text: '<0.01×' };
-    stubApi(() => [200, { ...layerCake(), lines: [subLine('cake-sponge', '<0.01×', tiny)] }]);
+    stubApi(
+      withoutVariants(() => [
+        200,
+        { ...layerCake(), lines: [subLine('cake-sponge', '<0.01×', tiny)] },
+      ]),
+    );
     renderApp('/recipes/r-cake');
 
     fireEvent.click(await screen.findByRole('button', { name: 'Show Hazelnut sponge' }));
@@ -237,7 +242,12 @@ describe('sub-recipe lines on the recipe view', () => {
   });
 
   it('says why sub-recipes cannot be followed (409), with a way to fix the recipe', async () => {
-    stubApi(() => [409, { detail: 'sub-recipes are nested too deep (more than 16 levels)' }]);
+    stubApi(
+      withoutVariants(() => [
+        409,
+        { detail: 'sub-recipes are nested too deep (more than 16 levels)' },
+      ]),
+    );
     renderApp('/recipes/r-cake');
 
     const alert = await screen.findByRole('alert');
@@ -251,10 +261,12 @@ describe('sub-recipe lines on the recipe view', () => {
   });
 
   it('keeps the last recipe on screen when a new scale gets a 409', async () => {
-    stubApi((url) =>
-      url.searchParams.get('factor') === '3'
-        ? [409, { detail: 'a scaled amount is out of range' }]
-        : [200, layerCake()],
+    stubApi(
+      withoutVariants((url) =>
+        url.searchParams.get('factor') === '3'
+          ? [409, { detail: 'a scaled amount is out of range' }]
+          : [200, layerCake()],
+      ),
     );
     renderApp('/recipes/r-cake');
 
