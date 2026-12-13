@@ -31,6 +31,21 @@ differentiator: both use the same service-worker tooling. Costs: more code per s
 React-specific bugs (effects, stale closures, over-rendering) — front-end reviews should look for
 those.
 
+### Tooling (added with the web scaffold, #22)
+
+The scaffold uses TypeScript 7 (the Vite template default), which constrains two tool choices:
+
+- **API client: orval**, not openapi-typescript + openapi-fetch. TS 7 dropped the JS compiler API
+  that openapi-typescript needs at runtime (its peer range is `typescript ^5.x`), and the project
+  went into maintenance mode in Nov 2026. orval does not depend on `typescript`, is actively
+  maintained, and generates TanStack Query hooks directly.
+- **Lint: oxlint** (with the React hooks rules as errors), not ESLint + typescript-eslint, which
+  requires `typescript <6.1`.
+
+Going back to TS 6 would bring typescript-eslint back but **not** openapi-typescript (TS 6 is
+outside its `^5.x` peer range too), so don't downgrade TypeScript to "fix" either choice. Revisit
+when typescript-eslint supports TS 7.
+
 ## Alternatives considered
 
 - Django + HTMX: one codebase and a free admin, but offline use and rich editors are harder.

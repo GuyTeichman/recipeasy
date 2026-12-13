@@ -16,8 +16,14 @@ public, the author's recipes are not.
 - `backend/` — Python 3.13, FastAPI, SQLite, managed by **uv**. All domain logic lives here:
   units, scaling, patch resolution, derived tags, import. Pure domain code (`recipeasy.domain`,
   once it exists) must not import FastAPI or touch the database — it is tested without either.
-- `web/` — front end (installable web app). Not started; React + TypeScript on Vite, stack fixed in
-  [ADR-0001](docs/adr/0001-python-backend-sqlite.md).
+- `web/` — front end (installable web app): React + TypeScript (strict) on Vite, React Router,
+  TanStack Query, vite-plugin-pwa, Vitest; oxlint + Prettier. Stack fixed in
+  [ADR-0001](docs/adr/0001-python-backend-sqlite.md), whose *Tooling* note says why orval and oxlint
+  (TypeScript 7) — read it before swapping either. Talks to the backend only through the typed
+  client in `web/src/api/generated/` (orval: fetch functions + TanStack Query hooks), generated from
+  the backend's OpenAPI schema — never edit it; after changing an endpoint run `npm run api` in
+  `web/` and commit the result (CI's `web` job fails on a stale client). Route function names are
+  the operation ids (`list_ingredients` → `useListIngredients`), so keep them unique and readable.
 - [`CONTEXT.md`](CONTEXT.md) — domain glossary (base recipe, variant, patch, resolved recipe, …).
   Use these terms in code, tests and issues; add or sharpen a term the moment it's settled.
 - [`docs/design/design-doc.md`](docs/design/design-doc.md) — **the full design**: data model, units/scaling, variants, search, import, security. Read the relevant section before implementing an issue.
@@ -81,17 +87,27 @@ uv run recipeasy             # serve on http://127.0.0.1:8000
 uv tool install pre-commit   # once per machine: a persistent install (a uvx hook breaks on cache clean)
 pre-commit install           # once per clone, from the repo root: blocks commits that fail the hooks
 uvx pre-commit run --all-files
+# web/ (Node 26, see web/.nvmrc; the backend must be running for API calls):
+cd web
+npm ci                       # install
+npm run dev                  # serve on http://127.0.0.1:5173, proxying /api to :8000
+npm test                     # Vitest
+npm run lint && npm run typecheck && npm run format:check
+npm run build                # static build in web/dist/
+npm run api                  # regenerate openapi.json + the typed client from the backend
 # from the repo root:
 uv run tools/capture_ui.py --install   # once per machine: browser for UI screenshots
 ```
 
-CI (`.github/workflows/ci.yml`) runs `test` (every pre-commit hook except the two data/secret ones, then pytest) and `secrets` (gitleaks over the PR's
-commits, plus the `forbid-private-data` check over every tracked file) on every PR; both are
-required to merge. `.env` and the data dir are resolved from the repo root, whatever the cwd.
+CI (`.github/workflows/ci.yml`) runs `test` (every pre-commit hook except the two data/secret ones, then pytest), `secrets` (gitleaks over the PR's
+commits, plus the `forbid-private-data` check over every tracked file) and `web` (format, lint,
+typecheck, Vitest, build, and a check that the generated API client matches the backend) on every PR; all three must pass
+(`test` and `secrets` are required by the ruleset; `web` is to be added to it). `.env` and the data dir are resolved from the repo root, whatever the cwd.
 
 ## Style
 
 - Python: ruff, line length 120, single quotes, type hints on public functions.
+- TypeScript: strict, Prettier (single quotes, width 100), oxlint with the React hooks rules as errors.
 - Comment the *why*; give public functions a one-line docstring.
 - Prefer plain SQL/SQLite features (FTS5, JSON) over adding infrastructure.
 - Commit messages: imperative summary line; body says why. Commits and PR bodies end with the
