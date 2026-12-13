@@ -1,0 +1,458 @@
+/**
+ * A variant edited as a whole recipe, turned back into its patch (ADR-0003). The cook edits a copy
+ * of the base (or of the variant resolved) in the recipe form; on save the form is compared with the
+ * base and each difference becomes an operation. Pure: no fetching, ids minted by the caller.
+ *
+ * What patch format v1 can express: replacing, adding and removing lines and steps, switching a
+ * sub-recipe line's variant, adding and removing manual tags, and overriding the work time, total
+ * time and complexity. Operations target ids, never positions, so an added line or step is placed
+ * after the one before it, but the base's own lines and steps keep the base's order. Everything
+ * else (title, description, yield, tin size, source, notes, the base's order) is reported as
+ * inexpressible rather than dropped; the variant form locks those inputs.
+ */
+import type {
+  LineReplace,
+  RecipeOut,
+  StepReplace,
+  TagOut,
+  ValidationError,
+  VariantIn,
+} from '../api/generated/recipeasy.schemas';
+import {
+  draftFromRecipe,
+  type LineDraft,
+  type RecipeDraft,
+  type StepDraft,
+  type TagDraft,
+  toRequest,
+} from '../recipe-form/draft';
+
+/** One patch operation, as the variant API takes and returns it. */
+export type Operation = NonNullable<VariantIn['operations']>[number];
+
+/** A change the patch format cannot carry. */
+export type Inexpressible =
+  | 'title'
+  | 'description'
+  | 'yield'
+  | 'tin_size'
+  | 'source'
+  | 'notes'
+  | 'line_order'
+  | 'step_order';
+
+export interface DiffInput {
+  /** The base recipe as stored. */
+  base: RecipeOut;
+  /** The draft the editor started from: the base's for a new variant, the variant resolved otherwise. */
+  initial: RecipeDraft;
+  /** The edited draft. */
+  draft: RecipeDraft;
+  /** The variant's stored operations; empty for a new one. */
+  previous: readonly Operation[];
+  /** The places in `previous` of its stale operations (target gone): never carried over. */
+  stale: ReadonlySet<number>;
+  /** Stale operations the cook chose to keep (possibly retargeted), sent as they are, at the end. */
+  keep: readonly Operation[];
+  /** Each draft tag's stored id, by form key (see `tagsNeedingIds`). */
+  tagIds: ReadonlyMap<string, string>;
+  /** A new lowercase uuid, for each added line and step. */
+  mintId: () => string;
+}
+
+export interface Diff {
+  operations: Operation[];
+  /**
+   * Where each operation came from, to put a server error back on the form: "lines.<key>",
+   * "steps.<key>", "tags", "meta", or "kept.<i>" for the i-th kept operation.
+   */
+  origins: string[];
+  inexpressible: Inexpressible[];
+}
+
+type LineRequest = LineReplace;
+type StepRequest = StepReplace;
+
+/** The fields a line body carries, without nulls and false (defaults), but a null quantity kept. */
+function lineBody(request: LineRequest): Record<string, unknown> {
+  const body: Record<string, unknown> = {};
+  const fields = [
+    'group_label',
+    'quantity_text',
+    'quantity',
+    'unit',
+    'item_size',
+    'ingredient_id',
+    'sub_recipe_id',
+    'optional',
+    'prep_note',
+  ] as const;
+  for (const field of fields) {
+    if (!(field in request)) continue;
+    const value = request[field];
+    // A null quantity means "none" (to taste); absent means "read it from the text".
+    if (field === 'quantity' ? value === undefined : value === null || value === false) continue;
+    body[field] = value;
+  }
+  return body;
+}
+
+/** Whether two lines have the same body, amount included (the variant is compared apart). */
+const sameBody = (a: LineRequest, b: LineRequest) =>
+  JSON.stringify(lineBody(a)) === JSON.stringify(lineBody(b));
+
+/** The variant id a line ends up with, or null for the sub-recipe itself. */
+const variantOf = (request: LineRequest) => request.sub_recipe_variant_id ?? null;
+
+/** A draft line's fields that the form edits, for "did the cook touch it?". */
+const lineState = (line: LineDraft) =>
+  JSON.stringify([
+    line.groupLabel,
+    line.quantityText,
+    line.known,
+    line.unit,
+    line.itemSize,
+    line.item && [line.item.kind, line.item.id, line.item.variantId ?? null],
+    line.optional,
+    line.prepNote,
+  ]);
+
+const stepState = (step: StepDraft) =>
+  JSON.stringify([
+    step.text,
+    step.duration,
+    step.temperature,
+    step.temperatureUnit,
+    [...step.inputLineKeys].sort(),
+    [...step.inputStepKeys].sort(),
+  ]);
+
+/** A step's fields with inputs as sorted ids, to compare steps whatever order inputs were ticked in. */
+function stepComparable(step: StepFields): string {
+  return JSON.stringify([
+    step.text,
+    step.duration_s,
+    step.temperature,
+    step.temperature_unit,
+    [...step.input_line_ids].sort(),
+    [...step.input_step_ids].sort(),
+  ]);
+}
+
+interface StepFields {
+  text: string;
+  duration_s: number | null;
+  temperature: number | null;
+  temperature_unit: 'C' | 'F' | null;
+  input_line_ids: string[];
+  input_step_ids: string[];
+}
+
+/** A step body without nulls and empty input lists. */
+function stepBody(step: StepFields): Record<string, unknown> {
+  const body: Record<string, unknown> = { text: step.text };
+  if (step.duration_s !== null) body.duration_s = step.duration_s;
+  if (step.temperature !== null) {
+    body.temperature = step.temperature;
+    body.temperature_unit = step.temperature_unit;
+  }
+  if (step.input_line_ids.length > 0) body.input_line_ids = step.input_line_ids;
+  if (step.input_step_ids.length > 0) body.input_step_ids = step.input_step_ids;
+  return body;
+}
+
+const byKey = <T extends { key: string }>(items: readonly T[]) =>
+  new Map(items.map((item) => [item.key, item]));
+
+/** Whether the base items left in the draft are still in the base's order. */
+function baseOrderKept(baseIds: readonly string[], draftKeys: readonly string[]): boolean {
+  const present = new Set(draftKeys);
+  const expected = baseIds.filter((id) => present.has(id));
+  const actual = draftKeys.filter((key) => baseIds.includes(key));
+  return expected.every((id, index) => actual[index] === id);
+}
+
+/** The patch that turns `base` into `draft`; see the module comment for what it can express. */
+export function diffToOperations(input: DiffInput): Diff {
+  const { base, initial, draft, previous, stale, keep, tagIds, mintId } = input;
+  const baseDraft = draftFromRecipe(base);
+  const baseRequest = toRequest(baseDraft);
+  const draftRequest = toRequest(draft);
+  const initialRequest = toRequest(initial);
+  const out: [Operation, string][] = [];
+  const add = (op: Operation, origin: string) => out.push([op, origin]);
+
+  const inexpressible: Inexpressible[] = [];
+  const differs = (...fields: (keyof typeof draftRequest)[]) =>
+    fields.some((f) => JSON.stringify(draftRequest[f]) !== JSON.stringify(initialRequest[f]));
+  if (differs('title')) inexpressible.push('title');
+  if (differs('description')) inexpressible.push('description');
+  if (differs('yield_quantity', 'yield_unit', 'yield_label')) inexpressible.push('yield');
+  if (differs('tin_size')) inexpressible.push('tin_size');
+  if (differs('source')) inexpressible.push('source');
+  if (differs('notes')) inexpressible.push('notes');
+
+  // Operations stored before, by target, in their order; stale ones are the page's to keep or drop.
+  const live = previous.filter((_, index) => !stale.has(index));
+  const previousFor = (id: string) =>
+    live.filter(
+      (op) =>
+        (op.op === 'replace_line' ||
+          op.op === 'rescale_line' ||
+          op.op === 'switch_sub_variant') &&
+        op.line_id === id,
+    );
+  const previousAddLine = (id: string) =>
+    live.find((op) => op.op === 'add_line' && op.line.id === id);
+  const previousStep = (id: string) =>
+    live.find(
+      (op) =>
+        (op.op === 'replace_step' && op.step_id === id) ||
+        (op.op === 'add_step' && op.step.id === id),
+    );
+
+  // Ids: a stored line or step keeps its id (a base one, or one an earlier save added); new ones get one.
+  const lineIds = new Map(draft.lines.map((line) => [line.key, line.id ?? mintId()]));
+  const stepIds = new Map(draft.steps.map((step) => [step.key, step.id ?? mintId()]));
+
+  // ---- lines ----
+  const baseLineIds = base.lines.map((line) => line.id);
+  const baseLines = new Map(base.lines.map((line, index) => [line.id, baseRequest.lines[index]]));
+  const initialLines = byKey(initial.lines);
+  const draftKeys = new Set(draft.lines.map((line) => line.key));
+  const removedLines = new Set(baseLineIds.filter((id) => !draftKeys.has(id)));
+  for (const id of removedLines) add({ op: 'remove_line', line_id: id }, `lines.${id}`);
+  if (!baseOrderKept(baseLineIds, [...draftKeys])) inexpressible.push('line_order');
+
+  let anchor: string | null = null;
+  draft.lines.forEach((line, index) => {
+    const origin = `lines.${line.key}`;
+    const id = lineIds.get(line.key)!;
+    const request = draftRequest.lines[index];
+    const before = initialLines.get(line.key);
+    const untouched = before !== undefined && lineState(before) === lineState(line);
+    const baseLine = baseLines.get(line.key);
+    if (baseLine !== undefined) {
+      if (untouched && previousFor(id).length > 0) {
+        // Not edited: sent back exactly as stored, so the server sees nothing new.
+        previousFor(id).forEach((op) => add(op, origin));
+      } else {
+        const replaced = !sameBody(request, baseLine);
+        if (replaced) {
+          add({ op: 'replace_line', line_id: id, line: lineBody(request) }, origin);
+        }
+        // replace_line keeps the variant while the sub-recipe is the same, and drops it otherwise.
+        const variantNow =
+          replaced && request.sub_recipe_id !== baseLine.sub_recipe_id ? null : variantOf(baseLine);
+        if (variantOf(request) !== variantNow) {
+          add({ op: 'switch_sub_variant', line_id: id, variant_id: variantOf(request) }, origin);
+        }
+        // A rescale applies to the amount as typed; once the cook retypes the amount, it goes.
+        if (before !== undefined && before.quantityText === line.quantityText) {
+          previousFor(id)
+            .filter((op) => op.op === 'rescale_line')
+            .forEach((op) => add(op, origin));
+        }
+      }
+    } else {
+      const stored = previousAddLine(id);
+      const body =
+        untouched && stored?.op === 'add_line' ? stored.line : { id, ...lineBody(request) };
+      add({ op: 'add_line', after_line_id: anchor, line: body as never }, origin);
+      if (variantOf(request) !== null) {
+        add({ op: 'switch_sub_variant', line_id: id, variant_id: variantOf(request) }, origin);
+      }
+    }
+    anchor = id;
+  });
+
+  // ---- steps ----
+  const baseStepIds = base.steps.map((step) => step.id);
+  const draftStepKeys = new Set(draft.steps.map((step) => step.key));
+  const removedSteps = new Set(baseStepIds.filter((id) => !draftStepKeys.has(id)));
+  for (const id of removedSteps) add({ op: 'remove_step', step_id: id }, `steps.${id}`);
+  if (!baseOrderKept(baseStepIds, [...draftStepKeys])) inexpressible.push('step_order');
+
+  const initialSteps = byKey(initial.steps);
+  // A base step as it is once this patch's removals have dropped their inputs from it.
+  const baseSteps = new Map<string, StepFields>(
+    base.steps.map((step) => [
+      step.id,
+      {
+        text: step.text,
+        duration_s: step.duration_s,
+        temperature: step.temperature,
+        temperature_unit: step.temperature === null ? null : step.temperature_unit,
+        input_line_ids: step.input_line_ids.filter((id) => !removedLines.has(id)),
+        input_step_ids: step.input_step_ids.filter((id) => !removedSteps.has(id)),
+      },
+    ]),
+  );
+  let stepAnchor: string | null = null;
+  draft.steps.forEach((step, index) => {
+    const origin = `steps.${step.key}`;
+    const id = stepIds.get(step.key)!;
+    const request: StepRequest = draftRequest.steps[index];
+    const fields: StepFields = {
+      text: request.text,
+      duration_s: request.duration_s,
+      temperature: request.temperature,
+      temperature_unit: request.temperature_unit,
+      input_line_ids: step.inputLineKeys.flatMap((key) => lineIds.get(key) ?? []),
+      input_step_ids: step.inputStepKeys.flatMap((key) => stepIds.get(key) ?? []),
+    };
+    const before = initialSteps.get(step.key);
+    const untouched = before !== undefined && stepState(before) === stepState(step);
+    const stored = previousStep(id);
+    const baseStep = baseSteps.get(id);
+    if (baseStep !== undefined) {
+      if (untouched && stored?.op === 'replace_step') add(stored, origin);
+      else if (stepComparable(fields) !== stepComparable(baseStep)) {
+        add({ op: 'replace_step', step_id: id, step: stepBody(fields) as never }, origin);
+      }
+    } else {
+      const body =
+        untouched && stored?.op === 'add_step' ? stored.step : { id, ...stepBody(fields) };
+      add({ op: 'add_step', after_step_id: stepAnchor, step: body as never }, origin);
+    }
+    stepAnchor = id;
+  });
+
+  // ---- tags ----
+  const baseTags = base.tags.map((tag) => tag.id);
+  const draftTags = [
+    ...new Set(draft.tags.flatMap((tag) => (tagIds.has(tag.key) ? [tagIds.get(tag.key)!] : []))),
+  ];
+  for (const id of baseTags) {
+    if (!draftTags.includes(id)) add({ op: 'remove_tag', tag_id: id }, 'tags');
+  }
+  for (const id of draftTags) {
+    if (!baseTags.includes(id)) add({ op: 'add_tag', tag_id: id }, 'tags');
+  }
+
+  // ---- times and complexity ----
+  const metaFields = ['work_time_s', 'total_time_s', 'complexity'] as const;
+  const metaUntouched = metaFields.every((f) => draftRequest[f] === initialRequest[f]);
+  const storedMeta = live.filter((op) => op.op === 'set_meta');
+  if (metaUntouched && storedMeta.length > 0) storedMeta.forEach((op) => add(op, 'meta'));
+  else {
+    const changed = metaFields.filter((f) => draftRequest[f] !== baseRequest[f]);
+    if (changed.length > 0) {
+      add(
+        {
+          op: 'set_meta',
+          ...Object.fromEntries(changed.map((f) => [f, draftRequest[f]])),
+        } as Operation,
+        'meta',
+      );
+    }
+  }
+
+  // Nothing edited: send back the stored operations in their stored order.
+  const sameOps = (a: readonly Operation[], b: readonly Operation[]) =>
+    JSON.stringify(a.map((op) => JSON.stringify(op)).sort()) ===
+    JSON.stringify(b.map((op) => JSON.stringify(op)).sort());
+  const ordered: [Operation, string][] =
+    live.length > 0 &&
+    sameOps(
+      live,
+      out.map(([op]) => op),
+    )
+      ? live.map((op) => [op, out.find(([o]) => JSON.stringify(o) === JSON.stringify(op))![1]])
+      : out;
+
+  keep.forEach((op, index) => ordered.push([op, `kept.${index}`]));
+  return {
+    operations: ordered.map(([op]) => op),
+    origins: ordered.map(([, origin]) => origin),
+    inexpressible,
+  };
+}
+
+/**
+ * The draft for a variant resolved (GET …/resolved). A rescaled line keeps its typed text with the
+ * quantity moved (`scaled_by`); its known quantity is taken back to the one the text gives, so a
+ * save that leaves the text alone sends the text's own quantity and keeps the rescale apart.
+ */
+export function draftFromResolved(
+  resolved: RecipeOut,
+  recipeTitles: ReadonlyMap<string, string> = new Map(),
+): RecipeDraft {
+  const draft = draftFromRecipe(resolved, recipeTitles);
+  const scaled = new Map(resolved.lines.map((line) => [line.id, line.scaled_by]));
+  return {
+    ...draft,
+    lines: draft.lines.map((line) => {
+      const by = scaled.get(line.key) ?? 1;
+      if (by === 1 || line.known?.quantity == null) return line;
+      return { ...line, known: { ...line.known, quantity: line.known.quantity / by } };
+    }),
+  };
+}
+
+/** How far each line is rescaled by the live (not stale) operations: the product of their factors. */
+export function rescaledLines(
+  operations: readonly Operation[],
+  stale: ReadonlySet<number>,
+): Map<string, number> {
+  const factors = new Map<string, number>();
+  operations.forEach((op, index) => {
+    if (op.op !== 'rescale_line' || stale.has(index)) return;
+    factors.set(op.line_id, (factors.get(op.line_id) ?? 1) * op.factor);
+  });
+  return factors;
+}
+
+/**
+ * Which draft tags already have a stored id (kept under their key, name and kind unchanged), and
+ * which must be found or stored by name first (POST /api/tags) before a patch can add them.
+ */
+export function tagsNeedingIds(
+  tags: readonly TagDraft[],
+  known: readonly TagOut[],
+): { ids: Map<string, string>; missing: TagDraft[] } {
+  const stored = new Map(known.map((tag) => [tag.id, tag]));
+  const ids = new Map<string, string>();
+  const missing: TagDraft[] = [];
+  for (const tag of tags) {
+    const match = stored.get(tag.key);
+    if (match !== undefined && match.name === tag.name.trim() && match.kind === tag.kind) {
+      ids.set(tag.key, match.id);
+    } else missing.push(tag);
+  }
+  return { ids, missing };
+}
+
+/**
+ * A variant save's 422 as the recipe form's 422: an error at `operations.<i>…` is moved to the line
+ * or step that operation came from ("body.lines.<index>.<field>"), so the form shows it there.
+ * Errors on kept stale operations, tags or anything else stay as they are (shown above the form).
+ */
+export function variantErrorsToForm(
+  detail: readonly ValidationError[],
+  origins: readonly string[],
+  draft: RecipeDraft,
+): ValidationError[] {
+  return detail.map((error) => {
+    const [where, section, index, ...rest] = error.loc;
+    if (where !== 'body' || section !== 'operations' || typeof index !== 'number') return error;
+    const origin = origins[index];
+    if (origin === undefined) return error;
+    const [kind, key] = origin.split('.');
+    if (kind === 'tags') return { ...error, loc: ['body', 'tags'] };
+    if (kind === 'meta') return { ...error, loc: ['body', ...rest.slice(0, 1)] };
+    if (kind !== 'lines' && kind !== 'steps') return error;
+    const items: { key: string }[] = draft[kind];
+    const at = items.findIndex((item) => item.key === key);
+    if (at === -1) return error;
+    // Inside a body ("line"/"step") the field is the next part; a target field names the item itself.
+    const [first, second] = rest;
+    const field =
+      (first === 'line' || first === 'step') && typeof second === 'string' ? second : null;
+    return {
+      ...error,
+      // The form maps the body's field names (input_line_ids, ingredient_id) onto its inputs.
+      loc: field === null ? ['body', kind, at] : ['body', kind, at, field],
+    };
+  });
+}

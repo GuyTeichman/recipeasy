@@ -1,0 +1,641 @@
+import { describe, expect, it } from 'vitest';
+import type { LineOut, RecipeOut, StepOut } from '../api/generated/recipeasy.schemas';
+import {
+  draftFromRecipe,
+  emptyLine,
+  emptyStep,
+  emptyTag,
+  moveItem,
+  removeLine,
+  removeStep,
+  type RecipeDraft,
+} from '../recipe-form/draft';
+import {
+  diffToOperations,
+  draftFromResolved,
+  type DiffInput,
+  type Operation,
+  rescaledLines,
+  tagsNeedingIds,
+  variantErrorsToForm,
+} from './patch';
+
+function line(id: string, ingredient: string, overrides: Partial<LineOut> = {}): LineOut {
+  return {
+    id,
+    group_label: null,
+    quantity_text: '100 g',
+    quantity: 100,
+    unit: 'g',
+    item_size: null,
+    ingredient_id: `i-${ingredient}`,
+    ingredient_name: ingredient,
+    sub_recipe_id: null,
+    sub_recipe_variant_id: null,
+    optional: false,
+    prep_note: null,
+    normalised_quantity: 100,
+    normalised_unit: 'g',
+    sub_recipe_factor: null,
+    scaled_by: 1,
+    ...overrides,
+  };
+}
+
+function step(id: string, text: string, overrides: Partial<StepOut> = {}): StepOut {
+  return {
+    id,
+    text,
+    duration_s: null,
+    temperature: null,
+    temperature_unit: null,
+    input_line_ids: [],
+    input_step_ids: [],
+    photos: [],
+    ...overrides,
+  };
+}
+
+/**
+ * An invented hazelnut shortbread: 200 g flour, 100 g butter, 50 g sugar, a lemon-curd sub-recipe
+ * line; creaming uses butter and sugar, baking uses the flour and the creaming step.
+ */
+function shortbread(): RecipeOut {
+  return {
+    id: 'r-shortbread',
+    title: 'Hazelnut shortbread',
+    description: 'Short and nutty.',
+    yield_quantity: 16,
+    yield_unit: 'fingers',
+    yield_label: null,
+    work_time_s: 1200,
+    total_time_s: 3600,
+    complexity: 3,
+    tin_size: '20 cm square',
+    photo_url: null,
+    tags: [{ id: 't-biscuit', name: 'Biscuit', kind: 'type' }],
+    created_at: '2026-12-01T10:00:00Z',
+    updated_at: '2026-12-01T10:00:00Z',
+    source: null,
+    notes: null,
+    lines: [
+      line('l-flour', 'flour', { quantity_text: '200 g', quantity: 200 }),
+      line('l-butter', 'butter', { prep_note: 'soft' }),
+      line('l-sugar', 'sugar', { quantity_text: '50 g', quantity: 50 }),
+      line('l-curd', 'curd', {
+        quantity_text: '1',
+        quantity: 1,
+        unit: 'x',
+        ingredient_id: null,
+        ingredient_name: null,
+        sub_recipe_id: 'r-curd',
+      }),
+    ],
+    steps: [
+      step('s-cream', 'Cream the butter and sugar.', { input_line_ids: ['l-butter', 'l-sugar'] }),
+      step('s-bake', 'Fold in the flour; bake.', {
+        duration_s: 1500,
+        temperature: 160,
+        temperature_unit: 'C',
+        input_line_ids: ['l-flour'],
+        input_step_ids: ['s-cream'],
+      }),
+    ],
+  };
+}
+
+const titles = new Map([
+  ['r-curd', 'Lemon curd'],
+  ['r-jam', 'Raspberry jam'],
+]);
+
+/** The editor's starting point for a new variant: the base in the form. */
+function baseDraft(): RecipeDraft {
+  return draftFromRecipe(shortbread(), titles);
+}
+
+/** Ids handed out in order, as the page's uuid minting would. */
+function minter() {
+  let count = 0;
+  return () => {
+    count += 1;
+    return `n${count}`;
+  };
+}
+
+function diff(draft: RecipeDraft, overrides: Partial<DiffInput> = {}) {
+  return diffToOperations({
+    base: shortbread(),
+    initial: baseDraft(),
+    draft,
+    previous: [],
+    stale: new Set(),
+    keep: [],
+    tagIds: new Map([['t-biscuit', 't-biscuit']]),
+    mintId: minter(),
+    ...overrides,
+  });
+}
+
+const editLine = (draft: RecipeDraft, key: string, patch: Partial<RecipeDraft['lines'][number]>) => ({
+  ...draft,
+  lines: draft.lines.map((l) => (l.key === key ? { ...l, ...patch } : l)),
+});
+const editStep = (draft: RecipeDraft, key: string, patch: Partial<RecipeDraft['steps'][number]>) => ({
+  ...draft,
+  steps: draft.steps.map((s) => (s.key === key ? { ...s, ...patch } : s)),
+});
+
+describe('diffToOperations on a new variant', () => {
+  it('makes no operation for an unchanged form', () => {
+    expect(diff(baseDraft())).toEqual({ operations: [], origins: [], inexpressible: [] });
+  });
+
+  it('replaces a line whose amount changed, letting the server read the new text', () => {
+    const draft = editLine(baseDraft(), 'l-butter', { quantityText: '120 g' });
+    expect(diff(draft).operations).toEqual([
+      {
+        op: 'replace_line',
+        line_id: 'l-butter',
+        // No quantity: the text changed, so the server reads 120 from it. Nulls and false are left out.
+        line: { quantity_text: '120 g', unit: 'g', ingredient_id: 'i-butter', prep_note: 'soft' },
+      },
+    ]);
+  });
+
+  it('keeps the stored quantity in a replaced line whose amount text is unchanged', () => {
+    const draft = editLine(baseDraft(), 'l-sugar', { prepNote: 'caster', optional: true });
+    expect(diff(draft).operations).toEqual([
+      {
+        op: 'replace_line',
+        line_id: 'l-sugar',
+        line: {
+          quantity_text: '50 g',
+          quantity: 50,
+          unit: 'g',
+          ingredient_id: 'i-sugar',
+          optional: true,
+          prep_note: 'caster',
+        },
+      },
+    ]);
+  });
+
+  it('swaps the ingredient of a line, as a replacement keeping the line id', () => {
+    const draft = editLine(baseDraft(), 'l-butter', {
+      item: { kind: 'ingredient', id: 'i-margarine', name: 'margarine' },
+    });
+    expect(diff(draft).operations).toEqual([
+      {
+        op: 'replace_line',
+        line_id: 'l-butter',
+        line: {
+          quantity_text: '100 g',
+          quantity: 100,
+          unit: 'g',
+          ingredient_id: 'i-margarine',
+          prep_note: 'soft',
+        },
+      },
+    ]);
+  });
+
+  it('removes a line without replacing the steps that lose it as an input', () => {
+    // remove_line drops the step input itself, so the creaming step needs no replace_step.
+    const draft = removeLine(baseDraft(), 'l-sugar');
+    expect(diff(draft)).toEqual({
+      operations: [{ op: 'remove_line', line_id: 'l-sugar' }],
+      origins: ['lines.l-sugar'],
+      inexpressible: [],
+    });
+  });
+
+  it('adds lines after the line before them, with minted ids; first goes after null', () => {
+    const start = baseDraft();
+    const nibs = {
+      ...emptyLine(),
+      quantityText: '30 g',
+      unit: 'g',
+      item: { kind: 'ingredient' as const, id: 'i-nibs', name: 'nibs' },
+    };
+    const zest = {
+      ...emptyLine(),
+      quantityText: '1',
+      unit: 'piece',
+      item: { kind: 'ingredient' as const, id: 'i-zest', name: 'zest' },
+    };
+    const salt = {
+      ...emptyLine(),
+      item: { kind: 'ingredient' as const, id: 'i-salt', name: 'salt' },
+    };
+    const lines = [salt, start.lines[0], nibs, zest, ...start.lines.slice(1)];
+    const result = diff({ ...start, lines });
+    expect(result.operations).toEqual([
+      { op: 'add_line', after_line_id: null, line: { id: 'n1', ingredient_id: 'i-salt' } },
+      {
+        op: 'add_line',
+        after_line_id: 'l-flour',
+        line: { id: 'n2', quantity_text: '30 g', unit: 'g', ingredient_id: 'i-nibs' },
+      },
+      {
+        op: 'add_line',
+        after_line_id: 'n2',
+        line: { id: 'n3', quantity_text: '1', unit: 'piece', ingredient_id: 'i-zest' },
+      },
+    ]);
+    expect(result.origins).toEqual([
+      `lines.${salt.key}`,
+      `lines.${nibs.key}`,
+      `lines.${zest.key}`,
+    ]);
+  });
+
+  it('cannot express moving the base lines: no operation, but it says so', () => {
+    const draft = { ...baseDraft(), lines: moveItem(baseDraft().lines, 0, 1) };
+    expect(diff(draft)).toEqual({ operations: [], origins: [], inexpressible: ['line_order'] });
+  });
+
+  it('can place an added line anywhere among the base lines', () => {
+    const start = baseDraft();
+    const nibs = {
+      ...emptyLine(),
+      item: { kind: 'ingredient' as const, id: 'i-nibs', name: 'nibs' },
+    };
+    // Added at the end, then moved up above the curd: base order unchanged.
+    const lines = moveItem([...start.lines, nibs], 4, -1);
+    expect(diff({ ...start, lines })).toEqual({
+      operations: [
+        { op: 'add_line', after_line_id: 'l-sugar', line: { id: 'n1', ingredient_id: 'i-nibs' } },
+      ],
+      origins: [`lines.${nibs.key}`],
+      inexpressible: [],
+    });
+  });
+
+  it('replaces a step whose text changed, with every field and its inputs by id', () => {
+    const draft = editStep(baseDraft(), 's-bake', { text: 'Fold in the flour; bake 25 min.' });
+    expect(diff(draft).operations).toEqual([
+      {
+        op: 'replace_step',
+        step_id: 's-bake',
+        step: {
+          text: 'Fold in the flour; bake 25 min.',
+          duration_s: 1500,
+          temperature: 160,
+          temperature_unit: 'C',
+          input_line_ids: ['l-flour'],
+          input_step_ids: ['s-cream'],
+        },
+      },
+    ]);
+  });
+
+  it('ignores the order inputs were ticked in', () => {
+    const draft = editStep(baseDraft(), 's-cream', { inputLineKeys: ['l-sugar', 'l-butter'] });
+    expect(diff(draft).operations).toEqual([]);
+  });
+
+  it('adds a step using an added line, after the line operations', () => {
+    const start = baseDraft();
+    const nibs = {
+      ...emptyLine(),
+      item: { kind: 'ingredient' as const, id: 'i-nibs', name: 'nibs' },
+    };
+    const sprinkle = {
+      ...emptyStep(),
+      text: 'Sprinkle with nibs.',
+      duration: '1',
+      inputLineKeys: [nibs.key],
+      inputStepKeys: ['s-bake'],
+    };
+    const result = diff({
+      ...start,
+      lines: [...start.lines, nibs],
+      steps: [...start.steps, sprinkle],
+    });
+    expect(result.operations).toEqual([
+      { op: 'add_line', after_line_id: 'l-curd', line: { id: 'n1', ingredient_id: 'i-nibs' } },
+      {
+        op: 'add_step',
+        after_step_id: 's-bake',
+        step: {
+          id: 'n2',
+          text: 'Sprinkle with nibs.',
+          duration_s: 60,
+          input_line_ids: ['n1'],
+          input_step_ids: ['s-bake'],
+        },
+      },
+    ]);
+    expect(result.origins).toEqual([`lines.${nibs.key}`, `steps.${sprinkle.key}`]);
+  });
+
+  it('removes a step without replacing later steps that lose it as an input', () => {
+    expect(diff(removeStep(baseDraft(), 's-cream')).operations).toEqual([
+      { op: 'remove_step', step_id: 's-cream' },
+    ]);
+  });
+
+  it('cannot express moving the base steps', () => {
+    const draft = { ...baseDraft(), steps: moveItem(baseDraft().steps, 0, 1) };
+    expect(diff(draft).inexpressible).toEqual(['step_order']);
+  });
+
+  it('removes a base tag and adds a tag by the id the page found for it', () => {
+    const start = baseDraft();
+    const vegan = { ...emptyTag(), name: 'Vegan', kind: 'other' as const };
+    const result = diff(
+      { ...start, tags: [vegan] },
+      { tagIds: new Map([[vegan.key, 't-vegan']]) },
+    );
+    expect(result.operations).toEqual([
+      { op: 'remove_tag', tag_id: 't-biscuit' },
+      { op: 'add_tag', tag_id: 't-vegan' },
+    ]);
+    expect(result.origins).toEqual(['tags', 'tags']);
+  });
+
+  it('makes nothing of a tag retyped to the name of one the base has', () => {
+    const start = baseDraft();
+    const again = { ...emptyTag(), name: 'biscuit' };
+    const result = diff(
+      { ...start, tags: [again] },
+      { tagIds: new Map([[again.key, 't-biscuit']]) },
+    );
+    expect(result.operations).toEqual([]);
+  });
+
+  it('overrides only the times and complexity that differ, a cleared one as null', () => {
+    // 20 min -> 30 min of work: 1800 s; complexity cleared; total time unchanged.
+    const draft = { ...baseDraft(), workTime: '30', complexity: '' };
+    expect(diff(draft)).toEqual({
+      operations: [{ op: 'set_meta', work_time_s: 1800, complexity: null }],
+      origins: ['meta'],
+      inexpressible: [],
+    });
+  });
+
+  it('switches a sub-recipe line to a variant of its sub-recipe', () => {
+    const start = baseDraft();
+    const curd = start.lines[3];
+    const draft = editLine(start, 'l-curd', { item: { ...curd.item!, variantId: 'v-lime' } });
+    expect(diff(draft).operations).toEqual([
+      { op: 'switch_sub_variant', line_id: 'l-curd', variant_id: 'v-lime' },
+    ]);
+  });
+
+  it('replaces a line picking another sub-recipe, then switches it to that one’s variant', () => {
+    const draft = editLine(baseDraft(), 'l-curd', {
+      item: { kind: 'recipe', id: 'r-jam', name: 'Raspberry jam', variantId: 'v-seedless' },
+    });
+    expect(diff(draft).operations).toEqual([
+      {
+        op: 'replace_line',
+        line_id: 'l-curd',
+        line: { quantity_text: '1', quantity: 1, unit: 'x', sub_recipe_id: 'r-jam' },
+      },
+      { op: 'switch_sub_variant', line_id: 'l-curd', variant_id: 'v-seedless' },
+    ]);
+  });
+
+  it('needs no switch when another sub-recipe is picked without a variant', () => {
+    // replace_line drops the variant itself when the sub-recipe changes.
+    const draft = editLine(baseDraft(), 'l-curd', {
+      item: { kind: 'recipe', id: 'r-jam', name: 'Raspberry jam' },
+    });
+    expect(diff(draft).operations.map((op) => op.op)).toEqual(['replace_line']);
+  });
+
+  it('switches an added sub-recipe line to its variant after adding it', () => {
+    const start = baseDraft();
+    const jam = {
+      ...emptyLine(),
+      quantityText: '½',
+      unit: 'x',
+      item: { kind: 'recipe' as const, id: 'r-jam', name: 'Raspberry jam', variantId: 'v-seedless' },
+    };
+    expect(diff({ ...start, lines: [...start.lines, jam] }).operations).toEqual([
+      {
+        op: 'add_line',
+        after_line_id: 'l-curd',
+        line: { id: 'n1', quantity_text: '½', unit: 'x', sub_recipe_id: 'r-jam' },
+      },
+      { op: 'switch_sub_variant', line_id: 'n1', variant_id: 'v-seedless' },
+    ]);
+  });
+
+  it('reports a change it cannot express: title, description, yield, tin size, source, notes', () => {
+    const draft = {
+      ...baseDraft(),
+      title: 'Vegan shortbread',
+      description: '',
+      yieldQuantity: '20',
+      tinSize: '23 cm',
+      source: 'A friend',
+      notes: 'Freezes well.',
+    };
+    expect(diff(draft)).toEqual({
+      operations: [],
+      origins: [],
+      inexpressible: ['title', 'description', 'yield', 'tin_size', 'source', 'notes'],
+    });
+  });
+
+  it('orders operations: lines (removals first), steps (removals first), tags, metadata', () => {
+    const start = baseDraft();
+    let draft = removeLine(start, 'l-sugar');
+    draft = removeStep(draft, 's-cream');
+    draft = editLine(draft, 'l-flour', { quantityText: '220 g' });
+    draft = editStep(draft, 's-bake', { text: 'Bake.' });
+    draft = { ...draft, tags: [], workTime: '25' };
+    expect(diff(draft).operations.map((op) => op.op)).toEqual([
+      'remove_line',
+      'replace_line',
+      'remove_step',
+      'replace_step',
+      'remove_tag',
+      'set_meta',
+    ]);
+  });
+});
+
+/** A stored vegan variant of the shortbread, as the API returns it. */
+const veganOps: Operation[] = [
+  {
+    op: 'replace_line',
+    line_id: 'l-butter',
+    line: { quantity_text: '100 g', quantity: 100, unit: 'g', ingredient_id: 'i-margarine' },
+  },
+  { op: 'rescale_line', line_id: 'l-sugar', factor: 0.5 },
+  {
+    op: 'add_line',
+    after_line_id: 'l-flour',
+    line: { id: 'a-oil', quantity_text: '1 tbsp', quantity: 1, unit: 'tbsp', ingredient_id: 'i-oil' },
+  },
+  { op: 'remove_tag', tag_id: 't-biscuit' },
+  { op: 'set_meta', complexity: 3 },
+];
+
+/** The vegan variant resolved: what GET …/resolved gives for it. */
+function veganResolved(): RecipeOut {
+  const base = shortbread();
+  return {
+    ...base,
+    tags: [],
+    lines: [
+      base.lines[0],
+      line('a-oil', 'oil', { quantity_text: '1 tbsp', quantity: 1, unit: 'tbsp' }),
+      line('l-butter', 'margarine', { prep_note: null }),
+      // 50 g x 0.5: the quantity moves, the typed text stays.
+      { ...base.lines[2], quantity: 25, normalised_quantity: 25, scaled_by: 0.5 },
+      base.lines[3],
+    ],
+  };
+}
+
+function editDiff(draft: RecipeDraft, overrides: Partial<DiffInput> = {}) {
+  return diff(draft, {
+    initial: draftFromResolved(veganResolved(), titles),
+    previous: veganOps,
+    ...overrides,
+  });
+}
+
+describe('draftFromResolved', () => {
+  it('takes a rescaled line’s quantity back to the one its typed text gives', () => {
+    const draft = draftFromResolved(veganResolved(), titles);
+    const sugar = draft.lines.find((l) => l.key === 'l-sugar')!;
+    // 25 / 0.5 = 50, which "50 g" reads as.
+    expect(sugar.known).toEqual({ quantityText: '50 g', quantity: 50 });
+    expect(draft.lines.map((l) => l.key)).toEqual(['l-flour', 'a-oil', 'l-butter', 'l-sugar', 'l-curd']);
+  });
+});
+
+describe('rescaledLines', () => {
+  it('multiplies the factors of each line’s rescales, skipping stale ones', () => {
+    const ops: Operation[] = [
+      { op: 'rescale_line', line_id: 'l-sugar', factor: 0.5 },
+      { op: 'rescale_line', line_id: 'l-flour', factor: 3 },
+      { op: 'rescale_line', line_id: 'l-sugar', factor: 3 },
+    ];
+    expect(rescaledLines(ops, new Set([1]))).toEqual(new Map([['l-sugar', 1.5]]));
+  });
+});
+
+describe('diffToOperations on an existing variant', () => {
+  it('sends back exactly what was stored when nothing changed', () => {
+    const initial = draftFromResolved(veganResolved(), titles);
+    expect(editDiff(initial).operations).toEqual(veganOps);
+  });
+
+  it('rebuilds only the touched line, keeping its rescale when its amount text is unchanged', () => {
+    const initial = draftFromResolved(veganResolved(), titles);
+    const draft = editLine(initial, 'l-sugar', { prepNote: 'golden' });
+    // Operations follow the form's order: the oil line, then butter, then sugar.
+    expect(editDiff(draft).operations).toEqual([
+      veganOps[2],
+      veganOps[0],
+      {
+        op: 'replace_line',
+        line_id: 'l-sugar',
+        line: { quantity_text: '50 g', quantity: 50, unit: 'g', ingredient_id: 'i-sugar', prep_note: 'golden' },
+      },
+      veganOps[1], // after the replacement, so it still halves the sugar
+      veganOps[3],
+      veganOps[4],
+    ]);
+  });
+
+  it('drops a rescale once the amount is retyped', () => {
+    const initial = draftFromResolved(veganResolved(), titles);
+    const draft = editLine(initial, 'l-sugar', { quantityText: '30 g' });
+    expect(editDiff(draft).operations).toContainEqual({
+      op: 'replace_line',
+      line_id: 'l-sugar',
+      line: { quantity_text: '30 g', unit: 'g', ingredient_id: 'i-sugar' },
+    });
+    expect(editDiff(draft).operations).not.toContainEqual(veganOps[1]);
+  });
+
+  it('drops the replacement of a line changed back to the base', () => {
+    const initial = draftFromResolved(veganResolved(), titles);
+    const draft = editLine(initial, 'l-butter', {
+      item: { kind: 'ingredient', id: 'i-butter', name: 'butter' },
+      prepNote: 'soft',
+    });
+    expect(editDiff(draft).operations).toEqual([
+      veganOps[2],
+      veganOps[1],
+      veganOps[3],
+      veganOps[4],
+    ]);
+  });
+
+  it('re-anchors an added line whose line before it was removed', () => {
+    const initial = draftFromResolved(veganResolved(), titles);
+    const draft = removeLine(initial, 'l-flour');
+    expect(editDiff(draft).operations.slice(0, 3)).toEqual([
+      { op: 'remove_line', line_id: 'l-flour' },
+      // Its stored body is kept as is; only the anchor moves.
+      { ...veganOps[2], after_line_id: null },
+      veganOps[0],
+    ]);
+  });
+
+  it('rebuilds the metadata override from the base once a time is edited', () => {
+    const initial = draftFromResolved(veganResolved(), titles);
+    // Complexity 3 equals the base's, so only the new work time is overridden.
+    const draft = { ...initial, workTime: '25' };
+    expect(editDiff(draft).operations.at(-1)).toEqual({ op: 'set_meta', work_time_s: 1500 });
+  });
+
+  it('keeps the stale operations it is told to keep, at the end, and never carries one twice', () => {
+    const gone: Operation = { op: 'remove_line', line_id: 'l-gone' };
+    const switchGone: Operation = { op: 'switch_sub_variant', line_id: 'l-curd', variant_id: 'v-deleted' };
+    const previous = [...veganOps, gone, switchGone];
+    const initial = draftFromResolved(veganResolved(), titles);
+    const result = editDiff(initial, { previous, stale: new Set([5, 6]), keep: [gone] });
+    expect(result.operations).toEqual([...veganOps, gone]);
+    expect(result.origins.at(-1)).toBe('kept.0');
+  });
+});
+
+describe('tagsNeedingIds', () => {
+  it('lists the tags not already stored under their key with that name and kind', () => {
+    const start = baseDraft();
+    const vegan = { ...emptyTag(), name: 'Vegan', kind: 'other' as const };
+    const renamed = { ...start.tags[0], name: 'Cookie' };
+    const known = [{ id: 't-biscuit', name: 'Biscuit', kind: 'type' as const }];
+    expect(tagsNeedingIds([vegan, start.tags[0]], known)).toEqual({
+      ids: new Map([['t-biscuit', 't-biscuit']]),
+      missing: [vegan],
+    });
+    expect(tagsNeedingIds([renamed], known).missing).toEqual([renamed]);
+  });
+});
+
+describe('variantErrorsToForm', () => {
+  it('puts a 422 on an operation back on the line or step it came from, by its place in the form', () => {
+    const draft = baseDraft();
+    const origins = ['lines.l-sugar', 'steps.s-bake', 'tags', 'kept.0'];
+    expect(
+      variantErrorsToForm(
+        [
+          { loc: ['body', 'operations', 0, 'line', 'quantity_text'], msg: 'bad text', type: 'x' },
+          { loc: ['body', 'operations', 1, 'step', 'input_line_ids', 0], msg: 'gone', type: 'x' },
+          { loc: ['body', 'operations', 2, 'tag_id'], msg: 'no tag', type: 'x' },
+          { loc: ['body', 'operations', 0, 'line_id'], msg: 'no line', type: 'x' },
+          { loc: ['body', 'name'], msg: 'blank', type: 'x' },
+        ],
+        origins,
+        draft,
+      ),
+    ).toEqual([
+      { loc: ['body', 'lines', 2, 'quantity_text'], msg: 'bad text', type: 'x' },
+      { loc: ['body', 'steps', 1, 'input_line_ids'], msg: 'gone', type: 'x' },
+      { loc: ['body', 'tags'], msg: 'no tag', type: 'x' },
+      { loc: ['body', 'lines', 2], msg: 'no line', type: 'x' },
+      { loc: ['body', 'name'], msg: 'blank', type: 'x' },
+    ]);
+  });
+});
