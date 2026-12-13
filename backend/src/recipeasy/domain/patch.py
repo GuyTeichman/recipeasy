@@ -397,15 +397,25 @@ class PatchResult:
 
 
 def apply(
-    base: Recipe, operations: Sequence[Operation], *, tags: Mapping[str, Tag], variant_bases: Mapping[str, str]
+    base: Recipe,
+    operations: Sequence[Operation],
+    *,
+    tags: Mapping[str, Tag],
+    variant_bases: Mapping[str, str],
+    derive: Callable[[IngredientLine], IngredientLine] | None = None,
 ) -> PatchResult:
     """Apply `operations` to `base` in order; the base is not modified.
 
     `tags` maps every stored tag id to its tag (to add one by id). `variant_bases` maps every stored
     variant id to its base recipe's id (a line can only switch to a variant of its own sub-recipe).
-    A stale operation is skipped and reported; lines and steps are renumbered 0, 1, 2, … in order.
+    `derive`, if given, works out the derived values (grams, ingredient name) of each line an
+    operation adds or replaces, the moment it does, so later operations on it (a rescale's overflow
+    check) see them as on a stored line. A stale operation is skipped and reported; lines and steps
+    are renumbered 0, 1, 2, … in order.
     """
-    patching = _Patching(list(base.lines), list(base.steps), list(base.tags), {}, tags, variant_bases)
+    patching = _Patching(
+        list(base.lines), list(base.steps), list(base.tags), {}, tags, variant_bases, derive or (lambda line: line)
+    )
     stale = []
     for index, operation in enumerate(operations):
         problem = patching.apply(operation)
@@ -482,6 +492,7 @@ class _Patching:
     meta: dict[str, Any]
     known_tags: Mapping[str, Tag]
     variant_bases: Mapping[str, str]
+    derive: Callable[[IngredientLine], IngredientLine]
 
     def apply(self, op: Operation) -> _Problem:
         """Apply one operation, or leave everything as it was and say why not."""
@@ -518,7 +529,7 @@ class _Patching:
         old = self.lines[i]
         # A variant is one recipe's: kept while the line names the same sub-recipe, dropped otherwise.
         variant = old.sub_recipe_variant_id if op.line.sub_recipe_id == old.sub_recipe_id else None
-        new = line_from_body(op.line, op.line_id, sub_recipe_variant_id=variant)
+        new = self.derive(line_from_body(op.line, op.line_id, sub_recipe_variant_id=variant))
         # The steps' amounts of the line follow it to its new unit, or the replacement is not applied.
         if (steps := move_amounts(self.steps, old, new)) is None:
             return op.line_id, StaleReason.AMOUNT_NOT_CONVERTIBLE
@@ -533,7 +544,7 @@ class _Patching:
             if (i := _find(self.lines, op.after_line_id)) is None:
                 return op.after_line_id, StaleReason.MISSING
             at = i + 1
-        self.lines.insert(at, line_from_body(op.line, op.line.id))
+        self.lines.insert(at, self.derive(line_from_body(op.line, op.line.id)))
         return None
 
     def _remove_line(self, op: RemoveLine) -> _Problem:

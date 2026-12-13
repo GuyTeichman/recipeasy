@@ -3,12 +3,14 @@
 Operations are written in the current format (`patch.FORMAT_VERSION`) and validated, and upgraded
 from an older format, on read. On save, every line body a patch adds or puts in place passes the
 rules a recipe's own line does (`patch.prepare_line_body`, then the recipe repository's database
-checks, cycles included) and is stored normalised. Nothing here applies a patch or checks its
-targets against the base: that is resolution (#28) and stale detection (#29).
+checks, cycles included) and is stored normalised. The status is not taken from the caller: every
+save works it out from the patch against the base (`variant_review`, #29), `needs_review` when an
+operation cannot apply.
 """
 
 import json
 import sqlite3
+from dataclasses import replace
 
 from recipeasy import db
 from recipeasy.domain.errors import CycleError, InUseError, InvalidFieldError, NameTakenError, NotFoundError
@@ -24,8 +26,8 @@ from recipeasy.domain.patch import (
     parse_operations,
     prepare_line_body,
 )
-from recipeasy.domain.variant import Variant
-from recipeasy.repositories import recipes
+from recipeasy.domain.variant import Variant, VariantStatus, status_for
+from recipeasy.repositories import patch_uses, recipes, variant_review
 
 _NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
 
@@ -35,22 +37,23 @@ def get_variant(conn: sqlite3.Connection, variant_id: str) -> Variant:
     row = conn.execute('SELECT * FROM variant WHERE id = ?', (variant_id,)).fetchone()
     if row is None:
         raise NotFoundError(f'no variant with id {variant_id}')
-    return _variant(row)
+    return variant_from_row(row)
 
 
 def list_variants(conn: sqlite3.Connection, base_recipe_id: str) -> list[Variant]:
     """Return the variants of a recipe, ordered by the name key of their name; NotFoundError if there is no recipe."""
     _base_title(conn, base_recipe_id)
     rows = conn.execute('SELECT * FROM variant WHERE base_recipe_id = ?', (base_recipe_id,)).fetchall()
-    return sorted((_variant(row) for row in rows), key=lambda variant: (name_key(variant.name), variant.id))
+    return sorted((variant_from_row(row) for row in rows), key=lambda variant: (name_key(variant.name), variant.id))
 
 
 def create_variant(conn: sqlite3.Connection, variant: Variant) -> Variant:
-    """Store a new variant of an existing recipe; return it as stored."""
+    """Store a new variant of an existing recipe; return it as stored, its status worked out from its patch."""
     with db.transaction(conn):
         base_title = _base_title(conn, variant.base_recipe_id)
         key = _checked_name_key(conn, variant, base_title)
         operations = _prepared(conn, variant, base_title)
+        status = _status(conn, variant, operations)
         conn.execute(
             'INSERT INTO variant (id, base_recipe_id, name, name_key, format_version, operations, status) '
             'VALUES (?, ?, ?, ?, ?, ?, ?)',
@@ -61,14 +64,17 @@ def create_variant(conn: sqlite3.Connection, variant: Variant) -> Variant:
                 key,
                 FORMAT_VERSION,
                 json.dumps(dump_operations(operations)),
-                variant.status,
+                status,
             ),
         )
         return get_variant(conn, variant.id)
 
 
 def update_variant(conn: sqlite3.Connection, variant: Variant) -> Variant:
-    """Replace a stored variant's name, operations and status; return it as stored. Its base never changes."""
+    """Replace a stored variant's name and operations; return it as stored. Its base never changes.
+
+    Its status is worked out again from the patch, so fixing the operations a base edit broke clears it.
+    """
     with db.transaction(conn):
         stored = get_variant(conn, variant.id)
         if variant.base_recipe_id != stored.base_recipe_id:
@@ -77,6 +83,7 @@ def update_variant(conn: sqlite3.Connection, variant: Variant) -> Variant:
         base_title = _base_title(conn, variant.base_recipe_id)
         key = _checked_name_key(conn, variant, base_title)
         operations = _prepared(conn, variant, base_title)
+        status = _status(conn, variant, operations)
         conn.execute(
             'UPDATE variant SET name = ?, name_key = ?, format_version = ?, operations = ?, status = ?, '
             f'updated_at = {_NOW} WHERE id = ?',
@@ -85,7 +92,7 @@ def update_variant(conn: sqlite3.Connection, variant: Variant) -> Variant:
                 key,
                 FORMAT_VERSION,
                 json.dumps(dump_operations(operations)),
-                variant.status,
+                status,
                 variant.id,
             ),
         )
@@ -93,7 +100,7 @@ def update_variant(conn: sqlite3.Connection, variant: Variant) -> Variant:
 
 
 def delete_variant(conn: sqlite3.Connection, variant_id: str) -> None:
-    """Delete a variant; refused with InUseError, naming the recipes, while a sub-recipe line uses it.
+    """Delete a variant; refused with InUseError, naming them, while a line or another variant's patch uses it.
 
     Its operations are not read, so a row whose patch cannot be parsed can still be deleted.
     """
@@ -113,6 +120,10 @@ def delete_variant(conn: sqlite3.Connection, variant_id: str) -> None:
                 f'variant {variant["name"]!r} of {base_title!r} is used by {names}; '
                 'switch them to another variant first'
             )
+        if switchers := patch_uses.variants_switching_to(conn, variant_id):
+            # Their switch would go stale with no save to mark them: refused, like the other uses of a patch.
+            base_title = _base_title(conn, variant['base_recipe_id'])
+            raise InUseError(patch_uses.in_use_message(f'variant {variant["name"]!r} of {base_title!r}', switchers))
         conn.execute('DELETE FROM variant WHERE id = ?', (variant_id,))
 
 
@@ -144,6 +155,11 @@ def _prepared(conn: sqlite3.Connection, variant: Variant, base_title: str) -> tu
             _check_switch_cycle(conn, variant, op.variant_id, base_title)
         prepared.append(op)
     return tuple(prepared)
+
+
+def _status(conn: sqlite3.Connection, variant: Variant, operations: tuple[Operation, ...]) -> VariantStatus:
+    """`needs_review` if some of these operations, about to be stored, cannot apply to the variant's base."""
+    return status_for(variant_review.broken_operations(conn, replace(variant, operations=operations)))
 
 
 def _check_switch_cycle(conn: sqlite3.Connection, variant: Variant, switch_to: str, base_title: str) -> None:
@@ -180,7 +196,8 @@ def _checked_name_key(conn: sqlite3.Connection, variant: Variant, base_title: st
     return key
 
 
-def _variant(row: sqlite3.Row) -> Variant:
+def variant_from_row(row: sqlite3.Row) -> Variant:
+    """A variant from its table row; InvalidFieldError if its operations cannot be read."""
     return Variant(
         id=row['id'],
         base_recipe_id=row['base_recipe_id'],

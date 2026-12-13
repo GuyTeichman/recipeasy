@@ -28,6 +28,7 @@ from recipeasy.domain.scaling import (
     sub_recipe_factor,
 )
 from recipeasy.repositories import recipes as repo
+from recipeasy.repositories import resolution as resolution_repo
 
 router = APIRouter(prefix='/api', tags=['recipes'])
 
@@ -665,7 +666,7 @@ def get_scaled_recipe(
     or factor is out of range.
     """
     try:
-        tree = repo.scale_recipe(conn, recipe_id, factor)
+        tree = resolution_repo.scale_recipe(conn, recipe_id, factor)
     except ScalingError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     return ScaledRecipeOut.from_domain(tree)

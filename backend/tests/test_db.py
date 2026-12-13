@@ -111,6 +111,36 @@ def test_transaction_commits_on_success(tmp_path):
     assert [r[0] for r in connect(tmp_path / 'test.db').execute('SELECT x FROM t ORDER BY x')] == [1, 2]
 
 
+def test_read_snapshot_sees_one_state_of_the_database(tmp_path):
+    reader, writer = connect(tmp_path / 'test.db'), connect(tmp_path / 'test.db')
+    reader.execute('CREATE TABLE t (x INTEGER)')
+    with db.read_snapshot(reader):
+        assert reader.execute('SELECT count(*) FROM t').fetchone()[0] == 0
+        writer.execute('INSERT INTO t VALUES (1)')  # WAL: a writer does not wait for the reader
+        assert reader.execute('SELECT count(*) FROM t').fetchone()[0] == 0  # still the first state
+    assert not reader.in_transaction
+    assert reader.execute('SELECT count(*) FROM t').fetchone()[0] == 1
+
+
+def test_read_snapshot_inside_a_transaction_joins_it(tmp_path):
+    conn = connect(tmp_path / 'test.db')
+    conn.execute('CREATE TABLE t (x INTEGER)')
+    with db.transaction(conn):
+        conn.execute('INSERT INTO t VALUES (1)')
+        with db.read_snapshot(conn):
+            assert conn.execute('SELECT count(*) FROM t').fetchone()[0] == 1  # sees the open write
+        assert conn.in_transaction  # not ended by the snapshot
+    assert connect(tmp_path / 'test.db').execute('SELECT count(*) FROM t').fetchone()[0] == 1
+
+
+def test_read_snapshot_ends_its_transaction_when_the_block_raises(tmp_path):
+    conn = connect(tmp_path / 'test.db')
+    with pytest.raises(RuntimeError), db.read_snapshot(conn):
+        conn.execute('SELECT 1')
+        raise RuntimeError('boom')
+    assert not conn.in_transaction
+
+
 def test_transaction_rolls_back_on_error(tmp_path):
     conn = connect(tmp_path / 'test.db')
     conn.execute('CREATE TABLE t (x INTEGER)')

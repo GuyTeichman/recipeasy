@@ -6,9 +6,13 @@ each input. The base is an invented apricot slice; expected values are worked ou
 
 import pytest
 
+from recipeasy.domain.catalogue import Ingredient
 from recipeasy.domain.errors import InvalidFieldError
 from recipeasy.domain.patch import FORMAT_VERSION, StaleReason, apply, dump_operations, parse_operations
 from recipeasy.domain.recipe import IngredientLine, Portion, Recipe, Step, validate_recipe
+from recipeasy.domain.resolution import Library, resolve
+from recipeasy.domain.scaling import FlagReason, FlagTarget, ScalingFlag, scale_resolved
+from recipeasy.domain.variant import Variant
 
 
 def uid(n: int) -> str:
@@ -255,3 +259,48 @@ def test_rescaling_a_line_scales_its_amounts_too():
     result = run_on_milk({'op': 'rescale_line', 'line_id': JAM, 'factor': 1.5})
     assert result.recipe.lines[0].quantity == 300
     assert result.recipe.steps[0].portions == ((JAM, Portion('amount', 180.0)),)
+
+
+# ---- patch -> resolve -> validate -> scale ----
+
+
+def test_a_variants_portions_resolve_to_a_valid_recipe_and_are_flagged_on_it():
+    # The variant swaps 200 g milk for 0.25 kg and adds a step taking 0.2 kg of it. The base step's
+    # 120 g becomes 0.12 kg; 0.12 + 0.2 = 0.32 kg of a 0.25 kg line: 128 %, over-used.
+    ops = parse_operations(
+        [
+            milk_line(quantity_text='0.25', quantity=0.25, unit='kg'),
+            {
+                'op': 'add_step',
+                'after_step_id': SPREAD,
+                'step': {
+                    'id': NEW_STEP,
+                    'text': 'Warm 200 g for the glaze.',
+                    'input_line_ids': [JAM],
+                    'portions': {JAM: {'kind': 'amount', 'value': 200.0, 'unit': 'g'}},
+                },
+            },
+        ],
+        1,
+    )
+    library = Library(
+        recipe={SLICE: MILK_BASE}.get,
+        variant={}.__getitem__,
+        ingredient={JAM_ID: Ingredient(JAM_ID, 'Milk')}.get,
+        tags={},
+        variant_bases={},
+    )
+    tree = resolve(MILK_BASE, Variant(id=uid(61), base_recipe_id=SLICE, name='Richer', operations=ops), library)
+    assert tree.stale == ()
+    validate_recipe(tree.recipe)
+    assert [portions for step in tree.recipe.steps for portions in step.portions] == [
+        (JAM, Portion('amount', pytest.approx(0.12))),
+        (JAM, Portion('amount', pytest.approx(0.2))),
+    ]
+    # Doubled, each amount doubles with its line: 0.24 and 0.4 kg; still over-used, flagged on the resolved recipe.
+    scaled = scale_resolved(tree, 2.0, leavening_ingredient_ids=())
+    assert [p for step in scaled.recipe.steps for _, p in step.portions] == [
+        Portion('amount', pytest.approx(0.24)),
+        Portion('amount', pytest.approx(0.4)),
+    ]
+    assert ScalingFlag(FlagTarget.LINE, JAM, FlagReason.PORTION_OVERUSED) in scaled.flags

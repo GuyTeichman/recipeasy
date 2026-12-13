@@ -29,8 +29,8 @@ from recipeasy.domain.recipe import (
     normalise_multiple,
     validate_recipe,
 )
-from recipeasy.domain.scaling import IncompatibleYieldError, NoYieldError, ScaledTree, scale_tree, sub_recipe_factor
-from recipeasy.repositories import catalogue, patch_uses
+from recipeasy.domain.scaling import IncompatibleYieldError, NoYieldError, sub_recipe_factor
+from recipeasy.repositories import catalogue, patch_uses, variant_review
 from recipeasy.repositories.lines import normalised_columns
 
 # Everything a client writes in a recipe body. `photo` is not among them: `set_photo` sets it, and an update keeps it.
@@ -80,25 +80,6 @@ def list_recipes(conn: sqlite3.Connection) -> list[Recipe]:
     return sorted(_load_recipes(conn, '', ()), key=lambda recipe: (name_key(recipe.title), recipe.id))
 
 
-def scale_recipe(conn: sqlite3.Connection, recipe_id: str, factor: float) -> ScaledTree:
-    """Return the recipe scaled by `factor` with its sub-recipes (`scaling.scale_tree`); NotFoundError if missing."""
-    return scale_loaded(conn, get_recipe(conn, recipe_id), factor)
-
-
-def scale_loaded(conn: sqlite3.Connection, recipe: Recipe, factor: float) -> ScaledTree:
-    """Scale an already loaded recipe by `factor` with its sub-recipes, read from the database as needed."""
-    loaded: dict[str, Recipe] = {}
-
-    def load(sub_recipe_id: str) -> Recipe:
-        # A sub-recipe used in several places is read once.
-        if sub_recipe_id not in loaded:
-            loaded[sub_recipe_id] = get_recipe(conn, sub_recipe_id)
-        return loaded[sub_recipe_id]
-
-    leaveners = catalogue.leavening_ingredient_ids(conn)
-    return scale_tree(recipe, factor, load, leavening_ingredient_ids=leaveners)
-
-
 def create_recipe(conn: sqlite3.Connection, recipe: Recipe, *, minted_ids: Collection[str]) -> Recipe:
     """Store a new recipe; return it as stored, with normalised quantities filled in.
 
@@ -131,7 +112,9 @@ def update_recipe(conn: sqlite3.Connection, recipe: Recipe, *, minted_ids: Colle
     fields, its photos kept); one with an id in `minted_ids` is added; the recipe's lines and steps left
     out are deleted, a step with its photos. Their stored paths are returned for the caller to delete once
     this has committed. Any other id, including one belonging to another recipe, is refused with
-    InvalidFieldError.
+    InvalidFieldError. The recipe's variants are re-checked in the same transaction: one whose patch no
+    longer applies cleanly is marked `needs_review`, and one that now does, `ok`
+    (`variant_review.recheck_variants`).
     """
     recipe = _with_multiples_normalised(conn, recipe)
     with db.transaction(conn):
@@ -150,6 +133,8 @@ def update_recipe(conn: sqlite3.Connection, recipe: Recipe, *, minted_ids: Colle
             (recipe.id, json.dumps([step.id for step in recipe.steps])),
         ).fetchall()
         _write_contents(conn, recipe)
+        # A removed line or step may be one a variant's patch targets: mark those variants in this same save.
+        variant_review.recheck_variants(conn, recipe.id)
         return SavedRecipe(get_recipe(conn, recipe.id), [row['path'] for row in dropped])
 
 

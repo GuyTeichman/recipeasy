@@ -31,6 +31,7 @@ from recipeasy.domain.scaling import FlagReason, FlagTarget, ScaledTree, Scaling
 from recipeasy.domain.units import Quantity, UnknownUnitError, get_unit
 from recipeasy.repositories import catalogue as catalogue_repo
 from recipeasy.repositories import recipes as repo
+from recipeasy.repositories import resolution as resolution_repo
 
 router = APIRouter(prefix='/api', tags=['recipes'])
 
@@ -167,7 +168,7 @@ def view_recipe(
         return ingredients[ingredient_id]
 
     try:
-        tree = repo.scale_loaded(conn, recipe, top_factor)
+        tree = resolution_repo.scale_loaded(conn, recipe, top_factor)
     except ScalingError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
     scaled = tree.recipe
