@@ -83,3 +83,65 @@ def test_an_amount_of_a_recipe_without_a_yield_quantity_is_refused(yield_unit):
 def test_quantity_must_be_positive_and_finite(quantity):
     with pytest.raises(ValueError, match='quantity'):
         sub_recipe_factor(quantity, 'x', yield_quantity=None, yield_unit=None)
+
+
+# ---- a measured weight (#75): grams of a recipe whose yield is not a weight ----
+
+
+@pytest.mark.parametrize(
+    ('quantity', 'unit', 'yield_quantity', 'yield_unit', 'measured', 'expected'),
+    [
+        (400, 'g', 2, 'layers', 1200, 1 / 3),  # 400 g of a 1200 g sponge yielding 2 layers: a third of it
+        (0.6, 'kg', None, None, 1200, 0.5),  # no yield at all: 600 g of 1200 g
+        (8, 'oz', 24, 'cookies', 453.59237, 0.5),  # 8 oz = 226.796185 g, half of 1 lb of dough
+        (300, 'g', 12, 'pieces', 1200, 0.25),  # a yield in a count unit from the table: 300 / 1200
+        (400, 'g', 1, 'l', 1600, 0.25),  # a volume yield has no density; the weighed whole gives 400 / 1600
+    ],
+)
+def test_a_weight_of_a_recipe_whose_yield_is_not_a_weight_is_taken_from_its_measured_weight(
+    quantity, unit, yield_quantity, yield_unit, measured, expected
+):
+    factor = sub_recipe_factor(
+        quantity, unit, yield_quantity=yield_quantity, yield_unit=yield_unit, measured_weight_g=measured
+    )
+    assert factor == approx(expected)
+
+
+def test_a_weight_yield_is_used_before_the_measured_weight():
+    # Yield 1 kg, weighed at 1.25 kg: the yield is what the recipe says it makes, so 400 g is 0.4 of it.
+    assert sub_recipe_factor(400, 'g', yield_quantity=1, yield_unit='kg', measured_weight_g=1250) == approx(0.4)
+
+
+@pytest.mark.parametrize(
+    ('quantity', 'unit', 'yield_quantity', 'yield_unit', 'expected'),
+    [
+        (6, 'cookies', 24, 'cookies', 0.25),  # a share of a free-text yield: as before, 6 of 24
+        (2, 'x', 2, 'layers', 2),  # a multiple: as before
+    ],
+)
+def test_what_the_yield_already_gives_ignores_the_measured_weight(quantity, unit, yield_quantity, yield_unit, expected):
+    factor = sub_recipe_factor(
+        quantity, unit, yield_quantity=yield_quantity, yield_unit=yield_unit, measured_weight_g=1200
+    )
+    assert factor == approx(expected)
+
+
+@pytest.mark.parametrize(
+    ('unit', 'yield_quantity', 'yield_unit'),
+    [
+        ('ml', 2, 'layers'),  # a volume amount: a weight does not give it without a density
+        ('cup', None, None),
+        ('pieces', 2, 'layers'),  # a count of something else
+        ('cans', 2, 'layers'),  # free text
+    ],
+)
+def test_only_a_weight_amount_is_taken_from_the_measured_weight(unit, yield_quantity, yield_unit):
+    with pytest.raises((IncompatibleYieldError, NoYieldError)):
+        sub_recipe_factor(400, unit, yield_quantity=yield_quantity, yield_unit=yield_unit, measured_weight_g=1200)
+
+
+def test_without_a_measured_weight_a_weight_of_a_counted_yield_is_still_refused():
+    with pytest.raises(IncompatibleYieldError):
+        sub_recipe_factor(400, 'g', yield_quantity=2, yield_unit='layers', measured_weight_g=None)
+    with pytest.raises(NoYieldError):
+        sub_recipe_factor(400, 'g', yield_quantity=None, yield_unit=None, measured_weight_g=None)

@@ -544,3 +544,26 @@ def test_a_resolved_base_tree_scales_as_scale_tree_scales_it():
 def test_scale_resolved_refuses_a_bad_factor():
     with pytest.raises(ValueError):
         scale_resolved(resolve(cake(), None, library()), 0, leavening_ingredient_ids=())
+
+
+# ---- a measured weight (#75) ----
+
+
+def test_an_added_weight_line_of_a_weighed_sub_recipe_scales_through_its_measured_weight():
+    # The sponge yields "1 cake" and is weighed at 800 g; a variant adds 200 g more of it.
+    weighed = Recipe(
+        id=SPONGE, title='Sponge', yield_quantity=1, yield_unit='cake', measured_weight_g=800, lines=sponge().lines
+    )
+    extra = Variant(
+        id=uid(66),
+        base_recipe_id=CAKE,
+        name='Extra crumbs',
+        operations=(add_line(K_CREAM, NEW_LINE, **body(200, 'g', sub_recipe_id=SPONGE)),),
+    )
+    tree = resolve(cake(), extra, library(recipes=[weighed], variants=[extra]))
+    added = by_id(tree.recipe)[NEW_LINE]
+    assert added.sub_recipe_measured_weight_g == 800
+    scaled = scale_resolved(tree, 2, leavening_ingredient_ids=())
+    (node,) = [n for n in scaled.sub_recipes if n.line_id == NEW_LINE]
+    assert node.factor == approx(0.5)  # 2 x 200/800
+    assert node.recipe.measured_weight_g == approx(400)  # 800 g x 0.5

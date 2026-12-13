@@ -23,6 +23,7 @@ import {
   toRequest,
   textUnchanged,
   validateDraft,
+  wantsMeasuredWeight,
 } from './draft';
 import { type Catalogue, IngredientPicker } from './IngredientPicker';
 import { UnitPicker } from './UnitPicker';
@@ -92,6 +93,9 @@ const TOP_FIELDS = new Set([
   'total_time_s',
   'complexity',
   'tin_size',
+  'servings_low',
+  'servings_high',
+  'measured_weight_g',
   'source',
   'notes',
 ]);
@@ -288,6 +292,8 @@ export function RecipeForm({
     return words.length > 0 ? words.join(' ') : `Line ${index + 1}`;
   };
 
+  const weighNudge = wantsMeasuredWeight(draft, units);
+
   const unplaced = Object.entries(errors).filter(([path]) => {
     if (TOP_FIELDS.has(path)) return false;
     const [section, key] = path.split('.');
@@ -360,6 +366,43 @@ export function RecipeForm({
           })}
           {text('tin_size', 'tinSize', 'Tin size', { placeholder: '23 cm round' })}
         </div>
+        <div className="field-row">
+          {text('servings_low', 'servingsLow', 'Serves', {
+            inputMode: 'numeric',
+            className: 'narrow',
+          })}
+          {text('servings_high', 'servingsHigh', 'to (optional)', {
+            // Read alone (a screen reader jumping to it), "to" needs what it belongs to; the visible text stays in it.
+            'aria-label': 'Serves up to (optional)',
+            inputMode: 'numeric',
+            className: 'narrow',
+          })}
+          <div className="field">
+            <label htmlFor={inputId('measured_weight_g')}>Weighs (g)</label>
+            <input
+              type="text"
+              {...field('measured_weight_g')}
+              aria-describedby={
+                [describedBy('measured_weight_g'), weighNudge && 'weigh-nudge']
+                  .filter(Boolean)
+                  .join(' ') || undefined
+              }
+              inputMode="decimal"
+              className="narrow"
+              value={draft.measuredWeight}
+              onChange={(event) =>
+                update({ ...draft, measuredWeight: event.target.value }, 'measured_weight_g')
+              }
+            />
+            {errorFor('measured_weight_g')}
+          </div>
+        </div>
+        {weighNudge && (
+          // A weight lets other recipes take this one by amount ("400 g"), which a counted yield cannot give.
+          <p id="weigh-nudge" className="field-hint">
+            Weigh what it makes, so it can be used by amount in other recipes.
+          </p>
+        )}
       </section>
 
       <section className="form-section" aria-labelledby="ingredients-heading">

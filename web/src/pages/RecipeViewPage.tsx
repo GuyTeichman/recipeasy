@@ -154,6 +154,8 @@ function Metadata({ recipe }: { recipe: RecipeView }) {
     <>
       <dl className="metadata">
         {recipe.yield_text && <Fact term="Makes">{recipe.yield_text}</Fact>}
+        {recipe.servings_text && <Fact term="Serves">{recipe.servings_text}</Fact>}
+        {recipe.measured_weight_text && <Fact term="Weighs">{recipe.measured_weight_text}</Fact>}
         {recipe.work_time_s !== null && (
           <Fact term="Work time">{formatDuration(recipe.work_time_s)}</Fact>
         )}

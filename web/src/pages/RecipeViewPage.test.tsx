@@ -37,6 +37,11 @@ function biscuits(): RecipeView {
     total_time_s: 2700,
     complexity: 3,
     tin_size: '2 flat trays',
+    servings_low: 12,
+    servings_high: 16,
+    servings_text: '12–16',
+    measured_weight_g: 600,
+    measured_weight_text: '600 g',
     photo_url: null,
     source: 'https://example.com/biscuits',
     notes: 'Keeps a week.',
@@ -90,6 +95,11 @@ function scaledBiscuits(): RecipeView {
     factor: 1.25,
     yield_quantity: 30,
     yield_text: '30 biscuits',
+    servings_low: 15,
+    servings_high: 20,
+    servings_text: '15–20',
+    measured_weight_g: 750,
+    measured_weight_text: '750 g',
     flags: ['tin_size'],
     lines: base.lines.map((l) =>
       l.id === 'egg'
@@ -219,6 +229,8 @@ describe('recipe view', () => {
     expect(screen.getByText('Total time').nextSibling).toHaveTextContent('45 min');
     expect(screen.getByText('Complexity').nextSibling).toHaveTextContent('3 / 10');
     expect(screen.getByText('Tin').nextSibling).toHaveTextContent('2 flat trays');
+    expect(screen.getByText('Serves').nextSibling).toHaveTextContent('12–16');
+    expect(screen.getByText('Weighs').nextSibling).toHaveTextContent('600 g');
     expect(screen.getByRole('link', { name: 'https://example.com/biscuits' })).toHaveAttribute(
       'href',
       'https://example.com/biscuits',
@@ -229,6 +241,30 @@ describe('recipe view', () => {
     expect(screen.getByText('Keeps a week.')).toBeInTheDocument();
     // Unscaled: nothing to check.
     expect(screen.queryByText(/^⚠/)).not.toBeInTheDocument();
+  });
+
+  it('shows servings and the measured weight as the backend scaled them', async () => {
+    stubView((url) => (url.searchParams.get('factor') === '1.25' ? scaledBiscuits() : biscuits()));
+    renderApp('/recipes/r1?factor=1.25');
+
+    await waitFor(() => expect(screen.getByText('Serves').nextSibling).toHaveTextContent('15–20'));
+    expect(screen.getByText('Weighs').nextSibling).toHaveTextContent('750 g');
+  });
+
+  it('leaves out servings and weight a recipe does not have', async () => {
+    stubView(() => ({
+      ...biscuits(),
+      servings_low: null,
+      servings_high: null,
+      servings_text: null,
+      measured_weight_g: null,
+      measured_weight_text: null,
+    }));
+    renderApp('/recipes/r1');
+
+    await screen.findByText('Makes');
+    expect(screen.queryByText('Serves')).not.toBeInTheDocument();
+    expect(screen.queryByText('Weighs')).not.toBeInTheDocument();
   });
 
   it('asks for a typed factor and shows each flag beside the line, step or tin it is about', async () => {

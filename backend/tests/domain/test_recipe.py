@@ -4,6 +4,7 @@ Every expected value is worked out by hand in a comment next to it, not taken fr
 Sample ingredients are invented.
 """
 
+import math
 from dataclasses import replace
 
 import pytest
@@ -174,3 +175,41 @@ def test_a_multiple_word_that_is_the_sub_recipes_yield_unit_is_kept():
 def test_a_bare_sub_recipe_number_is_a_multiple_only_when_its_text_names_no_unit(text, plain):
     typed = replace(line(0.5, None, sub_recipe_id='r-ganache'), quantity_text=text)
     assert (normalise_multiple(typed).unit == 'x') is plain
+
+
+# ---- servings and measured weight (#75) ----
+
+
+@pytest.mark.parametrize(
+    'fields',
+    [
+        {'servings_low': 8},
+        {'servings_low': 8, 'servings_high': 10},
+        {'servings_low': 4, 'servings_high': 4},
+        {'measured_weight_g': 1200.0},
+        {'measured_weight_g': 0.5, 'servings_low': 1},
+    ],
+)
+def test_servings_and_a_measured_weight_are_valid(fields):
+    validate_recipe(Recipe(id='r1', title='Fig loaf', **fields))  # no error
+
+
+@pytest.mark.parametrize(
+    ('fields', 'field'),
+    [
+        ({'servings_low': 0}, 'servings_low'),
+        ({'servings_low': -1}, 'servings_low'),
+        ({'servings_low': 2.5}, 'servings_low'),  # a stored count of servings is whole
+        ({'servings_high': 10}, 'servings_high'),  # a high end needs a low one
+        ({'servings_low': 10, 'servings_high': 8}, 'servings_high'),
+        ({'servings_low': 8, 'servings_high': 9.5}, 'servings_high'),
+        ({'measured_weight_g': 0.0}, 'measured_weight_g'),
+        ({'measured_weight_g': -3.0}, 'measured_weight_g'),
+        ({'measured_weight_g': math.inf}, 'measured_weight_g'),
+        ({'measured_weight_g': math.nan}, 'measured_weight_g'),
+    ],
+)
+def test_bad_servings_or_measured_weight_are_refused_naming_the_field(fields, field):
+    with pytest.raises(InvalidFieldError) as error:
+        validate_recipe(Recipe(id='r1', title='Fig loaf', **fields))
+    assert error.value.loc == (field,)
