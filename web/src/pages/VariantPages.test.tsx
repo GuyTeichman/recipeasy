@@ -762,7 +762,12 @@ describe('edit variant page', () => {
     await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true));
     expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({
       name: 'vegan',
-      operations: [...veganOps, { ...brokenOp, line_id: 'flour' }],
+      // A line operation goes before the steps', which read their portions against the lines.
+      operations: [
+        ...veganOps.slice(0, 2),
+        { ...brokenOp, line_id: 'flour' },
+        ...veganOps.slice(2),
+      ],
     });
   });
 

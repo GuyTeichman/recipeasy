@@ -21,9 +21,19 @@ from collections import Counter
 from collections.abc import Iterable
 
 from recipeasy.domain.errors import InvalidFieldError, UnreadableError
-from recipeasy.domain.patch import AddLine, AddTag, Operation, RemoveTag, StaleOperation, StaleReason
+from recipeasy.domain.patch import (
+    AddLine,
+    AddStep,
+    AddTag,
+    Operation,
+    RemoveTag,
+    ReplaceLine,
+    ReplaceStep,
+    StaleOperation,
+    StaleReason,
+)
 from recipeasy.domain.recipe import Recipe
-from recipeasy.domain.resolution import Library, stale_operations
+from recipeasy.domain.resolution import Library, lines_after, stale_operations
 from recipeasy.domain.variant import Variant, VariantReview, VariantStatus, status_for
 from recipeasy.repositories import patch_uses, recipes, resolution, variants
 
@@ -113,9 +123,19 @@ def check_save(conn: sqlite3.Connection, variant: Variant, previous: Variant | N
 def _problems(conn: sqlite3.Connection, variant: Variant) -> list[tuple[int, Operation, tuple[str | int, ...], str]]:
     """Each stale operation of `variant`, or `remove_tag` with no effect, in patch order, with its field and why."""
     base = recipes.get_recipe(conn, variant.base_recipe_id)
+    library = resolution.library(conn)
     found = [
-        (stale.index, stale.operation, *_target_problem(stale.operation, stale.missing_id, stale.reason))
-        for stale in stale_operations(base, variant, resolution.library(conn))
+        (
+            stale.index,
+            stale.operation,
+            *_target_problem(
+                stale.operation,
+                stale.missing_id,
+                stale.reason,
+                no_quantity=_no_quantity(base, variant, stale, library),
+            ),
+        )
+        for stale in stale_operations(base, variant, library)
     ]
     tags = {tag.id for tag in base.tags}
     for index, op in enumerate(variant.operations):
@@ -130,6 +150,21 @@ def _problems(conn: sqlite3.Connection, variant: Variant) -> list[tuple[int, Ope
         elif isinstance(op, RemoveTag):
             tags.discard(op.tag_id)  # removed: removing it again would change nothing
     return sorted(found, key=lambda problem: problem[0])
+
+
+def _no_quantity(base: Recipe, variant: Variant, stale: StaleOperation, library: Library) -> bool:
+    """Whether a step's amount could not follow its line because the line has no quantity there (#76).
+
+    Saving stores a line body's quantity explicitly, so a replacement's own body says; a step operation
+    looks at the line as the operations before it leave it.
+    """
+    op = stale.operation
+    if stale.reason != StaleReason.AMOUNT_NOT_CONVERTIBLE:
+        return False
+    if isinstance(op, ReplaceLine):
+        return op.line.quantity is None
+    line = lines_after(base, variant.operations[: stale.index], library).get(stale.missing_id)
+    return line is not None and line.quantity is None
 
 
 def _key(op: Operation) -> str:
@@ -147,14 +182,47 @@ _TARGET_FIELDS = {
 }
 
 
-def _target_problem(op: Operation, target: str, reason: StaleReason) -> tuple[tuple[str | int, ...], str]:
-    """The field of a stale `op` naming `target`, and why it cannot apply."""
+def _target_problem(
+    op: Operation, target: str, reason: StaleReason, *, no_quantity: bool = False
+) -> tuple[tuple[str | int, ...], str]:
+    """The field of a stale `op` naming `target`, and why it cannot apply.
+
+    `no_quantity`: a step's amount of the line could not follow it because the line has no quantity there.
+    A step's portion is shown on its field, so those messages name no id.
+    """
     match reason:
         case StaleReason.ALREADY_PRESENT:
             what = 'line' if isinstance(op, AddLine) else 'step'
             return (what, 'id'), f'the recipe already has a {what} with id {target}; mint a new id'
+        # A step's amount of a line must follow it into the line's unit, and stay an amount (#76).
+        case StaleReason.AMOUNT_NOT_CONVERTIBLE if isinstance(op, ReplaceLine) and no_quantity:
+            return (
+                'line',
+                'quantity_text',
+            ), 'a step takes an amount of this line, which then has none; give it a fraction'
+        case StaleReason.AMOUNT_NOT_CONVERTIBLE if isinstance(op, ReplaceStep | AddStep) and no_quantity:
+            return ('step', 'portions', target), 'the line has no amount to take this amount from; give a fraction'
+        case StaleReason.AMOUNT_NOT_CONVERTIBLE if isinstance(op, ReplaceLine):
+            return (
+                'line',
+                'unit',
+            ), 'a step takes an amount of this line that cannot be put in its new unit; give it a fraction'
+        case StaleReason.AMOUNT_NOT_CONVERTIBLE if isinstance(op, ReplaceStep | AddStep):
+            return (
+                'step',
+                'portions',
+                target,
+            ), "this amount cannot be put in the line's unit; give a fraction"
+        case StaleReason.OUT_OF_RANGE if isinstance(op, ReplaceLine):
+            return ('line', 'unit'), "a step's amount of this line would then be too large or too small in its new unit"
+        case StaleReason.OUT_OF_RANGE if isinstance(op, ReplaceStep | AddStep):
+            return (
+                'step',
+                'portions',
+                target,
+            ), "this amount would be too large or too small in the line's unit"
         case StaleReason.OUT_OF_RANGE:
-            return ('factor',), 'the rescaled amount is too large'
+            return ('factor',), "the rescaled amount, or a step's amount of the line, would be too large or too small"
         case StaleReason.NOT_A_SUB_RECIPE_LINE:
             return ('line_id',), f'line {target} names no sub-recipe, so it has no variant to switch'
         case StaleReason.NOT_A_VARIANT_OF_THE_SUB_RECIPE:
