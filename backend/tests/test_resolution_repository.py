@@ -194,8 +194,11 @@ def test_a_base_edit_that_removes_a_targeted_line_makes_the_operation_stale(conn
         bakery.vegan_cream.id: (),
     }
     assert [item.ingredient_name for item in tree.sub_recipes[0].recipe.lines] == ['Flour']
-    # Nothing is stored: recording the status is #29's.
-    assert variant_repo.get_variant(conn, bakery.vegan_sponge.id).status == 'ok'
+    # The base edit recorded it (#29); the cake and cream variants are untouched.
+    assert [variant_repo.get_variant(conn, v.id).status for v in (bakery.vegan_sponge, bakery.vegan_cake)] == [
+        'needs_review',
+        'ok',
+    ]
 
 
 def test_a_patch_naming_a_deleted_ingredient_reports_it_stale(conn, bakery):

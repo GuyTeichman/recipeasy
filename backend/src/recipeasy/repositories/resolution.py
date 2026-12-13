@@ -3,8 +3,8 @@
 Reads what resolution looks up (recipes, variants, ingredients, tags), each recipe, variant and
 ingredient at most once per call, all from one snapshot of the database (`db.read_snapshot`), so a
 concurrent edit cannot leave a resolve half-way between two states; and hands it to the pure domain
-functions. Nothing is written:
-recording a variant's stale operations is #29's, and the resolved-recipe row #33's.
+functions. Nothing is written: a variant's status is kept by `variant_review` (#29), and the
+resolved-recipe row is #33's.
 """
 
 import sqlite3
