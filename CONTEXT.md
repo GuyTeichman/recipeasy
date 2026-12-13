@@ -7,7 +7,7 @@ is settled or sharpened.
 |---|---|
 | **Recipe** | A stored, editable recipe: title, yield, ingredient lines, steps, tags, metadata. Also called the *base* when it has variants. |
 | **Yield** | What a recipe makes: a quantity + unit (`1 kg`, `24 cookies`) or a label. Composition and scaling depend on it. |
-| **Ingredient line** | One line of a recipe: the quantity and unit as entered, the normalised quantity, and *either* an ingredient *or* a sub-recipe. Has a stable id. |
+| **Ingredient line** | One line of a recipe: the quantity and unit as entered, the normalised quantity, and *either* an ingredient *or* a sub-recipe. Has a stable id. Typed quantity text that reads as a number or range must agree with the quantity (a range ends at it); free text ("a pinch") is kept as is. |
 | **Ingredient** | A shared catalogue entry (butter, flour) with aliases, density, weight per item, category, and diet/allergen flags. |
 | **Stable id** | The id of a recipe, ingredient line, step, ingredient, category or tag: a lowercase uuid4 minted by the app, never reused, unchanged by reordering, edits, export or import. Patches and step inputs point at it. Order is a separate `position`. |
 | **Name key** | The form names are compared and de-duplicated by: NFKC, invisible format characters (zero-width space, soft hyphen, BOM, …) dropped, then casefold, then trimmed with whitespace collapsed (`  CRÈME ` and `Crème` share one). One domain function computes it for every lookup. |

@@ -1,0 +1,488 @@
+"""The recipe repository: recipes with their lines, steps and tags, through `recipeasy.repositories.recipes`.
+
+State is built through the repositories' own operations (create an ingredient, create a recipe, then
+update it) on a really migrated database, using invented recipes and ingredients.
+Expected values are worked out by hand in comments, not read from the code.
+"""
+
+import uuid
+from dataclasses import replace
+
+import pytest
+
+from recipeasy.domain.catalogue import Ingredient, ItemSize, ItemWeight, Tag
+from recipeasy.domain.errors import CycleError, InUseError, InvalidFieldError, NotFoundError
+from recipeasy.domain.recipe import IngredientLine, Recipe, Step
+from recipeasy.repositories import catalogue
+from recipeasy.repositories import recipes as repo
+
+
+def new_id() -> str:
+    return str(uuid.uuid4())
+
+
+def add_ingredient(conn, name, **fields) -> Ingredient:
+    return catalogue.create_ingredient(conn, Ingredient(id=new_id(), name=name, **fields))
+
+
+def new_line(quantity=None, unit=None, **fields) -> IngredientLine:
+    return IngredientLine(id=new_id(), position=0, quantity=quantity, unit=unit, **fields)
+
+
+def new_step(text, **fields) -> Step:
+    return Step(id=new_id(), position=0, text=text, **fields)
+
+
+def create(conn, title='Quince tart', **fields) -> Recipe:
+    """Create a recipe whose lines and steps are all new, as the API does for a POST."""
+    recipe = Recipe(id=new_id(), title=title, **fields)
+    minted = {item.id for item in (*recipe.lines, *recipe.steps)}
+    return repo.create_recipe(conn, recipe, minted_ids=minted)
+
+
+def update(conn, recipe: Recipe, *, new=()) -> Recipe:
+    """Save an edited recipe; `new` are the lines and steps added in this edit."""
+    return repo.update_recipe(conn, recipe, minted_ids={item.id for item in new})
+
+
+@pytest.fixture
+def quince(conn):
+    return add_ingredient(conn, 'Quince paste', density_g_per_ml=1.3)
+
+
+@pytest.fixture
+def egg(conn):
+    return add_ingredient(
+        conn,
+        'Quail egg',
+        default_item_size=ItemSize.EACH,
+        item_weights={ItemSize.EACH: ItemWeight(9.0)},
+    )
+
+
+# ---- create and read back ----
+
+
+def test_created_recipe_reads_back_with_every_field(conn, quince, egg):
+    paste = new_line(
+        150,
+        'g',
+        quantity_text='150',
+        ingredient_id=quince.id,
+        prep_note='softened',
+        group_label='Filling',
+        optional=True,
+    )
+    eggs = new_line(4, None, quantity_text='4', ingredient_id=egg.id)
+    mix = new_step('Beat the paste with the eggs.', duration_s=120, input_line_ids=(paste.id, eggs.id))
+    bake = new_step('Bake.', duration_s=1500, temperature=180.0, temperature_unit='C', input_step_ids=(mix.id,))
+    created = create(
+        conn,
+        description='A small tart.',
+        yield_quantity=8,
+        yield_unit='slices',
+        tin_size='20 cm round',
+        work_time_s=1200,
+        total_time_s=3600,
+        complexity=4,
+        source='invented',
+        notes='Best the next day.',
+        lines=(paste, eggs),
+        steps=(mix, bake),
+        tags=(Tag(new_id(), 'Dessert', 'type'),),
+    )
+
+    stored = repo.get_recipe(conn, created.id)
+    assert stored == created
+    assert (stored.title, stored.description, stored.yield_quantity, stored.yield_unit) == (
+        'Quince tart',
+        'A small tart.',
+        8,
+        'slices',
+    )
+    assert (stored.tin_size, stored.work_time_s, stored.total_time_s, stored.complexity) == (
+        '20 cm round',
+        1200,
+        3600,
+        4,
+    )
+    assert (stored.source, stored.notes, stored.photo) == ('invented', 'Best the next day.', None)
+    assert stored.created_at is not None and stored.created_at == stored.updated_at
+    assert [line.id for line in stored.lines] == [paste.id, eggs.id]
+    assert [line.position for line in stored.lines] == [0, 1]
+    first = stored.lines[0]
+    assert (first.quantity_text, first.quantity, first.unit, first.ingredient_id, first.ingredient_name) == (
+        '150',
+        150,
+        'g',
+        quince.id,
+        'Quince paste',
+    )
+    assert (first.prep_note, first.group_label, first.optional) == ('softened', 'Filling', True)
+    assert [step.id for step in stored.steps] == [mix.id, bake.id]
+    assert stored.steps[0].input_line_ids == (paste.id, eggs.id)
+    assert stored.steps[1].input_step_ids == (mix.id,)
+    assert (stored.steps[1].temperature, stored.steps[1].temperature_unit, stored.steps[1].duration_s) == (
+        180.0,
+        'C',
+        1500,
+    )
+    assert [(t.name, t.kind) for t in stored.tags] == [('Dessert', 'type')]
+
+
+def test_normalised_quantity_is_computed_on_save(conn, quince, egg):
+    garlic = add_ingredient(conn, 'Wild garlic bulb')  # no weight per item
+    created = create(
+        conn,
+        lines=(
+            new_line(0.25, 'kg', ingredient_id=quince.id),  # 0.25 kg = 250 g
+            new_line(2, 'tbsp', ingredient_id=quince.id),  # 2 US tbsp = 2 * 14.78676478125 = 29.5735295625 ml
+            new_line(4, None, ingredient_id=egg.id),  # 4 quail eggs * 9 g = 36 g
+            new_line(2, 'cloves', ingredient_id=garlic.id),  # no weight per item: unknown
+            new_line(1, 'tin', ingredient_id=quince.id),  # free-text unit: unknown
+            new_line(None, None, ingredient_id=quince.id, quantity_text='to taste'),
+        ),
+    )
+    stored = [(line.normalised_quantity, line.normalised_unit) for line in repo.get_recipe(conn, created.id).lines]
+    assert stored == [
+        (pytest.approx(250.0), 'g'),
+        (pytest.approx(29.5735295625), 'ml'),
+        (pytest.approx(36.0), 'g'),
+        (None, None),
+        (None, None),
+        (None, None),
+    ]
+
+
+def test_normalised_quantity_is_recomputed_when_a_line_changes(conn, quince):
+    created = create(conn, lines=(new_line(100, 'g', ingredient_id=quince.id),))
+    edited = replace(created, lines=(replace(created.lines[0], quantity=1.5, unit='kg'),))
+    saved = update(conn, edited)
+    assert (saved.lines[0].normalised_quantity, saved.lines[0].normalised_unit) == (pytest.approx(1500.0), 'g')
+
+
+def test_client_supplied_normalised_quantity_is_ignored(conn, quince):
+    line = new_line(100, 'g', ingredient_id=quince.id, normalised_quantity=999.0, normalised_unit='ml')
+    created = create(conn, lines=(line,))
+    assert (created.lines[0].normalised_quantity, created.lines[0].normalised_unit) == (pytest.approx(100.0), 'g')
+
+
+def test_get_missing_recipe_raises_not_found(conn):
+    with pytest.raises(NotFoundError):
+        repo.get_recipe(conn, new_id())
+
+
+def test_list_recipes_orders_by_title_case_insensitively(conn):
+    for title in ('rhubarb fool', 'Apple crumble', 'Medlar jelly'):
+        create(conn, title)
+    assert [r.title for r in repo.list_recipes(conn)] == ['Apple crumble', 'Medlar jelly', 'rhubarb fool']
+
+
+# ---- update: stable ids ----
+
+
+def test_update_keeps_ids_when_lines_and_steps_are_edited_and_reordered(conn, quince, egg):
+    paste, eggs = new_line(150, 'g', ingredient_id=quince.id), new_line(4, None, ingredient_id=egg.id)
+    mix, bake = new_step('Mix.', input_line_ids=(paste.id, eggs.id)), new_step('Bake.')
+    created = create(conn, lines=(paste, eggs), steps=(mix, bake))
+
+    edited = replace(
+        created,
+        lines=(replace(created.lines[1], quantity=6), replace(created.lines[0], prep_note='warmed')),
+        steps=(replace(created.steps[1], text='Bake until set.'), created.steps[0]),
+    )
+    saved = update(conn, edited)
+
+    assert [line.id for line in saved.lines] == [eggs.id, paste.id]
+    assert [line.position for line in saved.lines] == [0, 1]
+    assert (saved.lines[0].quantity, saved.lines[0].normalised_quantity) == (6, pytest.approx(54.0))  # 6 * 9 g
+    assert saved.lines[1].prep_note == 'warmed'
+    assert [step.id for step in saved.steps] == [bake.id, mix.id]
+    assert saved.steps[0].text == 'Bake until set.'
+    assert saved.steps[1].input_line_ids == (paste.id, eggs.id)  # inputs follow the ids, not positions
+    assert repo.get_recipe(conn, created.id) == saved
+
+
+def test_update_adds_new_lines_and_steps_and_removes_omitted_ones(conn, quince, egg):
+    paste, eggs = new_line(150, 'g', ingredient_id=quince.id), new_line(4, None, ingredient_id=egg.id)
+    mix = new_step('Mix.', input_line_ids=(paste.id, eggs.id))
+    created = create(conn, lines=(paste, eggs), steps=(mix,))
+
+    extra = new_line(20, 'g', ingredient_id=quince.id)
+    rest = new_step('Rest.', input_step_ids=(mix.id,))
+    saved = update(
+        conn,
+        replace(
+            created,
+            lines=(created.lines[0], extra),
+            steps=(replace(created.steps[0], input_line_ids=(paste.id, extra.id)), rest),
+        ),
+        new=(extra, rest),
+    )
+
+    assert [line.id for line in saved.lines] == [paste.id, extra.id]
+    assert [step.id for step in saved.steps] == [mix.id, rest.id]
+    assert saved.steps[0].input_line_ids == (paste.id, extra.id)
+    assert saved.steps[1].input_step_ids == (mix.id,)
+    assert conn.execute('SELECT count(*) FROM ingredient_line WHERE id = ?', (eggs.id,)).fetchone()[0] == 0
+
+
+def test_removing_a_line_drops_it_from_step_inputs(conn, quince, egg):
+    paste, eggs = new_line(150, 'g', ingredient_id=quince.id), new_line(4, None, ingredient_id=egg.id)
+    created = create(conn, lines=(paste, eggs), steps=(new_step('Mix.', input_line_ids=(paste.id, eggs.id)),))
+    saved = update(
+        conn,
+        replace(created, lines=(created.lines[0],), steps=(replace(created.steps[0], input_line_ids=(paste.id,)),)),
+    )
+    assert saved.steps[0].input_line_ids == (paste.id,)
+
+
+def test_line_id_of_another_recipe_is_refused(conn, quince):
+    other = create(conn, 'Medlar jelly', lines=(new_line(1, 'kg', ingredient_id=quince.id),))
+    mine = create(conn, lines=(new_line(100, 'g', ingredient_id=quince.id),))
+    stolen = replace(other.lines[0], position=1)
+    with pytest.raises(InvalidFieldError, match='another recipe') as error:
+        update(conn, replace(mine, lines=(mine.lines[0], stolen)))
+    assert error.value.loc == ('lines', 1, 'id')
+    assert repo.get_recipe(conn, other.id) == other
+    assert repo.get_recipe(conn, mine.id) == mine
+
+
+def test_step_id_of_another_recipe_is_refused(conn):
+    other = create(conn, 'Medlar jelly', steps=(new_step('Strain overnight.'),))
+    mine = create(conn)
+    with pytest.raises(InvalidFieldError, match='another recipe') as error:
+        update(conn, replace(mine, steps=(other.steps[0],)))
+    assert error.value.loc == ('steps', 0, 'id')
+    assert repo.get_recipe(conn, other.id) == other
+
+
+def test_unknown_line_id_not_minted_by_the_app_is_refused(conn, quince):
+    mine = create(conn)
+    with pytest.raises(InvalidFieldError, match='no line') as error:
+        update(conn, replace(mine, lines=(new_line(1, 'g', ingredient_id=quince.id),)))  # not passed as new
+    assert error.value.loc == ('lines', 0, 'id')
+
+
+def test_repeated_line_id_is_refused(conn, quince):
+    mine = create(conn, lines=(new_line(1, 'g', ingredient_id=quince.id),))
+    with pytest.raises(InvalidFieldError, match='twice') as error:
+        update(conn, replace(mine, lines=(mine.lines[0], mine.lines[0])))
+    assert error.value.loc == ('lines', 1, 'id')
+
+
+def test_update_changes_metadata_and_tags_and_bumps_updated_at(conn):
+    created = create(conn, yield_label='one tart', tags=(Tag(new_id(), 'Dessert', 'type'),))
+    # Back-date the stored timestamp: create and update can land in the same millisecond.
+    conn.execute("UPDATE recipe SET updated_at = '2000-01-01T00:00:00.000Z' WHERE id = ?", (created.id,))
+    saved = update(
+        conn,
+        replace(
+            created,
+            title='Quince and almond tart',
+            yield_label=None,
+            yield_quantity=500,
+            yield_unit='g',
+            complexity=6,
+            tags=(Tag(new_id(), 'Autumn', 'occasion'),),
+        ),
+    )
+    assert (saved.title, saved.yield_label, saved.yield_quantity, saved.yield_unit, saved.complexity) == (
+        'Quince and almond tart',
+        None,
+        500,
+        'g',
+        6,
+    )
+    assert [(t.name, t.kind) for t in saved.tags] == [('Autumn', 'occasion')]
+    assert saved.created_at == created.created_at
+    assert saved.updated_at > '2000-01-01T00:00:00.000Z'
+
+
+def test_update_missing_recipe_raises_not_found(conn):
+    with pytest.raises(NotFoundError):
+        update(conn, Recipe(id=new_id(), title='Ghost'))
+
+
+def test_failed_update_changes_nothing(conn, quince):
+    created = create(conn, lines=(new_line(100, 'g', ingredient_id=quince.id),))
+    bad = new_line(1, 'g', ingredient_id=new_id())
+    with pytest.raises(InvalidFieldError):
+        update(conn, replace(created, title='Renamed', lines=(created.lines[0], bad)), new=(bad,))
+    assert repo.get_recipe(conn, created.id) == created
+
+
+# ---- validation ----
+
+
+def test_unknown_ingredient_is_invalid(conn):
+    with pytest.raises(InvalidFieldError) as error:
+        create(conn, lines=(new_line(1, 'g', ingredient_id=new_id()),))
+    assert error.value.loc == ('lines', 0, 'ingredient_id')
+
+
+def test_unknown_sub_recipe_is_invalid(conn):
+    with pytest.raises(InvalidFieldError) as error:
+        create(conn, lines=(new_line(1, 'x', sub_recipe_id=new_id()),))
+    assert error.value.loc == ('lines', 0, 'sub_recipe_id')
+
+
+@pytest.mark.parametrize(
+    ('fields', 'loc'),
+    [
+        ({'title': ' \t'}, ('title',)),
+        ({'yield_quantity': 2, 'yield_unit': 'kg', 'yield_label': 'two tarts'}, ('yield_label',)),
+        ({'yield_label': '  '}, ('yield_label',)),
+        ({'yield_quantity': 2, 'yield_unit': ' '}, ('yield_unit',)),
+        ({'tin_size': ''}, ('tin_size',)),
+        ({'work_time_s': 600, 'total_time_s': 300}, ('total_time_s',)),
+        ({'lines': (new_line(1, 'g'),)}, ('lines', 0, 'ingredient_id')),  # neither ingredient nor sub-recipe
+        ({'steps': (new_step('  '),)}, ('steps', 0, 'text')),
+        ({'steps': (new_step('Bake.', temperature=180.0),)}, ('steps', 0, 'temperature_unit')),
+        ({'tags': (Tag(new_id(), 'Dessert', 'type'), Tag(new_id(), ' DESSERT', 'type'))}, ('tags', 1, 'name')),
+    ],
+)
+def test_invalid_recipe_is_refused_with_the_field_path(conn, fields, loc):
+    with pytest.raises(InvalidFieldError) as error:
+        create(conn, **fields)
+    assert error.value.loc == loc
+
+
+def test_line_with_both_ingredient_and_sub_recipe_is_invalid(conn, quince):
+    sponge = create(conn, 'Sponge')
+    with pytest.raises(InvalidFieldError) as error:
+        create(conn, lines=(new_line(1, 'x', ingredient_id=quince.id, sub_recipe_id=sponge.id),))
+    assert error.value.loc == ('lines', 0, 'ingredient_id')
+
+
+def test_item_size_on_a_sub_recipe_line_is_invalid(conn):
+    sponge = create(conn, 'Sponge')
+    with pytest.raises(InvalidFieldError) as error:
+        create(conn, lines=(new_line(1, 'x', sub_recipe_id=sponge.id, item_size='l'),))
+    assert error.value.loc == ('lines', 0, 'item_size')
+
+
+def test_step_input_must_be_a_line_of_the_recipe(conn):
+    with pytest.raises(InvalidFieldError) as error:
+        create(conn, steps=(new_step('Mix.', input_line_ids=(new_id(),)),))
+    assert error.value.loc == ('steps', 0, 'input_line_ids', 0)
+
+
+def test_step_input_must_be_an_earlier_step(conn):
+    later = new_step('Bake.')
+    with pytest.raises(InvalidFieldError, match='earlier') as error:
+        create(conn, steps=(new_step('Mix.', input_step_ids=(later.id,)), later))
+    assert error.value.loc == ('steps', 0, 'input_step_ids', 0)
+
+
+# ---- tags ----
+
+
+def test_tag_is_reused_by_name_key_across_recipes(conn):
+    first = create(conn, 'Quince tart', tags=(Tag(new_id(), 'Dessert', 'type'),))
+    second = create(conn, 'Medlar jelly', tags=(Tag(new_id(), ' dessert ', 'type'),))
+    assert second.tags == first.tags  # same id, and the name as first typed
+    assert conn.execute('SELECT count(*) FROM tag').fetchone()[0] == 1
+
+
+def test_tag_named_like_one_of_another_kind_is_invalid(conn):
+    create(conn, 'Quince tart', tags=(Tag(new_id(), 'Autumn', 'occasion'),))
+    with pytest.raises(InvalidFieldError, match='occasion') as error:
+        create(conn, 'Medlar jelly', tags=(Tag(new_id(), 'autumn', 'cuisine'),))
+    assert error.value.loc == ('tags', 0, 'kind')
+
+
+# ---- sub-recipes: cycles and deletion ----
+
+
+def test_recipe_cannot_be_its_own_sub_recipe(conn):
+    tart = create(conn)
+    itself = new_line(1, 'x', sub_recipe_id=tart.id)
+    with pytest.raises(CycleError):
+        update(conn, replace(tart, lines=(itself,)), new=(itself,))
+    assert repo.get_recipe(conn, tart.id) == tart
+
+
+def test_three_level_cycle_is_refused(conn):
+    # cream <- sponge <- cake; then making cream contain cake would loop cake -> sponge -> cream -> cake.
+    cream = create(conn, 'Cream')
+    sponge_line = new_line(1, 'x', sub_recipe_id=cream.id)
+    sponge = create(conn, 'Sponge', lines=(sponge_line,))
+    cake = create(conn, 'Layer cake', lines=(new_line(2, 'x', sub_recipe_id=sponge.id),))
+    loop = new_line(1, 'x', sub_recipe_id=cake.id)
+    with pytest.raises(CycleError, match='Layer cake'):
+        update(conn, replace(cream, lines=(loop,)), new=(loop,))
+    assert repo.get_recipe(conn, cream.id) == cream
+
+
+def test_sub_recipe_used_twice_without_a_cycle_is_fine(conn):
+    cream = create(conn, 'Cream')
+    sponge = create(conn, 'Sponge', lines=(new_line(1, 'x', sub_recipe_id=cream.id),))
+    cake = create(
+        conn,
+        'Layer cake',
+        lines=(new_line(2, 'x', sub_recipe_id=sponge.id), new_line(400, 'g', sub_recipe_id=cream.id)),
+    )
+    assert [line.sub_recipe_id for line in cake.lines] == [sponge.id, cream.id]
+    assert (cake.lines[1].normalised_quantity, cake.lines[1].normalised_unit) == (pytest.approx(400.0), 'g')
+    assert (cake.lines[0].normalised_quantity, cake.lines[0].normalised_unit) == (None, None)
+
+
+def test_delete_recipe_removes_it_with_its_lines_steps_and_tag_links(conn, quince):
+    paste = new_line(150, 'g', ingredient_id=quince.id)
+    tart = create(
+        conn,
+        lines=(paste,),
+        steps=(new_step('Mix.', input_line_ids=(paste.id,)),),
+        tags=(Tag(new_id(), 'Tart', 'type'),),
+    )
+    repo.delete_recipe(conn, tart.id)
+    with pytest.raises(NotFoundError):
+        repo.get_recipe(conn, tart.id)
+    for table in ('ingredient_line', 'step', 'step_input', 'recipe_tag'):
+        assert conn.execute(f'SELECT count(*) FROM {table} WHERE recipe_id = ?', (tart.id,)).fetchone()[0] == 0
+    assert conn.execute('SELECT count(*) FROM tag').fetchone()[0] == 1  # the tag itself stays for reuse
+
+
+def test_delete_recipe_used_as_a_sub_recipe_is_refused(conn):
+    sponge = create(conn, 'Sponge')
+    create(conn, 'Layer cake', lines=(new_line(2, 'x', sub_recipe_id=sponge.id),))
+    with pytest.raises(InUseError, match='Layer cake'):
+        repo.delete_recipe(conn, sponge.id)
+    assert repo.get_recipe(conn, sponge.id) == sponge
+
+
+def test_delete_missing_recipe_raises_not_found(conn):
+    with pytest.raises(NotFoundError):
+        repo.delete_recipe(conn, new_id())
+
+
+# ---- quantity text agrees with quantity ----
+
+
+def test_editing_the_quantity_without_its_range_text_is_refused(conn, egg):
+    created = create(conn, lines=(new_line(3, None, quantity_text='2-3', ingredient_id=egg.id),))
+    with pytest.raises(InvalidFieldError, match='high end 3') as error:
+        update(conn, replace(created, lines=(replace(created.lines[0], quantity=4),)))
+    assert error.value.loc == ('lines', 0, 'quantity_text')
+    assert repo.get_recipe(conn, created.id) == created
+
+
+def test_editing_the_quantity_together_with_its_text_is_saved(conn, egg):
+    created = create(conn, lines=(new_line(3, None, quantity_text='2-3', ingredient_id=egg.id),))
+    saved = update(conn, replace(created, lines=(replace(created.lines[0], quantity=5, quantity_text='4-5'),)))
+    assert (saved.lines[0].id, saved.lines[0].quantity, saved.lines[0].quantity_text) == (created.lines[0].id, 5, '4-5')
+
+
+def test_stale_plain_number_text_is_refused(conn, quince):
+    created = create(conn, lines=(new_line(150, 'g', quantity_text='150 g', ingredient_id=quince.id),))
+    copy = replace(created.lines[0], id=new_id(), quantity=200)  # a new line copied from the first, then edited
+    with pytest.raises(InvalidFieldError, match='reads 150') as error:
+        update(conn, replace(created, lines=(created.lines[0], copy)), new=(copy,))
+    assert error.value.loc == ('lines', 1, 'quantity_text')
+
+
+def test_free_quantity_text_is_accepted_with_any_quantity(conn, quince):
+    created = create(conn, lines=(new_line(None, None, quantity_text='a pinch', ingredient_id=quince.id),))
+    saved = update(conn, replace(created, lines=(replace(created.lines[0], quantity=1, unit='g'),)))
+    assert (saved.lines[0].quantity_text, saved.lines[0].quantity) == ('a pinch', 1)

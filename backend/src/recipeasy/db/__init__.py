@@ -70,7 +70,15 @@ def connect(path: Path, *, check_same_thread: bool = True) -> sqlite3.Connection
 
 @contextmanager
 def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
-    """Run the block in one write transaction: commit if it finishes, roll back if it raises."""
+    """Run the block in one write transaction: commit if it finishes, roll back if it raises.
+
+    Inside a transaction that is already open, the block becomes a savepoint instead: it rolls back
+    only its own writes if it raises, and otherwise commits (or not) with the enclosing transaction.
+    So a repository function that uses this can also be called as one step of a larger save.
+    """
+    if conn.in_transaction:
+        yield from _savepoint(conn)
+        return
     # IMMEDIATE takes the write lock up front, so a concurrent writer waits on busy_timeout here
     # instead of failing half-way through the block.
     conn.execute('BEGIN IMMEDIATE')
@@ -88,6 +96,23 @@ def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
         if conn.in_transaction:
             conn.execute('ROLLBACK')
         raise
+
+
+def _savepoint(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
+    """The nested form of `transaction`: a savepoint inside the transaction already open."""
+    # Savepoint names may repeat; ROLLBACK TO and RELEASE act on the innermost one of that name,
+    # so a fixed name nests correctly to any depth.
+    conn.execute('SAVEPOINT nested')
+    try:
+        yield conn
+    except BaseException:
+        # An error SQLite answers with a full rollback (SQLITE_FULL, ...) has already ended the
+        # transaction, savepoint included; there is then nothing left to roll back to.
+        if conn.in_transaction:
+            conn.execute('ROLLBACK TO nested')
+            conn.execute('RELEASE nested')
+        raise
+    conn.execute('RELEASE nested')
 
 
 def load_migrations(directory: Path = MIGRATIONS_DIR) -> list[Migration]:

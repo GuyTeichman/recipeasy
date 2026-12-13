@@ -120,6 +120,42 @@ def test_transaction_rolls_back_on_error(tmp_path):
     assert conn.execute('SELECT count(*) FROM t').fetchone()[0] == 0
 
 
+def test_nested_transaction_commits_with_the_outer_one(tmp_path):
+    conn = connect(tmp_path / 'test.db')
+    conn.execute('CREATE TABLE t (x INTEGER)')
+    with db.transaction(conn):
+        conn.execute('INSERT INTO t VALUES (1)')
+        with db.transaction(conn):
+            conn.execute('INSERT INTO t VALUES (2)')
+        assert conn.in_transaction  # the inner block did not commit the outer transaction
+    assert not conn.in_transaction
+    assert [r[0] for r in connect(tmp_path / 'test.db').execute('SELECT x FROM t ORDER BY x')] == [1, 2]
+
+
+def test_failed_nested_transaction_undoes_only_its_own_writes(tmp_path):
+    conn = connect(tmp_path / 'test.db')
+    conn.execute('CREATE TABLE t (x INTEGER)')
+    with db.transaction(conn):
+        conn.execute('INSERT INTO t VALUES (1)')
+        with pytest.raises(RuntimeError), db.transaction(conn):
+            conn.execute('INSERT INTO t VALUES (2)')
+            raise RuntimeError('boom')
+        assert conn.in_transaction
+        conn.execute('INSERT INTO t VALUES (3)')
+    assert [r[0] for r in conn.execute('SELECT x FROM t ORDER BY x')] == [1, 3]
+
+
+def test_failing_outer_transaction_undoes_a_finished_nested_one(tmp_path):
+    conn = connect(tmp_path / 'test.db')
+    conn.execute('CREATE TABLE t (x INTEGER)')
+    with pytest.raises(RuntimeError), db.transaction(conn):
+        with db.transaction(conn):
+            conn.execute('INSERT INTO t VALUES (1)')
+        raise RuntimeError('boom')
+    assert not conn.in_transaction
+    assert conn.execute('SELECT count(*) FROM t').fetchone()[0] == 0
+
+
 # ---- loading migration files ----
 
 

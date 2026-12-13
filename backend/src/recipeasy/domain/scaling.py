@@ -39,6 +39,7 @@ __all__ = [
     'ScaleResult',
     'ScalingError',
     'ScalingFlag',
+    'quantity_text_problem',
     'scale',
     'scale_to_yield',
 ]
@@ -55,6 +56,11 @@ _SEPARATOR = r'(?:[-\u2013\u2014]|\bto\b)'
 _RANGE = re.compile(rf'\s*({_NUMBER})\s*{_SEPARATOR}\s*{_NUMBER}')
 # Anything with a separator next to a number might be a range, so one that _RANGE cannot read is
 # flagged rather than passed as clean. A hyphen inside a word ("extra-large") is not next to a number.
+# Both ends of a range, and a leading plain number, for checking typed text against the quantity on save.
+_RANGE_ENDS = re.compile(rf'\s*({_NUMBER})\s*{_SEPARATOR}\s*({_NUMBER})')
+_LEADING_NUMBER = re.compile(rf'\s*({_NUMBER})')
+# Typed text and quantity agree within this relative distance: a client may send 1/3 as 0.333333333.
+_TEXT_TOLERANCE = 1e-6
 _RANGE_LIKE = re.compile(rf'[\d{_FRACTIONS}]\s*{_SEPARATOR}|{_SEPARATOR}\s*[\d{_FRACTIONS}]')
 
 
@@ -234,3 +240,33 @@ def scale_to_yield(
     if math.isclose(factor, 1.0):
         factor = 1.0
     return scale(recipe, factor, leavening_ingredient_ids=leavening_ingredient_ids)
+
+
+def quantity_text_problem(quantity_text: str | None, quantity: float | None) -> str | None:
+    """Why the typed text disagrees with the line's quantity, or None when it agrees or is free text.
+
+    Display and scaling read a range's low end from the typed text, so text left stale by an edit
+    to the quantity would show wrong amounts. A readable range must end at the quantity and not
+    start above it; text starting with a plain number must give the quantity; other text
+    ("a pinch", "to taste") is accepted as is.
+    """
+    if quantity_text is None:
+        return None
+    match = _RANGE_ENDS.match(quantity_text)
+    try:
+        if match is not None:
+            low, high = _parse_number(match.group(1)), _parse_number(match.group(2))
+            if quantity is None or not math.isclose(high, quantity, rel_tol=_TEXT_TOLERANCE):
+                return f'the range {quantity_text!r} has high end {high:g}, but the quantity is {quantity}'
+            if low > high:
+                return f'the range {quantity_text!r} has its low end {low:g} above its high end {high:g}'
+            return None
+        match = _LEADING_NUMBER.match(quantity_text)
+        if match is None:
+            return None
+        number = _parse_number(match.group(1))
+    except (ValueError, ZeroDivisionError):
+        return None  # "1/0 cups" is not a number: free text
+    if quantity is None or not math.isclose(number, quantity, rel_tol=_TEXT_TOLERANCE):
+        return f'{quantity_text!r} reads {number:g}, but the quantity is {quantity}'
+    return None

@@ -532,3 +532,44 @@ def test_domain_module_has_no_framework_or_db_imports(module):
         'recipeasy',
         '__future__',
     }
+
+
+# ---- quantity text consistent with quantity (checked on save) ----
+
+
+@pytest.mark.parametrize(
+    ('text', 'quantity'),
+    [
+        ('2-3', 3),  # a range's high end is the quantity
+        ('1 1/2-2 cups', 2),  # trailing words are fine
+        ('\u00bd\u20131', 1),  # vulgar fraction low end, en dash
+        ('1 to 2', 2.0000000001),  # within float tolerance
+        ('2-2', 2),  # low end equal to high end
+        ('150', 150),
+        ('150 g', 150),
+        ('1 1/2 cups', 1.5),
+        ('1\u00bd', 1.5),
+        ('1/3', 0.333333333),  # 1/3 = 0.3333333333..., a client rounding it to 9 places is fine
+        ('a pinch', None),  # free text: accepted as is
+        ('to taste', 5),
+        (None, 2),
+        (None, None),
+    ],
+)
+def test_consistent_quantity_text_has_no_problem(text, quantity):
+    assert scaling.quantity_text_problem(text, quantity) is None
+
+
+@pytest.mark.parametrize(
+    ('text', 'quantity', 'message'),
+    [
+        ('2-3', 2, 'high end'),  # high end 3, quantity 2: stale after an edit
+        ('2-3', None, 'high end'),
+        ('3-2', 2, 'low end'),  # low end 3 above high end 2
+        ('2', 3, 'reads 2'),
+        ('1 1/2 cups', 2, 'reads 1.5'),
+        ('2', None, 'reads 2'),
+    ],
+)
+def test_inconsistent_quantity_text_is_a_problem(text, quantity, message):
+    assert message in scaling.quantity_text_problem(text, quantity)

@@ -1,13 +1,18 @@
-"""Minimal pure recipe types: what scaling needs, no persistence.
+"""Pure recipe types, as stored and as scaled, and the normalised quantity of a line.
 
-Field names follow the planned database schema (#14) so it can adopt these types. Ids are strings
-(UUIDs) and independent of position, so patches and step inputs survive reordering.
+Field names follow the database schema (#14). Ids are strings (UUIDs) and independent of position,
+so patches and step inputs survive reordering.
 """
 
 from dataclasses import dataclass
 from typing import Literal
 
-__all__ = ['IngredientLine', 'ItemSize', 'Recipe', 'Step']
+from recipeasy.domain.catalogue import Ingredient, Tag
+from recipeasy.domain.errors import InvalidFieldError
+from recipeasy.domain.names import name_key
+from recipeasy.domain.units import Quantity, UnitError, get_unit, normalise
+
+__all__ = ['IngredientLine', 'ItemSize', 'Recipe', 'Step', 'normalise_line', 'validate_recipe']
 
 ItemSize = Literal['each', 's', 'm', 'l', 'xl']
 """Size of a counted item; the ingredient has a weight per size, and a missing one is unknown."""
@@ -31,6 +36,11 @@ class IngredientLine:
     scaled_by: float = 1.0
     ingredient_id: str | None = None
     ingredient_name: str | None = None
+    sub_recipe_id: str | None = None  # a line names an ingredient or a sub-recipe, never both
+    # `quantity`/`unit` in grams or millilitres, computed on save by `normalise_line`; both None
+    # when that conversion is impossible (unknown unit, missing weight per item).
+    normalised_quantity: float | None = None
+    normalised_unit: Literal['g', 'ml'] | None = None
     optional: bool = False
     prep_note: str | None = None
     group_label: str | None = None
@@ -52,10 +62,11 @@ class Step:
 
 @dataclass(frozen=True, kw_only=True)
 class Recipe:
-    """A single recipe: yield, ingredient lines and steps."""
+    """A single recipe: yield, ingredient lines, steps, manual tags and metadata."""
 
     id: str
     title: str
+    description: str | None = None
     yield_quantity: float | None = None
     yield_unit: str | None = None
     yield_label: str | None = None
@@ -64,13 +75,114 @@ class Recipe:
     # The tin or pan the recipe is written for, as free text ("23 cm round"). Its size does not
     # scale with the batch, so scaling flags it rather than changing it.
     tin_size: str | None = None
+    work_time_s: int | None = None
+    total_time_s: int | None = None
+    complexity: int | None = None  # 1-10
+    photo: str | None = None  # path relative to RECIPEASY_DATA_DIR; set by photo upload (#18)
+    source: str | None = None
+    notes: str | None = None
+    tags: tuple[Tag, ...] = ()  # manual tags only; diet tags are derived, never stored
+    created_at: str | None = None  # ISO 8601 UTC, set by the database
+    updated_at: str | None = None
 
     def __post_init__(self) -> None:
         # Same rule as the schema: a yield quantity means nothing without its unit, and vice versa.
+        # InvalidFieldError is a ValueError that also names the field, so an API can point at it.
         if (self.yield_quantity is None) != (self.yield_unit is None):
-            raise ValueError('yield_quantity and yield_unit must be given together or not at all')
+            missing = 'yield_unit' if self.yield_unit is None else 'yield_quantity'
+            raise InvalidFieldError((missing,), 'yield_quantity and yield_unit must be given together or not at all')
 
     def input_lines(self, step: Step) -> tuple[IngredientLine, ...]:
         """The step's input lines as this recipe has them (scaled, if it was scaled); KeyError if one is missing."""
         lines = {line.id: line for line in self.lines}
         return tuple(lines[line_id] for line_id in step.input_line_ids)
+
+
+def normalise_line(line: IngredientLine, ingredient: Ingredient | None) -> Quantity | None:
+    """The line's quantity in grams or millilitres, or None when it can't be converted without guessing.
+
+    `ingredient` is the line's ingredient (None for a sub-recipe line); counted items are weighed with
+    its weight per item for the line's item size.
+    """
+    if line.quantity is None:
+        return None  # "to taste"
+    try:
+        # A bare number counts items ("3 lemons"), as in scaling.
+        unit = get_unit(line.unit) if line.unit is not None and line.unit.strip() else get_unit('piece')
+        weight = ingredient.weight_per_item(line.item_size) if ingredient is not None else None
+        return normalise(Quantity(line.quantity, unit), weight_per_item=weight)
+    except UnitError:
+        # Unknown unit ('cans', the sub-recipe multiple 'x') or no weight per item: store nothing.
+        return None
+
+
+def _blank(text: str | None) -> bool:
+    # The name key drops all Unicode whitespace and invisible characters, so '\u200b' is blank too.
+    return text is not None and not name_key(text)
+
+
+def validate_recipe(recipe: Recipe) -> None:
+    """Raise InvalidFieldError, naming the field, for the first rule the recipe breaks before it can be stored.
+
+    Order is list order: a step's input steps must come before it in `recipe.steps`. Checks needing
+    the database (do the ingredients exist, do the ids belong to this recipe) are the repository's.
+    """
+    if _blank(recipe.title):
+        raise InvalidFieldError(('title',), 'title must not be blank')
+    for field in ('yield_unit', 'yield_label', 'tin_size'):
+        if _blank(getattr(recipe, field)):
+            raise InvalidFieldError((field,), f'{field} must not be blank; leave it out instead')
+    if recipe.yield_quantity is not None and recipe.yield_label is not None:
+        raise InvalidFieldError(('yield_label',), 'a yield is a quantity and unit or a label, not both')
+    if recipe.work_time_s is not None and recipe.total_time_s is not None and recipe.total_time_s < recipe.work_time_s:
+        raise InvalidFieldError(('total_time_s',), 'total time must not be shorter than work time')
+    _validate_lines(recipe.lines)
+    _validate_steps(recipe.steps, {line.id for line in recipe.lines})
+    seen: set[str] = set()
+    for index, tag in enumerate(recipe.tags):
+        key = name_key(tag.name)
+        if not key:
+            raise InvalidFieldError(('tags', index, 'name'), 'tag name must not be blank')
+        if key in seen:
+            raise InvalidFieldError(('tags', index, 'name'), f'tag {tag.name!r} is listed twice')
+        seen.add(key)
+
+
+def _validate_lines(lines: tuple[IngredientLine, ...]) -> None:
+    seen: set[str] = set()
+    for index, line in enumerate(lines):
+        if line.id in seen:
+            raise InvalidFieldError(('lines', index, 'id'), f'line {line.id} is listed twice')
+        seen.add(line.id)
+        if (line.ingredient_id is None) == (line.sub_recipe_id is None):
+            raise InvalidFieldError(
+                ('lines', index, 'ingredient_id'), 'a line names exactly one of ingredient_id and sub_recipe_id'
+            )
+        if line.item_size is not None and line.ingredient_id is None:
+            raise InvalidFieldError(('lines', index, 'item_size'), 'only an ingredient line has an item size')
+
+
+def _validate_steps(steps: tuple[Step, ...], line_ids: set[str]) -> None:
+    earlier: set[str] = set()
+    for index, step in enumerate(steps):
+        if step.id in earlier:
+            raise InvalidFieldError(('steps', index, 'id'), f'step {step.id} is listed twice')
+        if _blank(step.text):
+            raise InvalidFieldError(('steps', index, 'text'), 'step text must not be blank')
+        if (step.temperature is None) != (step.temperature_unit is None):
+            raise InvalidFieldError(
+                ('steps', index, 'temperature_unit'), 'temperature and temperature_unit go together'
+            )
+        _validate_inputs(('steps', index, 'input_line_ids'), step.input_line_ids, line_ids, 'a line of this recipe')
+        _validate_inputs(('steps', index, 'input_step_ids'), step.input_step_ids, earlier, 'an earlier step')
+        earlier.add(step.id)
+
+
+def _validate_inputs(loc: tuple[str | int, ...], ids: tuple[str, ...], allowed: set[str], what: str) -> None:
+    seen: set[str] = set()
+    for index, input_id in enumerate(ids):
+        if input_id not in allowed:
+            raise InvalidFieldError((*loc, index), f'step input {input_id} is not {what}')
+        if input_id in seen:
+            raise InvalidFieldError((*loc, index), f'step input {input_id} is listed twice')
+        seen.add(input_id)
