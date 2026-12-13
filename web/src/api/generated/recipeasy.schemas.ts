@@ -37,6 +37,32 @@ export interface ErrorMessage {
   detail: string;
 }
 
+/**
+ * Why a scaled value needs a cook's review.
+ */
+export type FlagReason = (typeof FlagReason)[keyof typeof FlagReason];
+
+export const FlagReason = {
+  fractional_count: 'fractional_count',
+  leavening: 'leavening',
+  unknown_unit: 'unknown_unit',
+  unreadable_range: 'unreadable_range',
+  tin_size: 'tin_size',
+  step_needs_review: 'step_needs_review',
+  unknown_sub_recipe_factor: 'unknown_sub_recipe_factor',
+} as const;
+
+/**
+ * What a flag points at; its ``target_id`` is that line's, step's or recipe's id.
+ */
+export type FlagTarget = (typeof FlagTarget)[keyof typeof FlagTarget];
+
+export const FlagTarget = {
+  line: 'line',
+  step: 'step',
+  recipe: 'recipe',
+} as const;
+
 export type ValidationErrorCtx = { [key: string]: unknown };
 
 export interface ValidationError {
@@ -182,6 +208,8 @@ export interface LineOut {
   /** In grams or millilitres; null when unknown */
   normalised_quantity: number | null;
   normalised_unit: LineOutNormalisedUnit;
+  /** How many times `quantity` (and `normalised_quantity`) has been scaled since it was typed: 1 for a stored line. Once it is not 1, `quantity_text` is out of date; show `quantity` and `unit` */
+  scaled_by: number;
   /** How many times the line takes its sub-recipe: a multiple ('x') as is, an amount divided by the sub-recipe's current yield. Null for an ingredient line, and for a sub-recipe line whose amount the yield can no longer be converted to (saved before that was checked) */
   sub_recipe_factor: number | null;
 }
@@ -414,9 +442,45 @@ export interface RecipeSummaryOut {
   updated_at: string;
 }
 
+/**
+ * One scaled value a cook should review; `target_id` is the id of the line, step or recipe it is on.
+ */
+export interface ScalingFlagOut {
+  target: FlagTarget;
+  /** A lowercase uuid */
+  target_id: string;
+  /** fractional_count, leavening, unreadable_range: scaled, but check it. unknown_unit: the line was left unscaled. tin_size, step_needs_review: unchanged, but may not fit the new batch. unknown_sub_recipe_factor: on a sub-recipe line whose factor cannot be worked out; that sub-recipe is shown unscaled */
+  reason: FlagReason;
+}
+
+/**
+ * A recipe scaled by a factor, with each of its sub-recipes scaled in turn.
+ */
+export interface ScaledRecipeOut {
+  /** The sub-recipe line this recipe is scaled for; null at the top */
+  line_id: string | null;
+  /** How many times this recipe is made, counted from the top. Null when it cannot be worked out (the line above is flagged unknown_sub_recipe_factor): the recipe is then shown as stored */
+  factor: number | null;
+  /** Its lines and yield scaled by `factor`; steps and tin as stored */
+  recipe: RecipeOut;
+  /** This recipe's own flags: lines, then tin, then steps */
+  flags: ScalingFlagOut[];
+  /** One per sub-recipe line, in line order */
+  sub_recipes: ScaledRecipeOut[];
+}
+
 export type Health200 = { [key: string]: string };
 
 export type LookupIngredientParams = {
   /** A name or alias */
   name: string;
+};
+
+export type GetScaledRecipeParams = {
+  /**
+   * Scale factor: 1.5 makes one and a half times
+   * @maximum 1000
+   * @exclusiveMinimum 0
+   */
+  factor: number;
 };

@@ -37,7 +37,7 @@ def replace_body(recipe, **changes):
         {
             k: v
             for k, v in line.items()
-            if k not in ('ingredient_name', 'normalised_quantity', 'normalised_unit', 'sub_recipe_factor')
+            if k not in ('ingredient_name', 'normalised_quantity', 'normalised_unit', 'scaled_by', 'sub_recipe_factor')
         }
         for line in recipe['lines']
     ]
@@ -162,6 +162,7 @@ def test_create_recipe_returns_it_with_ids_and_normalised_quantities(client, ghe
         # 3 US tbsp = 3 * 14.78676478125 ml = 44.36029434375 ml
         'normalised_quantity': pytest.approx(44.36029434375),
         'normalised_unit': 'ml',
+        'scaled_by': 1,  # stored, so never scaled
         'sub_recipe_factor': None,
     }
     # 5 large bantam eggs * 48 g = 240 g

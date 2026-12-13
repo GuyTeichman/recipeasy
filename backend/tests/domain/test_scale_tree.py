@@ -1,0 +1,460 @@
+"""Tests for scaling through sub-recipes (#26): a factor passes down a recipe tree.
+
+Every expected value is worked out by hand in a comment next to it, not taken from the code.
+Sample recipes are invented.
+"""
+
+from dataclasses import replace
+
+import pytest
+
+from recipeasy.domain.recipe import IngredientLine, Recipe, Step
+from recipeasy.domain.scaling import (
+    MAX_SUB_RECIPE_DEPTH,
+    FlagReason,
+    FlagTarget,
+    ScaledTree,
+    ScalingError,
+    ScalingFlag,
+    SubRecipeCycleError,
+    scale,
+    scale_tree,
+)
+
+# The caller's leavening set, from the ingredient catalogue: only baking powder here.
+LEAVENERS = frozenset({'i-bp'})
+
+
+def approx(value):
+    return pytest.approx(value, rel=1e-12)
+
+
+def ingredient(line_id, position, quantity, unit, name, **kwargs):
+    return IngredientLine(
+        id=line_id,
+        position=position,
+        quantity=quantity,
+        unit=unit,
+        ingredient_id=kwargs.pop('ingredient_id', f'i-{name}'),
+        ingredient_name=name,
+        **kwargs,
+    )
+
+
+def sub(line_id, position, quantity, unit, sub_recipe: Recipe):
+    # As the repository reads it: the sub-recipe's yield comes with the line.
+    return IngredientLine(
+        id=line_id,
+        position=position,
+        quantity=quantity,
+        unit=unit,
+        sub_recipe_id=sub_recipe.id,
+        sub_recipe_yield_quantity=sub_recipe.yield_quantity,
+        sub_recipe_yield_unit=sub_recipe.yield_unit,
+    )
+
+
+def step(step_id, position, text):
+    return Step(id=step_id, position=position, text=text)
+
+
+def pound_cake() -> Recipe:
+    """Invented: a 1 kg pound cake with eggs, a leavening line and a tin."""
+    return Recipe(
+        id='r-pound',
+        title='Pound cake',
+        yield_quantity=1,
+        yield_unit='kg',
+        tin_size='20 cm round',
+        lines=(
+            ingredient('p-butter', 0, 250, 'g', 'butter'),
+            ingredient('p-sugar', 1, 250, 'g', 'sugar'),
+            ingredient('p-eggs', 2, 4, 'egg', 'egg'),
+            ingredient('p-flour', 3, 250, 'g', 'flour'),
+            ingredient('p-bp', 4, 1, 'tsp', 'baking powder', ingredient_id='i-bp'),
+        ),
+        steps=(step('p-bake', 0, 'Bake for 50 minutes.'),),
+    )
+
+
+def buttercream() -> Recipe:
+    """Invented: 800 g of meringue buttercream, no tin."""
+    return Recipe(
+        id='r-cream',
+        title='Meringue buttercream',
+        yield_quantity=800,
+        yield_unit='g',
+        lines=(
+            ingredient('c-whites', 0, 3, 'egg', 'egg white'),
+            ingredient('c-sugar', 1, 200, 'g', 'sugar'),
+            ingredient('c-butter', 2, 400, 'g', 'butter'),
+        ),
+        steps=(step('c-beat', 0, 'Whisk the whites and sugar, then beat in the butter.'),),
+    )
+
+
+def layer_cake() -> Recipe:
+    """Invented: 2x pound cake + 400 g buttercream + 100 g jam."""
+    return Recipe(
+        id='r-layer',
+        title='Layer cake',
+        yield_quantity=1,
+        yield_unit='cake',
+        lines=(
+            sub('l-sponge', 0, 2, 'x', pound_cake()),
+            sub('l-cream', 1, 400, 'g', buttercream()),
+            ingredient('l-jam', 2, 100, 'g', 'jam'),
+        ),
+        steps=(step('l-stack', 0, 'Sandwich the cakes with jam and cover with buttercream.'),),
+    )
+
+
+def library(*recipes: Recipe):
+    """A sub-recipe loader over invented recipes, as the caller would pass it."""
+    return {recipe.id: recipe for recipe in recipes}.__getitem__
+
+
+LOAD = library(pound_cake(), buttercream())
+
+
+def by_id(recipe: Recipe) -> dict[str, IngredientLine]:
+    return {ln.id: ln for ln in recipe.lines}
+
+
+def child(tree: ScaledTree, line_id: str) -> ScaledTree:
+    (found,) = [node for node in tree.sub_recipes if node.line_id == line_id]
+    return found
+
+
+# --- a sub-recipe line in scale() -----------------------------------------------------------------
+
+
+def test_multiple_line_scales_as_a_multiple_without_an_unknown_unit_flag():
+    result = scale(layer_cake(), 1.5, leavening_ingredient_ids=LEAVENERS)
+    sponge = by_id(result.recipe)['l-sponge']
+    assert sponge.quantity == approx(3)  # 2x pound cake x 1.5 = 3x
+    assert sponge.scaled_by == approx(1.5)
+    assert result.flags_for('l-sponge') == ()
+
+
+def test_fractional_multiple_is_not_a_fractional_count():
+    result = scale(layer_cake(), 1.25, leavening_ingredient_ids=LEAVENERS)
+    assert by_id(result.recipe)['l-sponge'].quantity == approx(2.5)  # 2x x 1.25 = 2.5x: half a batch is fine
+    assert result.flags_for('l-sponge') == ()
+
+
+@pytest.mark.parametrize('unit', ['X', ' x '])
+def test_multiple_unit_is_read_as_sub_recipe_factor_reads_it(unit):
+    recipe = replace(layer_cake(), lines=(replace(layer_cake().lines[0], unit=unit),))
+    result = scale(recipe, 2, leavening_ingredient_ids=LEAVENERS)
+    assert result.recipe.lines[0].quantity == approx(4)  # 2x x 2 = 4x
+    assert result.flags_for('l-sponge') == ()
+
+
+def test_amount_line_scales_as_an_amount():
+    result = scale(layer_cake(), 1.5, leavening_ingredient_ids=LEAVENERS)
+    assert by_id(result.recipe)['l-cream'].quantity == approx(600)  # 400 g x 1.5 = 600 g
+    assert result.flags_for('l-cream') == ()
+
+
+def test_x_on_an_ingredient_line_is_still_an_unknown_unit():
+    recipe = replace(layer_cake(), lines=(ingredient('l-jam', 0, 2, 'x', 'jam'),))
+    result = scale(recipe, 2, leavening_ingredient_ids=LEAVENERS)
+    assert result.recipe.lines == recipe.lines  # unchanged: only a sub-recipe has multiples
+    assert result.flags_for('l-jam') == (ScalingFlag(FlagTarget.LINE, 'l-jam', FlagReason.UNKNOWN_UNIT),)
+
+
+def cookies() -> Recipe:
+    return Recipe(
+        id='r-cookies',
+        title='Cookies',
+        yield_quantity=24,
+        yield_unit='cookies',
+        lines=(ingredient('k-eggs', 0, 2, 'egg', 'egg'),),
+    )
+
+
+def test_free_text_amount_of_the_sub_recipes_own_yield_unit_scales():
+    tray = Recipe(id='r-tray', title='Cookie tray', lines=(sub('t-cookies', 0, 6, 'Cookies', cookies()),))
+    result = scale(tray, 2, leavening_ingredient_ids=LEAVENERS)
+    # "6 Cookies" of a batch yielding 24 cookies is a share of that batch, so proportional: 6 x 2 = 12.
+    assert result.recipe.lines[0].quantity == approx(12)
+    assert result.flags == ()
+
+
+def test_free_text_amount_in_another_unit_is_still_unknown():
+    tray = Recipe(id='r-tray', title='Cookie tray', lines=(sub('t-cookies', 0, 2, 'trays', cookies()),))
+    result = scale(tray, 2, leavening_ingredient_ids=LEAVENERS)
+    assert result.recipe.lines == tray.lines
+    assert result.flags == (ScalingFlag(FlagTarget.LINE, 't-cookies', FlagReason.UNKNOWN_UNIT),)
+
+
+def test_normalised_quantity_scales_with_the_line():
+    recipe = replace(
+        pound_cake(), lines=(replace(pound_cake().lines[0], normalised_quantity=250, normalised_unit='g'),)
+    )
+    scaled = scale(recipe, 1.5, leavening_ingredient_ids=LEAVENERS).recipe.lines[0]
+    assert scaled.normalised_quantity == approx(375)  # 250 g x 1.5 = 375 g: never left at the stored amount
+    assert scaled.normalised_unit == 'g'
+
+
+# --- the layer cake at x1.5 ----------------------------------------------------------------------
+
+
+def test_layer_cake_at_one_and_a_half():
+    tree = scale_tree(layer_cake(), 1.5, LOAD, leavening_ingredient_ids=LEAVENERS)
+
+    # The layer cake itself, factor 1.5.
+    assert tree.line_id is None
+    assert tree.factor == approx(1.5)
+    top = by_id(tree.recipe)
+    assert top['l-sponge'].quantity == approx(3)  # 2x x 1.5 = 3x pound cake
+    assert top['l-cream'].quantity == approx(600)  # 400 g x 1.5 = 600 g buttercream
+    assert top['l-jam'].quantity == approx(150)  # 100 g x 1.5 = 150 g
+    assert tree.recipe.yield_quantity == approx(1.5)  # 1 cake x 1.5
+    # Its own flags: only its one step. No tin, no leavening, no unknown unit for "2 x".
+    assert tree.flags == (ScalingFlag(FlagTarget.STEP, 'l-stack', FlagReason.STEP_NEEDS_REVIEW),)
+    assert [node.line_id for node in tree.sub_recipes] == ['l-sponge', 'l-cream']  # line order
+
+    # Pound cake: 1.5 x 2 = 3 batches.
+    sponge = child(tree, 'l-sponge')
+    assert sponge.recipe.id == 'r-pound'
+    assert sponge.factor == approx(3)
+    cake = by_id(sponge.recipe)
+    assert cake['p-butter'].quantity == approx(750)  # 250 g x 3
+    assert cake['p-sugar'].quantity == approx(750)  # 250 g x 3
+    assert cake['p-eggs'].quantity == approx(12)  # 4 eggs x 3 = 12: whole, not flagged
+    assert cake['p-flour'].quantity == approx(750)  # 250 g x 3
+    assert cake['p-bp'].quantity == approx(3)  # 1 tsp x 3 (flagged: leavening)
+    assert sponge.recipe.yield_quantity == approx(3)  # 1 kg x 3 = 3 kg
+    assert sponge.flags == (
+        ScalingFlag(FlagTarget.LINE, 'p-bp', FlagReason.LEAVENING),
+        ScalingFlag(FlagTarget.RECIPE, 'r-pound', FlagReason.TIN_SIZE),  # 3 cakes' worth: not one 20 cm tin
+        ScalingFlag(FlagTarget.STEP, 'p-bake', FlagReason.STEP_NEEDS_REVIEW),
+    )
+    assert sponge.recipe.tin_size == '20 cm round'
+    assert sponge.sub_recipes == ()
+
+    # Buttercream: 600 g of an 800 g batch = 0.75 batch (= 1.5 x 400/800).
+    cream = child(tree, 'l-cream')
+    assert cream.recipe.id == 'r-cream'
+    assert cream.factor == approx(0.75)
+    icing = by_id(cream.recipe)
+    assert icing['c-whites'].quantity == approx(2.25)  # 3 whites x 0.75 = 2.25: fractional, flagged
+    assert icing['c-sugar'].quantity == approx(150)  # 200 g x 0.75
+    assert icing['c-butter'].quantity == approx(300)  # 400 g x 0.75
+    assert cream.recipe.yield_quantity == approx(600)  # 800 g x 0.75 = the 600 g the cake asks for
+    assert cream.flags == (
+        ScalingFlag(FlagTarget.LINE, 'c-whites', FlagReason.FRACTIONAL_COUNT),
+        ScalingFlag(FlagTarget.STEP, 'c-beat', FlagReason.STEP_NEEDS_REVIEW),
+    )
+
+
+def test_every_flag_in_the_tree_names_its_recipe():
+    tree = scale_tree(layer_cake(), 1.5, LOAD, leavening_ingredient_ids=LEAVENERS)
+    assert [(recipe_id, flag.reason) for recipe_id, flag in tree.all_flags()] == [
+        ('r-layer', FlagReason.STEP_NEEDS_REVIEW),
+        ('r-pound', FlagReason.LEAVENING),
+        ('r-pound', FlagReason.TIN_SIZE),
+        ('r-pound', FlagReason.STEP_NEEDS_REVIEW),
+        ('r-cream', FlagReason.FRACTIONAL_COUNT),
+        ('r-cream', FlagReason.STEP_NEEDS_REVIEW),
+    ]
+
+
+def test_each_sub_recipe_tin_surfaces():
+    cream_in_a_tin = replace(buttercream(), tin_size='piping bag')
+    tree = scale_tree(layer_cake(), 1.5, library(pound_cake(), cream_in_a_tin), leavening_ingredient_ids=LEAVENERS)
+    tins = [(recipe_id, flag.target_id) for recipe_id, flag in tree.all_flags() if flag.reason is FlagReason.TIN_SIZE]
+    assert tins == [('r-pound', 'r-pound'), ('r-cream', 'r-cream')]
+
+
+def test_at_factor_one_sub_recipes_still_scale_by_their_lines():
+    tree = scale_tree(layer_cake(), 1, LOAD, leavening_ingredient_ids=LEAVENERS)
+    assert tree.recipe == layer_cake()  # factor 1 changes nothing at the top...
+    assert tree.flags == ()
+    sponge = child(tree, 'l-sponge')
+    assert sponge.factor == approx(2)  # ...but the cake takes 2x pound cake: 1 x 2
+    assert by_id(sponge.recipe)['p-eggs'].quantity == approx(8)  # 4 eggs x 2
+    assert ScalingFlag(FlagTarget.RECIPE, 'r-pound', FlagReason.TIN_SIZE) in sponge.flags
+    cream = child(tree, 'l-cream')
+    assert cream.factor == approx(0.5)  # 400 g of an 800 g batch
+    assert by_id(cream.recipe)['c-whites'].quantity == approx(1.5)  # 3 x 0.5, flagged
+    assert ScalingFlag(FlagTarget.LINE, 'c-whites', FlagReason.FRACTIONAL_COUNT) in cream.flags
+
+
+def test_the_same_sub_recipe_twice_is_scaled_once_per_line():
+    recipe = replace(
+        layer_cake(),
+        lines=(sub('l-cream', 0, 400, 'g', buttercream()), sub('l-cream-2', 1, 200, 'g', buttercream())),
+    )
+    tree = scale_tree(recipe, 2, LOAD, leavening_ingredient_ids=LEAVENERS)
+    assert [(node.line_id, node.factor) for node in tree.sub_recipes] == [
+        ('l-cream', approx(1)),  # 2 x 400/800
+        ('l-cream-2', approx(0.5)),  # 2 x 200/800
+    ]
+
+
+def test_input_recipes_are_not_modified():
+    cake = layer_cake()
+    scale_tree(cake, 1.5, LOAD, leavening_ingredient_ids=LEAVENERS)
+    assert cake == layer_cake()
+    assert LOAD('r-pound') == pound_cake()
+
+
+@pytest.mark.parametrize('factor', [0, -1, float('inf'), float('nan')])
+def test_factor_must_be_positive_and_finite(factor):
+    with pytest.raises(ValueError):
+        scale_tree(layer_cake(), factor, LOAD, leavening_ingredient_ids=LEAVENERS)
+
+
+# --- deeper trees --------------------------------------------------------------------------------
+
+
+def chain() -> tuple[Recipe, Recipe, Recipe]:
+    """Invented 3 levels: a party box takes 2x a cake box, which takes 300 g of a 600 g crumble."""
+    crumble = Recipe(
+        id='r-crumble',
+        title='Crumble',
+        yield_quantity=600,
+        yield_unit='g',
+        lines=(ingredient('cr-flour', 0, 200, 'g', 'flour'), ingredient('cr-egg', 1, 1, 'egg', 'egg')),
+    )
+    cake_box = Recipe(
+        id='r-box',
+        title='Cake box',
+        yield_quantity=4,
+        yield_unit='slices',
+        lines=(sub('b-crumble', 0, 300, 'g', crumble), ingredient('b-fruit', 1, 500, 'g', 'apples')),
+    )
+    party = Recipe(id='r-party', title='Party box', lines=(sub('pa-box', 0, 2, 'x', cake_box),))
+    return party, cake_box, crumble
+
+
+def test_three_level_chain_multiplies_factors_down():
+    party, cake_box, crumble = chain()
+    tree = scale_tree(party, 3, library(cake_box, crumble), leavening_ingredient_ids=LEAVENERS)
+    assert by_id(tree.recipe)['pa-box'].quantity == approx(6)  # 2x x 3 = 6x cake box
+    box = child(tree, 'pa-box')
+    assert box.factor == approx(6)  # 3 x 2
+    assert by_id(box.recipe)['b-crumble'].quantity == approx(1800)  # 300 g x 6
+    assert by_id(box.recipe)['b-fruit'].quantity == approx(3000)  # 500 g x 6
+    assert box.recipe.yield_quantity == approx(24)  # 4 slices x 6
+    bottom = child(box, 'b-crumble')
+    assert bottom.factor == approx(3)  # 6 x 300/600 = 3 (= 1800 g of a 600 g batch)
+    assert by_id(bottom.recipe)['cr-flour'].quantity == approx(600)  # 200 g x 3
+    assert by_id(bottom.recipe)['cr-egg'].quantity == approx(3)  # 1 egg x 3: whole, not flagged
+    assert bottom.flags == ()
+    assert bottom.sub_recipes == ()
+
+
+def test_sub_recipe_factor_uses_the_loaded_sub_recipes_yield():
+    party, cake_box, crumble = chain()
+    # The loaded crumble now yields 900 g; the line's copy of the yield (600 g) is out of date.
+    bigger = replace(crumble, yield_quantity=900)
+    tree = scale_tree(cake_box, 1, library(bigger), leavening_ingredient_ids=LEAVENERS)
+    assert child(tree, 'b-crumble').factor == approx(1 / 3)  # 300 g of a 900 g batch
+
+
+def test_cycle_is_refused():
+    a = Recipe(
+        id='r-a', title='A', lines=(IngredientLine(id='a-b', position=0, quantity=1, unit='x', sub_recipe_id='r-b'),)
+    )
+    b = Recipe(
+        id='r-b', title='B', lines=(IngredientLine(id='b-a', position=0, quantity=1, unit='x', sub_recipe_id='r-a'),)
+    )
+    with pytest.raises(SubRecipeCycleError):
+        scale_tree(a, 2, library(a, b), leavening_ingredient_ids=LEAVENERS)
+
+
+def test_self_reference_is_refused():
+    a = Recipe(
+        id='r-a', title='A', lines=(IngredientLine(id='a-a', position=0, quantity=1, unit='x', sub_recipe_id='r-a'),)
+    )
+    with pytest.raises(SubRecipeCycleError):
+        scale_tree(a, 2, library(a), leavening_ingredient_ids=LEAVENERS)
+
+
+def nested(depth: int) -> tuple[Recipe, list[Recipe]]:
+    """A chain of `depth` levels below the top: r-0 takes 1x r-1, ..., r-(depth-1) takes 1x r-depth."""
+    recipes = [Recipe(id=f'r-{depth}', title=f'Level {depth}')]
+    for level in range(depth - 1, -1, -1):
+        line = IngredientLine(id=f'l-{level}', position=0, quantity=1, unit='x', sub_recipe_id=f'r-{level + 1}')
+        recipes.append(Recipe(id=f'r-{level}', title=f'Level {level}', lines=(line,)))
+    return recipes[-1], recipes
+
+
+def test_tree_as_deep_as_the_limit_is_scaled():
+    top, recipes = nested(MAX_SUB_RECIPE_DEPTH)
+    tree = scale_tree(top, 2, library(*recipes), leavening_ingredient_ids=LEAVENERS)
+    depth = 0
+    while tree.sub_recipes:
+        (tree,) = tree.sub_recipes
+        depth += 1
+    assert depth == MAX_SUB_RECIPE_DEPTH
+    assert tree.factor == approx(2)  # 2 x 1 x 1 x ...
+
+
+def test_tree_deeper_than_the_limit_is_refused():
+    top, recipes = nested(MAX_SUB_RECIPE_DEPTH + 1)
+    with pytest.raises(ScalingError, match='deep'):
+        scale_tree(top, 2, library(*recipes), leavening_ingredient_ids=LEAVENERS)
+
+
+def test_cycle_error_is_a_scaling_error():
+    assert issubclass(SubRecipeCycleError, ScalingError)
+
+
+# --- a factor that cannot be computed --------------------------------------------------------------
+
+
+def test_sub_recipe_without_a_yield_is_shown_unscaled_and_flagged():
+    # Stored before saving refused it: 400 g of a buttercream that no longer has a yield.
+    no_yield = replace(buttercream(), yield_quantity=None, yield_unit=None)
+    tree = scale_tree(layer_cake(), 1.5, library(pound_cake(), no_yield), leavening_ingredient_ids=LEAVENERS)
+    # The line itself is still an amount, and scales as one: 400 g x 1.5 = 600 g.
+    assert by_id(tree.recipe)['l-cream'].quantity == approx(600)
+    assert tree.flags_for('l-cream') == (ScalingFlag(FlagTarget.LINE, 'l-cream', FlagReason.UNKNOWN_SUB_RECIPE_FACTOR),)
+    cream = child(tree, 'l-cream')
+    assert cream.factor is None  # not guessed
+    assert cream.recipe == no_yield  # shown exactly as stored
+    assert cream.flags == ()
+    # The other sub-recipe is unaffected.
+    assert child(tree, 'l-sponge').factor == approx(3)
+
+
+def test_sub_recipe_in_an_unconvertible_unit_is_shown_unscaled_and_flagged():
+    counted = replace(buttercream(), yield_quantity=12, yield_unit='rosettes')  # 400 g of 12 rosettes?
+    tree = scale_tree(layer_cake(), 1.5, library(pound_cake(), counted), leavening_ingredient_ids=LEAVENERS)
+    assert child(tree, 'l-cream').factor is None
+    assert ScalingFlag(FlagTarget.LINE, 'l-cream', FlagReason.UNKNOWN_SUB_RECIPE_FACTOR) in tree.flags
+
+
+def test_below_an_unscaled_sub_recipe_everything_is_unscaled():
+    party, cake_box, crumble = chain()
+    stuck = Recipe(id='r-top', title='Top', lines=(sub('t-box', 0, 2, 'kg', cake_box),))  # kg of 4 slices
+    tree = scale_tree(stuck, 2, library(cake_box, crumble), leavening_ingredient_ids=LEAVENERS)
+    box = child(tree, 't-box')
+    assert box.factor is None
+    assert box.recipe == cake_box
+    bottom = child(box, 'b-crumble')
+    assert bottom.factor is None  # its parent's size is unknown, so its own is too
+    assert bottom.recipe == crumble
+    assert bottom.flags == ()
+
+
+def test_unknown_factor_at_factor_one_is_still_flagged():
+    no_yield = replace(buttercream(), yield_quantity=None, yield_unit=None)
+    tree = scale_tree(layer_cake(), 1, library(pound_cake(), no_yield), leavening_ingredient_ids=LEAVENERS)
+    assert tree.flags == (ScalingFlag(FlagTarget.LINE, 'l-cream', FlagReason.UNKNOWN_SUB_RECIPE_FACTOR),)
+    assert child(tree, 'l-cream').factor is None
+
+
+def test_sub_recipe_line_without_a_quantity_is_unscaled_and_flagged():
+    # Saving refuses this now; only a line stored before that rule can get here.
+    recipe = replace(layer_cake(), lines=(replace(layer_cake().lines[0], quantity=None),))
+    tree = scale_tree(recipe, 2, LOAD, leavening_ingredient_ids=LEAVENERS)
+    assert child(tree, 'l-sponge').factor is None
+    assert tree.flags_for('l-sponge') == (
+        ScalingFlag(FlagTarget.LINE, 'l-sponge', FlagReason.UNKNOWN_SUB_RECIPE_FACTOR),
+    )
