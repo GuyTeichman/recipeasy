@@ -6,6 +6,8 @@ import { VitePWA } from 'vite-plugin-pwa';
 // The FastAPI backend (`uv run recipeasy` in backend/). The dev server forwards /api there, so the app
 // always calls same-origin paths, as it will when FastAPI serves the built files.
 const backend = 'http://127.0.0.1:8000';
+// A regex key: only /api itself or /api/..., not a front-end path that merely starts with "/api" (/apiary).
+const proxy = { '^/api(/|$)': backend };
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -38,8 +40,9 @@ export default defineConfig({
         ],
       },
       workbox: {
-        // API calls are never answered with the cached app shell; offline data is a later decision (#9).
-        navigateFallbackDenylist: [/^\/api\//],
+        // Backend paths (the API and FastAPI's schema and docs pages) are never answered with the cached
+        // app shell; offline data is a later decision (#9).
+        navigateFallbackDenylist: [/^\/api(\/|$)/, /^\/(docs|redoc|openapi\.json)(\/|$)/],
       },
     }),
   ],
@@ -48,12 +51,13 @@ export default defineConfig({
     host: '127.0.0.1',
     port: 5173,
     strictPort: true,
-    proxy: { '/api': backend },
+    proxy,
   },
   preview: {
     host: '127.0.0.1',
     port: 4173,
-    proxy: { '/api': backend },
+    strictPort: true,
+    proxy,
   },
   test: {
     environment: 'jsdom',

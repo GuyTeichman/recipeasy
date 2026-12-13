@@ -4,9 +4,14 @@ import { createMemoryRouter, RouterProvider } from 'react-router';
 import { vi } from 'vitest';
 import { routes } from '../routes';
 
-/** Render the app's routes at `path`, with a fresh query client that fails fast instead of retrying. */
-export function renderApp(path = '/') {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+/**
+ * Render the app's routes at `path`. The default query client fails fast instead of retrying; pass
+ * `new QueryClient()` to test with the app's real defaults.
+ */
+export function renderApp(
+  path = '/',
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
   const router = createMemoryRouter(routes, { initialEntries: [path] });
   return render(
     <QueryClientProvider client={queryClient}>

@@ -12,7 +12,8 @@ export function HomePage() {
 }
 
 function ServerStatus() {
-  const health = useHealth();
+  // Fail fast: a status badge that waits out three retries with backoff (~7 s) is no use; reload to re-check.
+  const health = useHealth({ query: { retry: false } });
   let label: string;
   let state: 'checking' | 'connected' | 'unreachable';
   if (health.isPending) {

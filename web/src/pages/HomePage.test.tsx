@@ -1,3 +1,4 @@
+import { QueryClient } from '@tanstack/react-query';
 import { screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { renderApp, stubFetch } from '../test/render';
@@ -30,6 +31,14 @@ describe('home page server status', () => {
     stubFetch(200, { status: 'starting' });
     renderApp('/');
     expect(await screen.findByText('Server: unreachable')).toBeInTheDocument();
+  });
+
+  it('gives up on the first failure instead of retrying, even with retries on by default', async () => {
+    // The app's client retries failed queries 3 times with backoff (~7 s); a status badge should not wait that long.
+    const fetchMock = stubFetch(502, { detail: 'Bad Gateway' });
+    renderApp('/', new QueryClient());
+    expect(await screen.findByText('Server: unreachable')).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('shows checking while the request is in flight', () => {
