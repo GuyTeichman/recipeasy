@@ -136,7 +136,7 @@ export function RecipeViewPage() {
       )}
       <div className="recipe-body">
         <Ingredients lines={recipe.lines} />
-        <Steps steps={recipe.steps} />
+        <Steps steps={recipe.steps} lines={recipe.lines} />
       </div>
       {recipe.notes && (
         <section>
@@ -291,23 +291,27 @@ function SubRecipe({ id, sub }: { id: string; sub: SubRecipeView }) {
       {sub.steps.length > 0 && (
         <>
           <h4>Method</h4>
-          <StepList steps={sub.steps} />
+          <StepList steps={sub.steps} lines={sub.lines} />
         </>
       )}
     </div>
   );
 }
 
-function Steps({ steps }: { steps: StepView[] }) {
+function Steps({ steps, lines }: { steps: StepView[]; lines: LineView[] }) {
   return (
     <section className="steps" aria-labelledby="method-heading">
       <h2 id="method-heading">Method</h2>
-      {steps.length === 0 ? <p className="muted">No steps.</p> : <StepList steps={steps} />}
+      {steps.length === 0 ? (
+        <p className="muted">No steps.</p>
+      ) : (
+        <StepList steps={steps} lines={lines} />
+      )}
     </section>
   );
 }
 
-function StepList({ steps }: { steps: StepView[] }) {
+function StepList({ steps, lines }: { steps: StepView[]; lines: LineView[] }) {
   return (
     <ol>
       {steps.map((step, index) => {
@@ -321,12 +325,50 @@ function StepList({ steps }: { steps: StepView[] }) {
           <li key={step.id} className={step.flags.length > 0 ? 'step flagged' : 'step'}>
             <p>{step.text}</p>
             {details.length > 0 && <p className="muted">{details.join(' · ')}</p>}
+            <Portions step={step} steps={steps} lines={lines} />
             <StepPhotos photos={step.photos} stepNumber={index + 1} />
             <Flags flags={step.flags} />
           </li>
         );
       })}
     </ol>
+  );
+}
+
+/**
+ * How much of its inputs a step uses, for the inputs that take less than all: "½ of Spelt flour
+ * (≈ 125 g)", "1 tbsp Lemon juice", "⅓ of step 1". The backend gives the amounts, scaled and in the
+ * chosen units; an input with no portion uses all of it and is not listed.
+ */
+function Portions({
+  step,
+  steps,
+  lines,
+}: {
+  step: StepView;
+  steps: StepView[];
+  lines: LineView[];
+}) {
+  const inputs = [...step.input_line_ids, ...step.input_step_ids].flatMap((id) => {
+    const portion = step.portions[id];
+    if (portion === undefined) return [];
+    const line = lines.find((l) => l.id === id);
+    const name = line
+      ? (line.name ?? 'Unnamed')
+      : `step ${steps.findIndex((s) => s.id === id) + 1}`;
+    const text =
+      portion.kind === 'amount'
+        ? `${portion.text} ${name}`
+        : `${portion.text} of ${name}${portion.amount_text ? ` (≈ ${portion.amount_text})` : ''}`;
+    return [{ id, text }];
+  });
+  if (inputs.length === 0) return null;
+  return (
+    <ul className="portions" aria-label="How much it uses">
+      {inputs.map(({ id, text }) => (
+        <li key={id}>{text}</li>
+      ))}
+    </ul>
   );
 }
 

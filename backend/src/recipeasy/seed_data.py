@@ -284,7 +284,11 @@ RECIPES: list[RecipeSpec] = [
             },
         ],
         'steps': [
-            {'text': 'Spread half the biscuits with curd and top with the rest.', 'input_lines': [0, 1]},
+            {
+                'text': 'Spread half the biscuits with curd and top with the rest.',
+                'input_lines': [0, 1],
+                'portions': [{'line': 0, 'text': '½'}],  # a step's portion of a line (#76)
+            },
             {'text': 'Dust with powdered sugar just before serving.', 'input_lines': [2], 'input_steps': [0]},
         ],
         'tags': [{'name': 'Biscuits', 'kind': 'type'}, {'name': 'Afternoon tea', 'kind': 'occasion'}],

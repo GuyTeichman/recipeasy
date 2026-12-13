@@ -37,6 +37,7 @@ function step(id: string, text: string, flags: StepView['flags'] = []): StepView
     temperature_unit: null,
     input_line_ids: [],
     input_step_ids: [],
+    portions: {},
     photos: [],
     flags,
   };

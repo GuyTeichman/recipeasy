@@ -50,6 +50,7 @@ export const FLAG_LABELS: Record<FlagReason, string> = {
   step_needs_review: 'Check times, heat and any amounts in this step',
   unknown_sub_recipe_factor:
     'Not scaled: how much of the sub-recipe this is could not be worked out',
+  portion_overused: 'The method uses more than all of this',
 };
 
 /** Why a line is not in the chosen units. */

@@ -23,6 +23,7 @@ function sodaBread(): RecipeOut {
     created_at: '2026-01-01T00:00:00Z',
     updated_at: '2026-01-01T00:00:00Z',
     source: null,
+    warnings: [],
     notes: null,
     lines: [
       {
@@ -52,6 +53,7 @@ function sodaBread(): RecipeOut {
         temperature_unit: 'C',
         input_line_ids: ['l-flour'],
         input_step_ids: [],
+        portions: {},
         photos: [],
       },
     ],
@@ -201,6 +203,7 @@ describe('edit recipe page', () => {
         temperature_unit: 'C',
         input_lines: [0],
         input_steps: [],
+        portions: [],
       },
     ]);
   });
@@ -715,6 +718,7 @@ describe('step photos on the edit page: overlapping and failed changes', () => {
     temperature_unit: null,
     input_line_ids: [],
     input_step_ids: [],
+    portions: {},
     photos: [] as ReturnType<typeof photo>[],
   };
   /** The soda bread with these photos on its mix step and, optionally, a second (bake) step. */
