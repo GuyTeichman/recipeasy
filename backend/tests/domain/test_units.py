@@ -4,15 +4,18 @@ Every expected value is derived by hand from the exact legal definitions, not fr
   1 lb       = 453.59237 g                       (international pound, 1959)
   1 oz       = 1/16 lb        = 28.349523125 g
   1 US gal   = 231 in^3 = 231 * 16.387064 ml     = 3785.411784 ml
+  1 mg       = 1/1000 g; 1 dl = 100 ml; 1 cl = 10 ml
   1 US fl oz = 1/128 US gal   = 29.5735295625 ml
   1 US cup   = 8 US fl oz     = 236.5882365 ml
   1 US pint  = 16 US fl oz    = 473.176473 ml
+  1 US quart = 32 US fl oz    = 946.352946 ml  (two US pints, a quarter US gallon)
   1 US tbsp  = 1/2 US fl oz   = 14.78676478125 ml
   1 US tsp   = 1/6 US fl oz   = 4.92892159375 ml
   1 UK gal   = 4.54609 l      (Weights and Measures Act 1985)
   1 UK fl oz = 1/160 UK gal   = 28.4130625 ml
   1 UK cup   = 10 UK fl oz    = 284.130625 ml  (imperial half pint)
   1 UK pint  = 20 UK fl oz    = 568.26125 ml
+  1 UK quart = 40 UK fl oz    = 1136.5225 ml   (two UK pints, a quarter UK gallon)
 """
 
 import ast
@@ -54,6 +57,7 @@ def q(amount, unit_name):
         ('kg', 1000),
         ('lb', 453.59237),
         ('oz', 28.349523125),
+        ('mg', 0.001),
     ],
 )
 def test_mass_units_normalise_to_grams(name, grams):
@@ -67,14 +71,20 @@ def test_mass_units_normalise_to_grams(name, grams):
     [
         ('ml', 1),
         ('l', 1000),
+        ('dl', 100),
+        ('cl', 10),
         ('us_tsp', 4.92892159375),
         ('us_tbsp', 14.78676478125),
         ('us_fl_oz', 29.5735295625),
         ('us_cup', 236.5882365),
         ('us_pint', 473.176473),
+        ('us_quart', 946.352946),
+        ('us_gallon', 3785.411784),
         ('uk_fl_oz', 28.4130625),
         ('uk_cup', 284.130625),
         ('uk_pint', 568.26125),
+        ('uk_quart', 1136.5225),
+        ('uk_gallon', 4546.09),
     ],
 )
 def test_volume_units_normalise_to_millilitres(name, millilitres):
@@ -92,6 +102,8 @@ def test_us_and_uk_volumes_are_distinct_units():
     assert get_unit('us_cup') != get_unit('uk_cup')
     assert get_unit('us_pint') != get_unit('uk_pint')
     assert get_unit('us_fl_oz') != get_unit('uk_fl_oz')
+    assert get_unit('us_quart') != get_unit('uk_quart')
+    assert get_unit('us_gallon') != get_unit('uk_gallon')
 
 
 def test_weight_to_weight():
@@ -105,6 +117,17 @@ def test_volume_to_volume():
     assert convert(q(1, 'us_cup'), get_unit('us_tbsp')).amount == approx(16)
     assert convert(q(1, 'uk_pint'), get_unit('us_pint')).amount == approx(568.26125 / 473.176473)
     assert convert(q(1, 'uk_pint'), get_unit('uk_fl_oz')).amount == approx(20)
+    # 1 quart = 2 pints = 4 cups in its own system; 1 UK quart = 1136.5225 / 946.352946 US quart
+    assert convert(q(1, 'us_quart'), get_unit('us_pint')).amount == approx(2)
+    assert convert(q(1, 'us_quart'), get_unit('us_cup')).amount == approx(4)
+    assert convert(q(1, 'uk_quart'), get_unit('uk_pint')).amount == approx(2)
+    assert convert(q(1, 'uk_quart'), get_unit('us_quart')).amount == approx(1136.5225 / 946.352946)
+    # 1 gallon = 4 quarts in either system; 1 l = 10 dl = 100 cl; 1 g = 1000 mg
+    assert convert(q(1, 'us_gallon'), get_unit('us_quart')).amount == approx(4)
+    assert convert(q(1, 'uk_gallon'), get_unit('uk_quart')).amount == approx(4)
+    assert convert(q(1, 'l'), get_unit('dl')).amount == approx(10)
+    assert convert(q(1, 'l'), get_unit('cl')).amount == approx(100)
+    assert convert(q(1, 'g'), get_unit('mg')).amount == approx(1000)
 
 
 def test_convert_returns_target_unit():
@@ -158,7 +181,7 @@ def test_non_positive_density_is_rejected(bad):
 # --- counted units via weight per item -----------------------------------------------------------
 
 
-@pytest.mark.parametrize('name', ['piece', 'clove', 'egg'])
+@pytest.mark.parametrize('name', ['piece', 'clove', 'egg', 'stick'])
 def test_counted_units_exist(name):
     assert get_unit(name).dimension is Dimension.COUNT
 
@@ -168,6 +191,22 @@ def test_counted_unit_normalises_to_grams_via_weight_per_item():
     result = normalise(q(3, 'egg'), weight_per_item=50)
     assert result.unit.name == 'g'
     assert result.amount == approx(150)
+
+
+def test_a_stick_is_a_count_through_the_ingredients_each_weight():
+    # "2 sticks butter" at butter's 113 g per stick (USDA) = 226 g; a stick has no weight of its own.
+    assert normalise(q(2, 'sticks'), weight_per_item=113) == Quantity(226, get_unit('g'))
+    with pytest.raises(MissingWeightPerItemError):
+        normalise(q(1, 'stick'))
+    # Its own count unit, so it keeps its name; a stick is not a generic piece.
+    assert get_unit('sticks').dimension is Dimension.COUNT
+    with pytest.raises(IncompatibleUnitsError):
+        convert(q(1, 'stick'), get_unit('piece'))
+
+
+def test_half_c_is_half_a_us_cup():
+    # 1/2 c = 0.5 * 236.5882365 ml = 118.29411825 ml
+    assert normalise(q(0.5, 'c')).amount == approx(118.29411825)
 
 
 def test_counted_unit_without_weight_per_item_raises():
@@ -226,6 +265,9 @@ def test_non_positive_weight_per_item_is_rejected(bad):
         ('Tbsp', 'us_tbsp'),
         ('cup', 'us_cup'),
         ('cups', 'us_cup'),
+        ('c', 'us_cup'),
+        ('c.', 'us_cup'),
+        ('C', 'us_cup'),
         ('US cup', 'us_cup'),
         ('uk cups', 'uk_cup'),
         ('imperial cup', 'uk_cup'),
@@ -233,12 +275,47 @@ def test_non_positive_weight_per_item_is_rejected(bad):
         ('pt', 'us_pint'),
         ('UK pint', 'uk_pint'),
         ('imperial pints', 'uk_pint'),
+        ('quart', 'us_quart'),
+        ('Quarts', 'us_quart'),
+        ('qt', 'us_quart'),
+        ('qt.', 'us_quart'),
+        ('qts', 'us_quart'),
+        ('US quart', 'us_quart'),
+        ('US qt', 'us_quart'),
+        ('UK qt', 'uk_quart'),
+        ('imperial qt', 'uk_quart'),
+        ('US pt', 'us_pint'),
+        ('UK pt', 'uk_pint'),
+        ('imperial pt', 'uk_pint'),
+        ('UK quart', 'uk_quart'),
+        ('uk quarts', 'uk_quart'),
+        ('imperial quart', 'uk_quart'),
+        ('gallon', 'us_gallon'),
+        ('Gallons', 'us_gallon'),
+        ('gal', 'us_gallon'),
+        ('gal.', 'us_gallon'),
+        ('US gallon', 'us_gallon'),
+        ('us gal', 'us_gallon'),
+        ('UK gallon', 'uk_gallon'),
+        ('uk gal', 'uk_gallon'),
+        ('imperial gallons', 'uk_gallon'),
+        ('dl', 'dl'),
+        ('decilitre', 'dl'),
+        ('deciliters', 'dl'),
+        ('cl', 'cl'),
+        ('centilitres', 'cl'),
+        ('centiliter', 'cl'),
+        ('mg', 'mg'),
+        ('milligram', 'mg'),
+        ('Milligrams', 'mg'),
         ('fl oz', 'us_fl_oz'),
         ('fl. oz.', 'us_fl_oz'),
         ('fluid ounces', 'us_fl_oz'),
         ('UK fl oz', 'uk_fl_oz'),
         ('  cloves ', 'clove'),
         ('pieces', 'piece'),
+        ('stick', 'stick'),
+        ('Sticks', 'stick'),
         ('eggs', 'egg'),
     ],
 )
@@ -246,10 +323,14 @@ def test_get_unit_by_alias(alias, canonical):
     assert get_unit(alias).name == canonical
 
 
-def test_bare_cup_pint_and_fl_oz_mean_us():
-    # Documented decision: an unqualified cup / pint / fl oz is the US unit.
+def test_bare_cup_pint_quart_and_fl_oz_mean_us():
+    # Documented decision: an unqualified cup / pint / quart / fl oz is the US unit.
     assert get_unit('cup') is get_unit('us_cup')
     assert get_unit('pint') is get_unit('us_pint')
+    assert get_unit('quart') is get_unit('us_quart')
+    assert get_unit('qt') is get_unit('us_quart')
+    assert get_unit('gallon') is get_unit('us_gallon')
+    assert get_unit('gal') is get_unit('us_gallon')
     assert get_unit('fl oz') is get_unit('us_fl_oz')
 
 
