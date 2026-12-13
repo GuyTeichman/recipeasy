@@ -16,7 +16,7 @@ from recipeasy import db, seed
 from recipeasy.config import REPO_ROOT, Settings
 from recipeasy.main import create_app
 
-EXPECTED_TITLES = ['Cocoa breakfast pancakes', 'Lemon thyme drizzle loaf', 'Plain oat biscuits']
+EXPECTED_TITLES = ['Cocoa breakfast pancakes', 'Lemon thyme drizzle loaf', 'Lemon thyme syrup', 'Plain oat biscuits']
 
 
 @pytest.fixture
@@ -307,3 +307,14 @@ def test_a_failure_part_way_leaves_no_recipes_and_no_photo(data_dir, monkeypatch
     rows, files = snapshot(data_dir)
     assert rows['recipe'] == []
     assert files == []
+
+
+def test_one_recipe_has_no_complexity_or_times(client):
+    # The recipe matrix lists such recipes apart, so the sample data includes one.
+    summaries = client.get('/api/recipes').json()
+    unrated = [s for s in summaries if s['complexity'] is None]
+
+    assert [s['title'] for s in unrated] == ['Lemon thyme syrup']
+    [syrup] = unrated
+    assert (syrup['work_time_s'], syrup['total_time_s']) == (None, None)
+    assert [(t['name'], t['kind']) for t in syrup['tags']] == [('Drinks', 'type')]

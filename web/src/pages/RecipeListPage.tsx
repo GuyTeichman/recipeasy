@@ -11,6 +11,7 @@ export function RecipeListPage() {
     <>
       <div className="page-heading">
         <h1>Recipes</h1>
+        <Link to="/matrix">Recipe matrix</Link>
         <Link to="/recipes/new" className="button-link primary">
           New recipe
         </Link>
