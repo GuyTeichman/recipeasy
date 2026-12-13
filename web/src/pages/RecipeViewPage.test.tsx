@@ -129,6 +129,33 @@ describe('recipe view', () => {
     );
   });
 
+  it('shows step photos under their step and enlarges one when tapped', async () => {
+    const photo = { id: 'p1', url: '/api/recipes/r1/steps/s1/photos/p1?v=a', caption: 'Like sand' };
+    stubView(() => ({
+      ...biscuits(),
+      steps: biscuits().steps.map((s) => (s.id === 's1' ? { ...s, photos: [photo] } : s)),
+    }));
+    renderApp('/recipes/r1');
+
+    const method = await screen.findByRole('region', { name: 'Method' });
+    const [rub, bake] = method.querySelectorAll<HTMLElement>('li.step');
+    const thumbnail = within(rub!).getByRole('button', {
+      name: 'Enlarge photo 1 of step 1: Like sand',
+    });
+    expect(within(bake!).queryByRole('list', { name: /Photos/ })).toBeNull();
+
+    fireEvent.click(thumbnail);
+
+    const dialog = screen.getByRole('dialog', { name: 'Step 1, photo 1: Like sand' });
+    expect(within(dialog).getByRole('img', { name: 'Like sand' })).toHaveAttribute(
+      'src',
+      photo.url,
+    );
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(thumbnail).toHaveFocus();
+  });
+
   it('shows the photo, described by the recipe title', async () => {
     stubView(() => ({ ...biscuits(), photo_url: '/api/recipes/r1/photo?v=abc' }));
     renderApp('/recipes/r1');

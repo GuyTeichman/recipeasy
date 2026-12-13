@@ -46,6 +46,13 @@ export interface RecipeFormProps {
   onDirtyChange?: (dirty: boolean) => void;
   /** Where "Cancel" goes; omitted, there is no Cancel. */
   cancel?: ReactNode;
+  /**
+   * What to show under each step for its photos, which are saved on their own, not with the form;
+   * omitted, nothing (an import draft has no saved steps to attach photos to).
+   */
+  stepPhotos?: (step: StepDraft, stepNumber: number) => ReactNode;
+  /** Asked before a step is removed; false keeps it. Omitted, steps are removed without asking. */
+  confirmRemoveStep?: (step: StepDraft, stepNumber: number) => boolean;
 }
 
 const SIZE_LABELS: Record<ItemSize, string> = {
@@ -109,6 +116,8 @@ export function RecipeForm({
   submitLabel,
   onDirtyChange,
   cancel,
+  stepPhotos,
+  confirmRemoveStep,
 }: RecipeFormProps) {
   const [draft, setDraft] = useState(initial);
   const [errors, setErrors] = useState<FieldErrors>({});
@@ -683,6 +692,7 @@ export function RecipeForm({
                     {errorFor(`${path}.input_steps`)}
                   </StepInputs>
                 )}
+                {stepPhotos?.(step, index + 1)}
                 {itemErrors('steps', step.key)}
                 <ItemActions
                   idBase={inputId(path)}
@@ -690,7 +700,10 @@ export function RecipeForm({
                   index={index}
                   count={draft.steps.length}
                   onMove={(delta) => move('steps', index, delta, step.key)}
-                  onRemove={() => removeItem('steps', index, removeStep(draft, step.key))}
+                  onRemove={() => {
+                    if (confirmRemoveStep?.(step, index + 1) === false) return;
+                    removeItem('steps', index, removeStep(draft, step.key));
+                  }}
                 />
               </li>
             );
