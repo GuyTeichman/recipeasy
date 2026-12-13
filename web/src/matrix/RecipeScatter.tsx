@@ -1,30 +1,27 @@
-import { useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type RefObject } from 'react';
 import { useNavigate } from 'react-router';
 import { formatDuration } from '../recipe/format';
-import type { Plotted, TimeField } from './matrix';
+import { TIME_WORDS, type Plotted, type TimeField } from './matrix';
 import {
   complexityScale,
   estimateTextWidth,
-  groupNearby,
+  hitRadii,
   leaderEnd,
+  packPoints,
   placeLabels,
   QUADRANT_SPLITS,
   quadrantLayout,
-  spreadCoincident,
   TIME_TICKS,
   timeScale,
   truncateLabel,
   type LabelPlacement,
 } from './scatter';
 
-const TIME_WORDS: Record<TimeField, { axis: string; short: string }> = {
-  total_time_s: { axis: 'Total time', short: 'total' },
-  work_time_s: { axis: 'Work time', short: 'work' },
-};
-
 const DOT_R = 5;
-/** Neighbours spread off a shared spot sit this far apart: a dot, its ring and a hair. */
-const SPREAD = 2 * DOT_R + 3;
+/** The least distance between two dot centres: a dot, its ring and a hair. */
+const SPACING = 2 * DOT_R + 3;
+/** A dot's tap target, where it has room: well beyond the 10 px dot. */
+const HIT_R = 14;
 const COMPLEXITIES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 
 interface Point extends Plotted {
@@ -34,12 +31,17 @@ interface Point extends Plotted {
   shortLabel: string;
 }
 
-/** The rendered width of `ref`, kept current; 640 until measured (and in tests, with no layout). */
+/**
+ * The rendered width of `ref`, kept current. Read synchronously before the first paint, so a
+ * phone never sees a frame laid out for 640 px; 640 only where there is no layout (tests).
+ */
 function useWidth(ref: RefObject<HTMLElement | null>): number {
   const [width, setWidth] = useState(640);
   useLayoutEffect(() => {
     const element = ref.current;
-    if (!element || typeof ResizeObserver === 'undefined') return;
+    if (!element) return;
+    if (element.clientWidth > 0) setWidth(element.clientWidth);
+    if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(([entry]) => {
       if (entry) setWidth(Math.round(entry.contentRect.width));
     });
@@ -50,9 +52,103 @@ function useWidth(ref: RefObject<HTMLElement | null>): number {
 }
 
 /**
+ * Everything the chart draws, from the recipes, the axis and the width alone: scales, packed
+ * points, quadrants, label placements and hit areas. Kept apart from hover and focus state, so
+ * moving the mouse never recomputes it (label placement is quadratic in the number of points).
+ */
+function layoutScatter(plotted: Plotted[], timeField: TimeField, width: number) {
+  // Sized in real pixels (no viewBox scaling), so text stays 12–13 px on a phone.
+  const compact = width < 520;
+  const fontSize = compact ? 12 : 13;
+  const height = compact ? 480 : 540;
+  const margin = { top: 28, right: 8, bottom: 44, left: 28 };
+  const plot = {
+    x: margin.left,
+    y: margin.top,
+    width: Math.max(0, width - margin.left - margin.right),
+    height: height - margin.top - margin.bottom,
+  };
+  // Inset so the edge columns (≤10 min, 12 h+) have room to pack a few points on both sides.
+  const x = timeScale([plot.x + 2 * SPACING, plot.x + plot.width - 2 * SPACING]);
+  // A whole step of room above 10 and below 1: the quadrant names live there, clear of points.
+  const y = complexityScale([plot.y + plot.height, plot.y], 1);
+  const step = plot.height / 11;
+  // Points move less than half a row up or down, so none reads as another complexity.
+  const maxDy = step / 2 - DOT_R - 1;
+  const split = QUADRANT_SPLITS[timeField];
+  const splitX = x(split.seconds);
+
+  // Left to right, then bottom to top: the tab order follows the reading order of the chart.
+  const raw = plotted
+    .map((p) => ({
+      ...p,
+      x: x(p.seconds),
+      y: y(p.complexity),
+      label: truncateLabel(p.recipe.title, compact ? 16 : 30),
+      shortLabel: truncateLabel(p.recipe.title, compact ? 9 : 14),
+    }))
+    .sort((a, b) => a.x - b.x || b.y - a.y);
+  // Points too close to tell apart move apart, as little as needed, never across a quadrant line.
+  // The exact values stay in the tooltip, the link's name and the table.
+  const packed = packPoints(
+    raw.map((p) => ({ id: p.recipe.id, x: p.x, y: p.y })),
+    {
+      spacing: SPACING,
+      maxDy,
+      minX: plot.x + DOT_R + 1,
+      maxX: plot.x + plot.width - DOT_R - 1,
+      splitX,
+      margin: DOT_R + 1,
+    },
+  );
+  const points: Point[] = packed.map((moved, i) => ({ ...raw[i]!, x: moved.x, y: moved.y }));
+
+  const quadrants = quadrantLayout({
+    plot,
+    splitX,
+    splitY: y(split.complexity),
+    fontSize: fontSize - 1,
+    // What is left of the outer step once a dot, moved as far as it may, takes its share.
+    band: step - maxDy - DOT_R - 1,
+  });
+  const placements = placeLabels(
+    points.map((p) => ({
+      id: p.recipe.id,
+      x: p.x,
+      y: p.y,
+      width: estimateTextWidth(p.label, fontSize) + 4,
+      shortWidth:
+        p.shortLabel === p.label ? undefined : estimateTextWidth(p.shortLabel, fontSize) + 4,
+      height: fontSize + 4,
+    })),
+    {
+      bounds: plot,
+      pointRadius: DOT_R,
+      gap: 3,
+      padding: 1,
+      obstacles: quadrants.names.map((q) => q.box),
+      // Short leader lines on a phone: a long one is harder to follow than a shortened title.
+      leaderSteps: compact ? [10, 20, 32] : undefined,
+    },
+  );
+  return {
+    compact,
+    fontSize,
+    height,
+    plot,
+    x,
+    y,
+    points,
+    quadrants,
+    placements,
+    hit: hitRadii(packed, HIT_R),
+  };
+}
+
+/**
  * Recipes as a labelled scatter plot: complexity up, time across on a doubling scale, every point
- * a link carrying its title. Points that share a spot are spread apart, and the plot is split into
- * four named quadrants ("quick & easy" … "project bakes").
+ * a link carrying its title. Points too close to tell apart are moved apart, and the plot is split
+ * into four named quadrants ("quick & easy" … "project bakes").
  */
 export function RecipeScatter({
   plotted,
@@ -64,82 +160,16 @@ export function RecipeScatter({
   const wrapRef = useRef<HTMLDivElement>(null);
   const width = useWidth(wrapRef);
   const navigate = useNavigate();
-  const [active, setActive] = useState<string | null>(null);
+  // Tracked apart, so the mouse passing over the chart never takes a keyboard user's tooltip away.
+  const [hovered, setHovered] = useState<string | null>(null);
+  const [focused, setFocused] = useState<string | null>(null);
   const words = TIME_WORDS[timeField];
-
-  // Sized in real pixels (no viewBox scaling), so text stays 12–13 px on a phone.
-  const compact = width < 520;
-  const fontSize = compact ? 12 : 13;
-  const labelHeight = fontSize + 4;
-  const height = compact ? 460 : 520;
-  const margin = { top: 28, right: 8, bottom: 44, left: 28 };
-  const plot = {
-    x: margin.left,
-    y: margin.top,
-    width: Math.max(0, width - margin.left - margin.right),
-    height: height - margin.top - margin.bottom,
-  };
-  // Inset so a point spread off the 12 h+ edge stays inside the plot.
-  const x = timeScale([plot.x + 2 * SPREAD, plot.x + plot.width - 2 * SPREAD]);
-  // A whole step of room above 10 and below 1: the quadrant names live there, clear of points.
-  const y = complexityScale([plot.y + plot.height, plot.y], 1);
-  const step = plot.height / 11;
-
-  // Left to right, then bottom to top: the tab order follows the reading order of the chart.
-  const raw: Point[] = plotted
-    .map((p) => ({
-      ...p,
-      x: x(p.seconds),
-      y: y(p.complexity),
-      label: truncateLabel(p.recipe.title, compact ? 16 : 30),
-      shortLabel: truncateLabel(p.recipe.title, compact ? 9 : 14),
-    }))
-    .sort((a, b) => a.x - b.x || b.y - a.y);
-  // Points too close to tell apart (the same spot, or 30 and 35 min on a phone, or anything past
-  // 12 h) are grouped by plotted position and spread around their group's centre. The exact
-  // values stay in the tooltip, the link's name and the table.
-  const groups = groupNearby(
-    raw.map((p) => ({ id: p.recipe.id, row: p.complexity, x: p.x })),
-    // Twice the spacing: a spread pair reaches half a spacing out each side, so a neighbour any
-    // nearer would still touch it.
-    2 * SPREAD,
+  const layout = useMemo(
+    () => layoutScatter(plotted, timeField, width),
+    [plotted, timeField, width],
   );
-  const points: Point[] = spreadCoincident(
-    groups.map((g, i) => ({ id: g.id, key: g.key, x: g.x, y: raw[i]!.y })),
-    SPREAD,
-  ).map((moved, i) => ({ ...raw[i]!, x: moved.x, y: moved.y }));
-
-  const split = QUADRANT_SPLITS[timeField];
-  const quadrants = quadrantLayout({
-    plot,
-    splitX: x(split.seconds),
-    splitY: y(split.complexity),
-    fontSize: fontSize - 1,
-    // What is left of the outer step once a dot (and a spread neighbour) takes its share.
-    band: step - DOT_R - SPREAD / 2,
-  });
-  const placements = placeLabels(
-    points.map((p) => ({
-      id: p.recipe.id,
-      x: p.x,
-      y: p.y,
-      width: estimateTextWidth(p.label, fontSize) + 4,
-      shortWidth:
-        p.shortLabel === p.label ? undefined : estimateTextWidth(p.shortLabel, fontSize) + 4,
-      height: labelHeight,
-    })),
-    {
-      bounds: plot,
-      pointRadius: DOT_R,
-      gap: 3,
-      padding: 1,
-      obstacles: quadrants.names.map((q) => q.box),
-      leaders: true,
-      // Short leader lines on a phone: a long one is harder to follow than a shortened title.
-      leaderSteps: compact ? [10, 20, 32] : undefined,
-      fallback: 'overlap',
-    },
-  );
+  const { compact, fontSize, height, plot, x, y, points, quadrants, placements, hit } = layout;
+  const ticks = TIME_TICKS.filter((tick) => !compact || !tick.wideOnly);
 
   function details(p: Plotted): string {
     return `complexity ${p.complexity}, ${words.short} ${formatDuration(p.seconds)}`;
@@ -154,7 +184,8 @@ export function RecipeScatter({
     void navigate(`/recipes/${id}`);
   }
 
-  const activePoint = points.find((p) => p.recipe.id === active);
+  const shownId = hovered ?? focused;
+  const activePoint = points.find((p) => p.recipe.id === shownId);
 
   return (
     <figure className="scatter-figure">
@@ -175,7 +206,7 @@ export function RecipeScatter({
             <rect key={`${area.x},${area.y}`} className="scatter-quadrant" {...area} />
           ))}
           <g className="scatter-grid" aria-hidden="true">
-            {TIME_TICKS.map((tick) => (
+            {ticks.map((tick) => (
               <line
                 key={tick.label}
                 x1={x(tick.seconds)}
@@ -189,12 +220,12 @@ export function RecipeScatter({
             ))}
           </g>
           <g className="scatter-axis" aria-hidden="true" fontSize={fontSize - 1}>
-            {TIME_TICKS.map((tick, i) => (
+            {ticks.map((tick, i) => (
               <text
                 key={tick.label}
                 x={x(tick.seconds)}
                 y={plot.y + plot.height + fontSize + 4}
-                textAnchor={i === TIME_TICKS.length - 1 ? 'end' : 'middle'}
+                textAnchor={i === ticks.length - 1 ? 'end' : 'middle'}
               >
                 {tick.label}
               </text>
@@ -237,6 +268,7 @@ export function RecipeScatter({
               return <line key={p.recipe.id} x1={p.x} y1={p.y} x2={end.x} y2={end.y} />;
             })}
           </g>
+          {/* The labelled links: the keyboard path and accessible names, one per recipe. */}
           {points.map((p) => {
             const id = p.recipe.id;
             const placement = placements.get(id) ?? null;
@@ -247,13 +279,11 @@ export function RecipeScatter({
                 className="scatter-point"
                 aria-label={`${p.recipe.title}, ${details(p)}`}
                 onClick={(event) => follow(event, id)}
-                onMouseEnter={() => setActive(id)}
-                onMouseLeave={() => setActive(null)}
-                onFocus={() => setActive(id)}
-                onBlur={() => setActive(null)}
+                onMouseEnter={() => setHovered(id)}
+                onMouseLeave={() => setHovered(null)}
+                onFocus={() => setFocused(id)}
+                onBlur={() => setFocused(null)}
               >
-                {/* A hit area well beyond the dot: a bare 10 px dot is hard to tap. */}
-                <circle className="scatter-hit" cx={p.x} cy={p.y} r={14} />
                 <Label
                   placement={placement}
                   text={placement?.short ? p.shortLabel : p.label}
@@ -262,17 +292,29 @@ export function RecipeScatter({
               </a>
             );
           })}
-          {/* The dots again, over every label: a later point's label halo must never hide a dot. */}
-          <g className="scatter-dots-top" aria-hidden="true">
-            {points.map((p) => (
-              <circle
-                key={p.recipe.id}
-                className={p.recipe.id === active ? 'scatter-dot active' : 'scatter-dot'}
-                cx={p.x}
-                cy={p.y}
-                r={DOT_R}
-              />
-            ))}
+          {/*
+            The dots, over every label: each its own link (out of the tab order, which the labelled
+            link above already covers), with a tap target that never reaches another dot's centre.
+          */}
+          <g className="scatter-dots">
+            {points.map((p) => {
+              const id = p.recipe.id;
+              const ring = id === focused ? ' focused' : id === hovered ? ' active' : '';
+              return (
+                <a
+                  key={id}
+                  href={`/recipes/${id}`}
+                  tabIndex={-1}
+                  aria-hidden="true"
+                  onClick={(event) => follow(event, id)}
+                  onMouseEnter={() => setHovered(id)}
+                  onMouseLeave={() => setHovered(null)}
+                >
+                  <circle className="scatter-hit" cx={p.x} cy={p.y} r={hit.get(id)} />
+                  <circle className={`scatter-dot${ring}`} cx={p.x} cy={p.y} r={DOT_R} />
+                </a>
+              );
+            })}
           </g>
         </svg>
         {activePoint && (

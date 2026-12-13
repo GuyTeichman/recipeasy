@@ -5,8 +5,8 @@ import {
   placeLabels,
   QUADRANT_SPLITS,
   quadrantLayout,
-  spreadCoincident,
-  groupNearby,
+  hitRadii,
+  packPoints,
   TIME_TICKS,
   timeScale,
   truncateLabel,
@@ -40,8 +40,9 @@ describe('timeScale', () => {
     expect(x(1499)).toBeCloseTo(x(25 * MIN));
   });
 
-  it('has readable ticks ending in an open-ended 12 h+', () => {
+  it('has readable ticks, open-ended at both edges: ≤10 min and 12 h+', () => {
     expect(TIME_TICKS.map((tick) => tick.label)).toEqual([
+      '≤10 min',
       '15 min',
       '30 min',
       '1 h',
@@ -50,12 +51,17 @@ describe('timeScale', () => {
       '12 h+',
     ]);
     expect(x(TIME_TICKS.at(-1)!.seconds)).toBeCloseTo(600);
+    expect(x(TIME_TICKS[0]!.seconds)).toBeCloseTo(0);
+    // 15 min sits only ~30 px from the left edge on a phone, so it is shown on wide charts only.
+    expect(TIME_TICKS.filter((tick) => tick.wideOnly).map((tick) => tick.label)).toEqual([
+      '15 min',
+    ]);
   });
 });
 
 describe('complexityScale', () => {
   // SVG y grows downward, so the range runs bottom (400) to top (0); half a step of padding each end.
-  const y = complexityScale([400, 0]);
+  const y = complexityScale([400, 0], 0.5);
 
   it('puts 1 near the bottom, 10 near the top, with half a step of padding', () => {
     expect(y(1)).toBeCloseTo(380);
@@ -79,6 +85,12 @@ describe('truncateLabel', () => {
   it('cuts a long one at a word-friendly point with an ellipsis, within the limit', () => {
     expect(truncateLabel('Hazelnut opera cake', 10)).toBe('Hazelnut…');
   });
+
+  it('counts and cuts whole characters, so an emoji is never split', () => {
+    // 🍰 is two UTF-16 units and 👩‍🍳 five (woman, joiner, cook): each counts as one character.
+    expect(truncateLabel('🍰 cake', 6)).toBe('🍰 cake');
+    expect(truncateLabel('Tea 👩‍🍳 time', 6)).toBe('Tea 👩‍🍳…');
+  });
 });
 
 describe('placeLabels', () => {
@@ -89,8 +101,6 @@ describe('placeLabels', () => {
   it('puts a lone label to the right of its point, vertically centred', () => {
     const placed = placeLabels([{ id: 'a', x: 100, y: 100, ...label }], {
       ...base,
-      leaders: false,
-      fallback: 'drop',
     });
     // offset = radius 5 + gap 3 = 8
     expect(placed.get('a')).toEqual({
@@ -102,8 +112,6 @@ describe('placeLabels', () => {
   it('flips to the left when the right would leave the plot', () => {
     const placed = placeLabels([{ id: 'a', x: 290, y: 100, ...label }], {
       ...base,
-      leaders: false,
-      fallback: 'drop',
     });
     expect(placed.get('a')!.box).toEqual({ x: 232, y: 95, width: 50, height: 10 });
   });
@@ -115,7 +123,7 @@ describe('placeLabels', () => {
         { id: 'a', x: 100, y: 100, ...label },
         { id: 'b', x: 130, y: 100, ...label },
       ],
-      { ...base, leaders: false, fallback: 'drop' },
+      base,
     );
     expect(placed.get('a')!.box.x).toBe(42);
     expect(placed.get('b')!.box.x).toBe(138);
@@ -127,7 +135,7 @@ describe('placeLabels', () => {
         { id: 'a', x: 100, y: 100, ...label },
         { id: 'b', x: 100, y: 100, ...label },
       ],
-      { ...base, leaders: false, fallback: 'drop' },
+      base,
     );
     expect(placed.get('a')!.box.x).toBe(108);
     expect(placed.get('b')!.box.x).toBe(42);
@@ -139,8 +147,6 @@ describe('placeLabels', () => {
     const placed = placeLabels([{ id: 'a', x: 100, y: 100, ...label }], {
       ...base,
       obstacles: [{ x: 60, y: 60, width: 80, height: 80 }],
-      leaders: true,
-      fallback: 'drop',
     });
     expect(placed.get('a')).toEqual({
       box: { x: 152, y: 95, width: 50, height: 10 },
@@ -148,24 +154,14 @@ describe('placeLabels', () => {
     });
   });
 
-  it('drops a label with no free spot when asked to', () => {
+  it('takes the spot with the least overlap when none is free', () => {
+    // In a plot 160 wide, obstacle 0–150: the right spot (108–158) overlaps 42 × 10, the top-right
+    // (105.6–155.6) 44.4 × 10, the rest a full 50 × 10; every leader ring leaves the plot or overlaps
+    // in full.
     const placed = placeLabels([{ id: 'a', x: 100, y: 100, ...label }], {
       ...base,
-      obstacles: [{ x: 0, y: 0, width: 300, height: 200 }],
-      leaders: false,
-      fallback: 'drop',
-    });
-    expect(placed.get('a')).toBeNull();
-  });
-
-  it('otherwise takes the spot with the least overlap', () => {
-    // Obstacle 0–150 wide: the right spot (108–158) overlaps 42 × 10, the top-right (105.6–155.6)
-    // 44.4 × 10, the rest a full 50 × 10.
-    const placed = placeLabels([{ id: 'a', x: 100, y: 100, ...label }], {
-      ...base,
+      bounds: { x: 0, y: 0, width: 160, height: 200 },
       obstacles: [{ x: 0, y: 0, width: 150, height: 200 }],
-      leaders: false,
-      fallback: 'overlap',
     });
     expect(placed.get('a')).toEqual({
       box: { x: 108, y: 95, width: 50, height: 10 },
@@ -187,45 +183,6 @@ describe('leaderEnd', () => {
   });
 });
 
-describe('spreadCoincident', () => {
-  it('leaves a point alone when nothing shares its coordinates', () => {
-    expect(spreadCoincident([{ id: 'c', key: 'k2', x: 200, y: 50 }], 12)).toEqual([
-      { id: 'c', x: 200, y: 50 },
-    ]);
-  });
-
-  it('spreads two identical points side by side, a dot spacing apart', () => {
-    const spread = spreadCoincident(
-      [
-        { id: 'a', key: 'k1', x: 100, y: 100 },
-        { id: 'b', key: 'k1', x: 100, y: 100 },
-        { id: 'c', key: 'k2', x: 200, y: 50 },
-      ],
-      12,
-    );
-    // Circle radius = 12 / (2 sin(π/2)) = 6, starting at the left.
-    expect(spread[0]!.x).toBeCloseTo(94);
-    expect(spread[0]!.y).toBeCloseTo(100);
-    expect(spread[1]!.x).toBeCloseTo(106);
-    expect(spread[1]!.y).toBeCloseTo(100);
-    expect(spread[2]).toEqual({ id: 'c', x: 200, y: 50 });
-  });
-
-  it('spreads three around a circle so neighbours stay a dot spacing apart', () => {
-    const spread = spreadCoincident(
-      ['a', 'b', 'c'].map((id) => ({ id, key: 'k', x: 100, y: 100 })),
-      12,
-    );
-    // radius = 12 / (2 sin 60°) = 6.928; angles 180°, 300°, 60°.
-    expect(spread[0]!.x).toBeCloseTo(93.072);
-    expect(spread[0]!.y).toBeCloseTo(100);
-    expect(spread[1]!.x).toBeCloseTo(103.464);
-    expect(spread[1]!.y).toBeCloseTo(94);
-    expect(spread[2]!.x).toBeCloseTo(103.464);
-    expect(spread[2]!.y).toBeCloseTo(106);
-  });
-});
-
 describe('placeLabels, phone helpers', () => {
   const bounds: Box = { x: 0, y: 0, width: 300, height: 200 };
   const base = { bounds, pointRadius: 5, gap: 3, padding: 0 };
@@ -233,22 +190,20 @@ describe('placeLabels, phone helpers', () => {
   it('takes custom leader rings, so a phone can keep leader lines short', () => {
     const request = { id: 'a', x: 100, y: 100, width: 50, height: 10 };
     const obstacles = [{ x: 60, y: 60, width: 80, height: 80 }];
-    // Only a ring 8 + 14 = 22 px out: still inside the obstacle, so nothing fits.
+    // Only a ring 8 + 14 = 22 px out: nothing is free, but the label stays within 22 px.
     const short = placeLabels([request], {
       ...base,
       obstacles,
-      leaders: true,
       leaderSteps: [14],
-      fallback: 'drop',
     });
-    expect(short.get('a')).toBeNull();
+    const box = short.get('a')!.box;
+    expect(box.x).toBeGreaterThanOrEqual(100 - 22 - 50);
+    expect(box.x + box.width).toBeLessThanOrEqual(100 + 22 + 50);
     // A ring 8 + 44 = 52 px out clears it on the right (152–202).
     const far = placeLabels([request], {
       ...base,
       obstacles,
-      leaders: true,
       leaderSteps: [44],
-      fallback: 'drop',
     });
     expect(far.get('a')!.box.x).toBe(152);
   });
@@ -263,8 +218,6 @@ describe('placeLabels, phone helpers', () => {
           { x: 0, y: 0, width: 85, height: 200 },
           { x: 130, y: 0, width: 170, height: 200 },
         ],
-        leaders: false,
-        fallback: 'overlap',
       },
     );
     expect(placed.get('a')).toEqual({
@@ -328,55 +281,135 @@ describe('quadrantLayout', () => {
   });
 });
 
-describe('groupNearby', () => {
-  it('groups points on one row closer than the distance, at their mean x', () => {
-    // 100 and 106 are 6 apart (< 13): one group at 103. 120 is 14 from the nearest one.
+/** A small deterministic pseudo-random generator, so the property tests are repeatable. */
+function lcg(seed: number): () => number {
+  let state = seed;
+  return () => {
+    state = (state * 1664525 + 1013904223) % 2 ** 32;
+    return state / 2 ** 32;
+  };
+}
+
+describe('packPoints', () => {
+  const opts = { spacing: 13, maxDy: 12, minX: 20, maxX: 380, splitX: 200, margin: 6 };
+  const distance = (a: { x: number; y: number }, b: { x: number; y: number }) =>
+    Math.hypot(a.x - b.x, a.y - b.y);
+
+  it('keeps a point with room where it is', () => {
+    expect(packPoints([{ id: 'a', x: 100, y: 100 }], opts)).toEqual([{ id: 'a', x: 100, y: 100 }]);
+  });
+
+  it('moves an identical second point one spacing along its row', () => {
     expect(
-      groupNearby(
+      packPoints(
         [
-          { id: 'a', row: 2, x: 100 },
-          { id: 'b', row: 2, x: 106 },
-          { id: 'c', row: 2, x: 120 },
-          { id: 'd', row: 3, x: 101 },
+          { id: 'a', x: 100, y: 100 },
+          { id: 'b', x: 100, y: 100 },
         ],
-        13,
+        opts,
       ),
     ).toEqual([
-      { id: 'a', key: '2|0', x: 103 },
-      { id: 'b', key: '2|0', x: 103 },
-      { id: 'c', key: '2|1', x: 120 },
-      { id: 'd', key: '3|0', x: 101 },
+      { id: 'a', x: 100, y: 100 },
+      { id: 'b', x: 87, y: 100 },
     ]);
   });
 
-  it('groups regardless of input order, keeping it', () => {
+  it('pulls a point on the split, or past an edge, onto its own side', () => {
+    // On the split counts as the quick side (≤ 1 h): 200 → 194. Past the right edge: 390 → 380.
     expect(
-      groupNearby(
+      packPoints(
         [
-          { id: 'b', row: 1, x: 106 },
-          { id: 'a', row: 1, x: 100 },
+          { id: 'split', x: 200, y: 100 },
+          { id: 'edge', x: 390, y: 100 },
         ],
-        13,
+        opts,
       ),
     ).toEqual([
-      { id: 'b', key: '1|0', x: 103 },
-      { id: 'a', key: '1|0', x: 103 },
+      { id: 'split', x: 194, y: 100 },
+      { id: 'edge', x: 380, y: 100 },
     ]);
+  });
+
+  it('leaves a long chain of points with room between them alone', () => {
+    // 20 px apart is more than a spacing: nothing collides, so nothing moves (no collapsing to a mean).
+    const chain = Array.from({ length: 9 }, (_, i) => ({ id: `p${i}`, x: 30 + 20 * i, y: 100 }));
+    expect(packPoints(chain, opts)).toEqual(chain);
+  });
+
+  it('packs a dense chain within two spacings of home, every pair a spacing apart', () => {
+    // 12 points 5 px apart cannot all stay: they spread over the row's three hex lines, never far.
+    const chain = Array.from({ length: 12 }, (_, i) => ({ id: `p${i}`, x: 40 + 5 * i, y: 100 }));
+    const packed = packPoints(chain, opts);
+    for (const [i, p] of packed.entries()) {
+      expect(distance(p, chain[i]!)).toBeLessThanOrEqual(26);
+      for (const q of packed.slice(i + 1)) expect(distance(p, q)).toBeGreaterThanOrEqual(13 - 1e-9);
+    }
+  });
+
+  it('keeps 12 points at 12 h+ inside the plot, a spacing apart, within their row', () => {
+    const edge = Array.from({ length: 12 }, (_, i) => ({ id: `e${i}`, x: 380, y: 100 }));
+    const packed = packPoints(edge, opts);
+    for (const [i, p] of packed.entries()) {
+      expect(p.x).toBeLessThanOrEqual(380);
+      expect(p.x).toBeGreaterThan(200);
+      expect(Math.abs(p.y - 100)).toBeLessThanOrEqual(12);
+      for (const q of packed.slice(i + 1)) expect(distance(p, q)).toBeGreaterThanOrEqual(13 - 1e-9);
+    }
+  });
+
+  it('never moves a point across the split, out of the plot or off its row', () => {
+    const random = lcg(92);
+    const cloud = Array.from({ length: 200 }, (_, i) => ({
+      id: `r${i}`,
+      x: 20 + random() * 360,
+      y: 35 * (1 + Math.floor(random() * 10)),
+    }));
+    const packed = packPoints(cloud, opts);
+    for (const [i, p] of packed.entries()) {
+      const before = cloud[i]!;
+      expect(p.x <= 200).toBe(before.x <= 200);
+      expect(p.x).toBeGreaterThanOrEqual(20);
+      expect(p.x).toBeLessThanOrEqual(380);
+      expect(Math.abs(p.y - before.y)).toBeLessThanOrEqual(12);
+    }
   });
 });
 
-describe('groupNearby, chains', () => {
-  it('keeps growing a group while each next point is close to the last', () => {
-    // 100 → 110 → 120: each step is 10 (< 13), so all three form one group at 110.
-    expect(
-      groupNearby(
-        [100, 110, 120].map((x, i) => ({ id: `p${i}`, row: 1, x })),
-        13,
-      ).map((p) => [p.key, p.x]),
-    ).toEqual([
-      ['1|0', 110],
-      ['1|0', 110],
-      ['1|0', 110],
-    ]);
+describe('hitRadii', () => {
+  it('gives a lone point the full radius', () => {
+    expect(hitRadii([{ id: 'a', x: 100, y: 100 }], 14).get('a')).toBe(14);
+  });
+
+  it('halves the gap between close neighbours, so neither covers the other', () => {
+    const radii = hitRadii(
+      [
+        { id: 'a', x: 100, y: 100 },
+        { id: 'b', x: 113, y: 100 },
+        { id: 'c', x: 200, y: 100 },
+      ],
+      14,
+    );
+    expect(radii.get('a')).toBe(6.5);
+    expect(radii.get('b')).toBe(6.5);
+    expect(radii.get('c')).toBe(14);
+  });
+
+  it('puts every dot centre in its own hit area only', () => {
+    const random = lcg(7);
+    const points = packPoints(
+      Array.from({ length: 150 }, (_, i) => ({
+        id: `r${i}`,
+        x: 20 + random() * 360,
+        y: 35 * (1 + Math.floor(random() * 10)),
+      })),
+      { spacing: 13, maxDy: 12, minX: 20, maxX: 380, splitX: 200, margin: 6 },
+    );
+    const radii = hitRadii(points, 14);
+    for (const p of points) {
+      for (const q of points) {
+        if (p === q) continue;
+        expect(Math.hypot(p.x - q.x, p.y - q.y)).toBeGreaterThan(radii.get(p.id)!);
+      }
+    }
   });
 });

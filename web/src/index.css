@@ -1012,7 +1012,8 @@ h3 {
   stroke-width: 1;
 }
 
-.scatter-point {
+.scatter-point,
+.scatter-dots a {
   cursor: pointer;
   outline: none;
 }
@@ -1045,11 +1046,6 @@ h3 {
   text-decoration: underline;
 }
 
-/* Drawn over the labels and the links, so it must not catch the pointer. */
-.scatter-dots-top {
-  pointer-events: none;
-}
-
 .scatter-dot.active {
   stroke: var(--ink);
 }
@@ -1060,9 +1056,10 @@ h3 {
   stroke-width: 2;
 }
 
-.scatter-point:focus-visible .scatter-hit {
-  stroke: var(--accent);
-  stroke-width: 2;
+/* The focused recipe's dot gets a heavy ink ring, with its label boxed (above). */
+.scatter-dot.focused {
+  stroke: var(--ink);
+  stroke-width: 3;
 }
 
 .scatter-tooltip {

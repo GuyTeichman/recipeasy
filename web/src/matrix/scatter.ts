@@ -1,18 +1,25 @@
 import type { TimeField } from './matrix';
 
-// Geometry for the recipe matrix scatter plot: scales, quadrants, label placement and the
-// spreading of points that share coordinates. Pure functions in pixel space, so they are tested
+// Geometry for the recipe matrix scatter plot: scales, quadrants, label placement, packing of
+// points too close to tell apart, and hit areas. Pure functions in pixel space, so they are tested
 // without rendering (and without measuring text: widths are estimated).
 
 const MIN = 60;
 const HOUR = 60 * MIN;
 
-/** The time axis runs from 10 min to 12 h; anything longer sits at the right edge, "12 h+". */
+/**
+ * The time axis runs from 10 min to 12 h; anything shorter sits at the left edge ("≤10 min") and
+ * anything longer at the right edge ("12 h+").
+ */
 export const TIME_DOMAIN = { min: 10 * MIN, max: 12 * HOUR } as const;
 
-/** Time ticks the way cooks plan: roughly doubling, the last one open-ended. */
-export const TIME_TICKS: readonly { seconds: number; label: string }[] = [
-  { seconds: 15 * MIN, label: '15 min' },
+/**
+ * Time ticks the way cooks plan: roughly doubling, open-ended at both edges. `wideOnly` ticks are
+ * too close to a neighbour to label on a phone.
+ */
+export const TIME_TICKS: readonly { seconds: number; label: string; wideOnly?: true }[] = [
+  { seconds: 10 * MIN, label: '≤10 min' },
+  { seconds: 15 * MIN, label: '15 min', wideOnly: true },
   { seconds: 30 * MIN, label: '30 min' },
   { seconds: HOUR, label: '1 h' },
   { seconds: 2 * HOUR, label: '2 h' },
@@ -37,7 +44,7 @@ export function timeScale([start, end]: [number, number]): (seconds: number) => 
 /** A linear scale from complexity 1–10 to pixels, with `padding` steps of room at each end. */
 export function complexityScale(
   [bottom, top]: [number, number],
-  padding = 0.5,
+  padding: number,
 ): (complexity: number) => number {
   return (complexity) => bottom + ((top - bottom) * (complexity - 1 + padding)) / (9 + 2 * padding);
 }
@@ -109,15 +116,25 @@ export function quadrantLayout({
   return { shaded, names: fits ? names : [] };
 }
 
-/** A rough rendered width for a label in the system sans; errs wide so estimates don't collide. */
-export function estimateTextWidth(text: string, fontSize: number): number {
-  return text.length * fontSize * 0.53;
+/** The user-perceived characters of a text, so an emoji (even a joined one) counts as one. */
+function characters(text: string): string[] {
+  const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+  return Array.from(segmenter.segment(text), (part) => part.segment);
 }
 
-/** The title cut to `maxChars` with an ellipsis, trailing space dropped; whole if it fits. */
+/** A rough rendered width for a label in the system sans; errs wide so estimates don't collide. */
+export function estimateTextWidth(text: string, fontSize: number): number {
+  return characters(text).length * fontSize * 0.53;
+}
+
+/** The title cut to `maxChars` characters with an ellipsis, trailing space dropped; whole if it fits. */
 export function truncateLabel(text: string, maxChars: number): string {
-  if (text.length <= maxChars) return text;
-  return `${text.slice(0, maxChars - 1).trimEnd()}…`;
+  const chars = characters(text);
+  if (chars.length <= maxChars) return text;
+  return `${chars
+    .slice(0, maxChars - 1)
+    .join('')
+    .trimEnd()}…`;
 }
 
 export interface Box {
@@ -177,12 +194,8 @@ export interface PlaceOptions {
   padding: number;
   /** Fixed things labels must avoid (quadrant names, say). */
   obstacles?: Box[];
-  /** Try spots further out, joined by a leader line, before giving up. */
-  leaders: boolean;
   /** How far beyond the near ring each leader ring sits; shorter on a phone. */
   leaderSteps?: readonly number[];
-  /** With no free spot: drop the label (null) or take the spot that overlaps least. */
-  fallback: 'drop' | 'overlap';
 }
 
 /** How far beyond the near ring the leader-line rings sit. */
@@ -215,7 +228,7 @@ export function placeLabels(
   requests: LabelRequest[],
   options: PlaceOptions,
 ): Map<string, LabelPlacement | null> {
-  const { bounds, pointRadius, gap, padding, leaders, fallback } = options;
+  const { bounds, pointRadius, gap, padding } = options;
   const dot = (p: LabelRequest): Box => {
     const half = pointRadius + 1;
     return { x: p.x - half, y: p.y - half, width: 2 * half, height: 2 * half };
@@ -224,7 +237,7 @@ export function placeLabels(
   const result = new Map<string, LabelPlacement | null>();
   const near = pointRadius + gap;
   const steps = options.leaderSteps ?? LEADER_STEPS;
-  const rings = [near, ...(leaders ? steps.map((step) => near + step) : [])];
+  const rings = [near, ...steps.map((step) => near + step)];
 
   for (const request of requests) {
     const blockers = [
@@ -248,7 +261,8 @@ export function placeLabels(
         }
       }
     }
-    const chosen = best && (best.overlap === 0 || fallback === 'overlap') ? best : null;
+    // No free spot anywhere: the least overlap still beats an unlabelled point.
+    const chosen = best;
     result.set(
       request.id,
       chosen && { box: chosen.box, leader: chosen.leader, ...(chosen.short && { short: true }) },
@@ -266,59 +280,87 @@ export function leaderEnd(point: { x: number; y: number }, box: Box): { x: numbe
   };
 }
 
-/**
- * Points sharing a `key` (the same recipe coordinates) set around a small circle, neighbours
- * `spacing` px apart, starting on the left; deterministic, so the chart doesn't shuffle on render.
- * Lone points stay put. The order of the input is kept.
- */
-export function spreadCoincident(
-  points: { id: string; key: string; x: number; y: number }[],
-  spacing: number,
-): { id: string; x: number; y: number }[] {
-  const groups = new Map<string, number>();
-  for (const p of points) groups.set(p.key, (groups.get(p.key) ?? 0) + 1);
-  const seen = new Map<string, number>();
-  return points.map(({ id, key, x, y }) => {
-    const n = groups.get(key)!;
-    if (n === 1) return { id, x, y };
-    const k = seen.get(key) ?? 0;
-    seen.set(key, k + 1);
-    const radius = spacing / (2 * Math.sin(Math.PI / n));
-    const angle = Math.PI + (2 * Math.PI * k) / n;
-    return { id, x: x + radius * Math.cos(angle), y: y + radius * Math.sin(angle) };
-  });
+export interface PackOptions {
+  /** The least distance between two dot centres. */
+  spacing: number;
+  /** How far a point may move up or down: less than half a row, so it never reads as another complexity. */
+  maxDy: number;
+  /** The plot's usable x range. */
+  minX: number;
+  maxX: number;
+  /** The quadrant split: a point on one side never moves to the other (on the split counts as left). */
+  splitX: number;
+  /** How far from the split a point must stay. */
+  margin: number;
+}
+
+/** Spots around a point on a hex grid `spacing` apart, within `maxDy` up or down, nearest first. */
+function hexOffsets(spacing: number, maxDy: number, reach: number): { dx: number; dy: number }[] {
+  const rowHeight = (spacing * Math.sqrt(3)) / 2;
+  const rows = Math.floor(maxDy / rowHeight);
+  const columns = Math.ceil(reach / spacing);
+  const offsets: { dx: number; dy: number }[] = [];
+  for (let j = -rows; j <= rows; j++) {
+    for (let i = -columns; i <= columns; i++) {
+      offsets.push({ dx: (i + (Math.abs(j) % 2) / 2) * spacing, dy: j * rowHeight });
+    }
+  }
+  const length = (o: { dx: number; dy: number }) => Math.hypot(o.dx, o.dy);
+  // Nearest first; ties go to the same row, then earlier in time (left).
+  return offsets.sort(
+    (a, b) =>
+      Math.round((length(a) - length(b)) * 1e6) || Math.abs(a.dy) - Math.abs(b.dy) || a.dx - b.dx,
+  );
 }
 
 /**
- * Points on the same row (complexity) nearer each other than `distance` px, grouped so they can be
- * spread like coincident ones: each gets its group's key and mean x. Without this, 30 and 35 min
- * on a phone sit 6 px apart and the dots hide each other. A group grows left to right while
- * each next point is within `distance` of the last; the input order is kept.
+ * Points moved, as little as possible, so no two dots sit closer than `spacing`. In the order
+ * given, each point stays where it is if that is free; otherwise it takes the nearest free spot on a
+ * small hex grid around it, keeping to its row (`maxDy`), the plot and its side of the quadrant
+ * split. Points with room are never moved, so a long row of recipes keeps its times; a pile of
+ * identical ones packs into a tight hexagonal cluster. Deterministic, so nothing shuffles.
  */
-export function groupNearby(
-  points: { id: string; row: number; x: number }[],
-  distance: number,
-): { id: string; key: string; x: number }[] {
-  const byRow = new Map<number, { id: string; x: number }[]>();
-  for (const p of points) byRow.set(p.row, [...(byRow.get(p.row) ?? []), p]);
-  const grouped = new Map<string, { key: string; x: number }>();
-  for (const [row, members] of byRow) {
-    const sorted = [...members].sort((a, b) => a.x - b.x);
-    let group: { id: string; x: number }[] = [];
-    let index = 0;
-    const close = () => {
-      const mean = group.reduce((sum, p) => sum + p.x, 0) / group.length;
-      for (const p of group) grouped.set(p.id, { key: `${row}|${index}`, x: mean });
-      index += 1;
-    };
-    for (const p of sorted) {
-      if (group.length > 0 && p.x - group.at(-1)!.x >= distance) {
-        close();
-        group = [];
+export function packPoints(
+  points: { id: string; x: number; y: number }[],
+  { spacing, maxDy, minX, maxX, splitX, margin }: PackOptions,
+): { id: string; x: number; y: number }[] {
+  // Eight spacings is room for a pile of a few dozen identical points; past that, they may touch.
+  const offsets = hexOffsets(spacing, maxDy, 8 * spacing);
+  const placed: { id: string; x: number; y: number }[] = [];
+  const free = (x: number, y: number) =>
+    placed.every((p) => Math.hypot(p.x - x, p.y - y) >= spacing - 1e-9);
+  for (const { id, x, y } of points) {
+    const [lo, hi] = x <= splitX ? [minX, splitX - margin] : [splitX + margin, maxX];
+    const homeX = Math.min(hi, Math.max(lo, x));
+    let spot = { x: homeX, y };
+    for (const { dx, dy } of offsets) {
+      const cx = homeX + dx;
+      if (cx < lo || cx > hi) continue;
+      if (free(cx, y + dy)) {
+        spot = { x: cx, y: y + dy };
+        break;
       }
-      group.push(p);
     }
-    if (group.length > 0) close();
+    placed.push({ id, ...spot });
   }
-  return points.map((p) => ({ id: p.id, ...grouped.get(p.id)! }));
+  return placed;
+}
+
+/**
+ * Each point's hit radius: `max`, or half the distance to its nearest neighbour if that is less,
+ * so a tap on a dot can only ever open that dot's recipe.
+ */
+export function hitRadii(
+  points: { id: string; x: number; y: number }[],
+  max: number,
+): Map<string, number> {
+  return new Map(
+    points.map((p) => {
+      const nearest = points.reduce(
+        (least, q) => (q === p ? least : Math.min(least, Math.hypot(p.x - q.x, p.y - q.y))),
+        Infinity,
+      );
+      return [p.id, Math.min(max, nearest / 2)];
+    }),
+  );
 }

@@ -6,6 +6,12 @@ import type { RecipeSummaryOut, TagOut } from '../api/generated/recipeasy.schema
 /** Which recorded time places a recipe on the duration axis. */
 export type TimeField = 'total_time_s' | 'work_time_s';
 
+/** How each time field is named: on the axis and switch ("Total time"), and in running text ("total"). */
+export const TIME_WORDS: Record<TimeField, { axis: string; short: string }> = {
+  total_time_s: { axis: 'Total time', short: 'total' },
+  work_time_s: { axis: 'Work time', short: 'work' },
+};
+
 /**
  * The recipes carrying every one of `tagIds` (all of them, so each chosen tag narrows the list);
  * all recipes when none is chosen. Stand-in until search filters (#37) replace it.

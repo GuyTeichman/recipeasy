@@ -94,6 +94,46 @@ describe('recipe matrix', () => {
     expect(screen.getAllByText('Hazelnut opera cake').length).toBeGreaterThan(0);
   });
 
+  it('keeps a focused point’s tooltip while the mouse passes over another', async () => {
+    stubFetch(200, RECIPES);
+    renderApp('/matrix');
+
+    await screen.findByRole('group', { name: /scatter plot/i });
+    const [cookies, , opera] = within(plot()).getAllByRole('link');
+    fireEvent.focus(opera!);
+    fireEvent.mouseEnter(cookies!);
+    expect(screen.getByText('25 min total · complexity 2')).toBeInTheDocument();
+    fireEvent.mouseLeave(cookies!);
+    // The keyboard user's point is still the one described.
+    expect(screen.getByText('5 h total · complexity 9')).toBeInTheDocument();
+  });
+
+  it('makes each dot a link to its recipe too, drawn on top and out of the tab order', async () => {
+    stubFetch(200, RECIPES);
+    const { container } = renderApp('/matrix');
+
+    await screen.findByRole('group', { name: /scatter plot/i });
+    // On top of every label, so a tap on a dot always opens that dot's recipe.
+    const dots = [...container.querySelectorAll('.scatter-dots a')];
+    expect(dots.map((a) => a.getAttribute('href'))).toEqual([
+      '/recipes/cookies',
+      '/recipes/sponge',
+      '/recipes/opera',
+    ]);
+    for (const dot of dots) expect(dot).toHaveAttribute('tabindex', '-1');
+    // The labelled links stay the keyboard path, one per recipe.
+    expect(within(plot()).getAllByRole('link')).toHaveLength(3);
+  });
+
+  it('labels both open-ended edges of the time axis', async () => {
+    stubFetch(200, RECIPES);
+    renderApp('/matrix');
+
+    await screen.findByRole('group', { name: /scatter plot/i });
+    expect(within(plot()).getByText('≤10 min')).toBeInTheDocument();
+    expect(within(plot()).getByText('12 h+')).toBeInTheDocument();
+  });
+
   it('has a table view of the plotted recipes, by complexity', async () => {
     stubFetch(200, RECIPES);
     renderApp('/matrix');

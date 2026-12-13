@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { useListRecipes } from '../api/generated/recipeasy';
 import type { RecipeSummaryOut } from '../api/generated/recipeasy.schemas';
@@ -5,15 +6,11 @@ import {
   filterByTags,
   partitionPlotted,
   tagsInUse,
+  TIME_WORDS,
   type TimeField,
   type Unplaced,
 } from '../matrix/matrix';
 import { RecipeScatter } from '../matrix/RecipeScatter';
-
-const TIME_LABELS: Record<TimeField, { axis: string }> = {
-  total_time_s: { axis: 'Total time' },
-  work_time_s: { axis: 'Work time' },
-};
 
 /**
  * Recipes on a scatter plot of complexity against duration, filtered by manual tags. The chosen
@@ -75,7 +72,7 @@ export function RecipeMatrixPage() {
                         )
                       }
                     />
-                    {TIME_LABELS[field].axis}
+                    {TIME_WORDS[field].axis}
                   </label>
                 ))}
               </div>
@@ -146,8 +143,18 @@ function MatrixResult({
   chosenTags: string[];
   timeField: TimeField;
 }) {
+  // Memoised on stable inputs (the query's data, the tag ids, the axis), so the chart's layout,
+  // which is keyed on `plotted`, is not recomputed when nothing it shows has changed.
+  const tagKey = JSON.stringify(chosenTags);
+  const shown = useMemo(
+    () => filterByTags(recipes, JSON.parse(tagKey) as string[]),
+    [recipes, tagKey],
+  );
+  const { plotted, unplaced } = useMemo(
+    () => partitionPlotted(shown, timeField),
+    [shown, timeField],
+  );
   if (recipes.length === 0) return <p>No recipes yet.</p>;
-  const shown = filterByTags(recipes, chosenTags);
   const count =
     chosenTags.length > 0
       ? `${shown.length} of ${recipes.length} recipes`
@@ -162,8 +169,7 @@ function MatrixResult({
       </>
     );
   }
-  const { plotted, unplaced } = partitionPlotted(shown, timeField);
-  const time = TIME_LABELS[timeField];
+  const time = TIME_WORDS[timeField];
   return (
     <>
       <p role="status" className="muted">
