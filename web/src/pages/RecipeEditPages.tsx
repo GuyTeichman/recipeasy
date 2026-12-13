@@ -76,11 +76,7 @@ export function EditRecipePage() {
       cancelTo={`/recipes/${recipeId}`}
       excludeRecipeId={recipeId}
       photo={
-        <PhotoEditor
-          recipeId={recipeId}
-          title={recipe.data.title}
-          initialUrl={recipe.data.photo_url}
-        />
+        <PhotoEditor recipeId={recipeId} title={recipe.data.title} url={recipe.data.photo_url} />
       }
       save={(body) => updateRecipe(recipeId, body)}
     />

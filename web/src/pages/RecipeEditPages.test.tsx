@@ -1,6 +1,6 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { RecipeOut } from '../api/generated/recipeasy.schemas';
+import type { RecipeOut, RecipeView } from '../api/generated/recipeasy.schemas';
 import { DISCARD_QUESTION } from '../recipe-form/useUnsavedChangesWarning';
 import { renderApp } from '../test/render';
 import { UNITS } from '../test/units';
@@ -59,8 +59,14 @@ function sodaBread(): RecipeOut {
 
 type Call = { method: string; path: string; body: unknown };
 
-/** A fake API: answers by method and path, and records every call with its JSON body. */
-function fakeApi(routes: Record<string, (body: unknown) => [number, unknown]>) {
+type Answer = [number, unknown];
+type Routes = Record<string, (body: unknown) => Answer | Promise<Answer>>;
+
+/**
+ * A fake API: answers by method and path, and records every call with its JSON body. A route may
+ * answer later (a promise), to hold a request open while the test moves on.
+ */
+function fakeApi(routes: Routes) {
   const calls: Call[] = [];
   vi.stubGlobal(
     'fetch',
@@ -76,7 +82,7 @@ function fakeApi(routes: Record<string, (body: unknown) => [number, unknown]>) {
             : undefined;
       calls.push({ method, path, body });
       const route = routes[`${method} ${path}`];
-      const [status, answer] = route ? route(body) : [404, { detail: 'not found' }];
+      const [status, answer] = route ? await route(body) : [404, { detail: 'not found' }];
       // A string answer is sent as plain text, the way the server refuses an oversize body.
       const text =
         status === 204 ? null : typeof answer === 'string' ? answer : JSON.stringify(answer);
@@ -211,10 +217,7 @@ describe('photo on the edit page', () => {
   const jpeg = () =>
     new File([new Uint8Array([0xff, 0xd8, 0xff])], 'loaf.jpg', { type: 'image/jpeg' });
 
-  function editPage(
-    recipe: RecipeOut,
-    routes: Record<string, (body: unknown) => [number, unknown]>,
-  ) {
+  function editPage(recipe: RecipeOut, routes: Routes) {
     return fakeApi({
       'GET /api/units': () => [200, UNITS],
       'GET /api/recipes': () => [200, []],
@@ -222,6 +225,144 @@ describe('photo on the edit page', () => {
       ...routes,
     });
   }
+
+  /**
+   * A fake server that remembers the photo across requests, so leaving and coming back reads what
+   * the last upload or remove left. `holdUpload` keeps an upload open until `finishUpload()`.
+   */
+  function photoServer(start: string | null, { holdUpload = false } = {}) {
+    let photo = start;
+    let finishUpload = () => {};
+    const recipe = () => ({ ...sodaBread(), photo_url: photo });
+    const view = (): RecipeView => ({
+      id: 'r-soda',
+      title: 'Test soda bread',
+      description: null,
+      factor: 1,
+      units: 'metric_weight',
+      yield_quantity: 1,
+      yield_unit: 'loaf',
+      yield_label: null,
+      yield_text: '1 loaf',
+      work_time_s: null,
+      total_time_s: null,
+      complexity: null,
+      tin_size: null,
+      photo_url: photo,
+      source: null,
+      notes: null,
+      tags: [],
+      flags: [],
+      lines: [],
+      steps: [],
+    });
+    const upload = (): Answer => {
+      photo = '/api/recipes/r-soda/photo?v=new';
+      return [200, recipe()];
+    };
+    fakeApi({
+      'GET /api/units': () => [200, UNITS],
+      'GET /api/recipes': () => [200, [recipe()]],
+      'GET /api/recipes/r-soda': () => [200, recipe()],
+      'GET /api/recipes/r-soda/view': () => [200, view()],
+      'PUT /api/recipes/r-soda/photo': () =>
+        holdUpload
+          ? new Promise<Answer>((done) => (finishUpload = () => done(upload())))
+          : upload(),
+      'DELETE /api/recipes/r-soda/photo': () => {
+        photo = null;
+        return [204, null];
+      },
+    });
+    return { finishUpload: () => finishUpload() };
+  }
+
+  /** Leave the editor for the recipe view, then open the editor again. */
+  async function leaveAndComeBack() {
+    fireEvent.click(screen.getByRole('link', { name: 'Back to the recipe' }));
+    fireEvent.click(await screen.findByRole('link', { name: 'Edit' }));
+    await screen.findByRole('heading', { name: 'Edit Test soda bread' });
+  }
+
+  it('shows the new photo on coming back to the editor after an upload', async () => {
+    photoServer(null);
+    renderApp('/recipes/r-soda/edit');
+
+    fireEvent.change(await screen.findByLabelText('Add a photo'), { target: { files: [jpeg()] } });
+    await screen.findByRole('img', { name: 'Photo of Test soda bread' });
+    await leaveAndComeBack();
+
+    expect(screen.getByRole('img', { name: 'Photo of Test soda bread' })).toHaveAttribute(
+      'src',
+      '/api/recipes/r-soda/photo?v=new',
+    );
+    expect(screen.queryByText('No photo yet.')).toBeNull();
+  });
+
+  it('shows no photo on coming back to the editor after removing it', async () => {
+    photoServer('/api/recipes/r-soda/photo?v=old');
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    renderApp('/recipes/r-soda/edit');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove photo' }));
+    await screen.findByText('No photo yet.');
+    await leaveAndComeBack();
+
+    expect(screen.getByText('No photo yet.')).toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: 'Photo of Test soda bread' })).toBeNull();
+  });
+
+  it('updates the open view, and then the list, when an upload finishes after leaving', async () => {
+    const server = photoServer(null, { holdUpload: true });
+    renderApp('/recipes/r-soda/edit');
+
+    fireEvent.change(await screen.findByLabelText('Add a photo'), { target: { files: [jpeg()] } });
+    fireEvent.click(screen.getByRole('link', { name: 'Back to the recipe' }));
+    await screen.findByRole('heading', { level: 1, name: 'Test soda bread' });
+    expect(screen.queryByRole('img')).toBeNull();
+
+    server.finishUpload();
+
+    expect(await screen.findByRole('img', { name: 'Photo of Test soda bread' })).toHaveAttribute(
+      'src',
+      '/api/recipes/r-soda/photo?v=new',
+    );
+    fireEvent.click(screen.getByRole('link', { name: 'All recipes' }));
+    const [card] = await screen.findAllByRole('listitem');
+    await waitFor(() =>
+      expect(card!.querySelector('img')).toHaveAttribute('src', '/api/recipes/r-soda/photo?v=new'),
+    );
+  });
+
+  it('moves focus to the photo section after removing the photo', async () => {
+    photoServer('/api/recipes/r-soda/photo?v=old');
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    renderApp('/recipes/r-soda/edit');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove photo' }));
+    await screen.findByText('No photo yet.');
+
+    // The focused button is gone; focus must not fall back to the top of the page.
+    expect(screen.getByRole('heading', { name: 'Photo' })).toHaveFocus();
+  });
+
+  it('keeps its status live region mounted, empty until something is in progress', async () => {
+    const server = photoServer(null, { holdUpload: true });
+    renderApp('/recipes/r-soda/edit');
+
+    const section = await screen.findByRole('region', { name: 'Photo' });
+    const status = within(section).getByRole('status');
+    expect(status).toBeEmptyDOMElement();
+
+    fireEvent.change(screen.getByLabelText('Add a photo'), { target: { files: [jpeg()] } });
+    expect(status).toHaveTextContent('Uploading the photo…');
+    server.finishUpload();
+
+    await within(section).findByRole('img', { name: 'Photo of Test soda bread' });
+    // The same element, emptied: a screen reader keeps listening to it.
+    expect(within(section).getByRole('status')).toBe(status);
+    expect(status).toBeEmptyDOMElement();
+  });
 
   it('shows the current photo', async () => {
     editPage(withPhoto(), {});

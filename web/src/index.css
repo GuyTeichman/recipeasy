@@ -490,6 +490,11 @@ h3 {
   outline-offset: 2px;
 }
 
+/* Mounted even when idle (a live region must exist before its text); empty, it takes no room. */
+.photo-status:empty {
+  margin: 0;
+}
+
 .photo-editor .hint {
   margin-bottom: 0;
   font-size: 0.875rem;
