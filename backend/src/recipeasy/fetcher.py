@@ -53,17 +53,24 @@ USER_AGENT = 'Mozilla/5.0 (compatible; Recipeasy)'
 ACCEPT_ENCODING = 'gzip, deflate'
 # Text from the server (its Content-Type) quoted in an error is cut to this many characters.
 MAX_ECHOED_CHARS = 100
+# DNS lookups that may run at once, abandoned ones included (see `_resolve_by`); past it a fetch is refused,
+# so a resolver that hangs cannot pile up threads without bound.
+MAX_LOOKUPS = 8
+_LOOKUPS = threading.BoundedSemaphore(MAX_LOOKUPS)
+_UNGUARDED = 'the fetch was stopped because its time limit could not be enforced'
 
 # NAT64 (RFC 6052) embeds an IPv4 address in its last 32 bits; `is_global` judges the prefix, not the
 # address inside, so 64:ff9b::7f00:1 (127.0.0.1) would otherwise pass.
 _NAT64 = ipaddress.ip_network('64:ff9b::/96')
 # Ranges `is_global` calls global although nothing public should be reached through them: IPv4-compatible
 # (RFC 4291, deprecated; ::127.0.0.1), IPv4-translated (RFC 2765, SIIT; ::ffff:0:7f00:1) and the deprecated
-# 6to4 relay anycast prefix (RFC 7526). Site-local IPv6 (fec0::/10) is refused through `is_site_local`.
+# 6to4 relay anycast prefix (RFC 7526), and segment-routing SIDs (RFC 9602, 5f00::/16), which are not hosts.
+# Site-local IPv6 (fec0::/10) is refused through `is_site_local`.
 _REFUSED = (
     ipaddress.ip_network('::/96'),
     ipaddress.ip_network('::ffff:0:0:0/96'),
     ipaddress.ip_network('192.88.99.0/24'),
+    ipaddress.ip_network('5f00::/16'),
 )
 
 Resolver = Callable[[str, int], list[str]]
@@ -142,8 +149,9 @@ def fetch_page(
     deadline = _Deadline(clock() + limits.total_timeout_s, clock)
     target = _checked_url(url)
     for hop in range(limits.max_redirects + 1):
-        with _client(transport, network, deadline) as client:
-            response = _send(client, target, limits, deadline, resolve)
+        client, guard = _client(transport, network, deadline)
+        with client:
+            response = _send(client, guard, target, limits, deadline, resolve)
             try:
                 if response.status_code in REDIRECT_STATUSES:
                     if hop == limits.max_redirects:
@@ -191,8 +199,11 @@ class _DeadlineNetwork(httpcore.NetworkBackend):
 
     def __init__(self, inner: httpcore.NetworkBackend, deadline: _Deadline):
         self._inner, self._deadline = inner, deadline
+        # Set on every connect, so `_send` can check that the pool really went through this network.
+        self.used = False
 
     def connect_tcp(self, host, port, timeout=None, local_address=None, socket_options=None):
+        self.used = True
         timeout = self._deadline.cap(timeout, httpcore.ConnectTimeout)
         stream = self._inner.connect_tcp(host, port, timeout, local_address, socket_options)
         return _DeadlineStream(stream, self._deadline)
@@ -227,15 +238,22 @@ class _DeadlineStream(httpcore.NetworkStream):
 
 def _client(
     transport: httpx.BaseTransport | None, network: httpcore.NetworkBackend | None, deadline: _Deadline
-) -> httpx.Client:
-    """A client for one hop: a fresh transport, so no connection is shared between hops."""
+) -> tuple[httpx.Client, _DeadlineNetwork | None]:
+    """A client for one hop (a fresh transport, so no connection is shared between hops), and the deadline
+    network its connections must go through (None for a test's mock transport, which has no network)."""
+    guard = None
     if transport is None:
         transport = httpx.HTTPTransport(retries=0)
-        # httpx has no public way to choose httpcore's network; its connection pool reads this attribute when
-        # it opens a connection. The real-transport tests fail if a new httpx stops honouring it.
+        # httpx has no public way to choose httpcore's network; its connection pool reads this private attribute
+        # when it opens a connection. Should a new httpcore rename it, assigning would only create a dead
+        # attribute, so fail closed twice over: here if the attribute is gone, and in `_send` if a connection
+        # was made without going through `guard`.
         pool = transport._pool
-        pool._network_backend = _DeadlineNetwork(network or pool._network_backend, deadline)
-    return httpx.Client(transport=transport, trust_env=False, follow_redirects=False)
+        if '_network_backend' not in vars(pool):
+            raise FetchError(_UNGUARDED)
+        guard = _DeadlineNetwork(network or pool._network_backend, deadline)
+        pool._network_backend = guard
+    return httpx.Client(transport=transport, trust_env=False, follow_redirects=False), guard
 
 
 def _checked_url(url: str | httpx.URL) -> httpx.URL:
@@ -252,7 +270,20 @@ def _checked_url(url: str | httpx.URL) -> httpx.URL:
         raise FetchError(f'port {parsed.port} is not allowed: only the standard web ports, 80 and 443')
     if not parsed.raw_host:
         raise FetchError('the address has no host name')
+    if not _is_valid_host(parsed.raw_host.decode('ascii')):
+        raise FetchError('that is not a valid web address')
     return parsed
+
+
+def _is_valid_host(host: str) -> bool:
+    """Whether `host` is an IP address or a DNS name of legal shape: at most 253 characters, labels of 1-63."""
+    try:
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        pass
+    name = host.removesuffix('.')
+    return 0 < len(name) <= 253 and all(0 < len(label) <= 63 for label in name.split('.'))
 
 
 def _public_addresses(url: httpx.URL, resolve: Resolver, deadline: _Deadline) -> list[str]:
@@ -265,10 +296,10 @@ def _public_addresses(url: httpx.URL, resolve: Resolver, deadline: _Deadline) ->
         port = url.port or (443 if url.scheme == 'https' else 80)
         addresses = _resolve_by(resolve, host, port, deadline)
     if not addresses:
-        raise FetchError(f'could not find the site {host}')
+        raise FetchError(f'could not find the site {_echo(host)}')
     for address in addresses:
         if not is_public_address(address):
-            raise FetchError(f'{host} is not a public address, so it is not fetched')
+            raise FetchError(f'{_echo(host)} is not a public address, so it is not fetched')
     return addresses
 
 
@@ -276,28 +307,42 @@ def _resolve_by(resolve: Resolver, host: str, port: int, deadline: _Deadline) ->
     """`resolve(host, port)`, given up on at the deadline.
 
     The lookup runs on a daemon thread because `getaddrinfo` cannot be interrupted; an abandoned lookup ends
-    by itself when the system resolver gives up, and its answer is dropped.
+    by itself when the system resolver gives up, and its answer is dropped. At most `MAX_LOOKUPS` run at once.
     """
+    remaining = deadline.remaining()
+    if not _LOOKUPS.acquire(blocking=False):
+        raise FetchError('too many lookups are already in progress; try again shortly')
     outcome: list = []
 
     def run() -> None:
         try:
             outcome.append(resolve(host, port))
-        except OSError as error:
+        except Exception as error:  # noqa: BLE001 - anything the resolver raises means the name was not found
             outcome.append(error)
+        finally:
+            _LOOKUPS.release()
 
-    worker = threading.Thread(target=run, name=f'resolve {host}', daemon=True)
-    worker.start()
-    worker.join(deadline.remaining())
+    worker = threading.Thread(target=run, name='resolve', daemon=True)
+    try:
+        worker.start()
+    except BaseException:
+        _LOOKUPS.release()
+        raise
+    worker.join(remaining)
     if not outcome:
         raise FetchError('the site took too long to answer')
-    if isinstance(outcome[0], OSError):
-        raise FetchError(f'could not find the site {host}') from outcome[0]
+    if isinstance(outcome[0], Exception):
+        raise FetchError(f'could not find the site {_echo(host)}') from outcome[0]
     return outcome[0]
 
 
 def _send(
-    client: httpx.Client, url: httpx.URL, limits: FetchLimits, deadline: _Deadline, resolve: Resolver
+    client: httpx.Client,
+    guard: _DeadlineNetwork | None,
+    url: httpx.URL,
+    limits: FetchLimits,
+    deadline: _Deadline,
+    resolve: Resolver,
 ) -> httpx.Response:
     """Send a GET for `url` to the first of its vetted addresses that accepts a connection."""
     deadline.remaining()  # a redirect hop is not even resolved once the time is up
@@ -318,14 +363,19 @@ def _send(
                 extensions={'sni_hostname': host},
                 timeout=min(limits.timeout_s, deadline.remaining()),
             )
-            return client.send(request, stream=True)
+            response = client.send(request, stream=True)
         except httpx.ConnectError:
             continue
         except httpx.TimeoutException as error:
             raise FetchError('the site took too long to answer') from error
         except (httpx.HTTPError, httpx.InvalidURL, httpx.StreamError) as error:
             raise FetchError("the site's answer could not be read") from error
-    raise FetchError(f'could not connect to the site {host}')
+        # Each hop has a fresh pool, so its one connection must have been opened through `guard`.
+        if guard is not None and not guard.used:
+            response.close()
+            raise FetchError(_UNGUARDED)
+        return response
+    raise FetchError(f'could not connect to the site {_echo(host)}')
 
 
 def _redirect_target(current: httpx.URL, response: httpx.Response) -> httpx.URL:

@@ -6,6 +6,7 @@ transport and httpcore's real HTTP/1.1 and TLS-handshake code over a fake networ
 
 import gzip
 import itertools
+import socket
 import ssl
 import threading
 import time
@@ -15,11 +16,23 @@ import httpcore
 import httpx
 import pytest
 
+from recipeasy import fetcher
 from recipeasy.fetcher import FetchError, FetchLimits, fetch_page, is_public_address
 
 PUBLIC_V4 = '93.184.216.34'
 PUBLIC_V6 = '2606:2800:220:1::1'
 OTHER_PUBLIC_V4 = '151.101.1.69'
+
+
+@pytest.fixture(autouse=True)
+def no_real_network(monkeypatch):
+    """Fail any test that reaches for a real socket or real DNS, instead of quietly going online."""
+
+    def refuse(*args, **kwargs):
+        raise AssertionError('a test tried to use the real network')
+
+    monkeypatch.setattr(socket, 'create_connection', refuse)
+    monkeypatch.setattr(socket, 'getaddrinfo', refuse)
 
 
 def resolver(table: dict[str, list[str]]):
@@ -455,13 +468,14 @@ class FakeStream(httpcore.NetworkStream):
         return self.chunks.pop(0) if self.chunks else b''
 
     def write(self, buffer, timeout=None):
-        self.backend.log.append(('write', buffer))
+        self.backend.log.append(('write', buffer, timeout))
 
     def close(self):
         self.backend.log.append(('close',))
 
     def start_tls(self, ssl_context, server_hostname=None, timeout=None):
-        self.backend.log.append(('tls', server_hostname, ssl_context.check_hostname, ssl_context.verify_mode))
+        self.backend.log.append(('tls', server_hostname, ssl_context.check_hostname, ssl_context.verify_mode, timeout))
+        self.backend.on_tls()
         return self
 
     def get_extra_info(self, info):
@@ -471,11 +485,13 @@ class FakeStream(httpcore.NetworkStream):
 class FakeNetwork(httpcore.NetworkBackend):
     """A network backend handing out one scripted connection per connect, in order. No sockets."""
 
-    def __init__(self, *connections: list[bytes], on_read=lambda: None):
-        self.connections, self.log, self.on_read = list(connections), [], on_read
+    def __init__(self, *connections: list[bytes], on_read=lambda: None, on_connect=lambda: None, on_tls=lambda: None):
+        self.connections, self.log = list(connections), []
+        self.on_read, self.on_connect, self.on_tls = on_read, on_connect, on_tls
 
     def connect_tcp(self, host, port, timeout=None, local_address=None, socket_options=None):
         self.log.append(('connect', host, port, timeout))
+        self.on_connect()
         return FakeStream(self, self.connections.pop(0))
 
     def events(self, kind: str) -> list[tuple]:
@@ -493,7 +509,7 @@ def test_the_real_transport_connects_to_the_vetted_ip_with_host_and_sni_and_a_ve
     (connect,) = network.events('connect')
     assert connect[1:3] == (PUBLIC_V4, 443)
     # TLS is negotiated for the site's name, with the certificate checked against it.
-    assert network.events('tls') == [('tls', 'example.com', True, ssl.CERT_REQUIRED)]
+    assert [entry[:4] for entry in network.events('tls')] == [('tls', 'example.com', True, ssl.CERT_REQUIRED)]
     sent = b''.join(entry[1] for entry in network.events('write'))
     assert sent.startswith(b'GET /r HTTP/1.1\r\n')
     assert b'\r\nHost: example.com\r\n' in sent
@@ -539,3 +555,141 @@ def test_headers_trickling_in_are_cut_off_at_the_total_deadline():
 
     assert [timeout for _, timeout in network.events('read')] == pytest.approx([0.5, 0.5, 0.5, 0.4, 0.2])
     assert network.events('connect')[0][3] == pytest.approx(0.5)
+
+
+def test_an_https_fetch_caps_the_connect_handshake_writes_and_reads_by_the_time_left():
+    # Fake clock: connecting takes 0.3 s, the TLS handshake 0.3 s, each read 0.2 s, writes no time; 1 s in all.
+    # httpx is given min(10 s, 1 s) = 1 s per operation, and each is cut to the time left:
+    # connect 1.0 (then at 0.3), handshake 0.7 (then at 0.6), every write 0.4, reads 0.4 (then at 0.8) and
+    # 0.2 (then at 1.0); the third read is refused.
+    now = [0.0]
+
+    def advance(seconds):
+        def tick():
+            now[0] += seconds
+
+        return tick
+
+    head = b'HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n'
+    network = FakeNetwork(
+        [head, *[b'X-Pad: a\r\n'] * 50],
+        on_connect=advance(0.3),
+        on_tls=advance(0.3),
+        on_read=advance(0.2),
+    )
+
+    with pytest.raises(FetchError, match='took too long'):
+        fetch_page(
+            'https://example.com/',
+            limits=FetchLimits(timeout_s=10, total_timeout_s=1.0),
+            resolve=resolver({'example.com': [PUBLIC_V4]}),
+            network=network,
+            clock=lambda: now[0],
+        )
+
+    assert [entry[3] for entry in network.events('connect')] == pytest.approx([1.0])
+    assert [entry[4] for entry in network.events('tls')] == pytest.approx([0.7])
+    writes = [entry[2] for entry in network.events('write')]
+    assert writes and writes == pytest.approx([0.4] * len(writes))
+    assert [timeout for _, timeout in network.events('read')] == pytest.approx([0.4, 0.2])
+
+
+def test_the_real_transport_goes_through_the_deadline_network(monkeypatch):
+    connects = []
+    original = fetcher._DeadlineNetwork.connect_tcp
+
+    def spy(self, host, port, *args, **kwargs):
+        connects.append((host, port))
+        return original(self, host, port, *args, **kwargs)
+
+    monkeypatch.setattr(fetcher._DeadlineNetwork, 'connect_tcp', spy)
+    client, guard = fetcher._client(None, FakeNetwork([OK_RESPONSE]), fetcher._Deadline(100.0, lambda: 0.0))
+    assert isinstance(client._transport._pool._network_backend, fetcher._DeadlineNetwork)
+    assert client._transport._pool._network_backend is guard
+    client.close()
+
+    fetch_page(
+        'http://example.com/', resolve=resolver({'example.com': [PUBLIC_V4]}), network=FakeNetwork([OK_RESPONSE])
+    )
+    assert connects == [(PUBLIC_V4, 80)]
+
+
+def test_a_connection_that_bypassed_the_deadline_network_is_refused(monkeypatch):
+    # As if a new httpcore renamed the pool's backend attribute: the pool connects through the raw network,
+    # and the deadline is silently gone. The fetch must notice and refuse rather than carry on unguarded.
+    network = FakeNetwork([OK_RESPONSE])
+
+    def create_connection(self, origin):
+        return httpcore.HTTPConnection(origin=origin, ssl_context=self._ssl_context, network_backend=network)
+
+    monkeypatch.setattr(httpcore.ConnectionPool, 'create_connection', create_connection)
+    with pytest.raises(FetchError, match='time limit could not be enforced'):
+        fetch_page('http://example.com/', resolve=resolver({'example.com': [PUBLIC_V4]}), network=network)
+    assert network.events('connect')  # it did connect, unguarded, which is what was caught
+
+
+def test_a_pool_without_the_expected_backend_attribute_is_refused(monkeypatch):
+    original = httpcore.ConnectionPool.__init__
+
+    def renamed(self, *args, **kwargs):
+        original(self, *args, **kwargs)
+        self._backend_v2 = self.__dict__.pop('_network_backend')
+
+    monkeypatch.setattr(httpcore.ConnectionPool, '__init__', renamed)
+    network = FakeNetwork([OK_RESPONSE])
+    with pytest.raises(FetchError, match='time limit could not be enforced'):
+        fetch_page('http://example.com/', resolve=resolver({'example.com': [PUBLIC_V4]}), network=network)
+    assert network.events('connect') == []
+
+
+# --- malformed names, echoed hosts, lookups in flight ---------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    'url', ['https://a..b.com/', 'https://' + 'a' * 64 + '.com/', 'https://' + 'a.' * 127 + 'com/']
+)
+def test_a_malformed_host_name_is_refused_before_any_lookup(url):
+    resolve = resolver({})
+    refused(url, 'not a valid web address', resolve=resolve)
+    assert resolve.calls == []
+
+
+def test_a_resolver_failing_in_an_unexpected_way_is_reported_as_not_found():
+    def broken(host, port):
+        raise UnicodeError('label too long')
+
+    refused('https://example.com/', 'could not find the site example.com', resolve=broken)
+
+
+def test_a_long_host_from_a_redirect_is_cut_short_in_the_error():
+    long_host = '.'.join(['a' * 60] * 4)  # 243 characters, every label legal
+    handler = lambda request: httpx.Response(302, headers={'location': f'https://{long_host}/'})  # noqa: E731
+    table = {'example.com': [PUBLIC_V4], long_host: ['10.0.0.1']}
+    error = refused('https://example.com/', 'is not a public address', handler, table=table)
+    assert long_host[:100] + '…' in str(error)
+    assert long_host[:101] not in str(error)
+
+
+def test_lookups_still_running_are_capped(monkeypatch):
+    # Two slots: two lookups that hang past their deadline keep theirs, so a third fetch is refused at once.
+    assert fetcher.MAX_LOOKUPS == 8
+    monkeypatch.setattr(fetcher, '_LOOKUPS', threading.BoundedSemaphore(2))
+    release = threading.Event()
+
+    def hanging(host, port):
+        release.wait(10)
+        return [PUBLIC_V4]
+
+    try:
+        for _ in range(2):
+            refused('https://example.com/', 'took too long', resolve=hanging, limits=FetchLimits(total_timeout_s=0.1))
+        refused('https://example.com/', 'too many lookups', resolve=hanging)
+    finally:
+        release.set()
+    # Once the hung lookups end, their slots are free again.
+    for _ in range(100):
+        if fetcher._LOOKUPS.acquire(blocking=False):
+            fetcher._LOOKUPS.release()
+            break
+        time.sleep(0.02)
+    fetch('https://example.com/')
