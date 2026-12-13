@@ -35,6 +35,8 @@ import type {
   RecipeOut,
   RecipeReplace,
   RecipeSummaryOut,
+  RecipeView,
+  ViewRecipeParams,
 } from './recipeasy.schemas';
 
 const getHeaders = (
@@ -2315,3 +2317,188 @@ export const useDeleteRecipe = <
 > => {
   return useMutation(getDeleteRecipeMutationOptions(options), queryClient);
 };
+
+export const getViewRecipeUrl = (recipeId: string, params?: ViewRecipeParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/recipes/${recipeId}/view?${stringifiedParams}`
+    : `/api/recipes/${recipeId}/view`;
+};
+
+/**
+ * Show a recipe scaled by `factor` or to a target yield (not both), its quantities in `units`.
+ * @summary View Recipe
+ */
+export const viewRecipe = async (
+  recipeId: string,
+  params?: ViewRecipeParams,
+  options?: RequestInit,
+): Promise<RecipeView> => {
+  const res = await fetch(getViewRecipeUrl(recipeId, params), {
+    ...options,
+    method: 'GET',
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: RecipeView; status?: number } = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: RecipeView = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export const getViewRecipeQueryKey = (recipeId: string, params?: ViewRecipeParams) => {
+  const queryKey = [`/api/recipes/${recipeId}/view`, ...(params ? [params] : [])] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof viewRecipe>>,
+    globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number }
+  >;
+};
+
+export const getViewRecipeQueryOptions = <
+  TData = Awaited<ReturnType<typeof viewRecipe>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  params?: ViewRecipeParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof viewRecipe>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getViewRecipeQueryKey(recipeId, params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof viewRecipe>>> = ({ signal }) =>
+    viewRecipe(recipeId, params, { signal, ...fetchOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: recipeId !== null && recipeId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof viewRecipe>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof viewRecipe>>, TError>;
+  };
+};
+
+export type ViewRecipeQueryResult = NonNullable<Awaited<ReturnType<typeof viewRecipe>>>;
+export type ViewRecipeQueryError = globalThis.Error & {
+  info?: ErrorMessage | HTTPValidationError;
+  status?: number;
+};
+
+/**
+ * Show a recipe scaled by `factor` or to a target yield (not both), its quantities in `units`.
+ * @summary View Recipe
+ */
+export function useViewRecipe<
+  TData = Awaited<ReturnType<typeof viewRecipe>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  params: undefined | ViewRecipeParams,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof viewRecipe>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof viewRecipe>>,
+          TError,
+          Awaited<ReturnType<typeof viewRecipe>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof viewRecipe>>, TError>;
+};
+/**
+ * Show a recipe scaled by `factor` or to a target yield (not both), its quantities in `units`.
+ * @summary View Recipe
+ */
+export function useViewRecipe<
+  TData = Awaited<ReturnType<typeof viewRecipe>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  params?: ViewRecipeParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof viewRecipe>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof viewRecipe>>,
+          TError,
+          Awaited<ReturnType<typeof viewRecipe>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof viewRecipe>>, TError>;
+};
+/**
+ * Show a recipe scaled by `factor` or to a target yield (not both), its quantities in `units`.
+ * @summary View Recipe
+ */
+export function useViewRecipe<
+  TData = Awaited<ReturnType<typeof viewRecipe>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  params?: ViewRecipeParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof viewRecipe>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof viewRecipe>>, TError>;
+};
+/**
+ * Show a recipe scaled by `factor` or to a target yield (not both), its quantities in `units`.
+ * @summary View Recipe
+ */
+export function useViewRecipe<
+  TData = Awaited<ReturnType<typeof viewRecipe>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  params?: ViewRecipeParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof viewRecipe>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof viewRecipe>>, TError>;
+} {
+  const queryOptions = getViewRecipeQueryOptions(recipeId, params, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof viewRecipe>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
