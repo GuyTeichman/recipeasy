@@ -2,7 +2,7 @@
 
 Reads what resolution looks up (recipes, variants, ingredients, tags), each recipe, variant and
 ingredient at most once per call, and hands it to the pure domain functions. Nothing is written:
-recording a variant's stale operations is #29's, and the resolved-recipe row #33's.
+a variant's status is kept by `variant_review` (#29), and the resolved-recipe row is #33's.
 """
 
 import sqlite3

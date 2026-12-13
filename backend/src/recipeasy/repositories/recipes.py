@@ -18,7 +18,7 @@ from recipeasy.domain.errors import CycleError, InUseError, InvalidFieldError, N
 from recipeasy.domain.names import name_key
 from recipeasy.domain.recipe import IngredientLine, Recipe, Step, normalise_line, normalise_multiple, validate_recipe
 from recipeasy.domain.scaling import IncompatibleYieldError, NoYieldError, sub_recipe_factor
-from recipeasy.repositories import catalogue, patch_uses
+from recipeasy.repositories import catalogue, patch_uses, variant_review
 from recipeasy.repositories.lines import normalised_columns
 
 # Everything a client writes in a recipe body. `photo` is not among them: `set_photo` sets it, and an update keeps it.
@@ -92,6 +92,8 @@ def update_recipe(conn: sqlite3.Connection, recipe: Recipe, *, minted_ids: Colle
     A line or step whose id the recipe already has is updated in place (same id, new position and
     fields); one with an id in `minted_ids` is added; the recipe's lines and steps left out are deleted.
     Any other id, including one belonging to another recipe, is refused with InvalidFieldError.
+    The recipe's variants are re-checked in the same transaction: one whose patch no longer applies
+    cleanly is marked `needs_review`, and one that now does, `ok` (`variant_review.recheck_variants`).
     """
     recipe = _with_multiples_normalised(conn, recipe)
     with db.transaction(conn):
@@ -104,6 +106,8 @@ def update_recipe(conn: sqlite3.Connection, recipe: Recipe, *, minted_ids: Colle
             f'UPDATE recipe SET {assignments}, updated_at = {_NOW} WHERE id = ?', (*_recipe_values(recipe), recipe.id)
         )
         _write_contents(conn, recipe)
+        # A removed line or step may be one a variant's patch targets: mark those variants in this same save.
+        variant_review.recheck_variants(conn, recipe.id)
         return get_recipe(conn, recipe.id)
 
 

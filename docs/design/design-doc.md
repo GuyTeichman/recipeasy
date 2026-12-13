@@ -124,8 +124,14 @@ A variant is resolved by applying its patch to the base, then resolving each sub
   Applying a patch skips any operation whose target is gone (a line, step, tag or sub-recipe variant,
   or an ingredient or sub-recipe a patched line names) and reports it; the rest of the patch still
   applies. Resolution reports stale operations per variant across the whole tree, sub-recipe variants
-  included; recording the status is a separate step.
-- A variant in that state stays visible but its diet and allergen tags are hidden until it is fixed.
+  included.
+- The status is recorded in the same transaction as the save that can change it: a base edit
+  re-checks that base's variants, and saving a variant works its status out from its patch, so fixing
+  the broken operations clears it. Only the status is stored; which operations broke (index, op,
+  reason) is recomputed from the patch and base on read, so it cannot drift from them. Each variant's
+  own patch decides its status; a sub-recipe variant it switches to has its own.
+- A variant in that state stays visible but its diet and allergen tags are hidden until it is fixed
+  (`domain.variant.hides_derived_tags`, which whatever shows or indexes derived tags must check).
 
 ## Search and filtering
 

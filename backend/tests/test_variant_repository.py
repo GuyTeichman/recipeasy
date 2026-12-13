@@ -62,7 +62,7 @@ def test_created_variant_reads_back_with_every_field(conn, sponge):
         sponge.id,
         '  Chocolate ',  # stored as given; compared by name key
         ops,
-        'ok',
+        'needs_review',  # the sponge has no such line: its operations are stale from the start (#29)
     )
     assert created.created_at is not None
     assert created.updated_at is not None
@@ -141,7 +141,8 @@ def test_update_changes_name_operations_and_status(conn, sponge):
     # Backdated, so the bump shows even within one millisecond.
     conn.execute("UPDATE variant SET updated_at = '2000-01-01T00:00:00.000Z' WHERE id = ?", (created.id,))
     ops = (RemoveLine(op='remove_line', line_id=new_id()),)
-    updated = repo.update_variant(conn, replace(created, name='Dark chocolate', operations=ops, status='needs_review'))
+    # The status follows the patch, whose new operation targets a line the sponge lacks (#29).
+    updated = repo.update_variant(conn, replace(created, name='Dark chocolate', operations=ops))
     assert (updated.name, updated.operations, updated.status, updated.base_recipe_id) == (
         'Dark chocolate',
         ops,

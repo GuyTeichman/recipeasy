@@ -35,7 +35,7 @@ from recipeasy.domain.recipe import IngredientLine, Recipe, derive_line
 from recipeasy.domain.scaling import TreeWalk
 from recipeasy.domain.variant import Variant
 
-__all__ = ['Library', 'ResolvedTree', 'resolve']
+__all__ = ['Library', 'ResolvedTree', 'resolve', 'stale_operations']
 
 
 @dataclass(frozen=True)
@@ -84,6 +84,18 @@ def resolve(recipe: Recipe, variant: Variant | None, library: Library) -> Resolv
     if variant is not None and variant.base_recipe_id != recipe.id:
         raise ValueError(f'{variant.name!r} is not a variant of {recipe.title!r}')
     return _resolve(recipe, variant, None, library, TreeWalk(), ())
+
+
+def stale_operations(recipe: Recipe, variant: Variant, library: Library) -> tuple[StaleOperation, ...]:
+    """The operations of `variant`'s own patch that cannot apply to `recipe`, its base, by their place in the patch.
+
+    The same check resolution makes (``patch.apply`` plus missing line-body references), without
+    walking sub-recipes: a sub-recipe variant's stale operations are that variant's, not this one's.
+    ValueError if `variant` is not a variant of `recipe`.
+    """
+    if variant.base_recipe_id != recipe.id:
+        raise ValueError(f'{variant.name!r} is not a variant of {recipe.title!r}')
+    return _patched(recipe, variant, library)[1]
 
 
 def _resolve(

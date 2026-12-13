@@ -3,12 +3,14 @@
 Operations are written in the current format (`patch.FORMAT_VERSION`) and validated, and upgraded
 from an older format, on read. On save, every line body a patch adds or puts in place passes the
 rules a recipe's own line does (`patch.prepare_line_body`, then the recipe repository's database
-checks, cycles included) and is stored normalised. Nothing here applies a patch or checks its
-targets against the base: that is resolution (#28) and stale detection (#29).
+checks, cycles included) and is stored normalised. The status is not taken from the caller: every
+save works it out from the patch against the base (`variant_review`, #29), `needs_review` when an
+operation cannot apply.
 """
 
 import json
 import sqlite3
+from dataclasses import replace
 
 from recipeasy import db
 from recipeasy.domain.errors import InUseError, InvalidFieldError, NameTakenError, NotFoundError
@@ -23,8 +25,8 @@ from recipeasy.domain.patch import (
     parse_operations,
     prepare_line_body,
 )
-from recipeasy.domain.variant import Variant
-from recipeasy.repositories import recipes
+from recipeasy.domain.variant import Variant, VariantStatus, status_for
+from recipeasy.repositories import recipes, variant_review
 
 _NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
 
@@ -45,11 +47,12 @@ def list_variants(conn: sqlite3.Connection, base_recipe_id: str) -> list[Variant
 
 
 def create_variant(conn: sqlite3.Connection, variant: Variant) -> Variant:
-    """Store a new variant of an existing recipe; return it as stored."""
+    """Store a new variant of an existing recipe; return it as stored, its status worked out from its patch."""
     with db.transaction(conn):
         base_title = _base_title(conn, variant.base_recipe_id)
         key = _checked_name_key(conn, variant, base_title)
         operations = _prepared(conn, variant, base_title)
+        status = _status(conn, variant, operations)
         conn.execute(
             'INSERT INTO variant (id, base_recipe_id, name, name_key, format_version, operations, status) '
             'VALUES (?, ?, ?, ?, ?, ?, ?)',
@@ -60,14 +63,17 @@ def create_variant(conn: sqlite3.Connection, variant: Variant) -> Variant:
                 key,
                 FORMAT_VERSION,
                 json.dumps(dump_operations(operations)),
-                variant.status,
+                status,
             ),
         )
         return get_variant(conn, variant.id)
 
 
 def update_variant(conn: sqlite3.Connection, variant: Variant) -> Variant:
-    """Replace a stored variant's name, operations and status; return it as stored. Its base never changes."""
+    """Replace a stored variant's name and operations; return it as stored. Its base never changes.
+
+    Its status is worked out again from the patch, so fixing the operations a base edit broke clears it.
+    """
     with db.transaction(conn):
         stored = get_variant(conn, variant.id)
         if variant.base_recipe_id != stored.base_recipe_id:
@@ -76,6 +82,7 @@ def update_variant(conn: sqlite3.Connection, variant: Variant) -> Variant:
         base_title = _base_title(conn, variant.base_recipe_id)
         key = _checked_name_key(conn, variant, base_title)
         operations = _prepared(conn, variant, base_title)
+        status = _status(conn, variant, operations)
         conn.execute(
             'UPDATE variant SET name = ?, name_key = ?, format_version = ?, operations = ?, status = ?, '
             f'updated_at = {_NOW} WHERE id = ?',
@@ -84,7 +91,7 @@ def update_variant(conn: sqlite3.Connection, variant: Variant) -> Variant:
                 key,
                 FORMAT_VERSION,
                 json.dumps(dump_operations(operations)),
-                variant.status,
+                status,
                 variant.id,
             ),
         )
@@ -136,6 +143,11 @@ def _prepared(conn: sqlite3.Connection, variant: Variant, base_title: str) -> tu
             op = op.model_copy(update={'line': body})
         prepared.append(op)
     return tuple(prepared)
+
+
+def _status(conn: sqlite3.Connection, variant: Variant, operations: tuple[Operation, ...]) -> VariantStatus:
+    """`needs_review` if some of these operations, about to be stored, cannot apply to the variant's base."""
+    return status_for(variant_review.broken_operations(conn, replace(variant, operations=operations)))
 
 
 def _base_title(conn: sqlite3.Connection, recipe_id: str) -> str:

@@ -5,6 +5,8 @@ are written here as the repository reads them back (normalised quantities, ingre
 sub-recipe yields filled in). Expected values are worked out by hand in comments, not read from the code.
 """
 
+from dataclasses import replace
+
 import pytest
 
 from recipeasy.domain.catalogue import Ingredient, ItemSize, ItemWeight, Tag
@@ -19,7 +21,7 @@ from recipeasy.domain.patch import (
     SwitchSubVariant,
 )
 from recipeasy.domain.recipe import IngredientLine, Recipe, Step
-from recipeasy.domain.resolution import Library, ResolvedTree, resolve
+from recipeasy.domain.resolution import Library, ResolvedTree, resolve, stale_operations
 from recipeasy.domain.scaling import (
     MAX_SUB_RECIPE_DEPTH,
     MAX_SUB_RECIPE_NODES,
@@ -395,6 +397,27 @@ def test_stale_operations_of_sub_recipe_variants_are_collected_per_variant():
     expected = (StaleOperation(0, gone, GONE, StaleReason.MISSING),)
     assert tree.stale_by_variant() == {twice.id: (), broken_cream.id: expected}
     assert [node.variant_id for node in tree.sub_recipes] == [None, broken_cream.id, broken_cream.id]
+
+
+def test_stale_operations_checks_only_the_variants_own_patch_without_walking_sub_recipes():
+    # The sponge has lost its eggs line: the vegan sponge's second replacement (index 1) targets it.
+    eggless = replace(sponge(), lines=tuple(line for line in sponge().lines if line.id != S_EGGS))
+    ops = vegan_sponge().operations
+    assert stale_operations(eggless, vegan_sponge(), library()) == (
+        StaleOperation(1, ops[1], S_EGGS, StaleReason.MISSING),
+    )
+    assert stale_operations(sponge(), vegan_sponge(), library()) == ()
+    # A cake variant whose sub-recipe variant is broken is not itself stale: each patch is checked on its own.
+    broken_cream = Variant(
+        id=uid(64), base_recipe_id=CREAM, name='Broken', operations=(RemoveLine(op='remove_line', line_id=GONE),)
+    )
+    chooser = Variant(id=uid(65), base_recipe_id=CAKE, name='Chooser', operations=(switch(K_CREAM, broken_cream.id),))
+    assert stale_operations(cake(), chooser, library(variants=[broken_cream, chooser])) == ()
+
+
+def test_stale_operations_refuses_a_variant_of_another_recipe():
+    with pytest.raises(ValueError, match='not a variant of'):
+        stale_operations(cake(), vegan_sponge(), library())
 
 
 # --- limits -----------------------------------------------------------------------------------------
