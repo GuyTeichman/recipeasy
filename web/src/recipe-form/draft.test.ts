@@ -13,8 +13,10 @@ import {
   removeStep,
   toRequest,
   validateDraft,
+  wantsMeasuredWeight,
   type RecipeDraft,
 } from './draft';
+import { UNITS } from '../test/units';
 
 function line(id: string, name: string, overrides: Partial<LineOut> = {}): LineOut {
   return {
@@ -65,6 +67,9 @@ function shortbread(): RecipeOut {
     total_time_s: 3600,
     complexity: 2,
     tin_size: '20 cm square',
+    servings_low: 12,
+    servings_high: 16,
+    measured_weight_g: 480,
     photo_url: null,
     tags: [{ id: 't1', name: 'Biscuit', kind: 'type' }],
     created_at: '2026-01-01T00:00:00Z',
@@ -96,6 +101,11 @@ describe('draftFromRecipe', () => {
     expect(draft.workTime).toBe('15');
     expect(draft.totalTime).toBe('60');
     expect(draft.yieldQuantity).toBe('12');
+    expect([draft.servingsLow, draft.servingsHigh, draft.measuredWeight]).toEqual([
+      '12',
+      '16',
+      '480',
+    ]);
     expect(draft.lines.map((l) => [l.key, l.id, l.quantityText, l.known?.quantity])).toEqual([
       ['l-flour', 'l-flour', '1 1/2 cups', 1.5],
       ['l-butter', 'l-butter', '100', 100],
@@ -231,6 +241,9 @@ describe('toRequest', () => {
       total_time_s: 3600,
       complexity: 2,
       tin_size: '20 cm square',
+      servings_low: 12,
+      servings_high: 16,
+      measured_weight_g: 480,
       source: null,
       notes: null,
       tags: [{ name: 'Biscuit', kind: 'type' }],
@@ -358,6 +371,22 @@ describe('toRequest', () => {
     });
     expect([body.yield_quantity, body.work_time_s]).toEqual([1.5, 150]);
   });
+
+  it('sends one number of servings with no high end, and blank fields as null', () => {
+    const one = toRequest({
+      ...emptyDraft(),
+      title: 'X',
+      servingsLow: ' 6 ',
+      measuredWeight: '1,2',
+    });
+    expect([one.servings_low, one.servings_high, one.measured_weight_g]).toEqual([6, null, 1.2]);
+    const none = toRequest({ ...emptyDraft(), title: 'X' });
+    expect([none.servings_low, none.servings_high, none.measured_weight_g]).toEqual([
+      null,
+      null,
+      null,
+    ]);
+  });
 });
 
 describe('validateDraft', () => {
@@ -419,6 +448,68 @@ describe('validateDraft', () => {
       totalTime: '20',
     });
     expect(Object.keys(errors).sort()).toEqual(['complexity', 'total_time_s']);
+  });
+});
+
+describe('validateDraft: servings and measured weight', () => {
+  const draft = (fields: Partial<RecipeDraft>) => ({ ...emptyDraft(), title: 'X', ...fields });
+
+  it('accepts one number or a range, and a weight in grams', () => {
+    expect(validateDraft(draft({ servingsLow: '8' }))).toEqual({});
+    expect(validateDraft(draft({ servingsLow: '8', servingsHigh: '10' }))).toEqual({});
+    expect(validateDraft(draft({ measuredWeight: '1200' }))).toEqual({});
+  });
+
+  it('refuses a high end without a low one, or below it', () => {
+    expect(validateDraft(draft({ servingsHigh: '10' }))).toEqual({
+      servings_low: 'Enter the low end too, or move this number there.',
+    });
+    expect(validateDraft(draft({ servingsLow: '10', servingsHigh: '8' }))).toEqual({
+      servings_high: 'The high end cannot be below 10.',
+    });
+  });
+
+  it('refuses servings that are not whole numbers above zero', () => {
+    const errors = validateDraft(draft({ servingsLow: '2.5', servingsHigh: '0' }));
+    expect(errors).toEqual({
+      servings_low: 'Enter a whole number of servings.',
+      servings_high: 'Enter a whole number of servings.',
+    });
+  });
+
+  it('refuses a weight of zero or less, and an ambiguous separator', () => {
+    expect(validateDraft(draft({ measuredWeight: '0' }))).toEqual({
+      measured_weight_g: 'Enter the weight in grams, above zero.',
+    });
+    expect(validateDraft(draft({ measuredWeight: '1,200' }))).toEqual({
+      measured_weight_g: 'Could mean 1200 or 1.2: write it without the separator, as one of those.',
+    });
+  });
+});
+
+describe('wantsMeasuredWeight', () => {
+  const draft = (fields: Partial<RecipeDraft>) => ({ ...emptyDraft(), title: 'X', ...fields });
+
+  it('asks for a weight when the yield is counted, a label, or missing', () => {
+    expect(wantsMeasuredWeight(draft({ yieldQuantity: '2', yieldUnit: 'layers' }), UNITS)).toBe(
+      true,
+    );
+    expect(wantsMeasuredWeight(draft({ yieldQuantity: '12', yieldUnit: 'eggs' }), UNITS)).toBe(
+      true,
+    );
+    expect(wantsMeasuredWeight(draft({ yieldLabel: 'one tray' }), UNITS)).toBe(true);
+    expect(wantsMeasuredWeight(draft({}), UNITS)).toBe(true);
+  });
+
+  it('does not when the yield is a weight or a volume, or the weight is already given', () => {
+    expect(wantsMeasuredWeight(draft({ yieldQuantity: '1', yieldUnit: 'grams' }), UNITS)).toBe(
+      false,
+    );
+    expect(wantsMeasuredWeight(draft({ yieldQuantity: '2', yieldUnit: 'cups' }), UNITS)).toBe(
+      false,
+    );
+    const weighed = draft({ yieldQuantity: '2', yieldUnit: 'layers', measuredWeight: '900' });
+    expect(wantsMeasuredWeight(weighed, UNITS)).toBe(false);
   });
 });
 

@@ -122,6 +122,9 @@ def replace_body(recipe, **changes):
         'tin_size',
         'source',
         'notes',
+        'servings_low',
+        'servings_high',
+        'measured_weight_g',
     )
     body = {key: recipe[key] for key in keys}
     body |= {'lines': lines, 'steps': steps, 'tags': [{'name': t['name'], 'kind': t['kind']} for t in recipe['tags']]}

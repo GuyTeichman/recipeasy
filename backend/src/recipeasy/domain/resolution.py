@@ -166,10 +166,12 @@ def _patched(recipe: Recipe, variant: Variant, library: Library) -> tuple[Recipe
 def _derived(line: IngredientLine, library: Library) -> IngredientLine:
     ingredient = library.ingredient(line.ingredient_id) if line.ingredient_id is not None else None
     sub_yield: tuple[float | None, str | None] = (None, None)
+    sub_weight = None
     if line.sub_recipe_id is not None:
         sub = _recipe(library, line.sub_recipe_id)
         sub_yield = (sub.yield_quantity, sub.yield_unit)
-    return derive_line(line, ingredient=ingredient, sub_recipe_yield=sub_yield)
+        sub_weight = sub.measured_weight_g
+    return derive_line(line, ingredient=ingredient, sub_recipe_yield=sub_yield, sub_recipe_measured_weight_g=sub_weight)
 
 
 def _missing_reference(operation: Operation, library: Library) -> str | None:

@@ -621,3 +621,86 @@ def test_yield_flag_comes_after_lines_and_before_the_tin():
         ScalingFlag(FlagTarget.RECIPE, 'r-sponge', FlagReason.TIN_SIZE),
         ScalingFlag(FlagTarget.STEP, 's-bake', FlagReason.STEP_NEEDS_REVIEW),
     )
+
+
+# --- servings and a measured weight (#75) -------------------------------------------------------
+
+
+def loaf(**fields) -> Recipe:
+    """Invented sample: a fig loaf making 2 loaves, serving 8-10, weighed at 1200 g."""
+    defaults = {
+        'yield_quantity': 2,
+        'yield_unit': 'loaves',
+        'servings_low': 8,
+        'servings_high': 10,
+        'measured_weight_g': 1200,
+    }
+    return Recipe(id='r-loaf', title='Fig loaf', **(defaults | fields))
+
+
+def test_servings_and_the_measured_weight_scale_with_the_factor():
+    result = scale(loaf(), 1.5, leavening_ingredient_ids=LEAVENERS)
+    # 8-10 servings x 1.5 = 12-15; 1200 g x 1.5 = 1800 g
+    assert (result.recipe.servings_low, result.recipe.servings_high) == (approx(12), approx(15))
+    assert result.recipe.measured_weight_g == approx(1800)
+
+
+def test_scaled_servings_keep_their_fraction_for_display_to_round():
+    result = scale(loaf(servings_high=None), 0.3, leavening_ingredient_ids=LEAVENERS)
+    assert (result.recipe.servings_low, result.recipe.servings_high) == (approx(2.4), None)  # 8 x 0.3
+    assert result.recipe.measured_weight_g == approx(360)  # 1200 x 0.3
+
+
+def test_fractional_servings_are_not_flagged():
+    # Display rounds servings down, so a fraction is never claimed; there is nothing for a cook to review.
+    result = scale(loaf(), 0.3, leavening_ingredient_ids=LEAVENERS)  # 2 loaves x 0.3 = 0.6 loaves: flagged
+    assert result.flags == (ScalingFlag(FlagTarget.RECIPE, 'r-loaf', FlagReason.FRACTIONAL_COUNT),)
+
+
+def test_no_servings_and_no_measured_weight_stay_none():
+    result = scale(cookies(), 2, leavening_ingredient_ids=LEAVENERS)
+    assert (result.recipe.servings_low, result.recipe.servings_high, result.recipe.measured_weight_g) == (
+        None,
+        None,
+        None,
+    )
+
+
+def test_a_measured_weight_out_of_range_raises():
+    with pytest.raises(ScalingError):
+        scale(loaf(measured_weight_g=1e308), 10, leavening_ingredient_ids=LEAVENERS)
+
+
+@pytest.mark.parametrize(
+    ('fields', 'amount', 'unit', 'expected'),
+    [
+        ({}, 1800, 'g', 1.5),  # 1800 g of a 1200 g loaf recipe yielding loaves
+        ({}, 0.6, 'kg', 0.5),  # 600 g / 1200 g
+        ({'yield_quantity': None, 'yield_unit': None, 'yield_label': 'two loaves'}, 300, 'g', 0.25),  # no yield
+        ({'yield_quantity': 1, 'yield_unit': 'l'}, 2400, 'g', 2),  # a volume yield: 2400 / 1200
+        ({'yield_quantity': 1, 'yield_unit': 'kg'}, 1500, 'g', 1.5),  # a weight yield comes first: 1500 / 1000
+    ],
+)
+def test_a_target_weight_of_a_recipe_whose_yield_is_not_a_weight_uses_its_measured_weight(
+    fields, amount, unit, expected
+):
+    result = scale_to_yield(loaf(**fields), amount, unit, leavening_ingredient_ids=LEAVENERS)
+    assert result.factor == approx(expected)
+
+
+def test_a_target_in_the_yields_own_unit_ignores_the_measured_weight():
+    assert scale_to_yield(loaf(), 3, leavening_ingredient_ids=LEAVENERS).factor == approx(1.5)  # 3 / 2 loaves
+
+
+@pytest.mark.parametrize('unit', ['ml', 'cup', 'slices'])
+def test_a_target_volume_or_count_is_not_taken_from_the_measured_weight(unit):
+    with pytest.raises(IncompatibleYieldError):
+        scale_to_yield(loaf(), 500, unit, leavening_ingredient_ids=LEAVENERS)
+
+
+def test_without_a_measured_weight_a_target_weight_of_a_counted_yield_is_still_refused():
+    with pytest.raises(IncompatibleYieldError):
+        scale_to_yield(loaf(measured_weight_g=None), 1800, 'g', leavening_ingredient_ids=LEAVENERS)
+    with pytest.raises(NoYieldError):
+        recipe = loaf(measured_weight_g=None, yield_quantity=None, yield_unit=None)
+        scale_to_yield(recipe, 1800, 'g', leavening_ingredient_ids=LEAVENERS)
