@@ -68,6 +68,9 @@ def replace_body(recipe, **changes):
             'total_time_s',
             'complexity',
             'tin_size',
+            'servings_low',
+            'servings_high',
+            'measured_weight_g',
             'source',
             'notes',
         )

@@ -84,6 +84,9 @@ class IngredientLine:
     # Not compared either: a stored line and the same line as sent by a client must be equal.
     sub_recipe_yield_quantity: float | None = field(default=None, compare=False)
     sub_recipe_yield_unit: str | None = field(default=None, compare=False)
+    # The sub-recipe's measured weight, read the same way: a weight amount of a sub-recipe whose yield is
+    # not a weight ("400 g" of "2 layers") is taken against it.
+    sub_recipe_measured_weight_g: float | None = field(default=None, compare=False)
     # `quantity`/`unit` in grams or millilitres, computed on save by `normalise_line`; both None
     # when that conversion is impossible (unknown unit, missing weight per item).
     normalised_quantity: float | None = None
@@ -166,6 +169,14 @@ class Recipe:
     # The tin or pan the recipe is written for, as free text ("23 cm round"). Its size does not
     # scale with the batch, so scaling flags it rather than changing it.
     tin_size: str | None = None
+    # How many it serves: low alone is one number ("Serves 8"), low and high a range ("Serves 8-10"). Whole
+    # numbers as stored; a scaled recipe holds them multiplied by the factor, which display rounds down
+    # (``display.display_servings``), so a fraction is never claimed as a whole serving.
+    servings_low: float | None = None
+    servings_high: float | None = None
+    # What the whole recipe weighs, in grams, as weighed by the cook ("1.2 kg batter"). It lets a weight of
+    # the recipe be taken when its yield is not a weight ("400 g" of a sponge yielding "2 layers"). Scales.
+    measured_weight_g: float | None = None
     work_time_s: int | None = None
     total_time_s: int | None = None
     complexity: int | None = None  # 1-10
@@ -284,20 +295,27 @@ def normalised_amount(
 
 
 def derive_line(
-    line: IngredientLine, *, ingredient: Ingredient | None, sub_recipe_yield: tuple[float | None, str | None]
+    line: IngredientLine,
+    *,
+    ingredient: Ingredient | None,
+    sub_recipe_yield: tuple[float | None, str | None],
+    sub_recipe_measured_weight_g: float | None = None,
 ) -> IngredientLine:
     """The line with its derived values worked out as saving and reading a recipe work them out.
 
     `ingredient` is the line's ingredient (None for a sub-recipe line) and `sub_recipe_yield` its
-    sub-recipe's yield quantity and unit ((None, None) for an ingredient line). Sets the ingredient
-    name and sub-recipe yield, stores a sub-recipe multiple as MULTIPLE_UNIT (``normalise_multiple``)
-    and recomputes the normalised quantity; whatever derived values the line carried are replaced.
+    sub-recipe's yield quantity and unit ((None, None) for an ingredient line), and
+    `sub_recipe_measured_weight_g` its measured weight. Sets the ingredient name and the sub-recipe's
+    yield and weight, stores a sub-recipe multiple as MULTIPLE_UNIT (``normalise_multiple``) and
+    recomputes the normalised quantity; whatever derived values the line carried are replaced.
     """
+    is_sub = line.sub_recipe_id is not None
     line = replace(
         line,
         ingredient_name=ingredient.name if ingredient is not None else None,
-        sub_recipe_yield_quantity=sub_recipe_yield[0] if line.sub_recipe_id is not None else None,
-        sub_recipe_yield_unit=sub_recipe_yield[1] if line.sub_recipe_id is not None else None,
+        sub_recipe_yield_quantity=sub_recipe_yield[0] if is_sub else None,
+        sub_recipe_yield_unit=sub_recipe_yield[1] if is_sub else None,
+        sub_recipe_measured_weight_g=sub_recipe_measured_weight_g if is_sub else None,
     )
     line = normalise_multiple(line)
     quantity, unit = normalised_amount(line, ingredient)
@@ -322,6 +340,7 @@ def validate_recipe(recipe: Recipe) -> None:
             raise InvalidFieldError((name,), f'{name} must not be blank; leave it out instead')
     if recipe.yield_quantity is not None and recipe.yield_label is not None:
         raise InvalidFieldError(('yield_label',), 'a yield is a quantity and unit or a label, not both')
+    _validate_servings_and_weight(recipe)
     if recipe.work_time_s is not None and recipe.total_time_s is not None and recipe.total_time_s < recipe.work_time_s:
         raise InvalidFieldError(('total_time_s',), 'total time must not be shorter than work time')
     _validate_lines(recipe.lines)
@@ -334,6 +353,19 @@ def validate_recipe(recipe: Recipe) -> None:
         if key in seen:
             raise InvalidFieldError(('tags', index, 'name'), f'tag {tag.name!r} is listed twice')
         seen.add(key)
+
+
+def _validate_servings_and_weight(recipe: Recipe) -> None:
+    low, high, weight = recipe.servings_low, recipe.servings_high, recipe.measured_weight_g
+    for name, value in (('servings_low', low), ('servings_high', high)):
+        if value is not None and not (value > 0 and float(value).is_integer()):
+            raise InvalidFieldError((name,), f'{name} must be a whole number above 0')
+    if high is not None and low is None:
+        raise InvalidFieldError(('servings_high',), 'servings_high needs servings_low: a range has a low end')
+    if high is not None and low is not None and high < low:
+        raise InvalidFieldError(('servings_high',), 'servings_high must not be below servings_low')
+    if weight is not None and not (weight > 0 and math.isfinite(weight)):  # also refuses NaN
+        raise InvalidFieldError(('measured_weight_g',), 'measured_weight_g must be a positive number of grams')
 
 
 def _validate_lines(lines: tuple[IngredientLine, ...]) -> None:

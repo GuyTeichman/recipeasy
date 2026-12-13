@@ -584,3 +584,61 @@ def test_batch_of_a_recipe_yielding_batches_is_a_share_of_its_yield():
     assert tree.recipe.lines[0].quantity == approx(2)
     assert tree.flags == ()  # a share of the yield, so scaled, never an unknown unit
     assert child(tree, 's-stock').factor == approx(1)
+
+
+# --- a measured weight (#75) -----------------------------------------------------------------------
+
+
+def sponge_layers(**fields) -> Recipe:
+    """Invented: a sponge yielding 2 layers, weighed at 1200 g, serving 8."""
+    return Recipe(
+        id='r-layers',
+        title='Sponge layers',
+        yield_quantity=2,
+        yield_unit='layers',
+        measured_weight_g=1200,
+        servings_low=8,
+        lines=(ingredient('sl-flour', 0, 300, 'g', 'flour'), ingredient('sl-eggs', 1, 6, 'egg', 'egg')),
+        **fields,
+    )
+
+
+def trifle(sponge: Recipe) -> Recipe:
+    """Invented: 400 g of the sponge, and 200 g of fruit."""
+    return Recipe(
+        id='r-trifle',
+        title='Trifle',
+        lines=(sub('t-sponge', 0, 400, 'g', sponge), ingredient('t-fruit', 1, 200, 'g', 'raspberries')),
+    )
+
+
+def test_a_weight_of_a_sub_recipe_with_a_counted_yield_scales_through_its_measured_weight():
+    layers = sponge_layers()
+    tree = scale_tree(trifle(layers), 1.5, library(layers), leavening_ingredient_ids=LEAVENERS)
+    assert flags_on(tree, 't-sponge') == ()
+    assert by_id(tree.recipe)['t-sponge'].quantity == approx(600)  # 400 g x 1.5
+    node = child(tree, 't-sponge')
+    assert node.factor == approx(0.5)  # 1.5 x 400/1200 = 0.5 of the sponge
+    assert by_id(node.recipe)['sl-flour'].quantity == approx(150)  # 300 g x 0.5
+    assert by_id(node.recipe)['sl-eggs'].quantity == approx(3)  # 6 eggs x 0.5: whole
+    assert node.recipe.yield_quantity == approx(1)  # 2 layers x 0.5
+    assert node.recipe.measured_weight_g == approx(600)  # 1200 g x 0.5, the 600 g the line asks for
+    assert node.recipe.servings_low == approx(4)  # 8 x 0.5
+
+
+def test_the_measured_weight_comes_from_the_sub_recipe_as_loaded():
+    layers = sponge_layers()
+    heavier = replace(layers, measured_weight_g=1600)  # reweighed since the line was read
+    tree = scale_tree(trifle(layers), 1, library(heavier), leavening_ingredient_ids=LEAVENERS)
+    assert child(tree, 't-sponge').factor == approx(0.25)  # 400 g of 1600 g
+
+
+def test_without_a_measured_weight_the_sub_recipe_is_shown_unscaled_and_flagged():
+    unweighed = replace(sponge_layers(), measured_weight_g=None)
+    tree = scale_tree(trifle(unweighed), 1.5, library(unweighed), leavening_ingredient_ids=LEAVENERS)
+    assert flags_on(tree, 't-sponge') == (
+        ScalingFlag(FlagTarget.LINE, 't-sponge', FlagReason.UNKNOWN_SUB_RECIPE_FACTOR),
+    )
+    node = child(tree, 't-sponge')
+    assert node.factor is None
+    assert node.recipe == unweighed

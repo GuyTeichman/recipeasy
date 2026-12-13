@@ -68,6 +68,7 @@ __all__ = [
     'apply',
     'dump_operations',
     'line_from_body',
+    'meta_overrides',
     'parse_operations',
     'prepare_line_body',
     'upgrade',
@@ -86,6 +87,7 @@ FORMAT_VERSION; a stored patch is upgraded on read and so never needs rewriting 
 # The same bounds the recipe API puts on what a patch may set, so a variant cannot store what its base could not.
 _MAX_DURATION_S = 366 * 24 * 60 * 60
 _MAX_QUANTITY_TEXT = 200
+_MAX_SERVINGS = 10_000
 
 
 def _not_blank(text: str) -> str:
@@ -99,6 +101,7 @@ Id = Annotated[str, Field(pattern=r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 Amount = Annotated[float, Field(gt=0, allow_inf_nan=False)]
 Seconds = Annotated[int, Field(ge=0, le=_MAX_DURATION_S)]
 Complexity = Annotated[int, Field(ge=1, le=10)]
+Servings = Annotated[int, Field(ge=1, le=_MAX_SERVINGS)]
 # What a cook means by rescaling one line: a thousandth to a thousandfold.
 Factor = Annotated[float, Field(ge=0.001, le=1000, allow_inf_nan=False)]
 Text = Annotated[str, AfterValidator(_not_blank)]
@@ -287,6 +290,8 @@ class RemoveTag(_Model):
 class SetMeta(_Model):
     """Override the given metadata fields; one given as null clears it. Fields left out keep the base's value.
 
+    Servings are set as a pair: `servings_low` and `servings_high` both given (high null for one
+    number, both null to clear), so a variant's range is never half its own and half its base's.
     No photo yet: a variant photo comes later, with the variant owning its file (ADR-0003).
     """
 
@@ -294,11 +299,22 @@ class SetMeta(_Model):
     work_time_s: Seconds | None = None
     total_time_s: Seconds | None = None
     complexity: Complexity | None = None
+    servings_low: Servings | None = None
+    servings_high: Servings | None = None
+    measured_weight_g: Amount | None = None
 
     @model_validator(mode='after')
     def _sets_something(self) -> 'SetMeta':
-        if not self.model_fields_set - {'op'}:
-            raise ValueError('set_meta must set at least one of work_time_s, total_time_s, complexity')
+        given = self.model_fields_set - {'op'}
+        if not given:
+            raise ValueError(
+                'set_meta must set at least one of work_time_s, total_time_s, complexity, servings_low and '
+                'servings_high, measured_weight_g'
+            )
+        if ('servings_low' in given) != ('servings_high' in given):
+            raise ValueError('set_meta sets servings_low and servings_high together (high null for one number)')
+        if self.servings_high is not None and (self.servings_low is None or self.servings_high < self.servings_low):
+            raise ValueError('servings_high needs a servings_low no greater than it')
         return self
 
 
@@ -433,6 +449,25 @@ def apply(
     return PatchResult(recipe, tuple(stale))
 
 
+def meta_overrides(operations: Sequence[Operation]) -> dict[str, Any]:
+    """The metadata the patch's set_meta operations override, folded in order exactly as ``apply`` folds them.
+
+    A set_meta always applies (it targets nothing that can go missing), so this is what the resolved
+    variant has wherever a field is a key here; a field not a key is the base's. Lets a check read one
+    field (a measured weight) without resolving the whole recipe.
+    """
+    meta: dict[str, Any] = {}
+    for operation in operations:
+        if isinstance(operation, SetMeta):
+            meta |= _set_fields(operation)
+    return meta
+
+
+def _set_fields(op: 'SetMeta') -> dict[str, Any]:
+    """The fields one set_meta sets: only those it was given, an explicit null kept."""
+    return {name: getattr(op, name) for name in op.model_fields_set - {'op'}}
+
+
 def _find(items: Sequence[IngredientLine] | Sequence[Step], item_id: str) -> int | None:
     return next((index for index, item in enumerate(items) if item.id == item_id), None)
 
@@ -521,7 +556,7 @@ class _Patching:
                 self.tags = [tag for tag in self.tags if tag.id != op.tag_id]
                 return None
             case SetMeta():
-                self.meta |= {name: getattr(op, name) for name in op.model_fields_set - {'op'}}
+                self.meta |= _set_fields(op)
                 return None
         raise TypeError(f'not a patch operation: {op!r}')  # pragma: no cover - the union is closed
 

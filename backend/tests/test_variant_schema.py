@@ -91,8 +91,8 @@ def test_0005_applies_to_a_version_4_database_and_keeps_its_recipes(tmp_path):
     )
     conn.execute('INSERT INTO step_input (recipe_id, step_id, line_id) VALUES (?, ?, ?)', (cake, step, sponge_line))
 
-    assert db.migrate(conn) == [5, 6, 7]  # 0005 variants, 0006 step photos, 0007 step input portions
-    assert db.schema_version(conn) == 7
+    assert db.migrate(conn)[:2] == [5, 6]  # 0005 variants, 0006 step photos; later ones may follow
+    assert db.schema_version(conn) == len(db.load_migrations())
     assert conn.execute('PRAGMA foreign_key_check').fetchall() == []
     assert conn.execute('PRAGMA integrity_check').fetchone()[0] == 'ok'
     assert conn.execute('SELECT count(*) FROM variant').fetchone()[0] == 0

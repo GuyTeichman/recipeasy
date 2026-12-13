@@ -62,6 +62,9 @@ META = (
     'tin_size',
     'source',
     'notes',
+    'servings_low',
+    'servings_high',
+    'measured_weight_g',
 )
 
 

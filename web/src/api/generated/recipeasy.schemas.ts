@@ -509,6 +509,12 @@ export interface RecipeIn {
   complexity?: number | null;
   /** Free text, e.g. "23 cm round" */
   tin_size?: string | null;
+  /** How many it serves; alone it is one number ("Serves 8"), with `servings_high` a range */
+  servings_low?: number | null;
+  /** The high end of a range ("Serves 8-10"); needs `servings_low`, and is at least it */
+  servings_high?: number | null;
+  /** What the whole recipe weighs, in grams. A weight of this recipe asked for by another recipe's line is taken against it when the yield is not a weight ("400 g" of a sponge yielding "2 layers") */
+  measured_weight_g?: number | null;
   source?: string | null;
   notes?: string | null;
   lines?: LineIn[];
@@ -592,6 +598,12 @@ export interface RecipeOut {
   total_time_s: number | null;
   complexity: number | null;
   tin_size: string | null;
+  /** How many it serves; alone it is one number ("Serves 8"), with `servings_high` a range */
+  servings_low: number | null;
+  /** The high end of a range ("Serves 8-10"); needs `servings_low`, and is at least it */
+  servings_high: number | null;
+  /** What the whole recipe weighs, in grams. A weight of this recipe asked for by another recipe's line is taken against it when the yield is not a weight ("400 g" of a sponge yielding "2 layers") */
+  measured_weight_g: number | null;
   /** Where to GET the photo, null when there is none; the query changes with each upload, so a cached copy is never shown for a new photo */
   photo_url: string | null;
   tags: TagOut[];
@@ -654,6 +666,9 @@ export interface RecipeReplace {
   total_time_s: number | null;
   complexity: number | null;
   tin_size: string | null;
+  servings_low: number | null;
+  servings_high: number | null;
+  measured_weight_g: number | null;
   source: string | null;
   notes: string | null;
   lines: LineReplace[];
@@ -676,6 +691,12 @@ export interface RecipeSummaryOut {
   total_time_s: number | null;
   complexity: number | null;
   tin_size: string | null;
+  /** How many it serves; alone it is one number ("Serves 8"), with `servings_high` a range */
+  servings_low: number | null;
+  /** The high end of a range ("Serves 8-10"); needs `servings_low`, and is at least it */
+  servings_high: number | null;
+  /** What the whole recipe weighs, in grams. A weight of this recipe asked for by another recipe's line is taken against it when the yield is not a weight ("400 g" of a sponge yielding "2 layers") */
+  measured_weight_g: number | null;
   /** Where to GET the photo, null when there is none; the query changes with each upload, so a cached copy is never shown for a new photo */
   photo_url: string | null;
   tags: TagOut[];
@@ -703,6 +724,16 @@ export interface RecipeView {
   total_time_s: number | null;
   complexity: number | null;
   tin_size: string | null;
+  /** Scaled, as the arithmetic gives it; show `servings_text` */
+  servings_low: number | null;
+  /** Scaled, as the arithmetic gives it; show `servings_text` */
+  servings_high: number | null;
+  /** How many it serves, to show after 'Serves': whole servings rounded down ('12–15', '12', 'up to 1', 'less than 1'); null if unknown */
+  servings_text: string | null;
+  /** What the whole recipe weighs, scaled; null if not weighed */
+  measured_weight_g: number | null;
+  /** The measured weight to show ('1.2 kg'); null if none */
+  measured_weight_text: string | null;
   /** Where to GET the photo, as on the recipe; null when there is none */
   photo_url: string | null;
   source: string | null;
@@ -722,7 +753,7 @@ export interface ScaledRecipeOut {
   line_id: string | null;
   /** How many times this recipe is made, counted from the top, rounded to 10 significant digits. Null when it cannot be worked out, or the line above has no quantity ('as needed'): the recipe is then shown as stored */
   factor: number | null;
-  /** Its lines and yield scaled by `factor`, rounded to 10 significant digits; steps and tin as stored */
+  /** Its lines, yield and measured weight scaled by `factor`, rounded to 10 significant digits; its servings scaled and rounded down to whole servings, as the view shows them (ends equal once rounded collapse to `servings_low`, `servings_high` null; 0 when under one); steps and tin as stored */
   recipe: RecipeOut;
   /** This recipe's own flags: lines, then yield and tin, then steps */
   flags: ScalingFlagOut[];

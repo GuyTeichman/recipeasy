@@ -1,4 +1,4 @@
-"""Migration 0007 (#76): the portion of a line or earlier step a step input uses, and a version-6 upgrade.
+"""Migration 0008 (#76): the portion of a line or earlier step a step input uses, and a version-6 upgrade.
 
 State is built with plain INSERTs of invented sample data, on a fully migrated database or, for the upgrade,
 on one migrated with only the migrations shipped by version 6.
@@ -59,7 +59,7 @@ def insert_input(conn, recipe_id, step_id, *, line_id=None, from_step_id=None, k
 # ---- upgrade ----
 
 
-def test_0007_upgrades_a_version_6_database_and_keeps_its_step_inputs(tmp_path):
+def test_0008_upgrades_a_version_6_database_and_keeps_its_step_inputs(tmp_path):
     # Plain SQL, as version 6 wrote it: no portion columns yet.
     conn = migrated_to_version_6(tmp_path)
     recipe_id, line_id, first, second = insert_recipe(conn)
@@ -68,9 +68,9 @@ def test_0007_upgrades_a_version_6_database_and_keeps_its_step_inputs(tmp_path):
         [(recipe_id, first, line_id, None), (recipe_id, second, line_id, None), (recipe_id, second, None, first)],
     )
 
-    assert db.migrate(conn) == [7]
+    assert db.migrate(conn)[:2] == [7, 8]  # 0007 servings, 0008 step input portions; later ones may follow
 
-    assert db.schema_version(conn) == 7
+    assert db.schema_version(conn) == len(db.load_migrations())
     assert conn.execute('PRAGMA foreign_key_check').fetchall() == []
     rows = conn.execute('SELECT portion_kind, portion_value FROM step_input ORDER BY rowid').fetchall()
     assert [tuple(row) for row in rows] == [(None, None)] * 3  # no portion: the whole, as before

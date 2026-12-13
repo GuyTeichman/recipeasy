@@ -24,6 +24,7 @@ from recipeasy.domain.display import (
     display_line,
     display_multiple,
     display_quantity,
+    display_servings,
 )
 from recipeasy.domain.portions import fraction_text, portion_share
 from recipeasy.domain.recipe import IngredientLine, Portion, Recipe, asks_for_multiple
@@ -128,6 +129,14 @@ class RecipeView(BaseModel):
     total_time_s: int | None
     complexity: int | None
     tin_size: str | None
+    servings_low: float | None = Field(description='Scaled, as the arithmetic gives it; show `servings_text`')
+    servings_high: float | None = Field(description='Scaled, as the arithmetic gives it; show `servings_text`')
+    servings_text: str | None = Field(
+        description="How many it serves, to show after 'Serves': whole servings rounded down ('12–15', '12', "
+        "'up to 1', 'less than 1'); null if unknown"
+    )
+    measured_weight_g: float | None = Field(description='What the whole recipe weighs, scaled; null if not weighed')
+    measured_weight_text: str | None = Field(description="The measured weight to show ('1.2 kg'); null if none")
     photo_url: str | None = Field(description='Where to GET the photo, as on the recipe; null when there is none')
     source: str | None
     notes: str | None
@@ -187,6 +196,11 @@ def view_recipe(
         total_time_s=scaled.total_time_s,
         complexity=scaled.complexity,
         tin_size=scaled.tin_size,
+        servings_low=scaled.servings_low,
+        servings_high=scaled.servings_high,
+        servings_text=display_servings(scaled.servings_low, scaled.servings_high),
+        measured_weight_g=scaled.measured_weight_g,
+        measured_weight_text=_weight_text(scaled.measured_weight_g),
         photo_url=photo_url_of(scaled),
         source=scaled.source,
         notes=scaled.notes,
@@ -348,6 +362,13 @@ def _yield_text(recipe: Recipe) -> str | None:
         return f'{_number(recipe.yield_quantity)} {recipe.yield_unit}'
     # As entered: a yield has no single ingredient whose density could convert it.
     return display_quantity(Quantity(recipe.yield_quantity, unit), DisplayPreference.AS_ENTERED).text
+
+
+def _weight_text(grams: float | None) -> str | None:
+    """A measured weight rounded like any weight ('950 g', '1.2 kg'); None when the recipe was not weighed."""
+    if grams is None:
+        return None
+    return display_quantity(Quantity(grams, get_unit('g')), DisplayPreference.AS_ENTERED).text
 
 
 def _number(value: float | None) -> str:

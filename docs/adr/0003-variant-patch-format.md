@@ -33,13 +33,17 @@ stored form is a compatibility contract that is hard to change once real variant
   | `add_step` | `step` (with its minted `id`), `after_step_id` (null = first) | |
   | `remove_step` | `step_id` | later steps' inputs from it are dropped, with their portions |
   | `add_tag` / `remove_tag` | `tag_id` | a manual tag; adding one the base has, or removing one it lacks, changes nothing |
-  | `set_meta` | at least one of `work_time_s`, `total_time_s`, `complexity` (null clears) | step photos go with their step |
+  | `set_meta` | at least one of `work_time_s`, `total_time_s`, `complexity`, `servings_low` + `servings_high`, `measured_weight_g` (null clears) | servings are set as a pair, both given (`servings_high` null for one number, both null to clear), with high at least low, so a variant's range never mixes its own end with its base's; step photos go with their step |
 
   A `line` holds the fields a person enters (`group_label`, `quantity_text`, `quantity`, `unit`,
   `item_size`, `ingredient_id` or `sub_recipe_id`, `optional`, `prep_note`). Derived values (grams,
   ingredient name, sub-recipe yield) are left out and worked out at resolution, as for the base's own
   lines. So is a sub-recipe variant: a patch chooses one only with `switch_sub_variant`, which checks
   that the variant belongs to the line's sub-recipe. That gives one place to check it, not two.
+- **v1 grew once before release.** `set_meta`'s servings and measured weight (#75) were added to
+  v1 in place, not as v2: no variant had been released, so no stored v1 patch can mean anything
+  else. Every earlier v1 operation parses and dumps unchanged. From the first release on, a new
+  field is a new version, as below.
 - **A variant photo comes later.** Format v1 cannot override the recipe photo. The approved plan had
   `set_meta.photo`, but nothing uploads a variant photo yet, and a variant pointing at a path it does
   not own would see that file swept as an orphan, or deleted with the recipe photo it shadows. When it
@@ -122,6 +126,7 @@ function. Some deletes are refused (409, naming what still uses the thing):
 - a recipe or ingredient that a variant's line body uses. That use is found with `json_each` over
   `operations`, so a new format version that moves these fields must update that query too.
 
-A sub-recipe's yield change that strands a patch's amount line is refused too, naming the variant. These
+A sub-recipe's yield change that strands a patch's amount line is refused too, naming the variant, and so
+is removing the measured weight such a line's amount relies on. These
 queries read each element through the parent array, so a malformed element gives NULL instead of failing. A line's variant must belong to the line's sub-recipe. `ADD COLUMN` cannot add a composite
 foreign key, so triggers in 0005 enforce this, and the repository checks it first to name the field.

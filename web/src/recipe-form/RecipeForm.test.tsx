@@ -744,3 +744,73 @@ describe('step input portions', () => {
     expect(field).not.toHaveAttribute('aria-invalid');
   });
 });
+
+describe('RecipeForm: servings and measured weight', () => {
+  const NUDGE = 'Weigh what it makes, so it can be used by amount in other recipes.';
+
+  it('saves one number of servings, a range, and a measured weight', async () => {
+    const onSubmit = renderForm({ ...flapjack(), yieldQuantity: '12', yieldUnit: 'bars' });
+
+    fireEvent.change(screen.getByLabelText('Serves'), { target: { value: '12' } });
+    fireEvent.change(screen.getByLabelText('Serves up to (optional)'), { target: { value: '16' } });
+    fireEvent.change(screen.getByLabelText('Weighs (g)'), { target: { value: '640' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+    const body = saved(onSubmit);
+    expect([body.servings_low, body.servings_high, body.measured_weight_g]).toEqual([12, 16, 640]);
+  });
+
+  it('nudges to weigh a recipe whose yield is not a weight or volume, until it is weighed', () => {
+    renderForm({ ...flapjack(), yieldQuantity: '12', yieldUnit: 'bars' });
+    const weight = screen.getByLabelText('Weighs (g)');
+    expect(weight).toHaveAccessibleDescription(NUDGE);
+
+    fireEvent.change(weight, { target: { value: '640' } });
+    expect(screen.queryByText(NUDGE)).not.toBeInTheDocument();
+  });
+
+  it('does not nudge when the yield is already a weight', () => {
+    renderForm({ ...flapjack(), yieldQuantity: '640', yieldUnit: 'g' });
+    expect(screen.queryByText(NUDGE)).not.toBeInTheDocument();
+  });
+
+  it('says a high end of servings needs a low one, on the low input', () => {
+    const onSubmit = renderForm(flapjack());
+
+    fireEvent.change(screen.getByLabelText('Serves up to (optional)'), { target: { value: '16' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    const low = screen.getByLabelText('Serves');
+    expect(low).toHaveAttribute('aria-invalid', 'true');
+    expect(low).toHaveAccessibleDescription('Enter the low end too, or move this number there.');
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("shows the server's refusal of a measured weight on its input", async () => {
+    const refuse = vi.fn<Submit>(async () => {
+      throw Object.assign(new Error(), {
+        status: 422,
+        info: {
+          detail: [
+            {
+              type: 'value_error',
+              loc: ['body', 'measured_weight_g'],
+              msg: 'measured_weight_g must be a positive number of grams',
+            },
+          ],
+        },
+      });
+    });
+    renderForm(flapjack(), refuse);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    const weight = screen.getByLabelText('Weighs (g)');
+    await waitFor(() => expect(weight).toHaveAttribute('aria-invalid', 'true'));
+    // The error, then the nudge: the flapjack's yield is no weight, and nothing is weighed yet.
+    expect(weight).toHaveAccessibleDescription(
+      'Measured_weight_g must be a positive number of grams. Weigh what it makes, so it can be used by amount in other recipes.',
+    );
+  });
+});

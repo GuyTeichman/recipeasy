@@ -3014,6 +3014,47 @@
             "title": "Tin Size",
             "description": "Free text, e.g. \"23 cm round\""
           },
+          "servings_low": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 10000.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Servings Low",
+            "description": "How many it serves; alone it is one number (\"Serves 8\"), with `servings_high` a range"
+          },
+          "servings_high": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 10000.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Servings High",
+            "description": "The high end of a range (\"Serves 8-10\"); needs `servings_low`, and is at least it"
+          },
+          "measured_weight_g": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measured Weight G",
+            "description": "What the whole recipe weighs, in grams. A weight of this recipe asked for by another recipe's line is taken against it when the yield is not a weight (\"400 g\" of a sponge yielding \"2 layers\")"
+          },
           "source": {
             "anyOf": [
               {
@@ -3165,6 +3206,42 @@
             ],
             "title": "Tin Size"
           },
+          "servings_low": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Servings Low",
+            "description": "How many it serves; alone it is one number (\"Serves 8\"), with `servings_high` a range"
+          },
+          "servings_high": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Servings High",
+            "description": "The high end of a range (\"Serves 8-10\"); needs `servings_low`, and is at least it"
+          },
+          "measured_weight_g": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measured Weight G",
+            "description": "What the whole recipe weighs, in grams. A weight of this recipe asked for by another recipe's line is taken against it when the yield is not a weight (\"400 g\" of a sponge yielding \"2 layers\")"
+          },
           "photo_url": {
             "anyOf": [
               {
@@ -3249,6 +3326,9 @@
           "total_time_s",
           "complexity",
           "tin_size",
+          "servings_low",
+          "servings_high",
+          "measured_weight_g",
           "photo_url",
           "tags",
           "created_at",
@@ -3363,6 +3443,44 @@
             ],
             "title": "Tin Size"
           },
+          "servings_low": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 10000.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Servings Low"
+          },
+          "servings_high": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 10000.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Servings High"
+          },
+          "measured_weight_g": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measured Weight G"
+          },
           "source": {
             "anyOf": [
               {
@@ -3419,6 +3537,9 @@
           "total_time_s",
           "complexity",
           "tin_size",
+          "servings_low",
+          "servings_high",
+          "measured_weight_g",
           "source",
           "notes",
           "lines",
@@ -3527,6 +3648,42 @@
             ],
             "title": "Tin Size"
           },
+          "servings_low": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Servings Low",
+            "description": "How many it serves; alone it is one number (\"Serves 8\"), with `servings_high` a range"
+          },
+          "servings_high": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Servings High",
+            "description": "The high end of a range (\"Serves 8-10\"); needs `servings_low`, and is at least it"
+          },
+          "measured_weight_g": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measured Weight G",
+            "description": "What the whole recipe weighs, in grams. A weight of this recipe asked for by another recipe's line is taken against it when the yield is not a weight (\"400 g\" of a sponge yielding \"2 layers\")"
+          },
           "photo_url": {
             "anyOf": [
               {
@@ -3567,6 +3724,9 @@
           "total_time_s",
           "complexity",
           "tin_size",
+          "servings_low",
+          "servings_high",
+          "measured_weight_g",
           "photo_url",
           "tags",
           "created_at",
@@ -3694,6 +3854,66 @@
             ],
             "title": "Tin Size"
           },
+          "servings_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Servings Low",
+            "description": "Scaled, as the arithmetic gives it; show `servings_text`"
+          },
+          "servings_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Servings High",
+            "description": "Scaled, as the arithmetic gives it; show `servings_text`"
+          },
+          "servings_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Servings Text",
+            "description": "How many it serves, to show after 'Serves': whole servings rounded down ('12–15', '12', 'up to 1', 'less than 1'); null if unknown"
+          },
+          "measured_weight_g": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measured Weight G",
+            "description": "What the whole recipe weighs, scaled; null if not weighed"
+          },
+          "measured_weight_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measured Weight Text",
+            "description": "The measured weight to show ('1.2 kg'); null if none"
+          },
           "photo_url": {
             "anyOf": [
               {
@@ -3773,6 +3993,11 @@
           "total_time_s",
           "complexity",
           "tin_size",
+          "servings_low",
+          "servings_high",
+          "servings_text",
+          "measured_weight_g",
+          "measured_weight_text",
           "photo_url",
           "source",
           "notes",
@@ -3813,7 +4038,7 @@
           },
           "recipe": {
             "$ref": "#/components/schemas/RecipeOut",
-            "description": "Its lines and yield scaled by `factor`, rounded to 10 significant digits; steps and tin as stored"
+            "description": "Its lines, yield and measured weight scaled by `factor`, rounded to 10 significant digits; its servings scaled and rounded down to whole servings, as the view shows them (ends equal once rounded collapse to `servings_low`, `servings_high` null; 0 when under one); steps and tin as stored"
           },
           "flags": {
             "items": {

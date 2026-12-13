@@ -11,14 +11,15 @@ with the step's id, and a step deleted takes its photos with it.
 import json
 import math
 import sqlite3
-from collections.abc import Collection, Iterable
-from dataclasses import replace
+from collections.abc import Callable, Collection, Iterable, Sequence
+from dataclasses import dataclass, replace
 from typing import NamedTuple
 
 from recipeasy import db
 from recipeasy.domain.catalogue import Tag
 from recipeasy.domain.errors import CycleError, InUseError, InvalidFieldError, LimitReachedError, NotFoundError
 from recipeasy.domain.names import name_key
+from recipeasy.domain.patch import Operation, meta_overrides, parse_operations
 from recipeasy.domain.recipe import (
     IngredientLine,
     Portion,
@@ -29,7 +30,7 @@ from recipeasy.domain.recipe import (
     normalise_multiple,
     validate_recipe,
 )
-from recipeasy.domain.scaling import IncompatibleYieldError, NoYieldError, sub_recipe_factor
+from recipeasy.domain.scaling import IncompatibleYieldError, NoYieldError, is_weight_unit, sub_recipe_factor
 from recipeasy.repositories import catalogue, patch_uses, variant_review
 from recipeasy.repositories.lines import normalised_columns
 
@@ -44,6 +45,9 @@ _WRITABLE = (
     'total_time_s',
     'complexity',
     'tin_size',
+    'servings_low',
+    'servings_high',
+    'measured_weight_g',
     'source',
     'notes',
 )
@@ -486,87 +490,265 @@ def _check_sub_recipe_amounts(conn: sqlite3.Connection, recipe: Recipe) -> None:
 
 
 def _check_sub_recipe_amount(conn: sqlite3.Connection, line: IngredientLine, loc: tuple[str | int, ...]) -> None:
-    """A sub-recipe line takes a multiple, an amount its sub-recipe's yield converts to, or nothing ("as needed")."""
+    """A sub-recipe line takes a multiple, an amount its sub-recipe's yield (or, for a weight, its measured weight)
+    converts to, or nothing ("as needed")."""
     if line.sub_recipe_id is None:
         return
     sub = conn.execute(
-        'SELECT title, yield_quantity, yield_unit FROM recipe WHERE id = ?', (line.sub_recipe_id,)
+        'SELECT title, yield_quantity, yield_unit, measured_weight_g FROM recipe WHERE id = ?', (line.sub_recipe_id,)
     ).fetchone()
-    problem = _amount_problem(line.quantity, line.unit, sub['title'], sub['yield_quantity'], sub['yield_unit'])
+    weight = variant_measured_weight(conn, line.sub_recipe_variant_id, sub['measured_weight_g'])
+    problem = _amount_problem(line.quantity, line.unit, sub['title'], sub['yield_quantity'], sub['yield_unit'], weight)
     if problem is not None:
         field, message = problem
         raise InvalidFieldError((*loc, field), message)
 
 
-def _check_yield_still_serves_users(conn: sqlite3.Connection, recipe: Recipe) -> None:
-    """Refuse a yield change that strands an amount line: it converted before and no longer does.
+def variant_measured_weight(
+    conn: sqlite3.Connection,
+    variant_id: str | None,
+    base_weight: float | None,
+    operations: Sequence[Operation] | None = None,
+) -> float | None:
+    """The measured weight of a sub-recipe as its variant `variant_id` resolves it (None: the sub-recipe itself).
 
-    The line may be another recipe's, or in a variant's patch (named "variant 'name' of 'base title'").
+    The base's `base_weight`, unless the variant's set_meta overrides it, folded as resolution folds it
+    (``patch.meta_overrides``). `operations` are the variant's, read from the database when not given; a
+    variant that is gone, or whose stored patch cannot be read, is taken as its base.
     """
-    old = conn.execute('SELECT yield_quantity, yield_unit FROM recipe WHERE id = ?', (recipe.id,)).fetchone()
-    old_yield = (old['yield_quantity'], old['yield_unit'])
-    if old_yield == (recipe.yield_quantity, recipe.yield_unit):
-        return  # an edit that keeps the yield never blocks on a line stranded before this rule
-    users = conn.execute(
-        'SELECT r.title AS user, l.quantity, l.unit FROM ingredient_line l JOIN recipe r ON r.id = l.recipe_id '
-        'WHERE l.sub_recipe_id = ?',
-        (recipe.id,),
-    ).fetchall()
-    # Patch line bodies, read through the parent array so an element that is no object gives NULLs.
-    patch_users = conn.execute(
-        'SELECT v.name, b.title, '
-        "json_extract(v.operations, o.fullkey || '.line.quantity') AS quantity, "
-        "json_extract(v.operations, o.fullkey || '.line.unit') AS unit "
-        'FROM variant v JOIN recipe b ON b.id = v.base_recipe_id, json_each(v.operations) AS o '
-        "WHERE json_extract(v.operations, o.fullkey || '.op') IN ('add_line', 'replace_line') "
-        "AND json_extract(v.operations, o.fullkey || '.line.sub_recipe_id') = ?",
-        (recipe.id,),
-    ).fetchall()
+    if variant_id is None:
+        return base_weight
+    if operations is None:
+        row = conn.execute('SELECT format_version, operations FROM variant WHERE id = ?', (variant_id,)).fetchone()
+        if row is None:
+            return base_weight
+        try:
+            operations = parse_operations(json.loads(row['operations']), row['format_version'])
+        except ValueError:  # InvalidFieldError, or JSON that is no patch: never block a check on corrupt data
+            return base_weight
+    return meta_overrides(operations).get('measured_weight_g', base_weight)
 
-    def stranded(rows: list[tuple[str, sqlite3.Row]]) -> list[str]:
-        return sorted(
-            {
-                user
-                for user, row in rows
-                if _amount_problem(row['quantity'], row['unit'], recipe.title, *old_yield) is None
-                and _amount_problem(
-                    row['quantity'], row['unit'], recipe.title, recipe.yield_quantity, recipe.yield_unit
-                )
-            }
+
+@dataclass(frozen=True)
+class _AmountUser:
+    """A line asking for an amount of a recipe: whose it is, its amount, and the variant of the recipe it takes."""
+
+    name: str  # "'Trifle'", or "variant 'Light' of 'Cake'"
+    in_variant: bool
+    quantity: float | None
+    unit: str | None
+    variant_id: str | None
+
+
+# A patch's switch_sub_variant, with the stored line it switches (its amount) and the variant it switches to.
+# Elements are read through the parent array, so one that is no object gives NULLs.
+_SWITCHES = """
+SELECT v.name, b.title, l.quantity, l.unit, l.sub_recipe_id,
+       json_extract(v.operations, o.fullkey || '.variant_id') AS switch_to
+FROM variant v JOIN recipe b ON b.id = v.base_recipe_id, json_each(v.operations) AS o
+JOIN ingredient_line l ON l.id = json_extract(v.operations, o.fullkey || '.line_id')
+WHERE json_extract(v.operations, o.fullkey || '.op') = 'switch_sub_variant'
+"""
+
+
+def _amount_users(conn: sqlite3.Connection, recipe_id: str) -> list[_AmountUser]:
+    """Every line asking for an amount of the recipe `recipe_id`, of any of its variants or of itself."""
+    users = [
+        _AmountUser(repr(row['title']), False, row['quantity'], row['unit'], row['sub_recipe_variant_id'])
+        for row in conn.execute(
+            'SELECT r.title, l.quantity, l.unit, l.sub_recipe_variant_id FROM ingredient_line l '
+            'JOIN recipe r ON r.id = l.recipe_id WHERE l.sub_recipe_id = ?',
+            (recipe_id,),
         )
+    ]
+    # Patch line bodies name no variant: a patch chooses one only with switch_sub_variant.
+    users += [
+        _AmountUser(f'variant {row["name"]!r} of {row["title"]!r}', True, row['quantity'], row['unit'], None)
+        for row in conn.execute(
+            'SELECT v.name, b.title, '
+            "json_extract(v.operations, o.fullkey || '.line.quantity') AS quantity, "
+            "json_extract(v.operations, o.fullkey || '.line.unit') AS unit "
+            'FROM variant v JOIN recipe b ON b.id = v.base_recipe_id, json_each(v.operations) AS o '
+            "WHERE json_extract(v.operations, o.fullkey || '.op') IN ('add_line', 'replace_line') "
+            "AND json_extract(v.operations, o.fullkey || '.line.sub_recipe_id') = ?",
+            (recipe_id,),
+        )
+    ]
+    users += [
+        _AmountUser(
+            f'variant {row["name"]!r} of {row["title"]!r}', True, row['quantity'], row['unit'], row['switch_to']
+        )
+        for row in conn.execute(f'{_SWITCHES} AND l.sub_recipe_id = ?', (recipe_id,))
+    ]
+    return users
 
-    recipes = [repr(title) for title in stranded([(row['user'], row) for row in users])]
-    variants = stranded([(f'variant {row["name"]!r} of {row["title"]!r}', row) for row in patch_users])
-    if not recipes and not variants:
+
+def _variant_users(conn: sqlite3.Connection, variant_id: str) -> list[_AmountUser]:
+    """Every line asking for an amount of the variant `variant_id`: lines choosing it, and patches switching to it."""
+    users = [
+        _AmountUser(repr(row['title']), False, row['quantity'], row['unit'], variant_id)
+        for row in conn.execute(
+            'SELECT r.title, l.quantity, l.unit FROM ingredient_line l JOIN recipe r ON r.id = l.recipe_id '
+            'WHERE l.sub_recipe_variant_id = ?',
+            (variant_id,),
+        )
+    ]
+    users += [
+        _AmountUser(f'variant {row["name"]!r} of {row["title"]!r}', True, row['quantity'], row['unit'], variant_id)
+        for row in conn.execute(
+            f"{_SWITCHES} AND json_extract(v.operations, o.fullkey || '.variant_id') = ?", (variant_id,)
+        )
+    ]
+    return users
+
+
+Yield = tuple[float | None, str | None, Callable[[_AmountUser], float | None]]
+"""A yield quantity and unit, and the measured weight a given user's line takes the recipe at."""
+
+
+def _stranded(users: list[_AmountUser], title: str, old: Yield, new: Yield) -> list[_AmountUser]:
+    """The users whose amount converted under `old` and no longer does under `new`."""
+
+    def problem(user: _AmountUser, yield_: Yield) -> tuple[str, str] | None:
+        quantity, unit = user.quantity, user.unit
+        return _amount_problem(quantity, unit, title, yield_[0], yield_[1], yield_[2](user))
+
+    return [user for user in users if problem(user, old) is None and problem(user, new) is not None]
+
+
+def _refuse_stranding(stranded: list[_AmountUser], what: str, changed: str, *, weigh: str | None) -> None:
+    """Raise InUseError naming the stranded users, in order; `weigh` names what a measured weight would serve."""
+    if not stranded:
         return
-    names = ', '.join(recipes + variants)
-    count = len(recipes) + len(variants)
+    names = sorted({user.name for user in stranded if not user.in_variant})
+    names += sorted({user.name for user in stranded if user.in_variant})
+    count = len(names)
     takes = 'takes' if count == 1 else 'take'
-    if not variants:
+    if not any(user.in_variant for user in stranded):
         which = 'that recipe' if count == 1 else 'those recipes'
     else:
         which = 'it' if count == 1 else 'them'
+    # A weight amount converts through a measured weight whatever the yield: say so when that would help.
+    hint = ''
+    if weigh is not None and any(is_weight_unit(user.unit) for user in stranded):
+        hint = f', or give {weigh} a measured weight'
     raise InUseError(
-        f'{names} {takes} an amount of {recipe.title!r} that its new yield cannot be converted to or scaled '
-        f'from; change {which} first (a multiple, unit "x", works with any yield)'
+        f'{", ".join(names)} {takes} an amount of {what} that its new {changed} cannot be converted to or scaled '
+        f'from; change {which} first (a multiple, unit "x", works with any yield){hint}'
     )
 
 
+def _check_yield_still_serves_users(conn: sqlite3.Connection, recipe: Recipe) -> None:
+    """Refuse a yield or measured weight change that strands an amount line: it converted before and no longer does.
+
+    The line may be another recipe's, or in a variant's patch (named "variant 'name' of 'base title'"), as a
+    line body or a line it switches to one of this recipe's variants. A weight amount of a recipe whose
+    yield is not a weight relies on its measured weight, so removing that is refused the same way; a line
+    whose chosen variant sets its own weight does not rely on the base's.
+    """
+    old = conn.execute(
+        'SELECT yield_quantity, yield_unit, measured_weight_g FROM recipe WHERE id = ?', (recipe.id,)
+    ).fetchone()
+    old_weight, new_weight = old['measured_weight_g'], recipe.measured_weight_g
+    old_yield = (old['yield_quantity'], old['yield_unit'])
+    new_yield = (recipe.yield_quantity, recipe.yield_unit)
+    if (*old_yield, old_weight) == (*new_yield, new_weight):
+        return  # an edit that keeps the yield never blocks on a line stranded before this rule
+
+    def weight(base_weight: float | None) -> Callable[[_AmountUser], float | None]:
+        return lambda user: variant_measured_weight(conn, user.variant_id, base_weight)
+
+    stranded = _stranded(
+        _amount_users(conn, recipe.id),
+        recipe.title,
+        (*old_yield, weight(old_weight)),
+        (*new_yield, weight(new_weight)),
+    )
+    changed = (('yield', old_yield != new_yield), ('measured weight', old_weight != new_weight))
+    what = ' and '.join(name for name, differs in changed if differs)
+    weigh = repr(recipe.title) if new_weight is None else None
+    _refuse_stranding(stranded, repr(recipe.title), what, weigh=weigh)
+
+
+def check_variant_weight_still_serves_users(
+    conn: sqlite3.Connection, variant_id: str, name: str, old: Sequence[Operation], new: Sequence[Operation]
+) -> None:
+    """Refuse a variant edit whose new measured weight strands an amount line that takes that variant.
+
+    The line may choose the variant itself, or be switched to it by another variant's patch. InUseError names them.
+    """
+    base = conn.execute(
+        'SELECT r.title, r.yield_quantity, r.yield_unit, r.measured_weight_g FROM variant v '
+        'JOIN recipe r ON r.id = v.base_recipe_id WHERE v.id = ?',
+        (variant_id,),
+    ).fetchone()
+    old_weight = variant_measured_weight(conn, variant_id, base['measured_weight_g'], old)
+    new_weight = variant_measured_weight(conn, variant_id, base['measured_weight_g'], new)
+    if old_weight == new_weight:
+        return
+    yield_ = (base['yield_quantity'], base['yield_unit'])
+    title = f'variant {name!r} of {base["title"]!r}'
+    stranded = _stranded(
+        _variant_users(conn, variant_id),
+        base['title'],
+        (*yield_, lambda _: old_weight),
+        (*yield_, lambda _: new_weight),
+    )
+    _refuse_stranding(stranded, title, 'measured weight', weigh=None)
+
+
+def check_switch_amount(
+    conn: sqlite3.Connection, base_recipe_id: str, line_id: str, switch_to: str | None, loc: tuple[str | int, ...]
+) -> None:
+    """Refuse switching a stored amount line of `base_recipe_id` to a variant its amount cannot be taken from.
+
+    Nothing is checked when the line is gone or names another recipe: resolution reports that switch as stale.
+    """
+    line = conn.execute(
+        'SELECT l.quantity, l.unit, l.sub_recipe_id, s.title, s.yield_quantity, s.yield_unit, s.measured_weight_g '
+        'FROM ingredient_line l JOIN recipe s ON s.id = l.sub_recipe_id WHERE l.id = ? AND l.recipe_id = ?',
+        (line_id, base_recipe_id),
+    ).fetchone()
+    if line is None:
+        return
+    if switch_to is not None:
+        target = conn.execute('SELECT base_recipe_id FROM variant WHERE id = ?', (switch_to,)).fetchone()
+        if target is None or target['base_recipe_id'] != line['sub_recipe_id']:
+            return
+    weight = variant_measured_weight(conn, switch_to, line['measured_weight_g'])
+    problem = _amount_problem(
+        line['quantity'], line['unit'], line['title'], line['yield_quantity'], line['yield_unit'], weight
+    )
+    if problem is not None:
+        raise InvalidFieldError(loc, problem[1])
+
+
 def _amount_problem(
-    quantity: float | None, unit: str | None, title: str, yield_quantity: float | None, yield_unit: str | None
+    quantity: float | None,
+    unit: str | None,
+    title: str,
+    yield_quantity: float | None,
+    yield_unit: str | None,
+    measured_weight_g: float | None,
 ) -> tuple[str, str] | None:
     """The field at fault and why `quantity` `unit` of the sub-recipe `title` has no factor; None if it has one."""
     if quantity is None:
         return None  # "as needed": no amount, so no factor to lose
     amount = f'{quantity:g} {unit}' if unit is not None and unit.strip() else f'{quantity:g}'
+    # A weight would convert through a measured weight, which the sub-recipe does not have (yet).
+    weigh = f', or give {title!r} a measured weight' if is_weight_unit(unit) else ''
     try:
-        factor = sub_recipe_factor(quantity, unit, yield_quantity=yield_quantity, yield_unit=yield_unit)
+        factor = sub_recipe_factor(
+            quantity, unit, yield_quantity=yield_quantity, yield_unit=yield_unit, measured_weight_g=measured_weight_g
+        )
     except NoYieldError:
-        return 'unit', f'{title!r} has no yield quantity to take {amount} from; ask for a multiple (unit "x") instead'
+        return 'unit', (
+            f'{title!r} has no yield quantity to take {amount} from; ask for a multiple (unit "x") instead{weigh}'
+        )
     except IncompatibleYieldError:
         return 'unit', (
             f'{title!r} yields {yield_quantity:g} {yield_unit}, which {amount} cannot be converted to without '
-            f'guessing; ask for a multiple (unit "x") or an amount in {yield_unit}'
+            f'guessing; ask for a multiple (unit "x") or an amount in {yield_unit}{weigh}'
         )
     # A factor of infinity or 0 (1e10 cups of a 1e-300 cup yield) is no number of batches to scale by.
     if not (factor > 0 and math.isfinite(factor)):
@@ -699,7 +881,8 @@ def _load_recipes(conn: sqlite3.Connection, where: str, params: tuple) -> list[R
     lines = _group(
         conn.execute(
             f'SELECT l.*, i.name AS ingredient_name, s.yield_quantity AS sub_recipe_yield_quantity, '
-            f's.yield_unit AS sub_recipe_yield_unit FROM ingredient_line l '
+            f's.yield_unit AS sub_recipe_yield_unit, s.measured_weight_g AS sub_recipe_measured_weight_g '
+            f'FROM ingredient_line l '
             f'LEFT JOIN ingredient i ON i.id = l.ingredient_id LEFT JOIN recipe s ON s.id = l.sub_recipe_id '
             f'WHERE l.{in_recipes} ORDER BY l.position',
             (ids,),
@@ -734,7 +917,7 @@ def _load_recipes(conn: sqlite3.Connection, where: str, params: tuple) -> list[R
             photo=row['photo'],
             created_at=row['created_at'],
             updated_at=row['updated_at'],
-            lines=tuple(_line(line) for line in lines.get(row['id'], [])),
+            lines=tuple(_line(conn, line) for line in lines.get(row['id'], [])),
             steps=tuple(
                 _step(step, inputs.get(step['id'], _Inputs([], [], [])), step_photos.get(step['id'], []))
                 for step in steps.get(row['id'], [])
@@ -752,7 +935,9 @@ def _group(rows: Iterable[sqlite3.Row]) -> dict[str, list[sqlite3.Row]]:
     return grouped
 
 
-def _line(row: sqlite3.Row) -> IngredientLine:
+def _line(conn: sqlite3.Connection, row: sqlite3.Row) -> IngredientLine:
+    # A line choosing a variant takes that variant's measured weight, as scaling the resolved tree does.
+    weight = variant_measured_weight(conn, row['sub_recipe_variant_id'], row['sub_recipe_measured_weight_g'])
     return IngredientLine(
         id=row['id'],
         position=row['position'],
@@ -769,6 +954,7 @@ def _line(row: sqlite3.Row) -> IngredientLine:
         sub_recipe_variant_id=row['sub_recipe_variant_id'],
         sub_recipe_yield_quantity=row['sub_recipe_yield_quantity'],
         sub_recipe_yield_unit=row['sub_recipe_yield_unit'],
+        sub_recipe_measured_weight_g=weight,
         optional=bool(row['optional']),
         prep_note=row['prep_note'],
     )
