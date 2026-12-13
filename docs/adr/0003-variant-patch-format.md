@@ -106,7 +106,8 @@ nothing. That is detected and surfaced as `needs_review` (#29), never silently d
 of a v1 operation is frozen: changing it, or adding a field, is a new format version with an upgrade
 function. Some deletes are refused (409, naming what still uses the thing):
 - a base that has variants;
-- a variant a recipe line uses;
+- a variant a recipe line uses, or another variant's patch switches to (#29: its switch would go
+  stale with no save to mark that variant);
 - a recipe or ingredient that a variant's line body uses. That use is found with `json_each` over
   `operations`, so a new format version that moves these fields must update that query too.
 

@@ -128,8 +128,19 @@ A variant is resolved by applying its patch to the base, then resolving each sub
   Applying a patch skips any operation whose target is gone (a line, step, tag or sub-recipe variant,
   or an ingredient or sub-recipe a patched line names) and reports it; the rest of the patch still
   applies. Resolution reports stale operations per variant across the whole tree, sub-recipe variants
-  included; recording the status is a separate step.
-- A variant in that state stays visible but its diet and allergen tags are hidden until it is fixed.
+  included.
+- The status is recorded in the same transaction as the save that can change it: a base edit
+  re-checks that base's variants (marking, too, one whose patch cannot be read, rather than refusing
+  the edit), an ingredient's weight change re-checks the variants that read it (a rescale can
+  overflow), and saving a variant works its status out from its patch, so fixing the broken
+  operations clears it. Deleting a variant another variant's patch switches to is refused instead.
+  Only the status is stored; which operations broke (index, op, reason) is recomputed from the patch
+  and base on read, so it cannot drift from them. Each variant's own patch decides its status; a
+  sub-recipe variant it switches to has its own.
+- A variant in that state stays visible. Derived diet and allergen tags read the whole resolved tree,
+  so they are hidden for any recipe or variant whose tree has a stale operation anywhere: its own
+  patch, a sub-recipe variant it switches to, or one a line names
+  (`ResolvedTree.derived_tags_hidden`, which whatever shows or indexes derived tags must check).
 
 ## Search and filtering
 

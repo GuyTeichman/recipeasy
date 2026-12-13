@@ -243,6 +243,26 @@ RECIPES: list[RecipeSpec] = [
         'tags': [{'name': 'Breakfast', 'kind': 'occasion'}],
     },
     {
+        # No complexity and no times: the recipe matrix lists it apart rather than dropping it.
+        'title': 'Lemon thyme syrup',
+        'description': 'For drizzling or for topping up with sparkling water.',
+        'yield_quantity': 300,
+        'yield_unit': 'ml',
+        'lines': [
+            {'quantity_text': '150 g', 'quantity': 150, 'unit': 'g', 'ingredient': 'Granulated sugar'},
+            {'quantity_text': '2', 'quantity': 2, 'ingredient': 'Lemon', 'prep_note': 'juice and zest'},
+            {'quantity_text': '4 sprigs', 'quantity': 4, 'unit': 'sprigs', 'ingredient': 'Fresh thyme'},
+        ],
+        'steps': [
+            {
+                'text': 'Warm the sugar with the lemon juice and zest until it dissolves.',
+                'input_lines': [0, 1],
+            },
+            {'text': 'Add the thyme, take off the heat and leave to steep, then strain.', 'input_lines': [2]},
+        ],
+        'tags': [{'name': 'Drinks', 'kind': 'type'}],
+    },
+    {
         # A recipe with a weighed yield, so another can take an amount of it.
         'title': 'Lemon curd',
         'description': 'A sharp, set lemon curd for filling and spreading.',
