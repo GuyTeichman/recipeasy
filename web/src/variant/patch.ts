@@ -48,8 +48,8 @@ export interface DiffInput {
   stale: ReadonlySet<number>;
   /**
    * Stale operations the cook chose to keep (possibly retargeted), sent as they are: at the end (a
-   * line operation before the step operations), but one kept unchanged goes back to its stored place
-   * when the form is unedited.
+   * retargeted line operation before the step operations), but one kept unchanged goes back to its
+   * stored place when the form is unedited.
    */
   keep: readonly Operation[];
   /** Each draft tag's stored id, by form key (see `tagsNeedingIds`). */
@@ -250,6 +250,12 @@ export function diffToOperations(input: DiffInput): Diff {
   if (differs('source')) inexpressible.push('source');
   if (differs('notes')) inexpressible.push('notes');
 
+  // A kept operation exactly as stored and stale stays broken: the server leaves it unapplied.
+  const staleStored = previous
+    .filter((_, index) => stale.has(index))
+    .map((op) => JSON.stringify(op));
+  const asStored = (op: Operation) => staleStored.includes(JSON.stringify(op));
+
   // Operations stored before, by target, in their order; stale ones are the page's to keep or drop.
   const live = previous.filter((_, index) => !stale.has(index));
   const previousFor = (id: string) => live.filter((op) => targetOf(op) === id);
@@ -351,11 +357,23 @@ export function diffToOperations(input: DiffInput): Diff {
       ];
     }),
   );
-  // Lines this patch rescales (its own operations so far, and kept ones, which go before the steps).
+  // Lines this patch rescales: its own operations so far, and retargeted kept ones (which go before
+  // the steps). One kept as it is stays broken, so it rescales nothing.
   const rescaled = new Set(
-    [...out.map(([op]) => op), ...keep].flatMap((op) =>
+    [...out.map(([op]) => op), ...keep.filter((op) => !asStored(op))].flatMap((op) =>
       op.op === 'rescale_line' ? [op.line_id] : [],
     ),
+  );
+  // Each base step's amount portions, by step id: a rescale moves those, never a fraction.
+  const baseAmounts = new Map(
+    base.steps.map((step) => [
+      step.id,
+      new Set(
+        Object.entries(step.portions ?? {}).flatMap(([input, portion]) =>
+          portion.kind === 'amount' ? [input] : [],
+        ),
+      ),
+    ]),
   );
   let stepAnchor: string | null = null;
   draft.steps.forEach((step, index) => {
@@ -383,7 +401,9 @@ export function diffToOperations(input: DiffInput): Diff {
         stepComparable(fields) !== stepComparable(baseStep) ||
         // A portion as the base's text is the base's amount only unrescaled: sent, it is read after
         // the rescale and so means what was typed; left out, the rescale would move it again.
-        Object.keys(fields.portions).some((input) => rescaled.has(input))
+        Object.keys(fields.portions).some(
+          (input) => rescaled.has(input) && baseAmounts.get(id)?.has(input),
+        )
       ) {
         add({ op: 'replace_step', step_id: id, step: stepBody(fields) as never }, origin);
       }
@@ -473,10 +493,6 @@ export function diffToOperations(input: DiffInput): Diff {
   );
   // A broken operation kept as it is stays unapplied by the server, so it cannot hide an edit;
   // only one retargeted (no longer the stored stale one) would be applied over it.
-  const staleStored = previous
-    .filter((_, index) => stale.has(index))
-    .map((op) => JSON.stringify(op));
-  const asStored = (op: Operation) => staleStored.includes(JSON.stringify(op));
   const conflicts = keep.flatMap((op, index) => {
     const target = targetOf(op);
     return target !== null && touched.has(target) && !asStored(op) ? [index] : [];
@@ -500,12 +516,14 @@ export function diffToOperations(input: DiffInput): Diff {
     });
     ordered.splice(0, ordered.length, ...inPlace);
   }
-  // The other kept operations go last, but a line one before the step operations: a step's portion
-  // text is read against its line as the patch leaves it there, as the form showed it.
+  // The other kept operations go last, but a retargeted line one before the step operations: a
+  // step's portion text is read against its line as the patch leaves it there. One kept as it is
+  // stays last: since #76 whether it applies can depend on its place, and moved it might start to.
   keep.forEach((op, index) => {
     if (placed.has(index)) return;
     const firstStep = ordered.findIndex(([o]) => STEP_OPS.has(o.op));
-    const at = LINE_OPS.has(op.op) && firstStep !== -1 ? firstStep : ordered.length;
+    const before = LINE_OPS.has(op.op) && !asStored(op) && firstStep !== -1;
+    const at = before ? firstStep : ordered.length;
     ordered.splice(at, 0, [op, `kept.${index}`]);
   });
   const keys = new Map<string, string>();

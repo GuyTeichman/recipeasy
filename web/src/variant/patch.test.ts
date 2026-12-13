@@ -1444,4 +1444,79 @@ describe('step portions under a rescale, and errors on new items (review of #112
       { ...error, loc: ['body', 'steps', 2, 'portions', 0] },
     ]);
   });
+
+  it('leaves a broken line operation kept as it is at the end, where it stays broken', () => {
+    // The rescale broke (×1000 of the step's 1e303 g overflows): moved ahead of the step it would
+    // start applying, so it stays where it was, after the steps.
+    const base = portioned();
+    const previous: Operation[] = [
+      {
+        op: 'replace_step',
+        step_id: 's-cream',
+        step: {
+          text: 'Cream the butter and sugar.',
+          input_line_ids: ['l-butter', 'l-sugar'],
+          portions: { 'l-butter': { kind: 'amount', value: 1e303, unit: 'g' } },
+        },
+      },
+      { op: 'rescale_line', line_id: 'l-butter', factor: 1000 },
+    ];
+    const resolved: RecipeOut = {
+      ...base,
+      steps: [
+        {
+          ...base.steps[0]!,
+          portions: { 'l-butter': { kind: 'amount', value: 1e303, text: '1e303 g' } },
+        },
+        base.steps[1]!,
+      ],
+    };
+    const stale = new Set([1]);
+    const initial = draftFromResolved(resolved, titles, { base, operations: previous, stale });
+    const draft = editLine(initial, 'l-flour', { prepNote: 'sifted' });
+    const result = diff(draft, { base, initial, previous, stale, keep: [previous[1]!] });
+    expect(result.operations.map((op) => op.op)).toEqual([
+      'replace_line',
+      'replace_step',
+      'rescale_line',
+    ]);
+    expect(result.operations.slice(1)).toEqual(previous);
+  });
+
+  it('sends no step for a fraction of a rescaled line typed back to the base’s: a rescale leaves fractions', () => {
+    // The base creams ½ the butter; the variant rescales the butter and rewords the step. Reworded
+    // back, the step is the base's again, and ½ is ½ at any amount of butter.
+    const base = shortbread();
+    const half = { kind: 'fraction' as const, value: 0.5, text: '½' };
+    const portioned: RecipeOut = {
+      ...base,
+      steps: [{ ...base.steps[0]!, portions: { 'l-butter': half } }, base.steps[1]!],
+    };
+    const ops: Operation[] = [
+      { op: 'rescale_line', line_id: 'l-butter', factor: 2 },
+      {
+        op: 'replace_step',
+        step_id: 's-cream',
+        step: {
+          text: 'Cream well.',
+          input_line_ids: ['l-butter', 'l-sugar'],
+          portions: { 'l-butter': { kind: 'fraction', value: 0.5 } },
+        },
+      },
+    ];
+    const resolved: RecipeOut = {
+      ...portioned,
+      lines: portioned.lines.map((l) =>
+        l.id === 'l-butter' ? { ...l, quantity: 200, normalised_quantity: 200, scaled_by: 2 } : l,
+      ),
+      steps: [{ ...portioned.steps[0]!, text: 'Cream well.' }, portioned.steps[1]!],
+    };
+    const initial = draftFromResolved(resolved, titles, {
+      base: portioned,
+      operations: ops,
+      stale: new Set(),
+    });
+    const draft = editStep(initial, 's-cream', { text: 'Cream the butter and sugar.' });
+    expect(diff(draft, { base: portioned, initial, previous: ops }).operations).toEqual([ops[0]]);
+  });
 });
