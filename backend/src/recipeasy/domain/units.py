@@ -106,7 +106,7 @@ _TABLE = (
         _US_FL_OZ_ML,
         ('fl oz', 'floz', 'fl. oz', 'fluid ounce', 'fluid ounces', 'us fl oz', 'us fluid ounce', 'us fluid ounces'),
     ),
-    Unit('us_cup', Dimension.VOLUME, 8 * _US_FL_OZ_ML, ('cup', 'cups', 'us cup', 'us cups')),
+    Unit('us_cup', Dimension.VOLUME, 8 * _US_FL_OZ_ML, ('cup', 'cups', 'c', 'us cup', 'us cups')),
     Unit('us_pint', Dimension.VOLUME, 16 * _US_FL_OZ_ML, ('pint', 'pints', 'pt', 'us pint', 'us pints', 'us pt')),
     Unit(
         'us_quart',
@@ -134,7 +134,8 @@ _TABLE = (
         40 * _UK_FL_OZ_ML,
         ('uk quart', 'uk quarts', 'uk qt', 'imperial quart', 'imperial quarts', 'imperial qt'),
     ),
-    Unit('piece', Dimension.COUNT, 1.0, ('pieces', 'pc', 'pcs', 'item', 'items', 'whole')),
+    # A stick (of butter) is a count: its grams are the ingredient's `each` weight, never a fixed factor.
+    Unit('piece', Dimension.COUNT, 1.0, ('pieces', 'pc', 'pcs', 'item', 'items', 'whole', 'stick', 'sticks')),
     Unit('clove', Dimension.COUNT, 1.0, ('cloves',)),
     Unit('egg', Dimension.COUNT, 1.0, ('eggs',)),
 )

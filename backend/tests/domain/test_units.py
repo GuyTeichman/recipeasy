@@ -180,6 +180,18 @@ def test_counted_unit_normalises_to_grams_via_weight_per_item():
     assert result.amount == approx(150)
 
 
+def test_a_stick_is_a_count_through_the_ingredients_each_weight():
+    # "2 sticks butter" at butter's 113 g per stick (USDA) = 226 g; a stick has no weight of its own.
+    assert normalise(q(2, 'sticks'), weight_per_item=113) == Quantity(226, get_unit('g'))
+    with pytest.raises(MissingWeightPerItemError):
+        normalise(q(1, 'stick'))
+
+
+def test_half_c_is_half_a_us_cup():
+    # 1/2 c = 0.5 * 236.5882365 ml = 118.29411825 ml
+    assert normalise(q(0.5, 'c')).amount == approx(118.29411825)
+
+
 def test_counted_unit_without_weight_per_item_raises():
     with pytest.raises(MissingWeightPerItemError):
         normalise(q(2, 'clove'))
@@ -236,6 +248,9 @@ def test_non_positive_weight_per_item_is_rejected(bad):
         ('Tbsp', 'us_tbsp'),
         ('cup', 'us_cup'),
         ('cups', 'us_cup'),
+        ('c', 'us_cup'),
+        ('c.', 'us_cup'),
+        ('C', 'us_cup'),
         ('US cup', 'us_cup'),
         ('uk cups', 'uk_cup'),
         ('imperial cup', 'uk_cup'),
@@ -264,6 +279,8 @@ def test_non_positive_weight_per_item_is_rejected(bad):
         ('UK fl oz', 'uk_fl_oz'),
         ('  cloves ', 'clove'),
         ('pieces', 'piece'),
+        ('stick', 'piece'),
+        ('sticks', 'piece'),
         ('eggs', 'egg'),
     ],
 )
