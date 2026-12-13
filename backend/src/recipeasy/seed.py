@@ -92,8 +92,10 @@ def seed(data_dir: Path) -> list[str]:
                 if catalogue_repo.find_ingredient(conn, spec['name']) is None:
                     catalogue_repo.create_ingredient(conn, IngredientIn(**spec).to_domain(str(uuid.uuid4())))
             titles = []
+            created: dict[str, str] = {}
             for spec in RECIPES:
-                recipe_id = _create_recipe(conn, spec)
+                recipe_id = _create_recipe(conn, spec, created)
+                created[spec['title']] = recipe_id
                 if (make_photo := spec.get('photo')) is not None:
                     stored = photos.save(data_dir, photos.prepare(make_photo()))
                     saved.append(stored)
@@ -108,16 +110,25 @@ def seed(data_dir: Path) -> list[str]:
     return titles
 
 
-def _create_recipe(conn: sqlite3.Connection, spec: RecipeSpec) -> str:
-    """Store one recipe spec through the API's request model and the repository; return its id."""
+def _create_recipe(conn: sqlite3.Connection, spec: RecipeSpec, created: dict[str, str]) -> str:
+    """Store one recipe spec through the API's request model and the repository; return its id.
+
+    `created` maps the titles of the recipes stored so far to their ids, for sub-recipe lines.
+    """
     body = {key: value for key, value in spec.items() if key != 'photo'}
-    body['lines'] = [_resolve_line(conn, line) for line in spec.get('lines', [])]
+    body['lines'] = [_resolve_line(conn, line, created) for line in spec.get('lines', [])]
     recipe, minted = RecipeIn(**body).to_domain(str(uuid.uuid4()))
     return recipes_repo.create_recipe(conn, recipe, minted_ids=minted).id
 
 
-def _resolve_line(conn: sqlite3.Connection, line: dict) -> dict:
-    """Swap a line's ingredient name for the catalogue id it names."""
+def _resolve_line(conn: sqlite3.Connection, line: dict, created: dict[str, str]) -> dict:
+    """Swap a line's ingredient name for the catalogue id it names, or a sub-recipe's title for its id."""
+    if 'recipe' in line:
+        resolved = {key: value for key, value in line.items() if key != 'recipe'}
+        if line['recipe'] not in created:
+            raise LookupError(f'the seed names a sub-recipe not created before it: {line["recipe"]!r}')
+        resolved['sub_recipe_id'] = created[line['recipe']]
+        return resolved
     if 'ingredient' not in line:
         return line
     resolved = {key: value for key, value in line.items() if key != 'ingredient'}
