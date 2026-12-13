@@ -116,8 +116,8 @@ class RecipeView(BaseModel):
     servings_low: float | None = Field(description='Scaled, as the arithmetic gives it; show `servings_text`')
     servings_high: float | None = Field(description='Scaled, as the arithmetic gives it; show `servings_text`')
     servings_text: str | None = Field(
-        description="How many it serves, in whole servings rounded down ('Serves 12–15', 'Less than 1 serving'); "
-        'null if unknown'
+        description="How many it serves, to show after 'Serves': whole servings rounded down ('12–15', '12', "
+        "'up to 1', 'less than 1'); null if unknown"
     )
     measured_weight_g: float | None = Field(description='What the whole recipe weighs, scaled; null if not weighed')
     measured_weight_text: str | None = Field(description="The measured weight to show ('1.2 kg'); null if none")

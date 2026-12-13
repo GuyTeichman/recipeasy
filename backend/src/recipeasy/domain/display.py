@@ -65,11 +65,11 @@ must be the typed form of `quantity` and `unit` (see `ranges`): its numbers are 
   for a sub-recipe line in its sub-recipe's own yield unit ("6 cookies" of 24 cookies, x 1.5 ->
   "9 cookies"): the number is rounded as a count (whole or ½) and the unit kept as typed. Unscaled,
   such a line raises UnknownUnitError: its typed text is still current, so show that.
-- Servings are whole people, so each end is rounded *down* (``display_servings``): 12.5 servings is
-  "Serves 12", never 13, since the batch does not make the thirteenth. A value within float error of
-  a whole number is that number (6 x 5/6 is 5, not 4). Equal ends show one number ("Serves 5"). A low
-  end under one with a high end of one or more shows only the high end ("Serves up to 1"); both under
-  one is "Less than 1 serving", never "Serves 0".
+- Servings are whole people, so each end is rounded *down* (``display_servings``), and shown as
+  what follows "Serves": 12.5 servings is "12", never 13, since the batch does not make the
+  thirteenth. A value within float error of a whole number is that number (6 x 5/6 is 5, not 4).
+  Equal ends show one number ("5"). A low end under one with a high end of one or more shows only
+  the high end ("up to 1"); both under one is "less than 1", never "0".
 """
 
 import math
@@ -272,17 +272,17 @@ def display_line(
 
 
 def display_servings(low: float | None, high: float | None) -> str | None:
-    """How many a recipe serves in whole servings, rounded down: "Serves 12–15"; None if unknown (rule on servings)."""
+    """How many a recipe serves, to follow "Serves": "12–15", whole, rounded down; None if unknown (see servings)."""
     low_whole, high_whole = whole_servings(low, high)
     if low_whole is None:
         return None
     if high_whole == low_whole:
         high_whole = None
     if low_whole >= 1:
-        return f'Serves {low_whole}' if high_whole is None else f'Serves {low_whole}\u2013{high_whole}'
+        return f'{low_whole}' if high_whole is None else f'{low_whole}\u2013{high_whole}'
     if high_whole is not None and high_whole >= 1:
-        return f'Serves up to {high_whole}'
-    return 'Less than 1 serving'
+        return f'up to {high_whole}'
+    return 'less than 1'
 
 
 def whole_servings(low: float | None, high: float | None) -> tuple[int | None, int | None]:

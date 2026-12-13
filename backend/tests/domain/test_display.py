@@ -759,17 +759,17 @@ def test_display_multiple_shows_a_factor_to_a_hundredth(factor, text):
 @pytest.mark.parametrize(
     ('low', 'high', 'expected'),
     [
-        (8, None, 'Serves 8'),
-        (8, 10, 'Serves 8–10'),
-        (12, 15, 'Serves 12–15'),  # 8-10 at x1.5
-        (4, 4, 'Serves 4'),  # equal ends are one number
-        (12.5, None, 'Serves 12'),  # 8.33... x 1.5: half a serving is not a serving
-        (2.4, 3.0, 'Serves 2–3'),  # 8-10 x 0.3
-        (4.9999999999, 6.2, 'Serves 5–6'),  # whole up to float error: 6 x (5/6) is 5, not 4
-        (5.5, 5.9, 'Serves 5'),  # both ends round down to 5
-        (0.4, 1.5, 'Serves up to 1'),  # the low end is under one serving: only the high end can be claimed
-        (0.6, None, 'Less than 1 serving'),
-        (0.3, 0.75, 'Less than 1 serving'),
+        (8, None, '8'),
+        (8, 10, '8–10'),
+        (12, 15, '12–15'),  # 8-10 at x1.5
+        (4, 4, '4'),  # equal ends are one number
+        (12.5, None, '12'),  # 8.33... x 1.5: half a serving is not a serving
+        (2.4, 3.0, '2–3'),  # 8-10 x 0.3
+        (4.9999999999, 6.2, '5–6'),  # whole up to float error: 6 x (5/6) is 5, not 4
+        (5.5, 5.9, '5'),  # both ends round down to 5
+        (0.4, 1.5, 'up to 1'),  # the low end is under one serving: only the high end can be claimed
+        (0.6, None, 'less than 1'),
+        (0.3, 0.75, 'less than 1'),
         (None, None, None),
     ],
 )

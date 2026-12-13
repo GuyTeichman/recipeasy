@@ -157,14 +157,14 @@ def test_the_scaled_endpoint_scales_servings_down_to_whole_ones_and_the_measured
 
 def test_the_view_shows_servings_and_the_measured_weight_scaled(client, sponge):
     view = client.get(f'/api/recipes/{sponge["id"]}/view', params={'factor': 1.5}).json()
-    assert view['servings_text'] == 'Serves 12–15'  # 8-10 x 1.5
+    assert view['servings_text'] == '12–15'  # 8-10 x 1.5
     assert view['measured_weight_text'] == '1.8 kg'  # 1200 g x 1.5 = 1800 g
     assert (view['servings_low'], view['servings_high'], view['measured_weight_g']) == (12, 15, 1800)
 
 
 def test_the_view_rounds_servings_down(client, sponge):
     view = client.get(f'/api/recipes/{sponge["id"]}/view', params={'factor': 0.25}).json()
-    assert view['servings_text'] == 'Serves 2'  # 8-10 x 0.25 = 2-2.5: both round down to 2
+    assert view['servings_text'] == '2'  # 8-10 x 0.25 = 2-2.5: both round down to 2
     assert view['measured_weight_text'] == '300 g'  # 1200 g x 0.25
     assert (view['servings_low'], view['servings_high']) == (2, 2.5)  # as the arithmetic gives them
 
