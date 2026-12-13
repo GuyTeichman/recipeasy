@@ -8,7 +8,7 @@ Design choices (see docs/design/design-doc.md, "Units and scaling"):
 - Amounts are floats. Every factor below is an exact decimal definition; float error (~1e-16
   relative) is far below any kitchen measurement, and floats store and serialise plainly
   (SQLite REAL, JSON). Display rounding (#20) decides what the user sees.
-- An unqualified "cup", "pint" or "fl oz" (and "tsp"/"tbsp") is the US customary unit; UK
+- An unqualified "cup", "pint", "quart", "gallon" or "fl oz" (and "tsp"/"tbsp") is the US customary unit; UK
   (imperial) units must be named as such. An import records which one the source meant.
 - Volume <-> weight needs the ingredient's density (g/ml); counted items need its weight per
   item (g). Either one missing raises, never a guess.
@@ -105,8 +105,11 @@ _TABLE = (
     Unit('kg', Dimension.MASS, 1000.0, ('kilogram', 'kilograms', 'kilo', 'kilos', 'kgs'), 'metric'),
     Unit('lb', Dimension.MASS, _POUND_G, ('lbs', 'pound', 'pounds')),
     Unit('oz', Dimension.MASS, _POUND_G / 16, ('ounce', 'ounces')),
+    Unit('mg', Dimension.MASS, 0.001, ('milligram', 'milligrams'), 'metric'),
     MILLILITRE,
     Unit('l', Dimension.VOLUME, 1000.0, ('litre', 'litres', 'liter', 'liters'), 'metric'),
+    Unit('dl', Dimension.VOLUME, 100.0, ('decilitre', 'decilitres', 'deciliter', 'deciliters'), 'metric'),
+    Unit('cl', Dimension.VOLUME, 10.0, ('centilitre', 'centilitres', 'centiliter', 'centiliters'), 'metric'),
     Unit('us_tsp', Dimension.VOLUME, _US_FL_OZ_ML / 6, ('tsp', 'teaspoon', 'teaspoons', 'us tsp', 'us teaspoon'), 'us'),
     Unit(
         'us_tbsp',
@@ -122,8 +125,22 @@ _TABLE = (
         ('fl oz', 'floz', 'fl. oz', 'fluid ounce', 'fluid ounces', 'us fl oz', 'us fluid ounce', 'us fluid ounces'),
         'us',
     ),
-    Unit('us_cup', Dimension.VOLUME, 8 * _US_FL_OZ_ML, ('cup', 'cups', 'us cup', 'us cups'), 'us'),
-    Unit('us_pint', Dimension.VOLUME, 16 * _US_FL_OZ_ML, ('pint', 'pints', 'pt', 'us pint', 'us pints'), 'us'),
+    Unit('us_cup', Dimension.VOLUME, 8 * _US_FL_OZ_ML, ('cup', 'cups', 'c', 'us cup', 'us cups'), 'us'),
+    Unit('us_pint', Dimension.VOLUME, 16 * _US_FL_OZ_ML, ('pint', 'pints', 'pt', 'us pint', 'us pints', 'us pt'), 'us'),
+    Unit(
+        'us_quart',
+        Dimension.VOLUME,
+        32 * _US_FL_OZ_ML,
+        ('quart', 'quarts', 'qt', 'qts', 'us quart', 'us quarts', 'us qt'),
+        'us',
+    ),
+    Unit(
+        'us_gallon',
+        Dimension.VOLUME,
+        128 * _US_FL_OZ_ML,
+        ('gallon', 'gallons', 'gal', 'us gallon', 'us gallons', 'us gal'),
+        'us',
+    ),
     Unit(
         'uk_fl_oz',
         Dimension.VOLUME,
@@ -134,11 +151,31 @@ _TABLE = (
     # The imperial cup is half an imperial pint; the 250 ml "metric cup" is a different unit.
     Unit('uk_cup', Dimension.VOLUME, 10 * _UK_FL_OZ_ML, ('uk cup', 'uk cups', 'imperial cup', 'imperial cups'), 'uk'),
     Unit(
-        'uk_pint', Dimension.VOLUME, 20 * _UK_FL_OZ_ML, ('uk pint', 'uk pints', 'imperial pint', 'imperial pints'), 'uk'
+        'uk_pint',
+        Dimension.VOLUME,
+        20 * _UK_FL_OZ_ML,
+        ('uk pint', 'uk pints', 'uk pt', 'imperial pint', 'imperial pints', 'imperial pt'),
+        'uk',
+    ),
+    Unit(
+        'uk_quart',
+        Dimension.VOLUME,
+        40 * _UK_FL_OZ_ML,
+        ('uk quart', 'uk quarts', 'uk qt', 'imperial quart', 'imperial quarts', 'imperial qt'),
+        'uk',
+    ),
+    Unit(
+        'uk_gallon',
+        Dimension.VOLUME,
+        160 * _UK_FL_OZ_ML,
+        ('uk gallon', 'uk gallons', 'uk gal', 'imperial gallon', 'imperial gallons', 'imperial gal'),
+        'uk',
     ),
     Unit('piece', Dimension.COUNT, 1.0, ('pieces', 'pc', 'pcs', 'item', 'items', 'whole')),
     Unit('clove', Dimension.COUNT, 1.0, ('cloves',)),
     Unit('egg', Dimension.COUNT, 1.0, ('eggs',)),
+    # A stick (of butter) is a count, not a fixed weight: its grams are the ingredient's `each` weight.
+    Unit('stick', Dimension.COUNT, 1.0, ('sticks',)),
 )
 
 UNITS: dict[str, Unit] = {unit.name: unit for unit in _TABLE}

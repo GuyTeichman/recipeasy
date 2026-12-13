@@ -212,7 +212,7 @@ def test_sub_recipe_line_is_named_by_the_sub_recipe(client, biscuits):
 
     assert [line['name'] for line in body['lines']] == ['Lemon-thyme biscuits', 'Thyme cream']
     assert [line['sub_recipe_id'] for line in body['lines']] == [biscuits['id'], cream['id']]
-    assert texts(body) == ['1 x', '150 g']
+    assert texts(body) == ['1\u00d7', '150 g']  # a multiple displays as "1×" (#26)
 
 
 def test_yield_in_a_known_unit_is_rounded_like_a_quantity(client):

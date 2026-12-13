@@ -39,6 +39,8 @@ function sodaBread(): RecipeOut {
         prep_note: null,
         normalised_quantity: 500,
         normalised_unit: 'g',
+        sub_recipe_factor: null,
+        scaled_by: 1,
       },
     ],
     steps: [

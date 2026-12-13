@@ -14,8 +14,9 @@ class UnitOut(BaseModel):
     name: str = Field(description='Canonical name, e.g. us_cup; what a line should send as its unit')
     label: str = Field(description='For a picker: "cup (US)", "cup (UK)", "g"')
     system: System | None = Field(
-        description='metric (g, kg, ml, l); us or uk for a unit whose size differs between the two (cup, pint, '
-        'fl oz, tsp, tbsp); null for a unit both share (lb, oz) and for counted items'
+        description='metric (g, kg, mg, ml, l, dl, cl); us or uk for a unit whose size differs between the two '
+        '(cup, pint, quart, gallon, fl oz, tsp, tbsp); null for a unit both share (lb, oz) and for counted '
+        'items (egg, stick)'
     )
     dimension: Dimension
     aliases: list[str] = Field(description='Other names typed text may use; an unqualified "cup" is the US cup')

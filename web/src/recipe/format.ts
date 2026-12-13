@@ -48,6 +48,8 @@ export const FLAG_LABELS: Record<FlagReason, string> = {
   unreadable_range: 'Range could not be read: showing the most you will need',
   tin_size: 'Check the tin size for the new amount',
   step_needs_review: 'Check times, heat and any amounts in this step',
+  unknown_sub_recipe_factor:
+    'Not scaled: how much of the sub-recipe this is could not be worked out',
 };
 
 /** Why a line is not in the chosen units. */

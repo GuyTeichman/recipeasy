@@ -30,6 +30,8 @@ function line(id: string, name: string, overrides: Partial<LineOut> = {}): LineO
     prep_note: null,
     normalised_quantity: 100,
     normalised_unit: 'g',
+    sub_recipe_factor: null,
+    scaled_by: 1,
     ...overrides,
   };
 }

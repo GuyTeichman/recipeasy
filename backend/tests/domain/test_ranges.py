@@ -4,10 +4,17 @@ Every expected value is worked out by hand in a comment next to it, not taken fr
 """
 
 import math
+import time
 
 import pytest
 
-from recipeasy.domain.ranges import QuantityTextError, quantity_from_text, quantity_text_problem, range_low_end
+from recipeasy.domain.ranges import (
+    QuantityTextError,
+    quantity_from_text,
+    quantity_text_problem,
+    range_low_end,
+    words_after_number,
+)
 
 # ---- the shared parser: comma decimals, the fraction slash, thousands separators ----
 
@@ -84,6 +91,90 @@ def test_consistent_or_unreadable_quantity_text_has_no_problem(text, quantity):
 )
 def test_inconsistent_quantity_text_is_a_problem(text, quantity, message):
     assert message in quantity_text_problem(text, quantity)
+
+
+@pytest.mark.parametrize(
+    ('text', 'message'),
+    [
+        ('1 cup', "'1 cup' reads 1, but the quantity is missing"),
+        ('1-2', "the range '1-2' has high end 2, but the quantity is missing"),
+    ],
+)
+def test_a_number_without_a_quantity_says_the_quantity_is_missing(text, message):
+    problem = quantity_text_problem(text, None)
+    assert problem == message
+    assert 'None' not in problem
+
+
+# ---- dual units: a bracketed amount may be the stored one ----
+
+
+@pytest.mark.parametrize(
+    ('text', 'quantity', 'unit'),
+    [
+        ('1 stick (113g)', 113, 'g'),  # the bracketed 113 g is what was stored
+        ('1 stick (113 g)', 113, 'grams'),  # units compare through their aliases
+        ('2 cups (475 ml)', 475, 'ml'),
+        ('1/2 c (100 g)', 100, 'g'),
+        ('1 stick (113 g)', 113.00000001, 'g'),  # within the float tolerance
+        ('1 stick (113 g)', 1, 'stick'),  # "stick" is no unit in the table: grams can't be compared with it
+        ('1 (14 oz) can', 14, 'oz'),
+        ('1 (14 oz) can', 1, 'can'),
+        # The leading amount stored, the bracket a rounded conversion in the same dimension: 2 US cups
+        # are 473.18 ml, 1 US cup 236.59 ml; both within the 10 % a printed conversion is allowed.
+        ('2 cups (475 ml)', 2, 'cups'),
+        ('1 cup (250 ml)', 1, 'cup'),
+        ('1-2 cups (475 ml)', 2, 'cups'),  # a leading range that is the stored amount
+        ('2 (100 g)', 2, None),  # 2 eggs of about 100 g: grams are not comparable with a bare count
+    ],
+)
+def test_bracketed_amount_agrees_or_is_not_comparable(text, quantity, unit):
+    assert quantity_text_problem(text, quantity, unit) is None
+
+
+@pytest.mark.parametrize(
+    ('text', 'quantity', 'unit', 'message'),
+    [
+        ('1 cup (475 ml)', 475, 'g', "'1 cup (475 ml)' reads 1, but the quantity is 475"),  # ml is not g
+        ('1 stick (113 cans)', 113, 'cans', "'1 stick (113 cans)' reads 1, but the quantity is 113"),
+        # Only a single bracketed amount in text that is no range may stand in for the leading one.
+        ('2-3 sticks (113 g)', 113, 'g', "the range '2-3 sticks (113 g)' has high end 3, but the quantity is 113"),
+    ],
+)
+def test_bracketed_amount_that_cannot_stand_in_leaves_the_leading_reading(text, quantity, unit, message):
+    assert quantity_text_problem(text, quantity, unit) == message
+
+
+@pytest.mark.parametrize(
+    ('text', 'quantity', 'unit'),
+    [
+        ('a stick (113 g)', 200, 'g'),  # stale: the bracket says 113 g
+        ('1 stick (113g)', 200, 'g'),
+        ('1 stick (113 g)', 1, 'g'),  # the leading 1 agrees, but it counts sticks; the bracket says 113 g
+        ('2 cups (300 ml)', 2, 'cups'),  # 2 cups are 473.18 ml, far from 300 ml
+        ('1 (14 oz) can', 1, 'lb'),  # 14 oz is 0.875 lb
+        ('2 (100 g) - 3 (150 g)', 150, 'g'),  # 100 g disagrees, whatever 150 g does
+    ],
+)
+def test_bracketed_amount_comparable_with_the_line_must_agree(text, quantity, unit):
+    problem = quantity_text_problem(text, quantity, unit)
+    assert problem is not None and 'in brackets' in problem
+
+
+def test_unclosed_bracket_with_a_long_run_of_spaces_is_read_in_linear_time():
+    # A regex whose unit word and the spaces after it can both take the run backtracks quadratically.
+    text = '(1 g' + ' ' * 100_000
+    started = time.perf_counter()
+    assert quantity_text_problem(text, 1, 'g') is None
+    assert time.perf_counter() - started < 0.5  # about 2 ms when linear; quadratic took minutes
+
+
+def test_words_after_the_leading_number():
+    assert words_after_number('3 pieces') == 'pieces'
+    assert words_after_number(' \u00bd ') == ''
+    assert words_after_number('1/2 batch') == 'batch'
+    assert words_after_number('a pinch') is None
+    assert words_after_number(None) is None
 
 
 # ---- a possible thousands separator has two readings, never guessed between ----
@@ -188,7 +279,7 @@ def test_quantity_from_text_can_refuse_a_range():
     # A sub-recipe line is a multiple of a recipe: "1-2" batches has no one amount to scale.
     with pytest.raises(QuantityTextError) as error:
         quantity_from_text('1-2', allow_range=False)
-    assert str(error.value) == "'1-2' is a range; a multiple of a recipe must be one number"
+    assert str(error.value) == "'1-2' is a range; a sub-recipe line takes a single amount or multiple, not a range"
     assert quantity_from_text('1 1/2', allow_range=False) == 1.5
     assert quantity_from_text('1-1/2', allow_range=False) == 1.5
 
@@ -230,3 +321,30 @@ def test_thousands_separator_followed_by_decimals_says_so():
     with pytest.raises(QuantityTextError) as error:
         quantity_from_text('1,000.5 g')
     assert str(error.value) == "'1,000.5 g' has a thousands separator: write the number without it, as 1000.5"
+
+
+# ---- a bracketed amount in the line's unit gives the quantity read from text ----
+
+
+@pytest.mark.parametrize(
+    ('text', 'unit', 'quantity'),
+    [
+        ('1 stick (113 g)', 'g', 113),  # the one bracketed amount is in grams: it is the quantity
+        ('1 stick (113 g)', 'grams', 113),  # compared through aliases
+        ('1 cup (250 ml)', 'ml', 250),
+        ('1 stick (113 g)', 'stick', 1),  # in sticks, the leading 1 is the quantity
+        ('1 stick (113 g)', None, 1),  # no unit: nothing for the bracket to be in
+        ('113 g (4 oz)', 'g', 113),  # the bracket is in another unit
+        ('2-3 sticks (113 g)', 'g', 3),  # a range never takes its amount from a bracket
+        ('1 (100 g) or (120 g)', 'g', 1),  # two bracketed amounts: neither stands in
+    ],
+)
+def test_quantity_from_text_takes_a_lone_bracketed_amount_in_the_line_unit(text, unit, quantity):
+    assert quantity_from_text(text, unit=unit) == pytest.approx(quantity)
+
+
+def test_a_bracketed_number_too_large_to_read_is_no_error():
+    # A huge fraction in brackets overflows a float; it is no amount to compare, never a server error.
+    text = f'1 stick ({"1" * 400}/1 g)'
+    assert quantity_text_problem(text, 1, 'stick') is None
+    assert quantity_from_text(text, unit='g') == 1

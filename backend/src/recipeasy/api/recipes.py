@@ -4,7 +4,7 @@ import math
 import uuid
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Query, Response
+from fastapi import APIRouter, HTTPException, Query, Response
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from recipeasy.api.deps import Connection
@@ -14,6 +14,7 @@ from recipeasy.domain.errors import InvalidFieldError
 from recipeasy.domain.names import name_key
 from recipeasy.domain.ranges import QuantityTextError, quantity_from_text
 from recipeasy.domain.recipe import IngredientLine, Recipe, Step
+from recipeasy.domain.scaling import FlagReason, FlagTarget, ScaledTree, ScalingError, sub_recipe_factor
 from recipeasy.repositories import recipes as repo
 
 router = APIRouter(prefix='/api', tags=['recipes'])
@@ -37,8 +38,10 @@ MAX_DURATION_S = 366 * 24 * 60 * 60
 Seconds = Annotated[int, Field(ge=0, le=MAX_DURATION_S)]
 Complexity = Annotated[int, Field(ge=1, le=10)]
 Temperature = Annotated[float, Field(allow_inf_nan=False)]
-# Typed amount text: room for "1 1/2 cups (about 350 g), sifted", and a bound on what the reader parses.
+# Typed quantity text is read with regular expressions; a bound keeps any slow input small, and leaves
+# room for "1 1/2 cups (about 350 g), sifted".
 MAX_QUANTITY_TEXT = 200
+QuantityText = Annotated[str, Field(max_length=MAX_QUANTITY_TEXT)]
 
 
 class TagIn(BaseModel):
@@ -57,8 +60,9 @@ class TagOut(TagIn):
 
 
 QUANTITY_DESCRIPTION = (
-    "For a range, the high end; null for 'to taste'. Leave it out to have it read from `quantity_text` "
-    "(a number, or a range's high end; null when the text has none)"
+    "For a range, the high end; null for 'to taste', or 'as needed' on a sub-recipe line. Leave it out to have it "
+    "read from `quantity_text` (a number, a range's high end, or a lone bracketed amount in `unit`; null when the "
+    'text has none)'
 )
 
 
@@ -68,16 +72,16 @@ class LineIn(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
     group_label: str | None = None
-    quantity_text: str | None = Field(
+    quantity_text: QuantityText | None = Field(
         default=None,
-        max_length=MAX_QUANTITY_TEXT,
         description='As typed ("2-3", "a pinch"). A number or range in it must agree with `quantity` '
-        '(a range ends at it)',
+        '(a range ends at it), or a bracketed amount in `unit` must ("1 stick (113 g)" saved as 113 g)',
     )
     quantity: Amount | None = Field(default=None, description=QUANTITY_DESCRIPTION)
     unit: str | None = Field(
         default=None,
-        description="A unit name or alias, or free text; null is a bare count; 'x' is a multiple of a sub-recipe",
+        description='A unit name or alias, or free text; null is a bare count. On a sub-recipe line a multiple: '
+        "'x', '×', 'times', 'recipe(s)', 'batch(es)' or null, all stored as 'x'",
     )
     item_size: ItemSize | None = Field(
         default=None, description="Ingredient lines only; null means the ingredient's default size"
@@ -93,7 +97,7 @@ class LineReplace(LineIn):
 
     id: Id | None = Field(default=None, description="The line's stored id to keep it; leave out for a new line")
     group_label: str | None
-    quantity_text: str | None = Field(max_length=MAX_QUANTITY_TEXT)
+    quantity_text: QuantityText | None
     # Optional even in a PUT: left out, it is read from `quantity_text`, so a client sends the text alone.
     quantity: Amount | None = Field(default=None, description=QUANTITY_DESCRIPTION)
     unit: str | None
@@ -110,7 +114,9 @@ class LineOut(BaseModel):
     id: Id
     group_label: str | None
     quantity_text: str | None
-    quantity: float | None
+    quantity: float | None = Field(
+        description='As stored; once scaled (`scaled_by` not 1), rounded to 10 significant digits'
+    )
     unit: str | None
     item_size: ItemSize | None
     ingredient_id: Id | None
@@ -118,8 +124,47 @@ class LineOut(BaseModel):
     sub_recipe_id: Id | None
     optional: bool
     prep_note: str | None
-    normalised_quantity: float | None = Field(description='In grams or millilitres; null when unknown')
+    normalised_quantity: float | None = Field(
+        description='In grams or millilitres, rounded to 10 significant digits; null when unknown'
+    )
     normalised_unit: Literal['g', 'ml'] | None
+    scaled_by: float = Field(
+        description='How many times `quantity` (and `normalised_quantity`) has been scaled since it was typed: '
+        '1 for a stored line. Once it is not 1, `quantity_text` is out of date; show `quantity` and `unit`. '
+        'Rounded to 10 significant digits'
+    )
+    sub_recipe_factor: float | None = Field(
+        description="How many times the line takes its sub-recipe: a multiple ('x') as is, an amount divided by "
+        "the sub-recipe's current yield, rounded to 10 significant digits. Null for an ingredient line, for a "
+        "sub-recipe line with no quantity ('as needed'), and for one whose amount the yield can no longer be "
+        'converted to (saved before that was checked)'
+    )
+
+
+def _significant(value: float | None) -> float | None:
+    """`value` to 10 significant digits, so float noise (0.37499999999999994) reads as meant (0.375).
+
+    For responses only: the domain computes with full floats, and only what a client is shown is rounded.
+    """
+    return None if value is None else float(f'{value:.10g}')
+
+
+def _factor(line: IngredientLine) -> float | None:
+    """The sub-recipe line's factor against its sub-recipe's current yield; None for an ingredient line."""
+    if line.sub_recipe_id is None or line.quantity is None:
+        return None
+    try:
+        factor = sub_recipe_factor(
+            line.quantity,
+            line.unit,
+            yield_quantity=line.sub_recipe_yield_quantity,
+            yield_unit=line.sub_recipe_yield_unit,
+        )
+    except ScalingError:
+        # Saving and yield changes refuse this now; only a line stranded before those checks gets here.
+        return None
+    # Saving refuses an out-of-range factor too; JSON has no infinity to send for one stored before.
+    return _significant(factor) if math.isfinite(factor) else None
 
 
 class StepIn(BaseModel):
@@ -247,7 +292,7 @@ def _line_quantity(index: int, line: LineIn) -> float | None:
         return line.quantity  # checked against the text when the recipe is validated
     try:
         # A sub-recipe line is a multiple of that recipe, so it must be one number, not a range.
-        quantity = quantity_from_text(line.quantity_text, allow_range=line.sub_recipe_id is None)
+        quantity = quantity_from_text(line.quantity_text, unit=line.unit, allow_range=line.sub_recipe_id is None)
     except QuantityTextError as error:
         raise InvalidFieldError(('lines', index, 'quantity_text'), str(error)) from None
     # The same bounds as a quantity sent as a number (Amount), whatever the reader gives.
@@ -325,7 +370,10 @@ class RecipeOut(RecipeSummaryOut):
 
     @classmethod
     def from_domain(cls, recipe: Recipe) -> 'RecipeOut':
-        """Describe a domain recipe."""
+        """Describe a domain recipe; scaled amounts and grams are rounded to 10 significant digits.
+
+        A stored quantity is sent as stored (scaled_by 1), so a client sending it back changes nothing.
+        """
         summary = RecipeSummaryOut.from_domain(recipe)
         return cls(
             **dict(summary),
@@ -336,7 +384,7 @@ class RecipeOut(RecipeSummaryOut):
                     id=line.id,
                     group_label=line.group_label,
                     quantity_text=line.quantity_text,
-                    quantity=line.quantity,
+                    quantity=line.quantity if line.scaled_by == 1 else _significant(line.quantity),
                     unit=line.unit,
                     item_size=line.item_size,
                     ingredient_id=line.ingredient_id,
@@ -344,8 +392,10 @@ class RecipeOut(RecipeSummaryOut):
                     sub_recipe_id=line.sub_recipe_id,
                     optional=line.optional,
                     prep_note=line.prep_note,
-                    normalised_quantity=line.normalised_quantity,
+                    normalised_quantity=_significant(line.normalised_quantity),  # derived, recomputed on save
                     normalised_unit=line.normalised_unit,
+                    scaled_by=_significant(line.scaled_by),
+                    sub_recipe_factor=_factor(line),
                 )
                 for line in recipe.lines
             ],
@@ -385,6 +435,54 @@ def read_quantity_text(
         return QuantityReadingOut(quantity=None, problem=str(error))
 
 
+class ScalingFlagOut(BaseModel):
+    """One scaled value a cook should review; `target_id` is the id of the line, step or recipe it is on."""
+
+    target: FlagTarget
+    target_id: Id
+    reason: FlagReason = Field(
+        description='fractional_count, leavening, unreadable_range: scaled, but check it (fractional_count on the '
+        'recipe: its yield in a counted or free-text unit is not whole, e.g. 2.5 layers). unknown_unit: the line was '
+        'left unscaled. tin_size, step_needs_review: unchanged, but may not fit the new batch. '
+        'unknown_sub_recipe_factor: on a sub-recipe line whose factor cannot be worked out, or with no quantity '
+        "('as needed') in a scaled recipe; that sub-recipe is shown unscaled"
+    )
+
+
+class ScaledRecipeOut(BaseModel):
+    """A recipe scaled by a factor, with each of its sub-recipes scaled in turn."""
+
+    line_id: Id | None = Field(description='The sub-recipe line this recipe is scaled for; null at the top')
+    factor: float | None = Field(
+        description='How many times this recipe is made, counted from the top, rounded to 10 significant digits. '
+        "Null when it cannot be worked out, or the line above has no quantity ('as needed'): the recipe is then "
+        'shown as stored'
+    )
+    recipe: RecipeOut = Field(
+        description='Its lines and yield scaled by `factor`, rounded to 10 significant digits; steps and tin as stored'
+    )
+    flags: list[ScalingFlagOut] = Field(description="This recipe's own flags: lines, then yield and tin, then steps")
+    sub_recipes: list['ScaledRecipeOut'] = Field(description='One per sub-recipe line, in line order')
+
+    @classmethod
+    def from_domain(cls, tree: ScaledTree) -> 'ScaledRecipeOut':
+        """Describe a scaled recipe tree."""
+        return cls(
+            line_id=tree.line_id,
+            factor=_significant(tree.factor),
+            # A scaled yield is rounded like the scaled lines; this response is never sent back to store.
+            recipe=RecipeOut.from_domain(tree.recipe).model_copy(
+                update={'yield_quantity': _significant(tree.recipe.yield_quantity)}
+            ),
+            flags=[ScalingFlagOut(target=f.target, target_id=f.target_id, reason=f.reason) for f in tree.flags],
+            sub_recipes=[cls.from_domain(node) for node in tree.sub_recipes],
+        )
+
+
+MIN_SCALE_FACTOR = 0.001
+MAX_SCALE_FACTOR = 1000
+
+
 @router.get('/recipes')
 def list_recipes(conn: Connection) -> list[RecipeSummaryOut]:
     """List every recipe, ordered by title, without lines and steps."""
@@ -404,9 +502,39 @@ def get_recipe(conn: Connection, recipe_id: str) -> RecipeOut:
     return RecipeOut.from_domain(repo.get_recipe(conn, recipe_id))
 
 
+@router.get('/recipes/{recipe_id}/scaled', responses=NOT_FOUND | CONFLICT)
+def get_scaled_recipe(
+    conn: Connection,
+    recipe_id: str,
+    factor: Annotated[
+        float,
+        Query(
+            ge=MIN_SCALE_FACTOR,
+            le=MAX_SCALE_FACTOR,
+            allow_inf_nan=False,
+            description='Scale factor: 1.5 makes one and a half times',
+        ),
+    ],
+) -> ScaledRecipeOut:
+    """Read a recipe scaled by `factor`, each sub-recipe scaled by its share, with what needs a cook's review.
+
+    Nothing is stored. 409 if sub-recipes are nested too deep or too many to follow, or if a scaled amount
+    or factor is out of range.
+    """
+    try:
+        tree = repo.scale_recipe(conn, recipe_id, factor)
+    except ScalingError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return ScaledRecipeOut.from_domain(tree)
+
+
 @router.put('/recipes/{recipe_id}', responses=NOT_FOUND | CONFLICT)
 def update_recipe(conn: Connection, recipe_id: str, body: RecipeReplace) -> RecipeOut:
-    """Replace a recipe with the full body; 409 if a sub-recipe would make it contain itself."""
+    """Replace a recipe with the full body.
+
+    409 if a sub-recipe would make it contain itself, or if another recipe takes an amount of it that
+    its new yield cannot be converted to.
+    """
     recipe, minted = body.to_domain(recipe_id)
     return RecipeOut.from_domain(repo.update_recipe(conn, recipe, minted_ids=minted))
 

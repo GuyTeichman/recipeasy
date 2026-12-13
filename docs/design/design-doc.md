@@ -76,14 +76,14 @@ Every quantity is stored twice: as entered, and normalised to grams or millilitr
 - Weight to weight and volume to volume use fixed factors.
 - Volume to weight uses the ingredient's density. If the density is missing, the app says so instead of guessing.
 - Counted items (eggs, cloves) use the ingredient's weight per item.
-- US and UK cups, pints, and fluid ounces are distinct units; an unqualified cup, pint, fl oz, tsp or tbsp means the US unit, and an import records which one the source meant.
+- US and UK cups, pints, quarts, gallons and fluid ounces are distinct units; an unqualified cup, pint, quart, gallon, fl oz, tsp or tbsp means the US unit, and an import records which one the source meant.
 - Display is a per-user choice (metric weight, metric volume, or as entered), with sensible rounding.
 
 **Scaling**
 
 - A scale factor multiplies every line and passes down through sub-recipes.
-- A sub-recipe line can ask for a multiple ("2× pound cake") or an amount ("400 g buttercream"); the amount is converted to a factor using the sub-recipe's yield.
-- Quantities that do not scale cleanly are flagged, not silently changed: eggs, leavening, tin size, and times.
+- A sub-recipe line can ask for a multiple ("2× pound cake") or an amount ("400 g buttercream"); the amount is converted to a factor using the sub-recipe's yield. A multiple may be written `x`, `×`, `times`, `recipe(s)`, `batch(es)`, or as a bare number ("½ ganache" is half the recipe, but "3 pieces" typed with no unit is refused); all are stored as `x`. "1 batch" of a recipe that yields "2 batches" is half its yield, not a multiple. A sub-recipe line may have no quantity ("as needed"): it is shown unscaled, and flagged when its recipe is scaled.
+- Quantities that do not scale cleanly are flagged, not silently changed: eggs, leavening, tin size, times, and a yield counted in items that stops being whole ("2.5 layers").
 - Step text refers to its input lines, so quantities shown in the method scale too.
 
 ## Variants and composition
