@@ -354,7 +354,7 @@ def layer_cake(client):
 def test_sub_recipe_lines_carry_the_sub_recipe_at_its_share(client, layer_cake):
     cake, sponge, buttercream, crumble, brown_butter = layer_cake
 
-    body = view(client, cake['id'])
+    body = view(client, cake['id'], units='as_entered')
 
     sponge_line, cream_line, crumble_line, nibs_line = body['lines']
     assert nibs_line['sub_recipe'] is None  # an ingredient line has none
@@ -403,7 +403,7 @@ def test_sub_recipe_lines_carry_the_sub_recipe_at_its_share(client, layer_cake):
 def test_scaling_passes_down_and_flags_an_as_needed_sub_recipe(client, layer_cake):
     cake, *_ = layer_cake
 
-    body = view(client, cake['id'], factor=1.5)
+    body = view(client, cake['id'], factor=1.5, units='as_entered')
 
     sponge_line, cream_line, crumble_line, nibs_line = body['lines']
     assert texts(body) == ['3\u00d7', '600 g', None, '15 g']
@@ -503,7 +503,7 @@ def test_target_yield_passes_its_factor_down(client, layer_cake):
         },
     )
 
-    body = view(client, trifle['id'], yield_amount=6)
+    body = view(client, trifle['id'], yield_amount=6, units='as_entered')
 
     assert body['factor'] == 1.5  # 6 / 4 bowls
     assert body['yield_text'] == '6 bowls'
