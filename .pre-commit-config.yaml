@@ -1,0 +1,19 @@
+# The assets branch holds only PR screenshots. These hooks keep secrets and private data off it,
+# the same backstops main runs (see main's .pre-commit-config.yaml and CLAUDE.md rule 1).
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.0
+    hooks:
+      - id: gitleaks
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-added-large-files
+        args: [--maxkb=1500]
+  - repo: local
+    hooks:
+      - id: forbid-private-data
+        name: Block private data (databases, data/, env files, backups)
+        language: fail
+        entry: 'Private data must stay out of the repo (see CLAUDE.md rule 1):'
+        files: '(^|/)(data|backups|exports|uploads|media)/|\.(db|db3|sqlite3?)(-wal|-shm|-journal)?$|\.(env|envrc|pem|key)$|(^|/)\.env($|\.)'
