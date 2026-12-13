@@ -77,6 +77,7 @@ __all__ = [
     'scale_resolved',
     'scale_to_yield',
     'scale_tree',
+    'is_weight_unit',
     'sub_recipe_factor',
 ]
 
@@ -236,14 +237,26 @@ def scale(recipe: Recipe, factor: float, *, leavening_ingredient_ids: Collection
         scaled, line_flags = _scale_line(line, factor, leavening_ingredient_ids)
         lines.append(scaled)
         flags.extend(line_flags)
-    yield_quantity = None if recipe.yield_quantity is None else _in_range(recipe.yield_quantity * factor)
+    yield_quantity = _scaled(recipe.yield_quantity, factor)
     if yield_quantity is not None and _is_counted_yield(recipe.yield_unit) and not _is_whole(yield_quantity):
         flags.append(ScalingFlag(FlagTarget.RECIPE, recipe.id, FlagReason.FRACTIONAL_COUNT))
     if recipe.tin_size is not None:
         flags.append(ScalingFlag(FlagTarget.RECIPE, recipe.id, FlagReason.TIN_SIZE))
     flags.extend(ScalingFlag(FlagTarget.STEP, step.id, FlagReason.STEP_NEEDS_REVIEW) for step in recipe.steps)
-    scaled = replace(recipe, lines=tuple(lines), yield_quantity=yield_quantity)
+    scaled = replace(
+        recipe,
+        lines=tuple(lines),
+        yield_quantity=yield_quantity,
+        # Kept as the arithmetic gives them (12.5 servings): display rounds servings down, never up.
+        servings_low=_scaled(recipe.servings_low, factor),
+        servings_high=_scaled(recipe.servings_high, factor),
+        measured_weight_g=_scaled(recipe.measured_weight_g, factor),
+    )
     return ScaleResult(scaled, factor, tuple(flags))
+
+
+def _scaled(value: float | None, factor: float) -> float | None:
+    return None if value is None else _in_range(value * factor)
 
 
 def _is_counted_yield(unit: str | None) -> bool:
@@ -258,6 +271,21 @@ def _is_counted_yield(unit: str | None) -> bool:
         return get_unit(unit).dimension is Dimension.COUNT
     except UnknownUnitError:
         return True
+
+
+def is_weight_unit(unit: str | None) -> bool:
+    """Whether `unit` is a weight from the unit table (g, kg, oz, lb, …); free text and None are not."""
+    if unit is None or not unit.strip():
+        return False
+    try:
+        return get_unit(unit).dimension is Dimension.MASS
+    except UnknownUnitError:
+        return False
+
+
+def _grams(amount: float, unit: str) -> float:
+    """`amount` `unit`, a weight from the unit table, in grams."""
+    return convert(Quantity(amount, get_unit(unit)), get_unit('g')).amount
 
 
 def _free_text_key(unit: str) -> str:
@@ -283,13 +311,21 @@ def _target_in_recipe_unit(recipe_unit: str, amount: float, unit: str) -> float:
 def scale_to_yield(
     recipe: Recipe, amount: float, unit: str | None = None, *, leavening_ingredient_ids: Collection[str]
 ) -> ScaleResult:
-    """Scale a recipe so it yields `amount` `unit` (default: the recipe's own yield unit)."""
+    """Scale a recipe so it yields `amount` `unit` (default: the recipe's own yield unit).
+
+    A target weight of a recipe whose yield is not a weight is taken against its measured weight, as
+    ``sub_recipe_factor`` takes a weight amount: 1800 g of a recipe weighed at 1200 g is 1.5 times it.
+    """
     _require_positive_finite(amount, 'target yield')
-    if recipe.yield_quantity is None or not recipe.yield_quantity > 0:
-        raise NoYieldError(f'recipe {recipe.id!r} has no yield quantity to scale from')
-    # Recipe guarantees a yield quantity comes with a unit.
-    target = amount if unit is None else _target_in_recipe_unit(recipe.yield_unit, amount, unit)
-    factor = target / recipe.yield_quantity
+    measured = recipe.measured_weight_g
+    if unit is not None and measured is not None and is_weight_unit(unit) and not is_weight_unit(recipe.yield_unit):
+        factor = _grams(amount, unit) / measured
+    else:
+        if recipe.yield_quantity is None or not recipe.yield_quantity > 0:
+            raise NoYieldError(f'recipe {recipe.id!r} has no yield quantity to scale from')
+        # Recipe guarantees a yield quantity comes with a unit.
+        target = amount if unit is None else _target_in_recipe_unit(recipe.yield_unit, amount, unit)
+        factor = target / recipe.yield_quantity
     # A target equal to the yield up to float error (250 ml as 1.0566882094325938 US cups) is no change.
     if math.isclose(factor, 1.0):
         factor = 1.0
@@ -297,7 +333,12 @@ def scale_to_yield(
 
 
 def sub_recipe_factor(
-    quantity: float, unit: str | None, *, yield_quantity: float | None, yield_unit: str | None
+    quantity: float,
+    unit: str | None,
+    *,
+    yield_quantity: float | None,
+    yield_unit: str | None,
+    measured_weight_g: float | None = None,
 ) -> float:
     """How many times a line of `quantity` `unit` takes a sub-recipe yielding `yield_quantity` `yield_unit`.
 
@@ -306,10 +347,17 @@ def sub_recipe_factor(
     that is the yield's unit ("1 batch" of 2 batches) is a share of the yield instead. An amount
     ("400 g") is converted to the yield's unit and divided by the yield: NoYieldError if there is no yield quantity,
     IncompatibleYieldError if the units cannot be converted without guessing (grams of "24 cookies").
+
+    A weight amount of a sub-recipe whose yield is not a weight ("2 layers", "1 l", or none) is divided
+    by the sub-recipe's `measured_weight_g` instead, when it has one: 400 g of a sponge weighed at
+    1200 g is a third of it. A weight yield is used first; a volume or count amount never uses the
+    measured weight, which gives neither without a guess.
     """
     _require_positive_finite(quantity, 'sub-recipe quantity')
     if takes_multiple(unit, yield_unit):
         return quantity
+    if measured_weight_g is not None and is_weight_unit(unit) and not is_weight_unit(yield_unit):
+        return _grams(quantity, unit) / measured_weight_g
     if yield_quantity is None or yield_unit is None or not yield_quantity > 0:
         raise NoYieldError('the sub-recipe has no yield quantity to take an amount from')
     if names_yield_unit(unit, yield_unit):
@@ -431,12 +479,13 @@ def scale_resolved(tree: RecipeNode, factor: float, *, leavening_ingredient_ids:
 
 def _scale_node(node: RecipeNode, factor: float | None, leavening_ids: Collection[str]) -> ScaledTree:
     subs = {sub.line_id: sub for sub in node.sub_recipes}
-    # A line's factor is taken against its sub-recipe as found, so the line carries that yield too.
+    # A line's factor is taken against its sub-recipe as found, so the line carries that yield and weight too.
     lines = tuple(
         replace(
             line,
             sub_recipe_yield_quantity=subs[line.id].recipe.yield_quantity,
             sub_recipe_yield_unit=subs[line.id].recipe.yield_unit,
+            sub_recipe_measured_weight_g=subs[line.id].recipe.measured_weight_g,
         )
         if line.id in subs
         else line
@@ -479,6 +528,7 @@ def _line_factor(line: IngredientLine) -> float | None:
             line.unit,
             yield_quantity=line.sub_recipe_yield_quantity,
             yield_unit=line.sub_recipe_yield_unit,
+            measured_weight_g=line.sub_recipe_measured_weight_g,
         )
     except ValueError:  # ScalingError (no yield, unconvertible unit) or a quantity that is not positive
         return None

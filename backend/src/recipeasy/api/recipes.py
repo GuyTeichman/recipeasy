@@ -2,6 +2,7 @@
 
 import math
 import uuid
+from dataclasses import replace
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -13,6 +14,7 @@ from recipeasy import photos
 from recipeasy.api.deps import Connection, DataDir
 from recipeasy.api.errors import CONFLICT, NOT_FOUND, TOO_LARGE, UNSUPPORTED
 from recipeasy.domain.catalogue import ItemSize, Tag
+from recipeasy.domain.display import whole_servings
 from recipeasy.domain.errors import InvalidFieldError, NotFoundError
 from recipeasy.domain.names import name_key
 from recipeasy.domain.ranges import QuantityTextError, quantity_from_text
@@ -41,6 +43,15 @@ Amount = Annotated[float, Field(gt=0, allow_inf_nan=False)]
 MAX_DURATION_S = 366 * 24 * 60 * 60
 Seconds = Annotated[int, Field(ge=0, le=MAX_DURATION_S)]
 Complexity = Annotated[int, Field(ge=1, le=10)]
+# Far past any kitchen, and the same bound a variant's set_meta has; keeps an INTEGER column from overflowing.
+MAX_SERVINGS = 10_000
+Servings = Annotated[int, Field(ge=1, le=MAX_SERVINGS)]
+SERVINGS_LOW = 'How many it serves; alone it is one number ("Serves 8"), with `servings_high` a range'
+SERVINGS_HIGH = 'The high end of a range ("Serves 8-10"); needs `servings_low`, and is at least it'
+MEASURED_WEIGHT = (
+    "What the whole recipe weighs, in grams. A weight of this recipe asked for by another recipe's line is taken "
+    'against it when the yield is not a weight ("400 g" of a sponge yielding "2 layers")'
+)
 Temperature = Annotated[float, Field(allow_inf_nan=False)]
 # Typed quantity text is read with regular expressions; a bound keeps any slow input small, and leaves
 # room for "1 1/2 cups (about 350 g), sifted".
@@ -173,6 +184,7 @@ def _factor(line: IngredientLine) -> float | None:
             line.unit,
             yield_quantity=line.sub_recipe_yield_quantity,
             yield_unit=line.sub_recipe_yield_unit,
+            measured_weight_g=line.sub_recipe_measured_weight_g,
         )
     except ScalingError:
         # Saving and yield changes refuse this now; only a line stranded before those checks gets here.
@@ -248,6 +260,9 @@ class RecipeIn(BaseModel):
     total_time_s: Seconds | None = Field(default=None, description='At least `work_time_s`')
     complexity: Complexity | None = None
     tin_size: str | None = Field(default=None, description='Free text, e.g. "23 cm round"')
+    servings_low: Servings | None = Field(default=None, description=SERVINGS_LOW)
+    servings_high: Servings | None = Field(default=None, description=SERVINGS_HIGH)
+    measured_weight_g: Amount | None = Field(default=None, description=MEASURED_WEIGHT)
     source: str | None = None
     notes: str | None = None
     lines: list[LineIn] = Field(default_factory=list)
@@ -309,6 +324,9 @@ class RecipeIn(BaseModel):
             total_time_s=self.total_time_s,
             complexity=self.complexity,
             tin_size=self.tin_size,
+            servings_low=self.servings_low,
+            servings_high=self.servings_high,
+            measured_weight_g=self.measured_weight_g,
             source=self.source,
             notes=self.notes,
             lines=lines,
@@ -354,6 +372,9 @@ class RecipeReplace(RecipeIn):
     total_time_s: Seconds | None
     complexity: Complexity | None
     tin_size: str | None
+    servings_low: Servings | None
+    servings_high: Servings | None
+    measured_weight_g: Amount | None
     source: str | None
     notes: str | None
     lines: list[LineReplace]
@@ -374,6 +395,9 @@ class RecipeSummaryOut(BaseModel):
     total_time_s: int | None
     complexity: int | None
     tin_size: str | None
+    servings_low: int | None = Field(description=SERVINGS_LOW)
+    servings_high: int | None = Field(description=SERVINGS_HIGH)
+    measured_weight_g: float | None = Field(description=MEASURED_WEIGHT)
     photo_url: str | None = Field(
         description='Where to GET the photo, null when there is none; the query changes with each upload, '
         'so a cached copy is never shown for a new photo'
@@ -514,7 +538,9 @@ class ScaledRecipeOut(BaseModel):
         'shown as stored'
     )
     recipe: RecipeOut = Field(
-        description='Its lines and yield scaled by `factor`, rounded to 10 significant digits; steps and tin as stored'
+        description='Its lines, yield and measured weight scaled by `factor`, rounded to 10 significant digits; its '
+        'servings scaled and rounded down to whole servings, as the view shows them (ends equal once rounded '
+        'collapse to `servings_low`, `servings_high` null; 0 when under one); steps and tin as stored'
     )
     flags: list[ScalingFlagOut] = Field(description="This recipe's own flags: lines, then yield and tin, then steps")
     sub_recipes: list['ScaledRecipeOut'] = Field(description='One per sub-recipe line, in line order')
@@ -522,12 +548,18 @@ class ScaledRecipeOut(BaseModel):
     @classmethod
     def from_domain(cls, tree: ScaledTree) -> 'ScaledRecipeOut':
         """Describe a scaled recipe tree."""
+        # Whole servings, rounded down as the view shows them: 12.5 is 12, 4-4.5 is 4 (0 when under one).
+        low, high = whole_servings(tree.recipe.servings_low, tree.recipe.servings_high)
+        recipe = replace(tree.recipe, servings_low=low, servings_high=high)
         return cls(
             line_id=tree.line_id,
             factor=_significant(tree.factor),
-            # A scaled yield is rounded like the scaled lines; this response is never sent back to store.
-            recipe=RecipeOut.from_domain(tree.recipe).model_copy(
-                update={'yield_quantity': _significant(tree.recipe.yield_quantity)}
+            # A scaled yield and weight are rounded like the scaled lines; this response is never sent back to store.
+            recipe=RecipeOut.from_domain(recipe).model_copy(
+                update={
+                    'yield_quantity': _significant(recipe.yield_quantity),
+                    'measured_weight_g': _significant(recipe.measured_weight_g),
+                }
             ),
             flags=[ScalingFlagOut(target=f.target, target_id=f.target_id, reason=f.reason) for f in tree.flags],
             sub_recipes=[cls.from_domain(node) for node in tree.sub_recipes],

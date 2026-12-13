@@ -15,6 +15,8 @@ from recipeasy.domain.display import (
     display_line,
     display_multiple,
     display_quantity,
+    display_servings,
+    whole_servings,
 )
 from recipeasy.domain.recipe import IngredientLine, Recipe
 from recipeasy.domain.scaling import FlagReason, FlagTarget, ScalingFlag, scale
@@ -749,3 +751,43 @@ def test_leading_range_is_still_read_when_it_is_the_stored_amount():
 def test_display_multiple_shows_a_factor_to_a_hundredth(factor, text):
     # 0.005 rounds half up to 0.01; 0.002 rounds to 0, which would hide a real amount.
     assert display_multiple(factor).text == text
+
+
+# ---- servings (#75): whole numbers, rounded down, never more than the amount gives ----
+
+
+@pytest.mark.parametrize(
+    ('low', 'high', 'expected'),
+    [
+        (8, None, '8'),
+        (8, 10, '8–10'),
+        (12, 15, '12–15'),  # 8-10 at x1.5
+        (4, 4, '4'),  # equal ends are one number
+        (12.5, None, '12'),  # 8.33... x 1.5: half a serving is not a serving
+        (2.4, 3.0, '2–3'),  # 8-10 x 0.3
+        (4.9999999999, 6.2, '5–6'),  # whole up to float error: 6 x (5/6) is 5, not 4
+        (5.5, 5.9, '5'),  # both ends round down to 5
+        (0.4, 1.5, 'up to 1'),  # the low end is under one serving: only the high end can be claimed
+        (0.6, None, 'less than 1'),
+        (0.3, 0.75, 'less than 1'),
+        (None, None, None),
+    ],
+)
+def test_servings_display_as_whole_numbers_rounded_down(low, high, expected):
+    assert display_servings(low, high) == expected
+
+
+@pytest.mark.parametrize(
+    ('low', 'high', 'expected'),
+    [
+        (12.5, None, (12, None)),
+        (2.4, 3.0, (2, 3)),
+        (4.9999999999, 6.2, (5, 6)),
+        (0.6, None, (0, None)),  # under one serving: 0, never rounded up to 1
+        (5.5, 5.9, (5, None)),  # equal once rounded: one number, as display shows it
+        (4, 4, (4, None)),
+        (None, None, (None, None)),
+    ],
+)
+def test_whole_servings_round_each_end_down_and_collapse_equal_ends(low, high, expected):
+    assert whole_servings(low, high) == expected

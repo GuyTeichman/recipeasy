@@ -299,6 +299,8 @@ function Metadata({
     <>
       <dl className="metadata">
         {recipe.yield_text && <Fact term="Makes">{recipe.yield_text}</Fact>}
+        {recipe.servings_text && <Fact term="Serves">{recipe.servings_text}</Fact>}
+        {recipe.measured_weight_text && <Fact term="Weighs">{recipe.measured_weight_text}</Fact>}
         {metaFact('Work time', 'work_time_s', formatDuration)}
         {metaFact('Total time', 'total_time_s', formatDuration)}
         {metaFact('Complexity', 'complexity', (value) => `${value} / 10`)}

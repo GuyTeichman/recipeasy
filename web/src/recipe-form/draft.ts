@@ -8,8 +8,10 @@ import type {
   RecipeOut,
   RecipeReplace,
   TagInKind,
+  UnitOut,
   ValidationError,
 } from '../api/generated/recipeasy.schemas';
+import { findUnit } from './units';
 
 /** What an ingredient line uses: a catalogue ingredient or another recipe (a sub-recipe). */
 export interface LineItem {
@@ -76,6 +78,11 @@ export interface RecipeDraft {
   totalTime: string;
   complexity: string;
   tinSize: string;
+  /** How many it serves: the low end alone is one number, with the high end a range. */
+  servingsLow: string;
+  servingsHigh: string;
+  /** What the whole recipe weighs, in grams. */
+  measuredWeight: string;
   source: string;
   notes: string;
   lines: LineDraft[];
@@ -152,6 +159,9 @@ export function emptyDraft(): RecipeDraft {
     totalTime: '',
     complexity: '',
     tinSize: '',
+    servingsLow: '',
+    servingsHigh: '',
+    measuredWeight: '',
     source: '',
     notes: '',
     lines: [],
@@ -182,6 +192,9 @@ export function draftFromRecipe(
     totalTime: minutes(recipe.total_time_s),
     complexity: number(recipe.complexity),
     tinSize: text(recipe.tin_size),
+    servingsLow: number(recipe.servings_low),
+    servingsHigh: number(recipe.servings_high),
+    measuredWeight: number(recipe.measured_weight_g),
     source: text(recipe.source),
     notes: text(recipe.notes),
     lines: recipe.lines.map((line) => {
@@ -297,6 +310,20 @@ function separatorErrors(fields: Record<string, string>): FieldErrors {
   );
 }
 
+// The backend's bound (api/recipes.py MAX_SERVINGS); checking here too keeps a typo off the network.
+const MAX_SERVINGS = 10_000;
+
+/**
+ * Whether to ask the cook to weigh what the recipe makes: its yield is not a weight or a volume
+ * ("2 layers", a label, none), so another recipe can take it by weight only through a measured weight.
+ */
+export function wantsMeasuredWeight(draft: RecipeDraft, units: readonly UnitOut[]): boolean {
+  if (!blank(draft.measuredWeight)) return false;
+  if (blank(draft.yieldQuantity) || blank(draft.yieldUnit)) return true;
+  const unit = findUnit(units, draft.yieldUnit);
+  return unit === null || unit.dimension === 'count';
+}
+
 const toSeconds = (value: string) => {
   const parsed = parseNumber(value);
   return parsed === null || Number.isNaN(parsed) ? parsed : Math.round(parsed * 60);
@@ -326,6 +353,22 @@ export function validateDraft(draft: RecipeDraft): FieldErrors {
     !(Number.isInteger(complexity) && complexity >= 1 && complexity <= 10)
   ) {
     errors.complexity = 'Enter a whole number from 1 to 10.';
+  }
+
+  const servingsLow = parseNumber(draft.servingsLow);
+  const servingsHigh = parseNumber(draft.servingsHigh);
+  const wholeServings = (value: number | null) =>
+    value === null || (Number.isInteger(value) && value >= 1 && value <= MAX_SERVINGS);
+  if (!wholeServings(servingsLow)) errors.servings_low = 'Enter a whole number of servings.';
+  if (!wholeServings(servingsHigh)) errors.servings_high = 'Enter a whole number of servings.';
+  else if (servingsHigh !== null && servingsLow === null) {
+    errors.servings_low = 'Enter the low end too, or move this number there.';
+  } else if (servingsHigh !== null && servingsLow !== null && servingsHigh < servingsLow) {
+    if (!errors.servings_low) errors.servings_high = `The high end cannot be below ${servingsLow}.`;
+  }
+  const measuredWeight = parseNumber(draft.measuredWeight);
+  if (measuredWeight !== null && !(measuredWeight > 0)) {
+    errors.measured_weight_g = 'Enter the weight in grams, above zero.';
   }
 
   // The amount's text is read by the server, which says what it can't store (a 422 on quantity_text).
@@ -365,6 +408,9 @@ export function validateDraft(draft: RecipeDraft): FieldErrors {
       work_time_s: draft.workTime,
       total_time_s: draft.totalTime,
       complexity: draft.complexity,
+      servings_low: draft.servingsLow,
+      servings_high: draft.servingsHigh,
+      measured_weight_g: draft.measuredWeight,
       ...Object.fromEntries(
         draft.steps.flatMap((step) => [
           [`steps.${step.key}.duration_s`, step.duration],
@@ -396,6 +442,9 @@ export function toRequest(draft: RecipeDraft): RecipeReplace {
     total_time_s: toSeconds(draft.totalTime),
     complexity: parseNumber(draft.complexity),
     tin_size: orNull(draft.tinSize),
+    servings_low: parseNumber(draft.servingsLow),
+    servings_high: parseNumber(draft.servingsHigh),
+    measured_weight_g: parseNumber(draft.measuredWeight),
     source: orNull(draft.source),
     notes: orNull(draft.notes),
     lines: draft.lines.map((line) => ({

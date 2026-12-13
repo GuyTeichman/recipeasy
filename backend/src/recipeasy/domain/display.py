@@ -65,6 +65,11 @@ must be the typed form of `quantity` and `unit` (see `ranges`): its numbers are 
   for a sub-recipe line in its sub-recipe's own yield unit ("6 cookies" of 24 cookies, x 1.5 ->
   "9 cookies"): the number is rounded as a count (whole or ½) and the unit kept as typed. Unscaled,
   such a line raises UnknownUnitError: its typed text is still current, so show that.
+- Servings are whole people, so each end is rounded *down* (``display_servings``), and shown as
+  what follows "Serves": 12.5 servings is "12", never 13, since the batch does not make the
+  thirteenth. A value within float error of a whole number is that number (6 x 5/6 is 5, not 4).
+  Equal ends show one number ("5"). A low end under one with a high end of one or more shows only
+  the high end ("up to 1"); both under one is "less than 1", never "0".
 """
 
 import math
@@ -97,6 +102,8 @@ __all__ = [
     'display_line',
     'display_multiple',
     'display_quantity',
+    'display_servings',
+    'whole_servings',
 ]
 
 
@@ -262,6 +269,34 @@ def display_line(
     same = low_number == high_number or (low.less_than and low.amount == high.amount)
     text = high.text if same else f'{low_number}\u2013{high.text}'
     return DisplayRange(low=low, high=high, text=text, note=high.note)
+
+
+def display_servings(low: float | None, high: float | None) -> str | None:
+    """How many a recipe serves, to follow "Serves": "12–15", whole, rounded down; None if unknown (see servings)."""
+    low_whole, high_whole = whole_servings(low, high)
+    if low_whole is None:
+        return None
+    if low_whole >= 1:
+        return f'{low_whole}' if high_whole is None else f'{low_whole}\u2013{high_whole}'
+    if high_whole is not None and high_whole >= 1:
+        return f'up to {high_whole}'
+    return 'less than 1'
+
+
+def whole_servings(low: float | None, high: float | None) -> tuple[int | None, int | None]:
+    """Each end of a (scaled) number of servings rounded down to whole servings, as ``display_servings`` rounds.
+
+    Ends equal once rounded are one number: the high end is then None. Under one serving is 0.
+    """
+    low_whole = None if low is None else _whole_down(low)
+    high_whole = None if high is None else _whole_down(high)
+    return (low_whole, None if high_whole == low_whole else high_whole)
+
+
+def _whole_down(value: float) -> int:
+    """`value` rounded down to a whole number, unless it is already whole up to float error."""
+    nearest = round(value)
+    return nearest if math.isclose(value, nearest, rel_tol=1e-9) else math.floor(value)
 
 
 def display_multiple(amount: float) -> DisplayQuantity:

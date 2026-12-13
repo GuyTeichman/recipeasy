@@ -101,6 +101,9 @@ RECIPES: list[RecipeSpec] = [
         'total_time_s': 90 * 60,
         'complexity': 4,
         'tin_size': '900 g loaf tin',
+        'servings_low': 8,
+        'servings_high': 10,
+        'measured_weight_g': 950,
         'source': 'https://example.com/recipes/lemon-thyme-drizzle-loaf',
         'notes': 'Strip the thyme leaves from their stalks; whole sprigs make the drizzle woody. '
         'Keeps for three days wrapped.',
@@ -196,6 +199,7 @@ RECIPES: list[RecipeSpec] = [
         'title': 'Cocoa breakfast pancakes',
         'description': 'Thick cocoa pancakes, not too sweet.',
         'yield_label': 'about 10 pancakes',
+        'servings_low': 4,
         'work_time_s': 20 * 60,
         'total_time_s': 30 * 60,
         'complexity': 2,

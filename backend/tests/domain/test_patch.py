@@ -26,6 +26,7 @@ from recipeasy.domain.patch import (
     SwitchSubVariant,
     apply,
     dump_operations,
+    meta_overrides,
     parse_operations,
     upgrade,
 )
@@ -740,3 +741,76 @@ def test_an_added_line_starts_on_the_sub_recipe_itself():
         }
     )
     assert result.recipe.lines[0].sub_recipe_variant_id is None
+
+
+# ---- set_meta: servings and a measured weight (#75) ----
+
+
+def test_set_meta_sets_servings_and_a_measured_weight():
+    base = replace(BASE, servings_low=12, servings_high=None, measured_weight_g=900)
+    ops = parse_operations(
+        [{'op': 'set_meta', 'servings_low': 6, 'servings_high': 8, 'measured_weight_g': 450.5}], FORMAT_VERSION
+    )
+    recipe = apply(base, ops, tags=TAGS, variant_bases=VARIANT_BASES).recipe
+    assert (recipe.servings_low, recipe.servings_high, recipe.measured_weight_g) == (6, 8, 450.5)
+    assert (recipe.work_time_s, recipe.complexity) == (3600, 6)  # left out: the base's
+
+
+def test_set_meta_null_clears_servings_and_the_measured_weight():
+    base = replace(BASE, servings_low=12, servings_high=14, measured_weight_g=900)
+    ops = parse_operations(
+        [{'op': 'set_meta', 'servings_low': None, 'servings_high': None, 'measured_weight_g': None}], FORMAT_VERSION
+    )
+    recipe = apply(base, ops, tags=TAGS, variant_bases=VARIANT_BASES).recipe
+    assert (recipe.servings_low, recipe.servings_high, recipe.measured_weight_g) == (None, None, None)
+
+
+def test_set_meta_without_servings_keeps_the_bases():
+    base = replace(BASE, servings_low=12, servings_high=14, measured_weight_g=900)
+    recipe = apply(
+        base, parse_operations([{'op': 'set_meta', 'complexity': 2}], FORMAT_VERSION), tags=TAGS, variant_bases={}
+    ).recipe
+    assert (recipe.servings_low, recipe.servings_high, recipe.measured_weight_g, recipe.complexity) == (12, 14, 900, 2)
+
+
+def test_a_set_meta_written_before_servings_existed_still_parses_and_dumps_unchanged():
+    raw = [{'op': 'set_meta', 'work_time_s': 1200, 'total_time_s': None}]
+    (op,) = parse_operations(raw, FORMAT_VERSION)
+    assert op.model_fields_set == {'op', 'work_time_s', 'total_time_s'}
+    assert dump_operations((op,)) == raw  # no new field appears in a stored patch
+
+
+@pytest.mark.parametrize(
+    ('raw', 'loc'),
+    [
+        # Servings are set together, so a variant's range never mixes with its base's: 12 low + a base high of 10.
+        ({'op': 'set_meta', 'servings_low': 6}, ('operations', 0, 'set_meta')),
+        ({'op': 'set_meta', 'servings_high': 8}, ('operations', 0, 'set_meta')),
+        ({'op': 'set_meta', 'servings_low': None, 'servings_high': 8}, ('operations', 0, 'set_meta')),
+        ({'op': 'set_meta', 'servings_low': 8, 'servings_high': 6}, ('operations', 0, 'set_meta')),
+        ({'op': 'set_meta', 'servings_low': 0, 'servings_high': None}, ('operations', 0, 'set_meta', 'servings_low')),
+        ({'op': 'set_meta', 'servings_low': 6.0, 'servings_high': None}, ('operations', 0, 'set_meta', 'servings_low')),
+        ({'op': 'set_meta', 'servings_low': 6, 'servings_high': '8'}, ('operations', 0, 'set_meta', 'servings_high')),
+        ({'op': 'set_meta', 'measured_weight_g': 0}, ('operations', 0, 'set_meta', 'measured_weight_g')),
+        ({'op': 'set_meta', 'measured_weight_g': -1.5}, ('operations', 0, 'set_meta', 'measured_weight_g')),
+        ({'op': 'set_meta', 'measured_weight_g': '900'}, ('operations', 0, 'set_meta', 'measured_weight_g')),
+    ],
+)
+def test_bad_servings_or_measured_weight_in_set_meta_are_refused(raw, loc):
+    with pytest.raises(InvalidFieldError) as error:
+        parse_operations([raw], FORMAT_VERSION)
+    assert error.value.loc == loc
+
+
+def test_meta_overrides_fold_set_meta_in_order_as_apply_does():
+    raw = [
+        {'op': 'set_meta', 'measured_weight_g': 900.0},
+        {'op': 'remove_line', 'line_id': FLOUR},
+        {'op': 'set_meta', 'complexity': 2},
+        {'op': 'set_meta', 'measured_weight_g': None},  # the later one wins: cleared
+    ]
+    operations = parse_operations(raw, FORMAT_VERSION)
+    assert meta_overrides(operations) == {'measured_weight_g': None, 'complexity': 2}
+    applied = apply(replace(BASE, measured_weight_g=1200), operations, tags=TAGS, variant_bases={}).recipe
+    assert (applied.measured_weight_g, applied.complexity) == (None, 2)
+    assert meta_overrides(parse_operations([{'op': 'remove_line', 'line_id': FLOUR}], FORMAT_VERSION)) == {}
