@@ -399,15 +399,9 @@ export interface LineView {
   sub_recipe: SubRecipeView | null;
 }
 
-export type PortionInKind = (typeof PortionInKind)[keyof typeof PortionInKind] | null;
-
-export const PortionInKind = {
-  fraction: 'fraction',
-  amount: 'amount',
-} as const;
-
 /**
- * How much of one of the step's inputs it uses: typed `text`, or `kind` and `value`.
+ * How much of one of the step's inputs it uses, as typed `text`: the one way in, so it is always read
+ * against its line and converted to the line's unit.
  *
  * The input is a line (`line`) or an earlier step (`step`), by its index in this body, and must be among
  * the step's `input_lines` or `input_steps`. An input with no portion uses the whole, or whatever is left.
@@ -417,11 +411,11 @@ export interface PortionIn {
   line?: number | null;
   /** Index of an earlier step in `steps` */
   step?: number | null;
-  /** As typed: a number alone is a fraction ("½", "1/3", at most 1); with a unit, an amount ("½ cup"), converted to the line's unit (a step's output takes a fraction only). Or give `kind` and `value` instead */
-  text?: string | null;
-  kind?: PortionInKind;
-  /** A fraction above 0 and at most 1, or an amount in the line's own unit */
-  value?: number | null;
+  /**
+   * As typed: a number alone is a fraction ("½", "1/3", at most 1); with a unit, an amount ("½ cup"), converted to the line's unit (a step's output takes a fraction only)
+   * @maxLength 200
+   */
+  text: string;
 }
 
 export type PortionOutKind = (typeof PortionOutKind)[keyof typeof PortionOutKind];

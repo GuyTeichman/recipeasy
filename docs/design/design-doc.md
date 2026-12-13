@@ -90,8 +90,9 @@ Every quantity is stored twice: as entered, and normalised to grams or millilitr
 - Quantities that do not scale cleanly are flagged, not silently changed: eggs, leavening, tin size, times, and a yield counted in items that stops being whole ("2.5 layers").
 - Step text refers to its input lines, so quantities shown in the method scale too. A step's portion of a line scales the
   same way: an amount ("reserve ½ cup") scales with the line, a fraction ("half the filling") stays that fraction and
-  shows what it comes to ("½ of the filling (≈ 200 g)"). Portions of a line that add up to more than the whole are
-  flagged, not refused.
+  shows what it comes to ("½ of the filling (≈ 200 g)"). An amount scales by its own line's ratio, so an amount of a
+  line that does not scale (a free-text unit: "1 can" of "2 cans") stays as it is. Portions of a line that add up to
+  more than the whole are flagged, not refused; an amount of a range is measured against its high end.
 
 ## Variants and composition
 

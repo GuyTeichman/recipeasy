@@ -31,6 +31,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, TypeAdapter, 
 from recipeasy.domain.catalogue import Tag
 from recipeasy.domain.errors import InvalidFieldError
 from recipeasy.domain.names import name_key
+from recipeasy.domain.portions import amount_in_line_unit, move_amounts, rescale_amounts
 from recipeasy.domain.recipe import (
     IngredientLine,
     Portion,
@@ -142,15 +143,24 @@ class NewLine(LineBody):
 
 
 class PortionBody(_Model):
-    """How much of an input a step uses (#76): a fraction (at most 1) or an amount in the line's own unit."""
+    """How much of an input a step uses (#76): a fraction (at most 1), or an amount in a named unit.
+
+    An amount names its `unit` (null: a bare count), so a later change to the line's unit in the base or
+    the patch can never make 120 g read as 120 ml. It is put in the line's unit when the patch is applied.
+    """
 
     kind: Literal['fraction', 'amount']
     value: Amount
+    unit: str | None = None
 
     @model_validator(mode='after')
     def _fraction_at_most_whole(self) -> 'PortionBody':
         if self.kind == 'fraction' and self.value > 1:
             raise ValueError('a fraction is at most 1, the whole')
+        if self.kind == 'fraction' and 'unit' in self.model_fields_set:
+            raise ValueError('a fraction has no unit')
+        if self.kind == 'amount' and 'unit' not in self.model_fields_set:
+            raise ValueError('an amount names its unit (null for a bare count)')
         return self
 
 
@@ -362,6 +372,9 @@ class StaleReason(StrEnum):
     NOT_A_SUB_RECIPE_LINE = 'not_a_sub_recipe_line'  # it switches the variant of a line that names no sub-recipe
     NOT_A_VARIANT_OF_THE_SUB_RECIPE = 'not_a_variant_of_the_sub_recipe'  # the variant is another recipe's
     INPUT_NOT_EARLIER = 'input_not_earlier'  # a step's input step comes at or after it
+    # A step's amount of the line cannot be put in the line's unit: it has none to take it from, or the
+    # units need a density (grams of a line now in millilitres)
+    AMOUNT_NOT_CONVERTIBLE = 'amount_not_convertible'
     OUT_OF_RANGE = 'out_of_range'  # the rescaled amount is too large for a float
 
 
@@ -454,6 +467,7 @@ def _step(body: StepBody, step_id: str) -> Step:
         temperature_unit=body.temperature_unit,
         input_line_ids=tuple(body.input_line_ids),
         input_step_ids=tuple(body.input_step_ids),
+        # An amount's value is in its own unit here; `_Patching._amounts_in_line_units` converts it.
         portions=tuple((id_, Portion(p.kind, p.value)) for id_, p in body.portions.items()),
     )
 
@@ -504,7 +518,11 @@ class _Patching:
         old = self.lines[i]
         # A variant is one recipe's: kept while the line names the same sub-recipe, dropped otherwise.
         variant = old.sub_recipe_variant_id if op.line.sub_recipe_id == old.sub_recipe_id else None
-        self.lines[i] = line_from_body(op.line, op.line_id, sub_recipe_variant_id=variant)
+        new = line_from_body(op.line, op.line_id, sub_recipe_variant_id=variant)
+        # The steps' amounts of the line follow it to its new unit, or the replacement is not applied.
+        if (steps := move_amounts(self.steps, old, new)) is None:
+            return op.line_id, StaleReason.AMOUNT_NOT_CONVERTIBLE
+        self.lines[i], self.steps = new, steps
         return None
 
     def _add_line(self, op: AddLine) -> _Problem:
@@ -540,6 +558,7 @@ class _Patching:
         self.lines[i] = replace(
             line, quantity=quantity, normalised_quantity=normalised, scaled_by=line.scaled_by * op.factor
         )
+        self.steps = rescale_amounts(self.steps, op.line_id, op.factor)  # an amount scales as its line does
         return None
 
     def _switch_sub_variant(self, op: SwitchSubVariant) -> _Problem:
@@ -568,12 +587,28 @@ class _Patching:
                 return id_, StaleReason.INPUT_NOT_EARLIER if id_ in every_step else StaleReason.MISSING
         return None
 
+    def _amounts_in_line_units(self, step: Step, body: StepBody) -> Step | tuple[str, StaleReason]:
+        """The step with each amount it stores put in its line's unit, or why one cannot be."""
+        lines = {line.id: line for line in self.lines}
+        portions = []
+        for input_id, portion in step.portions:
+            if portion.kind == 'amount':
+                value = amount_in_line_unit(portion.value, body.portions[input_id].unit, lines[input_id])
+                if value is None:
+                    return input_id, StaleReason.AMOUNT_NOT_CONVERTIBLE
+                portion = Portion('amount', value)
+            portions.append((input_id, portion))
+        return replace(step, portions=tuple(portions))
+
     def _replace_step(self, op: ReplaceStep) -> _Problem:
         if (i := _find(self.steps, op.step_id)) is None:
             return op.step_id, StaleReason.MISSING
         if (problem := self._input_problem(op.step, i)) is not None:
             return problem
-        self.steps[i] = _step(op.step, op.step_id)
+        step = self._amounts_in_line_units(_step(op.step, op.step_id), op.step)
+        if not isinstance(step, Step):
+            return step
+        self.steps[i] = step
         return None
 
     def _add_step(self, op: AddStep) -> _Problem:
@@ -586,7 +621,10 @@ class _Patching:
             at = i + 1
         if (problem := self._input_problem(op.step, at)) is not None:
             return problem
-        self.steps.insert(at, _step(op.step, op.step.id))
+        step = self._amounts_in_line_units(_step(op.step, op.step.id), op.step)
+        if not isinstance(step, Step):
+            return step
+        self.steps.insert(at, step)
         return None
 
     def _remove_step(self, op: RemoveStep) -> _Problem:

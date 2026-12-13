@@ -24,10 +24,10 @@ stored form is a compatibility contract that is hard to change once real variant
 
   | op | fields | effect |
   | --- | --- | --- |
-  | `replace_line` | `line_id`, `line` | the line's fields are replaced whole; it keeps its id and position, and its sub-recipe variant while `sub_recipe_id` is unchanged (cleared otherwise) |
+  | `replace_line` | `line_id`, `line` | the line's fields are replaced whole; it keeps its id and position, and its sub-recipe variant while `sub_recipe_id` is unchanged (cleared otherwise). Steps' amounts of it are converted to its new unit; if one cannot be (no quantity, or grams to ml), the op is stale (`amount_not_convertible`) |
   | `add_line` | `line` (with the `id` the app minted), `after_line_id` (null = first) | a sub-recipe line starts on the sub-recipe itself |
   | `remove_line` | `line_id` | step inputs pointing at it are dropped, with their portions |
-  | `rescale_line` | `line_id`, `factor` (0.001 to 1000) | quantity × factor; a range scales at both ends, as scaling does |
+  | `rescale_line` | `line_id`, `factor` (0.001 to 1000) | quantity × factor; a range scales at both ends, as scaling does, and steps' amounts of the line scale with it |
   | `switch_sub_variant` | `line_id`, `variant_id` (null = the sub-recipe itself) | sub-recipe lines only; the variant must be one of that sub-recipe's |
   | `replace_step` | `step_id`, `step` | the step's fields are replaced whole; it keeps its id and position |
   | `add_step` | `step` (with its minted `id`), `after_step_id` (null = first) | |
@@ -47,10 +47,15 @@ stored form is a compatibility contract that is hard to change once real variant
   operation for it. A `step` holds `text`, `duration_s`,
   `temperature` with `temperature_unit`, `input_line_ids` / `input_step_ids`, and optionally `portions`.
 - **Step input portions (#76).** `portions` maps one of the step's input ids to how much of it the step
-  uses: `{"kind": "fraction", "value": 0.5}` (above 0, at most 1; the same share at any scale) or
-  `{"kind": "amount", "value": 120}` (in the line's own unit, scaling with it; a line input only, since a
-  step's output has no amount). An input not in it uses the whole, or whatever is left. Each key must be
-  one of the step's inputs. It was added to v1 in place, because v1 had not been released: a step stored
+  uses: `{"kind": "fraction", "value": 0.5}` (above 0, at most 1; the same share at any scale; no unit) or
+  `{"kind": "amount", "value": 120, "unit": "g"}` (a line input only, since a step's output has no amount;
+  `"unit": null` for a bare count). An amount names its unit so that no later change to the line, in the
+  base or in the patch, can make 120 g read as 120 ml: when the patch is applied it is converted to the
+  line's unit, and an amount that cannot be (a density would be needed, or the line has no quantity)
+  makes its `add_step` / `replace_step` stale (`amount_not_convertible`). The same holds the other way: a
+  `replace_line` that changes the unit of a line some step takes an amount of converts that amount, or is
+  stale, so resolution never returns a recipe that fails validation. An input not in it uses the whole,
+  or whatever is left. Each key must be one of the step's inputs. It was added to v1 in place, because v1 had not been released: a step stored
   without it (every patch written before #76) parses exactly as before and is stored back unchanged, so
   no upgrade function is needed. Portions that add up to more than the whole are allowed and flagged
   where the recipe is shown, as in a recipe's own steps.

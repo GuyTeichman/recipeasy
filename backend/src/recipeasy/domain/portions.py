@@ -14,21 +14,27 @@ Portions that add up to more than the whole are allowed, since a typo should nev
 """
 
 import math
+import re
+from collections.abc import Sequence
 from dataclasses import replace
+from decimal import Decimal
 from fractions import Fraction
 
 from recipeasy.domain.errors import InvalidFieldError
 from recipeasy.domain.ranges import QuantityTextError, quantity_from_text, range_low_end, words_after_number
-from recipeasy.domain.recipe import IngredientLine, Portion, Recipe, asks_for_multiple, is_multiple_unit
+from recipeasy.domain.recipe import IngredientLine, Portion, Recipe, Step, asks_for_multiple, is_multiple_unit
 from recipeasy.domain.units import Dimension, Quantity, Unit, UnitError, UnknownUnitError, convert, get_unit
 
 __all__ = [
     'OVERUSE_TOLERANCE',
+    'amount_in_line_unit',
     'fraction_text',
+    'move_amounts',
     'overused_inputs',
     'portion_share',
     'portion_text',
     'read_portion',
+    'rescale_amounts',
 ]
 
 OVERUSE_TOLERANCE = 0.01
@@ -45,6 +51,10 @@ _VULGAR = {
 }
 
 
+# "1e-05", "3.2E+4": a number in scientific notation, which the quantity reader would take for a range.
+_EXPONENT = re.compile(r'\d[eE][+-]?\d')
+
+
 def read_portion(text: str, line: IngredientLine | None, loc: tuple[str | int, ...]) -> Portion:
     """The portion typed `text` gives of `line`, or of an earlier step's output when `line` is None.
 
@@ -52,6 +62,8 @@ def read_portion(text: str, line: IngredientLine | None, loc: tuple[str | int, .
     above 1, an amount of a step or of a line with no quantity, or a unit that can't be converted to the line's.
     """
     at = (*loc, 'text')
+    if _EXPONENT.search(text):
+        raise InvalidFieldError(at, f'{text!r} has an exponent; write the number out in full ("0.00001", not "1e-05")')
     if range_low_end(text) is not None:
         raise InvalidFieldError(at, f'{text!r} is a range; a portion is one fraction or amount')
     try:
@@ -72,6 +84,12 @@ def read_portion(text: str, line: IngredientLine | None, loc: tuple[str | int, .
     if line.quantity is None:
         raise InvalidFieldError(at, f'the line has no amount to take {text!r} from; give a fraction')
     amount = _in_line_unit(number, unit_text, line)
+    if amount is None and _plural_of_each_other(unit_text, line.unit):
+        # Free text matches only as typed, so "1 sprig" of a "sprigs" line needs the line's spelling.
+        raise InvalidFieldError(
+            at,
+            f'{text!r} is in {unit_text!r}, but the line says {line.unit.strip()!r}; write it that way, or a fraction',
+        )
     if amount is None:
         raise InvalidFieldError(
             at,
@@ -79,6 +97,53 @@ def read_portion(text: str, line: IngredientLine | None, loc: tuple[str | int, .
             'without guessing; give a fraction, or an amount in that unit',
         )
     return Portion('amount', amount)
+
+
+def amount_in_line_unit(value: float, unit: str | None, line: IngredientLine) -> float | None:
+    """An amount of `value` `unit` (None: a bare count) in `line`'s unit; None when the line has no quantity
+    to take it from, or the units cannot be converted without guessing.
+    """
+    if line.quantity is None:
+        return None
+    if unit == line.unit:
+        return value
+    return _in_line_unit(value, 'piece' if _bare(unit) else unit, line)
+
+
+def move_amounts(steps: Sequence[Step], old: IngredientLine, new: IngredientLine) -> list[Step] | None:
+    """`steps` with each amount they take of the line `old` put in the unit of `new`, its replacement.
+
+    None when one cannot be: `new` has no quantity, or a unit the amount cannot be converted to (grams to
+    millilitres). A fraction needs nothing: it is a share of whatever the line now is.
+    """
+    moved = []
+    for step in steps:
+        portions = []
+        for input_id, portion in step.portions:
+            if input_id == old.id and portion.kind == 'amount':
+                value = amount_in_line_unit(portion.value, old.unit, new)
+                if value is None:
+                    return None
+                portion = Portion('amount', value)
+            portions.append((input_id, portion))
+        moved.append(replace(step, portions=tuple(portions)))
+    return moved
+
+
+def rescale_amounts(steps: Sequence[Step], line_id: str, factor: float) -> list[Step]:
+    """`steps` with each amount they take of the line `line_id` multiplied by `factor`, as the line was."""
+    return [
+        replace(
+            step,
+            portions=tuple(
+                (input_id, Portion('amount', portion.value * factor))
+                if input_id == line_id and portion.kind == 'amount'
+                else (input_id, portion)
+                for input_id, portion in step.portions
+            ),
+        )
+        for step in steps
+    ]
 
 
 def _in_line_unit(number: float, unit_text: str, line: IngredientLine) -> float | None:
@@ -116,6 +181,22 @@ def _line_unit(line: IngredientLine) -> Unit | None:
         return None
 
 
+def _plural_of_each_other(unit_text: str, line_unit: str | None) -> bool:
+    """Whether two free-text units differ only by a plural ending: 'sprig' and 'sprigs', 'bunch' and 'bunches'."""
+    if line_unit is None or _line_unit_known(line_unit):
+        return False
+    a, b = sorted((_free_text_key(unit_text), _free_text_key(line_unit)), key=len)
+    return a != b and b in (a + 's', a + 'es')
+
+
+def _line_unit_known(unit: str) -> bool:
+    try:
+        get_unit('piece' if _bare(unit) else unit)
+    except UnknownUnitError:
+        return False
+    return True
+
+
 def _free_text_key(unit: str) -> str:
     return ' '.join(unit.casefold().split())
 
@@ -125,20 +206,47 @@ def _unit_name(line: IngredientLine) -> str:
 
 
 def fraction_text(value: float) -> str:
-    """A fraction as a cook writes it: '½', '⅓', '1'; one that is no kitchen fraction as a decimal ('0.4')."""
+    """A fraction to show a cook: '½', '⅓', '1'; one that is no kitchen fraction to 3 significant digits ('0.167').
+
+    For display only: it may round. `portion_text` gives the exact text an editor shows.
+    """
     if math.isclose(value, 1.0):
         return '1'
     for fraction, text in _VULGAR.items():
         if math.isclose(value, float(fraction), rel_tol=1e-9):
             return text
-    return f'{value:.4g}'
+    return _fixed(Decimal(f'{value:.3g}'))
+
+
+def _exact_text(value: float) -> str:
+    """`value` as text the quantity reader reads back to exactly the same float, never with an exponent.
+
+    A kitchen fraction ('½', '1⅓') only when it is that float exactly; else every digit of the
+    shortest decimal that round-trips. Three decimals after a nonzero whole number ("1.125") would read
+    as a thousands separator, so they get a fourth, a zero ("1.1250").
+    """
+    whole = math.floor(value)
+    for fraction, text in _VULGAR.items():
+        if float(whole + fraction) == value:
+            return f'{whole or ""}{text}'
+    number = _fixed(Decimal(repr(value)))
+    decimals = number.partition('.')[2]
+    if len(decimals) == 3 and whole != 0:
+        number += '0'
+    return number
+
+
+def _fixed(number: Decimal) -> str:
+    """A decimal in plain notation, trailing zeros dropped: '0.00001', '1.5', '120'."""
+    text = format(number, 'f')
+    return text.rstrip('0').rstrip('.') if '.' in text else text
 
 
 def portion_text(portion: Portion, line: IngredientLine | None) -> str:
-    """The portion as text `read_portion` reads back to it: '½', '120 g', '2 pieces' (of a bare count)."""
+    """The portion as text `read_portion` reads back to exactly it: '½', '120 g', '2 pieces' (of a bare count)."""
     if portion.kind == 'fraction':
-        return fraction_text(portion.value)
-    number = f'{portion.value:.10g}'
+        return '1' if portion.value == 1 else _exact_text(portion.value)
+    number = _exact_text(portion.value)
     if line is None or _bare(line.unit):
         return f'{number} {"piece" if portion.value == 1 else "pieces"}'
     return f'{number} {line.unit}'
@@ -148,7 +256,9 @@ def overused_inputs(recipe: Recipe) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """The lines, then the steps, whose portions across the recipe's steps add up to more than the whole.
 
     Each in recipe order. An input with no portion takes what is left, so it adds nothing. An amount of a
-    line with no quantity cannot be compared with it, so it adds nothing either.
+    line with no quantity cannot be compared with it, so it adds nothing either. An amount of a range
+    ("2-3 cups") is measured against its high end, the line's quantity: 2 cups is ⅔ of it. That flags only
+    what is more than the most the recipe could mean, never a cook who has the low end.
     """
     used: dict[str, float] = {}
     quantities = {line.id: line.quantity for line in recipe.lines}

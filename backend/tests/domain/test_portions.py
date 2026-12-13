@@ -204,7 +204,17 @@ def test_text_that_gives_no_portion_is_refused_on_the_text(text, portion_line, m
 
 @pytest.mark.parametrize(
     ('value', 'expected'),
-    [(0.5, '½'), (1 / 3, '⅓'), (2 / 3, '⅔'), (0.125, '⅛'), (0.75, '¾'), (1.0, '1'), (0.4, '0.4'), (1 / 6, '0.1667')],
+    [
+        (0.5, '½'),
+        (1 / 3, '⅓'),
+        (2 / 3, '⅔'),
+        (0.125, '⅛'),
+        (0.75, '¾'),
+        (1.0, '1'),
+        (0.4, '0.4'),
+        (1 / 6, '0.167'),  # shown to 3 significant digits
+        (1e-5, '0.00001'),  # never an exponent
+    ],
 )
 def test_a_fraction_reads_as_a_kitchen_fraction_where_there_is_one(value, expected):
     assert fraction_text(value) == expected
@@ -212,6 +222,7 @@ def test_a_fraction_reads_as_a_kitchen_fraction_where_there_is_one(value, expect
 
 def test_a_portion_reads_back_as_text_its_reader_takes():
     assert portion_text(HALF, line()) == '½'
+    assert portion_text(Portion('amount', 0.5), line(quantity=2.0, unit='cups')) == '½ cups'
     assert portion_text(Portion('amount', 120.0), line()) == '120 g'
     assert portion_text(Portion('amount', 2.0), line('l-eggs', quantity=3.0, unit=None)) == '2 pieces'
     assert portion_text(Portion('amount', 1.0), line('l-eggs', quantity=3.0, unit=None)) == '1 piece'
@@ -368,3 +379,92 @@ def test_the_tree_flags_overused_lines_and_steps_at_any_scale():
     assert [f for f in doubled.flags if f.reason is FlagReason.PORTION_OVERUSED] == overused
     # lines first, then steps, as every flag list is ordered
     assert doubled.flags.index(overused[0]) < doubled.flags.index(overused[1])
+
+
+def test_an_amount_of_a_line_left_unscaled_stays_as_it_is():
+    # "2 cans" is free text, so scaling leaves the line at 2 cans; 1 can of it stays 1 can, not 2.
+    cans = line('l-cans', quantity=2.0, unit='cans', quantity_text='2')
+    grams = line('l-jam')
+    slice_ = recipe(
+        [cans, grams],
+        [
+            step(
+                's1',
+                0,
+                input_line_ids=('l-cans', 'l-jam'),
+                portions=(('l-cans', Portion('amount', 1.0)), ('l-jam', Portion('amount', 50.0))),
+            )
+        ],
+    )
+    scaled = scale(slice_, 2.0, leavening_ingredient_ids=()).recipe
+    # the jam does scale: 50 g x 2 = 100 g
+    assert scaled.steps[0].portions == (('l-cans', Portion('amount', 1.0)), ('l-jam', Portion('amount', 100.0)))
+
+
+# ---- portion text round-trips exactly ----
+
+
+@pytest.mark.parametrize(
+    ('portion', 'portion_line'),
+    [
+        (Portion('fraction', 1e-5), line()),
+        (Portion('fraction', 0.12345), line()),
+        (Portion('fraction', 1 / 3), line()),
+        (Portion('fraction', 1 / 7), line()),
+        (Portion('amount', 1.125), line()),  # "1.125" alone would read as 1125 or 1.125
+        (Portion('amount', 12345.678), line(quantity=20000.0)),
+        (Portion('amount', 1e-5), line()),
+        (Portion('amount', 1 + 1 / 3), line(quantity=3.0, unit='cups')),
+    ],
+)
+def test_portion_text_reads_back_to_exactly_the_same_portion(portion, portion_line):
+    text = portion_text(portion, portion_line)
+    assert 'e' not in text.split(' ')[0].lower()  # never an exponent
+    assert read_portion(text, portion_line, LOC) == portion
+
+
+@pytest.mark.parametrize(
+    ('typed', 'portion_line'),
+    [
+        ('1 tsp', line(quantity=3.0, unit='tbsp')),  # a third of a tbsp, in float
+        ('⅛ tsp', line(quantity=1.0, unit='gal')),  # 1/768 gal
+        ('1 fl oz', line(quantity=2.0, unit='cups')),
+        ('1 oz', line(quantity=1.0, unit='kg')),
+    ],
+)
+def test_a_converted_amount_reads_back_to_exactly_the_same_portion(typed, portion_line):
+    portion = read_portion(typed, portion_line, LOC)
+    assert read_portion(portion_text(portion, portion_line), portion_line, LOC) == portion
+
+
+def test_many_values_read_back_exactly():
+    import random
+
+    rng = random.Random(76)
+    for _ in range(500):
+        fraction = Portion('fraction', rng.uniform(1e-6, 1.0))
+        amount = Portion('amount', 10 ** rng.uniform(-6, 5))
+        assert read_portion(portion_text(fraction, line()), line(), LOC) == fraction
+        assert read_portion(portion_text(amount, line()), line(), LOC) == amount
+
+
+def test_exponent_text_is_refused_for_what_it_is():
+    with pytest.raises(InvalidFieldError, match='exponent') as caught:
+        read_portion('1e-05', line(), LOC)
+    assert caught.value.loc == (*LOC, 'text')
+
+
+def test_a_free_text_unit_spelled_another_way_is_refused_with_the_lines_spelling():
+    sprigs = line('l-thyme', quantity=6.0, unit='sprigs')
+    with pytest.raises(InvalidFieldError, match="the line says 'sprigs'"):
+        read_portion('1 sprig', sprigs, LOC)
+
+
+def test_over_use_measures_an_amount_against_a_ranges_high_end():
+    # "2-3 cups" has quantity 3 (its high end): 2 cups + ⅓ = 2/3 + 1/3 = 1, within the whole
+    cups = line('l-milk', quantity=3.0, unit='cups', quantity_text='2-3')
+    steps = [
+        step('s1', 0, input_line_ids=('l-milk',), portions=(('l-milk', Portion('amount', 2.0)),)),
+        step('s2', 1, input_line_ids=('l-milk',), portions=(('l-milk', Portion('fraction', 1 / 3)),)),
+    ]
+    assert overused_inputs(recipe([cups], steps)) == ((), ())

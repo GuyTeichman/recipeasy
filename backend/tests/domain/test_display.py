@@ -749,3 +749,11 @@ def test_leading_range_is_still_read_when_it_is_the_stored_amount():
 def test_display_multiple_shows_a_factor_to_a_hundredth(factor, text):
     # 0.005 rounds half up to 0.01; 0.002 rounds to 0, which would hide a real amount.
     assert display_multiple(factor).text == text
+
+
+def test_a_scaled_free_text_range_keeps_both_ends():
+    # Half of "2-4 sprigs" (a step's share of it): 1 to 2 sprigs, as a range in a known unit keeps both ends.
+    half = IngredientLine(id='l-thyme', position=0, quantity_text='2-4', quantity=2.0, unit='sprigs', scaled_by=0.5)
+    shown = display_line(half, AS_ENTERED)
+    assert shown.text == '1\u20132 sprigs'
+    assert (shown.low.amount, shown.high.amount) == (1.0, 2.0)

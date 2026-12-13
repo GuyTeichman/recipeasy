@@ -246,17 +246,25 @@ def scale(recipe: Recipe, factor: float, *, leavening_ingredient_ids: Collection
     if recipe.tin_size is not None:
         flags.append(ScalingFlag(FlagTarget.RECIPE, recipe.id, FlagReason.TIN_SIZE))
     flags.extend(ScalingFlag(FlagTarget.STEP, step.id, FlagReason.STEP_NEEDS_REVIEW) for step in recipe.steps)
-    steps = tuple(_scale_portions(step, factor) for step in recipe.steps)
+    # Each line's own ratio, not the factor: a line left unscaled (a free-text unit) keeps its amounts too.
+    ratios = {
+        old.id: new.quantity / old.quantity
+        for old, new in zip(recipe.lines, lines, strict=True)
+        if old.quantity is not None and new.quantity is not None
+    }
+    steps = tuple(_scale_portions(step, ratios) for step in recipe.steps)
     scaled = replace(recipe, lines=tuple(lines), steps=steps, yield_quantity=yield_quantity)
     return ScaleResult(scaled, factor, tuple(flags))
 
 
-def _scale_portions(step: Step, factor: float) -> Step:
-    """The step with each amount it takes of a line scaled as the line is; a fraction stays the same share."""
+def _scale_portions(step: Step, ratios: dict[str, float]) -> Step:
+    """The step with each amount it takes of a line scaled by that line's ratio; a fraction stays the same share."""
     if not any(portion.kind == 'amount' for _, portion in step.portions):
         return step
     portions = tuple(
-        (input_id, Portion('amount', _in_range(portion.value * factor)) if portion.kind == 'amount' else portion)
+        (input_id, Portion('amount', _in_range(portion.value * ratios.get(input_id, 1.0))))
+        if portion.kind == 'amount'
+        else (input_id, portion)
         for input_id, portion in step.portions
     )
     return replace(step, portions=portions)

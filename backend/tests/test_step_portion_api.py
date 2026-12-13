@@ -82,7 +82,7 @@ def test_portions_typed_as_text_are_read_and_returned_by_input_id(client):
     spread, warm, top = recipe['steps']
     assert spread['portions'] == {jam: {'kind': 'fraction', 'value': 0.5, 'text': '½'}}
     assert warm['portions'] == {
-        milk: {'kind': 'amount', 'value': 0.5, 'text': '0.5 cup'},
+        milk: {'kind': 'amount', 'value': 0.5, 'text': '½ cup'},
         eggs: {'kind': 'amount', 'value': 2.0, 'text': '2 pieces'},  # a bare count, read back in pieces
     }
     assert top['portions'] == {spread['id']: {'kind': 'fraction', 'value': pytest.approx(1 / 3), 'text': '⅓'}}
@@ -96,11 +96,12 @@ def test_an_amount_in_another_unit_is_stored_in_the_lines(client):
     assert recipe['steps'][1]['portions'][recipe['lines'][1]['id']]['value'] == pytest.approx(0.5)
 
 
-def test_a_portion_may_be_sent_as_kind_and_value(client):
-    recipe = create(client, portions=([{'line': 0, 'kind': 'amount', 'value': 150}], [], []))
-    assert recipe['steps'][0]['portions'] == {
-        recipe['lines'][0]['id']: {'kind': 'amount', 'value': 150.0, 'text': '150 g'}
-    }
+def test_a_portion_is_sent_as_text_only(client):
+    # One way in: the text, which is read against its line (and converted); never a raw kind and value
+    response = client.post(
+        '/api/recipes', json=slice_body(client, portions=([{'line': 0, 'kind': 'amount', 'value': 150}], [], []))
+    )
+    assert response.status_code == 422, response.text
 
 
 def test_an_input_with_no_portion_is_left_out(client):
@@ -184,8 +185,8 @@ def test_overused_portions_are_saved_with_a_warning(client):
         ({'line': 0, 'text': '½ cup'}, 0, 'text', "can't be converted"),  # cups of a line in grams
         ({'line': 0, 'text': 'some'}, 0, 'text', 'gives no amount'),
         ({'step': 0, 'text': '100 g'}, 2, 'text', 'fraction'),
-        ({'step': 0, 'kind': 'amount', 'value': 100}, 2, 'kind', 'fraction'),
-        ({'line': 0, 'kind': 'fraction', 'value': 1.5}, 0, 'value', 'at most 1'),
+        ({'step': 0, 'text': '1e-05'}, 2, 'text', 'exponent'),
+        ({'line': 0, 'text': '2-3 g'}, 0, 'text', 'range'),
         ({'line': 1, 'text': '½'}, 0, 'line', 'not an input'),  # the milk is no input of the spreading step
         ({'step': 1, 'text': '½'}, 2, 'step', 'not an input'),
         ({'line': 7, 'text': '½'}, 0, 'line', 'not an input'),
@@ -207,11 +208,10 @@ def test_a_portion_that_cannot_be_stored_is_a_422_on_its_field(client, portion, 
         {'text': '½'},  # neither a line nor a step
         {'line': 0, 'step': 0, 'text': '½'},  # both
         {'line': 0},  # no portion
-        {'line': 0, 'text': '½', 'kind': 'fraction', 'value': 0.5},  # text and a value
-        {'line': 0, 'kind': 'fraction'},  # a kind with no value
+        {'line': 0, 'text': '½', 'kind': 'fraction', 'value': 0.5},  # no other field
     ],
 )
-def test_a_portion_names_one_input_and_one_way_of_giving_it(client, portion):
+def test_a_portion_names_one_input_and_its_text(client, portion):
     response = client.post('/api/recipes', json=slice_body(client, portions=([portion], [], [])))
     assert response.status_code == 422, response.text
     assert response.json()['detail'][0]['loc'][:5] == ['body', 'steps', 0, 'portions', 0]

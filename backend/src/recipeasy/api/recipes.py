@@ -183,7 +183,8 @@ PortionKind = Literal['fraction', 'amount']
 
 
 class PortionIn(BaseModel):
-    """How much of one of the step's inputs it uses: typed `text`, or `kind` and `value`.
+    """How much of one of the step's inputs it uses, as typed `text`: the one way in, so it is always read
+    against its line and converted to the line's unit.
 
     The input is a line (`line`) or an earlier step (`step`), by its index in this body, and must be among
     the step's `input_lines` or `input_steps`. An input with no portion uses the whole, or whatever is left.
@@ -193,24 +194,15 @@ class PortionIn(BaseModel):
 
     line: Index | None = Field(default=None, description='Index into `lines` of this body; one of `line` and `step`')
     step: Index | None = Field(default=None, description='Index of an earlier step in `steps`')
-    text: QuantityText | None = Field(
-        default=None,
+    text: QuantityText = Field(
         description='As typed: a number alone is a fraction ("½", "1/3", at most 1); with a unit, an amount ("½ cup"), '
-        "converted to the line's unit (a step's output takes a fraction only). Or give `kind` and `value` instead",
-    )
-    kind: PortionKind | None = None
-    value: Amount | None = Field(
-        default=None, description="A fraction above 0 and at most 1, or an amount in the line's own unit"
+        "converted to the line's unit (a step's output takes a fraction only)",
     )
 
     @model_validator(mode='after')
     def _one_input_one_portion(self) -> 'PortionIn':
         if (self.line is None) == (self.step is None):
             raise ValueError('a portion names exactly one of line and step')
-        if self.text is not None and (self.kind is not None or self.value is not None):
-            raise ValueError('give a portion as text, or as kind and value, not both')
-        if self.text is None and (self.kind is None or self.value is None):
-            raise ValueError('give a portion as text, or as kind and value')
         return self
 
 
@@ -415,10 +407,7 @@ def _portions(
             if portion.step not in step.input_steps:
                 raise InvalidFieldError((*loc, 'step'), f'step {portion.step} is not an input of this step')
             input_id, line = step_ids[portion.step], None
-        if portion.text is not None:
-            portions.append((input_id, read_portion(portion.text, line, loc)))
-        else:
-            portions.append((input_id, Portion(portion.kind, portion.value)))
+        portions.append((input_id, read_portion(portion.text, line, loc)))
     return tuple(portions)
 
 
