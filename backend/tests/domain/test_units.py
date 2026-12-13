@@ -4,6 +4,7 @@ Every expected value is derived by hand from the exact legal definitions, not fr
   1 lb       = 453.59237 g                       (international pound, 1959)
   1 oz       = 1/16 lb        = 28.349523125 g
   1 US gal   = 231 in^3 = 231 * 16.387064 ml     = 3785.411784 ml
+  1 mg       = 1/1000 g; 1 dl = 100 ml; 1 cl = 10 ml
   1 US fl oz = 1/128 US gal   = 29.5735295625 ml
   1 US cup   = 8 US fl oz     = 236.5882365 ml
   1 US pint  = 16 US fl oz    = 473.176473 ml
@@ -56,6 +57,7 @@ def q(amount, unit_name):
         ('kg', 1000),
         ('lb', 453.59237),
         ('oz', 28.349523125),
+        ('mg', 0.001),
     ],
 )
 def test_mass_units_normalise_to_grams(name, grams):
@@ -69,16 +71,20 @@ def test_mass_units_normalise_to_grams(name, grams):
     [
         ('ml', 1),
         ('l', 1000),
+        ('dl', 100),
+        ('cl', 10),
         ('us_tsp', 4.92892159375),
         ('us_tbsp', 14.78676478125),
         ('us_fl_oz', 29.5735295625),
         ('us_cup', 236.5882365),
         ('us_pint', 473.176473),
         ('us_quart', 946.352946),
+        ('us_gallon', 3785.411784),
         ('uk_fl_oz', 28.4130625),
         ('uk_cup', 284.130625),
         ('uk_pint', 568.26125),
         ('uk_quart', 1136.5225),
+        ('uk_gallon', 4546.09),
     ],
 )
 def test_volume_units_normalise_to_millilitres(name, millilitres):
@@ -97,6 +103,7 @@ def test_us_and_uk_volumes_are_distinct_units():
     assert get_unit('us_pint') != get_unit('uk_pint')
     assert get_unit('us_fl_oz') != get_unit('uk_fl_oz')
     assert get_unit('us_quart') != get_unit('uk_quart')
+    assert get_unit('us_gallon') != get_unit('uk_gallon')
 
 
 def test_weight_to_weight():
@@ -115,6 +122,12 @@ def test_volume_to_volume():
     assert convert(q(1, 'us_quart'), get_unit('us_cup')).amount == approx(4)
     assert convert(q(1, 'uk_quart'), get_unit('uk_pint')).amount == approx(2)
     assert convert(q(1, 'uk_quart'), get_unit('us_quart')).amount == approx(1136.5225 / 946.352946)
+    # 1 gallon = 4 quarts in either system; 1 l = 10 dl = 100 cl; 1 g = 1000 mg
+    assert convert(q(1, 'us_gallon'), get_unit('us_quart')).amount == approx(4)
+    assert convert(q(1, 'uk_gallon'), get_unit('uk_quart')).amount == approx(4)
+    assert convert(q(1, 'l'), get_unit('dl')).amount == approx(10)
+    assert convert(q(1, 'l'), get_unit('cl')).amount == approx(100)
+    assert convert(q(1, 'g'), get_unit('mg')).amount == approx(1000)
 
 
 def test_convert_returns_target_unit():
@@ -277,6 +290,24 @@ def test_non_positive_weight_per_item_is_rejected(bad):
         ('UK quart', 'uk_quart'),
         ('uk quarts', 'uk_quart'),
         ('imperial quart', 'uk_quart'),
+        ('gallon', 'us_gallon'),
+        ('Gallons', 'us_gallon'),
+        ('gal', 'us_gallon'),
+        ('gal.', 'us_gallon'),
+        ('US gallon', 'us_gallon'),
+        ('us gal', 'us_gallon'),
+        ('UK gallon', 'uk_gallon'),
+        ('uk gal', 'uk_gallon'),
+        ('imperial gallons', 'uk_gallon'),
+        ('dl', 'dl'),
+        ('decilitre', 'dl'),
+        ('deciliters', 'dl'),
+        ('cl', 'cl'),
+        ('centilitres', 'cl'),
+        ('centiliter', 'cl'),
+        ('mg', 'mg'),
+        ('milligram', 'mg'),
+        ('Milligrams', 'mg'),
         ('fl oz', 'us_fl_oz'),
         ('fl. oz.', 'us_fl_oz'),
         ('fluid ounces', 'us_fl_oz'),
@@ -298,6 +329,8 @@ def test_bare_cup_pint_quart_and_fl_oz_mean_us():
     assert get_unit('pint') is get_unit('us_pint')
     assert get_unit('quart') is get_unit('us_quart')
     assert get_unit('qt') is get_unit('us_quart')
+    assert get_unit('gallon') is get_unit('us_gallon')
+    assert get_unit('gal') is get_unit('us_gallon')
     assert get_unit('fl oz') is get_unit('us_fl_oz')
 
 

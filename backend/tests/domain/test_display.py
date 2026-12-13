@@ -608,3 +608,47 @@ def test_sticks_show_as_entered_and_weigh_through_the_each_weight():
     assert text(2, 'sticks') == '2 sticks'
     assert text(1.5, 'stick') == '1½ sticks'
     assert text(2, 'sticks', METRIC_WEIGHT, weight_per_item=113) == '226 g'
+
+
+@pytest.mark.parametrize(
+    ('amount', 'unit', 'expected'),
+    [
+        # Gallons use the quart (cup-fraction) grid.
+        (1, 'gallon', '1 gallon'),
+        (1 / 3, 'gallon', '⅓ gallon'),
+        (2.5, 'gallon', '2½ gallons'),
+        (0.75, 'uk gallon', '¾ UK gallon'),
+        (2, 'uk gallon', '2 UK gallons'),
+    ],
+)
+def test_gallons_snap_to_cup_fractions(amount, unit, expected):
+    assert text(amount, unit) == expected
+
+
+@pytest.mark.parametrize(
+    ('amount', 'unit', 'expected'),
+    [
+        # Metric units are re-chosen by size even as entered (rule 2), in decimals.
+        (2, 'dl', '200 ml'),
+        (1.5, 'dl', '150 ml'),
+        (15, 'dl', '1.5 l'),
+        (5, 'cl', '50 ml'),
+        (2.5, 'cl', '25 ml'),
+        (1500, 'mg', '1.5 g'),
+        (250, 'mg', '0.3 g'),  # 0.25 g -> nearest 0.1, half up
+        (2500000, 'mg', '2.5 kg'),
+    ],
+)
+def test_dl_cl_and_mg_show_as_metric_decimals(amount, unit, expected):
+    assert text(amount, unit) == expected
+
+
+def test_gallons_dl_cl_and_mg_convert_to_metric():
+    # 1 US gal = 3785.411784 ml -> '3.79 l'; 1 UK gal = 4546.09 ml -> '4.55 l'
+    assert text(1, 'gallon', METRIC_VOLUME) == '3.79 l'
+    assert text(1, 'uk gallon', METRIC_VOLUME) == '4.55 l'
+    # 1 dl of a 1.03 g/ml milk = 103 g; 3 cl of water = 30 g
+    assert text(1, 'dl', METRIC_WEIGHT, density=1.03) == '103 g'
+    assert text(3, 'cl', METRIC_WEIGHT, density=1.0) == '30 g'
+    # 500 mg of a 1.42 g/ml honey = 0.352 ml -> '0.4 ml'
+    assert text(500, 'mg', METRIC_VOLUME, density=1.42) == '0.4 ml'

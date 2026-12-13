@@ -8,7 +8,7 @@ Design choices (see docs/design/design-doc.md, "Units and scaling"):
 - Amounts are floats. Every factor below is an exact decimal definition; float error (~1e-16
   relative) is far below any kitchen measurement, and floats store and serialise plainly
   (SQLite REAL, JSON). Display rounding (#20) decides what the user sees.
-- An unqualified "cup", "pint", "quart" or "fl oz" (and "tsp"/"tbsp") is the US customary unit; UK
+- An unqualified "cup", "pint", "quart", "gallon" or "fl oz" (and "tsp"/"tbsp") is the US customary unit; UK
   (imperial) units must be named as such. An import records which one the source meant.
 - Volume <-> weight needs the ingredient's density (g/ml); counted items need its weight per
   item (g). Either one missing raises, never a guess.
@@ -94,8 +94,11 @@ _TABLE = (
     Unit('kg', Dimension.MASS, 1000.0, ('kilogram', 'kilograms', 'kilo', 'kilos', 'kgs')),
     Unit('lb', Dimension.MASS, _POUND_G, ('lbs', 'pound', 'pounds')),
     Unit('oz', Dimension.MASS, _POUND_G / 16, ('ounce', 'ounces')),
+    Unit('mg', Dimension.MASS, 0.001, ('milligram', 'milligrams')),
     MILLILITRE,
     Unit('l', Dimension.VOLUME, 1000.0, ('litre', 'litres', 'liter', 'liters')),
+    Unit('dl', Dimension.VOLUME, 100.0, ('decilitre', 'decilitres', 'deciliter', 'deciliters')),
+    Unit('cl', Dimension.VOLUME, 10.0, ('centilitre', 'centilitres', 'centiliter', 'centiliters')),
     Unit('us_tsp', Dimension.VOLUME, _US_FL_OZ_ML / 6, ('tsp', 'teaspoon', 'teaspoons', 'us tsp', 'us teaspoon')),
     Unit(
         'us_tbsp', Dimension.VOLUME, _US_FL_OZ_ML / 2, ('tbsp', 'tablespoon', 'tablespoons', 'us tbsp', 'us tablespoon')
@@ -113,6 +116,12 @@ _TABLE = (
         Dimension.VOLUME,
         32 * _US_FL_OZ_ML,
         ('quart', 'quarts', 'qt', 'qts', 'us quart', 'us quarts', 'us qt'),
+    ),
+    Unit(
+        'us_gallon',
+        Dimension.VOLUME,
+        128 * _US_FL_OZ_ML,
+        ('gallon', 'gallons', 'gal', 'us gallon', 'us gallons', 'us gal'),
     ),
     Unit(
         'uk_fl_oz',
@@ -133,6 +142,12 @@ _TABLE = (
         Dimension.VOLUME,
         40 * _UK_FL_OZ_ML,
         ('uk quart', 'uk quarts', 'uk qt', 'imperial quart', 'imperial quarts', 'imperial qt'),
+    ),
+    Unit(
+        'uk_gallon',
+        Dimension.VOLUME,
+        160 * _UK_FL_OZ_ML,
+        ('uk gallon', 'uk gallons', 'uk gal', 'imperial gallon', 'imperial gallons', 'imperial gal'),
     ),
     Unit('piece', Dimension.COUNT, 1.0, ('pieces', 'pc', 'pcs', 'item', 'items', 'whole')),
     Unit('clove', Dimension.COUNT, 1.0, ('cloves',)),

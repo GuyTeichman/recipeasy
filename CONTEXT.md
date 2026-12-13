@@ -17,7 +17,7 @@ is settled or sharpened.
 | **Item size** | The size of a counted item on a line: `s`, `m`, `l`, `xl`, or `each` for unsized items (a garlic clove). An ingredient has a weight per item size and may have a default size; a line with no size uses that default, else `each`. A missing weight is reported, never guessed. |
 | **Sub-recipe** | A recipe used as an ingredient line of another recipe, optionally naming one of its variants. |
 | **Normalised quantity** | A quantity converted to grams or millilitres; all conversion and scaling start from it. |
-| **Unit** | What a quantity is measured in: mass (g, kg, oz, lb), volume (ml, l, tsp, tbsp, cup, fl oz, pint, quart — US and UK distinct; unqualified means US) or count (piece, clove, egg, stick; a stick of butter is weighed by the ingredient's `each` weight). "c" is a US cup. |
+| **Unit** | What a quantity is measured in: mass (mg, g, kg, oz, lb), volume (ml, cl, dl, l, tsp, tbsp, cup, fl oz, pint, quart, gallon — US and UK distinct; unqualified means US) or count (piece, clove, egg, stick; a stick of butter is weighed by the ingredient's `each` weight). "c" is a US cup. |
 | **Density** | An ingredient's grams per millilitre; the only bridge between volume and weight. Missing means "can't convert", never a guess. |
 | **Weight per item** | An ingredient's grams per counted item (one egg, one clove), recorded per **item size**; the only bridge from a count to weight. |
 | **Variant** | A named change to a base recipe, stored as a **patch**, never as a copy. Patches a base only, not another variant. |
