@@ -36,10 +36,10 @@ uv run recipeasy-seed --data-dir "$dev"
 RECIPEASY_DATA_DIR="$dev" uv run recipeasy
 ```
 
-The seed is five invented recipes (a plain one; one with step inputs, groups, sized eggs, an optional
-line, a free-text unit and a drawn photo; one with ranges; a lemon curd and sandwiches built from it and the
-biscuits as sub-recipes) and two new catalogue ingredients. It lives in
-`backend/src/recipeasy/seed_data.py`, to be extended as features land.
+The seed is six invented recipes (a plain one; one with step inputs, groups, sized eggs, an optional
+line, a free-text unit and a drawn photo; one with ranges; one with no complexity or times; a lemon
+curd and sandwiches built from it and the biscuits as sub-recipes) and two new catalogue ingredients.
+It lives in `backend/src/recipeasy/seed_data.py`, to be extended as features land.
 
 The front end, in a second terminal (the backend must be running for API calls):
 

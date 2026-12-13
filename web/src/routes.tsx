@@ -3,6 +3,7 @@ import { Layout } from './Layout';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { EditRecipePage, NewRecipePage } from './pages/RecipeEditPages';
 import { RecipeListPage } from './pages/RecipeListPage';
+import { RecipeMatrixPage } from './pages/RecipeMatrixPage';
 import { RecipeViewPage } from './pages/RecipeViewPage';
 import { EditVariantPage, NewVariantPage } from './pages/VariantEditPages';
 
@@ -13,6 +14,7 @@ export const routes: RouteObject[] = [
     element: <Layout />,
     children: [
       { index: true, element: <RecipeListPage /> },
+      { path: 'matrix', element: <RecipeMatrixPage /> },
       { path: 'recipes/new', element: <NewRecipePage /> },
       { path: 'recipes/:recipeId', element: <RecipeViewPage /> },
       { path: 'recipes/:recipeId/edit', element: <EditRecipePage /> },
