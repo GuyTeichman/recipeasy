@@ -46,6 +46,11 @@ export interface RecipeFormProps {
   onDirtyChange?: (dirty: boolean) => void;
   /** Where "Cancel" goes; omitted, there is no Cancel. */
   cancel?: ReactNode;
+  /**
+   * What to show under each step for its photos, which are saved on their own, not with the form;
+   * omitted, nothing (an import draft has no saved steps to attach photos to).
+   */
+  stepPhotos?: (step: StepDraft, stepNumber: number) => ReactNode;
 }
 
 const SIZE_LABELS: Record<ItemSize, string> = {
@@ -109,6 +114,7 @@ export function RecipeForm({
   submitLabel,
   onDirtyChange,
   cancel,
+  stepPhotos,
 }: RecipeFormProps) {
   const [draft, setDraft] = useState(initial);
   const [errors, setErrors] = useState<FieldErrors>({});
@@ -683,6 +689,7 @@ export function RecipeForm({
                     {errorFor(`${path}.input_steps`)}
                   </StepInputs>
                 )}
+                {stepPhotos?.(step, index + 1)}
                 {itemErrors('steps', step.key)}
                 <ItemActions
                   idBase={inputId(path)}

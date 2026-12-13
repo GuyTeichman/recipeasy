@@ -10,6 +10,7 @@ import {
   type SubRecipeView,
 } from '../api/generated/recipeasy.schemas';
 import { RecipePhoto } from '../recipe/RecipePhoto';
+import { StepPhotos } from '../recipe/StepPhotos';
 import { ScaleControl } from '../recipe/ScaleControl';
 import {
   FLAG_LABELS,
@@ -309,7 +310,7 @@ function Steps({ steps }: { steps: StepView[] }) {
 function StepList({ steps }: { steps: StepView[] }) {
   return (
     <ol>
-      {steps.map((step) => {
+      {steps.map((step, index) => {
         const details = [
           step.duration_s !== null ? formatDuration(step.duration_s) : null,
           step.temperature !== null
@@ -320,6 +321,7 @@ function StepList({ steps }: { steps: StepView[] }) {
           <li key={step.id} className={step.flags.length > 0 ? 'step flagged' : 'step'}>
             <p>{step.text}</p>
             {details.length > 0 && <p className="muted">{details.join(' · ')}</p>}
+            <StepPhotos photos={step.photos} stepNumber={index + 1} />
             <Flags flags={step.flags} />
           </li>
         );
