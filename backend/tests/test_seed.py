@@ -16,7 +16,14 @@ from recipeasy import db, seed
 from recipeasy.config import REPO_ROOT, Settings
 from recipeasy.main import create_app
 
-EXPECTED_TITLES = ['Cocoa breakfast pancakes', 'Lemon thyme drizzle loaf', 'Lemon thyme syrup', 'Plain oat biscuits']
+EXPECTED_TITLES = [
+    'Cocoa breakfast pancakes',
+    'Lemon curd',
+    'Lemon thyme drizzle loaf',
+    'Lemon thyme syrup',
+    'Oat and lemon curd sandwiches',
+    'Plain oat biscuits',
+]
 
 
 @pytest.fixture
@@ -146,6 +153,20 @@ def test_ranges_and_large_eggs(client):
     syrup = line_for(recipe, 'Maple syrup')
     assert (syrup['quantity_text'], syrup['quantity'], syrup['unit']) == ('2-3 tbsp', 3, 'tbsp')
     assert recipe['yield_label'] == 'about 10 pancakes'
+
+
+def test_recipe_built_from_sub_recipes(client):
+    biscuits = recipe_by_title(client, 'Plain oat biscuits')
+    curd = recipe_by_title(client, 'Lemon curd')
+    sandwiches = recipe_by_title(client, 'Oat and lemon curd sandwiches')
+
+    by_sub = {line['sub_recipe_id']: line for line in sandwiches['lines'] if line['sub_recipe_id']}
+    multiple, amount = by_sub[biscuits['id']], by_sub[curd['id']]
+    # A whole batch of biscuits, as a multiple; 200 g of a curd that makes 400 g is half of it.
+    assert (multiple['quantity'], multiple['unit'], multiple['sub_recipe_factor']) == (1, 'x', 1)
+    assert (amount['quantity'], amount['unit'], amount['sub_recipe_factor']) == (200, 'g', 0.5)
+    assert (curd['yield_quantity'], curd['yield_unit']) == (400, 'g')
+    assert sandwiches['yield_quantity'] == 8
 
 
 def test_seed_creates_new_catalogue_ingredients(client):

@@ -4,9 +4,10 @@ Everything here is made up for development and screenshots; none of it is a real
 and no real photo is used (the picture is drawn with Pillow). Sources point only at example.com.
 
 A recipe spec is the JSON body of `POST /api/recipes` (`RecipeIn`), except that a line names its
-ingredient by name or alias (`'ingredient': 'Egg'`) instead of by id, and a spec may carry a
-`photo` callable returning image bytes. Step inputs are indexes into the spec's own `lines` and
-`steps`, as in the API. Later phases extend this module: sub-recipes, variants, imports.
+ingredient by name or alias (`'ingredient': 'Egg'`) instead of by id, a sub-recipe line names a
+recipe listed earlier by title (`'recipe': 'Lemon curd'`), and a spec may carry a `photo` callable
+returning image bytes. Step inputs are indexes into the spec's own `lines` and `steps`, as in the
+API. Later phases extend this module: variants, imports.
 """
 
 import io
@@ -256,5 +257,56 @@ RECIPES: list[RecipeSpec] = [
             {'text': 'Add the thyme, take off the heat and leave to steep, then strain.', 'input_lines': [2]},
         ],
         'tags': [{'name': 'Drinks', 'kind': 'type'}],
+    },
+    {
+        # A recipe with a weighed yield, so another can take an amount of it.
+        'title': 'Lemon curd',
+        'description': 'A sharp, set lemon curd for filling and spreading.',
+        'yield_quantity': 400,
+        'yield_unit': 'g',
+        'work_time_s': 20 * 60,
+        'total_time_s': 20 * 60,
+        'complexity': 2,
+        'lines': [
+            {'quantity_text': '3', 'quantity': 3, 'ingredient': 'Lemon', 'prep_note': 'zested and juiced'},
+            {'quantity_text': '150 g', 'quantity': 150, 'unit': 'g', 'ingredient': 'Granulated sugar'},
+            {'quantity_text': '75 g', 'quantity': 75, 'unit': 'g', 'ingredient': 'Butter', 'prep_note': 'diced'},
+            {'quantity_text': '3 medium', 'quantity': 3, 'item_size': 'm', 'ingredient': 'Egg'},
+        ],
+        'steps': [
+            {
+                'text': 'Stir everything in a bowl over simmering water until thick enough to coat a spoon.',
+                'duration_s': 12 * 60,
+                'input_lines': [0, 1, 2, 3],
+            },
+            {'text': 'Sieve into a jar and cool.', 'input_steps': [0]},
+        ],
+        'tags': [{'name': 'Filling', 'kind': 'type'}],
+    },
+    {
+        # Sub-recipes: a whole batch of one recipe (a multiple) and an amount of another.
+        'title': 'Oat and lemon curd sandwiches',
+        'description': 'Oat biscuits sandwiched in pairs with lemon curd.',
+        'yield_quantity': 8,
+        'yield_unit': 'sandwiches',
+        'work_time_s': 10 * 60,
+        'total_time_s': 10 * 60,
+        'complexity': 1,
+        'lines': [
+            {'quantity_text': '1', 'quantity': 1, 'unit': 'x', 'recipe': 'Plain oat biscuits'},
+            {'quantity_text': '200 g', 'quantity': 200, 'unit': 'g', 'recipe': 'Lemon curd'},
+            {
+                'quantity_text': '1 tbsp',
+                'quantity': 1,
+                'unit': 'tbsp',
+                'ingredient': 'Powdered sugar',
+                'optional': True,
+            },
+        ],
+        'steps': [
+            {'text': 'Spread half the biscuits with curd and top with the rest.', 'input_lines': [0, 1]},
+            {'text': 'Dust with powdered sugar just before serving.', 'input_lines': [2], 'input_steps': [0]},
+        ],
+        'tags': [{'name': 'Biscuits', 'kind': 'type'}, {'name': 'Afternoon tea', 'kind': 'occasion'}],
     },
 ]

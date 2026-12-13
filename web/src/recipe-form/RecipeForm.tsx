@@ -413,7 +413,10 @@ export function RecipeForm({
                             // A known quantity was read for the other kind of line (a sub-recipe
                             // line refuses ranges), so the server reads the text afresh.
                             known: item.kind === line.item?.kind ? line.known : undefined,
-                            // "× the recipe" means nothing for an ingredient.
+                            // "× the recipe" means nothing for an ingredient. A recipe picked
+                            // with no unit keeps none: the server stores a bare number as a
+                            // multiple, and refuses text naming a unit ("400 g") rather than
+                            // guess, which a "×" set here would hide.
                             unit:
                               item.kind === 'ingredient' &&
                               line.unit !== null &&
@@ -440,6 +443,13 @@ export function RecipeForm({
                 )}
                 {errorFor(`${path}.unit`)}
                 {errorFor(`${path}.item`)}
+                {line.item?.kind === 'recipe' && (
+                  <p className="field-hint">
+                    How much: a number alone, or with “× the recipe”, makes it that many times (2,
+                    ½); a unit takes an amount of what it makes (400 g). Leave the amount empty for
+                    “as needed”.
+                  </p>
+                )}
                 <div className="line-extras">
                   <div className="field">
                     <label htmlFor={inputId(`${path}.prep_note`)}>Prep note</label>

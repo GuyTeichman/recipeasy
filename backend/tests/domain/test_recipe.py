@@ -108,6 +108,17 @@ def test_a_sub_recipe_line_with_one_number_or_no_text_is_valid():
     validate_recipe(Recipe(id='r1', title='Tart', lines=lines))  # no error
 
 
+def test_only_a_sub_recipe_line_can_name_a_variant():
+    lines = (
+        IngredientLine(id='l1', position=0, quantity=2, unit='x', sub_recipe_id='r-a', sub_recipe_variant_id='v-a'),
+        IngredientLine(id='l2', position=1, quantity=100, unit='g', ingredient_id='i-a', sub_recipe_variant_id='v-b'),
+    )
+    with pytest.raises(InvalidFieldError) as error:
+        validate_recipe(Recipe(id='r1', title='Tart', lines=lines))
+    assert error.value.loc == ('lines', 1, 'sub_recipe_variant_id')
+    validate_recipe(Recipe(id='r1', title='Tart', lines=lines[:1]))  # the sub-recipe line alone is fine
+
+
 def test_a_lines_sub_recipe_yield_is_not_part_of_its_equality():
     # Read with a stored line but never sent by a client: a stored line and the same line as a
     # request must compare equal (diffing a variant against its base relies on it).

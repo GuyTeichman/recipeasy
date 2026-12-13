@@ -89,7 +89,15 @@ from recipeasy.domain.units import (
     get_unit,
 )
 
-__all__ = ['DisplayNote', 'DisplayPreference', 'DisplayQuantity', 'DisplayRange', 'display_line', 'display_quantity']
+__all__ = [
+    'DisplayNote',
+    'DisplayPreference',
+    'DisplayQuantity',
+    'DisplayRange',
+    'display_line',
+    'display_multiple',
+    'display_quantity',
+]
 
 
 class DisplayPreference(StrEnum):
@@ -254,6 +262,11 @@ def display_line(
     same = low_number == high_number or (low.less_than and low.amount == high.amount)
     text = high.text if same else f'{low_number}\u2013{high.text}'
     return DisplayRange(low=low, high=high, text=text, note=high.note)
+
+
+def display_multiple(amount: float) -> DisplayQuantity:
+    """How many times a recipe is made, as a cook reads it: "3×", "0.75×", "<0.01×" (see rule on multiples)."""
+    return _format_multiple(amount)
 
 
 def _format_multiple(amount: float) -> DisplayQuantity:

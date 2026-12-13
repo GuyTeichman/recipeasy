@@ -842,7 +842,7 @@
           "recipes"
         ],
         "summary": "Delete Recipe",
-        "description": "Delete a recipe with its lines, steps, tag links and photo; 409 while another recipe uses it as a sub-recipe.",
+        "description": "Delete a recipe with its lines, steps, tag links and photo.\n\n409 while it has variants, or another recipe or a variant's patch uses it as a sub-recipe.",
         "operationId": "delete_recipe",
         "parameters": [
           {
@@ -1165,7 +1165,7 @@
           "recipes"
         ],
         "summary": "View Recipe",
-        "description": "Show a recipe scaled by `factor` or to a target yield (not both), its quantities in `units`.",
+        "description": "Show a recipe scaled by `factor` or to a target yield (not both), its quantities in `units`.\n\nEach sub-recipe line carries its sub-recipe, scaled by its share. 409 if sub-recipes are nested\ntoo deep or too many to follow, or if a scaled amount is out of range.",
         "operationId": "view_recipe",
         "parameters": [
           {
@@ -1253,6 +1253,16 @@
           },
           "404": {
             "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Name taken, entity in use, or a cycle",
             "content": {
               "application/json": {
                 "schema": {
@@ -2360,6 +2370,17 @@
             },
             "type": "array",
             "title": "Flags"
+          },
+          "sub_recipe": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SubRecipeView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "On a sub-recipe line: that recipe at the share the line asks for; null on any other line"
           }
         },
         "type": "object",
@@ -2375,7 +2396,8 @@
           "optional",
           "prep_note",
           "note",
-          "flags"
+          "flags",
+          "sub_recipe"
         ],
         "title": "LineView",
         "description": "An ingredient line ready to show: its amount as text, what it measures, and its scaling flags."
@@ -3688,6 +3710,108 @@
         ],
         "title": "StepView",
         "description": "A method step as written, with its scaling flags."
+      },
+      "SubRecipeView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "A lowercase uuid"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "factor": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Factor",
+            "description": "How many times it is made, counted from the top recipe as viewed. Null when that cannot be worked out or its line has no quantity ('as needed'): it is then shown as stored"
+          },
+          "factor_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Factor Text",
+            "description": "The factor to show ('2×', '0.75×', '<0.01×'); null with no factor"
+          },
+          "has_flags": {
+            "type": "boolean",
+            "title": "Has Flags",
+            "description": "Whether anything in it, or in a sub-recipe below it, is flagged: a closed line can say so"
+          },
+          "yield_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Yield Text",
+            "description": "What this share makes ('1.8 kg', '12 cookies', a label); null if none"
+          },
+          "tin_size": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tin Size"
+          },
+          "flags": {
+            "items": {
+              "$ref": "#/components/schemas/FlagReason"
+            },
+            "type": "array",
+            "title": "Flags",
+            "description": "Flags on the sub-recipe itself, such as 'tin_size'"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/LineView"
+            },
+            "type": "array",
+            "title": "Lines"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/StepView"
+            },
+            "type": "array",
+            "title": "Steps"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "factor",
+          "factor_text",
+          "has_flags",
+          "yield_text",
+          "tin_size",
+          "flags",
+          "lines",
+          "steps"
+        ],
+        "title": "SubRecipeView",
+        "description": "A sub-recipe as its line asks for it: scaled by `factor`, its lines in the same units, with its own flags."
       },
       "TagIn": {
         "properties": {

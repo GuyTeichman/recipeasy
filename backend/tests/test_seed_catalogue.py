@@ -30,7 +30,7 @@ def seeded(conn, name):
 
 def test_seed_is_migrations_3_and_4(tmp_path):
     conn = db.connect(tmp_path / 'fresh.db')
-    assert db.migrate(conn) == [1, 2, 3, 4]
+    assert db.migrate(conn)[:4] == [1, 2, 3, 4]  # later migrations add no ingredients
     assert conn.execute('PRAGMA foreign_key_check').fetchall() == []
     conn.close()
 
@@ -222,6 +222,13 @@ def migrated_to_version_3(tmp_path):
     return conn
 
 
+def migrate_to_version_4(conn, tmp_path):
+    """Apply 0004 alone to the database `migrated_to_version_3` made; return the versions applied."""
+    shipped = tmp_path / 'migrations-v3'
+    shutil.copy(next(db.MIGRATIONS_DIR.glob('0004_*.sql')), shipped)
+    return db.migrate(conn, shipped)
+
+
 @pytest.mark.parametrize(
     ('name', 'grams', 'volume_ml', 'fdc_id'),
     [
@@ -385,7 +392,7 @@ def test_0004_applies_on_top_of_a_version_3_database(tmp_path):
     assert repo.find_ingredient(conn, 'Pecans') is None
     assert repo.find_ingredient(conn, 'Butter').item_weights == {}
 
-    assert db.migrate(conn) == [4]
+    assert migrate_to_version_4(conn, tmp_path) == [4]
     assert db.schema_version(conn) == 4
     assert conn.execute('PRAGMA foreign_key_check').fetchall() == []
     assert seeded(conn, 'Pecans').density_g_per_ml == 0.461  # 109 g / 236.588 ml = 0.46072
@@ -403,13 +410,14 @@ def test_0004_keeps_the_users_own_entries_made_under_version_3(tmp_path):
     canola = seeded(conn, 'Canola oil')
     repo.update_ingredient(conn, dataclasses.replace(canola, aliases=('vegetable oil',)))
     repo.create_category(conn, IngredientCategory(id=str(uuid.uuid4()), name='Fruit'))
-    repo.delete_ingredient(conn, seeded(conn, 'Salted butter').id)
+    # Plain SQL, as version 3 could delete it: today's repository also reads the variant table, which v3 lacks.
+    conn.execute('DELETE FROM ingredient WHERE id = ?', (seeded(conn, 'Salted butter').id,))
     butter = seeded(conn, 'Butter')
     repo.update_ingredient(
         conn, dataclasses.replace(butter, item_weights={ItemSize.EACH: ItemWeight(110.0, 'my scale')})
     )
 
-    assert db.migrate(conn) == [4]
+    assert migrate_to_version_4(conn, tmp_path) == [4]
     assert conn.execute('PRAGMA foreign_key_check').fetchall() == []
     pecans = seeded(conn, 'Pecans')
     assert (pecans.id, pecans.density_g_per_ml, pecans.aliases) == (mine.id, 0.5, ())
@@ -430,7 +438,7 @@ def test_0004_skips_a_seeded_ingredient_whose_alias_the_user_already_has(tmp_pat
     walnut = repo.create_ingredient(conn, Ingredient(id=str(uuid.uuid4()), name='Walnut'))
     leaf = repo.create_ingredient(conn, Ingredient(id=str(uuid.uuid4()), name='Gelatine leaves', aliases=('Gelatin',)))
 
-    assert db.migrate(conn) == [4]
+    assert migrate_to_version_4(conn, tmp_path) == [4]
     assert conn.execute('PRAGMA foreign_key_check').fetchall() == []
     assert repo.find_ingredient(conn, 'Walnuts') is None
     assert seeded(conn, 'walnut').id == walnut.id
@@ -448,7 +456,7 @@ def test_0004_gives_no_stick_weight_to_a_seeded_butter_the_user_renamed(tmp_path
     conn = migrated_to_version_3(tmp_path)
     repo.update_ingredient(conn, dataclasses.replace(seeded(conn, 'Butter'), name='Ghee'))
 
-    assert db.migrate(conn) == [4]
+    assert migrate_to_version_4(conn, tmp_path) == [4]
     assert seeded(conn, 'Ghee').item_weights == {}
     assert seeded(conn, 'Salted butter').weight_per_item(None) == 113.0
     conn.close()

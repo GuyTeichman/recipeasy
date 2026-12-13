@@ -934,6 +934,38 @@ def test_bare_sub_recipe_number_naming_a_unit_is_422_on_the_unit(client):
     assert response.json()['detail'][0]['loc'] == ['body', 'lines', 0, 'unit']
 
 
+@pytest.mark.parametrize('text', ['3 pieces', '400 g', '2 cups'])
+def test_multiple_whose_text_names_another_unit_is_422_on_the_unit(client, text):
+    # "400 g" typed with the unit "x" must not quietly become 400 whole recipes.
+    ganache = post_recipe(client, 'Ganache', yield_quantity=300, yield_unit='g')
+    response = client.post(
+        '/api/recipes',
+        json={'title': 'Cake', 'lines': [{'sub_recipe_id': ganache['id'], 'unit': 'x', 'quantity_text': text}]},
+    )
+    assert response.status_code == 422
+    (error,) = response.json()['detail']
+    assert error['loc'] == ['body', 'lines', 0, 'unit']
+    assert text.split()[1] in error['msg']
+
+
+@pytest.mark.parametrize(
+    ('text', 'unit', 'factor'),
+    [
+        ('\u00bd batch', 'x', 0.5),
+        ('2\u00d7', 'x', 2),
+        ('2 x', 'x', 2),
+        ('2', 'x', 2),
+        ('3', None, 3),
+        ('1 batch', 'x', 1),
+    ],
+)
+def test_multiple_typed_as_a_number_or_a_multiple_word_is_kept(client, text, unit, factor):
+    ganache = post_recipe(client, 'Ganache', yield_quantity=300, yield_unit='g')
+    cake = post_recipe(client, 'Cake', lines=[{'sub_recipe_id': ganache['id'], 'unit': unit, 'quantity_text': text}])
+    (stored,) = cake['lines']
+    assert (stored['unit'], stored['quantity_text'], stored['sub_recipe_factor']) == ('x', text, factor)
+
+
 def test_batch_of_a_recipe_yielding_batches_gives_a_share(client):
     stock = post_recipe(client, 'Stock', yield_quantity=2, yield_unit='batches')
     soup = post_recipe(client, 'Soup', lines=[{'sub_recipe_id': stock['id'], 'quantity': 1, 'unit': 'batch'}])

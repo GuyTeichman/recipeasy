@@ -1,24 +1,32 @@
 """GET /api/recipes/{id}/view: a recipe as a cook should read it, scaled and in the chosen units.
 
-Scaling, rounding and unit conversion all happen here, in the domain (`scale`, `scale_to_yield`,
+Scaling, rounding and unit conversion all happen here, in the domain (`scale_tree`, `scale_to_yield`,
 `display_line`, `display_quantity`), so a client shows the strings it gets and never re-implements
-the rules.
+the rules. A sub-recipe line carries its sub-recipe, scaled to the share the line asks for and shown
+the same way, so a client can open it in place without working out an amount itself.
 """
 
 import math
+from collections.abc import Callable, Collection
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, HTTPException, Query
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, Field
 
 from recipeasy.api.deps import Connection
-from recipeasy.api.errors import NOT_FOUND
+from recipeasy.api.errors import CONFLICT, NOT_FOUND
 from recipeasy.api.recipes import Id, TagOut, photo_url_of
 from recipeasy.domain.catalogue import Ingredient
-from recipeasy.domain.display import DisplayNote, DisplayPreference, display_line, display_quantity
+from recipeasy.domain.display import (
+    DisplayNote,
+    DisplayPreference,
+    display_line,
+    display_multiple,
+    display_quantity,
+)
 from recipeasy.domain.recipe import IngredientLine, Recipe
-from recipeasy.domain.scaling import FlagReason, FlagTarget, ScaleResult, scale, scale_to_yield
+from recipeasy.domain.scaling import FlagReason, FlagTarget, ScaledTree, ScalingError, scale_to_yield
 from recipeasy.domain.units import Quantity, UnknownUnitError, get_unit
 from recipeasy.repositories import catalogue as catalogue_repo
 from recipeasy.repositories import recipes as repo
@@ -45,6 +53,9 @@ class LineView(BaseModel):
     prep_note: str | None
     note: DisplayNote | None = Field(description='Why the amount is not in the chosen units, or lost its range')
     flags: list[FlagReason]
+    sub_recipe: 'SubRecipeView | None' = Field(
+        description='On a sub-recipe line: that recipe at the share the line asks for; null on any other line'
+    )
 
 
 class StepView(BaseModel):
@@ -58,6 +69,29 @@ class StepView(BaseModel):
     input_line_ids: list[Id]
     input_step_ids: list[Id]
     flags: list[FlagReason]
+
+
+class SubRecipeView(BaseModel):
+    """A sub-recipe as its line asks for it: scaled by `factor`, its lines in the same units, with its own flags."""
+
+    id: Id
+    title: str
+    factor: float | None = Field(
+        description='How many times it is made, counted from the top recipe as viewed. Null when that cannot be '
+        "worked out or its line has no quantity ('as needed'): it is then shown as stored"
+    )
+    factor_text: str | None = Field(description="The factor to show ('2×', '0.75×', '<0.01×'); null with no factor")
+    has_flags: bool = Field(
+        description='Whether anything in it, or in a sub-recipe below it, is flagged: a closed line can say so'
+    )
+    yield_text: str | None = Field(description="What this share makes ('1.8 kg', '12 cookies', a label); null if none")
+    tin_size: str | None
+    flags: list[FlagReason] = Field(description="Flags on the sub-recipe itself, such as 'tin_size'")
+    lines: list[LineView]
+    steps: list[StepView]
+
+
+LineView.model_rebuild()  # its sub-recipe holds lines in turn
 
 
 class RecipeView(BaseModel):
@@ -87,9 +121,10 @@ class RecipeView(BaseModel):
 
 Factor = Annotated[float | None, Query(ge=MIN_FACTOR, le=MAX_FACTOR, allow_inf_nan=False)]
 YieldAmount = Annotated[float | None, Query(gt=0, allow_inf_nan=False)]
+IngredientOf = Callable[[str | None], Ingredient | None]
 
 
-@router.get('/recipes/{recipe_id}/view', responses=NOT_FOUND)
+@router.get('/recipes/{recipe_id}/view', responses=NOT_FOUND | CONFLICT)
 def view_recipe(
     conn: Connection,
     recipe_id: str,
@@ -98,26 +133,33 @@ def view_recipe(
     yield_unit: Annotated[str | None, Query(description="Default: the recipe's own yield unit")] = None,
     units: DisplayPreference = DisplayPreference.METRIC_WEIGHT,
 ) -> RecipeView:
-    """Show a recipe scaled by `factor` or to a target yield (not both), its quantities in `units`."""
+    """Show a recipe scaled by `factor` or to a target yield (not both), its quantities in `units`.
+
+    Each sub-recipe line carries its sub-recipe, scaled by its share. 409 if sub-recipes are nested
+    too deep or too many to follow, or if a scaled amount is out of range.
+    """
     recipe = repo.get_recipe(conn, recipe_id)
-    ingredients = {
-        ingredient_id: catalogue_repo.get_ingredient(conn, ingredient_id)
-        for ingredient_id in {line.ingredient_id for line in recipe.lines if line.ingredient_id is not None}
-    }
-    result = _scale(recipe, factor, yield_amount, yield_unit, ingredients)
-    scaled = result.recipe
-    reasons: dict[tuple[FlagTarget, str], list[FlagReason]] = {}
-    for flag in result.flags:
-        reasons.setdefault((flag.target, flag.target_id), []).append(flag.reason)
-    sub_titles = {
-        sub_id: repo.get_recipe(conn, sub_id).title
-        for sub_id in {line.sub_recipe_id for line in recipe.lines if line.sub_recipe_id is not None}
-    }
+    top_factor = _factor(recipe, factor, yield_amount, yield_unit, catalogue_repo.leavening_ingredient_ids(conn))
+    ingredients: dict[str, Ingredient] = {}
+
+    def ingredient(ingredient_id: str | None) -> Ingredient | None:
+        if ingredient_id is None:
+            return None
+        if ingredient_id not in ingredients:
+            ingredients[ingredient_id] = catalogue_repo.get_ingredient(conn, ingredient_id)
+        return ingredients[ingredient_id]
+
+    try:
+        tree = repo.scale_loaded(conn, recipe, top_factor)
+    except ScalingError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    scaled = tree.recipe
+    lines, steps, flags = _contents(tree, units, ingredient)
     return RecipeView(
         id=scaled.id,
         title=scaled.title,
         description=scaled.description,
-        factor=result.factor,
+        factor=top_factor,
         units=units,
         yield_quantity=scaled.yield_quantity,
         yield_unit=scaled.yield_unit,
@@ -131,48 +173,81 @@ def view_recipe(
         source=scaled.source,
         notes=scaled.notes,
         tags=[TagOut(id=t.id, name=t.name, kind=t.kind) for t in scaled.tags],
-        flags=reasons.get((FlagTarget.RECIPE, scaled.id), []),
-        lines=[
-            _line_view(
-                line,
-                units,
-                ingredients.get(line.ingredient_id or ''),
-                sub_titles.get(line.sub_recipe_id or ''),
-                reasons.get((FlagTarget.LINE, line.id), []),
-            )
-            for line in scaled.lines
-        ],
-        steps=[
-            StepView(
-                id=step.id,
-                text=step.text,
-                duration_s=step.duration_s,
-                temperature=step.temperature,
-                temperature_unit=step.temperature_unit,
-                input_line_ids=list(step.input_line_ids),
-                input_step_ids=list(step.input_step_ids),
-                flags=reasons.get((FlagTarget.STEP, step.id), []),
-            )
-            for step in scaled.steps
-        ],
+        flags=flags,
+        lines=lines,
+        steps=steps,
     )
 
 
-def _scale(
+def _contents(
+    tree: ScaledTree, units: DisplayPreference, ingredient: IngredientOf
+) -> tuple[list[LineView], list[StepView], list[FlagReason]]:
+    """One level of a scaled tree as shown: its lines (each sub-recipe in turn), its steps, its own flags."""
+    reasons: dict[tuple[FlagTarget, str], list[FlagReason]] = {}
+    for flag in tree.flags:
+        reasons.setdefault((flag.target, flag.target_id), []).append(flag.reason)
+    subs = {node.line_id: _sub_recipe_view(node, units, ingredient) for node in tree.sub_recipes}
+    lines = [
+        _line_view(
+            line,
+            units,
+            ingredient(line.ingredient_id),
+            subs.get(line.id),
+            reasons.get((FlagTarget.LINE, line.id), []),
+        )
+        for line in tree.recipe.lines
+    ]
+    steps = [
+        StepView(
+            id=step.id,
+            text=step.text,
+            duration_s=step.duration_s,
+            temperature=step.temperature,
+            temperature_unit=step.temperature_unit,
+            input_line_ids=list(step.input_line_ids),
+            input_step_ids=list(step.input_step_ids),
+            flags=reasons.get((FlagTarget.STEP, step.id), []),
+        )
+        for step in tree.recipe.steps
+    ]
+    return lines, steps, reasons.get((FlagTarget.RECIPE, tree.recipe.id), [])
+
+
+def _sub_recipe_view(node: ScaledTree, units: DisplayPreference, ingredient: IngredientOf) -> SubRecipeView:
+    lines, steps, flags = _contents(node, units, ingredient)
+    flagged = (
+        bool(flags)
+        or any(line.flags or (line.sub_recipe is not None and line.sub_recipe.has_flags) for line in lines)
+        or any(step.flags for step in steps)
+    )
+    return SubRecipeView(
+        id=node.recipe.id,
+        title=node.recipe.title,
+        factor=node.factor,
+        factor_text=None if node.factor is None else display_multiple(node.factor).text,
+        has_flags=flagged,
+        yield_text=_yield_text(node.recipe),
+        tin_size=node.recipe.tin_size,
+        flags=flags,
+        lines=lines,
+        steps=steps,
+    )
+
+
+def _factor(
     recipe: Recipe,
     factor: float | None,
     yield_amount: float | None,
     yield_unit: str | None,
-    ingredients: dict[str, Ingredient],
-) -> ScaleResult:
-    """Scale by the factor or to the target yield; a bad combination is a 422 naming the parameter."""
+    leaveners: Collection[str],
+) -> float:
+    """The factor asked for, or the one giving the target yield; a bad combination is a 422 naming the parameter."""
     if factor is not None and yield_amount is not None:
         raise _invalid('yield_amount', 'give a factor or a target yield, not both')
     if yield_unit is not None and yield_amount is None:
         raise _invalid('yield_unit', 'a yield unit needs a yield amount')
-    leaveners = {ingredient.id for ingredient in ingredients.values() if ingredient.leavening}
     if yield_amount is None:
-        return scale(recipe, factor or 1.0, leavening_ingredient_ids=leaveners)
+        return factor or 1.0
     try:
         result = scale_to_yield(recipe, yield_amount, yield_unit, leavening_ingredient_ids=leaveners)
     # ScalingError: no yield or an incompatible unit. A plain ValueError: the factor underflowed to 0
@@ -181,14 +256,14 @@ def _scale(
         raise _invalid('yield_amount', str(error)) from error
     if not MIN_FACTOR <= result.factor <= MAX_FACTOR:
         raise _invalid('yield_amount', f'the target is more than {MAX_FACTOR:g} times off')
-    return result
+    return result.factor
 
 
 def _line_view(
     line: IngredientLine,
     units: DisplayPreference,
     ingredient: Ingredient | None,
-    sub_title: str | None,
+    sub_recipe: SubRecipeView | None,
     flags: list[FlagReason],
 ) -> LineView:
     density = ingredient.density_g_per_ml if ingredient is not None else None
@@ -206,7 +281,7 @@ def _line_view(
         group_label=line.group_label,
         text=text,
         quantity_text=line.quantity_text,
-        name=line.ingredient_name if line.ingredient_id is not None else sub_title,
+        name=line.ingredient_name if line.ingredient_id is not None else (sub_recipe and sub_recipe.title),
         ingredient_id=line.ingredient_id,
         sub_recipe_id=line.sub_recipe_id,
         item_size=line.item_size,
@@ -214,6 +289,7 @@ def _line_view(
         prep_note=line.prep_note,
         note=note,
         flags=flags,
+        sub_recipe=sub_recipe,
     )
 
 

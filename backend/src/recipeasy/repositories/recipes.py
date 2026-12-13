@@ -18,7 +18,7 @@ from recipeasy.domain.errors import CycleError, InUseError, InvalidFieldError, N
 from recipeasy.domain.names import name_key
 from recipeasy.domain.recipe import IngredientLine, Recipe, Step, normalise_line, normalise_multiple, validate_recipe
 from recipeasy.domain.scaling import IncompatibleYieldError, NoYieldError, ScaledTree, scale_tree, sub_recipe_factor
-from recipeasy.repositories import catalogue
+from recipeasy.repositories import catalogue, patch_uses
 from recipeasy.repositories.lines import normalised_columns
 
 # Everything a client writes in a recipe body. `photo` is not among them: `set_photo` sets it, and an update keeps it.
@@ -46,6 +46,7 @@ _LINE_COLUMNS = (
     'normalised_unit',
     'ingredient_id',
     'sub_recipe_id',
+    'sub_recipe_variant_id',
     'optional',
     'prep_note',
 )
@@ -69,6 +70,11 @@ def list_recipes(conn: sqlite3.Connection) -> list[Recipe]:
 
 def scale_recipe(conn: sqlite3.Connection, recipe_id: str, factor: float) -> ScaledTree:
     """Return the recipe scaled by `factor` with its sub-recipes (`scaling.scale_tree`); NotFoundError if missing."""
+    return scale_loaded(conn, get_recipe(conn, recipe_id), factor)
+
+
+def scale_loaded(conn: sqlite3.Connection, recipe: Recipe, factor: float) -> ScaledTree:
+    """Scale an already loaded recipe by `factor` with its sub-recipes, read from the database as needed."""
     loaded: dict[str, Recipe] = {}
 
     def load(sub_recipe_id: str) -> Recipe:
@@ -77,7 +83,6 @@ def scale_recipe(conn: sqlite3.Connection, recipe_id: str, factor: float) -> Sca
             loaded[sub_recipe_id] = get_recipe(conn, sub_recipe_id)
         return loaded[sub_recipe_id]
 
-    recipe = get_recipe(conn, recipe_id)
     leaveners = catalogue.leavening_ingredient_ids(conn)
     return scale_tree(recipe, factor, load, leavening_ingredient_ids=leaveners)
 
@@ -122,12 +127,15 @@ def update_recipe(conn: sqlite3.Connection, recipe: Recipe, *, minted_ids: Colle
 
 
 def delete_recipe(conn: sqlite3.Connection, recipe_id: str) -> str | None:
-    """Delete a recipe and what it owns; refused with InUseError while another recipe uses it as a sub-recipe.
+    """Delete a recipe and what it owns; refused with InUseError while it has variants, or a recipe or patch uses it.
 
     Returns the recipe's stored photo path, if any, for the caller to delete once this has committed.
     """
     with db.transaction(conn):
         recipe = get_recipe(conn, recipe_id)
+        _check_has_no_variants(conn, recipe)
+        if users := patch_uses.variants_using(conn, 'sub_recipe_id', recipe_id):
+            raise InUseError(patch_uses.in_use_message(f'recipe {recipe.title!r}', users))
         try:
             conn.execute('DELETE FROM recipe WHERE id = ?', (recipe_id,))
         except sqlite3.IntegrityError as exc:
@@ -143,6 +151,16 @@ def delete_recipe(conn: sqlite3.Connection, recipe_id: str) -> str | None:
                 f'recipe {recipe.title!r} is a sub-recipe of {names}; remove it from {whom} first'
             ) from exc
         return recipe.photo
+
+
+def _check_has_no_variants(conn: sqlite3.Connection, recipe: Recipe) -> None:
+    """Refuse to delete a base that has variants, naming them: deleting them is the user's call (#27)."""
+    rows = conn.execute('SELECT name, name_key FROM variant WHERE base_recipe_id = ?', (recipe.id,)).fetchall()
+    if not rows:
+        return
+    names = ', '.join(repr(row['name']) for row in sorted(rows, key=lambda row: row['name_key']))
+    what, them = ('a variant', 'it') if len(rows) == 1 else ('variants', 'them')
+    raise InUseError(f'recipe {recipe.title!r} has {what} {names}; delete {them} first')
 
 
 def get_photo(conn: sqlite3.Connection, recipe_id: str) -> str | None:
@@ -197,6 +215,8 @@ def _check(conn: sqlite3.Connection, recipe: Recipe, minted_ids: Collection[str]
             raise InvalidFieldError(('lines', index, 'ingredient_id'), f'no ingredient with id {line.ingredient_id}')
         if line.sub_recipe_id is not None and not _exists(conn, 'recipe', line.sub_recipe_id):
             raise InvalidFieldError(('lines', index, 'sub_recipe_id'), f'no recipe with id {line.sub_recipe_id}')
+        if line.sub_recipe_variant_id is not None:
+            _check_variant_of_sub_recipe(conn, index, line)
     _check_normalised(conn, recipe)
     _check_cycles(conn, recipe)
     _check_sub_recipe_amounts(conn, recipe)
@@ -225,82 +245,195 @@ def _check_ids(
             raise InvalidFieldError((field, index, 'id'), f'{kind} {item.id} belongs to another recipe')
 
 
+def _check_variant_of_sub_recipe(conn: sqlite3.Connection, index: int, line: IngredientLine) -> None:
+    """A line's variant must exist and be a variant of the line's own sub-recipe."""
+    row = conn.execute(
+        'SELECT v.name, v.base_recipe_id, r.title FROM variant v JOIN recipe r ON r.id = v.base_recipe_id '
+        'WHERE v.id = ?',
+        (line.sub_recipe_variant_id,),
+    ).fetchone()
+    loc = ('lines', index, 'sub_recipe_variant_id')
+    if row is None:
+        raise InvalidFieldError(loc, f'no variant with id {line.sub_recipe_variant_id}')
+    if row['base_recipe_id'] != line.sub_recipe_id:
+        sub_title = conn.execute('SELECT title FROM recipe WHERE id = ?', (line.sub_recipe_id,)).fetchone()['title']
+        raise InvalidFieldError(
+            loc, f'{row["name"]!r} is a variant of {row["title"]!r}, not of the sub-recipe {sub_title!r}'
+        )
+
+
+def check_line_references(
+    conn: sqlite3.Connection,
+    line: IngredientLine,
+    loc: tuple[str | int, ...],
+    *,
+    recipe_id: str,
+    recipe_title: str,
+    variant_id: str | None = None,
+) -> None:
+    """The database checks a line must pass to be part of the recipe `recipe_id`, refused at `loc` + the field.
+
+    Its ingredient or sub-recipe exists; its grams are finite; its sub-recipe is not that recipe and
+    does not contain it; its amount suits the sub-recipe's yield. A variant's patch lines pass them too,
+    with `variant_id` naming that variant, which the sub-recipe must not contain either.
+    """
+    if line.ingredient_id is not None and not _exists(conn, 'ingredient', line.ingredient_id):
+        raise InvalidFieldError((*loc, 'ingredient_id'), f'no ingredient with id {line.ingredient_id}')
+    if line.sub_recipe_id is not None and not _exists(conn, 'recipe', line.sub_recipe_id):
+        raise InvalidFieldError((*loc, 'sub_recipe_id'), f'no recipe with id {line.sub_recipe_id}')
+    _check_line_normalised(conn, line, loc)
+    _check_cycle(conn, line, recipe_id, recipe_title, variant_id)
+    _check_sub_recipe_amount(conn, line, loc)
+
+
 def _check_normalised(conn: sqlite3.Connection, recipe: Recipe) -> None:
-    """Refuse a quantity too large to express in grams or millilitres: infinity is no amount to store."""
     for index, line in enumerate(recipe.lines):
-        ingredient = catalogue.get_ingredient(conn, line.ingredient_id) if line.ingredient_id is not None else None
-        normalised = normalise_line(line, ingredient)
-        if normalised is not None and not math.isfinite(normalised.amount):
-            amount = f'{line.quantity:g} {line.unit}' if line.unit is not None else f'{line.quantity:g}'
-            raise InvalidFieldError(
-                ('lines', index, 'quantity'), f'{amount} is too large to convert to {normalised.unit.name}'
-            )
+        _check_line_normalised(conn, line, ('lines', index))
+
+
+def _check_line_normalised(conn: sqlite3.Connection, line: IngredientLine, loc: tuple[str | int, ...]) -> None:
+    """Refuse a quantity too large to express in grams or millilitres: infinity is no amount to store."""
+    ingredient = catalogue.get_ingredient(conn, line.ingredient_id) if line.ingredient_id is not None else None
+    normalised = normalise_line(line, ingredient)
+    if normalised is not None and not math.isfinite(normalised.amount):
+        amount = f'{line.quantity:g} {line.unit}' if line.unit is not None else f'{line.quantity:g}'
+        raise InvalidFieldError((*loc, 'quantity'), f'{amount} is too large to convert to {normalised.unit.name}')
 
 
 def _check_cycles(conn: sqlite3.Connection, recipe: Recipe) -> None:
-    """Refuse a sub-recipe that is this recipe, or already contains it at any depth."""
     for line in recipe.lines:
-        if line.sub_recipe_id is None:
-            continue
-        if line.sub_recipe_id == recipe.id:
-            raise CycleError(f'recipe {recipe.title!r} cannot be a sub-recipe of itself')
-        # Walk down from the proposed sub-recipe through the sub-recipes stored so far; meeting this
-        # recipe means the sub-recipe contains it. UNION (not UNION ALL) stops on repeats.
-        contains = conn.execute(
-            'WITH RECURSIVE down(id) AS ('
-            '  SELECT ?'
-            '  UNION SELECT l.sub_recipe_id FROM ingredient_line l JOIN down ON l.recipe_id = down.id'
-            '  WHERE l.sub_recipe_id IS NOT NULL'
-            ') SELECT 1 FROM down WHERE id = ?',
-            (line.sub_recipe_id, recipe.id),
-        ).fetchone()
-        if contains:
-            sub_title = conn.execute('SELECT title FROM recipe WHERE id = ?', (line.sub_recipe_id,)).fetchone()[0]
-            raise CycleError(
-                f'{sub_title!r} already contains {recipe.title!r}, so it cannot be a sub-recipe of {recipe.title!r}'
-            )
+        _check_cycle(conn, line, recipe.id, recipe.title)
+
+
+# What a recipe or variant contains, one step at a time, as resolution would follow it. Nodes are recipe
+# and variant ids (both uuids, so they never clash). A recipe contains each of its lines' sub-recipes and
+# the variants those lines choose. A variant contains what its base does (conservatively, even lines
+# its patch removes), the sub-recipes its patch's line bodies name, and the variants it switches to.
+# Patch elements are read through the parent array (`v.operations` at `o.fullkey`), so an element that
+# is no object gives NULLs instead of a "malformed JSON" error.
+_CONTAINS = """
+WITH RECURSIVE
+  op(variant_id, kind, sub_recipe_id, switch_to) AS (
+    SELECT v.id,
+           json_extract(v.operations, o.fullkey || '.op'),
+           json_extract(v.operations, o.fullkey || '.line.sub_recipe_id'),
+           json_extract(v.operations, o.fullkey || '.variant_id')
+    FROM variant v, json_each(v.operations) AS o
+  ),
+  edge(src, dst) AS (
+    SELECT recipe_id, sub_recipe_id FROM ingredient_line WHERE sub_recipe_id IS NOT NULL
+    UNION ALL SELECT recipe_id, sub_recipe_variant_id FROM ingredient_line WHERE sub_recipe_variant_id IS NOT NULL
+    UNION ALL SELECT id, base_recipe_id FROM variant
+    UNION ALL SELECT variant_id, sub_recipe_id FROM op
+      WHERE kind IN ('add_line', 'replace_line') AND sub_recipe_id IS NOT NULL
+    UNION ALL SELECT variant_id, switch_to FROM op WHERE kind = 'switch_sub_variant' AND switch_to IS NOT NULL
+  ),
+  down(id) AS (
+    SELECT value FROM json_each(?)
+    UNION SELECT edge.dst FROM edge JOIN down ON edge.src = down.id
+  )
+SELECT 1 FROM down WHERE id IN (SELECT value FROM json_each(?)) LIMIT 1
+"""
+
+
+def reaches(conn: sqlite3.Connection, starts: Collection[str], targets: Collection[str]) -> bool:
+    """Whether any recipe or variant in `starts` contains any in `targets` at some depth, as stored now."""
+    # UNION (not UNION ALL) in the walk stops on repeats, so a loop already stored cannot hang it.
+    return conn.execute(_CONTAINS, (json.dumps(list(starts)), json.dumps(list(targets)))).fetchone() is not None
+
+
+def _check_cycle(
+    conn: sqlite3.Connection, line: IngredientLine, recipe_id: str, recipe_title: str, variant_id: str | None = None
+) -> None:
+    """Refuse a sub-recipe that is the recipe `recipe_id`, or already contains it (or `variant_id`) at any depth.
+
+    A line choosing a variant also contains what that variant's patch adds and switches to.
+    """
+    if line.sub_recipe_id is None:
+        return
+    if line.sub_recipe_id == recipe_id:
+        raise CycleError(f'recipe {recipe_title!r} cannot be a sub-recipe of itself')
+    starts = [line.sub_recipe_id] + ([line.sub_recipe_variant_id] if line.sub_recipe_variant_id else [])
+    targets = [recipe_id] + ([variant_id] if variant_id else [])
+    if reaches(conn, starts, targets):
+        what = repr(conn.execute('SELECT title FROM recipe WHERE id = ?', (line.sub_recipe_id,)).fetchone()[0])
+        if line.sub_recipe_variant_id is not None:
+            row = conn.execute('SELECT name FROM variant WHERE id = ?', (line.sub_recipe_variant_id,)).fetchone()
+            if row is not None:
+                what += f' (variant {row["name"]!r})'
+        raise CycleError(f'{what} already contains {recipe_title!r}, so it cannot be a sub-recipe of {recipe_title!r}')
 
 
 def _check_sub_recipe_amounts(conn: sqlite3.Connection, recipe: Recipe) -> None:
-    """A sub-recipe line takes a multiple, an amount its sub-recipe's yield converts to, or nothing ("as needed")."""
     for index, line in enumerate(recipe.lines):
-        if line.sub_recipe_id is None:
-            continue
-        sub = conn.execute(
-            'SELECT title, yield_quantity, yield_unit FROM recipe WHERE id = ?', (line.sub_recipe_id,)
-        ).fetchone()
-        problem = _amount_problem(line.quantity, line.unit, sub['title'], sub['yield_quantity'], sub['yield_unit'])
-        if problem is not None:
-            field, message = problem
-            raise InvalidFieldError(('lines', index, field), message)
+        _check_sub_recipe_amount(conn, line, ('lines', index))
+
+
+def _check_sub_recipe_amount(conn: sqlite3.Connection, line: IngredientLine, loc: tuple[str | int, ...]) -> None:
+    """A sub-recipe line takes a multiple, an amount its sub-recipe's yield converts to, or nothing ("as needed")."""
+    if line.sub_recipe_id is None:
+        return
+    sub = conn.execute(
+        'SELECT title, yield_quantity, yield_unit FROM recipe WHERE id = ?', (line.sub_recipe_id,)
+    ).fetchone()
+    problem = _amount_problem(line.quantity, line.unit, sub['title'], sub['yield_quantity'], sub['yield_unit'])
+    if problem is not None:
+        field, message = problem
+        raise InvalidFieldError((*loc, field), message)
 
 
 def _check_yield_still_serves_users(conn: sqlite3.Connection, recipe: Recipe) -> None:
-    """Refuse a yield change that strands another recipe's amount line: it converted before and no longer does."""
+    """Refuse a yield change that strands an amount line: it converted before and no longer does.
+
+    The line may be another recipe's, or in a variant's patch (named "variant 'name' of 'base title'").
+    """
     old = conn.execute('SELECT yield_quantity, yield_unit FROM recipe WHERE id = ?', (recipe.id,)).fetchone()
     old_yield = (old['yield_quantity'], old['yield_unit'])
     if old_yield == (recipe.yield_quantity, recipe.yield_unit):
         return  # an edit that keeps the yield never blocks on a line stranded before this rule
     users = conn.execute(
-        'SELECT r.title, l.quantity, l.unit FROM ingredient_line l JOIN recipe r ON r.id = l.recipe_id '
+        'SELECT r.title AS user, l.quantity, l.unit FROM ingredient_line l JOIN recipe r ON r.id = l.recipe_id '
         'WHERE l.sub_recipe_id = ?',
         (recipe.id,),
     ).fetchall()
-    stranded = sorted(
-        {
-            row['title']
-            for row in users
-            if _amount_problem(row['quantity'], row['unit'], recipe.title, *old_yield) is None
-            and _amount_problem(row['quantity'], row['unit'], recipe.title, recipe.yield_quantity, recipe.yield_unit)
-        }
-    )
-    if stranded:
-        names = ', '.join(repr(title) for title in stranded)
-        takes, which = ('takes', 'that recipe') if len(stranded) == 1 else ('take', 'those recipes')
-        raise InUseError(
-            f'{names} {takes} an amount of {recipe.title!r} that its new yield cannot be converted to or scaled '
-            f'from; change {which} first (a multiple, unit "x", works with any yield)'
+    # Patch line bodies, read through the parent array so an element that is no object gives NULLs.
+    patch_users = conn.execute(
+        'SELECT v.name, b.title, '
+        "json_extract(v.operations, o.fullkey || '.line.quantity') AS quantity, "
+        "json_extract(v.operations, o.fullkey || '.line.unit') AS unit "
+        'FROM variant v JOIN recipe b ON b.id = v.base_recipe_id, json_each(v.operations) AS o '
+        "WHERE json_extract(v.operations, o.fullkey || '.op') IN ('add_line', 'replace_line') "
+        "AND json_extract(v.operations, o.fullkey || '.line.sub_recipe_id') = ?",
+        (recipe.id,),
+    ).fetchall()
+
+    def stranded(rows: list[tuple[str, sqlite3.Row]]) -> list[str]:
+        return sorted(
+            {
+                user
+                for user, row in rows
+                if _amount_problem(row['quantity'], row['unit'], recipe.title, *old_yield) is None
+                and _amount_problem(
+                    row['quantity'], row['unit'], recipe.title, recipe.yield_quantity, recipe.yield_unit
+                )
+            }
         )
+
+    recipes = [repr(title) for title in stranded([(row['user'], row) for row in users])]
+    variants = stranded([(f'variant {row["name"]!r} of {row["title"]!r}', row) for row in patch_users])
+    if not recipes and not variants:
+        return
+    names = ', '.join(recipes + variants)
+    count = len(recipes) + len(variants)
+    takes = 'takes' if count == 1 else 'take'
+    if not variants:
+        which = 'that recipe' if count == 1 else 'those recipes'
+    else:
+        which = 'it' if count == 1 else 'them'
+    raise InUseError(
+        f'{names} {takes} an amount of {recipe.title!r} that its new yield cannot be converted to or scaled '
+        f'from; change {which} first (a multiple, unit "x", works with any yield)'
+    )
 
 
 def _amount_problem(
@@ -405,6 +538,7 @@ def _line_values(conn: sqlite3.Connection, line: IngredientLine) -> tuple:
         *normalised_columns(line, ingredient),
         line.ingredient_id,
         line.sub_recipe_id,
+        line.sub_recipe_variant_id,
         int(line.optional),
         line.prep_note,
     )
@@ -496,6 +630,7 @@ def _line(row: sqlite3.Row) -> IngredientLine:
         ingredient_id=row['ingredient_id'],
         ingredient_name=row['ingredient_name'],
         sub_recipe_id=row['sub_recipe_id'],
+        sub_recipe_variant_id=row['sub_recipe_variant_id'],
         sub_recipe_yield_quantity=row['sub_recipe_yield_quantity'],
         sub_recipe_yield_unit=row['sub_recipe_yield_unit'],
         optional=bool(row['optional']),

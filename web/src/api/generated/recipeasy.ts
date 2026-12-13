@@ -2410,7 +2410,9 @@ export const getDeleteRecipeUrl = (recipeId: string) => {
 };
 
 /**
- * Delete a recipe with its lines, steps, tag links and photo; 409 while another recipe uses it as a sub-recipe.
+ * Delete a recipe with its lines, steps, tag links and photo.
+ *
+ * 409 while it has variants, or another recipe or a variant's patch uses it as a sub-recipe.
  * @summary Delete Recipe
  */
 export const deleteRecipe = async (recipeId: string, options?: RequestInit): Promise<void> => {
@@ -2481,7 +2483,9 @@ export type DeleteRecipeMutationError = globalThis.Error & {
 export type DeleteRecipeMutationVariables = { recipeId: string };
 
 /**
- * Delete a recipe with its lines, steps, tag links and photo; 409 while another recipe uses it as a sub-recipe.
+ * Delete a recipe with its lines, steps, tag links and photo.
+ *
+ * 409 while it has variants, or another recipe or a variant's patch uses it as a sub-recipe.
  * @summary Delete Recipe
  */
 export const useDeleteRecipe = <
@@ -3114,6 +3118,9 @@ export const getViewRecipeUrl = (recipeId: string, params?: ViewRecipeParams) =>
 
 /**
  * Show a recipe scaled by `factor` or to a target yield (not both), its quantities in `units`.
+ *
+ * Each sub-recipe line carries its sub-recipe, scaled by its share. 409 if sub-recipes are nested
+ * too deep or too many to follow, or if a scaled amount is out of range.
  * @summary View Recipe
  */
 export const viewRecipe = async (
@@ -3186,6 +3193,9 @@ export type ViewRecipeQueryError = globalThis.Error & {
 
 /**
  * Show a recipe scaled by `factor` or to a target yield (not both), its quantities in `units`.
+ *
+ * Each sub-recipe line carries its sub-recipe, scaled by its share. 409 if sub-recipes are nested
+ * too deep or too many to follow, or if a scaled amount is out of range.
  * @summary View Recipe
  */
 export function useViewRecipe<
@@ -3212,6 +3222,9 @@ export function useViewRecipe<
 };
 /**
  * Show a recipe scaled by `factor` or to a target yield (not both), its quantities in `units`.
+ *
+ * Each sub-recipe line carries its sub-recipe, scaled by its share. 409 if sub-recipes are nested
+ * too deep or too many to follow, or if a scaled amount is out of range.
  * @summary View Recipe
  */
 export function useViewRecipe<
@@ -3238,6 +3251,9 @@ export function useViewRecipe<
 };
 /**
  * Show a recipe scaled by `factor` or to a target yield (not both), its quantities in `units`.
+ *
+ * Each sub-recipe line carries its sub-recipe, scaled by its share. 409 if sub-recipes are nested
+ * too deep or too many to follow, or if a scaled amount is out of range.
  * @summary View Recipe
  */
 export function useViewRecipe<
@@ -3256,6 +3272,9 @@ export function useViewRecipe<
 };
 /**
  * Show a recipe scaled by `factor` or to a target yield (not both), its quantities in `units`.
+ *
+ * Each sub-recipe line carries its sub-recipe, scaled by its share. 409 if sub-recipes are nested
+ * too deep or too many to follow, or if a scaled amount is out of range.
  * @summary View Recipe
  */
 export function useViewRecipe<

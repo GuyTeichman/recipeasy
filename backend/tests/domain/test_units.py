@@ -363,8 +363,12 @@ def test_quantity_is_immutable_and_hashable():
 
 def test_domain_package_has_no_framework_or_database_imports():
     forbidden = {'fastapi', 'starlette', 'sqlite3', 'sqlalchemy', 'pydantic', 'recipeasy.main', 'recipeasy.config'}
+    # The patch format is a stored contract whose validation is a pydantic discriminated union
+    # (ADR-0003); pydantic does no I/O, so that one module may use it. No other domain module may.
+    allowed = {'patch.py': {'pydantic'}}
     domain_dir = Path(units.__file__).parent
     for path in domain_dir.glob('*.py'):
+        forbidden_here = forbidden - allowed.get(path.name, set())
         tree = ast.parse(path.read_text(encoding='utf-8'))
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
@@ -374,7 +378,7 @@ def test_domain_package_has_no_framework_or_database_imports():
             else:
                 continue
             for name in names:
-                assert not any(name == f or name.startswith(f + '.') for f in forbidden), f'{path.name}: {name}'
+                assert not any(name == f or name.startswith(f + '.') for f in forbidden_here), f'{path.name}: {name}'
 
 
 def test_each_unit_names_its_measuring_system():

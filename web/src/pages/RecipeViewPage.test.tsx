@@ -16,6 +16,7 @@ function line(fields: Partial<LineView> & Pick<LineView, 'id' | 'name'>): LineVi
     prep_note: null,
     note: null,
     flags: [],
+    sub_recipe: null,
     ...fields,
   };
 }
