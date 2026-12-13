@@ -8,7 +8,9 @@ import type { Operation } from './patch';
 
 /** How an item of the variant differs from the base. */
 export type Mark = 'changed' | 'added' | 'removed';
-export type MetaField = 'work_time_s' | 'total_time_s' | 'complexity';
+/** A metadata fact a set_meta can override; the servings range is one fact (set as a pair). */
+export type MetaField =
+  'work_time_s' | 'total_time_s' | 'complexity' | 'servings' | 'measured_weight_g';
 
 export interface VariantChanges {
   lines: Map<string, Mark>;
@@ -75,9 +77,10 @@ export function variantChanges(
         changes.tagsRemoved.add(op.tag_id);
         break;
       case 'set_meta':
-        (['work_time_s', 'total_time_s', 'complexity'] as const)
+        (['work_time_s', 'total_time_s', 'complexity', 'measured_weight_g'] as const)
           .filter((field) => field in op)
           .forEach((field) => changes.meta.add(field));
+        if ('servings_low' in op) changes.meta.add('servings');
         break;
     }
   });

@@ -46,6 +46,13 @@ describe('variantChanges', () => {
     });
   });
 
+  it('marks the servings (as one fact) and the measured weight a set_meta overrides', () => {
+    const ops: Operation[] = [
+      { op: 'set_meta', servings_low: 10, servings_high: null, measured_weight_g: null },
+    ];
+    expect(variantChanges(ops, new Set()).meta).toEqual(new Set(['servings', 'measured_weight_g']));
+  });
+
   it('forgets a line the patch added and then removed', () => {
     const ops: Operation[] = [
       { op: 'add_line', after_line_id: null, line: { id: 'a-oil', ingredient_id: 'i-oil' } },

@@ -274,36 +274,49 @@ function Metadata({
   addedTags?: ReadonlySet<string>;
   removedTags?: readonly TagOut[];
 }) {
-  /** A time or complexity, marked when the variant changes it; one it clears shows the base's struck through. */
-  const metaFact = (term: string, field: MetaField, format: (value: number) => string) => {
-    const value = recipe[field];
+  /**
+   * A time, complexity, servings or weight (`show` gives its text, or null when unset), marked when
+   * the variant changes it; one it clears shows the base's struck through.
+   */
+  const metaFact = (term: string, field: MetaField, show: (view: RecipeView) => string | null) => {
+    const value = show(recipe);
     if (value !== null) {
       return (
         <Fact term={term}>
-          {format(value)}
+          {value}
           {changedMeta.has(field) && <MarkBadge mark="changed" />}
         </Fact>
       );
     }
-    const was = base?.[field];
-    if (!changedMeta.has(field) || was === null || was === undefined) return null;
+    const was = base === undefined ? null : show(base);
+    if (!changedMeta.has(field) || was === null) return null;
     return (
       <Fact term={term}>
-        <del>{format(was)}</del>
+        <del>{was}</del>
         <MarkBadge mark="removed" />
       </Fact>
     );
   };
+  const formatted =
+    (field: 'work_time_s' | 'total_time_s' | 'complexity', format: (value: number) => string) =>
+    (view: RecipeView) => {
+      const value = view[field];
+      return value === null ? null : format(value);
+    };
   const url = recipe.source ? sourceUrl(recipe.source) : null;
   return (
     <>
       <dl className="metadata">
         {recipe.yield_text && <Fact term="Makes">{recipe.yield_text}</Fact>}
-        {recipe.servings_text && <Fact term="Serves">{recipe.servings_text}</Fact>}
-        {recipe.measured_weight_text && <Fact term="Weighs">{recipe.measured_weight_text}</Fact>}
-        {metaFact('Work time', 'work_time_s', formatDuration)}
-        {metaFact('Total time', 'total_time_s', formatDuration)}
-        {metaFact('Complexity', 'complexity', (value) => `${value} / 10`)}
+        {metaFact('Serves', 'servings', (view) => view.servings_text || null)}
+        {metaFact('Weighs', 'measured_weight_g', (view) => view.measured_weight_text || null)}
+        {metaFact('Work time', 'work_time_s', formatted('work_time_s', formatDuration))}
+        {metaFact('Total time', 'total_time_s', formatted('total_time_s', formatDuration))}
+        {metaFact(
+          'Complexity',
+          'complexity',
+          formatted('complexity', (value) => `${value} / 10`),
+        )}
         {recipe.tin_size && (
           <Fact term="Tin">
             {recipe.tin_size}

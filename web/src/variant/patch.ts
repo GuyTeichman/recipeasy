@@ -356,13 +356,25 @@ export function diffToOperations(input: DiffInput): Diff {
     if (!baseTags.includes(id)) add({ op: 'add_tag', tag_id: id }, 'tags');
   }
 
-  // ---- times and complexity ----
-  const metaFields = ['work_time_s', 'total_time_s', 'complexity'] as const;
+  // ---- times, complexity, servings, measured weight ----
+  const metaFields = [
+    'work_time_s',
+    'total_time_s',
+    'complexity',
+    'servings_low',
+    'servings_high',
+    'measured_weight_g',
+  ] as const;
   const metaUntouched = metaFields.every((f) => draftRequest[f] === initialRequest[f]);
   const storedMeta = live.filter((op) => op.op === 'set_meta');
   if (metaUntouched && storedMeta.length > 0) storedMeta.forEach((op) => add(op, 'meta'));
   else {
-    const changed = metaFields.filter((f) => draftRequest[f] !== baseRequest[f]);
+    const differsFromBase = (f: (typeof metaFields)[number]) => draftRequest[f] !== baseRequest[f];
+    // set_meta takes the servings as a pair (high null for one number): either end changed sends both.
+    const servingsChanged = differsFromBase('servings_low') || differsFromBase('servings_high');
+    const changed = metaFields.filter((f) =>
+      f === 'servings_low' || f === 'servings_high' ? servingsChanged : differsFromBase(f),
+    );
     if (changed.length > 0) {
       add(
         {

@@ -72,6 +72,9 @@ function shortbread(): RecipeOut {
     total_time_s: 3600,
     complexity: 3,
     tin_size: '20 cm square',
+    servings_low: 8,
+    servings_high: 16,
+    measured_weight_g: 450,
     photo_url: null,
     tags: [{ id: 't-biscuit', name: 'Biscuit', kind: 'type' }],
     created_at: '2026-12-01T10:00:00Z',
@@ -1024,5 +1027,90 @@ describe('second review fixes', () => {
     expect(result.operations).toEqual(ops);
     expect(result.origins).toEqual(['kept.0', 'lines.l-sugar', 'tags']);
     expect(result.conflicts).toEqual([]);
+  });
+});
+
+describe('servings and a measured weight (#111)', () => {
+  // The base serves 8–16 and weighs 450 g.
+  it('overrides the servings as a pair, even when only the high end changes', () => {
+    const draft = { ...baseDraft(), servingsHigh: '20' };
+    expect(diff(draft)).toMatchObject({
+      operations: [{ op: 'set_meta', servings_low: 8, servings_high: 20 }],
+      origins: ['meta'],
+      inexpressible: [],
+    });
+  });
+
+  it('sends one number of servings as the low end with the high end null', () => {
+    const draft = { ...baseDraft(), servingsLow: '10', servingsHigh: '' };
+    expect(diff(draft).operations).toEqual([
+      { op: 'set_meta', servings_low: 10, servings_high: null },
+    ]);
+  });
+
+  it('clears the servings and the measured weight as nulls', () => {
+    const draft = { ...baseDraft(), servingsLow: '', servingsHigh: '', measuredWeight: '' };
+    expect(diff(draft).operations).toEqual([
+      { op: 'set_meta', servings_low: null, servings_high: null, measured_weight_g: null },
+    ]);
+  });
+
+  it('overrides a new weight beside a new time in one set_meta, leaving the servings out', () => {
+    // 30 min of work: 1800 s.
+    const draft = { ...baseDraft(), workTime: '30', measuredWeight: '500' };
+    expect(diff(draft).operations).toEqual([
+      { op: 'set_meta', work_time_s: 1800, measured_weight_g: 500 },
+    ]);
+  });
+
+  it('makes nothing of servings and a weight typed back to the base’s', () => {
+    let draft = { ...baseDraft(), servingsLow: '9', measuredWeight: '1' };
+    draft = { ...draft, servingsLow: '8', measuredWeight: '450' };
+    expect(diff(draft).operations).toEqual([]);
+  });
+
+  it('carries a stored servings override exactly, and rebuilds it from the base once a time is edited', () => {
+    const base = shortbread();
+    const ops: Operation[] = [
+      { op: 'set_meta', servings_low: 12, servings_high: null, measured_weight_g: 300 },
+    ];
+    const resolved: RecipeOut = {
+      ...base,
+      servings_low: 12,
+      servings_high: null,
+      measured_weight_g: 300,
+    };
+    const initial = draftFromResolved(resolved, titles, {
+      base,
+      operations: ops,
+      stale: new Set(),
+    });
+    expect(diff(initial, { base, initial, previous: ops }).operations).toEqual(ops);
+    const lineEdited = editLine(initial, 'l-flour', { prepNote: 'sifted' });
+    expect(diff(lineEdited, { base, initial, previous: ops }).operations).toContainEqual(ops[0]);
+    // 25 min of work: 1500 s; the servings and weight still differ from the base's, so stay.
+    const timed = { ...initial, workTime: '25' };
+    expect(diff(timed, { base, initial, previous: ops }).operations).toEqual([
+      {
+        op: 'set_meta',
+        work_time_s: 1500,
+        servings_low: 12,
+        servings_high: null,
+        measured_weight_g: 300,
+      },
+    ]);
+  });
+
+  it('drops a stored servings override once the servings are typed back to the base’s', () => {
+    const base = shortbread();
+    const ops: Operation[] = [{ op: 'set_meta', servings_low: 12, servings_high: null }];
+    const resolved: RecipeOut = { ...base, servings_low: 12, servings_high: null };
+    const initial = draftFromResolved(resolved, titles, {
+      base,
+      operations: ops,
+      stale: new Set(),
+    });
+    const draft = { ...initial, servingsLow: '8', servingsHigh: '16' };
+    expect(diff(draft, { base, initial, previous: ops }).operations).toEqual([]);
   });
 });

@@ -49,6 +49,9 @@ function shortbread(): RecipeOut {
     total_time_s: 2700,
     complexity: 2,
     tin_size: null,
+    servings_low: 6,
+    servings_high: 8,
+    measured_weight_g: 450,
     photo_url: null,
     tags: [{ id: 't-biscuit', name: 'Biscuit', kind: 'type' }],
     created_at: '2026-12-01T00:00:00Z',
@@ -132,6 +135,11 @@ function baseView(): RecipeView {
     total_time_s: 2700,
     complexity: 2,
     tin_size: null,
+    servings_low: 6,
+    servings_high: 8,
+    servings_text: '6\u20138',
+    measured_weight_g: 450,
+    measured_weight_text: '450 g',
     photo_url: null,
     source: null,
     notes: null,
@@ -343,6 +351,38 @@ describe('variant view', () => {
     expect(complexity.querySelector('del')).toHaveTextContent('2 / 10');
   });
 
+  it('marks the servings the variant changes, and shows a weight it clears struck through', async () => {
+    api({
+      'GET /api/recipes/r1/variants/v-vegan': () => [
+        200,
+        {
+          ...vegan(),
+          operations: [
+            { op: 'set_meta', servings_low: 10, servings_high: null, measured_weight_g: null },
+          ],
+        },
+      ],
+      'GET /api/recipes/r1/variants/v-vegan/view': () => [
+        200,
+        {
+          ...veganView(),
+          servings_low: 10,
+          servings_high: null,
+          servings_text: '10',
+          measured_weight_g: null,
+          measured_weight_text: null,
+        },
+      ],
+    });
+    renderApp('/recipes/r1/variants/v-vegan');
+
+    const serves = (await screen.findByText('Serves')).parentElement!;
+    await waitFor(() => expect(serves).toHaveTextContent('10Changed'));
+    const weighs = (await screen.findByText('Weighs')).parentElement!;
+    expect(weighs).toHaveTextContent('450 gRemoved');
+    expect(weighs.querySelector('del')).toHaveTextContent('450 g');
+  });
+
   it('shows a needs-review banner naming each broken change in plain words, with a way to fix it', async () => {
     api({
       'GET /api/recipes/r1/variants/v-vegan/view': () => [
@@ -452,6 +492,33 @@ describe('new variant page', () => {
           line: { quantity_text: '30 g', unit: 'g', ingredient_id: 'i-sugar' },
         },
         { op: 'set_meta', work_time_s: 1200 },
+      ],
+    });
+  });
+
+  it('saves changed servings as a pair, and says why a weight change was refused', async () => {
+    const calls = api({
+      'POST /api/recipes/r1/variants': () => [
+        409,
+        {
+          detail:
+            "Trifle takes an amount of variant 'big' of 'Shortbread' that its new measured weight " +
+            'cannot be converted to or scaled from; change it first (a multiple, unit "x", works with any yield)',
+        },
+      ],
+    });
+    renderApp('/recipes/r1/variants/new');
+
+    fireEvent.change(await screen.findByLabelText('Variant name'), { target: { value: 'big' } });
+    fireEvent.change(screen.getByLabelText('Serves up to (optional)'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('Weighs (g)'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create variant' }));
+
+    expect(await screen.findByText(/Trifle takes an amount of variant/)).toBeInTheDocument();
+    expect(calls.find((c) => c.method === 'POST')?.body).toEqual({
+      name: 'big',
+      operations: [
+        { op: 'set_meta', servings_low: 6, servings_high: null, measured_weight_g: null },
       ],
     });
   });
