@@ -78,6 +78,46 @@ export interface AddStep {
   step: NewStep;
 }
 
+export type NewStepInTemperatureUnit =
+  (typeof NewStepInTemperatureUnit)[keyof typeof NewStepInTemperatureUnit] | null;
+
+export const NewStepInTemperatureUnit = {
+  C: 'C',
+  F: 'F',
+} as const;
+
+/**
+ * By input id: how much of it the step uses, as stored or as typed text. An input not in it uses the whole
+ */
+export type NewStepInPortions = { [key: string]: unknown };
+
+/**
+ * A step a patch adds, with the id the app minted for it.
+ */
+export interface NewStepIn {
+  text: string;
+  duration_s?: number | null;
+  temperature?: number | null;
+  temperature_unit?: NewStepInTemperatureUnit;
+  /** @items.pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ */
+  input_line_ids?: string[];
+  /** @items.pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ */
+  input_step_ids?: string[];
+  /** By input id: how much of it the step uses, as stored or as typed text. An input not in it uses the whole */
+  portions?: NewStepInPortions;
+  /** @pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ */
+  id: string;
+}
+
+/**
+ * Add a step after another one, or first when `after_step_id` is null.
+ */
+export interface AddStepIn {
+  op: 'add_step';
+  after_step_id: string | null;
+  step: NewStepIn;
+}
+
 /**
  * Add a manual tag to the variant (a no-op when the base already has it).
  */
@@ -575,6 +615,17 @@ export interface PortionOut {
 }
 
 /**
+ * A portion as typed: read against its line when the variant is saved, and stored as `{kind, value, unit}`.
+ */
+export interface PortionTextIn {
+  /**
+   * As typed: a number alone is a fraction ("½", "1/3", at most 1); with a unit, an amount ("½ cup"), read against the line as the operations before this one leave it (a step's output takes a fraction only)
+   * @maxLength 200
+   */
+  text: string;
+}
+
+/**
  * What a line with this typed text and no `quantity` would store, or why it can't be saved.
  */
 export interface QuantityReadingOut {
@@ -961,6 +1012,45 @@ export interface ReplaceStep {
   step: StepBody;
 }
 
+export type StepBodyInTemperatureUnit =
+  (typeof StepBodyInTemperatureUnit)[keyof typeof StepBodyInTemperatureUnit] | null;
+
+export const StepBodyInTemperatureUnit = {
+  C: 'C',
+  F: 'F',
+} as const;
+
+/**
+ * By input id: how much of it the step uses, as stored or as typed text. An input not in it uses the whole
+ */
+export type StepBodyInPortions = { [key: string]: unknown };
+
+/**
+ * A step body as sent: each portion stored as `{kind, value, unit}`, or typed as `{text}`.
+ */
+export interface StepBodyIn {
+  text: string;
+  duration_s?: number | null;
+  temperature?: number | null;
+  temperature_unit?: StepBodyInTemperatureUnit;
+  /** @items.pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ */
+  input_line_ids?: string[];
+  /** @items.pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ */
+  input_step_ids?: string[];
+  /** By input id: how much of it the step uses, as stored or as typed text. An input not in it uses the whole */
+  portions?: StepBodyInPortions;
+}
+
+/**
+ * Replace a step's fields whole; it keeps its id and position.
+ */
+export interface ReplaceStepIn {
+  op: 'replace_step';
+  /** @pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ */
+  step_id: string;
+  step: StepBodyIn;
+}
+
 /**
  * Multiply a line's quantity by `factor`; a range's two ends both scale, as in scaling.
  */
@@ -1098,15 +1188,15 @@ export interface UnitOut {
 export interface VariantIn {
   /** Unique among the recipe's variants, compared by name key */
   name: string;
-  /** The patch, applied in order: each operation targets a line, step or tag of the base by its id. Lines and steps an operation adds carry a new lowercase uuid the client mints */
+  /** The patch, applied in order: each operation targets a line, step or tag of the base by its id. Lines and steps an operation adds carry a new lowercase uuid the client mints. A step body's portion may be sent as typed text ({"text": "½ cup"}): it is read against the line as the operations before it leave it, and stored as {kind, value, unit} */
   operations?: (
     | ReplaceLine
     | AddLine
     | RemoveLine
     | RescaleLine
     | SwitchSubVariant
-    | ReplaceStep
-    | AddStep
+    | ReplaceStepIn
+    | AddStepIn
     | RemoveStep
     | AddTag
     | RemoveTag
@@ -1180,15 +1270,15 @@ export interface VariantRef {
 export interface VariantReplace {
   /** Unique among the recipe's variants, compared by name key */
   name: string;
-  /** The patch, applied in order: each operation targets a line, step or tag of the base by its id. Lines and steps an operation adds carry a new lowercase uuid the client mints */
+  /** The patch, applied in order: each operation targets a line, step or tag of the base by its id. Lines and steps an operation adds carry a new lowercase uuid the client mints. A step body's portion may be sent as typed text ({"text": "½ cup"}): it is read against the line as the operations before it leave it, and stored as {kind, value, unit} */
   operations: (
     | ReplaceLine
     | AddLine
     | RemoveLine
     | RescaleLine
     | SwitchSubVariant
-    | ReplaceStep
-    | AddStep
+    | ReplaceStepIn
+    | AddStepIn
     | RemoveStep
     | AddTag
     | RemoveTag

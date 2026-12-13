@@ -2298,6 +2298,39 @@
         "title": "AddStep",
         "description": "Add a step after another one, or first when `after_step_id` is null."
       },
+      "AddStepIn": {
+        "properties": {
+          "op": {
+            "type": "string",
+            "const": "add_step",
+            "title": "Op"
+          },
+          "after_step_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After Step Id"
+          },
+          "step": {
+            "$ref": "#/components/schemas/NewStepIn"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "op",
+          "after_step_id",
+          "step"
+        ],
+        "title": "AddStepIn",
+        "description": "Add a step after another one, or first when `after_step_id` is null."
+      },
       "AddTag": {
         "properties": {
           "op": {
@@ -3797,6 +3830,99 @@
         "title": "NewStep",
         "description": "A step a patch adds, with the id the app minted for it."
       },
+      "NewStepIn": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 31622400.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
+          },
+          "temperature": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature"
+          },
+          "temperature_unit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "C",
+                  "F"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature Unit"
+          },
+          "input_line_ids": {
+            "items": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "type": "array",
+            "title": "Input Line Ids"
+          },
+          "input_step_ids": {
+            "items": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "type": "array",
+            "title": "Input Step Ids"
+          },
+          "portions": {
+            "patternProperties": {
+              "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/PortionBody"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PortionTextIn"
+                  }
+                ]
+              }
+            },
+            "type": "object",
+            "title": "Portions",
+            "description": "By input id: how much of it the step uses, as stored or as typed text. An input not in it uses the whole"
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Id"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "text",
+          "id"
+        ],
+        "title": "NewStepIn",
+        "description": "A step a patch adds, with the id the app minted for it."
+      },
       "PortionBody": {
         "properties": {
           "kind": {
@@ -3905,6 +4031,23 @@
         ],
         "title": "PortionOut",
         "description": "How much of an input a step uses, as stored, and as text the step editor shows (and reads back)."
+      },
+      "PortionTextIn": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Text",
+            "description": "As typed: a number alone is a fraction (\"½\", \"1/3\", at most 1); with a unit, an amount (\"½ cup\"), read against the line as the operations before this one leave it (a step's output takes a fraction only)"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "PortionTextIn",
+        "description": "A portion as typed: read against its line when the variant is saved, and stored as `{kind, value, unit}`."
       },
       "PortionView": {
         "properties": {
@@ -5201,6 +5344,32 @@
         "title": "ReplaceStep",
         "description": "Replace a step's fields whole; it keeps its id and position."
       },
+      "ReplaceStepIn": {
+        "properties": {
+          "op": {
+            "type": "string",
+            "const": "replace_step",
+            "title": "Op"
+          },
+          "step_id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+            "title": "Step Id"
+          },
+          "step": {
+            "$ref": "#/components/schemas/StepBodyIn"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "op",
+          "step_id",
+          "step"
+        ],
+        "title": "ReplaceStepIn",
+        "description": "Replace a step's fields whole; it keeps its id and position."
+      },
       "RescaleLine": {
         "properties": {
           "op": {
@@ -5578,6 +5747,93 @@
         ],
         "title": "StepBody",
         "description": "A method step's fields as a patch stores them; inputs are line ids and earlier step ids.\n\n`portions` maps an input's id to the portion of it the step uses; an input not in it uses the whole.\nAdded to v1 before its release (#76), so a step stored without it still parses."
+      },
+      "StepBodyIn": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 31622400.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
+          },
+          "temperature": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature"
+          },
+          "temperature_unit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "C",
+                  "F"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature Unit"
+          },
+          "input_line_ids": {
+            "items": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "type": "array",
+            "title": "Input Line Ids"
+          },
+          "input_step_ids": {
+            "items": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "type": "array",
+            "title": "Input Step Ids"
+          },
+          "portions": {
+            "patternProperties": {
+              "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/PortionBody"
+                  },
+                  {
+                    "$ref": "#/components/schemas/PortionTextIn"
+                  }
+                ]
+              }
+            },
+            "type": "object",
+            "title": "Portions",
+            "description": "By input id: how much of it the step uses, as stored or as typed text. An input not in it uses the whole"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "StepBodyIn",
+        "description": "A step body as sent: each portion stored as `{kind, value, unit}`, or typed as `{text}`."
       },
       "StepIn": {
         "properties": {
@@ -6338,10 +6594,10 @@
                   "$ref": "#/components/schemas/SwitchSubVariant"
                 },
                 {
-                  "$ref": "#/components/schemas/ReplaceStep"
+                  "$ref": "#/components/schemas/ReplaceStepIn"
                 },
                 {
-                  "$ref": "#/components/schemas/AddStep"
+                  "$ref": "#/components/schemas/AddStepIn"
                 },
                 {
                   "$ref": "#/components/schemas/RemoveStep"
@@ -6360,13 +6616,13 @@
                 "propertyName": "op",
                 "mapping": {
                   "add_line": "#/components/schemas/AddLine",
-                  "add_step": "#/components/schemas/AddStep",
+                  "add_step": "#/components/schemas/AddStepIn",
                   "add_tag": "#/components/schemas/AddTag",
                   "remove_line": "#/components/schemas/RemoveLine",
                   "remove_step": "#/components/schemas/RemoveStep",
                   "remove_tag": "#/components/schemas/RemoveTag",
                   "replace_line": "#/components/schemas/ReplaceLine",
-                  "replace_step": "#/components/schemas/ReplaceStep",
+                  "replace_step": "#/components/schemas/ReplaceStepIn",
                   "rescale_line": "#/components/schemas/RescaleLine",
                   "set_meta": "#/components/schemas/SetMeta",
                   "switch_sub_variant": "#/components/schemas/SwitchSubVariant"
@@ -6375,7 +6631,7 @@
             },
             "type": "array",
             "title": "Operations",
-            "description": "The patch, applied in order: each operation targets a line, step or tag of the base by its id. Lines and steps an operation adds carry a new lowercase uuid the client mints"
+            "description": "The patch, applied in order: each operation targets a line, step or tag of the base by its id. Lines and steps an operation adds carry a new lowercase uuid the client mints. A step body's portion may be sent as typed text ({\"text\": \"½ cup\"}): it is read against the line as the operations before it leave it, and stored as {kind, value, unit}"
           }
         },
         "additionalProperties": false,
@@ -6547,10 +6803,10 @@
                   "$ref": "#/components/schemas/SwitchSubVariant"
                 },
                 {
-                  "$ref": "#/components/schemas/ReplaceStep"
+                  "$ref": "#/components/schemas/ReplaceStepIn"
                 },
                 {
-                  "$ref": "#/components/schemas/AddStep"
+                  "$ref": "#/components/schemas/AddStepIn"
                 },
                 {
                   "$ref": "#/components/schemas/RemoveStep"
@@ -6569,13 +6825,13 @@
                 "propertyName": "op",
                 "mapping": {
                   "add_line": "#/components/schemas/AddLine",
-                  "add_step": "#/components/schemas/AddStep",
+                  "add_step": "#/components/schemas/AddStepIn",
                   "add_tag": "#/components/schemas/AddTag",
                   "remove_line": "#/components/schemas/RemoveLine",
                   "remove_step": "#/components/schemas/RemoveStep",
                   "remove_tag": "#/components/schemas/RemoveTag",
                   "replace_line": "#/components/schemas/ReplaceLine",
-                  "replace_step": "#/components/schemas/ReplaceStep",
+                  "replace_step": "#/components/schemas/ReplaceStepIn",
                   "rescale_line": "#/components/schemas/RescaleLine",
                   "set_meta": "#/components/schemas/SetMeta",
                   "switch_sub_variant": "#/components/schemas/SwitchSubVariant"
@@ -6584,7 +6840,7 @@
             },
             "type": "array",
             "title": "Operations",
-            "description": "The patch, applied in order: each operation targets a line, step or tag of the base by its id. Lines and steps an operation adds carry a new lowercase uuid the client mints"
+            "description": "The patch, applied in order: each operation targets a line, step or tag of the base by its id. Lines and steps an operation adds carry a new lowercase uuid the client mints. A step body's portion may be sent as typed text ({\"text\": \"½ cup\"}): it is read against the line as the operations before it leave it, and stored as {kind, value, unit}"
           }
         },
         "additionalProperties": false,

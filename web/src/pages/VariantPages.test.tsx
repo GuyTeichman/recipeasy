@@ -53,6 +53,7 @@ function shortbread(): RecipeOut {
     servings_high: 8,
     measured_weight_g: 450,
     photo_url: null,
+    warnings: [],
     tags: [{ id: 't-biscuit', name: 'Biscuit', kind: 'type' }],
     created_at: '2026-12-01T00:00:00Z',
     updated_at: '2026-12-01T00:00:00Z',
@@ -72,6 +73,7 @@ function shortbread(): RecipeOut {
         temperature_unit: null,
         input_line_ids: ['flour', 'butter', 'sugar'],
         input_step_ids: [],
+        portions: {},
         photos: [],
       },
       {
@@ -82,6 +84,7 @@ function shortbread(): RecipeOut {
         temperature_unit: 'C',
         input_line_ids: [],
         input_step_ids: ['s-rub'],
+        portions: {},
         photos: [],
       },
     ],
@@ -115,6 +118,7 @@ function stepView(id: string, text: string): StepView {
     temperature_unit: null,
     input_line_ids: [],
     input_step_ids: [],
+    portions: {},
     photos: [],
     flags: [],
   };
@@ -351,6 +355,42 @@ describe('variant view', () => {
     expect(complexity.querySelector('del')).toHaveTextContent('2 / 10');
   });
 
+  it('shows each step’s portions, naming an earlier step by the number it shows', async () => {
+    const view = veganView();
+    api({
+      'GET /api/recipes/r1/variants/v-vegan/view': () => [
+        200,
+        {
+          ...view,
+          steps: [
+            {
+              ...view.steps[0]!,
+              input_line_ids: ['butter'],
+              portions: {
+                butter: { kind: 'amount', value: 45, text: '45 g', amount_text: null },
+              },
+            },
+            {
+              ...view.steps[1]!,
+              input_step_ids: ['a-mix'],
+              portions: { 'a-mix': { kind: 'fraction', value: 0.5, text: '½', amount_text: null } },
+            },
+          ],
+        },
+      ],
+    });
+    renderApp('/recipes/r1/variants/v-vegan');
+
+    const method = await screen.findByRole('region', { name: 'Method' });
+    await within(method).findByText('Rub the butter into the flour and sugar.');
+    const portions = within(method).getAllByRole('list', { name: 'How much it uses' });
+    expect(portions.map((list) => list.textContent)).toEqual([
+      '45 g Coconut oil',
+      // The removed rubbing-in step takes no number, so the mixing is step 1.
+      '½ of step 1',
+    ]);
+  });
+
   it('marks the servings the variant changes, and shows a weight it clears struck through', async () => {
     api({
       'GET /api/recipes/r1/variants/v-vegan': () => [
@@ -523,6 +563,48 @@ describe('new variant page', () => {
     });
   });
 
+  it('sends a typed portion as text, and puts the server’s refusal of it on its field', async () => {
+    const calls = api({
+      'POST /api/recipes/r1/variants': () => [
+        422,
+        {
+          detail: [
+            {
+              type: 'value_error',
+              loc: ['body', 'operations', 0, 'step', 'portions', 'butter', 'text'],
+              msg: "'½ cup' is in 'cup', which can't be converted to the line's unit (g) without guessing",
+            },
+          ],
+        },
+      ],
+    });
+    renderApp('/recipes/r1/variants/new');
+
+    fireEvent.change(await screen.findByLabelText('Variant name'), { target: { value: 'half' } });
+    const field = screen.getByRole('textbox', { name: 'How much of 100 g Butter' });
+    fireEvent.change(field, { target: { value: '½ cup' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create variant' }));
+
+    await waitFor(() => expect(field).toHaveAttribute('aria-invalid', 'true'));
+    expect(field).toHaveAccessibleDescription(
+      "'½ cup' is in 'cup', which can't be converted to the line's unit (g) without guessing.",
+    );
+    expect(calls.find((c) => c.method === 'POST')?.body).toEqual({
+      name: 'half',
+      operations: [
+        {
+          op: 'replace_step',
+          step_id: 's-rub',
+          step: {
+            text: 'Rub the butter into the flour and sugar.',
+            input_line_ids: ['flour', 'butter', 'sugar'],
+            portions: { butter: { text: '½ cup' } },
+          },
+        },
+      ],
+    });
+  });
+
   it('asks for a name before saving', async () => {
     const calls = api();
     renderApp('/recipes/r1/variants/new');
@@ -615,6 +697,7 @@ describe('edit variant page', () => {
           temperature_unit: null,
           input_line_ids: [],
           input_step_ids: [],
+          portions: {},
           photos: [],
         },
         // Removing the rubbing step dropped it from the baking step's inputs.

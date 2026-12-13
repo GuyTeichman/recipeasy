@@ -227,6 +227,38 @@ describe('describeStale', () => {
     for (const [input, expected] of cases) expect(describeStale(input, names)).toBe(expected);
   });
 
+  it('says when a step’s amount of a line cannot follow the line, or would be no amount (#76)', () => {
+    const margarine = { quantity_text: '1 cup', unit: 'cup', ingredient_id: 'i-margarine' };
+    const step = { text: 'Cream.', input_line_ids: ['l-1'] };
+    const cases: [StaleOperationOut, string][] = [
+      [
+        stale(
+          { op: 'replace_line', line_id: 'l-1', line: margarine },
+          'l-1',
+          'amount_not_convertible',
+        ),
+        'Changes the line “1 cup margarine”, but a step takes an amount of it that cannot be put in its new unit.',
+      ],
+      [
+        stale({ op: 'replace_line', line_id: 'l-1', line: margarine }, 'l-1', 'out_of_range'),
+        'Changes the line “1 cup margarine”, but a step’s amount of it would then be too large or too small.',
+      ],
+      [
+        stale({ op: 'replace_step', step_id: 's-1', step }, 'l-1', 'amount_not_convertible'),
+        'Changes the step “Cream.” to take an amount of a line that cannot be put in the line’s unit.',
+      ],
+      [
+        stale(
+          { op: 'add_step', after_step_id: null, step: { id: 'a', ...step } },
+          'l-1',
+          'out_of_range',
+        ),
+        'Adds the step “Cream.”, taking an amount of a line that would be too large or too small.',
+      ],
+    ];
+    for (const [input, expected] of cases) expect(describeStale(input, names)).toBe(expected);
+  });
+
   it('shortens a long step text', () => {
     const text = 'Whisk the eggs with the sugar until pale, thick and tripled in volume.';
     expect(describeStale(stale({ op: 'remove_step', step_id: 's' }, 's'), names)).toBe(
