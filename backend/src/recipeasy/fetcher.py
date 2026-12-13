@@ -12,22 +12,35 @@ The URL is untrusted, and so is every redirect the site sends. Each hop is check
 - **Pinning:** the request is sent to the address that was checked, never re-resolved, so DNS rebinding (a
   name that answers public for the check and private for the connection) cannot slip past. The site still
   sees its own name, in the Host header and in TLS SNI, and its certificate is verified against that name.
+- **One connection per hop:** each hop gets a fresh transport, so a connection opened (and authenticated by
+  TLS) for one host is never reused for another host that happens to share its address.
 
 Proxies from the environment are ignored, because a proxy would make its own, unchecked, connection.
 The response must be a web page (HTML or XHTML), is read as a stream, and is cut off once its decoded size
-passes the limit, so neither an endless body nor a gzip bomb can fill memory. Each network operation has a
-timeout and the whole fetch, redirects included, has a deadline.
+passes the limit, so neither an endless body nor a gzip bomb can fill memory.
+
+**Time.** Each network operation has a timeout, and the whole fetch has a hard deadline covering DNS,
+connecting, the TLS handshake, the response headers and the body, across every redirect. It is enforced on
+the socket itself (every read and write may wait only for the time left), because httpx's own timeouts apply
+per read and restart on each one, so a server sending a header byte every few seconds would otherwise hold a
+fetch for as long as it liked. DNS has no timeout of its own, so it runs on a helper thread that is abandoned
+at the deadline.
+
+`fetch_page` blocks (on DNS, the network and the deadline) for up to `FetchLimits.total_timeout_s`: call it from
+a sync route, which FastAPI runs in a threadpool, or through `run_in_threadpool`, never directly from async code.
 
 The page that comes back is still untrusted: it is data to extract a recipe from, never instructions.
 """
 
 import ipaddress
 import socket
+import threading
 import time
 import zlib
 from collections.abc import Callable
 from dataclasses import dataclass
 
+import httpcore
 import httpx
 
 ALLOWED_SCHEMES = frozenset({'http', 'https'})
@@ -38,14 +51,23 @@ REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 USER_AGENT = 'Mozilla/5.0 (compatible; Recipeasy)'
 # Only encodings decoded here with a bound on the output; httpx would otherwise also offer br and zstd.
 ACCEPT_ENCODING = 'gzip, deflate'
+# Text from the server (its Content-Type) quoted in an error is cut to this many characters.
+MAX_ECHOED_CHARS = 100
 
 # NAT64 (RFC 6052) embeds an IPv4 address in its last 32 bits; `is_global` judges the prefix, not the
 # address inside, so 64:ff9b::7f00:1 (127.0.0.1) would otherwise pass.
 _NAT64 = ipaddress.ip_network('64:ff9b::/96')
-# IPv4-compatible addresses (RFC 4291, deprecated): `is_global` calls ::127.0.0.1 global.
-_IPV4_COMPATIBLE = ipaddress.ip_network('::/96')
+# Ranges `is_global` calls global although nothing public should be reached through them: IPv4-compatible
+# (RFC 4291, deprecated; ::127.0.0.1), IPv4-translated (RFC 2765, SIIT; ::ffff:0:7f00:1) and the deprecated
+# 6to4 relay anycast prefix (RFC 7526). Site-local IPv6 (fec0::/10) is refused through `is_site_local`.
+_REFUSED = (
+    ipaddress.ip_network('::/96'),
+    ipaddress.ip_network('::ffff:0:0:0/96'),
+    ipaddress.ip_network('192.88.99.0/24'),
+)
 
 Resolver = Callable[[str, int], list[str]]
+Clock = Callable[[], float]
 
 
 class FetchError(Exception):
@@ -59,9 +81,9 @@ class FetchLimits:
     # A recipe page is rarely over 1 MiB of HTML; 5 MiB leaves room for heavy pages without inviting abuse.
     max_bytes: int = 5 * 1024 * 1024
     max_redirects: int = 5
-    # For each network operation: connecting, sending, and each read of the body.
+    # For each network operation: connecting, the TLS handshake, sending, and each read.
     timeout_s: float = 10.0
-    # For the whole fetch, redirects included, so a site trickling bytes cannot hold it open.
+    # For the whole fetch, DNS and redirects included, so a site trickling bytes cannot hold it open.
     total_timeout_s: float = 30.0
 
 
@@ -82,19 +104,22 @@ def resolve_host(host: str, port: int) -> list[str]:
 
 
 def is_public_address(address: str) -> bool:
-    """Whether `address` is a public unicast address: not private, loopback, link-local, multicast, CGNAT,
-    reserved or unspecified, judged on the IPv4 address inside a mapped, compatible or NAT64 IPv6 one."""
+    """Whether `address` is a public unicast address: not private, loopback, link-local, site-local, multicast,
+    CGNAT, reserved or unspecified, judged on the IPv4 address inside a mapped or NAT64 IPv6 one."""
     try:
         ip = ipaddress.ip_address(address)
     except ValueError:
         return False
     if isinstance(ip, ipaddress.IPv6Address):
+        # A zone id ties the address to one network interface of this machine; no public site needs one.
+        if ip.scope_id is not None or ip.is_site_local:
+            return False
         if ip.ipv4_mapped is not None:
             ip = ip.ipv4_mapped
         elif ip in _NAT64:
             ip = ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
-        elif ip in _IPV4_COMPATIBLE:
-            return False
+    if any(ip in network for network in _REFUSED if network.version == ip.version):
+        return False
     # `is_global` excludes private, loopback, link-local, CGNAT, reserved, unspecified, documentation and
     # benchmarking ranges, 6to4 and Teredo; it lets some multicast through (224.0.1.1, ff0e::1).
     return ip.is_global and not ip.is_multicast
@@ -105,18 +130,20 @@ def fetch_page(
     *,
     limits: FetchLimits = FetchLimits(),  # noqa: B008 - frozen, so sharing the default is safe
     resolve: Resolver = resolve_host,
+    clock: Clock = time.monotonic,
+    network: httpcore.NetworkBackend | None = None,
     transport: httpx.BaseTransport | None = None,
-    clock: Callable[[], float] = time.monotonic,
 ) -> FetchedPage:
-    """Fetch the web page at `url`, refusing anything but a public http(s) page within `limits`.
+    """Fetch the web page at `url`, refusing anything but a public http(s) page within `limits`. Blocks.
 
-    `resolve`, `transport` and `clock` are there for tests, which must not touch the network.
+    `resolve`, `clock`, `network` (a fake httpcore network under httpx's real transport) and `transport` (an
+    `httpx.MockTransport`, replacing the real one) are there for tests, which must not touch the network.
     """
-    deadline = clock() + limits.total_timeout_s
+    deadline = _Deadline(clock() + limits.total_timeout_s, clock)
     target = _checked_url(url)
-    with httpx.Client(transport=transport, trust_env=False, follow_redirects=False) as client:
-        for hop in range(limits.max_redirects + 1):
-            response = _send(client, target, limits, deadline, resolve, clock)
+    for hop in range(limits.max_redirects + 1):
+        with _client(transport, network, deadline) as client:
+            response = _send(client, target, limits, deadline, resolve)
             try:
                 if response.status_code in REDIRECT_STATUSES:
                     if hop == limits.max_redirects:
@@ -126,15 +153,89 @@ def fetch_page(
                 if not 200 <= response.status_code < 300:
                     raise FetchError(f'the site answered with status {response.status_code}')
                 media_type, charset = _content_type(response)
-                body = _read_body(response, limits, deadline, clock)
+                body = _read_body(response, limits, deadline)
                 return FetchedPage(url=str(target), media_type=media_type, charset=charset, body=body)
             except httpx.TimeoutException as error:
                 raise FetchError('the site took too long to answer') from error
-            except httpx.HTTPError as error:
+            except (httpx.HTTPError, httpx.InvalidURL, httpx.StreamError) as error:
                 raise FetchError("the site's answer could not be read") from error
             finally:
+                # Closing the client drops the connection too, unread redirect body and all.
                 response.close()
     raise AssertionError('unreachable: the loop returns or raises')  # pragma: no cover
+
+
+class _Deadline:
+    """The moment the whole fetch must be over, by `clock`."""
+
+    def __init__(self, at: float, clock: Clock):
+        self.at, self.clock = at, clock
+
+    def remaining(self) -> float:
+        """Seconds left; past the deadline, a `FetchError`."""
+        remaining = self.at - self.clock()
+        if remaining <= 0:
+            raise FetchError('the site took too long to answer')
+        return remaining
+
+    def cap(self, timeout: float | None, timeout_error: type[Exception]) -> float:
+        """`timeout` cut to the time left, for one network operation; past the deadline, `timeout_error`."""
+        remaining = self.at - self.clock()
+        if remaining <= 0:
+            raise timeout_error('the total time limit for the fetch was reached')
+        return remaining if timeout is None else min(timeout, remaining)
+
+
+class _DeadlineNetwork(httpcore.NetworkBackend):
+    """An httpcore network whose every connect, handshake, read and write waits only for the time left."""
+
+    def __init__(self, inner: httpcore.NetworkBackend, deadline: _Deadline):
+        self._inner, self._deadline = inner, deadline
+
+    def connect_tcp(self, host, port, timeout=None, local_address=None, socket_options=None):
+        timeout = self._deadline.cap(timeout, httpcore.ConnectTimeout)
+        stream = self._inner.connect_tcp(host, port, timeout, local_address, socket_options)
+        return _DeadlineStream(stream, self._deadline)
+
+    def connect_unix_socket(self, path, timeout=None, socket_options=None):
+        raise httpcore.ConnectError('unix sockets are never fetched')
+
+    def sleep(self, seconds):
+        self._inner.sleep(seconds)
+
+
+class _DeadlineStream(httpcore.NetworkStream):
+    def __init__(self, inner: httpcore.NetworkStream, deadline: _Deadline):
+        self._inner, self._deadline = inner, deadline
+
+    def read(self, max_bytes, timeout=None):
+        return self._inner.read(max_bytes, self._deadline.cap(timeout, httpcore.ReadTimeout))
+
+    def write(self, buffer, timeout=None):
+        self._inner.write(buffer, self._deadline.cap(timeout, httpcore.WriteTimeout))
+
+    def close(self):
+        self._inner.close()
+
+    def start_tls(self, ssl_context, server_hostname=None, timeout=None):
+        timeout = self._deadline.cap(timeout, httpcore.ConnectTimeout)
+        return _DeadlineStream(self._inner.start_tls(ssl_context, server_hostname, timeout), self._deadline)
+
+    def get_extra_info(self, info):
+        return self._inner.get_extra_info(info)
+
+
+def _client(
+    transport: httpx.BaseTransport | None, network: httpcore.NetworkBackend | None, deadline: _Deadline
+) -> httpx.Client:
+    """A client for one hop: a fresh transport, so no connection is shared between hops."""
+    if transport is None:
+        transport = httpx.HTTPTransport(retries=0)
+        # httpx has no public way to choose httpcore's network; its connection pool reads this attribute when
+        # it opens a connection. The real-transport tests fail if a new httpx stops honouring it.
+        pool = transport._pool
+        pool._network_backend = _DeadlineNetwork(network or pool._network_backend, deadline)
+    return httpx.Client(transport=transport, trust_env=False, follow_redirects=False)
 
 
 def _checked_url(url: str | httpx.URL) -> httpx.URL:
@@ -154,17 +255,15 @@ def _checked_url(url: str | httpx.URL) -> httpx.URL:
     return parsed
 
 
-def _public_addresses(url: httpx.URL, resolve: Resolver) -> list[str]:
+def _public_addresses(url: httpx.URL, resolve: Resolver, deadline: _Deadline) -> list[str]:
     """The addresses to connect to for `url`, all of them checked to be public."""
     host = url.raw_host.decode('ascii')
     try:
         ipaddress.ip_address(host)
         addresses = [host]
     except ValueError:
-        try:
-            addresses = resolve(host, url.port or (443 if url.scheme == 'https' else 80))
-        except OSError as error:
-            raise FetchError(f'could not find the site {host}') from error
+        port = url.port or (443 if url.scheme == 'https' else 80)
+        addresses = _resolve_by(resolve, host, port, deadline)
     if not addresses:
         raise FetchError(f'could not find the site {host}')
     for address in addresses:
@@ -173,16 +272,36 @@ def _public_addresses(url: httpx.URL, resolve: Resolver) -> list[str]:
     return addresses
 
 
+def _resolve_by(resolve: Resolver, host: str, port: int, deadline: _Deadline) -> list[str]:
+    """`resolve(host, port)`, given up on at the deadline.
+
+    The lookup runs on a daemon thread because `getaddrinfo` cannot be interrupted; an abandoned lookup ends
+    by itself when the system resolver gives up, and its answer is dropped.
+    """
+    outcome: list = []
+
+    def run() -> None:
+        try:
+            outcome.append(resolve(host, port))
+        except OSError as error:
+            outcome.append(error)
+
+    worker = threading.Thread(target=run, name=f'resolve {host}', daemon=True)
+    worker.start()
+    worker.join(deadline.remaining())
+    if not outcome:
+        raise FetchError('the site took too long to answer')
+    if isinstance(outcome[0], OSError):
+        raise FetchError(f'could not find the site {host}') from outcome[0]
+    return outcome[0]
+
+
 def _send(
-    client: httpx.Client,
-    url: httpx.URL,
-    limits: FetchLimits,
-    deadline: float,
-    resolve: Resolver,
-    clock: Callable[[], float],
+    client: httpx.Client, url: httpx.URL, limits: FetchLimits, deadline: _Deadline, resolve: Resolver
 ) -> httpx.Response:
     """Send a GET for `url` to the first of its vetted addresses that accepts a connection."""
-    addresses = _public_addresses(url, resolve)
+    deadline.remaining()  # a redirect hop is not even resolved once the time is up
+    addresses = _public_addresses(url, resolve, deadline)
     host = url.raw_host.decode('ascii')
     headers = {
         'Host': url.netloc.decode('ascii'),
@@ -191,32 +310,22 @@ def _send(
         'Accept-Encoding': ACCEPT_ENCODING,
     }
     for address in addresses:
-        remaining = _remaining(deadline, clock)
-        # A redirect's cookies were set for the pinned address, not the site; never send them on.
-        client.cookies.clear()
-        request = client.build_request(
-            'GET',
-            url.copy_with(host=address),
-            headers=headers,
-            extensions={'sni_hostname': host},
-            timeout=min(limits.timeout_s, remaining),
-        )
         try:
+            request = client.build_request(
+                'GET',
+                url.copy_with(host=address),
+                headers=headers,
+                extensions={'sni_hostname': host},
+                timeout=min(limits.timeout_s, deadline.remaining()),
+            )
             return client.send(request, stream=True)
         except httpx.ConnectError:
             continue
         except httpx.TimeoutException as error:
             raise FetchError('the site took too long to answer') from error
-        except httpx.HTTPError as error:
+        except (httpx.HTTPError, httpx.InvalidURL, httpx.StreamError) as error:
             raise FetchError("the site's answer could not be read") from error
     raise FetchError(f'could not connect to the site {host}')
-
-
-def _remaining(deadline: float, clock: Callable[[], float]) -> float:
-    remaining = deadline - clock()
-    if remaining <= 0:
-        raise FetchError('the site took too long to answer')
-    return remaining
 
 
 def _redirect_target(current: httpx.URL, response: httpx.Response) -> httpx.URL:
@@ -231,11 +340,16 @@ def _redirect_target(current: httpx.URL, response: httpx.Response) -> httpx.URL:
     return _checked_url(target)
 
 
+def _echo(text: str) -> str:
+    """Server-controlled `text`, cut short enough to quote in an error message."""
+    return text if len(text) <= MAX_ECHOED_CHARS else text[:MAX_ECHOED_CHARS] + '…'
+
+
 def _content_type(response: httpx.Response) -> tuple[str, str | None]:
     media_type, _, params = response.headers.get('content-type', '').partition(';')
     media_type = media_type.strip().lower()
     if media_type not in PAGE_MEDIA_TYPES:
-        raise FetchError(f'the address is not a web page (it is {media_type or "of no stated type"})')
+        raise FetchError(f'the address is not a web page (it is {_echo(media_type) or "of no stated type"})')
     charset = None
     for param in params.split(';'):
         name, _, value = param.partition('=')
@@ -244,7 +358,7 @@ def _content_type(response: httpx.Response) -> tuple[str, str | None]:
     return media_type, charset
 
 
-def _read_body(response: httpx.Response, limits: FetchLimits, deadline: float, clock: Callable[[], float]) -> bytes:
+def _read_body(response: httpx.Response, limits: FetchLimits, deadline: _Deadline) -> bytes:
     """The decoded body, read as a stream and abandoned as soon as it passes `limits.max_bytes`."""
     too_large = FetchError(f'the page is larger than {limits.max_bytes:,} bytes, so it is not fetched')
     declared = response.headers.get('content-length', '')
@@ -256,7 +370,7 @@ def _read_body(response: httpx.Response, limits: FetchLimits, deadline: float, c
     try:
         # Raw bytes, decoded here rather than by httpx, so decompression itself is bounded.
         for chunk in response.iter_raw():
-            _remaining(deadline, clock)
+            deadline.remaining()
             # The wire size is capped too: bytes after the end of a gzip stream are never decoded.
             raw_size += len(chunk)
             if raw_size > limits.max_bytes:

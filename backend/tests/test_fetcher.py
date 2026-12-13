@@ -1,12 +1,17 @@
 """The safe URL fetcher: only public http(s) addresses, pinned to the vetted IP, with every limit enforced.
 
-No test touches the network: DNS is a fake resolver and HTTP is an `httpx.MockTransport`, both injected.
+No test touches the network: DNS is a fake resolver, and HTTP is either an `httpx.MockTransport` or httpx's real
+transport and httpcore's real HTTP/1.1 and TLS-handshake code over a fake network backend, all injected.
 """
 
 import gzip
 import itertools
+import ssl
+import threading
+import time
 import zlib
 
+import httpcore
 import httpx
 import pytest
 
@@ -198,6 +203,12 @@ def test_a_name_that_does_not_resolve_is_refused():
         '64:ff9b::c0a8:101',  # NAT64 of 192.168.1.1
         '2002:c0a8:101::1',  # 6to4
         '2001:db8::1',  # documentation
+        'fec0::1',  # site-local (deprecated), which `is_global` calls global
+        '::ffff:0:7f00:1',  # IPv4-translated 127.0.0.1, which `is_global` calls global
+        '::ffff:0:c0a8:101',  # IPv4-translated 192.168.1.1
+        '192.88.99.1',  # 6to4 relay anycast (deprecated), which `is_global` calls global
+        '2606:4700::1%eth0',  # a global address with a zone id: tied to one interface of this machine
+        'not-an-address',  # a resolver answer that is not an address at all
     ],
 )
 def test_non_public_addresses_are_refused(address):
@@ -388,3 +399,143 @@ def test_a_site_that_cannot_be_reached_is_refused():
         raise httpx.ConnectError('refused')
 
     refused('https://example.com/', 'could not connect', handler)
+
+
+def test_server_text_echoed_into_an_error_is_truncated():
+    long_type = 'text/' + 'x' * 500
+    handler = lambda request: httpx.Response(200, headers={'content-type': long_type}, stream=httpx.ByteStream(b'x'))  # noqa: E731
+    error = refused('https://example.com/', 'not a web page', handler)
+    # 100 characters of the media type and an ellipsis, inside the fixed wording around it.
+    assert 'text/' + 'x' * 95 + '…' in str(error)
+    assert 'x' * 96 not in str(error)
+
+
+# --- the hard deadline ----------------------------------------------------------------------------------------
+
+
+def test_a_slow_resolver_is_cut_off_at_the_deadline():
+    release = threading.Event()
+
+    def hanging(host, port):
+        release.wait(10)
+        return [PUBLIC_V4]
+
+    start = time.monotonic()
+    try:
+        refused('https://example.com/', 'took too long', resolve=hanging, limits=FetchLimits(total_timeout_s=0.3))
+    finally:
+        release.set()
+    assert time.monotonic() - start < 2
+
+
+def test_a_redirect_hop_is_not_resolved_once_the_deadline_has_passed():
+    now = [0.0]
+
+    def handler(request):
+        now[0] = 31.0  # the first hop used up the whole 30 s
+        return httpx.Response(302, headers={'location': 'https://cdn.example.org/'})
+
+    resolve = resolver({'example.com': [PUBLIC_V4], 'cdn.example.org': [OTHER_PUBLIC_V4]})
+    refused('https://example.com/', 'took too long', handler, resolve=resolve, clock=lambda: now[0])
+    assert resolve.calls == [('example.com', 443)]
+
+
+# --- through httpx's real transport, over a fake network ------------------------------------------------------
+
+
+class FakeStream(httpcore.NetworkStream):
+    """A connection that serves `chunks` one read at a time, logging what httpcore does with it."""
+
+    def __init__(self, backend: 'FakeNetwork', chunks: list[bytes]):
+        self.backend, self.chunks = backend, list(chunks)
+
+    def read(self, max_bytes, timeout=None):
+        self.backend.log.append(('read', timeout))
+        self.backend.on_read()
+        return self.chunks.pop(0) if self.chunks else b''
+
+    def write(self, buffer, timeout=None):
+        self.backend.log.append(('write', buffer))
+
+    def close(self):
+        self.backend.log.append(('close',))
+
+    def start_tls(self, ssl_context, server_hostname=None, timeout=None):
+        self.backend.log.append(('tls', server_hostname, ssl_context.check_hostname, ssl_context.verify_mode))
+        return self
+
+    def get_extra_info(self, info):
+        return None
+
+
+class FakeNetwork(httpcore.NetworkBackend):
+    """A network backend handing out one scripted connection per connect, in order. No sockets."""
+
+    def __init__(self, *connections: list[bytes], on_read=lambda: None):
+        self.connections, self.log, self.on_read = list(connections), [], on_read
+
+    def connect_tcp(self, host, port, timeout=None, local_address=None, socket_options=None):
+        self.log.append(('connect', host, port, timeout))
+        return FakeStream(self, self.connections.pop(0))
+
+    def events(self, kind: str) -> list[tuple]:
+        return [entry for entry in self.log if entry[0] == kind]
+
+
+OK_RESPONSE = b'HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 4\r\n\r\ncake'
+
+
+def test_the_real_transport_connects_to_the_vetted_ip_with_host_and_sni_and_a_verified_certificate():
+    network = FakeNetwork([OK_RESPONSE])
+    page = fetch_page('https://example.com/r', resolve=resolver({'example.com': [PUBLIC_V4]}), network=network)
+
+    assert page.body == b'cake'
+    (connect,) = network.events('connect')
+    assert connect[1:3] == (PUBLIC_V4, 443)
+    # TLS is negotiated for the site's name, with the certificate checked against it.
+    assert network.events('tls') == [('tls', 'example.com', True, ssl.CERT_REQUIRED)]
+    sent = b''.join(entry[1] for entry in network.events('write'))
+    assert sent.startswith(b'GET /r HTTP/1.1\r\n')
+    assert b'\r\nHost: example.com\r\n' in sent
+
+
+def test_every_hop_gets_its_own_connection_and_tls_handshake():
+    # Both names resolve to the same address. A pooled connection would carry the request for b.example over
+    # the TLS session authenticated as a.example, so b.example's certificate would never be checked.
+    redirect = b'HTTP/1.1 302 Found\r\nLocation: https://b.example/\r\nContent-Length: 0\r\n\r\n'
+    # The first connection could serve both answers. Two things keep it from being reused: each hop has its own
+    # transport, and an unread redirect body closes its connection. This fails only if both are lost.
+    network = FakeNetwork([redirect, OK_RESPONSE], [OK_RESPONSE])
+    table = {'a.example': [PUBLIC_V4], 'b.example': [PUBLIC_V4]}
+
+    page = fetch_page('https://a.example/', resolve=resolver(table), network=network)
+
+    assert page.url == 'https://b.example/'
+    assert [entry[1:3] for entry in network.events('connect')] == [(PUBLIC_V4, 443), (PUBLIC_V4, 443)]
+    assert [entry[1] for entry in network.events('tls')] == ['a.example', 'b.example']
+
+
+def test_headers_trickling_in_are_cut_off_at_the_total_deadline():
+    # Each read takes 0.2 s on a fake clock and brings one more header line, so no single read is slow; the
+    # 1 s total allows five reads (0.2 s each) and refuses the sixth. Each read may wait at most
+    # min(0.5 s per read, the time left): 0.5, 0.5, 0.5, 0.4, 0.2.
+    now = [0.0]
+
+    def tick():
+        now[0] += 0.2
+
+    head = b'HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n'
+    network = FakeNetwork([head, *[b'X-Pad: a\r\n'] * 50, b'\r\n'], on_read=tick)
+    limits = FetchLimits(timeout_s=0.5, total_timeout_s=1.0)
+
+    with pytest.raises(FetchError, match='took too long'):
+        fetch_page(
+            'http://example.com/',
+            limits=limits,
+            resolve=resolver({'example.com': [PUBLIC_V4]}),
+            network=network,
+            clock=lambda: now[0],
+        )
+
+    assert [timeout for _, timeout in network.events('read')] == pytest.approx([0.5, 0.5, 0.5, 0.4, 0.2])
+    assert network.events('connect')[0][3] == pytest.approx(0.5)
