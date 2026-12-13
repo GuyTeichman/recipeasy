@@ -10,7 +10,7 @@ from typing import Literal
 from recipeasy.domain.catalogue import Ingredient, Tag
 from recipeasy.domain.errors import InvalidFieldError
 from recipeasy.domain.names import name_key
-from recipeasy.domain.ranges import quantity_text_problem
+from recipeasy.domain.ranges import quantity_text_problem, range_low_end
 from recipeasy.domain.units import Quantity, UnitError, get_unit, normalise
 
 __all__ = ['IngredientLine', 'ItemSize', 'Recipe', 'Step', 'normalise_line', 'validate_recipe']
@@ -161,6 +161,12 @@ def _validate_lines(lines: tuple[IngredientLine, ...]) -> None:
             )
         if line.item_size is not None and line.ingredient_id is None:
             raise InvalidFieldError(('lines', index, 'item_size'), 'only an ingredient line has an item size')
+        # A sub-recipe line is a multiple of that recipe's yield: "1-2" batches has no one amount to scale.
+        if line.sub_recipe_id is not None and range_low_end(line.quantity_text) is not None:
+            raise InvalidFieldError(
+                ('lines', index, 'quantity_text'),
+                f'{line.quantity_text!r} is a range; a multiple of a recipe must be one number',
+            )
         # Display and scaling read a range's low end from the typed text: stale text would show wrong amounts.
         if (problem := quantity_text_problem(line.quantity_text, line.quantity)) is not None:
             raise InvalidFieldError(('lines', index, 'quantity_text'), problem)

@@ -21,7 +21,12 @@ export function AmountNote({
   subRecipe: boolean;
   readQuantity: ReadQuantity;
 }) {
-  const [note, setNote] = useState<{ text: string; message: string | null } | null>(null);
+  // The last reading, with what it was read for: the same text reads differently on a sub-recipe line.
+  const [note, setNote] = useState<{
+    text: string;
+    subRecipe: boolean;
+    message: string | null;
+  } | null>(null);
   const trimmed = text.trim();
 
   useEffect(() => {
@@ -37,7 +42,7 @@ export function AmountNote({
               : reading.quantity === null
                 ? 'No number here: the line will be saved without a quantity and will not scale.'
                 : null;
-          setNote({ text: trimmed, message });
+          setNote({ text: trimmed, subRecipe, message });
         },
         () => {}, // no note is better than a wrong one
       );
@@ -49,7 +54,8 @@ export function AmountNote({
   }, [trimmed, subRecipe, readQuantity]);
 
   // A note about text the user has since changed is out of date.
-  const message = trimmed !== '' && note?.text === trimmed ? note.message : null;
+  const message =
+    trimmed !== '' && note?.text === trimmed && note.subRecipe === subRecipe ? note.message : null;
   return (
     <span role="status" className="field-note">
       {message}

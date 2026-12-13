@@ -169,8 +169,9 @@ export function draftFromRecipe(
     source: text(recipe.source),
     notes: text(recipe.notes),
     lines: recipe.lines.map((line) => {
-      // A line saved without typed text (by the API) shows its number, which reads back the same.
-      const quantityText = line.quantity_text ?? number(line.quantity);
+      // A line saved without typed text (by the API) shows an empty amount, and keeps sending its
+      // stored quantity until the user types one; the form never invents text it was not given.
+      const quantityText = line.quantity_text ?? '';
       return {
         key: line.id,
         id: line.id,
@@ -247,28 +248,31 @@ const blank = (value: string) => value.trim() === '';
 const orNull = (value: string) => (blank(value) ? null : value.trim());
 
 /**
- * "1,000": a thousand, or one with three decimals, depending on where the recipe is from. The
- * backend never guesses (domain/ranges.py), so neither does the form. A zero whole part is clear.
+ * "1,000" or "1.000": a thousand, or one with three decimals, depending on where the recipe is
+ * from. The backend never guesses (domain/ranges.py), so neither does the form. A zero whole part
+ * ("0,125") is clear.
  */
-function ambiguousComma(value: string): string | null {
-  const match = /^(\d+),(\d{3})$/.exec(value.trim());
+function ambiguousSeparator(value: string): string | null {
+  const match = /^(\d+)[.,](\d{3})$/.exec(value.trim());
   if (match === null || Number(match[1]) === 0) return null;
-  return `Write it without the comma: ${match[1]}${match[2]} or ${match[1]}.${match[2]}.`;
+  const thousands = Number(`${match[1]}${match[2]}`);
+  const decimal = Number(`${match[1]}.${match[2]}`);
+  return `Could mean ${thousands} or ${decimal}: write it without the separator, as one of those.`;
 }
 
 /** A typed number: a comma is a decimal point, except where it may be a thousands separator (NaN). */
 function parseNumber(value: string): number | null {
   if (blank(value)) return null;
-  if (ambiguousComma(value) !== null) return Number.NaN;
+  if (ambiguousSeparator(value) !== null) return Number.NaN;
   const parsed = Number(value.trim().replace(',', '.'));
   return Number.isFinite(parsed) ? parsed : Number.NaN;
 }
 
-/** Every number field's ambiguous comma, by error path; these replace the field's other errors. */
-function commaErrors(fields: Record<string, string>): FieldErrors {
+/** Every number field's ambiguous separator, by error path; these replace the field's other errors. */
+function separatorErrors(fields: Record<string, string>): FieldErrors {
   return Object.fromEntries(
     Object.entries(fields).flatMap(([path, value]) => {
-      const problem = ambiguousComma(value);
+      const problem = ambiguousSeparator(value);
       return problem === null ? [] : [[path, problem]];
     }),
   );
@@ -337,7 +341,7 @@ export function validateDraft(draft: RecipeDraft): FieldErrors {
   });
   return {
     ...errors,
-    ...commaErrors({
+    ...separatorErrors({
       yield_quantity: draft.yieldQuantity,
       work_time_s: draft.workTime,
       total_time_s: draft.totalTime,

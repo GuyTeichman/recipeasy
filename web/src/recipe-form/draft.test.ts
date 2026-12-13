@@ -94,8 +94,8 @@ describe('draftFromRecipe', () => {
     expect(draft.lines.map((l) => [l.key, l.id, l.quantityText, l.known?.quantity])).toEqual([
       ['l-flour', 'l-flour', '1 1/2 cups', 1.5],
       ['l-butter', 'l-butter', '100', 100],
-      // Saved without typed text: shows its number.
-      ['l-sugar', 'l-sugar', '50', 50],
+      // Saved without typed text: an empty amount, never text the user didn't type.
+      ['l-sugar', 'l-sugar', '', 50],
     ]);
     expect(draft.steps[1]).toMatchObject({
       duration: '25',
@@ -275,6 +275,20 @@ describe('toRequest', () => {
     expect(Object.keys(milk ?? {})).not.toContain('quantity');
   });
 
+  it('sends a line stored without text as its stored quantity while the amount stays empty', () => {
+    const draft = draftFromRecipe(shortbread());
+    const sugar = toRequest(draft).lines[2];
+    expect([sugar?.quantity_text, sugar?.quantity]).toEqual([null, 50]);
+
+    const typed = {
+      ...draft,
+      lines: draft.lines.map((l) => (l.key === 'l-sugar' ? { ...l, quantityText: '60 g' } : l)),
+    };
+    const edited = toRequest(typed).lines[2];
+    expect(edited?.quantity_text).toBe('60 g');
+    expect(Object.keys(edited ?? {})).not.toContain('quantity');
+  });
+
   it('sends a new line as text alone', () => {
     const added = {
       ...emptyLine(),
@@ -322,7 +336,7 @@ describe('validateDraft', () => {
     );
   });
 
-  it('refuses a comma that may be a thousands separator, asking for a rewrite', () => {
+  it('refuses a comma or point that may be a thousands separator, asking for a rewrite', () => {
     const step = { ...emptyStep(), text: 'Bake.', temperature: '1,800' };
     const errors = validateDraft({
       ...emptyDraft(),
@@ -330,20 +344,22 @@ describe('validateDraft', () => {
       yieldQuantity: '1,000',
       yieldUnit: 'g',
       workTime: '2,500',
-      totalTime: '3,000',
+      totalTime: '3.000',
       complexity: '1,000',
       steps: [step],
     });
 
     expect(errors).toEqual({
-      yield_quantity: 'Write it without the comma: 1000 or 1.000.',
-      work_time_s: 'Write it without the comma: 2500 or 2.500.',
-      total_time_s: 'Write it without the comma: 3000 or 3.000.',
-      complexity: 'Write it without the comma: 1000 or 1.000.',
-      [`steps.${step.key}.temperature`]: 'Write it without the comma: 1800 or 1.800.',
+      yield_quantity: 'Could mean 1000 or 1: write it without the separator, as one of those.',
+      work_time_s: 'Could mean 2500 or 2.5: write it without the separator, as one of those.',
+      total_time_s: 'Could mean 3000 or 3: write it without the separator, as one of those.',
+      complexity: 'Could mean 1000 or 1: write it without the separator, as one of those.',
+      [`steps.${step.key}.temperature`]:
+        'Could mean 1800 or 1.8: write it without the separator, as one of those.',
     });
     // A zero whole part is no thousands separator.
     expect(validateDraft({ ...emptyDraft(), title: 'X', workTime: '0,125' })).toEqual({});
+    expect(validateDraft({ ...emptyDraft(), title: 'X', workTime: '1.5' })).toEqual({});
   });
 
   it('checks complexity and that total time covers work time', () => {

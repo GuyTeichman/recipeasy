@@ -1,5 +1,6 @@
 """REST endpoints for recipes, with their ingredient lines, steps and manual tags."""
 
+import math
 import uuid
 from typing import Annotated, Literal
 
@@ -36,6 +37,8 @@ MAX_DURATION_S = 366 * 24 * 60 * 60
 Seconds = Annotated[int, Field(ge=0, le=MAX_DURATION_S)]
 Complexity = Annotated[int, Field(ge=1, le=10)]
 Temperature = Annotated[float, Field(allow_inf_nan=False)]
+# Typed amount text: room for "1 1/2 cups (about 350 g), sifted", and a bound on what the reader parses.
+MAX_QUANTITY_TEXT = 200
 
 
 class TagIn(BaseModel):
@@ -67,6 +70,7 @@ class LineIn(BaseModel):
     group_label: str | None = None
     quantity_text: str | None = Field(
         default=None,
+        max_length=MAX_QUANTITY_TEXT,
         description='As typed ("2-3", "a pinch"). A number or range in it must agree with `quantity` '
         '(a range ends at it)',
     )
@@ -89,7 +93,7 @@ class LineReplace(LineIn):
 
     id: Id | None = Field(default=None, description="The line's stored id to keep it; leave out for a new line")
     group_label: str | None
-    quantity_text: str | None
+    quantity_text: str | None = Field(max_length=MAX_QUANTITY_TEXT)
     # Optional even in a PUT: left out, it is read from `quantity_text`, so a client sends the text alone.
     quantity: Amount | None = Field(default=None, description=QUANTITY_DESCRIPTION)
     unit: str | None
@@ -243,9 +247,13 @@ def _line_quantity(index: int, line: LineIn) -> float | None:
         return line.quantity  # checked against the text when the recipe is validated
     try:
         # A sub-recipe line is a multiple of that recipe, so it must be one number, not a range.
-        return quantity_from_text(line.quantity_text, allow_range=line.sub_recipe_id is None)
+        quantity = quantity_from_text(line.quantity_text, allow_range=line.sub_recipe_id is None)
     except QuantityTextError as error:
         raise InvalidFieldError(('lines', index, 'quantity_text'), str(error)) from None
+    # The same bounds as a quantity sent as a number (Amount), whatever the reader gives.
+    if quantity is not None and not (math.isfinite(quantity) and quantity > 0):
+        raise InvalidFieldError(('lines', index, 'quantity_text'), f'{line.quantity_text!r} gives no usable quantity')
+    return quantity
 
 
 def _inputs(step: int, field: str, indexes: list[int], ids: list[str], limit: int) -> tuple[str, ...]:
@@ -367,7 +375,7 @@ class QuantityReadingOut(BaseModel):
 
 @router.get('/quantity-text')
 def read_quantity_text(
-    text: Annotated[str, Query(description='Quantity text as typed')],
+    text: Annotated[str, Query(max_length=MAX_QUANTITY_TEXT, description='Quantity text as typed')],
     sub_recipe: Annotated[bool, Query(description='For a sub-recipe line, which must be one number')] = False,
 ) -> QuantityReadingOut:
     """Read typed quantity text as saving a line without `quantity` would, so a form can say what it will store."""

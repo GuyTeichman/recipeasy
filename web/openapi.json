@@ -605,6 +605,7 @@
             "required": true,
             "schema": {
               "type": "string",
+              "maxLength": 200,
               "description": "Quantity text as typed",
               "title": "Text"
             },
@@ -1540,7 +1541,8 @@
           "quantity_text": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 200
               },
               {
                 "type": "null"
@@ -1805,7 +1807,8 @@
           "quantity_text": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 200
               },
               {
                 "type": "null"

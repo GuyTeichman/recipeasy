@@ -191,3 +191,42 @@ def test_quantity_from_text_can_refuse_a_range():
     assert str(error.value) == "'1-2' is a range; a multiple of a recipe must be one number"
     assert quantity_from_text('1 1/2', allow_range=False) == 1.5
     assert quantity_from_text('1-1/2', allow_range=False) == 1.5
+
+
+HUGE = '1' * 400  # parses as float('inf'): no amount anyone means
+
+
+@pytest.mark.parametrize('text', [HUGE, f'{HUGE} g', f'1-{HUGE}', f'{HUGE}.5'])
+def test_quantity_from_text_refuses_a_number_too_large_to_store(text):
+    with pytest.raises(QuantityTextError) as error:
+        quantity_from_text(text)
+    assert str(error.value) == f'{text!r} is too large a number'
+
+
+@pytest.mark.parametrize('text', [f'{HUGE}/2', f'1 {HUGE}/3', f'1-{HUGE}/2'])
+def test_quantity_from_text_refuses_a_fraction_too_large_to_compute(text):
+    # int / int overflows a float: an OverflowError, which must never escape as a server error.
+    with pytest.raises(QuantityTextError) as error:
+        quantity_from_text(text)
+    assert str(error.value) == f'{text!r} is too large a number'
+
+
+@pytest.mark.parametrize('text', [HUGE, f'{HUGE}/2', f'1-{HUGE}'])
+def test_a_number_too_large_is_a_problem_whatever_the_quantity(text):
+    assert quantity_text_problem(text, 5) == f'{text!r} is too large a number'
+    assert quantity_text_problem(text, None) == f'{text!r} is too large a number'
+
+
+def test_range_low_end_of_a_huge_fraction_is_unreadable_not_an_error():
+    assert math.isnan(range_low_end(f'{HUGE}/2-3'))
+
+
+def test_a_zero_reading_is_a_problem_even_with_a_zero_quantity():
+    assert quantity_text_problem('0 g', 0) == "'0 g' reads 0: a quantity must be above zero"
+
+
+def test_thousands_separator_followed_by_decimals_says_so():
+    # "1,000.5" is a thousand and a half written with a separator; "reads 1000 or 1" would mislead.
+    with pytest.raises(QuantityTextError) as error:
+        quantity_from_text('1,000.5 g')
+    assert str(error.value) == "'1,000.5 g' has a thousands separator: write the number without it, as 1000.5"

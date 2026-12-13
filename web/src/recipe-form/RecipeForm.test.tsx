@@ -384,4 +384,115 @@ describe('RecipeForm', () => {
       within(step1).getByRole('checkbox', { name: '1 1/2 cups golden syrup' }),
     ).toBeInTheDocument();
   });
+
+  it('clears "uses a later step" errors when the step they name is removed', () => {
+    const draft = flapjack();
+    renderForm({ ...draft, steps: [...draft.steps].reverse() });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByText(/can only use earlier steps/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove step 2' }));
+
+    expect(screen.queryByText(/can only use earlier steps/)).not.toBeInTheDocument();
+  });
+
+  it("clears a server's step-input error when a line is removed", async () => {
+    const onSubmit = vi.fn<Submit>(async () => {
+      throw Object.assign(new Error(), {
+        status: 422,
+        info: {
+          detail: [
+            {
+              type: 'value_error',
+              loc: ['body', 'steps', 1, 'input_lines', 0],
+              msg: 'no line at index 0',
+            },
+          ],
+        },
+      });
+    });
+    renderForm(flapjack(), onSubmit);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText('No line at index 0.');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove line 1' }));
+
+    expect(screen.queryByText('No line at index 0.')).not.toBeInTheDocument();
+  });
+
+  it("changing a line's item clears its amount error and lets the server read the text afresh", async () => {
+    const draft = flapjack();
+    const [oats] = draft.lines as [LineDraft];
+    const curd: LineDraft = {
+      ...oats,
+      unit: 'x',
+      quantityText: '1-2',
+      known: { quantityText: '1-2', quantity: 2 },
+      item: { kind: 'recipe', id: 'r-curd', name: 'Lemon curd' },
+    };
+    let calls = 0;
+    const onSubmit = vi.fn<Submit>(async () => {
+      calls += 1;
+      if (calls > 1) return;
+      throw Object.assign(new Error(), {
+        status: 422,
+        info: {
+          detail: [
+            {
+              type: 'value_error',
+              loc: ['body', 'lines', 0, 'quantity_text'],
+              msg: "'1-2' is a range; a multiple of a recipe must be one number",
+            },
+          ],
+        },
+      });
+    });
+    renderForm({ ...draft, lines: [curd], steps: [] }, onSubmit);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await screen.findByText(/is a range/);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Change the ingredient of line 1' }));
+    fireEvent.change(screen.getByLabelText('Ingredient'), { target: { value: 'oat' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'oats' }));
+
+    expect(screen.queryByText(/is a range/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2));
+    const [, second] = onSubmit.mock.calls;
+    const sent = second?.[0].lines[0];
+    expect(sent?.quantity_text).toBe('1-2');
+    expect(Object.keys(sent ?? {})).not.toContain('quantity');
+  });
+
+  it('reads the amount again when the line switches between ingredient and recipe', async () => {
+    const readQuantity = vi.fn<ReadQuantity>(async (_text, subRecipe) =>
+      subRecipe
+        ? { quantity: null, problem: "'1-2' is a range; a multiple of a recipe must be one number" }
+        : { quantity: 2, problem: null },
+    );
+    const draft = flapjack();
+    const [oats] = draft.lines as [LineDraft];
+    renderForm(
+      { ...draft, lines: [{ ...oats, known: undefined, quantityText: '1-2' }], steps: [] },
+      undefined,
+      {
+        readQuantity,
+        catalogue: {
+          search: async () => [{ kind: 'recipe', id: 'r-curd', name: 'Lemon curd' }],
+          createIngredient: async (name) => ({ kind: 'ingredient', id: 'i', name }),
+        },
+      },
+    );
+    await waitFor(() => expect(readQuantity).toHaveBeenCalledWith('1-2', false));
+    expect(screen.queryByText(/is a range/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Change the ingredient of line 1' }));
+    fireEvent.change(screen.getByLabelText('Ingredient'), { target: { value: 'curd' } });
+    fireEvent.click(await screen.findByRole('button', { name: /Lemon curd/ }));
+
+    expect(
+      await screen.findByText("'1-2' is a range; a multiple of a recipe must be one number."),
+    ).toBeInTheDocument();
+    expect(readQuantity).toHaveBeenLastCalledWith('1-2', true);
+  });
 });

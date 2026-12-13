@@ -153,6 +153,19 @@ export function RecipeForm({
     const items: { key: string }[] = draft[section];
     const key = items[index]?.key ?? '';
     update(next, `${section}.${key}`);
+    // Step-input errors may be about the removed line or step ("uses a later step", a server's
+    // "no line at index 2"); its references are gone from the draft, so those errors go too.
+    const stale =
+      section === 'lines' ? '.input_lines' : section === 'steps' ? '.input_steps' : null;
+    if (stale !== null) {
+      setErrors((current) =>
+        Object.fromEntries(
+          Object.entries(current).filter(
+            ([path]) => !(path.startsWith('steps.') && path.endsWith(stale)),
+          ),
+        ),
+      );
+    }
     const neighbour = items[index + 1] ?? items[index - 1];
     focusTarget.current =
       neighbour === undefined
@@ -397,6 +410,9 @@ export function RecipeForm({
                           {
                             item,
                             itemSize: item.kind === 'ingredient' ? line.itemSize : null,
+                            // A known quantity was read for the other kind of line (a sub-recipe
+                            // line refuses ranges), so the server reads the text afresh.
+                            known: item.kind === line.item?.kind ? line.known : undefined,
                             // "× the recipe" means nothing for an ingredient.
                             unit:
                               item.kind === 'ingredient' &&
@@ -408,6 +424,7 @@ export function RecipeForm({
                           'item',
                           'item_size',
                           'unit',
+                          'quantity_text', // a range may be fine on an ingredient line, not on a recipe one
                         )
                       }
                     />

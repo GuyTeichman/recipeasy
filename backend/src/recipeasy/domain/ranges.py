@@ -46,12 +46,28 @@ _RANGE_LIKE = re.compile(rf'[\d{_FRACTIONS}]\s*{_SEPARATOR}|{_SEPARATOR}\s*[\d{_
 _MIXED_HYPHEN_RE = re.compile(_MIXED_HYPHEN)
 
 
+class _TooLarge(ArithmeticError):
+    """A number too large to compute or store as a float ("1" * 400, or a fraction of it)."""
+
+
 def _readings(text: str) -> tuple[float, ...]:
     """Every value one _NUMBER match may mean: one, or two for a possible thousands separator.
 
     "2", "1.5", "1,5", "1/2", "1 1/2", "1-1/2", "\u00bd", "1\u00bd" have one; "1,000" has 1000 and 1.
-    Raises ValueError or ZeroDivisionError for text that is no number ("1/0").
+    Raises ValueError or ZeroDivisionError for text that is no number ("1/0"), and _TooLarge for a
+    number too large for a float: float() quietly gives inf, int / int raises OverflowError.
     """
+    try:
+        values = _unchecked_readings(text)
+    except OverflowError:
+        raise _TooLarge from None
+    if not all(math.isfinite(value) for value in values):
+        raise _TooLarge
+    return values
+
+
+def _unchecked_readings(text: str) -> tuple[float, ...]:
+    """_readings without the size checks."""
     text = ' '.join(text.split())  # every Unicode space (no-break, tab) as one plain space
     fraction = 0.0
     whole = text
@@ -93,7 +109,7 @@ def range_low_end(quantity_text: str | None) -> float | None:
     if match is not None:
         try:
             return _parse_number(match.group(1))
-        except (ValueError, ZeroDivisionError):
+        except (ValueError, ArithmeticError):
             return math.nan
     return math.nan if _RANGE_LIKE.search(_MIXED_HYPHEN_RE.sub(' ', quantity_text)) else None
 
@@ -134,6 +150,8 @@ def quantity_text_problem(quantity_text: str | None, quantity: float | None) -> 
         match = _RANGE.match(quantity_text)
         if match is not None:
             lows, highs = _readings(match.group(1)), _readings(match.group(2))
+            if all(h <= 0 for h in highs):
+                return _not_positive(quantity_text, highs)
             high = _matching(highs, quantity)
             if high is None:
                 return f'the range {quantity_text!r} has high end {_or(highs)}, but the quantity is {quantity}'
@@ -146,8 +164,12 @@ def quantity_text_problem(quantity_text: str | None, quantity: float | None) -> 
         if match is None:
             return None
         readings = _readings(match.group(1))
-    except (ValueError, ZeroDivisionError):
+    except _TooLarge:
+        return _too_large(quantity_text)
+    except (ValueError, ArithmeticError):
         return None  # "1/0": no number
+    if all(r <= 0 for r in readings):
+        return _not_positive(quantity_text, readings)
     if _matching(readings, quantity) is None:
         return f'{quantity_text!r} reads {_or(readings)}, but the quantity is {quantity}'
     return None
@@ -172,6 +194,7 @@ def quantity_from_text(quantity_text: str | None, *, allow_range: bool = True) -
         match = _RANGE.match(quantity_text)
         if match is not None:
             lows, highs = _readings(match.group(1)), _readings(match.group(2))
+            number, end = match.group(2), match.end(2)
             if not allow_range:
                 raise QuantityTextError(f'{quantity_text!r} is a range; a multiple of a recipe must be one number')
             readings = highs
@@ -183,17 +206,34 @@ def quantity_from_text(quantity_text: str | None, *, allow_range: bool = True) -
             return None  # looks like a range but can't be read: free text
         elif (leading := _LEADING_NUMBER.match(quantity_text)) is not None:
             readings = _readings(leading.group(1))
+            number, end = leading.group(1), leading.end(1)
         else:
             return None
-    except (ValueError, ZeroDivisionError) as error:
-        if isinstance(error, QuantityTextError):
-            raise
+    except QuantityTextError:
+        raise
+    except _TooLarge:
+        raise QuantityTextError(_too_large(quantity_text)) from None
+    except (ValueError, ArithmeticError):
         return None  # "1/0": no number
     if len(readings) > 1:
+        # "1,000.5": the separator must be a thousands one, but the number is still written two ways.
+        if (decimals := re.match(r'[.,](\d+)', quantity_text[end:])) is not None:
+            plain = re.sub(r'[.,\s]', '', number)
+            raise QuantityTextError(
+                f'{quantity_text!r} has a thousands separator: write the number without it, as {plain}.{decimals[1]}'
+            )
         raise QuantityTextError(f'{quantity_text!r} reads {_or(readings)}: write the number without the separator')
     if readings[0] <= 0:
-        raise QuantityTextError(f'{quantity_text!r} reads {readings[0]:g}: a quantity must be above zero')
+        raise QuantityTextError(_not_positive(quantity_text, readings))
     return readings[0]
+
+
+def _too_large(quantity_text: str) -> str:
+    return f'{quantity_text!r} is too large a number'
+
+
+def _not_positive(quantity_text: str, readings: tuple[float, ...]) -> str:
+    return f'{quantity_text!r} reads {_or(readings)}: a quantity must be above zero'
 
 
 def _matching(readings: tuple[float, ...], quantity: float | None) -> float | None:

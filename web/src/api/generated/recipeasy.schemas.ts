@@ -590,7 +590,10 @@ export type LookupIngredientParams = {
 };
 
 export type ReadQuantityTextParams = {
-  /** Quantity text as typed */
+  /**
+   * Quantity text as typed
+   * @maxLength 200
+   */
   text: string;
   /** For a sub-recipe line, which must be one number */
   sub_recipe?: boolean;

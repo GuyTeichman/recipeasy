@@ -689,3 +689,54 @@ def test_read_quantity_text_says_what_a_line_would_store(client, params, expecte
     response = client.get('/api/quantity-text', params=params)
     assert response.status_code == 200, response.text
     assert response.json() == expected
+
+
+@pytest.mark.parametrize('text', ['1' * 400, '1' * 400 + '/2'])
+def test_text_that_would_overflow_a_float_is_422_never_a_500(client, ghee, text):
+    # Past the 200-character cap these never reach the reader; under it no float overflows (the
+    # domain refuses a non-finite reading anyway, see test_ranges.py).
+    for quantity in ({}, {'quantity': 5}):
+        response = client.post(
+            '/api/recipes', json={'title': 'Tart', 'lines': [text_line(ghee['id'], text, 'g') | quantity]}
+        )
+        assert response.status_code == 422, response.text
+        assert response.json()['detail'][0]['loc'] == ['body', 'lines', 0, 'quantity_text']
+    assert client.get('/api/quantity-text', params={'text': text}).status_code == 422
+
+
+def test_quantity_text_is_capped_at_200_characters(client, ghee):
+    ok = post_recipe(client, lines=[text_line(ghee['id'], 'a' * 200, None)])
+    assert len(ok['lines'][0]['quantity_text']) == 200
+
+    response = client.post('/api/recipes', json={'title': 'Tart', 'lines': [text_line(ghee['id'], 'a' * 201, None)]})
+    assert response.status_code == 422
+    assert response.json()['detail'][0]['loc'] == ['body', 'lines', 0, 'quantity_text']
+    assert client.get('/api/quantity-text', params={'text': 'a' * 201}).status_code == 422
+
+
+def test_put_quantity_text_is_capped_too(client, ghee):
+    created = post_recipe(client, lines=[text_line(ghee['id'], '100 g', 'g')])
+    body = replace_body(created)
+    body['lines'][0]['quantity_text'] = 'a' * 201
+    response = client.put(f'/api/recipes/{created["id"]}', json=body)
+    assert response.status_code == 422
+    assert response.json()['detail'][0]['loc'] == ['body', 'lines', 0, 'quantity_text']
+
+
+def test_sub_recipe_range_is_refused_with_an_explicit_quantity_too(client):
+    curd = post_recipe(client, 'Test curd')
+    response = client.post(
+        '/api/recipes',
+        json={
+            'title': 'Tart',
+            'lines': [{'sub_recipe_id': curd['id'], 'quantity_text': '1-2', 'quantity': 2, 'unit': 'x'}],
+        },
+    )
+    assert response.status_code == 422
+    assert response.json()['detail'] == [
+        {
+            'type': 'value_error',
+            'loc': ['body', 'lines', 0, 'quantity_text'],
+            'msg': "'1-2' is a range; a multiple of a recipe must be one number",
+        }
+    ]
