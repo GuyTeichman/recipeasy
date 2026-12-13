@@ -101,7 +101,7 @@ def texts(body):
 
 
 def test_unscaled_view_shows_lines_as_entered_with_no_flags(client, biscuits):
-    body = view(client, biscuits['id'])
+    body = view(client, biscuits['id'], units='as_entered')
 
     assert body['factor'] == 1
     assert body['units'] == 'as_entered'
@@ -139,7 +139,7 @@ def test_unscaled_view_shows_lines_as_entered_with_no_flags(client, biscuits):
 
 
 def test_factor_scales_lines_and_flags_what_does_not_scale_cleanly(client, biscuits):
-    body = view(client, biscuits['id'], factor=1.5)
+    body = view(client, biscuits['id'], factor=1.5, units='as_entered')
 
     assert body['factor'] == 1.5
     assert body['yield_text'] == '36 biscuits'  # 24 x 1.5
@@ -153,7 +153,7 @@ def test_factor_scales_lines_and_flags_what_does_not_scale_cleanly(client, biscu
 
 
 def test_fractional_egg_count_is_flagged(client, biscuits):
-    body = view(client, biscuits['id'], factor=1.25)
+    body = view(client, biscuits['id'], factor=1.25, units='as_entered')
 
     # 2 x 1.25 = 2.5 eggs; 2-3 tbsp x 1.25 = 2.5-3.75 tbsp, and ¾ is a spoon size.
     assert body['lines'][2]['text'] == '2½ eggs'
@@ -187,6 +187,16 @@ def test_metric_weight_converts_through_density_and_item_weight(client, biscuits
     assert texts(body) == ['250 g', '108 g', '140 g', '1 tsp', None, '30–46 g', '2 sprigs']
     assert body['lines'][3]['note'] == 'missing_density'
     assert [line['note'] for i, line in enumerate(body['lines']) if i != 3] == [None] * 6
+
+
+def test_units_default_to_metric_weight(client, biscuits):
+    body = view(client, biscuits['id'])
+
+    assert body['units'] == 'metric_weight'
+    # The same hand-worked grams as above: ½ cup butter -> 108 g, 2 duck eggs -> 140 g, juice 2-3 tbsp
+    # -> 30–46 g; rising powder has no density, so it stays '1 tsp' with a note.
+    assert texts(body) == ['250 g', '108 g', '140 g', '1 tsp', None, '30–46 g', '2 sprigs']
+    assert body['lines'][3]['note'] == 'missing_density'
 
 
 def test_metric_volume_scaled(client, biscuits):

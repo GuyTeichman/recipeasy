@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
+import { type ReactNode, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import {
   createRecipe,
@@ -11,6 +11,7 @@ import {
 } from '../api/generated/recipeasy';
 import type { RecipeReplace, UnitOut } from '../api/generated/recipeasy.schemas';
 import { draftFromRecipe, emptyDraft, type RecipeDraft } from '../recipe-form/draft';
+import { PhotoAfterSaving, PhotoEditor } from '../recipe-form/PhotoEditor';
 import { RecipeForm } from '../recipe-form/RecipeForm';
 import { useCatalogue } from '../recipe-form/useCatalogue';
 import { useUnsavedChangesWarning } from '../recipe-form/useUnsavedChangesWarning';
@@ -30,6 +31,7 @@ export function NewRecipePage() {
       initial={initial}
       submitLabel="Create recipe"
       cancelTo="/"
+      photo={<PhotoAfterSaving />}
       save={(body) => createRecipe(body)}
     />
   );
@@ -73,6 +75,9 @@ export function EditRecipePage() {
       submitLabel="Save changes"
       cancelTo={`/recipes/${recipeId}`}
       excludeRecipeId={recipeId}
+      photo={
+        <PhotoEditor recipeId={recipeId} title={recipe.data.title} url={recipe.data.photo_url} />
+      }
       save={(body) => updateRecipe(recipeId, body)}
     />
   );
@@ -84,6 +89,7 @@ function RecipeEditor({
   submitLabel,
   cancelTo,
   excludeRecipeId,
+  photo,
   save,
 }: {
   heading: string;
@@ -91,6 +97,8 @@ function RecipeEditor({
   submitLabel: string;
   cancelTo: string;
   excludeRecipeId?: string;
+  /** The photo section: outside the form, since a photo is saved on its own. */
+  photo: ReactNode;
   save: (body: RecipeReplace) => Promise<{ id: string }>;
 }) {
   const navigate = useNavigate();
@@ -121,6 +129,7 @@ function RecipeEditor({
           Could not load the list of units: type units by hand, or reload to try again.
         </p>
       )}
+      {photo}
       <RecipeForm
         initial={initial}
         units={units.data ?? NO_UNITS}
