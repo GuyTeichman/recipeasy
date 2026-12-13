@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 
 from recipeasy.api.deps import Connection
 from recipeasy.api.errors import CONFLICT, NOT_FOUND
-from recipeasy.api.recipes import Id, TagOut, photo_url_of
+from recipeasy.api.recipes import Id, StepPhotoOut, TagOut, photo_url_of, step_photos_out
 from recipeasy.domain.catalogue import Ingredient
 from recipeasy.domain.display import (
     DisplayNote,
@@ -69,6 +69,7 @@ class StepView(BaseModel):
     temperature_unit: Literal['C', 'F'] | None
     input_line_ids: list[Id]
     input_step_ids: list[Id]
+    photos: list[StepPhotoOut] = Field(description='In display order, as on the recipe')
     flags: list[FlagReason]
 
 
@@ -207,6 +208,7 @@ def _contents(
             temperature_unit=step.temperature_unit,
             input_line_ids=list(step.input_line_ids),
             input_step_ids=list(step.input_step_ids),
+            photos=step_photos_out(tree.recipe.id, step),
             flags=reasons.get((FlagTarget.STEP, step.id), []),
         )
         for step in tree.recipe.steps

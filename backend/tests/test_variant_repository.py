@@ -215,7 +215,7 @@ def test_a_sub_recipe_line_saves_and_reads_back_its_variant(conn, sponge):
     # An edit can switch it back to the sub-recipe itself.
     edited = recipe_repo.update_recipe(
         conn, replace(cake, lines=(replace(cake.lines[0], sub_recipe_variant_id=None),)), minted_ids=()
-    )
+    ).recipe
     assert edited.lines[0].sub_recipe_variant_id is None
 
 
@@ -563,7 +563,7 @@ def test_a_yield_change_a_patch_amount_line_still_converts_to_is_fine(conn, spon
         'Lemon',
         operations=ops(add_line_op(quantity_text='200', quantity=200, unit='g', sub_recipe_id=curd.id)),
     )
-    saved = recipe_repo.update_recipe(conn, replace(curd, yield_quantity=1, yield_unit='kg'), minted_ids=())
+    saved = recipe_repo.update_recipe(conn, replace(curd, yield_quantity=1, yield_unit='kg'), minted_ids=()).recipe
     assert (saved.yield_quantity, saved.yield_unit) == (1, 'kg')
 
 

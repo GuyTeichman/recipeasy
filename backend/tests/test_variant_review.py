@@ -103,7 +103,7 @@ def drop_butter_and_creaming(conn, sponge: Sponge) -> Recipe:
         lines=tuple(line for line in stored.lines if line.id != sponge.butter.id),
         steps=tuple(step for step in stored.steps if step.id != sponge.cream.id),
     )
-    return recipe_repo.update_recipe(conn, edited, minted_ids=())
+    return recipe_repo.update_recipe(conn, edited, minted_ids=()).recipe
 
 
 @pytest.fixture
@@ -288,7 +288,7 @@ def test_derived_tags_hide_for_any_recipe_whose_tree_has_a_variant_needing_revie
     jammy = JamSponge(conn)
     berries = add_ingredient(conn, 'Invented raspberries')
     fruit = grams(300, berries)
-    jam = recipe_repo.update_recipe(conn, replace(jammy.jam, lines=(fruit,)), minted_ids={fruit.id})
+    jam = recipe_repo.update_recipe(conn, replace(jammy.jam, lines=(fruit,)), minted_ids={fruit.id}).recipe
     more_fruit = RescaleLine(op='rescale_line', line_id=fruit.id, factor=1.5)
     variant_repo.update_variant(conn, replace(jammy.raspberry, operations=(more_fruit,)))
     plain_jam_sponge = Recipe(id=new_id(), title='Plain jam sponge', lines=(replace(jammy.jam_line, id=new_id()),))
@@ -321,7 +321,7 @@ def test_a_base_edit_marks_a_variant_whose_operations_cannot_be_read_and_still_s
         (json.dumps([{'op': 'from_the_future'}]), sponge.oil_sponge.id),
     )
     stored = recipe_repo.get_recipe(conn, sponge.recipe.id)
-    assert recipe_repo.update_recipe(conn, replace(stored, title='Sponge 2'), minted_ids=()).title == 'Sponge 2'
+    assert recipe_repo.update_recipe(conn, replace(stored, title='Sponge 2'), minted_ids=()).recipe.title == 'Sponge 2'
     statuses = dict(conn.execute('SELECT name, status FROM variant WHERE base_recipe_id = ?', (sponge.recipe.id,)))
     assert statuses == {'Oil': 'needs_review', 'Less sugar': 'ok'}
 
