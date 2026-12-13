@@ -900,3 +900,129 @@ describe('review fixes', () => {
     expect(diff(initial, { initial, previous: ops }).operations).toEqual(ops);
   });
 });
+
+describe('second review fixes', () => {
+  it('keeps the text’s own quantity of a rescaled line added in the form (no quantity stored)', () => {
+    // An add_line made in the form carries no quantity: the server reads "1 tbsp" as 1.
+    const ops: Operation[] = [
+      {
+        op: 'add_line',
+        after_line_id: 'l-curd',
+        line: { id: 'a-oil', quantity_text: '1 tbsp', unit: 'tbsp', ingredient_id: 'i-oil' },
+      },
+      { op: 'rescale_line', line_id: 'a-oil', factor: 2 },
+    ];
+    const base = shortbread();
+    const resolved: RecipeOut = {
+      ...base,
+      lines: [
+        ...base.lines,
+        line('a-oil', 'oil', { quantity_text: '1 tbsp', quantity: 2, unit: 'tbsp', scaled_by: 2 }),
+      ],
+    };
+    const initial = draftFromResolved(resolved, titles, {
+      base,
+      operations: ops,
+      stale: new Set(),
+    });
+    const draft = editLine(initial, 'a-oil', { prepNote: 'cold' });
+    // 1 tbsp ×2 resolves to 2 tbsp; storing quantity 2 beside the ×2 rescale would give 4 tbsp.
+    // With no quantity, the server reads "1 tbsp" again.
+    expect(diff(draft, { base, initial, previous: ops }).operations).toEqual([
+      {
+        op: 'add_line',
+        after_line_id: 'l-curd',
+        line: {
+          id: 'a-oil',
+          quantity_text: '1 tbsp',
+          unit: 'tbsp',
+          ingredient_id: 'i-oil',
+          prep_note: 'cold',
+        },
+      },
+      { op: 'rescale_line', line_id: 'a-oil', factor: 2 },
+    ]);
+  });
+
+  it('keeps the text’s own quantity of a rescaled base line retyped in the form', () => {
+    const ops: Operation[] = [
+      {
+        op: 'replace_line',
+        line_id: 'l-sugar',
+        line: { quantity_text: '60 g', unit: 'g', ingredient_id: 'i-sugar' },
+      },
+      { op: 'rescale_line', line_id: 'l-sugar', factor: 2 },
+    ];
+    const base = shortbread();
+    const resolved: RecipeOut = {
+      ...base,
+      lines: base.lines.map((l) =>
+        l.id === 'l-sugar' ? { ...l, quantity_text: '60 g', quantity: 120, scaled_by: 2 } : l,
+      ),
+    };
+    const initial = draftFromResolved(resolved, titles, {
+      base,
+      operations: ops,
+      stale: new Set(),
+    });
+    const draft = editLine(initial, 'l-sugar', { prepNote: 'caster' });
+    expect(diff(draft, { base, initial, previous: ops }).operations).toEqual([
+      {
+        op: 'replace_line',
+        line_id: 'l-sugar',
+        line: { quantity_text: '60 g', unit: 'g', ingredient_id: 'i-sugar', prep_note: 'caster' },
+      },
+      { op: 'rescale_line', line_id: 'l-sugar', factor: 2 },
+    ]);
+  });
+
+  it('counts no conflict for a broken operation kept as it is: the server leaves it unapplied', () => {
+    // The switch is stale because variant v-gone was deleted; the line itself is still there.
+    const ops: Operation[] = [
+      {
+        op: 'replace_line',
+        line_id: 'l-curd',
+        line: { quantity_text: '2', quantity: 2, unit: 'x', sub_recipe_id: 'r-curd' },
+      },
+      { op: 'switch_sub_variant', line_id: 'l-curd', variant_id: 'v-gone' },
+    ];
+    const base = shortbread();
+    const resolved: RecipeOut = {
+      ...base,
+      lines: base.lines.map((l) =>
+        l.id === 'l-curd' ? { ...l, quantity_text: '2', quantity: 2 } : l,
+      ),
+    };
+    const stale = new Set([1]);
+    const initial = draftFromResolved(resolved, titles, { base, operations: ops, stale });
+    const edited = editLine(initial, 'l-curd', { quantityText: '3' });
+    const asIs = diff(edited, { base, initial, previous: ops, stale, keep: [ops[1]!] });
+    expect(asIs.conflicts).toEqual([]);
+    // Retargeted onto the line the cook edited, it would be applied over the edit: refused.
+    const retargeted: Operation = { op: 'remove_line', line_id: 'l-curd' };
+    const moved = diff(edited, { base, initial, previous: ops, stale, keep: [retargeted] });
+    expect(moved.conflicts).toEqual([0]);
+  });
+
+  it('sends a broken operation kept as it is back at its stored place when nothing changed', () => {
+    const ops: Operation[] = [
+      { op: 'switch_sub_variant', line_id: 'l-curd', variant_id: 'v-gone' },
+      { op: 'rescale_line', line_id: 'l-sugar', factor: 0.5 },
+      { op: 'remove_tag', tag_id: 't-biscuit' },
+    ];
+    const base = shortbread();
+    const resolved: RecipeOut = {
+      ...base,
+      tags: [],
+      lines: base.lines.map((l) =>
+        l.id === 'l-sugar' ? { ...l, quantity: 25, normalised_quantity: 25, scaled_by: 0.5 } : l,
+      ),
+    };
+    const stale = new Set([0]);
+    const initial = draftFromResolved(resolved, titles, { base, operations: ops, stale });
+    const result = diff(initial, { base, initial, previous: ops, stale, keep: [ops[0]!] });
+    expect(result.operations).toEqual(ops);
+    expect(result.origins).toEqual(['kept.0', 'lines.l-sugar', 'tags']);
+    expect(result.conflicts).toEqual([]);
+  });
+});

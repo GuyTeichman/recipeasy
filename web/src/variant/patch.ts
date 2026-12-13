@@ -45,7 +45,10 @@ export interface DiffInput {
   previous: readonly Operation[];
   /** The places in `previous` of its stale operations (target gone): never carried over. */
   stale: ReadonlySet<number>;
-  /** Stale operations the cook chose to keep (possibly retargeted), sent as they are, at the end. */
+  /**
+   * Stale operations the cook chose to keep (possibly retargeted), sent as they are: at the end, but
+   * one kept unchanged goes back to its stored place when the form is unedited.
+   */
   keep: readonly Operation[];
   /** Each draft tag's stored id, by form key (see `tagsNeedingIds`). */
   tagIds: ReadonlyMap<string, string>;
@@ -64,7 +67,7 @@ export interface Diff {
   /** The ids of the lines and steps the edits change (target of an operation not kept from before review). */
   touched: Set<string>;
   /**
-   * Places in `keep` of kept operations aimed at a line or step the edits already change: saving
+   * Places in `keep` of retargeted kept operations aimed at a line or step the edits change: saving
    * both would show the cook one value and store another, so the page refuses until one goes.
    */
   conflicts: number[];
@@ -403,11 +406,38 @@ export function diffToOperations(input: DiffInput): Diff {
       return target === null ? [] : [target];
     }),
   );
+  // A broken operation kept as it is stays unapplied by the server, so it cannot hide an edit;
+  // only one retargeted (no longer the stored stale one) would be applied over it.
+  const staleStored = previous
+    .filter((_, index) => stale.has(index))
+    .map((op) => JSON.stringify(op));
+  const asStored = (op: Operation) => staleStored.includes(JSON.stringify(op));
   const conflicts = keep.flatMap((op, index) => {
     const target = targetOf(op);
-    return target !== null && touched.has(target) ? [index] : [];
+    return target !== null && touched.has(target) && !asStored(op) ? [index] : [];
   });
-  keep.forEach((op, index) => ordered.push([op, `kept.${index}`]));
+  // Unedited, a broken operation kept as it is goes back to its stored place; the rest go last.
+  const placed = new Set<number>();
+  if (ordered !== out) {
+    const inPlace: [Operation, string][] = [];
+    let next = 0;
+    previous.forEach((op, index) => {
+      if (!stale.has(index)) {
+        inPlace.push(ordered[next++]!);
+        return;
+      }
+      const kept = keep.findIndex(
+        (k, at) => !placed.has(at) && JSON.stringify(k) === JSON.stringify(op),
+      );
+      if (kept === -1) return;
+      placed.add(kept);
+      inPlace.push([keep[kept]!, `kept.${kept}`]);
+    });
+    ordered.splice(0, ordered.length, ...inPlace);
+  }
+  keep.forEach((op, index) => {
+    if (!placed.has(index)) ordered.push([op, `kept.${index}`]);
+  });
   return {
     operations: ordered.map(([op]) => op),
     origins: ordered.map(([, origin]) => origin),
@@ -428,7 +458,10 @@ export interface ResolvedSource {
  * The draft for a variant resolved (GET …/resolved). A rescaled line keeps its typed text with the
  * quantity moved (`scaled_by`); its known quantity is the one its text was stored with (the last
  * live body for it, else the base line's), so a save that leaves the text alone sends the text's
- * own quantity and keeps the rescale apart. Dividing back by `scaled_by` would add float noise.
+ * own quantity and keeps the rescale apart. A body stored without a quantity (the server read its
+ * text) leaves none known, so the save sends none and the server reads the text again: the
+ * resolved, already rescaled amount must never be sent, or the rescale would apply twice.
+ * Dividing back by `scaled_by` would add float noise.
  */
 export function draftFromResolved(
   resolved: RecipeOut,
@@ -437,12 +470,18 @@ export function draftFromResolved(
 ): RecipeDraft {
   const draft = draftFromRecipe(resolved, recipeTitles);
   const scaled = new Map(resolved.lines.map((line) => [line.id, line.scaled_by]));
+  // The quantity the line's text was stored with; undefined when the last body stored none.
   const unscaled = (id: string): number | null | undefined => {
-    let quantity: number | null | undefined = source.base.lines.find((l) => l.id === id)?.quantity;
+    const baseLine = source.base.lines.find((l) => l.id === id);
+    let quantity: number | null | undefined = baseLine?.quantity;
     source.operations.forEach((op, index) => {
       if (source.stale.has(index)) return;
-      if (op.op === 'replace_line' && op.line_id === id) quantity = op.line.quantity;
-      if (op.op === 'add_line' && op.line.id === id) quantity = op.line.quantity;
+      const body =
+        (op.op === 'replace_line' && op.line_id === id) ||
+        (op.op === 'add_line' && op.line.id === id)
+          ? op.line
+          : undefined;
+      if (body !== undefined) quantity = 'quantity' in body ? body.quantity : undefined;
     });
     return quantity;
   };
@@ -451,7 +490,11 @@ export function draftFromResolved(
     lines: draft.lines.map((line) => {
       if ((scaled.get(line.key) ?? 1) === 1 || line.known === undefined) return line;
       const quantity = unscaled(line.key);
-      return quantity === undefined ? line : { ...line, known: { ...line.known, quantity } };
+      if (quantity === undefined) {
+        const { known: _scaled, ...rest } = line;
+        return rest;
+      }
+      return { ...line, known: { ...line.known, quantity } };
     }),
   };
 }
