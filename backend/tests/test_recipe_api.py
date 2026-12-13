@@ -557,3 +557,23 @@ def test_recording_a_missing_weight_fills_in_normalised_quantities(client):
 
     stored = client.get(f'/api/recipes/{recipe["id"]}').json()['lines'][0]
     assert (stored['normalised_quantity'], stored['normalised_unit']) == (18, 'g')  # 3 cloves * 6 g
+
+
+@pytest.mark.parametrize(
+    ('body', 'loc'),
+    [
+        ({'title': 'Tart', 'work_time_s': 10**20}, ['body', 'work_time_s']),
+        ({'title': 'Tart', 'total_time_s': 366 * 86400 + 1}, ['body', 'total_time_s']),
+        ({'title': 'Tart', 'steps': [{'text': 'Prove.', 'duration_s': 10**20}]}, ['body', 'steps', 0, 'duration_s']),
+    ],
+)
+def test_duration_beyond_366_days_is_422(client, body, loc):
+    response = client.post('/api/recipes', json=body)
+    assert response.status_code == 422
+    assert response.json()['detail'][0]['loc'] == loc
+
+
+def test_duration_of_exactly_366_days_is_saved(client):
+    # 366 days * 86400 s = 31 622 400 s: a year-long cure is the longest a recipe step plausibly takes.
+    recipe = post_recipe(client, total_time_s=31_622_400, steps=[{'text': 'Age.', 'duration_s': 31_622_400}])
+    assert (recipe['total_time_s'], recipe['steps'][0]['duration_s']) == (31_622_400, 31_622_400)

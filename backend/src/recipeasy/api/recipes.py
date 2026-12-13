@@ -30,7 +30,9 @@ Id = Annotated[str, Field(description='A lowercase uuid')]
 TagKind = Literal['type', 'cuisine', 'occasion', 'other']
 Index = Annotated[int, Field(ge=0)]
 Amount = Annotated[float, Field(gt=0, allow_inf_nan=False)]
-Seconds = Annotated[int, Field(ge=0)]
+# Bounded so a huge number is a 422, not an overflow (SQLite INTEGER is 64-bit) and a 500.
+MAX_DURATION_S = 366 * 24 * 60 * 60
+Seconds = Annotated[int, Field(ge=0, le=MAX_DURATION_S)]
 Complexity = Annotated[int, Field(ge=1, le=10)]
 Temperature = Annotated[float, Field(allow_inf_nan=False)]
 
