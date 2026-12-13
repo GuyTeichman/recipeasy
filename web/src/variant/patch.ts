@@ -47,8 +47,9 @@ export interface DiffInput {
   /** The places in `previous` of its stale operations (target gone): never carried over. */
   stale: ReadonlySet<number>;
   /**
-   * Stale operations the cook chose to keep (possibly retargeted), sent as they are: at the end, but
-   * one kept unchanged goes back to its stored place when the form is unedited.
+   * Stale operations the cook chose to keep (possibly retargeted), sent as they are: at the end (a
+   * line operation before the step operations), but one kept unchanged goes back to its stored place
+   * when the form is unedited.
    */
   keep: readonly Operation[];
   /** Each draft tag's stored id, by form key (see `tagsNeedingIds`). */
@@ -72,7 +73,18 @@ export interface Diff {
    * both would show the cook one value and store another, so the page refuses until one goes.
    */
   conflicts: number[];
+  /** The form key of each line and step id the operations use (a new item's id is minted). */
+  keys: Map<string, string>;
 }
+
+const LINE_OPS: ReadonlySet<string> = new Set([
+  'replace_line',
+  'add_line',
+  'remove_line',
+  'rescale_line',
+  'switch_sub_variant',
+]);
+const STEP_OPS: ReadonlySet<string> = new Set(['replace_step', 'add_step', 'remove_step']);
 
 type LineRequest = LineReplace;
 type StepRequest = StepReplace;
@@ -339,6 +351,12 @@ export function diffToOperations(input: DiffInput): Diff {
       ];
     }),
   );
+  // Lines this patch rescales (its own operations so far, and kept ones, which go before the steps).
+  const rescaled = new Set(
+    [...out.map(([op]) => op), ...keep].flatMap((op) =>
+      op.op === 'rescale_line' ? [op.line_id] : [],
+    ),
+  );
   let stepAnchor: string | null = null;
   draft.steps.forEach((step, index) => {
     const origin = `steps.${step.key}`;
@@ -361,7 +379,12 @@ export function diffToOperations(input: DiffInput): Diff {
       // Untouched, a base step keeps what it was: a rescale may have moved its portion's amount from
       // the base's text, which it moves again itself, so comparing with the base would pin it.
       if (untouched) stored.forEach((op) => add(op, origin));
-      else if (stepComparable(fields) !== stepComparable(baseStep)) {
+      else if (
+        stepComparable(fields) !== stepComparable(baseStep) ||
+        // A portion as the base's text is the base's amount only unrescaled: sent, it is read after
+        // the rescale and so means what was typed; left out, the rescale would move it again.
+        Object.keys(fields.portions).some((input) => rescaled.has(input))
+      ) {
         add({ op: 'replace_step', step_id: id, step: stepBody(fields) as never }, origin);
       }
     } else if (untouched && stored[0]?.op === 'add_step') {
@@ -477,15 +500,23 @@ export function diffToOperations(input: DiffInput): Diff {
     });
     ordered.splice(0, ordered.length, ...inPlace);
   }
+  // The other kept operations go last, but a line one before the step operations: a step's portion
+  // text is read against its line as the patch leaves it there, as the form showed it.
   keep.forEach((op, index) => {
-    if (!placed.has(index)) ordered.push([op, `kept.${index}`]);
+    if (placed.has(index)) return;
+    const firstStep = ordered.findIndex(([o]) => STEP_OPS.has(o.op));
+    const at = LINE_OPS.has(op.op) && firstStep !== -1 ? firstStep : ordered.length;
+    ordered.splice(at, 0, [op, `kept.${index}`]);
   });
+  const keys = new Map<string, string>();
+  for (const [key, id] of [...lineIds, ...stepIds]) keys.set(id, key);
   return {
     operations: ordered.map(([op]) => op),
     origins: ordered.map(([, origin]) => origin),
     inexpressible,
     touched,
     conflicts,
+    keys,
   };
 }
 
@@ -583,6 +614,7 @@ export function variantErrorsToForm(
   detail: readonly ValidationError[],
   origins: readonly string[],
   draft: RecipeDraft,
+  keys: ReadonlyMap<string, string> = new Map(),
 ): ValidationError[] {
   return detail.map((error) => {
     const [where, section, index, ...rest] = error.loc;
@@ -601,7 +633,9 @@ export function variantErrorsToForm(
     // A typed portion's error, by input id: the form numbers a step's portions as it sends them.
     if (kind === 'steps' && first === 'step' && second === 'portions') {
       const inputs = portionedInputs(draft.steps[at]!);
-      const place = inputs.findIndex((input) => input.key === rest[2]);
+      // The server names the input by id; a line or step added in this session has another form key.
+      const key = typeof rest[2] === 'string' ? (keys.get(rest[2]) ?? rest[2]) : null;
+      const place = inputs.findIndex((input) => input.key === key);
       return {
         ...error,
         loc: place === -1 ? ['body', kind, at] : ['body', kind, at, 'portions', place],

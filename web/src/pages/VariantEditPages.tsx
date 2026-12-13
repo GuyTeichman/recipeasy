@@ -310,7 +310,7 @@ function VariantEditor({
         const detail = info.detail as ValidationError[];
         const nameProblem = detail.find((e) => e.loc[1] === 'name');
         if (nameProblem) setNameError(nameProblem.msg);
-        throw saveError(variantErrorsToForm(detail, diff.origins, draft), 422);
+        throw saveError(variantErrorsToForm(detail, diff.origins, draft, diff.keys), 422);
       }
       if (status === 409 && typeof info?.detail === 'string') {
         // A taken name is the usual 409; say it beside the name too.

@@ -1340,3 +1340,108 @@ describe('step portions (#76)', () => {
     ).toEqual([{ loc: ['body', 'steps', 0, 'portions', 0], msg: 'no amount', type: 'x' }]);
   });
 });
+
+describe('step portions under a rescale, and errors on new items (review of #112)', () => {
+  function portioned(): RecipeOut {
+    const base = shortbread();
+    return {
+      ...base,
+      steps: [
+        {
+          ...base.steps[0]!,
+          portions: { 'l-butter': { kind: 'amount', value: 50, text: '50 g' } },
+        },
+        base.steps[1]!,
+      ],
+    };
+  }
+
+  it('sends a portion typed back to the base’s text when its line is rescaled, so it is read after', () => {
+    // Butter ×2: the creaming's 50 g resolves to 100 g. Typing "50 g" means 50 g: with no step
+    // operation the rescale would make it 100 g again.
+    const base = portioned();
+    const ops: Operation[] = [{ op: 'rescale_line', line_id: 'l-butter', factor: 2 }];
+    const resolved: RecipeOut = {
+      ...base,
+      lines: base.lines.map((l) =>
+        l.id === 'l-butter' ? { ...l, quantity: 200, normalised_quantity: 200, scaled_by: 2 } : l,
+      ),
+      steps: [
+        {
+          ...base.steps[0]!,
+          portions: { 'l-butter': { kind: 'amount', value: 100, text: '100 g' } },
+        },
+        base.steps[1]!,
+      ],
+    };
+    const initial = draftFromResolved(resolved, titles, {
+      base,
+      operations: ops,
+      stale: new Set(),
+    });
+    const draft = editStep(initial, 's-cream', { portions: { 'l-butter': '50 g' } });
+    expect(diff(draft, { base, initial, previous: ops }).operations).toEqual([
+      { op: 'rescale_line', line_id: 'l-butter', factor: 2 },
+      {
+        op: 'replace_step',
+        step_id: 's-cream',
+        step: {
+          text: 'Cream the butter and sugar.',
+          input_line_ids: ['l-butter', 'l-sugar'],
+          portions: { 'l-butter': { text: '50 g' } },
+        },
+      },
+    ]);
+  });
+
+  it('puts a kept line operation before the step operations, so a portion is read after it', () => {
+    // A broken rescale pointed at the butter: run after the creaming's "60 g", it would scale it.
+    const base = portioned();
+    const initial = draftFromRecipe(base, titles);
+    const previous: Operation[] = [{ op: 'rescale_line', line_id: 'l-gone', factor: 1.5 }];
+    const kept: Operation = { op: 'rescale_line', line_id: 'l-butter', factor: 1.5 };
+    const draft = editStep(initial, 's-cream', { portions: { 'l-butter': '60 g' } });
+    const result = diff(draft, { base, initial, previous, stale: new Set([0]), keep: [kept] });
+    expect(result.operations).toEqual([
+      kept,
+      {
+        op: 'replace_step',
+        step_id: 's-cream',
+        step: {
+          text: 'Cream the butter and sugar.',
+          input_line_ids: ['l-butter', 'l-sugar'],
+          portions: { 'l-butter': { text: '60 g' } },
+        },
+      },
+    ]);
+    expect(result.origins).toEqual(['kept.0', 'steps.s-cream']);
+  });
+
+  it('puts a 422 on a portion of a line added in this session on that input’s field', () => {
+    const begin = draftFromRecipe(portioned(), titles);
+    const nibs = {
+      ...emptyLine(),
+      quantityText: '30 g',
+      unit: 'g',
+      item: { kind: 'ingredient' as const, id: 'i-nibs', name: 'nibs' },
+    };
+    const sprinkle = {
+      ...emptyStep(),
+      text: 'Sprinkle.',
+      inputLineKeys: [nibs.key],
+      portions: { [nibs.key]: '1 cup' },
+    };
+    const draft = { ...begin, lines: [...begin.lines, nibs], steps: [...begin.steps, sprinkle] };
+    const result = diff(draft, { base: portioned(), initial: begin });
+    // The nibs line is minted n1, the step n2; the add_step is the second operation.
+    expect(result.operations[1]).toMatchObject({ op: 'add_step', step: { id: 'n2' } });
+    const error = {
+      loc: ['body', 'operations', 1, 'step', 'portions', 'n1', 'text'],
+      msg: 'x',
+      type: 'x',
+    };
+    expect(variantErrorsToForm([error], result.origins, draft, result.keys)).toEqual([
+      { ...error, loc: ['body', 'steps', 2, 'portions', 0] },
+    ]);
+  });
+});
