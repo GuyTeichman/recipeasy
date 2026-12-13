@@ -840,7 +840,7 @@
           "recipes"
         ],
         "summary": "Put Recipe Photo",
-        "description": "Upload or replace a recipe's photo.\n\nThe type is read from the content, not the file name. The image is stored upright, at most 2048 px on\nits long edge, with its metadata (EXIF including GPS, XMP) stripped. 413 if too large, 415 if not a\nJPEG, PNG or WebP image.",
+        "description": "Upload or replace a recipe's photo.\n\nThe type is read from the content, not the file name. The image is stored upright, at most 2048 px on\nits long edge, in sRGB, with its metadata (EXIF including GPS, XMP, colour profile) stripped. 413 if too\nlarge, 415 if not a JPEG, PNG or WebP image.",
         "operationId": "put_recipe_photo",
         "parameters": [
           {
@@ -1035,7 +1035,7 @@
             "format": "binary",
             "contentMediaType": "application/octet-stream",
             "title": "File",
-            "description": "A JPEG, PNG or WebP image, at most 10 MiB and 50 megapixels"
+            "description": "A JPEG, PNG or WebP image: at most 10 MiB, and 120 megapixels (JPEG) or 40 (PNG, WebP)"
           }
         },
         "type": "object",

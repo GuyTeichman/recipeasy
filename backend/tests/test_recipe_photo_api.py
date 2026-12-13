@@ -5,13 +5,14 @@ through the API, and generates its images with Pillow (no real photo is committe
 """
 
 import io
+import os
 
 import pytest
 from fastapi.testclient import TestClient
 from images import XMP, encode, exif_with_gps
 from PIL import ExifTags, Image
 
-from recipeasy import db
+from recipeasy import db, photos
 from recipeasy.main import create_app
 
 
@@ -194,6 +195,15 @@ def test_upload_to_an_unknown_recipe_is_404_and_stores_nothing(client, data_dir)
     assert stored_files(data_dir) == []
 
 
+def test_an_unknown_recipe_is_404_before_the_file_is_even_examined(client, monkeypatch):
+    def must_not_run(data):
+        raise AssertionError('the image pipeline ran for a recipe that does not exist')
+
+    monkeypatch.setattr(photos, 'prepare', must_not_run)
+    response = put_photo(client, '00000000-0000-4000-8000-000000000000', b'not even an image')
+    assert response.status_code == 404
+
+
 # ---- replace and delete ----
 
 
@@ -372,3 +382,27 @@ def test_the_photo_endpoints_are_documented(client):
     assert 'multipart/form-data' in path['put']['requestBody']['content']
     assert set(path['get']['responses']['200']['content']) == {'image/jpeg', 'image/png', 'image/webp'}
     assert '404' in path['get']['responses'] and '404' in path['delete']['responses']
+
+
+# ---- start-up sweep ----
+
+
+def test_start_up_removes_orphaned_photo_files_and_keeps_the_rest(data_dir):
+    with TestClient(create_app(data_dir=data_dir)) as client:
+        recipe = post_recipe(client)
+        put_photo(client, recipe['id'], jpeg())
+    (kept,) = stored_files(data_dir)
+    folder = data_dir / 'photos'
+    orphan = folder / 'abcdefabcdefabcdefabcdefabcdefab.jpg'  # as a crash before the commit would leave
+    temp = folder / '.tmp-k2j4h5_9.part'  # as a crash mid-write would leave
+    stranger = folder / 'readme.txt'
+    for path in (orphan, temp, stranger):
+        path.write_bytes(b'x')
+    for path in (folder / kept, orphan, temp, stranger):
+        stat = path.stat()
+        os.utime(path, (stat.st_atime - 7200, stat.st_mtime - 7200))  # two hours old
+
+    with TestClient(create_app(data_dir=data_dir)) as client:
+        assert client.get(f'/api/recipes/{recipe["id"]}/photo').status_code == 200
+
+    assert stored_files(data_dir) == sorted([kept, 'readme.txt'])

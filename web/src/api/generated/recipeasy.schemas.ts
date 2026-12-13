@@ -5,7 +5,7 @@
  * OpenAPI spec version: 0.1.0
  */
 export interface BodyPutRecipePhoto {
-  /** A JPEG, PNG or WebP image, at most 10 MiB and 50 megapixels */
+  /** A JPEG, PNG or WebP image: at most 10 MiB, and 120 megapixels (JPEG) or 40 (PNG, WebP) */
   file: Blob | File;
 }
 

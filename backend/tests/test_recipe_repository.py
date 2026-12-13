@@ -563,3 +563,11 @@ def test_ingredient_update_recomputes_its_lines_in_the_same_transaction(conn, eg
     catalogue.update_ingredient(conn, replace(egg, item_weights={}))
     line = repo.get_recipe(conn, created.id).lines[0]
     assert (line.normalised_quantity, line.normalised_unit) == (None, None)
+
+
+def test_photo_paths_lists_every_referenced_photo(conn):
+    first, second, plain = create(conn, 'A'), create(conn, 'B'), create(conn, 'C')
+    repo.set_photo(conn, first.id, PHOTO_A)
+    repo.set_photo(conn, second.id, PHOTO_B)
+    assert plain.photo is None
+    assert repo.photo_paths(conn) == {PHOTO_A, PHOTO_B}

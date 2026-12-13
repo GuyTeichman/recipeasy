@@ -2,10 +2,11 @@ from pathlib import Path
 
 from fastapi import FastAPI
 
-from recipeasy import db
+from recipeasy import db, photos
 from recipeasy.api import catalogue, recipes
 from recipeasy.api.errors import install_error_handlers
 from recipeasy.config import Settings
+from recipeasy.repositories import recipes as recipes_repo
 
 
 def create_app(data_dir: Path | None = None) -> FastAPI:
@@ -20,7 +21,13 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
     app.state.data_dir = data_dir
     # Migrate before serving: a failed migration or a database from a newer version stops start-up
     # here instead of surfacing later as a confusing query error.
-    db.open_database(data_dir).close()
+    conn = db.open_database(data_dir)
+    try:
+        # Files left by a crash mid-upload (written, never committed) or mid-replace (committed, old file
+        # not yet deleted): nothing refers to them, so they would otherwise stay on disk for good.
+        photos.sweep(data_dir, recipes_repo.photo_paths(conn))
+    finally:
+        conn.close()
     app.state.db_path = data_dir / db.DATABASE_FILENAME
 
     @app.get('/api/health')

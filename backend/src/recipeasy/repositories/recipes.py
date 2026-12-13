@@ -128,6 +128,11 @@ def get_photo(conn: sqlite3.Connection, recipe_id: str) -> str | None:
     return row['photo']
 
 
+def photo_paths(conn: sqlite3.Connection) -> set[str]:
+    """Every stored photo path some recipe refers to."""
+    return {row['photo'] for row in conn.execute('SELECT photo FROM recipe WHERE photo IS NOT NULL')}
+
+
 def set_photo(conn: sqlite3.Connection, recipe_id: str, photo: str | None) -> str | None:
     """Point the recipe at a stored photo path, or at none; return the path it had before.
 

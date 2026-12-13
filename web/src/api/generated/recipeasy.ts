@@ -2325,8 +2325,8 @@ export const getPutRecipePhotoUrl = (recipeId: string) => {
  * Upload or replace a recipe's photo.
  *
  * The type is read from the content, not the file name. The image is stored upright, at most 2048 px on
- * its long edge, with its metadata (EXIF including GPS, XMP) stripped. 413 if too large, 415 if not a
- * JPEG, PNG or WebP image.
+ * its long edge, in sRGB, with its metadata (EXIF including GPS, XMP, colour profile) stripped. 413 if too
+ * large, 415 if not a JPEG, PNG or WebP image.
  * @summary Put Recipe Photo
  */
 export const putRecipePhoto = async (
@@ -2408,8 +2408,8 @@ export type PutRecipePhotoMutationVariables = { recipeId: string; data: BodyPutR
  * Upload or replace a recipe's photo.
  *
  * The type is read from the content, not the file name. The image is stored upright, at most 2048 px on
- * its long edge, with its metadata (EXIF including GPS, XMP) stripped. 413 if too large, 415 if not a
- * JPEG, PNG or WebP image.
+ * its long edge, in sRGB, with its metadata (EXIF including GPS, XMP, colour profile) stripped. 413 if too
+ * large, 415 if not a JPEG, PNG or WebP image.
  * @summary Put Recipe Photo
  */
 export const usePutRecipePhoto = <

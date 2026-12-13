@@ -5,10 +5,11 @@ positions are worked out by hand in comments, not read from the code.
 """
 
 import io
+import os
 
 import pytest
-from images import XMP, encode, exif_with_gps
-from PIL import ExifTags, Image
+from images import XMP, encode, exif_with_gps, swapped_rgb_profile
+from PIL import ExifTags, Image, ImageCms
 
 from recipeasy import photos
 
@@ -92,15 +93,59 @@ def test_more_bytes_than_the_limit_are_refused_before_decoding():
         photos.prepare(b'\xff\xd8\xff' + b'\x00' * photos.MAX_PHOTO_BYTES)
 
 
+def jpeg_claiming_size(width: int, height: int) -> bytes:
+    """A small real JPEG whose frame header (SOF0) is rewritten to claim another size."""
+    data = bytearray(encode(Image.new('L', (8, 8)), 'JPEG'))
+    sof = data.index(b'\xff\xc0')
+    # SOF0: marker (2 bytes), segment length (2), sample precision (1), height (2), width (2).
+    data[sof + 5 : sof + 9] = height.to_bytes(2, 'big') + width.to_bytes(2, 'big')
+    return bytes(data)
+
+
+def test_the_pixel_limit_depends_on_the_format():
+    # A JPEG is decoded at 1/2, 1/4 or 1/8 scale (libjpeg's draft mode), so it can be far larger than a
+    # PNG or WebP, which are always decoded in full.
+    assert photos.MAX_PIXELS == {'JPEG': 120_000_000, 'PNG': 40_000_000, 'WEBP': 40_000_000}
+
+
 @pytest.mark.filterwarnings('ignore::PIL.Image.DecompressionBombWarning')  # Pillow's own warning, past 89 MP
 def test_a_decompression_bomb_is_refused_from_its_header():
-    # 10 000 × 10 000 = 100 000 000 pixels, over the 50 000 000 limit; as a 1-bit PNG of one colour it
-    # compresses to a few kilobytes, which is the whole point of a bomb.
-    assert photos.MAX_PIXELS == 50_000_000
+    # 10 000 × 10 000 = 100 000 000 pixels, over the PNG limit of 40 000 000; as a 1-bit PNG of one colour
+    # it compresses to a few kilobytes, which is the whole point of a bomb.
     data = encode(Image.new('1', (10_000, 10_000)), 'PNG')
     assert len(data) < 100_000
-    with pytest.raises(photos.ImageTooLargeError):
+    with pytest.raises(photos.ImageTooLargeError, match='pixels'):
         photos.prepare(data)
+
+
+def test_a_png_one_pixel_over_the_limit_is_refused():
+    # 8 000 × 5 001 = 40 008 000 pixels: just over 40 000 000.
+    with pytest.raises(photos.ImageTooLargeError):
+        photos.prepare(encode(Image.new('1', (8_000, 5_001)), 'PNG'))
+
+
+def test_a_png_at_the_pixel_limit_is_accepted_and_downscaled():
+    # 8 000 × 5 000 = exactly 40 000 000 pixels: allowed. Long edge 8 000 → 2048, so the short edge is
+    # 5 000 × 2048 / 8 000 = 1280.
+    data = encode(Image.new('L', (8_000, 5_000), 200), 'PNG')
+    with Image.open(io.BytesIO(photos.prepare(data).data)) as out:
+        assert out.size == (2048, 1280)
+
+
+def test_a_jpeg_beyond_the_png_limit_is_accepted():
+    # 10 000 × 6 000 = 60 000 000 pixels: over the PNG limit, under the JPEG one. Long edge → 2048,
+    # short edge 6 000 × 2048 / 10 000 = 1228.8, which Pillow rounds to 1229.
+    data = encode(Image.new('L', (10_000, 6_000), 120), 'JPEG')
+    with Image.open(io.BytesIO(photos.prepare(data).data)) as out:
+        assert out.size == (2048, 1229)
+
+
+@pytest.mark.filterwarnings('ignore::PIL.Image.DecompressionBombWarning')  # Pillow's own warning, past 89 MP
+def test_a_jpeg_over_its_limit_is_refused_from_its_header():
+    # 11 000 × 11 000 = 121 000 000 pixels, over 120 000 000. Refused before decoding, so the file being
+    # only 8 × 8 pixels of data does not matter.
+    with pytest.raises(photos.ImageTooLargeError, match='121,000,000'):
+        photos.prepare(jpeg_claiming_size(11_000, 11_000))
 
 
 @pytest.mark.filterwarnings('ignore::PIL.Image.DecompressionBombWarning')  # Pillow's own warning, past 89 MP
@@ -110,14 +155,6 @@ def test_a_bomb_past_pillows_own_hard_limit_is_refused_the_same_way():
     data = encode(Image.new('1', (20_000, 10_000)), 'PNG')
     with pytest.raises(photos.ImageTooLargeError):
         photos.prepare(data)
-
-
-def test_an_image_at_the_pixel_limit_is_accepted_and_downscaled():
-    # 10 000 × 5 000 = exactly 50 000 000 pixels: allowed. Long edge 10 000 → 2048, so the short edge
-    # is 5 000 × 2048 / 10 000 = 1024.
-    data = encode(Image.new('L', (10_000, 5_000), 200), 'PNG')
-    with Image.open(io.BytesIO(photos.prepare(data).data)) as out:
-        assert out.size == (2048, 1024)
 
 
 # ---- re-encoded without metadata ----
@@ -185,6 +222,110 @@ def test_a_cmyk_jpeg_becomes_rgb():
         assert out.mode == 'RGB'
 
 
+def test_a_16_bit_greyscale_png_keeps_its_tones():
+    # 16-bit values scale to 8 bits by dividing by 256: 0 → 0, 16 384 → 64, 32 768 → 128, 65 535 → 255.99,
+    # so 255. A plain convert('RGB') would clip everything above 255 to white.
+    image = Image.new('I;16', (4, 1))
+    for x, value in enumerate([0, 16_384, 32_768, 65_535]):
+        image.putpixel((x, 0), value)
+    with Image.open(io.BytesIO(photos.prepare(encode(image, 'PNG')).data)) as out:
+        assert out.mode == 'RGB'
+        greys = [out.getpixel((x, 0)) for x in range(4)]
+    for (red, green, blue), expected in zip(greys, [0, 64, 128, 255], strict=True):
+        assert red == green == blue
+        assert abs(red - expected) <= 1
+
+
+def test_a_palette_png_with_transparency_keeps_it():
+    image = Image.new('P', (10, 10), 1)
+    image.putpalette([0, 0, 0, 200, 30, 30])
+    image.putpixel((0, 0), 0)
+    data = encode(image, 'PNG', transparency=0)
+    with Image.open(io.BytesIO(photos.prepare(data).data)) as out:
+        assert out.mode == 'RGBA'
+        assert out.getpixel((0, 0))[3] == 0
+        assert out.getpixel((5, 5)) == (200, 30, 30, 255)
+
+
+def test_a_large_sideways_photo_is_downscaled_and_turned_upright():
+    # Stored 4000 × 2000, left half red; orientation 6 → shown 2000 × 4000, red on top. Downscaled to 2048
+    # on the long edge: 1024 × 2048.
+    stored = Image.new('RGB', (4000, 2000), 'blue')
+    stored.paste('red', (0, 0, 2000, 2000))
+    data = encode(stored, 'JPEG', exif=exif_with_gps(orientation=6), quality=90)
+    with Image.open(io.BytesIO(photos.prepare(data).data)) as out:
+        assert out.size == (1024, 2048)
+        assert out.getpixel((512, 100))[0] > 200  # top: red
+        assert out.getpixel((512, 1900))[2] > 200  # bottom: blue
+
+
+def srgb_profile(marker: bytes = b'') -> bytes:
+    """A real sRGB ICC profile, with `marker` appended after its declared end."""
+    return ImageCms.ImageCmsProfile(ImageCms.createProfile('sRGB')).tobytes() + marker
+
+
+@pytest.mark.parametrize('fmt', ['JPEG', 'PNG', 'WEBP'])
+def test_the_icc_profile_is_not_copied(fmt):
+    # A profile is arbitrary bytes from the uploader; it may identify the device or carry anything else.
+    # The pixels are converted to sRGB and the profile dropped, so the planted marker cannot survive.
+    data = encode(Image.new('RGB', (16, 16), (200, 30, 30)), fmt, icc_profile=srgb_profile(b'invented-icc-marker'))
+    with Image.open(io.BytesIO(data)) as original:
+        assert b'invented-icc-marker' in original.info['icc_profile']
+
+    prepared = photos.prepare(data)
+
+    assert b'invented-icc-marker' not in prepared.data
+    with Image.open(io.BytesIO(prepared.data)) as out:
+        assert 'icc_profile' not in out.info
+        red, green, blue = out.getpixel((8, 8))[:3]
+        # sRGB to sRGB changes nothing beyond the lossy encoders' error.
+        assert abs(red - 200) <= 8 and abs(green - 30) <= 8 and abs(blue - 30) <= 8
+
+
+@pytest.mark.parametrize('fmt', ['JPEG', 'PNG', 'WEBP'])
+def test_a_profile_from_another_colour_space_is_converted_to_srgb(fmt):
+    # In this profile's colour space red and green primaries are sRGB's swapped, so stored pure red is
+    # sRGB pure green. Dropping the profile without converting would leave it red.
+    profile = swapped_rgb_profile(b'invented-icc-marker')
+    data = encode(Image.new('RGB', (16, 16), (255, 0, 0)), fmt, icc_profile=profile, quality=95)
+
+    prepared = photos.prepare(data)
+
+    assert b'invented-icc-marker' not in prepared.data
+    with Image.open(io.BytesIO(prepared.data)) as out:
+        assert 'icc_profile' not in out.info
+        red, green, blue = out.getpixel((8, 8))[:3]
+        assert red < 20 and green > 235 and blue < 20
+
+
+def test_an_rgba_png_with_a_profile_keeps_its_transparency():
+    image = Image.new('RGBA', (8, 8), (255, 0, 0, 255))
+    image.putpixel((0, 0), (255, 0, 0, 0))
+    data = encode(image, 'PNG', icc_profile=swapped_rgb_profile())
+    with Image.open(io.BytesIO(photos.prepare(data).data)) as out:
+        assert out.mode == 'RGBA'
+        assert out.getpixel((0, 0))[3] == 0
+        assert out.getpixel((4, 4)) == (0, 255, 0, 255)
+
+
+def test_an_unreadable_profile_is_dropped_and_the_pixels_kept():
+    data = encode(Image.new('RGB', (8, 8), (100, 150, 200)), 'PNG', icc_profile=b'not-an-icc-profile-marker')
+    prepared = photos.prepare(data)
+    assert b'not-an-icc-profile-marker' not in prepared.data
+    with Image.open(io.BytesIO(prepared.data)) as out:
+        assert 'icc_profile' not in out.info
+        assert out.getpixel((4, 4)) == (100, 150, 200)
+
+
+def test_without_imagecms_the_profile_is_dropped_and_the_pixels_kept(monkeypatch):
+    monkeypatch.setattr(photos, 'ImageCms', None)
+    data = encode(Image.new('RGB', (8, 8), (100, 150, 200)), 'PNG', icc_profile=srgb_profile(b'invented-icc-marker'))
+    prepared = photos.prepare(data)
+    assert b'invented-icc-marker' not in prepared.data
+    with Image.open(io.BytesIO(prepared.data)) as out:
+        assert out.getpixel((4, 4)) == (100, 150, 200)
+
+
 # ---- storage ----
 
 
@@ -249,4 +390,57 @@ def test_remove_never_deletes_a_file_it_did_not_write(tmp_path):
     (tmp_path / 'recipeasy.db').write_bytes(b'SQLite format 3\x00')
     photos.remove(tmp_path, 'photos/../recipeasy.db')
     photos.remove(tmp_path, 'recipeasy.db')
+    assert (tmp_path / 'recipeasy.db').exists()
+
+
+# ---- sweeping orphans ----
+
+HOUR = 3600
+
+
+def age(path, seconds):
+    """Backdate a file's modification time by `seconds`."""
+    stat = path.stat()
+    os.utime(path, (stat.st_atime - seconds, stat.st_mtime - seconds))
+
+
+def test_sweep_removes_old_unreferenced_photos_and_temp_files_only(tmp_path):
+    jpeg = photos.prepare(encode(Image.new('RGB', (8, 8), 'red'), 'JPEG'))
+    kept = photos.save(tmp_path, jpeg)  # referenced by a recipe
+    orphan = photos.save(tmp_path, jpeg)  # referenced by nothing: a crash between write and commit
+    fresh_orphan = photos.save(tmp_path, jpeg)  # unreferenced, but may be an upload still committing
+    folder = tmp_path / 'photos'
+    stale_temp = folder / '.tmp-abc123_x.part'
+    fresh_temp = folder / '.tmp-def456_y.part'
+    strangers = [
+        folder / 'notes.txt',
+        folder / 'holiday.jpg',
+        folder / '0123456789ABCDEF0123456789ABCDEF.jpg',  # uppercase: not a name save() writes
+        folder / '0123456789abcdef0123456789abcdef.gif',
+        folder / '.tmp-abc.partial',
+    ]
+    for path in (stale_temp, fresh_temp, *strangers):
+        path.write_bytes(b'x')
+    (folder / '0123456789abcdef0123456789abcdef.png').mkdir()  # a directory with a photo's name
+    for path in (tmp_path / kept, tmp_path / orphan, stale_temp, *strangers):
+        age(path, 2 * HOUR)
+
+    removed = photos.sweep(tmp_path, {kept, 'photos/ffffffffffffffffffffffffffffffff.jpg'})
+
+    assert sorted(removed) == sorted([orphan, 'photos/.tmp-abc123_x.part'])
+    remaining = sorted(p.name for p in folder.iterdir())
+    expected = [kept[7:], fresh_orphan[7:], fresh_temp.name, *(p.name for p in strangers)]
+    assert remaining == sorted([*expected, '0123456789abcdef0123456789abcdef.png'])
+
+
+def test_sweep_without_a_photos_folder_does_nothing(tmp_path):
+    assert photos.sweep(tmp_path, set()) == []
+    assert not (tmp_path / 'photos').exists()
+
+
+def test_sweep_ignores_a_referenced_path_it_would_never_write(tmp_path):
+    # A tampered database value is not a reason to keep or delete anything else.
+    (tmp_path / 'photos').mkdir()
+    (tmp_path / 'recipeasy.db').write_bytes(b'SQLite format 3\x00')
+    assert photos.sweep(tmp_path, {'../recipeasy.db'}) == []
     assert (tmp_path / 'recipeasy.db').exists()

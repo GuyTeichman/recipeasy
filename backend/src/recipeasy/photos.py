@@ -3,7 +3,8 @@
 An upload is untrusted. It is identified by its content, never by its file name or declared type, and
 only JPEG, PNG and WebP are accepted. The pixel count is checked from the header before anything is
 decoded, so a decompression bomb is refused cheaply. The image is then rebuilt from its pixels alone,
-so EXIF (GPS position, camera), XMP and comments are dropped; only the colour profile is kept.
+so EXIF (GPS position, camera), XMP, comments and the colour profile are all dropped; pixels tagged
+with a profile are first converted to sRGB, which is what an untagged image is taken to be.
 
 Files are named by the server (`photos/<uuid4 hex>.<ext>`, relative to the data dir), never by the
 client, and only names of exactly that shape are ever read back or deleted, so even a tampered
@@ -15,17 +16,29 @@ import logging
 import os
 import re
 import tempfile
+import time
 import uuid
+from collections.abc import Collection
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 
 from PIL import Image, ImageOps
 
+try:
+    from PIL import ImageCms
+except ImportError:  # Pillow built without LittleCMS: profiles are dropped and pixels kept as they are
+    ImageCms = None
+
 PHOTOS_DIR = 'photos'
 MAX_PHOTO_BYTES = 10 * 1024 * 1024
-# 50 megapixels covers a phone's full-resolution photo; decoding one takes about 150 MB as RGB.
-MAX_PIXELS = 50_000_000
+# Per format, because a JPEG is decoded at 1/2, 1/4 or 1/8 scale when that still covers MAX_EDGE (libjpeg's
+# draft mode), while PNG and WebP are always decoded in full, at up to 4 bytes a pixel (RGBA). Measured
+# peak memory growth for one upload at the limit (noise images, Pillow 13, Windows, peak working set):
+# a 120 MP JPEG about 60 MB; a 40 MP RGBA PNG about 355 MB (the decoded image, then a premultiplied copy
+# while resizing); a 40 MP alpha WebP about 620 MB (libwebp's buffer and Pillow's copy of it). 120 MP
+# stays below Pillow's own hard limit (2 × 89.5 MP), which would otherwise refuse the JPEG first.
+MAX_PIXELS = {'JPEG': 120_000_000, 'PNG': 40_000_000, 'WEBP': 40_000_000}
 MAX_EDGE = 2048
 QUALITY = 85
 
@@ -33,6 +46,10 @@ QUALITY = 85
 _FORMATS = {'JPEG': ('jpg', 'image/jpeg'), 'PNG': ('png', 'image/png'), 'WEBP': ('webp', 'image/webp')}
 MEDIA_TYPES = {extension: media_type for extension, media_type in _FORMATS.values()}
 _STORED_NAME = re.compile(rf'{PHOTOS_DIR}/[0-9a-f]{{32}}\.(jpg|png|webp)')
+# What `tempfile.mkstemp(prefix='.tmp-', suffix='.part')` in `save` names a file while it is written.
+_TEMP_NAME = re.compile(r'\.tmp-[a-z0-9_]+\.part')
+# A file younger than this may belong to an upload still in progress, so the sweep leaves it alone.
+SWEEP_GRACE_S = 60 * 60
 _SAVE_OPTIONS = {'JPEG': {'quality': QUALITY, 'optimize': True}, 'PNG': {}, 'WEBP': {'quality': QUALITY}}
 
 log = logging.getLogger(__name__)
@@ -70,13 +87,14 @@ def prepare(data: bytes) -> PreparedPhoto:
         # formats=[fmt]: Pillow parses it only as the format its first bytes claim, never guesses another.
         with Image.open(io.BytesIO(data), formats=[fmt]) as image:
             width, height = image.size
-            if width * height > MAX_PIXELS:
+            limit = MAX_PIXELS[fmt]
+            if width * height > limit:
                 raise ImageTooLargeError(
-                    f'the image is {width} × {height} = {width * height:,} pixels; the limit is {MAX_PIXELS:,}'
+                    f'the image is {width} × {height} = {width * height:,} pixels; the limit is {limit:,}'
                 )
-            clean, icc_profile = _upright_and_clean(image, keep_alpha=fmt != 'JPEG')
+            clean = _rebuild(image, keep_alpha=fmt != 'JPEG')
     except Image.DecompressionBombError as exc:  # Pillow's own, far higher limit, hit while opening
-        raise ImageTooLargeError(f'the image has more than {MAX_PIXELS:,} pixels') from exc
+        raise ImageTooLargeError(f'the image has more than {MAX_PIXELS[fmt]:,} pixels') from exc
     except (PhotoError, MemoryError):
         raise
     except Exception as exc:
@@ -84,8 +102,7 @@ def prepare(data: bytes) -> PreparedPhoto:
         # the same thing to the uploader.
         raise UnsupportedImageError('the file is not a readable JPEG, PNG or WebP image') from exc
     buffer = io.BytesIO()
-    options = _SAVE_OPTIONS[fmt] | ({'icc_profile': icc_profile} if icc_profile else {})
-    clean.save(buffer, fmt, **options)
+    clean.save(buffer, fmt, **_SAVE_OPTIONS[fmt])
     extension, media_type = _FORMATS[fmt]
     return PreparedPhoto(buffer.getvalue(), extension, media_type)
 
@@ -101,22 +118,46 @@ def _sniff(data: bytes) -> str | None:
     return None
 
 
-def _upright_and_clean(image: Image.Image, *, keep_alpha: bool) -> tuple[Image.Image, bytes | None]:
-    """Decode, apply the EXIF orientation, downscale, and copy the pixels into an image with no metadata."""
-    if image.format == 'JPEG':
-        # Let libjpeg decode at 1/2, 1/4 or 1/8 scale when that still covers MAX_EDGE: far less memory.
-        image.draft('RGB', (MAX_EDGE, MAX_EDGE))
+def _rebuild(image: Image.Image, *, keep_alpha: bool) -> Image.Image:
+    """Decode, shrink, turn upright, convert to 8-bit sRGB, and copy the pixels into an image with no metadata.
+
+    Shrinking comes first, so every step after decoding works on at most MAX_EDGE × MAX_EDGE pixels.
+    """
+    width, height = image.size
+    if image.format == 'JPEG' and max(width, height) > MAX_EDGE:
+        # Ask libjpeg for the smallest 1/2, 1/4 or 1/8 scale that still covers the final size.
+        scale = MAX_EDGE / max(width, height)
+        image.draft('RGB', (max(1, int(width * scale)), max(1, int(height * scale))))
     image.load()
-    # Orientation first: once EXIF is dropped, a phone photo stored sideways would stay sideways.
-    upright = ImageOps.exif_transpose(image)
-    mode = 'RGBA' if keep_alpha and upright.has_transparency_data else 'RGB'
-    # The profile describes RGB data; a grey or CMYK one would be wrong once converted.
-    icc_profile = upright.info.get('icc_profile') if upright.mode in ('RGB', 'RGBA') else None
-    converted = upright.convert(mode)
-    converted.thumbnail((MAX_EDGE, MAX_EDGE), Image.Resampling.LANCZOS)  # only ever shrinks
-    # A fresh image from the raw pixels carries no `info`, so no EXIF, XMP or text chunk can reach the
-    # encoder, whatever a Pillow version would otherwise copy across by default.
-    return Image.frombytes(mode, converted.size, converted.tobytes()), icc_profile
+    icc_profile = image.info.get('icc_profile')
+    if image.mode in ('1', 'P'):
+        # Resizing these is nearest-neighbour only; give the filter real tones to work with.
+        image = image.convert(
+            'RGBA' if keep_alpha and image.has_transparency_data else 'L' if image.mode == '1' else 'RGB'
+        )
+    image.thumbnail((MAX_EDGE, MAX_EDGE), Image.Resampling.LANCZOS)  # only ever shrinks
+    # Before EXIF is dropped, or a phone photo stored sideways would stay sideways.
+    ImageOps.exif_transpose(image, in_place=True)
+    if image.mode in ('I', 'I;16', 'I;16L', 'I;16B', 'I;16N'):
+        # 16-bit grey: scale 0–65535 down to 0–255; a plain convert would clip everything above 255 to white.
+        image = image.convert('I').point(lambda value: value * (1 / 256)).convert('L')
+    mode = 'RGBA' if keep_alpha and image.has_transparency_data else 'RGB'
+    image = _to_srgb(image, icc_profile, mode)
+    # A fresh image from the raw pixels carries no `info`, so no EXIF, XMP, text chunk or profile can reach
+    # the encoder, whatever a Pillow version would otherwise copy across by default.
+    return Image.frombytes(mode, image.size, image.tobytes())
+
+
+def _to_srgb(image: Image.Image, icc_profile: bytes | None, mode: str) -> Image.Image:
+    """The image in `mode`, its colours converted from its embedded profile to sRGB when that is possible."""
+    if icc_profile and ImageCms is not None:
+        try:
+            source = ImageCms.ImageCmsProfile(io.BytesIO(icc_profile))
+            return ImageCms.profileToProfile(image, source, ImageCms.createProfile('sRGB'), outputMode=mode)
+        except (ImageCms.PyCMSError, OSError, ValueError, TypeError):
+            # An unreadable profile, or one that does not fit the pixels: keep the pixels as they are.
+            log.info('dropping an unusable colour profile', exc_info=True)
+    return image if image.mode == mode else image.convert(mode)
 
 
 def save(data_dir: Path, photo: PreparedPhoto) -> str:
@@ -163,3 +204,33 @@ def remove(data_dir: Path, stored: str) -> None:
 def media_type(stored: str) -> str:
     """The media type of a stored photo path, from the extension `save` gave it."""
     return MEDIA_TYPES[stored.rsplit('.', 1)[-1]]
+
+
+def sweep(data_dir: Path, referenced: Collection[str], *, grace_s: float = SWEEP_GRACE_S) -> list[str]:
+    """Delete photo files no recipe refers to, and temp files left by an interrupted write; return their paths.
+
+    A crash between writing a photo and committing it, or between a commit and deleting the old photo,
+    leaves such files. Only names `save` writes are considered, so nothing else in the folder is touched,
+    and only files older than `grace_s`, so an upload still committing in another process is not raced.
+    """
+    folder = Path(data_dir) / PHOTOS_DIR
+    if not folder.is_dir():
+        return []
+    cutoff = time.time() - grace_s
+    removed = []
+    for path in folder.iterdir():
+        stored = f'{PHOTOS_DIR}/{path.name}'
+        orphan = _STORED_NAME.fullmatch(stored) is not None and stored not in referenced
+        if not (orphan or _TEMP_NAME.fullmatch(path.name)):
+            continue
+        try:
+            if not path.is_file() or path.stat().st_mtime > cutoff:
+                continue
+            path.unlink()
+        except OSError:
+            log.warning('could not sweep %s', stored, exc_info=True)
+            continue
+        removed.append(stored)
+    if removed:
+        log.info('swept %d orphaned photo file(s)', len(removed))
+    return removed

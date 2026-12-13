@@ -411,14 +411,18 @@ def put_recipe_photo(
     conn: Connection,
     data_dir: DataDir,
     recipe_id: str,
-    file: Annotated[UploadFile, File(description='A JPEG, PNG or WebP image, at most 10 MiB and 50 megapixels')],
+    file: Annotated[
+        UploadFile,
+        File(description='A JPEG, PNG or WebP image: at most 10 MiB, and 120 megapixels (JPEG) or 40 (PNG, WebP)'),
+    ],
 ) -> RecipeOut:
     """Upload or replace a recipe's photo.
 
     The type is read from the content, not the file name. The image is stored upright, at most 2048 px on
-    its long edge, with its metadata (EXIF including GPS, XMP) stripped. 413 if too large, 415 if not a
-    JPEG, PNG or WebP image.
+    its long edge, in sRGB, with its metadata (EXIF including GPS, XMP, colour profile) stripped. 413 if too
+    large, 415 if not a JPEG, PNG or WebP image.
     """
+    repo.get_photo(conn, recipe_id)  # an unknown recipe is a cheap 404, before the image is examined
     # Sync endpoint, so it runs in the threadpool: decoding and re-encoding never block the event loop.
     data = file.file.read(photos.MAX_PHOTO_BYTES + 1)
     stored = photos.save(data_dir, photos.prepare(data))
