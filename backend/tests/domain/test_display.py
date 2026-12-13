@@ -7,8 +7,17 @@ Expected values are worked out by hand from the exact unit definitions (see test
 
 import pytest
 
-from recipeasy.domain.display import DisplayNote, DisplayPreference, DisplayQuantity, display_quantity
-from recipeasy.domain.units import UNITS, Quantity, get_unit
+from recipeasy.domain.display import (
+    DisplayNote,
+    DisplayPreference,
+    DisplayQuantity,
+    DisplayRange,
+    display_line,
+    display_quantity,
+)
+from recipeasy.domain.recipe import IngredientLine, Recipe
+from recipeasy.domain.scaling import FlagReason, FlagTarget, ScalingFlag, scale
+from recipeasy.domain.units import UNITS, Quantity, UnknownUnitError, get_unit
 
 AS_ENTERED = DisplayPreference.AS_ENTERED
 METRIC_WEIGHT = DisplayPreference.METRIC_WEIGHT
@@ -332,3 +341,241 @@ def test_invalid_density_raises_rather_than_being_treated_as_missing(density):
 def test_invalid_weight_per_item_raises_rather_than_being_treated_as_missing():
     with pytest.raises(ValueError):
         display_quantity(q(2, 'egg'), METRIC_WEIGHT, weight_per_item=0.0)
+
+
+# --- ingredient lines: scaled amounts and ranges ---------------------------------------------------
+#
+# Lines are scaled through the real scale() operation, so quantity and scaled_by are what a caller
+# would hold; every expected string is worked out by hand from the rounding rules above.
+
+NO_LEAVENERS = frozenset()
+
+
+def ingredient(quantity, unit, text=None, line_id='l-1'):
+    return IngredientLine(id=line_id, position=0, quantity_text=text, quantity=quantity, unit=unit)
+
+
+def scaled(line, factor):
+    """The line as scale() leaves it after scaling a one-line recipe by `factor`."""
+    recipe = Recipe(id='r-1', title='Sample', lines=(line,))
+    return scale(recipe, factor, leavening_ingredient_ids=NO_LEAVENERS).recipe.lines[0]
+
+
+def line_text(line, preference=AS_ENTERED, **kwargs):
+    return display_line(line, preference, **kwargs).text
+
+
+def test_scaled_egg_range_shows_both_ends_scaled():
+    # 2-3 eggs x 2: low 2 x 2 = 4, high 3 x 2 = 6, both whole.
+    result = display_line(scaled(ingredient(3, 'egg', '2\u20133'), 2), AS_ENTERED)
+    assert isinstance(result, DisplayRange)
+    assert result.text == '4\u20136 eggs'
+    assert (result.low.amount, result.high.amount) == (4, 6)
+    assert result.low.unit == result.high.unit == get_unit('egg')
+    assert result.note is None
+
+
+def test_scaled_egg_range_with_half_low_end_and_its_flag():
+    # 1-2 eggs x 1.5: low 1.5 -> "1½" (eggs are whole or ½), high 3; scale() flags the half egg.
+    line = ingredient(2, 'egg', '1-2')
+    result = scale(Recipe(id='r-1', title='Sample', lines=(line,)), 1.5, leavening_ingredient_ids=NO_LEAVENERS)
+    assert result.flags == (ScalingFlag(FlagTarget.LINE, 'l-1', FlagReason.FRACTIONAL_COUNT),)
+    assert line_text(result.recipe.lines[0]) == '1\u00bd\u20133 eggs'
+
+
+@pytest.mark.parametrize(
+    ('quantity', 'unit', 'text', 'factor', 'expected'),
+    [
+        (3, 'tbsp', '2\u20133', 2, '4\u20136 tbsp'),  # 2-3 tbsp x 2 = 4-6 tbsp
+        (1, 'cup', '1/2-1', 1, '\u00bd\u20131 cup'),  # unscaled; label follows the high end: 1 cup
+        (1, 'cup', '\u00bd to 1', 2, '1\u20132 cups'),  # 0.5-1 cup x 2 = 1-2 cups
+        (
+            3,
+            'egg',
+            '1 1/2-3 large',
+            0.5,
+            '1\u20131\u00bd eggs',
+        ),  # 1.5-3 x 0.5 = 0.75-1.5; 0.75 ties ½ and 1, larger wins
+        (600, 'g', '400-600', 1.5, '600\u2013900 g'),  # 400-600 g x 1.5 = 600-900 g
+        (300, 'g', '250-300', 1.25, '313\u2013375 g'),  # 312.5 g rounds half up to 313; 375 g
+        (4, 'tsp', '1-4', 0.05, '<\u215b\u2013\u00bc tsp'),  # 0.05 tsp is nearer 0 than ⅛: "<⅛"; 0.2 tsp -> ¼ (not ⅛)
+    ],
+)
+def test_range_ends_are_scaled_and_rounded_separately(quantity, unit, text, factor, expected):
+    assert line_text(scaled(ingredient(quantity, unit, text), factor)) == expected
+
+
+def test_range_ends_share_the_high_ends_metric_unit():
+    # 450-600 g x 2 = 900-1200 g. 1200 g >= 1000 shows as 1.2 kg, so 900 g is shown in kg too: 0.9 kg.
+    result = display_line(scaled(ingredient(600, 'g', '450-600'), 2), AS_ENTERED)
+    assert result.text == '0.9\u20131.2 kg'
+    assert (result.low.amount, result.low.unit) == (0.9, get_unit('kg'))
+    assert (result.high.amount, result.high.unit) == (1.2, get_unit('kg'))
+
+
+def test_shared_unit_also_applies_to_volume():
+    # 750-1000 ml: 1000 ml shows as 1 l, so 750 ml shows as 0.75 l.
+    assert line_text(ingredient(1000, 'ml', '750-1000')) == '0.75\u20131 l'
+
+
+@pytest.mark.parametrize(
+    ('quantity', 'text', 'expected'),
+    [
+        # 1 g in kg is 0.001, below the 0.01 kg step: "<0.01–1 kg" hides it, so 1 g keeps its own unit.
+        (1000, '1-1000', '1 g\u20131 kg'),
+        # 3 g is 0.003 kg, also below 0.01 kg: 3 g stays in g; 1500 g -> 1.5 kg.
+        (1500, '3-1500', '3 g\u20131.5 kg'),
+        # 5 g is 0.005 kg, which rounds half up to 0.01 kg: not "<", so the shared unit holds.
+        (1500, '5-1500', '0.01\u20131.5 kg'),
+    ],
+)
+def test_low_end_too_small_for_the_shared_unit_keeps_its_own(quantity, text, expected):
+    result = display_line(ingredient(quantity, 'g', text), AS_ENTERED)
+    assert result.text == expected
+    assert not result.low.less_than
+
+
+def test_range_converted_to_metric_weight():
+    # 1-2 cups at 0.5 g/ml: 236.5882365 ml x 0.5 = 118.29 g -> 118 g; 473.18 ml x 0.5 = 236.59 g -> 237 g.
+    assert line_text(ingredient(2, 'cup', '1-2'), METRIC_WEIGHT, density=0.5) == '118\u2013237 g'
+
+
+def test_egg_range_converted_to_metric_weight():
+    # 2-3 eggs at 50 g each = 100-150 g.
+    assert line_text(ingredient(3, 'egg', '2-3'), METRIC_WEIGHT, weight_per_item=50) == '100\u2013150 g'
+
+
+def test_range_that_cannot_be_converted_is_shown_as_entered_with_a_note():
+    result = display_line(ingredient(2, 'cup', '1-2'), METRIC_WEIGHT)
+    assert (result.text, result.note) == ('1\u20132 cups', DisplayNote.MISSING_DENSITY)
+
+
+def test_range_whose_ends_round_to_the_same_amount_shows_one_amount():
+    # 1-1.2 eggs: 1 -> 1, 1.2 -> 1 (eggs are whole or ½); "1–1 egg" would read as a typo.
+    result = display_line(ingredient(1.2, 'egg', '1-1.2'), AS_ENTERED)
+    assert isinstance(result, DisplayRange)
+    assert result.text == '1 egg'
+
+
+@pytest.mark.parametrize(
+    ('quantity', 'unit', 'text', 'factor', 'expected'),
+    [
+        (2, 'egg', 'a-2', 2, '4 eggs'),  # 2 eggs x 2 = 4 eggs
+        (2, 'cup', 'about 1-2 cups', 2, '4 cups'),  # 2 cups x 2 = 4 cups
+        (1, 'cup', '.5-1', 2, '2 cups'),  # 1 cup x 2 = 2 cups
+        (1, 'cup', '~1/2-1', 1, '1 cup'),  # unscaled: still no readable low end
+        # A low end above the high end is not a range either.
+        (2, 'egg', '3-2', 1, '2 eggs'),
+        (800, 'g', '1500-800', 1, '800 g'),
+        (800, 'g', '1500-800', 2, '1.6 kg'),  # 800 g x 2 = 1600 g -> 1.6 kg
+    ],
+)
+def test_unreadable_range_shows_its_high_end_with_a_note(quantity, unit, text, factor, expected):
+    # The high end is the most you'll need; the note says a low end was there but could not be shown.
+    result = display_line(scaled(ingredient(quantity, unit, text), factor), AS_ENTERED)
+    assert isinstance(result, DisplayQuantity)
+    assert (result.text, result.note) == (expected, DisplayNote.UNREADABLE_RANGE)
+
+
+def test_unreadable_bare_count_range_keeps_its_note():
+    # "a-3 lemons", no unit: 3 x 2 = 6, shown as "6" with the note.
+    result = display_line(scaled(ingredient(3, None, 'a-3'), 2), AS_ENTERED)
+    assert (result.text, result.note) == ('6', DisplayNote.UNREADABLE_RANGE)
+
+
+@pytest.mark.parametrize(
+    ('quantity', 'unit', 'text', 'factor', 'expected'),
+    [
+        # 1-2 tsp x 0.05 = 0.05-0.1 tsp: 0.05 is nearer 0 than ⅛ ("<⅛"); 0.1 is nearer ⅛ than 0 (⅛).
+        (2, 'tsp', '1-2', 0.05, '\u215b tsp'),
+        # 0.04-0.1 g: 0.04 rounds to 0.0 ("<0.1"); 0.1 g stays 0.1 g.
+        (0.1, 'g', '0.04-0.1', 1, '0.1 g'),
+    ],
+)
+def test_less_than_low_end_equal_to_the_high_end_collapses(quantity, unit, text, factor, expected):
+    # "<⅛–⅛ tsp" says nothing "⅛ tsp" does not.
+    assert line_text(scaled(ingredient(quantity, unit, text), factor)) == expected
+
+
+@pytest.mark.parametrize(
+    ('quantity', 'text', 'factor', 'expected'),
+    [
+        # US mixed numbers: "1-1/2" is one and a half, not 1 to ½.
+        (1.5, '1-1/2 cups', 1, '1\u00bd cups'),
+        (1.5, '1-1/2 cups', 2, '3 cups'),  # 1½ x 2 = 3
+        (2, '1-1/2 - 2 cups', 1, '1\u00bd\u20132 cups'),  # 1½ to 2
+        (2, '1-1/2-2', 2, '3\u20134 cups'),  # 1½-2 x 2 = 3-4, no spaces
+    ],
+)
+def test_hyphenated_mixed_number_is_one_number(quantity, text, factor, expected):
+    result = display_line(scaled(ingredient(quantity, 'cup', text), factor), AS_ENTERED)
+    assert (result.text, result.note) == (expected, None)
+
+
+@pytest.mark.parametrize(
+    ('text', 'expected'),
+    [
+        ('250g-300g', '250\u2013300 g'),  # a unit on both ends
+        ('250 g - 300 g', '250\u2013300 g'),
+        ('250g-300', '250\u2013300 g'),
+    ],
+)
+def test_range_with_units_on_its_ends(text, expected):
+    result = display_line(ingredient(300, 'g', text), AS_ENTERED)
+    assert (result.text, result.note) == (expected, None)
+
+
+@pytest.mark.parametrize(
+    ('line', 'preference', 'kwargs'),
+    [
+        (ingredient(225, 'g', '225 g'), AS_ENTERED, {}),
+        (ingredient(1.5, 'cup', '1 1/2 cups'), METRIC_WEIGHT, {'density': 0.53}),
+        (ingredient(1.5, 'cup', '1 1/2 cups'), METRIC_WEIGHT, {}),  # falls back with a note
+        (ingredient(2, 'egg', '2'), METRIC_WEIGHT, {'weight_per_item': 50}),
+        (ingredient(0.25, 'kg', None), METRIC_VOLUME, {'density': 1.0}),
+        (ingredient(1, 'tsp', '2 extra-large'), AS_ENTERED, {}),  # a hyphen in a word is not a range
+    ],
+)
+def test_non_range_line_renders_exactly_as_display_quantity(line, preference, kwargs):
+    expected = display_quantity(Quantity(line.quantity, get_unit(line.unit)), preference, **kwargs)
+    assert display_line(line, preference, **kwargs) == expected
+
+
+def test_scaled_line_is_shown_from_its_quantity_not_its_typed_text():
+    # "1 1/2 cups" x 2 = 3 cups; the typed text is now stale and must not appear.
+    line = scaled(ingredient(1.5, 'cup', '1 1/2 cups'), 2)
+    assert line.quantity_text == '1 1/2 cups'
+    assert line_text(line) == '3 cups'
+    # 225 g x 1.5 = 337.5 g, half up to 338 g.
+    assert line_text(scaled(ingredient(225, 'g', '225 g'), 1.5)) == '338 g'
+
+
+def test_scaled_range_is_not_shown_from_its_typed_text():
+    # "2-3 tbsp" x 1.5 = 3-4.5 tbsp -> "3–4½ tbsp", not "2-3".
+    assert line_text(scaled(ingredient(3, 'tbsp', '2-3 tbsp'), 1.5)) == '3\u20134\u00bd tbsp'
+
+
+@pytest.mark.parametrize('unit', [None, '', '  '])
+def test_bare_count_shows_a_number_without_a_label(unit):
+    # "3 lemons" has no unit; the ingredient name supplies the noun. 3 x 1.5 = 4.5 -> "4½".
+    assert line_text(scaled(ingredient(3, unit, '3'), 1.5)) == '4\u00bd'
+
+
+def test_bare_count_range():
+    # "2-3 lemons" x 1.5 = 3-4.5 -> "3–4½".
+    assert line_text(scaled(ingredient(3, None, '2-3'), 1.5)) == '3\u20134\u00bd'
+
+
+def test_bare_count_converted_to_metric_weight_gets_its_unit():
+    # 3 lemons at 100 g each = 300 g.
+    assert line_text(ingredient(3, None, '3'), METRIC_WEIGHT, weight_per_item=100) == '300 g'
+
+
+def test_unmeasured_line_has_no_amount_to_show():
+    assert display_line(ingredient(None, None, 'to taste'), AS_ENTERED) is None
+
+
+def test_free_text_unit_cannot_be_displayed():
+    # "2 cans": scale() leaves it unscaled (flagged), so its typed text is still current.
+    with pytest.raises(UnknownUnitError):
+        display_line(ingredient(2, 'cans', '2 cans'), AS_ENTERED)
