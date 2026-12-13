@@ -84,3 +84,55 @@ def test_consistent_or_unreadable_quantity_text_has_no_problem(text, quantity):
 )
 def test_inconsistent_quantity_text_is_a_problem(text, quantity, message):
     assert message in quantity_text_problem(text, quantity)
+
+
+# ---- a possible thousands separator has two readings, never guessed between ----
+
+
+@pytest.mark.parametrize(
+    'text',
+    [
+        '1,000\u2153-2',  # 1,000 then a third: 1000 1/3 or 1 1/3
+        '1.000\u215b-2',  # then an eighth
+        '1,000\xa0\u00bd-2',  # no-break space before the fraction
+        '1,000\t\u00bd-2',  # tab before the fraction
+        '01,000-2',  # a non-zero whole part, even with a leading zero
+        '1000,000-2000',  # a comma and exactly three digits, however long the whole part
+    ],
+)
+def test_more_possible_thousands_separators_are_unreadable(text):
+    assert math.isnan(range_low_end(text))
+
+
+def test_zero_whole_part_with_three_decimals_is_still_readable():
+    assert range_low_end('0,125-1') == pytest.approx(0.125)  # "0,125" can't be a thousands separator
+
+
+@pytest.mark.parametrize(
+    ('text', 'quantity'),
+    [
+        ('750-1,000 g', 1000),  # high end 1000 (thousands) matches
+        ('2-1,500 g', 1500),
+        ('1/2-1.000 l', 1),  # high end 1 (three decimals) matches
+        ('1,000\u2153', 1 + 1 / 3),  # 1,000 1/3 read as 1 1/3
+        ('1,000', 1),
+    ],
+)
+def test_ambiguous_number_matching_one_of_its_readings_has_no_problem(text, quantity):
+    assert quantity_text_problem(text, quantity) is None
+
+
+@pytest.mark.parametrize(
+    ('text', 'quantity', 'message'),
+    [
+        # High end 1000 or 1, quantity 1200: the clear low end 750 would show as 750-1200 g.
+        ('750-1,000 g', 1200, 'high end 1000 or 1'),
+        ('2-1,500 g', 3, 'high end 1500 or 1.5'),
+        ('1/2-1.000 l', 2, 'high end 1000 or 1'),
+        ('1/2-1.000 l', None, 'high end 1000 or 1'),
+        ('1,000', 1200, 'reads 1000 or 1'),
+        ('750-1,000 g', 1, 'low end'),  # high end 1 matches, but 750 is above it
+    ],
+)
+def test_ambiguous_number_matching_neither_reading_is_a_problem(text, quantity, message):
+    assert message in quantity_text_problem(text, quantity)

@@ -37,7 +37,7 @@ class MigrationError(Exception):
 class TransactionAbortedError(sqlite3.OperationalError):
     """SQLite rolled back the whole transaction mid-block (INSERT OR ROLLBACK, SQLITE_FULL, …).
 
-    Nothing written in the block so far is kept, and anything run after it would autocommit
+    What the block wrote before the rollback is gone, and anything run after it autocommits
     statement by statement, so the block is stopped rather than allowed to carry on.
     """
 
@@ -99,7 +99,10 @@ def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
     if not conn.in_transaction:
         # Something in the block caught an error that had rolled the whole transaction back: its
         # writes are gone, and any after it were autocommitted. Never report that as a commit.
-        raise TransactionAbortedError('the transaction was rolled back inside the block; nothing was committed')
+        raise TransactionAbortedError(
+            'the transaction was rolled back inside the block: its earlier writes are gone, and writes made after '
+            'the rollback may have been autocommitted'
+        )
     try:
         conn.execute('COMMIT')
     except BaseException:
@@ -119,10 +122,15 @@ def _savepoint(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
         yield conn
     except BaseException as exc:
         if not conn.in_transaction:
+            if not isinstance(exc, Exception):
+                raise  # KeyboardInterrupt, SystemExit: never converted into something else
             # An error SQLite answers with a full rollback (INSERT OR ROLLBACK, SQLITE_FULL, …) has
             # ended the enclosing transaction too. Re-raising `exc` would let a caller that handles
             # it carry on in autocommit, so raise something that says the transaction is gone.
-            raise TransactionAbortedError('the enclosing transaction was rolled back') from exc
+            raise TransactionAbortedError(
+                'the enclosing transaction was rolled back: its earlier writes are gone, and writes made after the '
+                'rollback may have been autocommitted'
+            ) from exc
         try:
             conn.execute('ROLLBACK TO nested')
             conn.execute('RELEASE nested')
@@ -130,7 +138,10 @@ def _savepoint(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
             raise rollback_error from exc  # keep the failure that started it in view
         raise
     if not conn.in_transaction:
-        raise TransactionAbortedError('the enclosing transaction was rolled back inside the nested block')
+        raise TransactionAbortedError(
+            'the enclosing transaction was rolled back inside the nested block: its earlier writes are gone, and '
+            'writes made after the rollback may have been autocommitted'
+        )
     conn.execute('RELEASE nested')
 
 
