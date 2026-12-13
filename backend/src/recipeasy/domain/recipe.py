@@ -28,11 +28,13 @@ __all__ = [
     'Step',
     'StepPhoto',
     'asks_for_multiple',
+    'derive_line',
     'is_multiple_unit',
     'names_yield_unit',
     'takes_multiple',
     'normalise_line',
     'normalise_multiple',
+    'normalised_amount',
     'validate_line',
     'validate_recipe',
     'quantity_given_by_text',
@@ -232,6 +234,40 @@ def normalise_line(line: IngredientLine, ingredient: Ingredient | None) -> Quant
     except UnitError:
         # Unknown unit ('cans', the sub-recipe multiple 'x') or no weight per item: store nothing.
         return None
+
+
+def normalised_amount(
+    line: IngredientLine, ingredient: Ingredient | None
+) -> tuple[float | None, Literal['g', 'ml'] | None]:
+    """The line's `normalised_quantity` and `normalised_unit`, as saving stores them; both None when unknown.
+
+    An amount too large for a float (1e308 lb in grams) is unknown too, never infinity.
+    """
+    normalised = normalise_line(line, ingredient)
+    if normalised is None or not math.isfinite(normalised.amount):
+        return (None, None)
+    return (normalised.amount, normalised.unit.name)  # a base unit: 'g' or 'ml'
+
+
+def derive_line(
+    line: IngredientLine, *, ingredient: Ingredient | None, sub_recipe_yield: tuple[float | None, str | None]
+) -> IngredientLine:
+    """The line with its derived values worked out as saving and reading a recipe work them out.
+
+    `ingredient` is the line's ingredient (None for a sub-recipe line) and `sub_recipe_yield` its
+    sub-recipe's yield quantity and unit ((None, None) for an ingredient line). Sets the ingredient
+    name and sub-recipe yield, stores a sub-recipe multiple as MULTIPLE_UNIT (``normalise_multiple``)
+    and recomputes the normalised quantity; whatever derived values the line carried are replaced.
+    """
+    line = replace(
+        line,
+        ingredient_name=ingredient.name if ingredient is not None else None,
+        sub_recipe_yield_quantity=sub_recipe_yield[0] if line.sub_recipe_id is not None else None,
+        sub_recipe_yield_unit=sub_recipe_yield[1] if line.sub_recipe_id is not None else None,
+    )
+    line = normalise_multiple(line)
+    quantity, unit = normalised_amount(line, ingredient)
+    return replace(line, normalised_quantity=quantity, normalised_unit=unit)
 
 
 def _blank(text: str | None) -> bool:

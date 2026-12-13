@@ -42,9 +42,10 @@ A scaled number too large for a float, or a sub-recipe factor that is not a posi
 """
 
 import math
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
+from typing import Protocol
 
 from recipeasy.domain.ranges import scaled_low_end
 from recipeasy.domain.recipe import (
@@ -65,22 +66,25 @@ __all__ = [
     'MAX_SUB_RECIPE_NODES',
     'MULTIPLE_UNIT',
     'NoYieldError',
+    'RecipeNode',
     'ScaleResult',
     'ScaledTree',
     'ScalingError',
     'ScalingFlag',
     'SubRecipeCycleError',
+    'TreeWalk',
     'scale',
+    'scale_resolved',
     'scale_to_yield',
     'scale_tree',
     'sub_recipe_factor',
 ]
 
 MAX_SUB_RECIPE_DEPTH = 16
-"""How many levels of sub-recipes ``scale_tree`` follows below the top recipe before giving up."""
+"""How many levels of sub-recipes scaling and resolution follow below the top recipe before giving up."""
 
 MAX_SUB_RECIPE_NODES = 1000
-"""How many recipes ``scale_tree`` scales in one tree, the top one and every sub-recipe use counted."""
+"""How many recipes scaling and resolution follow in one tree, the top one and every sub-recipe use counted."""
 
 
 # A counted result within this relative distance of a whole number is whole: 3 x (2/3) is 2.
@@ -321,7 +325,8 @@ class ScaledTree:
     worked out or its line has no quantity ("as needed"), and ``recipe`` is then exactly as stored.
     ``flags`` are this recipe's own, in recipe order (lines, yield, tin, steps). ``sub_recipes`` follow
     the sub-recipe lines in line order, each naming its line in ``line_id`` (None only at the top), so a
-    sub-recipe used twice appears twice.
+    sub-recipe used twice appears twice. ``variant_id`` is the variant of the recipe shown, None for the
+    recipe itself.
     """
 
     line_id: str | None
@@ -329,6 +334,56 @@ class ScaledTree:
     factor: float | None
     flags: tuple[ScalingFlag, ...]
     sub_recipes: tuple['ScaledTree', ...]
+    variant_id: str | None = None
+
+
+class RecipeNode(Protocol):
+    """A recipe with its sub-recipes already found, one node per sub-recipe line: what ``scale_resolved`` scales.
+
+    ``resolution.ResolvedTree`` is one; ``scale_tree`` builds a plain one from a loader.
+    """
+
+    @property
+    def line_id(self) -> str | None: ...  # the parent's line asking for this recipe; None at the top
+
+    @property
+    def recipe(self) -> Recipe: ...
+
+    @property
+    def variant_id(self) -> str | None: ...
+
+    @property
+    def sub_recipes(self) -> Sequence['RecipeNode']: ...
+
+
+class TreeWalk:
+    """Guards one walk down a recipe tree: a cycle, more than MAX_SUB_RECIPE_DEPTH levels below the top, or more
+    than MAX_SUB_RECIPE_NODES recipes in all is refused. Scaling and resolution share it, so they share the limits.
+    """
+
+    def __init__(self) -> None:
+        self._count = 0
+
+    def enter(self, recipe: Recipe, path: tuple[str, ...]) -> tuple[str, ...]:
+        """Step into `recipe` below the recipes in `path` (ids, top first); return the path including it."""
+        # Saving refuses cycles; checking again keeps a bad database (or a patch) from recursing without end.
+        if recipe.id in path:
+            raise SubRecipeCycleError(f'recipe {recipe.title!r} contains itself through its sub-recipes')
+        if len(path) > MAX_SUB_RECIPE_DEPTH:
+            raise ScalingError(f'sub-recipes are nested too deep (more than {MAX_SUB_RECIPE_DEPTH} levels)')
+        # Without cycles a tree is still finite but can fan out: 10 levels of 2 lines each is 2047 recipes.
+        self._count += 1
+        if self._count > MAX_SUB_RECIPE_NODES:
+            raise ScalingError(f'too many sub-recipes to follow (more than {MAX_SUB_RECIPE_NODES} in one tree)')
+        return (*path, recipe.id)
+
+
+@dataclass(frozen=True)
+class _Loaded:
+    line_id: str | None
+    recipe: Recipe
+    sub_recipes: tuple['_Loaded', ...]
+    variant_id: str | None = None
 
 
 def scale_tree(
@@ -341,44 +396,53 @@ def scale_tree(
     """Scale a recipe by `factor`, and each sub-recipe by its parent's factor times its line's factor.
 
     `load` returns a sub-recipe by id (a mapping's ``__getitem__`` will do); whatever it raises for a
-    missing one propagates. Raises SubRecipeCycleError for a recipe that contains itself, and
-    ScalingError for sub-recipes nested more than MAX_SUB_RECIPE_DEPTH levels deep, for more than
-    MAX_SUB_RECIPE_NODES recipes in the tree, or for an amount or factor out of range.
+    missing one propagates. Sub-recipes are taken as stored: a line's variant is not applied (resolve
+    the tree and use ``scale_resolved`` for that). Raises SubRecipeCycleError for a recipe that contains
+    itself, and ScalingError for sub-recipes nested more than MAX_SUB_RECIPE_DEPTH levels deep, for more
+    than MAX_SUB_RECIPE_NODES recipes in the tree, or for an amount or factor out of range.
     """
     _require_positive_finite(factor, 'scale factor')
-    return _scale_node(recipe, factor, None, load, leavening_ingredient_ids, (), [0])
+    return scale_resolved(
+        _load_tree(recipe, None, load, TreeWalk(), ()), factor, leavening_ingredient_ids=leavening_ingredient_ids
+    )
 
 
-def _scale_node(
-    recipe: Recipe,
-    factor: float | None,
-    line_id: str | None,
-    load: Callable[[str], Recipe],
-    leavening_ids: Collection[str],
-    path: tuple[str, ...],
-    count: list[int],
-) -> ScaledTree:
-    # Saving refuses cycles; checking again keeps a bad database from recursing without end.
-    if recipe.id in path:
-        raise SubRecipeCycleError(f'recipe {recipe.title!r} contains itself through its sub-recipes')
-    if len(path) > MAX_SUB_RECIPE_DEPTH:
-        raise ScalingError(f'sub-recipes are nested too deep (more than {MAX_SUB_RECIPE_DEPTH} levels)')
-    # Without cycles a tree is still finite but can fan out: 10 levels of 2 lines each is 2047 recipes.
-    count[0] += 1
-    if count[0] > MAX_SUB_RECIPE_NODES:
-        raise ScalingError(f'too many sub-recipes to scale (more than {MAX_SUB_RECIPE_NODES} in one tree)')
-    path = (*path, recipe.id)
-    subs = {line.id: load(line.sub_recipe_id) for line in recipe.lines if line.sub_recipe_id is not None}
-    # A line's factor is taken against its sub-recipe as loaded, so the line carries that yield too.
+def _load_tree(
+    recipe: Recipe, line_id: str | None, load: Callable[[str], Recipe], walk: TreeWalk, path: tuple[str, ...]
+) -> _Loaded:
+    path = walk.enter(recipe, path)
+    subs = tuple(
+        _load_tree(load(line.sub_recipe_id), line.id, load, walk, path)
+        for line in recipe.lines
+        if line.sub_recipe_id is not None
+    )
+    return _Loaded(line_id, recipe, subs)
+
+
+def scale_resolved(tree: RecipeNode, factor: float, *, leavening_ingredient_ids: Collection[str]) -> ScaledTree:
+    """Scale a recipe tree whose sub-recipes are already found (``resolution.resolve``) as ``scale_tree`` scales.
+
+    Each sub-recipe is scaled by its parent's factor times its line's factor, taken against the yield of
+    the sub-recipe in the tree. Raises ScalingError for an amount or factor out of range.
+    """
+    _require_positive_finite(factor, 'scale factor')
+    return _scale_node(tree, factor, leavening_ingredient_ids)
+
+
+def _scale_node(node: RecipeNode, factor: float | None, leavening_ids: Collection[str]) -> ScaledTree:
+    subs = {sub.line_id: sub for sub in node.sub_recipes}
+    # A line's factor is taken against its sub-recipe as found, so the line carries that yield too.
     lines = tuple(
         replace(
-            line, sub_recipe_yield_quantity=subs[line.id].yield_quantity, sub_recipe_yield_unit=subs[line.id].yield_unit
+            line,
+            sub_recipe_yield_quantity=subs[line.id].recipe.yield_quantity,
+            sub_recipe_yield_unit=subs[line.id].recipe.yield_unit,
         )
         if line.id in subs
         else line
-        for line in recipe.lines
+        for line in node.recipe.lines
     )
-    recipe = replace(recipe, lines=lines)
+    recipe = replace(node.recipe, lines=lines)
     if factor is None:
         scaled, flags = recipe, []  # size unknown: shown as stored; the line above it is already flagged
     else:
@@ -399,10 +463,10 @@ def _scale_node(
                 child_factor = factor * line_factor
                 if not (child_factor > 0 and math.isfinite(child_factor)):
                     raise ScalingError(
-                        f'the factor for sub-recipe {subs[line.id].title!r} is out of range ({child_factor!r})'
+                        f'the factor for sub-recipe {subs[line.id].recipe.title!r} is out of range ({child_factor!r})'
                     )
-        nodes.append(_scale_node(subs[line.id], child_factor, line.id, load, leavening_ids, path, count))
-    return ScaledTree(line_id, scaled, factor, _in_recipe_order(flags, lines), tuple(nodes))
+        nodes.append(_scale_node(subs[line.id], child_factor, leavening_ids))
+    return ScaledTree(node.line_id, scaled, factor, _in_recipe_order(flags, lines), tuple(nodes), node.variant_id)
 
 
 def _line_factor(line: IngredientLine) -> float | None:
