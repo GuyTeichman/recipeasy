@@ -1,4 +1,4 @@
-"""Migration 0005 (#95): the `step_photo` table, and a version-4 database with data upgrading to it.
+"""Migration 0006 (#95): the `step_photo` table, and a version-4 database with data upgrading to it.
 
 State is built with plain INSERTs of invented sample data, on a fully migrated database or, for the upgrade,
 on one migrated with only the migrations shipped by version 4.
@@ -54,8 +54,8 @@ def insert_photo(conn, step_id, position, path, caption=None) -> str:
 # ---- upgrade ----
 
 
-def test_0005_upgrades_a_version_4_database_and_keeps_its_recipes(tmp_path):
-    # Plain SQL, as version 4 wrote it: today's repository already reads the version-5 table.
+def test_0006_upgrades_a_version_4_database_and_keeps_its_recipes(tmp_path):
+    # Plain SQL, as version 4 wrote it: today's repository already reads the version-6 table.
     conn = migrated_to_version_4(tmp_path)
     tart, whisk, fold = new_id(), new_id(), new_id()
     conn.execute('INSERT INTO recipe (id, title, photo) VALUES (?, ?, ?)', (tart, 'Quince tart', PHOTO_A))
@@ -65,9 +65,9 @@ def test_0005_upgrades_a_version_4_database_and_keeps_its_recipes(tmp_path):
     )
     conn.execute('INSERT INTO step_input (recipe_id, step_id, from_step_id) VALUES (?, ?, ?)', (tart, fold, whisk))
 
-    assert db.migrate(conn) == [5]
+    assert db.migrate(conn) == [5, 6]  # 0005 variants, 0006 step photos
 
-    assert db.schema_version(conn) == 5
+    assert db.schema_version(conn) == 6
     assert conn.execute('PRAGMA foreign_key_check').fetchall() == []
     loaded = repo.get_recipe(conn, tart)
     assert [step.text for step in loaded.steps] == ['Whisk the whites.', 'Fold.']

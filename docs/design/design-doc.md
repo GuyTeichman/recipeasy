@@ -20,7 +20,7 @@ A single-user recipe store built around a structured data model: recipes compose
 
 **Assumed out of scope for now**
 
-- Multiple users, sharing, or public access.
+- Multiple users, sharing, or public access. Later, others on the home network may get access behind a login (#10, #47); public access stays out.
 - Meal planning, shopping lists, and nutrition data.
 - A native mobile app; a web app installable on the phone covers access.
 
@@ -38,7 +38,8 @@ A single-user recipe store built around a structured data model: recipes compose
 | Search | By tags or free text |
 | Filters | Include or exclude tags, ingredient types, and similar |
 | Metadata | Optional photo, work time, total time, and complexity |
-| Access | Phone and computer |
+| Access | Phone and computer; one user for now, others on the home network later, behind a login (#10) |
+| Offline | The app and every recipe open without a connection; recipes drafted or edited offline are kept on the phone and uploaded on the home network (#9, #51, #106) |
 | Safety | Security, backups, and safe handling of imported content |
 | Future | Recipe flow chart in the style of Cooking for Engineers |
 
@@ -53,7 +54,7 @@ Recipes are stored once as a base; variants are stored as patches; a separate re
 | Ingredient | Name, aliases, density (g/ml), weight per item, category, diet and allergen flags | Shared across recipes; the basis for conversion and derived tags |
 | Ingredient category | Name, parent | Small hierarchy, e.g. dairy > butter, nuts > walnut |
 | Step | Action text, inputs (ingredient lines and/or earlier steps), duration, temperature, up to 6 photos (each with an optional caption) | Inputs are optional; a plain-text step is valid. Photos belong to the step: they survive edits and reordering, and go when the step goes |
-| Variant | Base recipe, name, list of patch operations, status (ok / needs review) | Never a copy of the base |
+| Variant | Base recipe, name, patch format version, list of patch operations, status (ok / needs review) | Never a copy of the base; name unique per base |
 | Tag | Name, kind (type, diet, cuisine, occasion) | Manual tags attach to a recipe; a variant can add or remove them |
 | Resolved recipe | One row per base and per named variant: final ingredient list, derived tags, searchable text, times | Rebuilt on change; the only thing search reads |
 | Import job | Source (URL or file), original artefact, extracted draft, status | Keeps the original for side-by-side review |
@@ -62,10 +63,13 @@ Recipes are stored once as a base; variants are stored as patches; a separate re
 
 - Replace, add, remove, or rescale an ingredient line.
 - Switch which variant of a sub-recipe a line uses.
-- Edit, add, or remove a step. A step replaced or removed takes its photos with it; "override photo" is the recipe photo only.
-- Add or remove a manual tag; override time, complexity, or photo.
+- Edit, add, or remove a step. A step replaced or removed takes its photos with it.
+- Add or remove a manual tag; override time or complexity. A variant photo comes later, with the variant
+  owning its file (ADR-0003).
 
-Patches target line and step ids, not positions, so reordering the base does not break them.
+Patches target line and step ids, not positions, so reordering the base does not break them. The
+operations are stored as a JSON array with a patch format version (now 1); the exact format, its
+validation and its upgrade path are in [ADR-0003](../adr/0003-variant-patch-format.md).
 
 ## Units and scaling
 
@@ -104,11 +108,23 @@ A variant is resolved by applying its patch to the base, then resolving each sub
 - A variant of the parent can switch sub-variants, so a vegan layer cake is the vegan sponge plus the vegan buttercream.
 - Saving is refused if it would make a recipe contain itself, directly or through sub-recipes.
 - Only named variants are resolved and indexed, not every possible combination.
-- Variants patch a base only, not another variant, to keep resolution simple. This can be relaxed later.
+- Variants patch a base only, not another variant, to keep resolution simple (decided in #12). A variant
+  stores its base recipe's id; a later, nullable base-variant id could allow chaining without changing
+  the patch operations.
+- A line that names a sub-recipe's variant must name a variant of that sub-recipe.
+- Deleting a base that has variants is refused, naming them, as is deleting a variant a recipe line
+  uses, or a recipe or ingredient a variant's patch uses; delete or switch those first. Nothing is
+  deleted along with it.
+- A line a patch adds or replaces obeys the same rules as a recipe's own lines, and cannot make the
+  variant contain its own base. Saving is also refused if a recipe would contain itself through a variant
+  a line chooses (what its patch adds or switches to).
+- Rescaling a line in a patch works like scaling: a range ("2–3 eggs") scales at both ends.
 
 **Stale patches**
 
 - If a base edit removes a line or step that a patch targets, the variant is marked "needs review".
+  Applying a patch skips any operation whose target is gone (a line, step, tag or sub-recipe variant)
+  and reports it; the rest of the patch still applies.
 - A variant in that state stays visible but its diet and allergen tags are hidden until it is fixed.
 
 ## Search and filtering
@@ -295,11 +311,11 @@ The build runs in five phases, each usable on its own. Open questions are tracke
 **Open questions**
 
 - [x] Which language is most comfortable: Python, TypeScript, or either? → Python (ADR-0001)
-- [ ] Is there an always-on device at home, or should this run on a rented server? (#8)
-- [ ] Does it need to work offline in the kitchen, or is a connection always available? (#9)
-- [ ] Is anyone else going to use it, even read-only? (#10)
+- [x] Is there an always-on device at home, or should this run on a rented server? (#8) → at home: the author's PC or a Raspberry Pi, on the private network only; no remote editing, with local drafts on the phone uploaded at home (ADR-0004)
+- [x] Does it need to work offline in the kitchen, or is a connection always available? (#9) → yes: the app and all recipes open offline, read-only; edits need a connection (#51)
+- [x] Is anyone else going to use it, even read-only? (#10) → not for now: one user, from a PC and a phone. Later, others on the home network, with a login (#47)
 - [x] Which diet and allergen tags matter enough to derive automatically? (#11) → see [Derived tags](#derived-tags)
-- [ ] Should a variant be able to build on another variant? (#12)
+- [x] Should a variant be able to build on another variant? (#12) → not for now: a variant patches a base only (ADR-0003)
 - [x] Front end: SvelteKit or React? (#7) — **React** (TypeScript, Vite); see ADR-0001.
 
 **Build phases**
