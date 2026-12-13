@@ -11,6 +11,7 @@ import pytest
 from recipeasy.domain.recipe import IngredientLine, Recipe, Step
 from recipeasy.domain.scaling import (
     MAX_SUB_RECIPE_DEPTH,
+    MAX_SUB_RECIPE_NODES,
     FlagReason,
     FlagTarget,
     ScaledTree,
@@ -119,6 +120,18 @@ LOAD = library(pound_cake(), buttercream())
 
 def by_id(recipe: Recipe) -> dict[str, IngredientLine]:
     return {ln.id: ln for ln in recipe.lines}
+
+
+def flags_on(tree: ScaledTree, target_id: str) -> tuple[ScalingFlag, ...]:
+    return tuple(flag for flag in tree.flags if flag.target_id == target_id)
+
+
+def every_flag(tree: ScaledTree):
+    """(recipe id, flag) for the whole tree: this level first, then each sub-recipe depth first."""
+    for flag in tree.flags:
+        yield tree.recipe.id, flag
+    for node in tree.sub_recipes:
+        yield from every_flag(node)
 
 
 def child(tree: ScaledTree, line_id: str) -> ScaledTree:
@@ -252,7 +265,7 @@ def test_layer_cake_at_one_and_a_half():
 
 def test_every_flag_in_the_tree_names_its_recipe():
     tree = scale_tree(layer_cake(), 1.5, LOAD, leavening_ingredient_ids=LEAVENERS)
-    assert [(recipe_id, flag.reason) for recipe_id, flag in tree.all_flags()] == [
+    assert [(recipe_id, flag.reason) for recipe_id, flag in every_flag(tree)] == [
         ('r-layer', FlagReason.STEP_NEEDS_REVIEW),
         ('r-pound', FlagReason.LEAVENING),
         ('r-pound', FlagReason.TIN_SIZE),
@@ -265,7 +278,7 @@ def test_every_flag_in_the_tree_names_its_recipe():
 def test_each_sub_recipe_tin_surfaces():
     cream_in_a_tin = replace(buttercream(), tin_size='piping bag')
     tree = scale_tree(layer_cake(), 1.5, library(pound_cake(), cream_in_a_tin), leavening_ingredient_ids=LEAVENERS)
-    tins = [(recipe_id, flag.target_id) for recipe_id, flag in tree.all_flags() if flag.reason is FlagReason.TIN_SIZE]
+    tins = [(recipe_id, flag.target_id) for recipe_id, flag in every_flag(tree) if flag.reason is FlagReason.TIN_SIZE]
     assert tins == [('r-pound', 'r-pound'), ('r-cream', 'r-cream')]
 
 
@@ -414,7 +427,7 @@ def test_sub_recipe_without_a_yield_is_shown_unscaled_and_flagged():
     tree = scale_tree(layer_cake(), 1.5, library(pound_cake(), no_yield), leavening_ingredient_ids=LEAVENERS)
     # The line itself is still an amount, and scales as one: 400 g x 1.5 = 600 g.
     assert by_id(tree.recipe)['l-cream'].quantity == approx(600)
-    assert tree.flags_for('l-cream') == (ScalingFlag(FlagTarget.LINE, 'l-cream', FlagReason.UNKNOWN_SUB_RECIPE_FACTOR),)
+    assert flags_on(tree, 'l-cream') == (ScalingFlag(FlagTarget.LINE, 'l-cream', FlagReason.UNKNOWN_SUB_RECIPE_FACTOR),)
     cream = child(tree, 'l-cream')
     assert cream.factor is None  # not guessed
     assert cream.recipe == no_yield  # shown exactly as stored
@@ -455,6 +468,60 @@ def test_sub_recipe_line_without_a_quantity_is_unscaled_and_flagged():
     recipe = replace(layer_cake(), lines=(replace(layer_cake().lines[0], quantity=None),))
     tree = scale_tree(recipe, 2, LOAD, leavening_ingredient_ids=LEAVENERS)
     assert child(tree, 'l-sponge').factor is None
-    assert tree.flags_for('l-sponge') == (
+    assert flags_on(tree, 'l-sponge') == (
         ScalingFlag(FlagTarget.LINE, 'l-sponge', FlagReason.UNKNOWN_SUB_RECIPE_FACTOR),
     )
+
+
+def test_more_sub_recipes_than_the_node_limit_is_refused():
+    # 1 top + 40 middles + 40 x 25 = 1000 leaves = 1041 recipes to scale: over the 1000 limit.
+    leaf = Recipe(id='r-leaf', title='Leaf')
+    middle = Recipe(id='r-mid', title='Middle', lines=tuple(sub(f'm-{i}', i, 1, 'x', leaf) for i in range(25)))
+    top = Recipe(id='r-top', title='Top', lines=tuple(sub(f't-{i}', i, 1, 'x', middle) for i in range(40)))
+    assert MAX_SUB_RECIPE_NODES == 1000
+    with pytest.raises(ScalingError, match='too many'):
+        scale_tree(top, 2, library(leaf, middle), leavening_ingredient_ids=LEAVENERS)
+
+
+def test_as_many_sub_recipes_as_the_node_limit_is_scaled():
+    # 1 top + 999 leaves = exactly 1000.
+    leaf = Recipe(id='r-leaf', title='Leaf')
+    top = Recipe(id='r-top', title='Top', lines=tuple(sub(f't-{i}', i, 1, 'x', leaf) for i in range(999)))
+    tree = scale_tree(top, 2, library(leaf), leavening_ingredient_ids=LEAVENERS)
+    assert len(tree.sub_recipes) == 999
+
+
+# --- factors out of range ------------------------------------------------------------------------
+
+
+def test_child_factor_that_underflows_to_zero_is_refused():
+    # 5e-324 (the smallest float) x 400/800 = 2.5e-324, which rounds to 0: no batch size to scale to.
+    with pytest.raises(ScalingError, match='out of range'):
+        scale_tree(layer_cake(), 5e-324, LOAD, leavening_ingredient_ids=LEAVENERS)
+
+
+def test_child_factor_that_overflows_is_refused():
+    huge = replace(layer_cake(), lines=(sub('l-sponge', 0, 1e306, 'x', pound_cake()),))
+    # 1000 x 1e306 = 1e309, beyond the largest float (about 1.8e308).
+    with pytest.raises(ScalingError, match='out of range'):
+        scale_tree(huge, 1000, LOAD, leavening_ingredient_ids=LEAVENERS)
+
+
+def test_scaled_amount_that_overflows_is_refused():
+    huge = Recipe(id='r-huge', title='Huge', lines=(ingredient('h-flour', 0, 1e306, 'g', 'flour'),))
+    with pytest.raises(ScalingError, match='out of range'):
+        scale(huge, 1000, leavening_ingredient_ids=LEAVENERS)
+
+
+def test_yield_that_overflows_is_refused():
+    huge = Recipe(id='r-huge', title='Huge', yield_quantity=1e306, yield_unit='g')
+    with pytest.raises(ScalingError, match='out of range'):
+        scale(huge, 1000, leavening_ingredient_ids=LEAVENERS)
+
+
+def test_line_factor_that_cannot_be_computed_for_any_reason_is_flagged_not_raised():
+    # A negative quantity cannot be saved; sub_recipe_factor refuses it with a plain ValueError.
+    recipe = replace(layer_cake(), lines=(replace(layer_cake().lines[1], quantity=-400),))
+    tree = scale_tree(recipe, 2, LOAD, leavening_ingredient_ids=LEAVENERS)
+    assert child(tree, 'l-cream').factor is None
+    assert ScalingFlag(FlagTarget.LINE, 'l-cream', FlagReason.UNKNOWN_SUB_RECIPE_FACTOR) in tree.flags

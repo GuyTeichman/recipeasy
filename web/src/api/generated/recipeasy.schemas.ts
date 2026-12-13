@@ -479,8 +479,8 @@ export type LookupIngredientParams = {
 export type GetScaledRecipeParams = {
   /**
    * Scale factor: 1.5 makes one and a half times
+   * @minimum 0.001
    * @maximum 1000
-   * @exclusiveMinimum 0
    */
   factor: number;
 };

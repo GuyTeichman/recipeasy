@@ -135,7 +135,7 @@ def test_factor_is_required(client, layer_cake):
     assert client.get(f'/api/recipes/{cake["id"]}/scaled').status_code == 422
 
 
-@pytest.mark.parametrize('factor', ['0', '-1', 'inf', 'nan', 'abc', '1001'])
+@pytest.mark.parametrize('factor', ['0', '-1', 'inf', 'nan', 'abc', '1001', '0.0009', '5e-324'])
 def test_factor_must_be_positive_finite_and_bounded(client, layer_cake, factor):
     cake, _, _ = layer_cake
     response = client.get(f'/api/recipes/{cake["id"]}/scaled', params={'factor': factor})
@@ -158,3 +158,22 @@ def test_sub_recipes_nested_too_deep_is_409(client):
     response = client.get(f'/api/recipes/{recipe["id"]}/scaled', params={'factor': 2})
     assert response.status_code == 409
     assert 'deep' in response.json()['detail']
+
+
+@pytest.mark.parametrize('factor', [0.001, 1000])
+def test_factor_bounds_are_allowed(client, layer_cake, factor):
+    cake, _, _ = layer_cake
+    assert client.get(f'/api/recipes/{cake["id"]}/scaled', params={'factor': factor}).status_code == 200
+
+
+def test_amounts_out_of_range_are_409_not_500(client, layer_cake):
+    _, pound, _ = layer_cake
+    huge = post(
+        client,
+        '/api/recipes',
+        {'title': 'Huge', 'lines': [{'sub_recipe_id': pound['id'], 'quantity': 1e306, 'unit': 'x'}]},
+    )
+    # 1e306 x 1000 = 1e309: more than a float holds.
+    response = client.get(f'/api/recipes/{huge["id"]}/scaled', params={'factor': 1000})
+    assert response.status_code == 409
+    assert 'out of range' in response.json()['detail']

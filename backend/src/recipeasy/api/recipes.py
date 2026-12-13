@@ -404,6 +404,7 @@ class ScaledRecipeOut(BaseModel):
         )
 
 
+MIN_SCALE_FACTOR = 0.001
 MAX_SCALE_FACTOR = 1000
 
 
@@ -433,13 +434,17 @@ def get_scaled_recipe(
     factor: Annotated[
         float,
         Query(
-            gt=0, le=MAX_SCALE_FACTOR, allow_inf_nan=False, description='Scale factor: 1.5 makes one and a half times'
+            ge=MIN_SCALE_FACTOR,
+            le=MAX_SCALE_FACTOR,
+            allow_inf_nan=False,
+            description='Scale factor: 1.5 makes one and a half times',
         ),
     ],
 ) -> ScaledRecipeOut:
     """Read a recipe scaled by `factor`, each sub-recipe scaled by its share, with what needs a cook's review.
 
-    Nothing is stored. 409 if sub-recipes are nested too deep to follow.
+    Nothing is stored. 409 if sub-recipes are nested too deep or too many to follow, or if a scaled amount
+    or factor is out of range.
     """
     try:
         tree = repo.scale_recipe(conn, recipe_id, factor)

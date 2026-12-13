@@ -2343,7 +2343,8 @@ export const getGetScaledRecipeUrl = (recipeId: string, params: GetScaledRecipeP
 /**
  * Read a recipe scaled by `factor`, each sub-recipe scaled by its share, with what needs a cook's review.
  *
- * Nothing is stored. 409 if sub-recipes are nested too deep to follow.
+ * Nothing is stored. 409 if sub-recipes are nested too deep or too many to follow, or if a scaled amount
+ * or factor is out of range.
  * @summary Get Scaled Recipe
  */
 export const getScaledRecipe = async (
@@ -2418,7 +2419,8 @@ export type GetScaledRecipeQueryError = globalThis.Error & {
 /**
  * Read a recipe scaled by `factor`, each sub-recipe scaled by its share, with what needs a cook's review.
  *
- * Nothing is stored. 409 if sub-recipes are nested too deep to follow.
+ * Nothing is stored. 409 if sub-recipes are nested too deep or too many to follow, or if a scaled amount
+ * or factor is out of range.
  * @summary Get Scaled Recipe
  */
 export function useGetScaledRecipe<
@@ -2446,7 +2448,8 @@ export function useGetScaledRecipe<
 /**
  * Read a recipe scaled by `factor`, each sub-recipe scaled by its share, with what needs a cook's review.
  *
- * Nothing is stored. 409 if sub-recipes are nested too deep to follow.
+ * Nothing is stored. 409 if sub-recipes are nested too deep or too many to follow, or if a scaled amount
+ * or factor is out of range.
  * @summary Get Scaled Recipe
  */
 export function useGetScaledRecipe<
@@ -2474,7 +2477,8 @@ export function useGetScaledRecipe<
 /**
  * Read a recipe scaled by `factor`, each sub-recipe scaled by its share, with what needs a cook's review.
  *
- * Nothing is stored. 409 if sub-recipes are nested too deep to follow.
+ * Nothing is stored. 409 if sub-recipes are nested too deep or too many to follow, or if a scaled amount
+ * or factor is out of range.
  * @summary Get Scaled Recipe
  */
 export function useGetScaledRecipe<
@@ -2494,7 +2498,8 @@ export function useGetScaledRecipe<
 /**
  * Read a recipe scaled by `factor`, each sub-recipe scaled by its share, with what needs a cook's review.
  *
- * Nothing is stored. 409 if sub-recipes are nested too deep to follow.
+ * Nothing is stored. 409 if sub-recipes are nested too deep or too many to follow, or if a scaled amount
+ * or factor is out of range.
  * @summary Get Scaled Recipe
  */
 export function useGetScaledRecipe<

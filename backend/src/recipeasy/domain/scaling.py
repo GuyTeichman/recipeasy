@@ -30,10 +30,13 @@ A sub-recipe line's factor (how many times it takes its sub-recipe) is ``sub_rec
 factor times its line's factor, and keeps its own flags. A sub-recipe whose factor cannot be worked
 out (no yield, or an amount its yield cannot be converted to) is never guessed: it is shown as
 stored, with factor None, and the line asking for it is flagged. Display rounding is #20's.
+
+A scaled number too large for a float, or a sub-recipe factor that is not a positive finite number
+(a tiny factor times a tiny share rounds to 0), raises ScalingError: there is nothing sensible to show.
 """
 
 import math
-from collections.abc import Callable, Collection, Iterator
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, replace
 from enum import StrEnum
 
@@ -46,6 +49,7 @@ __all__ = [
     'FlagTarget',
     'IncompatibleYieldError',
     'MAX_SUB_RECIPE_DEPTH',
+    'MAX_SUB_RECIPE_NODES',
     'MULTIPLE_UNIT',
     'NoYieldError',
     'ScaleResult',
@@ -64,6 +68,9 @@ MULTIPLE_UNIT = 'x'
 
 MAX_SUB_RECIPE_DEPTH = 16
 """How many levels of sub-recipes ``scale_tree`` follows below the top recipe before giving up."""
+
+MAX_SUB_RECIPE_NODES = 1000
+"""How many recipes ``scale_tree`` scales in one tree, the top one and every sub-recipe use counted."""
 
 
 # A counted result within this relative distance of a whole number is whole: 3 x (2/3) is 2.
@@ -134,6 +141,13 @@ def _require_positive_finite(value: float, what: str) -> None:
         raise ValueError(f'{what} must be positive and finite, got {value!r}')
 
 
+def _in_range(value: float) -> float:
+    """A scaled number, or ScalingError if it overflowed: infinity is not an amount anyone can weigh."""
+    if not math.isfinite(value):
+        raise ScalingError('a scaled amount is out of range: the factor is too large for this recipe')
+    return value
+
+
 def _is_whole(value: float) -> bool:
     return math.isclose(value, round(value), rel_tol=_WHOLE_TOLERANCE)
 
@@ -184,10 +198,10 @@ def _scale_line(
             if not _is_share_of_yield(line):
                 return line, [flag]
             counted = False  # a share of the sub-recipe's batch, which is scaled (and flagged) in its own right
-    quantity = line.quantity * factor
+    quantity = _in_range(line.quantity * factor)
     scaled_by = line.scaled_by * factor
     # Grams and millilitres are a fixed multiple of the line's quantity, so they scale with it.
-    normalised = None if line.normalised_quantity is None else line.normalised_quantity * factor
+    normalised = None if line.normalised_quantity is None else _in_range(line.normalised_quantity * factor)
     flags = []
     if (range_flag := _range_or_count_flag(line, quantity, scaled_by, counted=counted)) is not None:
         flags.append(range_flag)
@@ -211,7 +225,7 @@ def scale(recipe: Recipe, factor: float, *, leavening_ingredient_ids: Collection
     if recipe.tin_size is not None:
         flags.append(ScalingFlag(FlagTarget.RECIPE, recipe.id, FlagReason.TIN_SIZE))
     flags.extend(ScalingFlag(FlagTarget.STEP, step.id, FlagReason.STEP_NEEDS_REVIEW) for step in recipe.steps)
-    yield_quantity = None if recipe.yield_quantity is None else recipe.yield_quantity * factor
+    yield_quantity = None if recipe.yield_quantity is None else _in_range(recipe.yield_quantity * factor)
     scaled = replace(recipe, lines=tuple(lines), yield_quantity=yield_quantity)
     return ScaleResult(scaled, factor, tuple(flags))
 
@@ -287,17 +301,6 @@ class ScaledTree:
     flags: tuple[ScalingFlag, ...]
     sub_recipes: tuple['ScaledTree', ...]
 
-    def flags_for(self, target_id: str) -> tuple[ScalingFlag, ...]:
-        """This level's flags on one line, step or recipe."""
-        return tuple(flag for flag in self.flags if flag.target_id == target_id)
-
-    def all_flags(self) -> Iterator[tuple[str, ScalingFlag]]:
-        """Every flag in the tree with the id of the recipe it belongs to: this level first, then depth first."""
-        for flag in self.flags:
-            yield self.recipe.id, flag
-        for node in self.sub_recipes:
-            yield from node.all_flags()
-
 
 def scale_tree(
     recipe: Recipe,
@@ -310,10 +313,11 @@ def scale_tree(
 
     `load` returns a sub-recipe by id (a mapping's ``__getitem__`` will do); whatever it raises for a
     missing one propagates. Raises SubRecipeCycleError for a recipe that contains itself, and
-    ScalingError for sub-recipes nested more than MAX_SUB_RECIPE_DEPTH levels deep.
+    ScalingError for sub-recipes nested more than MAX_SUB_RECIPE_DEPTH levels deep, for more than
+    MAX_SUB_RECIPE_NODES recipes in the tree, or for an amount or factor out of range.
     """
     _require_positive_finite(factor, 'scale factor')
-    return _scale_node(recipe, factor, None, load, leavening_ingredient_ids, ())
+    return _scale_node(recipe, factor, None, load, leavening_ingredient_ids, (), [0])
 
 
 def _scale_node(
@@ -323,12 +327,17 @@ def _scale_node(
     load: Callable[[str], Recipe],
     leavening_ids: Collection[str],
     path: tuple[str, ...],
+    count: list[int],
 ) -> ScaledTree:
     # Saving refuses cycles; checking again keeps a bad database from recursing without end.
     if recipe.id in path:
         raise SubRecipeCycleError(f'recipe {recipe.title!r} contains itself through its sub-recipes')
     if len(path) > MAX_SUB_RECIPE_DEPTH:
         raise ScalingError(f'sub-recipes are nested too deep (more than {MAX_SUB_RECIPE_DEPTH} levels)')
+    # Without cycles a tree is still finite but can fan out: 10 levels of 2 lines each is 2047 recipes.
+    count[0] += 1
+    if count[0] > MAX_SUB_RECIPE_NODES:
+        raise ScalingError(f'too many sub-recipes to scale (more than {MAX_SUB_RECIPE_NODES} in one tree)')
     path = (*path, recipe.id)
     subs = {line.id: load(line.sub_recipe_id) for line in recipe.lines if line.sub_recipe_id is not None}
     # A line's factor is taken against its sub-recipe as loaded, so the line carries that yield too.
@@ -357,7 +366,11 @@ def _scale_node(
                 flags.append(ScalingFlag(FlagTarget.LINE, line.id, FlagReason.UNKNOWN_SUB_RECIPE_FACTOR))
             else:
                 child_factor = factor * line_factor
-        nodes.append(_scale_node(subs[line.id], child_factor, line.id, load, leavening_ids, path))
+                if not (child_factor > 0 and math.isfinite(child_factor)):
+                    raise ScalingError(
+                        f'the factor for sub-recipe {subs[line.id].title!r} is out of range ({child_factor!r})'
+                    )
+        nodes.append(_scale_node(subs[line.id], child_factor, line.id, load, leavening_ids, path, count))
     return ScaledTree(line_id, scaled, factor, _in_recipe_order(flags, lines), tuple(nodes))
 
 
@@ -372,7 +385,7 @@ def _line_factor(line: IngredientLine) -> float | None:
             yield_quantity=line.sub_recipe_yield_quantity,
             yield_unit=line.sub_recipe_yield_unit,
         )
-    except ScalingError:
+    except ValueError:  # ScalingError (no yield, unconvertible unit) or a quantity that is not positive
         return None
 
 

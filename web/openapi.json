@@ -840,7 +840,7 @@
           "recipes"
         ],
         "summary": "Get Scaled Recipe",
-        "description": "Read a recipe scaled by `factor`, each sub-recipe scaled by its share, with what needs a cook's review.\n\nNothing is stored. 409 if sub-recipes are nested too deep to follow.",
+        "description": "Read a recipe scaled by `factor`, each sub-recipe scaled by its share, with what needs a cook's review.\n\nNothing is stored. 409 if sub-recipes are nested too deep or too many to follow, or if a scaled amount\nor factor is out of range.",
         "operationId": "get_scaled_recipe",
         "parameters": [
           {
@@ -859,7 +859,7 @@
             "schema": {
               "type": "number",
               "maximum": 1000,
-              "exclusiveMinimum": 0,
+              "minimum": 0.001,
               "description": "Scale factor: 1.5 makes one and a half times",
               "title": "Factor"
             },
