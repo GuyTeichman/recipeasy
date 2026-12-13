@@ -98,7 +98,7 @@ export function withRemoved<T extends { id: string }>(
     if (!removed.has(item.id)) return;
     let at = 0;
     for (let i = baseIndex - 1; i >= 0; i--) {
-      const found = result.findIndex((r) => r.id === base[i].id);
+      const found = result.findIndex((r) => r.id === base[i]!.id);
       if (found !== -1) {
         at = found + 1;
         break;

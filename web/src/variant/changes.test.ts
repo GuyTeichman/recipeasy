@@ -222,9 +222,9 @@ describe('describeStale', () => {
 
   it('shortens a long step text', () => {
     const text = 'Whisk the eggs with the sugar until pale, thick and tripled in volume.';
-    expect(
-      describeStale(stale({ op: 'remove_step', step_id: 's' }, 's'), names),
-    ).toBe('Removes a step the base no longer has.');
+    expect(describeStale(stale({ op: 'remove_step', step_id: 's' }, 's'), names)).toBe(
+      'Removes a step the base no longer has.',
+    );
     expect(
       describeStale(stale({ op: 'replace_step', step_id: 's', step: { text } }, 's'), names),
     ).toBe('Changes a step the base no longer has, to “Whisk the eggs with the sugar until pale…”');

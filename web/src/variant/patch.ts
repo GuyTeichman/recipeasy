@@ -32,14 +32,7 @@ export type Operation = NonNullable<VariantIn['operations']>[number];
 
 /** A change the patch format cannot carry. */
 export type Inexpressible =
-  | 'title'
-  | 'description'
-  | 'yield'
-  | 'tin_size'
-  | 'source'
-  | 'notes'
-  | 'line_order'
-  | 'step_order';
+  'title' | 'description' | 'yield' | 'tin_size' | 'source' | 'notes' | 'line_order' | 'step_order';
 
 export interface DiffInput {
   /** The base recipe as stored. */
@@ -197,9 +190,7 @@ export function diffToOperations(input: DiffInput): Diff {
   const previousFor = (id: string) =>
     live.filter(
       (op) =>
-        (op.op === 'replace_line' ||
-          op.op === 'rescale_line' ||
-          op.op === 'switch_sub_variant') &&
+        (op.op === 'replace_line' || op.op === 'rescale_line' || op.op === 'switch_sub_variant') &&
         op.line_id === id,
     );
   const previousAddLine = (id: string) =>
@@ -228,7 +219,7 @@ export function diffToOperations(input: DiffInput): Diff {
   draft.lines.forEach((line, index) => {
     const origin = `lines.${line.key}`;
     const id = lineIds.get(line.key)!;
-    const request = draftRequest.lines[index];
+    const request = draftRequest.lines[index]!; // toRequest keeps one line per draft line
     const before = initialLines.get(line.key);
     const untouched = before !== undefined && lineState(before) === lineState(line);
     const baseLine = baseLines.get(line.key);
@@ -292,7 +283,7 @@ export function diffToOperations(input: DiffInput): Diff {
   draft.steps.forEach((step, index) => {
     const origin = `steps.${step.key}`;
     const id = stepIds.get(step.key)!;
-    const request: StepRequest = draftRequest.steps[index];
+    const request: StepRequest = draftRequest.steps[index]!;
     const fields: StepFields = {
       text: request.text,
       duration_s: request.duration_s,

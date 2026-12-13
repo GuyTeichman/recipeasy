@@ -137,11 +137,19 @@ function diff(draft: RecipeDraft, overrides: Partial<DiffInput> = {}) {
   });
 }
 
-const editLine = (draft: RecipeDraft, key: string, patch: Partial<RecipeDraft['lines'][number]>) => ({
+const editLine = (
+  draft: RecipeDraft,
+  key: string,
+  patch: Partial<RecipeDraft['lines'][number]>,
+) => ({
   ...draft,
   lines: draft.lines.map((l) => (l.key === key ? { ...l, ...patch } : l)),
 });
-const editStep = (draft: RecipeDraft, key: string, patch: Partial<RecipeDraft['steps'][number]>) => ({
+const editStep = (
+  draft: RecipeDraft,
+  key: string,
+  patch: Partial<RecipeDraft['steps'][number]>,
+) => ({
   ...draft,
   steps: draft.steps.map((s) => (s.key === key ? { ...s, ...patch } : s)),
 });
@@ -228,7 +236,7 @@ describe('diffToOperations on a new variant', () => {
       ...emptyLine(),
       item: { kind: 'ingredient' as const, id: 'i-salt', name: 'salt' },
     };
-    const lines = [salt, start.lines[0], nibs, zest, ...start.lines.slice(1)];
+    const lines = [salt, start.lines[0]!, nibs, zest, ...start.lines.slice(1)];
     const result = diff({ ...start, lines });
     expect(result.operations).toEqual([
       { op: 'add_line', after_line_id: null, line: { id: 'n1', ingredient_id: 'i-salt' } },
@@ -243,11 +251,7 @@ describe('diffToOperations on a new variant', () => {
         line: { id: 'n3', quantity_text: '1', unit: 'piece', ingredient_id: 'i-zest' },
       },
     ]);
-    expect(result.origins).toEqual([
-      `lines.${salt.key}`,
-      `lines.${nibs.key}`,
-      `lines.${zest.key}`,
-    ]);
+    expect(result.origins).toEqual([`lines.${salt.key}`, `lines.${nibs.key}`, `lines.${zest.key}`]);
   });
 
   it('cannot express moving the base lines: no operation, but it says so', () => {
@@ -344,10 +348,7 @@ describe('diffToOperations on a new variant', () => {
   it('removes a base tag and adds a tag by the id the page found for it', () => {
     const start = baseDraft();
     const vegan = { ...emptyTag(), name: 'Vegan', kind: 'other' as const };
-    const result = diff(
-      { ...start, tags: [vegan] },
-      { tagIds: new Map([[vegan.key, 't-vegan']]) },
-    );
+    const result = diff({ ...start, tags: [vegan] }, { tagIds: new Map([[vegan.key, 't-vegan']]) });
     expect(result.operations).toEqual([
       { op: 'remove_tag', tag_id: 't-biscuit' },
       { op: 'add_tag', tag_id: 't-vegan' },
@@ -377,7 +378,7 @@ describe('diffToOperations on a new variant', () => {
 
   it('switches a sub-recipe line to a variant of its sub-recipe', () => {
     const start = baseDraft();
-    const curd = start.lines[3];
+    const curd = start.lines[3]!;
     const draft = editLine(start, 'l-curd', { item: { ...curd.item!, variantId: 'v-lime' } });
     expect(diff(draft).operations).toEqual([
       { op: 'switch_sub_variant', line_id: 'l-curd', variant_id: 'v-lime' },
@@ -412,7 +413,12 @@ describe('diffToOperations on a new variant', () => {
       ...emptyLine(),
       quantityText: '½',
       unit: 'x',
-      item: { kind: 'recipe' as const, id: 'r-jam', name: 'Raspberry jam', variantId: 'v-seedless' },
+      item: {
+        kind: 'recipe' as const,
+        id: 'r-jam',
+        name: 'Raspberry jam',
+        variantId: 'v-seedless',
+      },
     };
     expect(diff({ ...start, lines: [...start.lines, jam] }).operations).toEqual([
       {
@@ -470,7 +476,13 @@ const veganOps: Operation[] = [
   {
     op: 'add_line',
     after_line_id: 'l-flour',
-    line: { id: 'a-oil', quantity_text: '1 tbsp', quantity: 1, unit: 'tbsp', ingredient_id: 'i-oil' },
+    line: {
+      id: 'a-oil',
+      quantity_text: '1 tbsp',
+      quantity: 1,
+      unit: 'tbsp',
+      ingredient_id: 'i-oil',
+    },
   },
   { op: 'remove_tag', tag_id: 't-biscuit' },
   { op: 'set_meta', complexity: 3 },
@@ -483,12 +495,12 @@ function veganResolved(): RecipeOut {
     ...base,
     tags: [],
     lines: [
-      base.lines[0],
+      base.lines[0]!,
       line('a-oil', 'oil', { quantity_text: '1 tbsp', quantity: 1, unit: 'tbsp' }),
       line('l-butter', 'margarine', { prep_note: null }),
       // 50 g x 0.5: the quantity moves, the typed text stays.
-      { ...base.lines[2], quantity: 25, normalised_quantity: 25, scaled_by: 0.5 },
-      base.lines[3],
+      { ...base.lines[2]!, quantity: 25, normalised_quantity: 25, scaled_by: 0.5 },
+      base.lines[3]!,
     ],
   };
 }
@@ -507,7 +519,13 @@ describe('draftFromResolved', () => {
     const sugar = draft.lines.find((l) => l.key === 'l-sugar')!;
     // 25 / 0.5 = 50, which "50 g" reads as.
     expect(sugar.known).toEqual({ quantityText: '50 g', quantity: 50 });
-    expect(draft.lines.map((l) => l.key)).toEqual(['l-flour', 'a-oil', 'l-butter', 'l-sugar', 'l-curd']);
+    expect(draft.lines.map((l) => l.key)).toEqual([
+      'l-flour',
+      'a-oil',
+      'l-butter',
+      'l-sugar',
+      'l-curd',
+    ]);
   });
 });
 
@@ -538,7 +556,13 @@ describe('diffToOperations on an existing variant', () => {
       {
         op: 'replace_line',
         line_id: 'l-sugar',
-        line: { quantity_text: '50 g', quantity: 50, unit: 'g', ingredient_id: 'i-sugar', prep_note: 'golden' },
+        line: {
+          quantity_text: '50 g',
+          quantity: 50,
+          unit: 'g',
+          ingredient_id: 'i-sugar',
+          prep_note: 'golden',
+        },
       },
       veganOps[1], // after the replacement, so it still halves the sugar
       veganOps[3],
@@ -591,7 +615,11 @@ describe('diffToOperations on an existing variant', () => {
 
   it('keeps the stale operations it is told to keep, at the end, and never carries one twice', () => {
     const gone: Operation = { op: 'remove_line', line_id: 'l-gone' };
-    const switchGone: Operation = { op: 'switch_sub_variant', line_id: 'l-curd', variant_id: 'v-deleted' };
+    const switchGone: Operation = {
+      op: 'switch_sub_variant',
+      line_id: 'l-curd',
+      variant_id: 'v-deleted',
+    };
     const previous = [...veganOps, gone, switchGone];
     const initial = draftFromResolved(veganResolved(), titles);
     const result = editDiff(initial, { previous, stale: new Set([5, 6]), keep: [gone] });
@@ -604,9 +632,9 @@ describe('tagsNeedingIds', () => {
   it('lists the tags not already stored under their key with that name and kind', () => {
     const start = baseDraft();
     const vegan = { ...emptyTag(), name: 'Vegan', kind: 'other' as const };
-    const renamed = { ...start.tags[0], name: 'Cookie' };
+    const renamed = { ...start.tags[0]!, name: 'Cookie' };
     const known = [{ id: 't-biscuit', name: 'Biscuit', kind: 'type' as const }];
-    expect(tagsNeedingIds([vegan, start.tags[0]], known)).toEqual({
+    expect(tagsNeedingIds([vegan, start.tags[0]!], known)).toEqual({
       ids: new Map([['t-biscuit', 't-biscuit']]),
       missing: [vegan],
     });
