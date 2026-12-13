@@ -652,3 +652,88 @@ def test_gallons_dl_cl_and_mg_convert_to_metric():
     assert text(3, 'cl', METRIC_WEIGHT, density=1.0) == '30 g'
     # 500 mg of a 1.42 g/ml honey = 0.352 ml -> '0.4 ml'
     assert text(500, 'mg', METRIC_VOLUME, density=1.42) == '0.4 ml'
+# --- sub-recipe multiples and free-text units --------------------------------------------------
+
+
+def sub_line(quantity, unit, text=None, yield_quantity=24, yield_unit='cookies'):
+    return IngredientLine(
+        id='l-sub',
+        position=0,
+        quantity_text=text,
+        quantity=quantity,
+        unit=unit,
+        sub_recipe_id='r-sub',
+        sub_recipe_yield_quantity=yield_quantity,
+        sub_recipe_yield_unit=yield_unit,
+    )
+
+
+@pytest.mark.parametrize(
+    ('quantity', 'factor', 'expected'),
+    [
+        (2, 1, '2\u00d7'),  # as typed: 2x
+        (2, 1.5, '3\u00d7'),  # 2 x 1.5 = 3x
+        (2, 1.25, '2.5\u00d7'),  # 2 x 1.25 = 2.5x
+        (1, 0.75, '0.75\u00d7'),  # a batch multiple is not a count: 0.75 stays 0.75, not ½ or 1
+        (1, 1 / 3, '0.33\u00d7'),  # 0.333... to 0.01
+        (1, 0.004, '<0.01\u00d7'),  # never shown as zero
+    ],
+)
+def test_multiple_shows_as_times(quantity, factor, expected):
+    line = sub_line(quantity, 'x', f'{quantity}')
+    assert line_text(scaled(line, factor) if factor != 1 else line) == expected
+
+
+@pytest.mark.parametrize('preference', list(DisplayPreference))
+def test_multiple_is_never_converted(preference):
+    assert line_text(scaled(sub_line(2, ' X ', '2'), 1.5), preference) == '3\u00d7'
+
+
+def test_tiny_multiple_is_less_than():
+    result = display_line(scaled(sub_line(1, 'x', '1'), 0.004), AS_ENTERED)
+    assert (result.amount, result.less_than) == (0.01, True)
+
+
+@pytest.mark.parametrize(
+    ('factor', 'expected'),
+    [
+        (1.5, '9 Cookies'),  # 6 x 1.5 = 9; the typed unit is kept as typed
+        (1.25, '7\u00bd Cookies'),  # 6 x 1.25 = 7.5, a count: whole or ½
+        (1.3, '8 Cookies'),  # 6 x 1.3 = 7.8, nearest whole or ½ is 8
+        (0.05, '\u00bd Cookies'),  # 6 x 0.05 = 0.3, nearer ½ than 0
+        (0.02, '<\u00bd Cookies'),  # 6 x 0.02 = 0.12 would round to 0: never shown as zero
+    ],
+)
+def test_scaled_free_text_share_of_a_yield_shows_its_count(factor, expected):
+    line = scaled(sub_line(6, 'Cookies', '6 Cookies'), factor)
+    assert line.scaled_by != 1  # scale() did scale it: "6 Cookies" is a share of a 24-cookie batch
+    assert line_text(line) == expected
+
+
+def test_unscaled_free_text_sub_recipe_line_still_cannot_be_displayed():
+    with pytest.raises(UnknownUnitError):
+        display_line(sub_line(6, 'Cookies', '6 Cookies'), AS_ENTERED)
+
+
+def test_x_on_an_ingredient_line_is_still_an_unknown_unit():
+    with pytest.raises(UnknownUnitError):
+        display_line(ingredient(2, 'x', '2 x'), AS_ENTERED)
+
+
+@pytest.mark.parametrize('unit', ['×', 'batch', 'Recipes', 'times', None, ' '])
+def test_spelled_or_bare_multiple_shows_as_times(unit):
+    # "½ batch" x 1.5 = 0.75x; a bare "½" on a sub-recipe line is a multiple too, not half a piece.
+    assert line_text(scaled(sub_line(0.5, unit, '½'), 1.5)) == '0.75×'
+
+
+# --- dual units: the parenthesised amount stored --------------------------------------------------
+
+
+def test_parenthesised_amount_stored_is_shown_from_the_quantity():
+    # "1 stick (113g)" stored as 113 g, x 2 = 226 g.
+    assert line_text(scaled(ingredient(113, 'g', '1 stick (113g)'), 2)) == '226 g'
+
+
+def test_leading_range_is_still_read_when_it_is_the_stored_amount():
+    # Stored as 2 cups: the range 1-2 cups is the stored amount; x 1.5 = 1½-3 cups.
+    assert line_text(scaled(ingredient(2, 'cup', '1-2 cups (475 ml)'), 1.5)) == '1½–3 cups'

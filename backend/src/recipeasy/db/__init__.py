@@ -34,6 +34,14 @@ class MigrationError(Exception):
     """A migration file is malformed or failed to apply; the database is left at its previous version."""
 
 
+class TransactionAbortedError(sqlite3.OperationalError):
+    """SQLite rolled back the whole transaction mid-block (INSERT OR ROLLBACK, SQLITE_FULL, …).
+
+    What the block wrote before the rollback is gone, and anything run after it autocommits
+    statement by statement, so the block is stopped rather than allowed to carry on.
+    """
+
+
 class SchemaTooNewError(MigrationError):
     """The database was migrated by a newer Recipeasy than this one; it is refused rather than touched."""
 
@@ -70,7 +78,15 @@ def connect(path: Path, *, check_same_thread: bool = True) -> sqlite3.Connection
 
 @contextmanager
 def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
-    """Run the block in one write transaction: commit if it finishes, roll back if it raises."""
+    """Run the block in one write transaction: commit if it finishes, roll back if it raises.
+
+    Inside a transaction that is already open, the block becomes a savepoint instead: it rolls back
+    only its own writes if it raises, and otherwise commits (or not) with the enclosing transaction.
+    So a repository function that uses this can also be called as one step of a larger save.
+    """
+    if conn.in_transaction:
+        yield from _savepoint(conn)
+        return
     # IMMEDIATE takes the write lock up front, so a concurrent writer waits on busy_timeout here
     # instead of failing half-way through the block.
     conn.execute('BEGIN IMMEDIATE')
@@ -80,6 +96,13 @@ def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
         if conn.in_transaction:
             conn.execute('ROLLBACK')
         raise
+    if not conn.in_transaction:
+        # Something in the block caught an error that had rolled the whole transaction back: its
+        # writes are gone, and any after it were autocommitted. Never report that as a commit.
+        raise TransactionAbortedError(
+            'the transaction was rolled back inside the block: its earlier writes are gone, and writes made after '
+            'the rollback may have been autocommitted'
+        )
     try:
         conn.execute('COMMIT')
     except BaseException:
@@ -88,6 +111,38 @@ def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
         if conn.in_transaction:
             conn.execute('ROLLBACK')
         raise
+
+
+def _savepoint(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
+    """The nested form of `transaction`: a savepoint inside the transaction already open."""
+    # Savepoint names may repeat; ROLLBACK TO and RELEASE act on the innermost one of that name,
+    # so a fixed name nests correctly to any depth.
+    conn.execute('SAVEPOINT nested')
+    try:
+        yield conn
+    except BaseException as exc:
+        if not conn.in_transaction:
+            if not isinstance(exc, Exception):
+                raise  # KeyboardInterrupt, SystemExit: never converted into something else
+            # An error SQLite answers with a full rollback (INSERT OR ROLLBACK, SQLITE_FULL, …) has
+            # ended the enclosing transaction too. Re-raising `exc` would let a caller that handles
+            # it carry on in autocommit, so raise something that says the transaction is gone.
+            raise TransactionAbortedError(
+                'the enclosing transaction was rolled back: its earlier writes are gone, and writes made after the '
+                'rollback may have been autocommitted'
+            ) from exc
+        try:
+            conn.execute('ROLLBACK TO nested')
+            conn.execute('RELEASE nested')
+        except BaseException as rollback_error:
+            raise rollback_error from exc  # keep the failure that started it in view
+        raise
+    if not conn.in_transaction:
+        raise TransactionAbortedError(
+            'the enclosing transaction was rolled back inside the nested block: its earlier writes are gone, and '
+            'writes made after the rollback may have been autocommitted'
+        )
+    conn.execute('RELEASE nested')
 
 
 def load_migrations(directory: Path = MIGRATIONS_DIR) -> list[Migration]:

@@ -8,6 +8,7 @@ from recipeasy import db
 from recipeasy.domain.catalogue import Ingredient, IngredientCategory, ItemSize, ItemWeight
 from recipeasy.domain.errors import CycleError, InUseError, InvalidFieldError, NameTakenError, NotFoundError
 from recipeasy.domain.names import name_key
+from recipeasy.repositories.lines import renormalise_lines
 
 _INGREDIENT_COLUMNS = 'id, name, category_id, density_g_per_ml, density_source, default_item_size, leavening'
 
@@ -25,6 +26,11 @@ def get_ingredient(conn: sqlite3.Connection, ingredient_id: str) -> Ingredient:
 def list_ingredients(conn: sqlite3.Connection) -> list[Ingredient]:
     """Return every ingredient, ordered by name key."""
     return _load_ingredients(conn, '', ())
+
+
+def leavening_ingredient_ids(conn: sqlite3.Connection) -> frozenset[str]:
+    """The ids of every ingredient marked as a leavening, for scaling to flag."""
+    return frozenset(row[0] for row in conn.execute('SELECT id FROM ingredient WHERE leavening'))
 
 
 def find_ingredient(conn: sqlite3.Connection, name: str) -> Ingredient | None:
@@ -66,7 +72,10 @@ def update_ingredient(conn: sqlite3.Connection, ingredient: Ingredient) -> Ingre
             (*_ingredient_values(ingredient)[1:], name_key(ingredient.name), ingredient.id),
         )
         _insert_owned_rows(conn, ingredient)
-    return get_ingredient(conn, ingredient.id)
+        stored = get_ingredient(conn, ingredient.id)
+        # Weights and the default size feed every line's grams: recompute them in this same transaction.
+        renormalise_lines(conn, stored)
+    return stored
 
 
 def delete_ingredient(conn: sqlite3.Connection, ingredient_id: str) -> None:

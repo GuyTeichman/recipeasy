@@ -1,3 +1,4 @@
+import contextlib
 import sqlite3
 import threading
 from pathlib import Path
@@ -118,6 +119,121 @@ def test_transaction_rolls_back_on_error(tmp_path):
         raise RuntimeError('boom')
     assert not conn.in_transaction
     assert conn.execute('SELECT count(*) FROM t').fetchone()[0] == 0
+
+
+def test_nested_transaction_commits_with_the_outer_one(tmp_path):
+    conn = connect(tmp_path / 'test.db')
+    conn.execute('CREATE TABLE t (x INTEGER)')
+    with db.transaction(conn):
+        conn.execute('INSERT INTO t VALUES (1)')
+        with db.transaction(conn):
+            conn.execute('INSERT INTO t VALUES (2)')
+        assert conn.in_transaction  # the inner block did not commit the outer transaction
+    assert not conn.in_transaction
+    assert [r[0] for r in connect(tmp_path / 'test.db').execute('SELECT x FROM t ORDER BY x')] == [1, 2]
+
+
+def test_failed_nested_transaction_undoes_only_its_own_writes(tmp_path):
+    conn = connect(tmp_path / 'test.db')
+    conn.execute('CREATE TABLE t (x INTEGER)')
+    with db.transaction(conn):
+        conn.execute('INSERT INTO t VALUES (1)')
+        with pytest.raises(RuntimeError), db.transaction(conn):
+            conn.execute('INSERT INTO t VALUES (2)')
+            raise RuntimeError('boom')
+        assert conn.in_transaction
+        conn.execute('INSERT INTO t VALUES (3)')
+    assert [r[0] for r in conn.execute('SELECT x FROM t ORDER BY x')] == [1, 3]
+
+
+def test_failing_outer_transaction_undoes_a_finished_nested_one(tmp_path):
+    conn = connect(tmp_path / 'test.db')
+    conn.execute('CREATE TABLE t (x INTEGER)')
+    with pytest.raises(RuntimeError), db.transaction(conn):
+        with db.transaction(conn):
+            conn.execute('INSERT INTO t VALUES (1)')
+        raise RuntimeError('boom')
+    assert not conn.in_transaction
+    assert conn.execute('SELECT count(*) FROM t').fetchone()[0] == 0
+
+
+def test_nested_block_that_loses_the_whole_transaction_raises_past_a_careless_caller(tmp_path):
+    # INSERT OR ROLLBACK rolls back the whole transaction, savepoint included. A caller catching
+    # the IntegrityError must not carry on writing in autocommit as if inside the transaction.
+    conn = connect(tmp_path / 'test.db')
+    conn.execute('CREATE TABLE t (x INTEGER UNIQUE)')
+    with pytest.raises(db.TransactionAbortedError) as error, db.transaction(conn):
+        conn.execute('INSERT INTO t VALUES (1)')
+        try:
+            with db.transaction(conn):
+                conn.execute('INSERT OR ROLLBACK INTO t VALUES (1)')
+        except sqlite3.IntegrityError:
+            pass
+        conn.execute('INSERT INTO t VALUES (2)')
+    assert isinstance(error.value.__cause__, sqlite3.IntegrityError)
+    assert not conn.in_transaction
+    assert conn.execute('SELECT count(*) FROM t').fetchone()[0] == 0
+
+
+def test_transaction_lost_inside_the_block_is_not_reported_as_committed(tmp_path):
+    conn = connect(tmp_path / 'test.db')
+    conn.execute('CREATE TABLE t (x INTEGER UNIQUE)')
+    with pytest.raises(db.TransactionAbortedError), db.transaction(conn):
+        conn.execute('INSERT INTO t VALUES (1)')
+        with contextlib.suppress(sqlite3.IntegrityError):
+            conn.execute('INSERT OR ROLLBACK INTO t VALUES (1)')
+    assert conn.execute('SELECT count(*) FROM t').fetchone()[0] == 0
+
+
+class _FailingRollbackConnection:
+    """Stands in for a connection whose ROLLBACK TO fails (sqlite3.Connection can't be patched)."""
+
+    in_transaction = True
+
+    def execute(self, sql):
+        if sql.startswith('ROLLBACK TO'):
+            raise sqlite3.OperationalError('disk I/O error')
+
+
+def test_failed_rollback_to_savepoint_keeps_the_original_error_as_its_cause():
+    with pytest.raises(sqlite3.OperationalError, match='disk I/O') as error:
+        with db.transaction(_FailingRollbackConnection()):
+            raise RuntimeError('the original failure')
+    assert isinstance(error.value.__cause__, RuntimeError)
+
+
+def test_nested_block_that_swallows_a_full_rollback_still_raises(tmp_path):
+    conn = connect(tmp_path / 'test.db')
+    conn.execute('CREATE TABLE t (x INTEGER UNIQUE)')
+    with pytest.raises(db.TransactionAbortedError), db.transaction(conn):
+        conn.execute('INSERT INTO t VALUES (1)')
+        with db.transaction(conn), contextlib.suppress(sqlite3.IntegrityError):
+            conn.execute('INSERT OR ROLLBACK INTO t VALUES (1)')
+        conn.execute('INSERT INTO t VALUES (2)')  # never reached
+    assert conn.execute('SELECT count(*) FROM t').fetchone()[0] == 0
+
+
+def test_aborted_transaction_says_later_writes_may_have_been_autocommitted(tmp_path):
+    conn = connect(tmp_path / 'test.db')
+    conn.execute('CREATE TABLE t (x INTEGER UNIQUE)')
+    with pytest.raises(db.TransactionAbortedError, match='may have been autocommitted'), db.transaction(conn):
+        conn.execute('INSERT INTO t VALUES (1)')
+        with contextlib.suppress(sqlite3.IntegrityError):
+            conn.execute('INSERT OR ROLLBACK INTO t VALUES (1)')
+        conn.execute('INSERT INTO t VALUES (2)')  # autocommitted: the transaction is gone
+    assert [r[0] for r in conn.execute('SELECT x FROM t')] == [2]
+
+
+def test_keyboard_interrupt_in_a_nested_block_is_not_converted(tmp_path):
+    conn = connect(tmp_path / 'test.db')
+    conn.execute('CREATE TABLE t (x INTEGER UNIQUE)')
+    with pytest.raises(KeyboardInterrupt), db.transaction(conn):
+        conn.execute('INSERT INTO t VALUES (1)')
+        with db.transaction(conn):
+            with contextlib.suppress(sqlite3.IntegrityError):
+                conn.execute('INSERT OR ROLLBACK INTO t VALUES (1)')  # the transaction is gone
+            raise KeyboardInterrupt
+    assert not conn.in_transaction
 
 
 # ---- loading migration files ----

@@ -25,12 +25,18 @@ import type {
   CategoryOut,
   CategoryReplace,
   ErrorMessage,
+  GetScaledRecipeParams,
   HTTPValidationError,
   Health200,
   IngredientIn,
   IngredientOut,
   IngredientReplace,
   LookupIngredientParams,
+  RecipeIn,
+  RecipeOut,
+  RecipeReplace,
+  RecipeSummaryOut,
+  ScaledRecipeOut,
 } from './recipeasy.schemas';
 
 const getHeaders = (
@@ -1679,3 +1685,842 @@ export const useDeleteCategory = <
 > => {
   return useMutation(getDeleteCategoryMutationOptions(options), queryClient);
 };
+
+export const getListRecipesUrl = () => {
+  return `/api/recipes`;
+};
+
+/**
+ * List every recipe, ordered by title, without lines and steps.
+ * @summary List Recipes
+ */
+export const listRecipes = async (options?: RequestInit): Promise<RecipeSummaryOut[]> => {
+  const res = await fetch(getListRecipesUrl(), {
+    ...options,
+    method: 'GET',
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: any; status?: number } = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: RecipeSummaryOut[] = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export const getListRecipesQueryKey = () => {
+  const queryKey = [`/api/recipes`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listRecipes>>,
+    globalThis.Error & { info?: unknown; status?: number }
+  >;
+};
+
+export const getListRecipesQueryOptions = <
+  TData = Awaited<ReturnType<typeof listRecipes>>,
+  TError = globalThis.Error & { info?: unknown; status?: number },
+>(options?: {
+  query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listRecipes>>, TError, TData>>;
+  fetch?: RequestInit;
+}) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListRecipesQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listRecipes>>> = ({ signal }) =>
+    listRecipes({ signal, ...fetchOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listRecipes>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listRecipes>>, TError> };
+};
+
+export type ListRecipesQueryResult = NonNullable<Awaited<ReturnType<typeof listRecipes>>>;
+export type ListRecipesQueryError = globalThis.Error & { info?: unknown; status?: number };
+
+/**
+ * List every recipe, ordered by title, without lines and steps.
+ * @summary List Recipes
+ */
+export function useListRecipes<
+  TData = Awaited<ReturnType<typeof listRecipes>>,
+  TError = globalThis.Error & { info?: unknown; status?: number },
+>(
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof listRecipes>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listRecipes>>,
+          TError,
+          Awaited<ReturnType<typeof listRecipes>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listRecipes>>, TError>;
+};
+/**
+ * List every recipe, ordered by title, without lines and steps.
+ * @summary List Recipes
+ */
+export function useListRecipes<
+  TData = Awaited<ReturnType<typeof listRecipes>>,
+  TError = globalThis.Error & { info?: unknown; status?: number },
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listRecipes>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listRecipes>>,
+          TError,
+          Awaited<ReturnType<typeof listRecipes>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listRecipes>>, TError>;
+};
+/**
+ * List every recipe, ordered by title, without lines and steps.
+ * @summary List Recipes
+ */
+export function useListRecipes<
+  TData = Awaited<ReturnType<typeof listRecipes>>,
+  TError = globalThis.Error & { info?: unknown; status?: number },
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listRecipes>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listRecipes>>, TError>;
+};
+/**
+ * List every recipe, ordered by title, without lines and steps.
+ * @summary List Recipes
+ */
+export function useListRecipes<
+  TData = Awaited<ReturnType<typeof listRecipes>>,
+  TError = globalThis.Error & { info?: unknown; status?: number },
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listRecipes>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listRecipes>>, TError>;
+} {
+  const queryOptions = getListRecipesQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listRecipes>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getCreateRecipeUrl = () => {
+  return `/api/recipes`;
+};
+
+/**
+ * Add a recipe; lines and steps get new ids, and each line's normalised quantity is computed.
+ * @summary Create Recipe
+ */
+export const createRecipe = async (
+  recipeIn: RecipeIn,
+  options?: RequestInit,
+): Promise<RecipeOut> => {
+  const res = await fetch(getCreateRecipeUrl(), {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(recipeIn),
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: RecipeOut; status?: number } = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: RecipeOut = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export const getCreateRecipeMutationKey = () => ['createRecipe'] as const;
+
+export const getCreateRecipeMutationOptions = <
+  TError = globalThis.Error & { info?: HTTPValidationError; status?: number },
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createRecipe>>,
+    TError,
+    CreateRecipeMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createRecipe>>,
+  TError,
+  CreateRecipeMutationVariables,
+  TContext
+> => {
+  const mutationKey = getCreateRecipeMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createRecipe>>,
+    CreateRecipeMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return createRecipe(data, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreateRecipeMutationResult = NonNullable<Awaited<ReturnType<typeof createRecipe>>>;
+export type CreateRecipeMutationBody = RecipeIn;
+export type CreateRecipeMutationError = globalThis.Error & {
+  info?: HTTPValidationError;
+  status?: number;
+};
+export type CreateRecipeMutationVariables = { data: RecipeIn };
+
+/**
+ * Add a recipe; lines and steps get new ids, and each line's normalised quantity is computed.
+ * @summary Create Recipe
+ */
+export const useCreateRecipe = <
+  TError = globalThis.Error & { info?: HTTPValidationError; status?: number },
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof createRecipe>>,
+      TError,
+      CreateRecipeMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof createRecipe>>,
+  TError,
+  CreateRecipeMutationVariables,
+  TContext
+> => {
+  return useMutation(getCreateRecipeMutationOptions(options), queryClient);
+};
+
+export const getGetRecipeUrl = (recipeId: string) => {
+  return `/api/recipes/${recipeId}`;
+};
+
+/**
+ * Read one recipe with its lines, steps and tags.
+ * @summary Get Recipe
+ */
+export const getRecipe = async (recipeId: string, options?: RequestInit): Promise<RecipeOut> => {
+  const res = await fetch(getGetRecipeUrl(recipeId), {
+    ...options,
+    method: 'GET',
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: RecipeOut; status?: number } = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: RecipeOut = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export const getGetRecipeQueryKey = (recipeId: string) => {
+  const queryKey = [`/api/recipes/${recipeId}`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getRecipe>>,
+    globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number }
+  >;
+};
+
+export const getGetRecipeQueryOptions = <
+  TData = Awaited<ReturnType<typeof getRecipe>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getRecipe>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetRecipeQueryKey(recipeId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getRecipe>>> = ({ signal }) =>
+    getRecipe(recipeId, { signal, ...fetchOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: recipeId !== null && recipeId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof getRecipe>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getRecipe>>, TError>;
+  };
+};
+
+export type GetRecipeQueryResult = NonNullable<Awaited<ReturnType<typeof getRecipe>>>;
+export type GetRecipeQueryError = globalThis.Error & {
+  info?: ErrorMessage | HTTPValidationError;
+  status?: number;
+};
+
+/**
+ * Read one recipe with its lines, steps and tags.
+ * @summary Get Recipe
+ */
+export function useGetRecipe<
+  TData = Awaited<ReturnType<typeof getRecipe>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof getRecipe>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getRecipe>>,
+          TError,
+          Awaited<ReturnType<typeof getRecipe>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getRecipe>>, TError>;
+};
+/**
+ * Read one recipe with its lines, steps and tags.
+ * @summary Get Recipe
+ */
+export function useGetRecipe<
+  TData = Awaited<ReturnType<typeof getRecipe>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getRecipe>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getRecipe>>,
+          TError,
+          Awaited<ReturnType<typeof getRecipe>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getRecipe>>, TError>;
+};
+/**
+ * Read one recipe with its lines, steps and tags.
+ * @summary Get Recipe
+ */
+export function useGetRecipe<
+  TData = Awaited<ReturnType<typeof getRecipe>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getRecipe>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getRecipe>>, TError>;
+};
+/**
+ * Read one recipe with its lines, steps and tags.
+ * @summary Get Recipe
+ */
+export function useGetRecipe<
+  TData = Awaited<ReturnType<typeof getRecipe>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getRecipe>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getRecipe>>, TError>;
+} {
+  const queryOptions = getGetRecipeQueryOptions(recipeId, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getRecipe>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getUpdateRecipeUrl = (recipeId: string) => {
+  return `/api/recipes/${recipeId}`;
+};
+
+/**
+ * Replace a recipe with the full body.
+ *
+ * 409 if a sub-recipe would make it contain itself, or if another recipe takes an amount of it that
+ * its new yield cannot be converted to.
+ * @summary Update Recipe
+ */
+export const updateRecipe = async (
+  recipeId: string,
+  recipeReplace: RecipeReplace,
+  options?: RequestInit,
+): Promise<RecipeOut> => {
+  const res = await fetch(getUpdateRecipeUrl(recipeId), {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(recipeReplace),
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: RecipeOut; status?: number } = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: RecipeOut = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export const getUpdateRecipeMutationKey = () => ['updateRecipe'] as const;
+
+export const getUpdateRecipeMutationOptions = <
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateRecipe>>,
+    TError,
+    UpdateRecipeMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateRecipe>>,
+  TError,
+  UpdateRecipeMutationVariables,
+  TContext
+> => {
+  const mutationKey = getUpdateRecipeMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateRecipe>>,
+    UpdateRecipeMutationVariables
+  > = (props) => {
+    const { recipeId, data } = props ?? {};
+
+    return updateRecipe(recipeId, data, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateRecipeMutationResult = NonNullable<Awaited<ReturnType<typeof updateRecipe>>>;
+export type UpdateRecipeMutationBody = RecipeReplace;
+export type UpdateRecipeMutationError = globalThis.Error & {
+  info?: ErrorMessage | HTTPValidationError;
+  status?: number;
+};
+export type UpdateRecipeMutationVariables = { recipeId: string; data: RecipeReplace };
+
+/**
+ * Replace a recipe with the full body.
+ *
+ * 409 if a sub-recipe would make it contain itself, or if another recipe takes an amount of it that
+ * its new yield cannot be converted to.
+ * @summary Update Recipe
+ */
+export const useUpdateRecipe = <
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof updateRecipe>>,
+      TError,
+      UpdateRecipeMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof updateRecipe>>,
+  TError,
+  UpdateRecipeMutationVariables,
+  TContext
+> => {
+  return useMutation(getUpdateRecipeMutationOptions(options), queryClient);
+};
+
+export const getDeleteRecipeUrl = (recipeId: string) => {
+  return `/api/recipes/${recipeId}`;
+};
+
+/**
+ * Delete a recipe with its lines, steps and tag links; 409 while another recipe uses it as a sub-recipe.
+ * @summary Delete Recipe
+ */
+export const deleteRecipe = async (recipeId: string, options?: RequestInit): Promise<void> => {
+  const res = await fetch(getDeleteRecipeUrl(recipeId), {
+    ...options,
+    method: 'DELETE',
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: void; status?: number } = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: void = body ? JSON.parse(body) : undefined;
+  return data;
+};
+
+export const getDeleteRecipeMutationKey = () => ['deleteRecipe'] as const;
+
+export const getDeleteRecipeMutationOptions = <
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteRecipe>>,
+    TError,
+    DeleteRecipeMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof deleteRecipe>>,
+  TError,
+  DeleteRecipeMutationVariables,
+  TContext
+> => {
+  const mutationKey = getDeleteRecipeMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof deleteRecipe>>,
+    DeleteRecipeMutationVariables
+  > = (props) => {
+    const { recipeId } = props ?? {};
+
+    return deleteRecipe(recipeId, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DeleteRecipeMutationResult = NonNullable<Awaited<ReturnType<typeof deleteRecipe>>>;
+
+export type DeleteRecipeMutationError = globalThis.Error & {
+  info?: ErrorMessage | HTTPValidationError;
+  status?: number;
+};
+export type DeleteRecipeMutationVariables = { recipeId: string };
+
+/**
+ * Delete a recipe with its lines, steps and tag links; 409 while another recipe uses it as a sub-recipe.
+ * @summary Delete Recipe
+ */
+export const useDeleteRecipe = <
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof deleteRecipe>>,
+      TError,
+      DeleteRecipeMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof deleteRecipe>>,
+  TError,
+  DeleteRecipeMutationVariables,
+  TContext
+> => {
+  return useMutation(getDeleteRecipeMutationOptions(options), queryClient);
+};
+
+export const getGetScaledRecipeUrl = (recipeId: string, params: GetScaledRecipeParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/recipes/${recipeId}/scaled?${stringifiedParams}`
+    : `/api/recipes/${recipeId}/scaled`;
+};
+
+/**
+ * Read a recipe scaled by `factor`, each sub-recipe scaled by its share, with what needs a cook's review.
+ *
+ * Nothing is stored. 409 if sub-recipes are nested too deep or too many to follow, or if a scaled amount
+ * or factor is out of range.
+ * @summary Get Scaled Recipe
+ */
+export const getScaledRecipe = async (
+  recipeId: string,
+  params: GetScaledRecipeParams,
+  options?: RequestInit,
+): Promise<ScaledRecipeOut> => {
+  const res = await fetch(getGetScaledRecipeUrl(recipeId, params), {
+    ...options,
+    method: 'GET',
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: ScaledRecipeOut; status?: number } =
+      new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: ScaledRecipeOut = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export const getGetScaledRecipeQueryKey = (recipeId: string, params?: GetScaledRecipeParams) => {
+  const queryKey = [`/api/recipes/${recipeId}/scaled`, ...(params ? [params] : [])] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getScaledRecipe>>,
+    globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number }
+  >;
+};
+
+export const getGetScaledRecipeQueryOptions = <
+  TData = Awaited<ReturnType<typeof getScaledRecipe>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  params: GetScaledRecipeParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getScaledRecipe>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetScaledRecipeQueryKey(recipeId, params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getScaledRecipe>>> = ({ signal }) =>
+    getScaledRecipe(recipeId, params, { signal, ...fetchOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: recipeId !== null && recipeId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof getScaledRecipe>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getScaledRecipe>>, TError>;
+  };
+};
+
+export type GetScaledRecipeQueryResult = NonNullable<Awaited<ReturnType<typeof getScaledRecipe>>>;
+export type GetScaledRecipeQueryError = globalThis.Error & {
+  info?: ErrorMessage | HTTPValidationError;
+  status?: number;
+};
+
+/**
+ * Read a recipe scaled by `factor`, each sub-recipe scaled by its share, with what needs a cook's review.
+ *
+ * Nothing is stored. 409 if sub-recipes are nested too deep or too many to follow, or if a scaled amount
+ * or factor is out of range.
+ * @summary Get Scaled Recipe
+ */
+export function useGetScaledRecipe<
+  TData = Awaited<ReturnType<typeof getScaledRecipe>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  params: GetScaledRecipeParams,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof getScaledRecipe>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getScaledRecipe>>,
+          TError,
+          Awaited<ReturnType<typeof getScaledRecipe>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getScaledRecipe>>, TError>;
+};
+/**
+ * Read a recipe scaled by `factor`, each sub-recipe scaled by its share, with what needs a cook's review.
+ *
+ * Nothing is stored. 409 if sub-recipes are nested too deep or too many to follow, or if a scaled amount
+ * or factor is out of range.
+ * @summary Get Scaled Recipe
+ */
+export function useGetScaledRecipe<
+  TData = Awaited<ReturnType<typeof getScaledRecipe>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  params: GetScaledRecipeParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getScaledRecipe>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getScaledRecipe>>,
+          TError,
+          Awaited<ReturnType<typeof getScaledRecipe>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getScaledRecipe>>, TError>;
+};
+/**
+ * Read a recipe scaled by `factor`, each sub-recipe scaled by its share, with what needs a cook's review.
+ *
+ * Nothing is stored. 409 if sub-recipes are nested too deep or too many to follow, or if a scaled amount
+ * or factor is out of range.
+ * @summary Get Scaled Recipe
+ */
+export function useGetScaledRecipe<
+  TData = Awaited<ReturnType<typeof getScaledRecipe>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  params: GetScaledRecipeParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getScaledRecipe>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getScaledRecipe>>, TError>;
+};
+/**
+ * Read a recipe scaled by `factor`, each sub-recipe scaled by its share, with what needs a cook's review.
+ *
+ * Nothing is stored. 409 if sub-recipes are nested too deep or too many to follow, or if a scaled amount
+ * or factor is out of range.
+ * @summary Get Scaled Recipe
+ */
+export function useGetScaledRecipe<
+  TData = Awaited<ReturnType<typeof getScaledRecipe>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  params: GetScaledRecipeParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getScaledRecipe>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getScaledRecipe>>, TError>;
+} {
+  const queryOptions = getGetScaledRecipeQueryOptions(recipeId, params, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getScaledRecipe>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
