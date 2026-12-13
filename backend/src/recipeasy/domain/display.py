@@ -26,7 +26,7 @@ Rounding rules (rounding is half-up, not half-to-even, so 2.25 g shows as 2.5 g)
    two-thirds and three-quarters. Quarts use the same grid: a quarter quart is a whole cup, too
    coarse a step (⅓ quart would show as ¼, 25 % low).
 5. Other imperial units (oz, lb, fl oz, pints) snap to the nearest quarter: ¼ ½ ¾.
-6. Counted items (eggs, cloves, pieces) are whole or ½.
+6. Counted items (eggs, cloves, pieces, sticks) are whole or ½.
 7. Fractions are Unicode vulgar fractions, joined to the whole part: "1½ cups". A tie between two
    fractions goes to the larger one.
 8. A nonzero amount is never shown as zero. If it rounds to 0, it shows as "less than the
@@ -34,7 +34,7 @@ Rounding rules (rounding is half-up, not half-to-even, so 2.25 g shows as 2.5 g)
    Zero itself shows as "0 g".
 
 Labels: metric and abbreviated units (g, kg, ml, l, tsp, tbsp, oz, lb, fl oz) never pluralise;
-word units (cup, pint, quart, egg, clove, piece) take an "s" above 1 ("½ cup", "1 cup", "1½ cups").
+word units (cup, pint, quart, egg, clove, piece, stick) take an "s" above 1 ("½ cup", "1 cup", "1½ cups").
 Unqualified US units are shown without "US"; UK ones are labelled "UK".
 
 Ingredient lines (`display_line`) are shown from `quantity`, `unit` and `scaled_by`, never from the
@@ -145,6 +145,7 @@ _LABELS: dict[str, tuple[str, str]] = {
     'piece': ('piece', 'pieces'),
     'clove': ('clove', 'cloves'),
     'egg': ('egg', 'eggs'),
+    'stick': ('stick', 'sticks'),
 }
 
 _SPOON_FRACTIONS = (Fraction(1, 8), Fraction(1, 4), Fraction(1, 2), Fraction(3, 4))

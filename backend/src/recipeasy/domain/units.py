@@ -134,10 +134,11 @@ _TABLE = (
         40 * _UK_FL_OZ_ML,
         ('uk quart', 'uk quarts', 'uk qt', 'imperial quart', 'imperial quarts', 'imperial qt'),
     ),
-    # A stick (of butter) is a count: its grams are the ingredient's `each` weight, never a fixed factor.
-    Unit('piece', Dimension.COUNT, 1.0, ('pieces', 'pc', 'pcs', 'item', 'items', 'whole', 'stick', 'sticks')),
+    Unit('piece', Dimension.COUNT, 1.0, ('pieces', 'pc', 'pcs', 'item', 'items', 'whole')),
     Unit('clove', Dimension.COUNT, 1.0, ('cloves',)),
     Unit('egg', Dimension.COUNT, 1.0, ('eggs',)),
+    # A stick (of butter) is a count, not a fixed weight: its grams are the ingredient's `each` weight.
+    Unit('stick', Dimension.COUNT, 1.0, ('sticks',)),
 )
 
 UNITS: dict[str, Unit] = {unit.name: unit for unit in _TABLE}

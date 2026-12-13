@@ -168,7 +168,7 @@ def test_non_positive_density_is_rejected(bad):
 # --- counted units via weight per item -----------------------------------------------------------
 
 
-@pytest.mark.parametrize('name', ['piece', 'clove', 'egg'])
+@pytest.mark.parametrize('name', ['piece', 'clove', 'egg', 'stick'])
 def test_counted_units_exist(name):
     assert get_unit(name).dimension is Dimension.COUNT
 
@@ -185,6 +185,10 @@ def test_a_stick_is_a_count_through_the_ingredients_each_weight():
     assert normalise(q(2, 'sticks'), weight_per_item=113) == Quantity(226, get_unit('g'))
     with pytest.raises(MissingWeightPerItemError):
         normalise(q(1, 'stick'))
+    # Its own count unit, so it keeps its name; a stick is not a generic piece.
+    assert get_unit('sticks').dimension is Dimension.COUNT
+    with pytest.raises(IncompatibleUnitsError):
+        convert(q(1, 'stick'), get_unit('piece'))
 
 
 def test_half_c_is_half_a_us_cup():
@@ -279,8 +283,8 @@ def test_non_positive_weight_per_item_is_rejected(bad):
         ('UK fl oz', 'uk_fl_oz'),
         ('  cloves ', 'clove'),
         ('pieces', 'piece'),
-        ('stick', 'piece'),
-        ('sticks', 'piece'),
+        ('stick', 'stick'),
+        ('Sticks', 'stick'),
         ('eggs', 'egg'),
     ],
 )

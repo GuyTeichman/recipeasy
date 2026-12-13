@@ -600,3 +600,11 @@ def test_free_text_unit_cannot_be_displayed():
     # "2 cans": scale() leaves it unscaled (flagged), so its typed text is still current.
     with pytest.raises(UnknownUnitError):
         display_line(ingredient(2, 'cans', '2 cans'), AS_ENTERED)
+
+
+def test_sticks_show_as_entered_and_weigh_through_the_each_weight():
+    # As entered keeps the cook's word; metric weight is 2 x 113 g (USDA butter stick) = 226 g.
+    assert text(1, 'stick') == '1 stick'
+    assert text(2, 'sticks') == '2 sticks'
+    assert text(1.5, 'stick') == '1½ sticks'
+    assert text(2, 'sticks', METRIC_WEIGHT, weight_per_item=113) == '226 g'
