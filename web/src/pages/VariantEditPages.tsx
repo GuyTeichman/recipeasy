@@ -1,0 +1,547 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { useMemo, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router';
+import {
+  createVariant,
+  ensureTag,
+  updateVariant,
+  useGetRecipe,
+  useGetResolvedVariant,
+  useGetVariant,
+  useListRecipes,
+  useListUnits,
+  useViewVariant,
+} from '../api/generated/recipeasy';
+import type {
+  RecipeOut,
+  StaleOperationOut,
+  TagOut,
+  UnitOut,
+  ValidationError,
+  VariantOut,
+} from '../api/generated/recipeasy.schemas';
+import { draftFromRecipe, type RecipeDraft } from '../recipe-form/draft';
+import { RecipeForm } from '../recipe-form/RecipeForm';
+import { useCatalogue } from '../recipe-form/useCatalogue';
+import { useUnsavedChangesWarning } from '../recipe-form/useUnsavedChangesWarning';
+import { describeStale, retarget, retargetKind, variantTitle } from '../variant/changes';
+import {
+  diffToOperations,
+  draftFromResolved,
+  type Inexpressible,
+  type Operation,
+  rescaledLines,
+  tagsNeedingIds,
+  variantErrorsToForm,
+} from '../variant/patch';
+import { SubRecipeVariantSelect } from '../variant/SubRecipeVariantSelect';
+import { useNames } from '../variant/useNames';
+import { readQuantity } from '../recipe-form/readQuantity';
+
+const NO_UNITS: UnitOut[] = [];
+
+/** A refused save the recipe form shows above itself, as it shows a server's message. */
+function saveError(detail: unknown, status?: number): Error & { status?: number; info: unknown } {
+  return Object.assign(new Error(typeof detail === 'string' ? detail : 'refused'), {
+    status,
+    info: { detail },
+  });
+}
+
+/** A variant keeps these of its base: patch format v1 cannot change them (ADR-0003). */
+const BASE_FIELDS: ReadonlySet<string> = new Set([
+  'title',
+  'description',
+  'yield_quantity',
+  'yield_unit',
+  'yield_label',
+  'tin_size',
+  'source',
+  'notes',
+]);
+
+const INEXPRESSIBLE_LABELS: Record<Inexpressible, string> = {
+  title: 'the title',
+  description: 'the description',
+  yield: 'the yield',
+  tin_size: 'the tin size',
+  source: 'the source',
+  notes: 'the notes',
+  line_order: 'the order of the base’s ingredients',
+  step_order: 'the order of the base’s steps',
+};
+
+function NotFound({ what }: { what: string }) {
+  return (
+    <>
+      <h1>{what} not found</h1>
+      <p>
+        <Link to="/">All recipes</Link>
+      </p>
+    </>
+  );
+}
+
+/** Sub-recipe titles by id, for the lines' pickers; null while the list loads. */
+function useRecipeTitles(): ReadonlyMap<string, string> | null {
+  const recipes = useListRecipes();
+  return useMemo(
+    () => (recipes.isPending ? null : new Map((recipes.data ?? []).map((r) => [r.id, r.title]))),
+    [recipes.isPending, recipes.data],
+  );
+}
+
+/** /recipes/:recipeId/variants/new: the base in the form; saving creates the variant's patch. */
+export function NewVariantPage() {
+  const { recipeId = '' } = useParams();
+  const base = useGetRecipe(recipeId);
+  const titles = useRecipeTitles();
+  const initial = useMemo(
+    () => (base.data && titles ? draftFromRecipe(base.data, titles) : null),
+    [base.data, titles],
+  );
+  if (base.isError) {
+    return base.error.status === 404 ? (
+      <NotFound what="Recipe" />
+    ) : (
+      <p role="alert" className="error">
+        Could not load the recipe. Check that the server is running, then reload.
+      </p>
+    );
+  }
+  if (base.data === undefined || initial === null) return <p role="status">Loading recipe…</p>;
+  return <VariantEditor key={recipeId} base={base.data} initial={initial} resolvedTags={[]} />;
+}
+
+/** /recipes/:recipeId/variants/:variantId/edit: the variant resolved in the form; saving rebuilds its patch. */
+export function EditVariantPage() {
+  const { recipeId = '', variantId = '' } = useParams();
+  const base = useGetRecipe(recipeId);
+  const variant = useGetVariant(recipeId, variantId);
+  const resolved = useGetResolvedVariant(recipeId, variantId);
+  // The view lists the operations that are stale now.
+  const view = useViewVariant(recipeId, variantId, undefined);
+  const titles = useRecipeTitles();
+  const initial = useMemo(
+    () =>
+      resolved.data && titles && base.data && variant.data && view.data
+        ? draftFromResolved(resolved.data, titles, {
+            base: base.data,
+            operations: variant.data.operations,
+            stale: new Set(view.data.stale_operations.map((s) => s.index)),
+          })
+        : null,
+    [resolved.data, titles, base.data, variant.data, view.data],
+  );
+  const failed = [base, variant, resolved, view].find((query) => query.isError);
+  if (failed?.error) {
+    const { status, info } = failed.error as { status?: number; info?: { detail?: unknown } };
+    if (status === 404) return <NotFound what="Variant" />;
+    return (
+      <div role="alert" className="error">
+        <p>
+          {status === 409 && typeof info?.detail === 'string'
+            ? `This variant cannot be edited: ${info.detail.replace(/\.$/, '')}.`
+            : 'Could not load the variant. Check that the server is running, then reload.'}
+        </p>
+        <p>
+          <Link to={`/recipes/${recipeId}`}>Open the base recipe</Link>
+        </p>
+      </div>
+    );
+  }
+  if (
+    base.data === undefined ||
+    variant.data === undefined ||
+    view.data === undefined ||
+    resolved.data === undefined ||
+    initial === null
+  ) {
+    return <p role="status">Loading variant…</p>;
+  }
+  return (
+    <VariantEditor
+      key={variantId}
+      base={base.data}
+      initial={initial}
+      variant={variant.data}
+      stale={view.data.stale_operations}
+      resolvedTags={resolved.data.tags}
+    />
+  );
+}
+
+/** A broken operation in the editor: kept as it is, retargeted, or removed when the variant is saved. */
+interface BrokenOp {
+  stale: StaleOperationOut;
+  operation: Operation;
+  removed: boolean;
+}
+
+function VariantEditor({
+  base,
+  initial,
+  variant,
+  stale = [],
+  resolvedTags,
+}: {
+  base: RecipeOut;
+  initial: RecipeDraft;
+  variant?: VariantOut;
+  stale?: readonly StaleOperationOut[];
+  /** The tags the variant has now, so a kept one needs no lookup. */
+  resolvedTags: readonly TagOut[];
+}) {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const units = useListUnits({ query: { staleTime: Infinity } });
+  const catalogue = useCatalogue(base.id);
+  const names = useNames();
+  const [name, setName] = useState(variant?.name ?? '');
+  const [nameError, setNameError] = useState<string | null>(null);
+  const [broken, setBroken] = useState<BrokenOp[]>(() =>
+    stale.map((item) => ({ stale: item, operation: item.operation, removed: false })),
+  );
+  const [formDirty, setFormDirty] = useState(false);
+  const [liveDraft, setLiveDraft] = useState(initial);
+  const dirty =
+    formDirty ||
+    name !== (variant?.name ?? '') ||
+    broken.some((b) => b.removed || b.operation !== b.stale.operation);
+  const allowLeaving = useUnsavedChangesWarning(dirty);
+  const staleIndexes = useMemo(() => new Set(stale.map((s) => s.index)), [stale]);
+  const rescaled = useMemo(
+    () => rescaledLines(variant?.operations ?? [], staleIndexes),
+    [variant, staleIndexes],
+  );
+  const baseLineIds = useMemo(() => new Set(base.lines.map((l) => l.id)), [base]);
+  const baseStepIds = useMemo(() => new Set(base.steps.map((s) => s.id)), [base]);
+  const keep = broken.filter((b) => !b.removed).map((b) => b.operation);
+
+  /** The patch for a draft with the tag ids known so far (none minted for good: ids are throwaway). */
+  const diffFor = (draft: RecipeDraft, tagIds: ReadonlyMap<string, string>) =>
+    diffToOperations({
+      base,
+      initial,
+      draft,
+      previous: variant?.operations ?? [],
+      stale: staleIndexes,
+      keep,
+      tagIds,
+      mintId: () => crypto.randomUUID(),
+    });
+  const knownTags = [...base.tags, ...resolvedTags];
+  // Lines and steps the edits already change: a broken change cannot also be pointed at them.
+  const touched = useMemo(
+    () =>
+      diffToOperations({
+        base,
+        initial,
+        draft: liveDraft,
+        previous: variant?.operations ?? [],
+        stale: staleIndexes,
+        keep: [],
+        tagIds: new Map(),
+        mintId: () => 'unsaved',
+      }).touched,
+    [base, initial, liveDraft, variant, staleIndexes],
+  );
+
+  if (units.isPending) return <p role="status">Loading…</p>;
+
+  const backTo = variant ? `/recipes/${base.id}/variants/${variant.id}` : `/recipes/${base.id}`;
+
+  const onSubmit = async (_body: unknown, draft: RecipeDraft) => {
+    const trimmed = name.trim();
+    if (trimmed === '') {
+      setNameError('Give the variant a name: a short label such as “vegan” is enough.');
+      throw saveError('give the variant a name, above the form');
+    }
+    setNameError(null);
+
+    // Refused saves are refused before anything is stored, a tag included.
+    const { ids, missing } = tagsNeedingIds(draft.tags, knownTags);
+    const first = diffFor(draft, ids);
+    if (first.inexpressible.length > 0) {
+      // The form locks these; reaching here means a change would be lost, so it is refused instead.
+      const what = first.inexpressible.map((item) => INEXPRESSIBLE_LABELS[item]).join(', ');
+      throw saveError(`a variant cannot change ${what}; undo that change`);
+    }
+    if (first.conflicts.length > 0) {
+      throw saveError(
+        'a change under “Needs review” would overwrite an edit of yours: you also edited that line or step in the form. Remove that change, or point it at another one',
+      );
+    }
+
+    // A tag the variant does not have yet is found (or stored) by name, so the patch can add it by id.
+    for (const tag of missing) {
+      try {
+        const found = await ensureTag({ name: tag.name.trim(), kind: tag.kind });
+        ids.set(tag.key, found.id);
+      } catch (error) {
+        const { status, info } = (error ?? {}) as {
+          status?: number;
+          info?: { detail?: ValidationError[] };
+        };
+        if (status === 422 && Array.isArray(info?.detail)) {
+          const index = draft.tags.indexOf(tag);
+          throw saveError(
+            info.detail.map((e) => ({ ...e, loc: ['body', 'tags', index, 'kind'] })),
+            422,
+          );
+        }
+        throw error;
+      }
+    }
+
+    const diff = diffFor(draft, ids);
+    const body = { name: trimmed, operations: diff.operations };
+    let saved: VariantOut;
+    try {
+      saved = variant
+        ? await updateVariant(base.id, variant.id, body)
+        : await createVariant(base.id, body);
+    } catch (error) {
+      const { status, info } = (error ?? {}) as {
+        status?: number;
+        info?: { detail?: unknown };
+      };
+      if (status === 422 && Array.isArray(info?.detail)) {
+        const detail = info.detail as ValidationError[];
+        const nameProblem = detail.find((e) => e.loc[1] === 'name');
+        if (nameProblem) setNameError(nameProblem.msg);
+        throw saveError(variantErrorsToForm(detail, diff.origins, draft), 422);
+      }
+      if (status === 409 && typeof info?.detail === 'string') {
+        // A taken name is the usual 409; say it beside the name too.
+        if (/name/i.test(info.detail)) setNameError(info.detail);
+      }
+      throw error;
+    }
+    await queryClient.invalidateQueries();
+    allowLeaving();
+    navigate(`/recipes/${base.id}/variants/${saved.id}`);
+  };
+
+  const heading = variant
+    ? `Edit ${variantTitle(base.title, variant.name)}`
+    : `New variant of ${base.title}`;
+
+  return (
+    <>
+      <p className="back">
+        <Link to={backTo}>{variant ? 'Back to the variant' : 'Back to the recipe'}</Link>
+      </p>
+      <h1>{heading}</h1>
+      <p className="muted">
+        Change what makes this variant different; the rest follows the base recipe, including later
+        edits to it.
+      </p>
+      <div className="field variant-name">
+        <label htmlFor="variant-name">Variant name</label>
+        <input
+          id="variant-name"
+          type="text"
+          value={name}
+          placeholder="e.g. vegan"
+          aria-invalid={nameError !== null || undefined}
+          aria-describedby={nameError !== null ? 'variant-name-error' : 'variant-name-hint'}
+          onChange={(event) => {
+            setName(event.target.value);
+            setNameError(null);
+          }}
+        />
+        {nameError !== null ? (
+          <span id="variant-name-error" className="field-error">
+            {nameError}
+          </span>
+        ) : (
+          <span id="variant-name-hint" className="field-hint">
+            Shown after the base title: “{variantTitle(base.title, name.trim() || 'vegan')}”.
+          </span>
+        )}
+      </div>
+      {broken.length > 0 && (
+        <BrokenOperations
+          base={base}
+          broken={broken}
+          touched={touched}
+          describe={(b) => describeStale(b.stale, names)}
+          onChange={setBroken}
+        />
+      )}
+      <p className="muted photo-note">
+        The photo and the step photos are the base recipe’s; a variant cannot have its own yet.
+      </p>
+      {units.isError && (
+        <p role="alert" className="inline-error">
+          Could not load the list of units: type units by hand, or reload to try again.
+        </p>
+      )}
+      <RecipeForm
+        initial={initial}
+        units={units.data ?? NO_UNITS}
+        catalogue={catalogue}
+        readQuantity={readQuantity}
+        onSubmit={onSubmit}
+        submitLabel={variant ? 'Save variant' : 'Create variant'}
+        onDirtyChange={setFormDirty}
+        onDraftChange={setLiveDraft}
+        readOnlyFields={BASE_FIELDS}
+        canMove={(section, key) =>
+          !(section === 'lines' ? baseLineIds.has(key) : baseStepIds.has(key))
+        }
+        sectionNotes={{
+          details: (
+            <p className="field-hint">
+              The title, description, yield and tin size are the base recipe’s. A variant can change
+              its times and complexity.
+            </p>
+          ),
+          lines: (
+            <p className="field-hint">
+              The base’s ingredients keep the base’s order; ingredients you add go where you put
+              them.
+            </p>
+          ),
+          steps: (
+            <p className="field-hint">
+              The base’s steps keep the base’s order; steps you add go where you put them.
+            </p>
+          ),
+          source: <p className="field-hint">The source and notes are the base recipe’s.</p>,
+        }}
+        subRecipeVariant={(line, label, onChange) => (
+          <SubRecipeVariantSelect line={line} label={label} onChange={onChange} />
+        )}
+        lineHint={(line) => {
+          const factor = rescaled.get(line.key);
+          return factor === undefined ? null : (
+            <p className="field-hint">
+              This variant scales the amount ×{factor}; typing a new amount replaces that.
+            </p>
+          );
+        }}
+        cancel={
+          <Link to={backTo} className="button-link">
+            Cancel
+          </Link>
+        }
+      />
+    </>
+  );
+}
+
+/** "200 g butter" for a base line, to choose a new target by. */
+function lineLabel(line: RecipeOut['lines'][number], titles: (id: string) => string | null) {
+  const amount =
+    line.quantity_text ?? (line.quantity !== null ? `${line.quantity} ${line.unit ?? ''}` : '');
+  const name =
+    line.ingredient_name ?? (line.sub_recipe_id ? titles(line.sub_recipe_id) : null) ?? 'a line';
+  return [amount.trim(), name].filter(Boolean).join(' ');
+}
+
+/**
+ * The variant's broken operations, each with what it wanted in plain words: keep it as it is (it
+ * stays broken), point it at another line or step of the base, or remove it.
+ */
+function BrokenOperations({
+  base,
+  broken,
+  touched,
+  describe,
+  onChange,
+}: {
+  base: RecipeOut;
+  broken: BrokenOp[];
+  /** Lines and steps the form's edits change: not offered as targets. */
+  touched: ReadonlySet<string>;
+  describe: (op: BrokenOp) => string;
+  onChange: (next: BrokenOp[]) => void;
+}) {
+  const names = useNames();
+  const update = (index: number, patch: Partial<BrokenOp>) =>
+    onChange(broken.map((b, i) => (i === index ? { ...b, ...patch } : b)));
+  return (
+    <section className="needs-review" aria-labelledby="broken-heading">
+      <h2 id="broken-heading">Needs review</h2>
+      <p>
+        {broken.length === 1
+          ? 'This change no longer applies, because the base recipe changed. Remove it, or point it at another line or step. Kept as it is, it stays unapplied and the variant still needs review.'
+          : 'These changes no longer apply, because the base recipe changed. Remove them, or point them at another line or step. Kept as they are, they stay unapplied and the variant still needs review.'}
+      </p>
+      <ul className="broken-list">
+        {broken.map((item, index) => {
+          const kind = retargetKind(item.stale);
+          const target =
+            'line_id' in item.operation
+              ? item.operation.line_id
+              : 'step_id' in item.operation
+                ? item.operation.step_id
+                : null;
+          const retargeted = item.operation !== item.stale.operation;
+          const selectId = `broken-${index}-target`;
+          return (
+            <li key={item.stale.index} className={item.removed ? 'broken removed' : 'broken'}>
+              <p>
+                {item.removed ? <del>{describe(item)}</del> : describe(item)}
+                {item.removed && (
+                  <span className="mark-badge mark-badge-removed">Will be removed</span>
+                )}
+                {retargeted && !item.removed && (
+                  <span className="mark-badge mark-badge-changed">
+                    Will apply to the chosen one
+                  </span>
+                )}
+              </p>
+              {!item.removed && kind !== null && (
+                <div className="field">
+                  <label htmlFor={selectId}>
+                    Apply to {kind === 'line' ? 'the line' : 'the step'}
+                  </label>
+                  <select
+                    id={selectId}
+                    value={retargeted ? (target ?? '') : ''}
+                    onChange={(event) =>
+                      update(index, {
+                        operation:
+                          event.target.value === ''
+                            ? item.stale.operation
+                            : retarget(item.stale.operation, event.target.value),
+                      })
+                    }
+                  >
+                    <option value="">The one it lost (leave it broken)</option>
+                    {kind === 'line'
+                      ? base.lines
+                          .filter((line) => !touched.has(line.id) || line.id === target)
+                          .map((line) => (
+                            <option key={line.id} value={line.id}>
+                              {lineLabel(line, names.recipe)}
+                            </option>
+                          ))
+                      : base.steps
+                          .filter((step) => !touched.has(step.id) || step.id === target)
+                          .map((step) => (
+                            <option key={step.id} value={step.id}>
+                              Step {base.steps.indexOf(step) + 1}:{' '}
+                              {step.text.length > 40 ? `${step.text.slice(0, 40)}…` : step.text}
+                            </option>
+                          ))}
+                  </select>
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={() => update(index, { removed: !item.removed })}
+                aria-label={`${item.removed ? 'Keep' : 'Remove'} the change: ${describe(item)}`}
+              >
+                {item.removed ? 'Keep it' : 'Remove it'}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}

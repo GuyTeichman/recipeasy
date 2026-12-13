@@ -141,6 +141,13 @@ A variant is resolved by applying its patch to the base, then resolving each sub
   Only the status is stored; which operations broke (index, op, reason) is recomputed from the patch
   and base on read, so it cannot drift from them. Each variant's own patch decides its status; a
   sub-recipe variant it switches to has its own.
+- Saving a variant through the API refuses an operation it would *newly* break: one whose target the
+  base does not have now, or a `remove_tag` that could change nothing (a misspelt target must not
+  become a silent no-op). Operations already broken in the stored version are kept, so a variant that
+  needs review can be renamed, fixed one operation at a time, or sent back unchanged.
+- A variant whose patch this Recipeasy cannot read (a newer format version) is listed as unreadable;
+  reading or editing it is refused, so it is never overwritten. It can be deleted even while other
+  variants switch to it (they then need review), but not while a recipe line uses it.
 - A variant in that state stays visible. Derived diet and allergen tags read the whole resolved tree,
   so they are hidden for any recipe or variant whose tree has a stale operation anywhere: its own
   patch, a sub-recipe variant it switches to, or one a line names

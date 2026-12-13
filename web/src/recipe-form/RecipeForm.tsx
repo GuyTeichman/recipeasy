@@ -13,8 +13,10 @@ import {
   type FieldErrors,
   FORM_ERROR,
   type LineDraft,
+  type LineItem,
   mapServerErrors,
   moveItem,
+  pickedItem,
   type RecipeDraft,
   removeLine,
   removeStep,
@@ -41,10 +43,12 @@ export interface RecipeFormProps {
    * Save the request body. Reject with the API's error (`status`, `info`) to have a 422 placed on
    * the inputs it names; any other failure is shown at the top of the form.
    */
-  onSubmit: (body: RecipeReplace) => Promise<void>;
+  onSubmit: (body: RecipeReplace, draft: RecipeDraft) => Promise<void>;
   submitLabel: string;
   /** Told whenever the form starts or stops differing from `initial`. */
   onDirtyChange?: (dirty: boolean) => void;
+  /** Told the draft after every change, for a page that shows something derived from it. */
+  onDraftChange?: (draft: RecipeDraft) => void;
   /** Where "Cancel" goes; omitted, there is no Cancel. */
   cancel?: ReactNode;
   /**
@@ -54,6 +58,23 @@ export interface RecipeFormProps {
   stepPhotos?: (step: StepDraft, stepNumber: number) => ReactNode;
   /** Asked before a step is removed; false keeps it. Omitted, steps are removed without asking. */
   confirmRemoveStep?: (step: StepDraft, stepNumber: number) => boolean;
+  /** Top-level fields shown but not editable (a variant cannot change its base's title or yield). */
+  readOnlyFields?: ReadonlySet<string>;
+  /** A note under a section's heading, saying what can and cannot change there. */
+  sectionNotes?: Partial<Record<'details' | 'lines' | 'steps' | 'tags' | 'source', ReactNode>>;
+  /** Whether a line or step can be moved; omitted, every one can. */
+  canMove?: (section: 'lines' | 'steps', key: string) => boolean;
+  /**
+   * A control to choose which variant of its sub-recipe a sub-recipe line uses; omitted, none is
+   * shown and a stored line's variant is kept as it is.
+   */
+  subRecipeVariant?: (
+    line: LineDraft,
+    label: string,
+    onChange: (variantId: string | undefined) => void,
+  ) => ReactNode;
+  /** Extra words under a line, such as "scaled ×1.5 in this variant". */
+  lineHint?: (line: LineDraft) => ReactNode;
 }
 
 const SIZE_LABELS: Record<ItemSize, string> = {
@@ -126,9 +147,15 @@ export function RecipeForm({
   onSubmit,
   submitLabel,
   onDirtyChange,
+  onDraftChange,
   cancel,
   stepPhotos,
   confirmRemoveStep,
+  readOnlyFields,
+  sectionNotes = {},
+  canMove,
+  subRecipeVariant,
+  lineHint,
 }: RecipeFormProps) {
   const [draft, setDraft] = useState(initial);
   const [errors, setErrors] = useState<FieldErrors>({});
@@ -140,6 +167,7 @@ export function RecipeForm({
   const dirty = JSON.stringify(draft) !== initialJson;
 
   useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
+  useEffect(() => onDraftChange?.(draft), [draft, onDraftChange]);
 
   // After a move the moved item's button keeps focus; after a failed save the first error gets it.
   useEffect(() => {
@@ -195,6 +223,7 @@ export function RecipeForm({
 
   const field = (path: string) => ({
     id: inputId(path),
+    ...(readOnlyFields?.has(path) && { readOnly: true }),
     'aria-invalid': path in errors || undefined,
     'aria-describedby': path in errors ? `${inputId(path)}-error` : undefined,
   });
@@ -271,7 +300,7 @@ export function RecipeForm({
     const submitted = draft;
     setSaving(true);
     try {
-      await onSubmit(toRequest(submitted));
+      await onSubmit(toRequest(submitted), submitted);
     } catch (error) {
       setErrors(saveErrors(error, submitted));
       focusTarget.current = 'first-error';
@@ -360,6 +389,7 @@ export function RecipeForm({
 
       <section className="form-section" aria-labelledby="details-heading">
         <h2 id="details-heading">Details</h2>
+        {sectionNotes.details}
         {text('title', 'title', 'Title', { required: true, className: 'title-input' })}
         <div className="field">
           <label htmlFor={inputId('description')}>Description</label>
@@ -437,6 +467,7 @@ export function RecipeForm({
 
       <section className="form-section" aria-labelledby="ingredients-heading">
         <h2 id="ingredients-heading">Ingredients</h2>
+        {sectionNotes.lines}
         {draft.lines.length === 0 && <p className="muted">No ingredients yet.</p>}
         <ol className="edit-list">
           {draft.lines.map((line, index) => {
@@ -490,7 +521,7 @@ export function RecipeForm({
                         updateLine(
                           line.key,
                           {
-                            item,
+                            item: pickedItem(line.item, item),
                             itemSize: item.kind === 'ingredient' ? line.itemSize : null,
                             // A known quantity was read for the other kind of line (a sub-recipe
                             // line refuses ranges), so the server reads the text afresh.
@@ -532,6 +563,16 @@ export function RecipeForm({
                     “as needed”.
                   </p>
                 )}
+                {line.item?.kind === 'recipe' &&
+                  subRecipeVariant?.(line, label, (variantId) => {
+                    const { variantId: _dropped, ...item } = line.item as LineItem;
+                    updateLine(
+                      line.key,
+                      { item: variantId === undefined ? item : { ...item, variantId } },
+                      'item',
+                    );
+                  })}
+                {lineHint?.(line)}
                 <div className="line-extras">
                   <div className="field">
                     <label htmlFor={inputId(`${path}.prep_note`)}>Prep note</label>
@@ -603,6 +644,7 @@ export function RecipeForm({
                   label={label}
                   index={index}
                   count={draft.lines.length}
+                  movable={canMove?.('lines', line.key) ?? true}
                   onMove={(delta) => move('lines', index, delta, line.key)}
                   onRemove={() => removeItem('lines', index, removeLine(draft, line.key))}
                 />
@@ -622,6 +664,7 @@ export function RecipeForm({
 
       <section className="form-section" aria-labelledby="method-heading">
         <h2 id="method-heading">Method</h2>
+        {sectionNotes.steps}
         {draft.steps.length === 0 && <p className="muted">No steps yet.</p>}
         <ol className="edit-list">
           {draft.steps.map((step, index) => {
@@ -790,6 +833,7 @@ export function RecipeForm({
                   label={label}
                   index={index}
                   count={draft.steps.length}
+                  movable={canMove?.('steps', step.key) ?? true}
                   onMove={(delta) => move('steps', index, delta, step.key)}
                   onRemove={() => {
                     if (confirmRemoveStep?.(step, index + 1) === false) return;
@@ -812,6 +856,7 @@ export function RecipeForm({
 
       <section className="form-section" aria-labelledby="tags-heading">
         <h2 id="tags-heading">Tags</h2>
+        {sectionNotes.tags}
         <ul className="tag-edit-list">
           {draft.tags.map((tag, index) => {
             const path = `tags.${tag.key}`;
@@ -870,6 +915,7 @@ export function RecipeForm({
 
       <section className="form-section" aria-labelledby="source-heading">
         <h2 id="source-heading">Source and notes</h2>
+        {sectionNotes.source}
         {text('source', 'source', 'Source', { placeholder: 'A book, a person or a web address' })}
         <div className="field">
           <label htmlFor={inputId('notes')}>Notes</label>
@@ -927,6 +973,7 @@ function ItemActions({
   label,
   index,
   count,
+  movable,
   onMove,
   onRemove,
 }: {
@@ -934,6 +981,7 @@ function ItemActions({
   label: string;
   index: number;
   count: number;
+  movable: boolean;
   onMove: (delta: number) => void;
   onRemove: () => void;
 }) {
@@ -944,7 +992,7 @@ function ItemActions({
         id={`${idBase}-up`}
         className="icon-button"
         aria-label={`Move ${label} up`}
-        disabled={index === 0}
+        disabled={!movable || index === 0}
         onClick={() => onMove(-1)}
       >
         ↑
@@ -954,7 +1002,7 @@ function ItemActions({
         id={`${idBase}-down`}
         className="icon-button"
         aria-label={`Move ${label} down`}
-        disabled={index === count - 1}
+        disabled={!movable || index === count - 1}
         onClick={() => onMove(1)}
       >
         ↓

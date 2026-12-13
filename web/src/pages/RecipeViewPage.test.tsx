@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LineView, RecipeView, StepView } from '../api/generated/recipeasy.schemas';
 import { UNIT_PREFERENCE_KEY } from '../recipe/useUnitPreference';
-import { renderApp, requestedUrls, stubApi } from '../test/render';
+import { renderApp, requestedUrls, stubApi, withoutVariants } from '../test/render';
 
 function line(fields: Partial<LineView> & Pick<LineView, 'id' | 'name'>): LineView {
   return {
@@ -115,10 +115,12 @@ function scaledBiscuits(): RecipeView {
 }
 
 function stubView(view: (url: URL) => RecipeView | null = () => biscuits()) {
-  return stubApi((url) => {
-    const found = view(url);
-    return found === null ? [404, { detail: 'no recipe' }] : [200, found];
-  });
+  return stubApi(
+    withoutVariants((url) => {
+      const found = view(url);
+      return found === null ? [404, { detail: 'no recipe' }] : [200, found];
+    }),
+  );
 }
 
 function viewRequests(fetchMock: ReturnType<typeof stubApi>): URLSearchParams[] {
@@ -516,15 +518,19 @@ describe('recipe view', () => {
   });
 
   it('keeps the recipe and the scale control on screen when the backend refuses a scale', async () => {
-    stubApi((url) =>
-      url.searchParams.has('yield_amount')
-        ? [
-            422,
-            {
-              detail: [{ type: 'value_error', loc: ['query', 'yield_amount'], msg: 'too far off' }],
-            },
-          ]
-        : [200, biscuits()],
+    stubApi(
+      withoutVariants((url) =>
+        url.searchParams.has('yield_amount')
+          ? [
+              422,
+              {
+                detail: [
+                  { type: 'value_error', loc: ['query', 'yield_amount'], msg: 'too far off' },
+                ],
+              },
+            ]
+          : [200, biscuits()],
+      ),
     );
     renderApp('/recipes/r1');
 
@@ -542,10 +548,12 @@ describe('recipe view', () => {
   });
 
   it('shows a failed refetch as a notice above the recipe it keeps showing', async () => {
-    stubApi((url) =>
-      url.searchParams.get('units') === 'metric_volume'
-        ? [500, { detail: 'boom' }]
-        : [200, biscuits()],
+    stubApi(
+      withoutVariants((url) =>
+        url.searchParams.get('units') === 'metric_volume'
+          ? [500, { detail: 'boom' }]
+          : [200, biscuits()],
+      ),
     );
     renderApp('/recipes/r1');
 

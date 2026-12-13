@@ -1,0 +1,755 @@
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type {
+  LineOut,
+  LineView,
+  RecipeOut,
+  RecipeView,
+  StepView,
+  VariantOut,
+  VariantSummaryOut,
+  VariantView,
+} from '../api/generated/recipeasy.schemas';
+import { fakeApi, type Routes } from '../test/fakeApi';
+import { renderApp } from '../test/render';
+import { UNITS } from '../test/units';
+
+// ---- an invented shortbread, its vegan variant, and what the API says about them ----
+
+function lineOut(id: string, name: string, text: string, quantity: number): LineOut {
+  return {
+    id,
+    group_label: null,
+    quantity_text: text,
+    quantity,
+    unit: 'g',
+    item_size: null,
+    ingredient_id: `i-${id}`,
+    ingredient_name: name,
+    sub_recipe_id: null,
+    sub_recipe_variant_id: null,
+    optional: false,
+    prep_note: null,
+    normalised_quantity: quantity,
+    normalised_unit: 'g',
+    sub_recipe_factor: null,
+    scaled_by: 1,
+  };
+}
+
+function shortbread(): RecipeOut {
+  return {
+    id: 'r1',
+    title: 'Shortbread',
+    description: 'Short and sandy.',
+    yield_quantity: 12,
+    yield_unit: 'fingers',
+    yield_label: null,
+    work_time_s: 900,
+    total_time_s: 2700,
+    complexity: 2,
+    tin_size: null,
+    servings_low: 6,
+    servings_high: 8,
+    measured_weight_g: 450,
+    photo_url: null,
+    tags: [{ id: 't-biscuit', name: 'Biscuit', kind: 'type' }],
+    created_at: '2026-12-01T00:00:00Z',
+    updated_at: '2026-12-01T00:00:00Z',
+    source: null,
+    notes: null,
+    lines: [
+      lineOut('flour', 'Spelt flour', '200 g', 200),
+      lineOut('butter', 'Butter', '100 g', 100),
+      lineOut('sugar', 'Caster sugar', '50 g', 50),
+    ],
+    steps: [
+      {
+        id: 's-rub',
+        text: 'Rub the butter into the flour and sugar.',
+        duration_s: null,
+        temperature: null,
+        temperature_unit: null,
+        input_line_ids: ['flour', 'butter', 'sugar'],
+        input_step_ids: [],
+        photos: [],
+      },
+      {
+        id: 's-bake',
+        text: 'Bake until pale gold.',
+        duration_s: 1500,
+        temperature: 160,
+        temperature_unit: 'C',
+        input_line_ids: [],
+        input_step_ids: ['s-rub'],
+        photos: [],
+      },
+    ],
+  };
+}
+
+function lineView(id: string, name: string, text: string): LineView {
+  return {
+    id,
+    group_label: null,
+    text,
+    quantity_text: text,
+    name,
+    ingredient_id: `i-${id}`,
+    sub_recipe_id: null,
+    item_size: null,
+    optional: false,
+    prep_note: null,
+    note: null,
+    flags: [],
+    sub_recipe: null,
+  };
+}
+
+function stepView(id: string, text: string): StepView {
+  return {
+    id,
+    text,
+    duration_s: null,
+    temperature: null,
+    temperature_unit: null,
+    input_line_ids: [],
+    input_step_ids: [],
+    photos: [],
+    flags: [],
+  };
+}
+
+function baseView(): RecipeView {
+  return {
+    id: 'r1',
+    title: 'Shortbread',
+    description: 'Short and sandy.',
+    factor: 1,
+    units: 'metric_weight',
+    yield_quantity: 12,
+    yield_unit: 'fingers',
+    yield_label: null,
+    yield_text: '12 fingers',
+    work_time_s: 900,
+    total_time_s: 2700,
+    complexity: 2,
+    tin_size: null,
+    servings_low: 6,
+    servings_high: 8,
+    servings_text: '6\u20138',
+    measured_weight_g: 450,
+    measured_weight_text: '450 g',
+    photo_url: null,
+    source: null,
+    notes: null,
+    tags: [{ id: 't-biscuit', name: 'Biscuit', kind: 'type' }],
+    flags: [],
+    lines: [
+      lineView('flour', 'Spelt flour', '200 g'),
+      lineView('butter', 'Butter', '100 g'),
+      lineView('sugar', 'Caster sugar', '50 g'),
+    ],
+    steps: [
+      stepView('s-rub', 'Rub the butter into the flour and sugar.'),
+      stepView('s-bake', 'Bake until pale gold.'),
+    ],
+  };
+}
+
+/** The vegan variant: butter swapped for coconut oil, sugar gone, a rest step added, a tag swapped. */
+const veganOps: VariantOut['operations'] = [
+  {
+    op: 'replace_line',
+    line_id: 'butter',
+    line: { quantity_text: '90 g', quantity: 90, unit: 'g', ingredient_id: 'i-oil' },
+  },
+  { op: 'remove_line', line_id: 'sugar' },
+  { op: 'remove_step', step_id: 's-rub' },
+  { op: 'add_step', after_step_id: null, step: { id: 'a-mix', text: 'Mix everything.' } },
+  { op: 'remove_tag', tag_id: 't-biscuit' },
+  { op: 'add_tag', tag_id: 't-vegan' },
+  { op: 'set_meta', work_time_s: 600 },
+];
+
+function vegan(): VariantOut {
+  return {
+    id: 'v-vegan',
+    base_recipe_id: 'r1',
+    name: 'vegan',
+    status: 'ok',
+    operations: veganOps,
+    created_at: '2026-12-02T00:00:00Z',
+    updated_at: '2026-12-02T00:00:00Z',
+  };
+}
+
+function veganView(): VariantView {
+  const base = baseView();
+  return {
+    ...base,
+    work_time_s: 600,
+    tags: [{ id: 't-vegan', name: 'Vegan', kind: 'other' }],
+    lines: [base.lines[0]!, lineView('butter', 'Coconut oil', '90 g')],
+    steps: [stepView('a-mix', 'Mix everything.'), base.steps[1]!],
+    variant: { id: 'v-vegan', name: 'vegan', status: 'ok' },
+    stale_operations: [],
+  };
+}
+
+function summaries(): VariantSummaryOut[] {
+  const at = '2026-12-02T00:00:00Z';
+  return [
+    {
+      id: 'v-chewy',
+      name: 'chewy',
+      status: 'needs_review',
+      stale_operation_count: 1,
+      unreadable_reason: null,
+      created_at: at,
+      updated_at: at,
+    },
+    {
+      id: 'v-future',
+      name: 'future',
+      status: 'unreadable',
+      stale_operation_count: null,
+      unreadable_reason: 'patch format version 9 is newer than this Recipeasy knows',
+      created_at: at,
+      updated_at: at,
+    },
+    {
+      id: 'v-vegan',
+      name: 'vegan',
+      status: 'ok',
+      stale_operation_count: 0,
+      unreadable_reason: null,
+      created_at: at,
+      updated_at: at,
+    },
+  ];
+}
+
+const INGREDIENTS = [
+  { id: 'i-oil', name: 'Coconut oil', aliases: [] },
+  { id: 'i-butter', name: 'Butter', aliases: [] },
+];
+
+function api(extra: Routes = {}) {
+  return fakeApi({
+    'GET /api/units': () => [200, UNITS],
+    'GET /api/recipes': () => [200, [shortbread()]],
+    'GET /api/ingredients': () => [200, INGREDIENTS],
+    'GET /api/recipes/r1': () => [200, shortbread()],
+    'GET /api/recipes/r1/view': () => [200, baseView()],
+    'GET /api/recipes/r1/variants': () => [200, summaries()],
+    'GET /api/recipes/r1/variants/v-vegan': () => [200, vegan()],
+    'GET /api/recipes/r1/variants/v-vegan/view': () => [200, veganView()],
+    ...extra,
+  });
+}
+
+afterEach(() => vi.restoreAllMocks());
+
+describe('switching between the base and its variants', () => {
+  it('lists the base and each variant with its status; an unreadable one is listed, not linked', async () => {
+    api();
+    renderApp('/recipes/r1');
+
+    const nav = await screen.findByRole('navigation', { name: 'Base recipe and variants' });
+    await within(nav).findByRole('link', { name: 'vegan' });
+    expect(within(nav).getByRole('link', { name: 'Base recipe' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    expect(within(nav).getByRole('link', { name: 'chewy (needs review)' })).toHaveAttribute(
+      'href',
+      '/recipes/r1/variants/v-chewy',
+    );
+    expect(within(nav).queryByRole('link', { name: /future/ })).toBeNull();
+    expect(within(nav).getByText(/future/)).toHaveAttribute('aria-disabled', 'true');
+    expect(
+      within(nav).getByText('patch format version 9 is newer than this Recipeasy knows'),
+    ).toBeInTheDocument();
+    expect(within(nav).getByRole('link', { name: 'New variant' })).toHaveAttribute(
+      'href',
+      '/recipes/r1/variants/new',
+    );
+  });
+});
+
+describe('variant view', () => {
+  it('names the variant with its base and links back to the base', async () => {
+    api();
+    renderApp('/recipes/r1/variants/v-vegan');
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Shortbread · vegan' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Shortbread' })).toHaveAttribute('href', '/recipes/r1');
+    expect(screen.getByRole('link', { name: 'Edit variant' })).toHaveAttribute(
+      'href',
+      '/recipes/r1/variants/v-vegan/edit',
+    );
+    const nav = screen.getByRole('navigation', { name: 'Base recipe and variants' });
+    expect(await within(nav).findByRole('link', { name: 'vegan' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+  });
+
+  it('marks changed, added and removed lines and steps in words, the removed ones struck through', async () => {
+    api();
+    renderApp('/recipes/r1/variants/v-vegan');
+
+    const ingredients = await screen.findByRole('region', { name: 'Ingredients' });
+    // The removed sugar comes back from the base view, in its base place, after the butter.
+    await within(ingredients).findByText('Caster sugar');
+    const lines = within(ingredients).getAllByRole('listitem');
+    expect(lines.map((li) => li.textContent)).toEqual([
+      '200 g Spelt flour',
+      '90 g Coconut oilChanged',
+      '50 g Caster sugarRemoved',
+    ]);
+    expect(lines[2]!.querySelector('del')).toHaveTextContent('50 g Caster sugar');
+
+    const method = screen.getByRole('region', { name: 'Method' });
+    const steps = within(method).getAllByRole('listitem');
+    expect(steps.map((li) => li.querySelector('p')?.textContent)).toEqual([
+      'Rub the butter into the flour and sugar. Removed',
+      'Mix everything. Added',
+      'Bake until pale gold.',
+    ]);
+    // The removed step takes no number: "Mix everything." is step 1.
+    expect(steps[1]).toHaveAttribute('value', '1');
+    expect(steps[2]).toHaveAttribute('value', '2');
+
+    const tags = screen.getByRole('list', { name: 'Tags' });
+    expect(
+      within(tags)
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual(['VeganAdded', 'BiscuitRemoved']);
+    expect(screen.getByText('10 min').parentElement).toHaveTextContent('10 minChanged');
+  });
+
+  it('shows a time or complexity the variant clears as the base’s, struck through and marked removed', async () => {
+    api({
+      'GET /api/recipes/r1/variants/v-vegan': () => [
+        200,
+        { ...vegan(), operations: [{ op: 'set_meta', complexity: null }] },
+      ],
+      'GET /api/recipes/r1/variants/v-vegan/view': () => [
+        200,
+        { ...veganView(), work_time_s: 900, complexity: null },
+      ],
+    });
+    renderApp('/recipes/r1/variants/v-vegan');
+
+    const complexity = (await screen.findByText('Complexity')).parentElement!;
+    await waitFor(() => expect(complexity).toHaveTextContent('2 / 10Removed'));
+    expect(complexity.querySelector('del')).toHaveTextContent('2 / 10');
+  });
+
+  it('marks the servings the variant changes, and shows a weight it clears struck through', async () => {
+    api({
+      'GET /api/recipes/r1/variants/v-vegan': () => [
+        200,
+        {
+          ...vegan(),
+          operations: [
+            { op: 'set_meta', servings_low: 10, servings_high: null, measured_weight_g: null },
+          ],
+        },
+      ],
+      'GET /api/recipes/r1/variants/v-vegan/view': () => [
+        200,
+        {
+          ...veganView(),
+          servings_low: 10,
+          servings_high: null,
+          servings_text: '10',
+          measured_weight_g: null,
+          measured_weight_text: null,
+        },
+      ],
+    });
+    renderApp('/recipes/r1/variants/v-vegan');
+
+    const serves = (await screen.findByText('Serves')).parentElement!;
+    await waitFor(() => expect(serves).toHaveTextContent('10Changed'));
+    const weighs = (await screen.findByText('Weighs')).parentElement!;
+    expect(weighs).toHaveTextContent('450 gRemoved');
+    expect(weighs.querySelector('del')).toHaveTextContent('450 g');
+  });
+
+  it('shows a needs-review banner naming each broken change in plain words, with a way to fix it', async () => {
+    api({
+      'GET /api/recipes/r1/variants/v-vegan/view': () => [
+        200,
+        {
+          ...veganView(),
+          variant: { id: 'v-vegan', name: 'vegan', status: 'needs_review' },
+          stale_operations: [
+            {
+              index: 7,
+              operation: {
+                op: 'replace_line',
+                line_id: 'gone',
+                line: { quantity_text: '2 tbsp', ingredient_id: 'i-oil' },
+              },
+              missing_id: 'gone',
+              reason: 'missing',
+            },
+          ],
+        },
+      ],
+    });
+    renderApp('/recipes/r1/variants/v-vegan');
+
+    const banner = await screen.findByRole('region', { name: 'Needs review' });
+    expect(
+      await within(banner).findByText(
+        'Changes a line the base no longer has, to “2 tbsp Coconut oil”.',
+      ),
+    ).toBeInTheDocument();
+    expect(within(banner).getByRole('link', { name: 'Fix in the editor' })).toHaveAttribute(
+      'href',
+      '/recipes/r1/variants/v-vegan/edit',
+    );
+  });
+
+  it('deletes the variant after asking, and opens the base', async () => {
+    const calls = api({ 'DELETE /api/recipes/r1/variants/v-vegan': () => [204, null] });
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    renderApp('/recipes/r1/variants/v-vegan');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete variant' }));
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Shortbread' }),
+    ).toBeInTheDocument();
+    expect(calls.filter((c) => c.method === 'DELETE')).toHaveLength(1);
+  });
+
+  it('says why a delete was refused, and deletes nothing when the cook says no', async () => {
+    const calls = api({
+      'DELETE /api/recipes/r1/variants/v-vegan': () => [
+        409,
+        { detail: "variant 'vegan' is used by a line of 'Jam sandwiches'" },
+      ],
+    });
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    renderApp('/recipes/r1/variants/v-vegan');
+    const button = await screen.findByRole('button', { name: 'Delete variant' });
+
+    fireEvent.click(button);
+    expect(confirm).toHaveBeenCalledWith('Delete the variant “vegan”? This cannot be undone.');
+    expect(calls.filter((c) => c.method === 'DELETE')).toHaveLength(0);
+
+    confirm.mockReturnValue(true);
+    fireEvent.click(button);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "Could not delete it: variant 'vegan' is used by a line of 'Jam sandwiches'.",
+    );
+  });
+});
+
+describe('new variant page', () => {
+  const amountOf = (n: number) =>
+    within(screen.getByRole('listitem', { name: `Ingredient ${n}` })).getByLabelText('Amount');
+
+  it('starts from the base, keeps what a variant cannot change locked, and saves the edits as operations', async () => {
+    const calls = api({
+      'POST /api/recipes/r1/variants': () => [201, { ...vegan(), id: 'v-new', operations: [] }],
+      'GET /api/recipes/r1/variants/v-new/view': () => [404, { detail: 'not in this test' }],
+      'GET /api/recipes/r1/variants/v-new': () => [404, { detail: 'not in this test' }],
+    });
+    renderApp('/recipes/r1/variants/new');
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'New variant of Shortbread' }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Title')).toHaveAttribute('readonly');
+    expect(screen.getByLabelText('Makes')).toHaveAttribute('readonly');
+    expect(screen.getByLabelText('Work time (min)')).not.toHaveAttribute('readonly');
+    // The base's lines keep the base's order.
+    expect(screen.getByRole('button', { name: 'Move line 2 up' })).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText('Variant name'), { target: { value: ' less sweet ' } });
+    fireEvent.change(amountOf(3), { target: { value: '30 g' } });
+    fireEvent.change(screen.getByLabelText('Work time (min)'), { target: { value: '20' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create variant' }));
+
+    expect(await screen.findByRole('heading', { name: 'Variant not found' })).toBeInTheDocument();
+    const post = calls.find((c) => c.method === 'POST');
+    expect(post?.body).toEqual({
+      name: 'less sweet',
+      operations: [
+        {
+          op: 'replace_line',
+          line_id: 'sugar',
+          line: { quantity_text: '30 g', unit: 'g', ingredient_id: 'i-sugar' },
+        },
+        { op: 'set_meta', work_time_s: 1200 },
+      ],
+    });
+  });
+
+  it('saves changed servings as a pair, and says why a weight change was refused', async () => {
+    const calls = api({
+      'POST /api/recipes/r1/variants': () => [
+        409,
+        {
+          detail:
+            "Trifle takes an amount of variant 'big' of 'Shortbread' that its new measured weight " +
+            'cannot be converted to or scaled from; change it first (a multiple, unit "x", works with any yield)',
+        },
+      ],
+    });
+    renderApp('/recipes/r1/variants/new');
+
+    fireEvent.change(await screen.findByLabelText('Variant name'), { target: { value: 'big' } });
+    fireEvent.change(screen.getByLabelText('Serves up to (optional)'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('Weighs (g)'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create variant' }));
+
+    expect(await screen.findByText(/Trifle takes an amount of variant/)).toBeInTheDocument();
+    expect(calls.find((c) => c.method === 'POST')?.body).toEqual({
+      name: 'big',
+      operations: [
+        { op: 'set_meta', servings_low: 6, servings_high: null, measured_weight_g: null },
+      ],
+    });
+  });
+
+  it('asks for a name before saving', async () => {
+    const calls = api();
+    renderApp('/recipes/r1/variants/new');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Create variant' }));
+
+    expect(await screen.findByText(/Give the variant a name/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Variant name')).toHaveAttribute('aria-invalid', 'true');
+    expect(calls.filter((c) => c.method === 'POST')).toHaveLength(0);
+  });
+
+  it('puts a refused operation’s error on the line it came from', async () => {
+    api({
+      'POST /api/recipes/r1/variants': () => [
+        422,
+        {
+          detail: [
+            {
+              type: 'value_error',
+              loc: ['body', 'operations', 0, 'line', 'quantity_text'],
+              msg: "'30 cups' names a unit the line does not use",
+            },
+          ],
+        },
+      ],
+    });
+    renderApp('/recipes/r1/variants/new');
+
+    fireEvent.change(await screen.findByLabelText('Variant name'), { target: { value: 'odd' } });
+    fireEvent.change(amountOf(3), { target: { value: '30 cups' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create variant' }));
+
+    await waitFor(() => expect(amountOf(3)).toHaveAttribute('aria-invalid', 'true'));
+    expect(screen.getByText("'30 cups' names a unit the line does not use.")).toBeInTheDocument();
+  });
+
+  it('finds a new tag by name first, then adds it by id', async () => {
+    const calls = api({
+      'POST /api/tags': () => [200, { id: 't-vegan', name: 'Vegan', kind: 'other' }],
+      'POST /api/recipes/r1/variants': () => [201, { ...vegan(), id: 'v-new' }],
+    });
+    renderApp('/recipes/r1/variants/new');
+
+    fireEvent.change(await screen.findByLabelText('Variant name'), { target: { value: 'vegan' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add tag' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Tag 2' }), {
+      target: { value: 'Vegan' },
+    });
+    fireEvent.change(screen.getByLabelText('Kind of tag 2'), { target: { value: 'other' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create variant' }));
+
+    await waitFor(() =>
+      expect(calls.some((c) => c.path === '/api/recipes/r1/variants')).toBe(true),
+    );
+    expect(calls.find((c) => c.path === '/api/tags')?.body).toEqual({
+      name: 'Vegan',
+      kind: 'other',
+    });
+    expect(calls.find((c) => c.method === 'POST' && c.path.endsWith('/variants'))?.body).toEqual({
+      name: 'vegan',
+      operations: [{ op: 'add_tag', tag_id: 't-vegan' }],
+    });
+  });
+});
+
+describe('edit variant page', () => {
+  /** The vegan variant with a change the base no longer lets apply: it replaced a line now gone. */
+  const brokenOp = {
+    op: 'replace_line' as const,
+    line_id: 'gone',
+    line: { quantity_text: '2 tbsp', ingredient_id: 'i-oil' },
+  };
+
+  function resolved(): RecipeOut {
+    const base = shortbread();
+    return {
+      ...base,
+      work_time_s: 600,
+      tags: [{ id: 't-vegan', name: 'Vegan', kind: 'other' }],
+      lines: [
+        base.lines[0]!,
+        { ...lineOut('butter', 'Coconut oil', '90 g', 90), ingredient_id: 'i-oil' },
+      ],
+      steps: [
+        {
+          id: 'a-mix',
+          text: 'Mix everything.',
+          duration_s: null,
+          temperature: null,
+          temperature_unit: null,
+          input_line_ids: [],
+          input_step_ids: [],
+          photos: [],
+        },
+        // Removing the rubbing step dropped it from the baking step's inputs.
+        { ...base.steps[1]!, input_step_ids: [] },
+      ],
+    };
+  }
+
+  function editApi(extra: Routes = {}) {
+    return api({
+      'GET /api/recipes/r1/variants/v-vegan': () => [
+        200,
+        { ...vegan(), status: 'needs_review', operations: [...veganOps, brokenOp] },
+      ],
+      'GET /api/recipes/r1/variants/v-vegan/resolved': () => [200, resolved()],
+      'GET /api/recipes/r1/variants/v-vegan/view': () => [
+        200,
+        {
+          ...veganView(),
+          stale_operations: [
+            { index: 7, operation: brokenOp, missing_id: 'gone', reason: 'missing' },
+          ],
+        },
+      ],
+      'PUT /api/recipes/r1/variants/v-vegan': () => [200, vegan()],
+      ...extra,
+    });
+  }
+
+  it('lists the broken change; removing it saves the rest exactly as stored', async () => {
+    const calls = editApi();
+    renderApp('/recipes/r1/variants/v-vegan/edit');
+
+    const panel = await screen.findByRole('region', { name: 'Needs review' });
+    expect(
+      await within(panel).findByText(
+        'Changes a line the base no longer has, to “2 tbsp Coconut oil”.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Variant name')).toHaveValue('vegan');
+
+    fireEvent.click(within(panel).getByRole('button', { name: /^Remove the change/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save variant' }));
+
+    await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true));
+    expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({
+      name: 'vegan',
+      operations: veganOps,
+    });
+  });
+
+  it('points a broken change at another line of the base', async () => {
+    const calls = editApi();
+    renderApp('/recipes/r1/variants/v-vegan/edit');
+
+    const panel = await screen.findByRole('region', { name: 'Needs review' });
+    fireEvent.change(within(panel).getByLabelText('Apply to the line'), {
+      target: { value: 'flour' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save variant' }));
+
+    await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true));
+    expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({
+      name: 'vegan',
+      operations: [...veganOps, { ...brokenOp, line_id: 'flour' }],
+    });
+  });
+
+  it('keeps a broken change unless told otherwise, so a save never loses it', async () => {
+    const calls = editApi();
+    renderApp('/recipes/r1/variants/v-vegan/edit');
+
+    fireEvent.change(await screen.findByLabelText('Variant name'), { target: { value: 'plant' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save variant' }));
+
+    await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true));
+    expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({
+      name: 'plant',
+      operations: [...veganOps, brokenOp],
+    });
+  });
+
+  it('offers no line the cook has edited as a new target for a broken change', async () => {
+    editApi();
+    renderApp('/recipes/r1/variants/v-vegan/edit');
+
+    const panel = await screen.findByRole('region', { name: 'Needs review' });
+    const target = within(panel).getByLabelText('Apply to the line');
+    expect(within(target).getByRole('option', { name: '200 g Spelt flour' })).toBeInTheDocument();
+    // Butter is already replaced by the variant itself, so it is not offered either.
+    expect(within(target).queryByRole('option', { name: /Coconut oil|Butter/ })).toBeNull();
+
+    fireEvent.change(
+      within(screen.getByRole('listitem', { name: 'Ingredient 1' })).getByLabelText('Amount'),
+      { target: { value: '220 g' } },
+    );
+    expect(within(target).queryByRole('option', { name: '200 g Spelt flour' })).toBeNull();
+  });
+
+  it('refuses to save a broken change aimed at a line the cook then edited, before storing any tag', async () => {
+    const calls = editApi({
+      'POST /api/tags': () => [200, { id: 't-x', name: 'Crisp', kind: 'other' }],
+    });
+    renderApp('/recipes/r1/variants/v-vegan/edit');
+
+    const panel = await screen.findByRole('region', { name: 'Needs review' });
+    fireEvent.change(within(panel).getByLabelText('Apply to the line'), {
+      target: { value: 'flour' },
+    });
+    fireEvent.change(
+      within(screen.getByRole('listitem', { name: 'Ingredient 1' })).getByLabelText('Amount'),
+      { target: { value: '220 g' } },
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Add tag' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Tag 2' }), {
+      target: { value: 'Crisp' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save variant' }));
+
+    expect(await screen.findByText(/you also edited that line/)).toBeInTheDocument();
+    expect(calls.some((c) => c.method === 'PUT' || c.path === '/api/tags')).toBe(false);
+  });
+
+  it('says why a variant from a newer Recipeasy cannot be edited', async () => {
+    api({
+      'GET /api/recipes/r1/variants/v-vegan': () => [
+        409,
+        { detail: "variant 'vegan' cannot be read: patch format version 9 is newer" },
+      ],
+      'GET /api/recipes/r1/variants/v-vegan/resolved': () => [409, { detail: 'x' }],
+    });
+    renderApp('/recipes/r1/variants/v-vegan/edit');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "This variant cannot be edited: variant 'vegan' cannot be read: patch format version 9 is newer.",
+    );
+  });
+});

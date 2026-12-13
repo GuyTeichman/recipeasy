@@ -7,6 +7,7 @@ the same way, so a client can open it in place without working out an amount its
 """
 
 import math
+import sqlite3
 from collections.abc import Callable, Collection
 from typing import Annotated, Literal
 
@@ -30,6 +31,7 @@ from recipeasy.domain.portions import fraction_text, portion_share
 from recipeasy.domain.recipe import IngredientLine, Portion, Recipe, asks_for_multiple
 from recipeasy.domain.scaling import FlagReason, FlagTarget, ScaledTree, ScalingError, scale_to_yield
 from recipeasy.domain.units import Quantity, UnknownUnitError, get_unit
+from recipeasy.domain.variant import Variant
 from recipeasy.repositories import catalogue as catalogue_repo
 from recipeasy.repositories import recipes as repo
 from recipeasy.repositories import resolution as resolution_repo
@@ -165,7 +167,20 @@ def view_recipe(
     Each sub-recipe line carries its sub-recipe, scaled by its share. 409 if sub-recipes are nested
     too deep or too many to follow, or if a scaled amount is out of range.
     """
-    recipe = repo.get_recipe(conn, recipe_id)
+    return build_view(conn, repo.get_recipe(conn, recipe_id), None, factor, yield_amount, yield_unit, units)
+
+
+def build_view(
+    conn: sqlite3.Connection,
+    recipe: Recipe,
+    variant: Variant | None,
+    factor: float | None,
+    yield_amount: float | None,
+    yield_unit: str | None,
+    units: DisplayPreference,
+) -> RecipeView:
+    """The view of a stored recipe, or of its `variant` resolved, as `view_recipe` describes it; 409 on ScalingError."""
+    # A patch (format v1) cannot change the yield, so the base's yield gives the factor for a variant too.
     top_factor = _factor(recipe, factor, yield_amount, yield_unit, catalogue_repo.leavening_ingredient_ids(conn))
     ingredients: dict[str, Ingredient] = {}
 
@@ -177,7 +192,7 @@ def view_recipe(
         return ingredients[ingredient_id]
 
     try:
-        tree = resolution_repo.scale_loaded(conn, recipe, top_factor)
+        tree = resolution_repo.scale_loaded(conn, recipe, top_factor, variant=variant)
     except ScalingError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
     scaled = tree.recipe

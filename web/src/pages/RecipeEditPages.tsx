@@ -3,7 +3,6 @@ import { type ReactNode, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import {
   createRecipe,
-  readQuantityText,
   updateRecipe,
   useGetRecipe,
   useListRecipes,
@@ -18,16 +17,14 @@ import {
 } from '../recipe-form/draft';
 import { PhotoAfterSaving, PhotoEditor } from '../recipe-form/PhotoEditor';
 import { StepPhotoEditor, StepPhotosAfterSaving } from '../recipe-form/StepPhotoEditor';
+import { readQuantity } from '../recipe-form/readQuantity';
 import { RecipeForm } from '../recipe-form/RecipeForm';
 import { useCatalogue } from '../recipe-form/useCatalogue';
 import { useUnsavedChangesWarning } from '../recipe-form/useUnsavedChangesWarning';
 import type { SavedState } from './RecipeViewPage';
+import { SubRecipeVariantSelect } from '../variant/SubRecipeVariantSelect';
 
 const NO_UNITS: UnitOut[] = [];
-
-/** The server's reading of typed amount text, for the form's "will not scale" note. */
-const readQuantity = (text: string, subRecipe: boolean) =>
-  readQuantityText({ text, sub_recipe: subRecipe });
 
 const afterSaving = () => <StepPhotosAfterSaving />;
 
@@ -184,6 +181,9 @@ function RecipeEditor({
         onDirtyChange={setDirty}
         stepPhotos={stepPhotos}
         confirmRemoveStep={confirmRemoveStep}
+        subRecipeVariant={(line, label, onChange) => (
+          <SubRecipeVariantSelect line={line} label={label} onChange={onChange} />
+        )}
         cancel={
           <Link to={cancelTo} className="button-link">
             Cancel

@@ -44,6 +44,15 @@ export function stubApi(answer: (url: URL) => [number, unknown]) {
   return fetchMock;
 }
 
+/**
+ * An API handler that answers every recipe's variant list with none (the recipe page lists them in
+ * its switcher), and passes everything else to `answer`.
+ */
+export function withoutVariants(answer: (url: URL) => [number, unknown]) {
+  return (url: URL): [number, unknown] =>
+    /^\/api\/recipes\/[^/]+\/variants$/.test(url.pathname) ? [200, []] : answer(url);
+}
+
 /** The URLs a fetch mock was called with, parsed. */
 export function requestedUrls(fetchMock: ReturnType<typeof stubApi>): URL[] {
   return fetchMock.mock.calls.map(([input]) => new URL(String(input), 'http://app.test'));

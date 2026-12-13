@@ -90,6 +90,12 @@ QUANTITY_DESCRIPTION = (
 )
 
 
+SUB_RECIPE_VARIANT_DESCRIPTION = (
+    "Sub-recipe lines only: one of the sub-recipe's variants to use ('2x pound cake (chocolate)'); null for the "
+    'sub-recipe itself'
+)
+
+
 class LineIn(BaseModel):
     """An ingredient line of a new recipe: exactly one of `ingredient_id` and `sub_recipe_id`."""
 
@@ -112,6 +118,7 @@ class LineIn(BaseModel):
     )
     ingredient_id: Id | None = None
     sub_recipe_id: Id | None = None
+    sub_recipe_variant_id: Id | None = Field(default=None, description=SUB_RECIPE_VARIANT_DESCRIPTION)
     optional: bool = False
     prep_note: str | None = None
 
@@ -128,6 +135,8 @@ class LineReplace(LineIn):
     item_size: ItemSize | None
     ingredient_id: Id | None
     sub_recipe_id: Id | None
+    # Required like the rest: left out, a PUT would silently switch the line back to the sub-recipe itself.
+    sub_recipe_variant_id: Id | None = Field(description=SUB_RECIPE_VARIANT_DESCRIPTION)
     optional: bool
     prep_note: str | None
 
@@ -146,6 +155,7 @@ class LineOut(BaseModel):
     ingredient_id: Id | None
     ingredient_name: str | None
     sub_recipe_id: Id | None
+    sub_recipe_variant_id: Id | None = Field(description=SUB_RECIPE_VARIANT_DESCRIPTION)
     optional: bool
     prep_note: str | None
     normalised_quantity: float | None = Field(
@@ -345,6 +355,7 @@ class RecipeIn(BaseModel):
                 item_size=line.item_size.value if line.item_size is not None else None,
                 ingredient_id=line.ingredient_id,
                 sub_recipe_id=line.sub_recipe_id,
+                sub_recipe_variant_id=line.sub_recipe_variant_id,
                 optional=line.optional,
                 prep_note=line.prep_note,
             )
@@ -546,6 +557,7 @@ class RecipeOut(RecipeSummaryOut):
                     ingredient_id=line.ingredient_id,
                     ingredient_name=line.ingredient_name,
                     sub_recipe_id=line.sub_recipe_id,
+                    sub_recipe_variant_id=line.sub_recipe_variant_id,
                     optional=line.optional,
                     prep_note=line.prep_note,
                     normalised_quantity=_significant(line.normalised_quantity),  # derived, recomputed on save
@@ -657,6 +669,16 @@ class ScaledRecipeOut(BaseModel):
 
 MIN_SCALE_FACTOR = 0.001
 MAX_SCALE_FACTOR = 1000
+
+
+@router.post('/tags', tags=['tags'])
+def ensure_tag(conn: Connection, body: TagIn) -> TagOut:
+    """Find a manual tag by name (compared by name key), storing it if new, so a variant's patch can add it by id.
+
+    422 at `kind` if the name is stored with another kind.
+    """
+    tag = repo.ensure_tag(conn, body.name.strip(), body.kind)
+    return TagOut(id=tag.id, name=tag.name, kind=tag.kind)
 
 
 @router.get('/recipes')

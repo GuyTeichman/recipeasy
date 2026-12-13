@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RecipeOut, RecipeView } from '../api/generated/recipeasy.schemas';
 import { DISCARD_QUESTION } from '../recipe-form/useUnsavedChangesWarning';
+import { type Answer, fakeApi, type Routes } from '../test/fakeApi';
 import { renderApp } from '../test/render';
 import { UNITS } from '../test/units';
 
@@ -39,6 +40,7 @@ function sodaBread(): RecipeOut {
         ingredient_id: 'i-flour',
         ingredient_name: 'wholemeal flour',
         sub_recipe_id: null,
+        sub_recipe_variant_id: null,
         optional: false,
         prep_note: null,
         normalised_quantity: 500,
@@ -61,41 +63,6 @@ function sodaBread(): RecipeOut {
       },
     ],
   };
-}
-
-type Call = { method: string; path: string; body: unknown };
-
-type Answer = [number, unknown];
-type Routes = Record<string, (body: unknown) => Answer | Promise<Answer>>;
-
-/**
- * A fake API: answers by method and path, and records every call with its JSON body. A route may
- * answer later (a promise), to hold a request open while the test moves on.
- */
-function fakeApi(routes: Routes) {
-  const calls: Call[] = [];
-  vi.stubGlobal(
-    'fetch',
-    vi.fn<typeof fetch>(async (input, init) => {
-      const method = init?.method ?? 'GET';
-      const path = new URL(String(input), 'http://app.test').pathname;
-      // A photo upload sends multipart form data; everything else sends JSON.
-      const body =
-        init?.body instanceof FormData
-          ? init.body
-          : init?.body
-            ? JSON.parse(String(init.body))
-            : undefined;
-      calls.push({ method, path, body });
-      const route = routes[`${method} ${path}`];
-      const [status, answer] = route ? await route(body) : [404, { detail: 'not found' }];
-      // A string answer is sent as plain text, the way the server refuses an oversize body.
-      const text =
-        status === 204 ? null : typeof answer === 'string' ? answer : JSON.stringify(answer);
-      return new Response(text, { status });
-    }),
-  );
-  return calls;
 }
 
 afterEach(() => vi.restoreAllMocks());
@@ -196,6 +163,7 @@ describe('edit recipe page', () => {
         item_size: null,
         ingredient_id: 'i-flour',
         sub_recipe_id: null,
+        sub_recipe_variant_id: null,
         optional: false,
         prep_note: null,
       },
