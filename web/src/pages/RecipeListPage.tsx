@@ -9,7 +9,12 @@ export function RecipeListPage() {
   const recipes = useListRecipes();
   return (
     <>
-      <h1>Recipes</h1>
+      <div className="page-heading">
+        <h1>Recipes</h1>
+        <Link to="/recipes/new" className="button-link primary">
+          New recipe
+        </Link>
+      </div>
       {recipes.isPending ? (
         <p role="status">Loading recipes…</p>
       ) : recipes.isError ? (

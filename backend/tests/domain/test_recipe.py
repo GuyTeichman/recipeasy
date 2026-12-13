@@ -9,7 +9,15 @@ from dataclasses import replace
 import pytest
 
 from recipeasy.domain.catalogue import Ingredient, ItemSize, ItemWeight
-from recipeasy.domain.recipe import IngredientLine, is_multiple_unit, normalise_line, normalise_multiple
+from recipeasy.domain.errors import InvalidFieldError
+from recipeasy.domain.recipe import (
+    IngredientLine,
+    Recipe,
+    is_multiple_unit,
+    normalise_line,
+    normalise_multiple,
+    validate_recipe,
+)
 
 EGG = Ingredient(
     id='i-egg',
@@ -78,6 +86,26 @@ def test_impossible_conversion_gives_no_normalised_quantity(line_, ingredient):
 def test_sub_recipe_line_in_grams_normalises():
     # 400 g of a sub-recipe = 400 g
     assert normalised(line(400, 'g', sub_recipe_id='r-cream'), None) == (pytest.approx(400.0), 'g')
+
+
+# ---- validation: a sub-recipe line is one multiple ----
+
+
+@pytest.mark.parametrize('text', ['1-2', '1 to 2', 'about 1-2'])
+def test_a_sub_recipe_line_whose_text_is_a_range_is_refused(text):
+    sub = IngredientLine(id='l1', position=0, quantity_text=text, quantity=2, unit='x', sub_recipe_id='r-curd')
+    with pytest.raises(InvalidFieldError) as error:
+        validate_recipe(Recipe(id='r1', title='Tart', lines=(sub,)))
+    assert error.value.loc == ('lines', 0, 'quantity_text')
+    assert error.value.message == 'a sub-recipe line takes a single amount or multiple, not a range'
+
+
+def test_a_sub_recipe_line_with_one_number_or_no_text_is_valid():
+    lines = (
+        IngredientLine(id='l1', position=0, quantity_text='1-1/2', quantity=1.5, unit='x', sub_recipe_id='r-a'),
+        IngredientLine(id='l2', position=1, quantity_text=None, quantity=2, unit='x', sub_recipe_id='r-b'),
+    )
+    validate_recipe(Recipe(id='r1', title='Tart', lines=lines))  # no error
 
 
 def test_a_lines_sub_recipe_yield_is_not_part_of_its_equality():

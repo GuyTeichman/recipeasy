@@ -590,6 +590,64 @@
         }
       }
     },
+    "/api/quantity-text": {
+      "get": {
+        "tags": [
+          "recipes"
+        ],
+        "summary": "Read Quantity Text",
+        "description": "Read typed quantity text as saving a line without `quantity` would, so a form can say what it will store.",
+        "operationId": "read_quantity_text",
+        "parameters": [
+          {
+            "name": "text",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "description": "Quantity text as typed",
+              "title": "Text"
+            },
+            "description": "Quantity text as typed"
+          },
+          {
+            "name": "sub_recipe",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "For a sub-recipe line, which must be one number",
+              "default": false,
+              "title": "Sub Recipe"
+            },
+            "description": "For a sub-recipe line, which must be one number"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuantityReadingOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/recipes": {
       "get": {
         "tags": [
@@ -1024,6 +1082,32 @@
           }
         }
       }
+    },
+    "/api/units": {
+      "get": {
+        "tags": [
+          "units"
+        ],
+        "summary": "List Units",
+        "description": "List every known unit in table order; US and UK cups, pints and fluid ounces are distinct units.",
+        "operationId": "list_units",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/UnitOut"
+                  },
+                  "type": "array",
+                  "title": "Response List Units"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1116,6 +1200,16 @@
         ],
         "title": "CategoryReplace",
         "description": "The full replacement for a stored category (PUT): `parent_id` is required, null for a top-level category."
+      },
+      "Dimension": {
+        "type": "string",
+        "enum": [
+          "mass",
+          "volume",
+          "count"
+        ],
+        "title": "Dimension",
+        "description": "What a unit measures; each has one base unit that normalised quantities use."
       },
       "DisplayNote": {
         "type": "string",
@@ -1555,7 +1649,7 @@
               }
             ],
             "title": "Quantity",
-            "description": "For a range, the high end; null for 'to taste', or 'as needed' on a sub-recipe line"
+            "description": "For a range, the high end; null for 'to taste', or 'as needed' on a sub-recipe line. Leave it out to have it read from `quantity_text` (a number, a range's high end, or a lone bracketed amount in `unit`; null when the text has none)"
           },
           "unit": {
             "anyOf": [
@@ -1839,7 +1933,8 @@
                 "type": "null"
               }
             ],
-            "title": "Quantity"
+            "title": "Quantity",
+            "description": "For a range, the high end; null for 'to taste', or 'as needed' on a sub-recipe line. Leave it out to have it read from `quantity_text` (a number, a range's high end, or a lone bracketed amount in `unit`; null when the text has none)"
           },
           "unit": {
             "anyOf": [
@@ -1920,7 +2015,6 @@
         "required": [
           "group_label",
           "quantity_text",
-          "quantity",
           "unit",
           "item_size",
           "ingredient_id",
@@ -1929,7 +2023,7 @@
           "prep_note"
         ],
         "title": "LineReplace",
-        "description": "An ingredient line in a full replacement (PUT): every field is required except `id`."
+        "description": "An ingredient line in a full replacement (PUT): every field is required except `id` and `quantity`."
       },
       "LineView": {
         "properties": {
@@ -2078,6 +2172,41 @@
         ],
         "title": "LineView",
         "description": "An ingredient line ready to show: its amount as text, what it measures, and its scaling flags."
+      },
+      "QuantityReadingOut": {
+        "properties": {
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity",
+            "description": "The number, or a range's high end; null for text with none"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem",
+            "description": "Why the text would be refused (422 on quantity_text); null if it would not"
+          }
+        },
+        "type": "object",
+        "required": [
+          "quantity",
+          "problem"
+        ],
+        "title": "QuantityReadingOut",
+        "description": "What a line with this typed text and no `quantity` would store, or why it can't be saved."
       },
       "RecipeIn": {
         "properties": {
@@ -3409,6 +3538,58 @@
         ],
         "title": "TagOut",
         "description": "A stored manual tag."
+      },
+      "UnitOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "Canonical name, e.g. us_cup; what a line should send as its unit"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label",
+            "description": "For a picker: \"cup (US)\", \"cup (UK)\", \"g\""
+          },
+          "system": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "metric",
+                  "us",
+                  "uk"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "System",
+            "description": "metric (g, kg, mg, ml, l, dl, cl); us or uk for a unit whose size differs between the two (cup, pint, quart, gallon, fl oz, tsp, tbsp); null for a unit both share (lb, oz) and for counted items (egg, stick)"
+          },
+          "dimension": {
+            "$ref": "#/components/schemas/Dimension"
+          },
+          "aliases": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Aliases",
+            "description": "Other names typed text may use; an unqualified \"cup\" is the US cup"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "label",
+          "system",
+          "dimension",
+          "aliases"
+        ],
+        "title": "UnitOut",
+        "description": "A known unit: its canonical name (what a line stores), a display label and its aliases."
       },
       "ValidationError": {
         "properties": {

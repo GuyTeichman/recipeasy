@@ -45,6 +45,10 @@ describe('recipe list', () => {
     stubFetch(200, []);
     renderApp('/');
     expect(await screen.findByText('No recipes yet.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'New recipe' })).toHaveAttribute(
+      'href',
+      '/recipes/new',
+    );
   });
 
   it('reports a failed request', async () => {

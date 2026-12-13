@@ -16,6 +16,7 @@ Design choices (see docs/design/design-doc.md, "Units and scaling"):
 
 from dataclasses import dataclass, field
 from enum import StrEnum
+from typing import Literal
 
 __all__ = [
     'Dimension',
@@ -25,6 +26,7 @@ __all__ = [
     'MissingDensityError',
     'MissingWeightPerItemError',
     'Quantity',
+    'System',
     'UNITS',
     'Unit',
     'UnitError',
@@ -63,14 +65,23 @@ class IncompatibleUnitsError(UnitError):
     """The two units can never be converted into each other (e.g. cloves to eggs)."""
 
 
+System = Literal['metric', 'us', 'uk']
+"""A measuring system; US and UK units of the same name (cup, pint, fl oz) differ in size."""
+
+
 @dataclass(frozen=True)
 class Unit:
-    """A unit of measure; `factor` is how many base units (g, ml, items) one of it is."""
+    """A unit of measure; `factor` is how many base units (g, ml, items) one of it is.
+
+    `system` is 'metric', or 'us'/'uk' for a unit whose size differs between the two; None for one
+    they share (lb, oz) and for counted items.
+    """
 
     name: str
     dimension: Dimension
     factor: float
     aliases: tuple[str, ...] = field(default=(), compare=False)
+    system: System | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
@@ -86,68 +97,79 @@ _POUND_G = 453.59237  # international pound (1959)
 _US_FL_OZ_ML = 231 * 16.387064 / 128  # US gallon is 231 in^3; 1 in = 2.54 cm -> 29.5735295625
 _UK_FL_OZ_ML = 4546.09 / 160  # imperial gallon is 4.54609 l -> 28.4130625
 
-GRAM = Unit('g', Dimension.MASS, 1.0, ('gram', 'grams'))
-MILLILITRE = Unit('ml', Dimension.VOLUME, 1.0, ('millilitre', 'millilitres', 'milliliter', 'milliliters'))
+GRAM = Unit('g', Dimension.MASS, 1.0, ('gram', 'grams'), 'metric')
+MILLILITRE = Unit('ml', Dimension.VOLUME, 1.0, ('millilitre', 'millilitres', 'milliliter', 'milliliters'), 'metric')
 
 _TABLE = (
     GRAM,
-    Unit('kg', Dimension.MASS, 1000.0, ('kilogram', 'kilograms', 'kilo', 'kilos', 'kgs')),
+    Unit('kg', Dimension.MASS, 1000.0, ('kilogram', 'kilograms', 'kilo', 'kilos', 'kgs'), 'metric'),
     Unit('lb', Dimension.MASS, _POUND_G, ('lbs', 'pound', 'pounds')),
     Unit('oz', Dimension.MASS, _POUND_G / 16, ('ounce', 'ounces')),
-    Unit('mg', Dimension.MASS, 0.001, ('milligram', 'milligrams')),
+    Unit('mg', Dimension.MASS, 0.001, ('milligram', 'milligrams'), 'metric'),
     MILLILITRE,
-    Unit('l', Dimension.VOLUME, 1000.0, ('litre', 'litres', 'liter', 'liters')),
-    Unit('dl', Dimension.VOLUME, 100.0, ('decilitre', 'decilitres', 'deciliter', 'deciliters')),
-    Unit('cl', Dimension.VOLUME, 10.0, ('centilitre', 'centilitres', 'centiliter', 'centiliters')),
-    Unit('us_tsp', Dimension.VOLUME, _US_FL_OZ_ML / 6, ('tsp', 'teaspoon', 'teaspoons', 'us tsp', 'us teaspoon')),
+    Unit('l', Dimension.VOLUME, 1000.0, ('litre', 'litres', 'liter', 'liters'), 'metric'),
+    Unit('dl', Dimension.VOLUME, 100.0, ('decilitre', 'decilitres', 'deciliter', 'deciliters'), 'metric'),
+    Unit('cl', Dimension.VOLUME, 10.0, ('centilitre', 'centilitres', 'centiliter', 'centiliters'), 'metric'),
+    Unit('us_tsp', Dimension.VOLUME, _US_FL_OZ_ML / 6, ('tsp', 'teaspoon', 'teaspoons', 'us tsp', 'us teaspoon'), 'us'),
     Unit(
-        'us_tbsp', Dimension.VOLUME, _US_FL_OZ_ML / 2, ('tbsp', 'tablespoon', 'tablespoons', 'us tbsp', 'us tablespoon')
+        'us_tbsp',
+        Dimension.VOLUME,
+        _US_FL_OZ_ML / 2,
+        ('tbsp', 'tablespoon', 'tablespoons', 'us tbsp', 'us tablespoon'),
+        'us',
     ),
     Unit(
         'us_fl_oz',
         Dimension.VOLUME,
         _US_FL_OZ_ML,
         ('fl oz', 'floz', 'fl. oz', 'fluid ounce', 'fluid ounces', 'us fl oz', 'us fluid ounce', 'us fluid ounces'),
+        'us',
     ),
-    Unit('us_cup', Dimension.VOLUME, 8 * _US_FL_OZ_ML, ('cup', 'cups', 'c', 'us cup', 'us cups')),
-    Unit('us_pint', Dimension.VOLUME, 16 * _US_FL_OZ_ML, ('pint', 'pints', 'pt', 'us pint', 'us pints', 'us pt')),
+    Unit('us_cup', Dimension.VOLUME, 8 * _US_FL_OZ_ML, ('cup', 'cups', 'c', 'us cup', 'us cups'), 'us'),
+    Unit('us_pint', Dimension.VOLUME, 16 * _US_FL_OZ_ML, ('pint', 'pints', 'pt', 'us pint', 'us pints', 'us pt'), 'us'),
     Unit(
         'us_quart',
         Dimension.VOLUME,
         32 * _US_FL_OZ_ML,
         ('quart', 'quarts', 'qt', 'qts', 'us quart', 'us quarts', 'us qt'),
+        'us',
     ),
     Unit(
         'us_gallon',
         Dimension.VOLUME,
         128 * _US_FL_OZ_ML,
         ('gallon', 'gallons', 'gal', 'us gallon', 'us gallons', 'us gal'),
+        'us',
     ),
     Unit(
         'uk_fl_oz',
         Dimension.VOLUME,
         _UK_FL_OZ_ML,
         ('uk fl oz', 'uk fluid ounce', 'uk fluid ounces', 'imperial fl oz', 'imperial fluid ounce'),
+        'uk',
     ),
     # The imperial cup is half an imperial pint; the 250 ml "metric cup" is a different unit.
-    Unit('uk_cup', Dimension.VOLUME, 10 * _UK_FL_OZ_ML, ('uk cup', 'uk cups', 'imperial cup', 'imperial cups')),
+    Unit('uk_cup', Dimension.VOLUME, 10 * _UK_FL_OZ_ML, ('uk cup', 'uk cups', 'imperial cup', 'imperial cups'), 'uk'),
     Unit(
         'uk_pint',
         Dimension.VOLUME,
         20 * _UK_FL_OZ_ML,
         ('uk pint', 'uk pints', 'uk pt', 'imperial pint', 'imperial pints', 'imperial pt'),
+        'uk',
     ),
     Unit(
         'uk_quart',
         Dimension.VOLUME,
         40 * _UK_FL_OZ_ML,
         ('uk quart', 'uk quarts', 'uk qt', 'imperial quart', 'imperial quarts', 'imperial qt'),
+        'uk',
     ),
     Unit(
         'uk_gallon',
         Dimension.VOLUME,
         160 * _UK_FL_OZ_ML,
         ('uk gallon', 'uk gallons', 'uk gal', 'imperial gallon', 'imperial gallons', 'imperial gal'),
+        'uk',
     ),
     Unit('piece', Dimension.COUNT, 1.0, ('pieces', 'pc', 'pcs', 'item', 'items', 'whole')),
     Unit('clove', Dimension.COUNT, 1.0, ('cloves',)),

@@ -12,6 +12,7 @@ from recipeasy.api.errors import CONFLICT, NOT_FOUND
 from recipeasy.domain.catalogue import ItemSize, Tag
 from recipeasy.domain.errors import InvalidFieldError
 from recipeasy.domain.names import name_key
+from recipeasy.domain.ranges import QuantityTextError, quantity_from_text
 from recipeasy.domain.recipe import IngredientLine, Recipe, Step
 from recipeasy.domain.scaling import FlagReason, FlagTarget, ScaledTree, ScalingError, sub_recipe_factor
 from recipeasy.repositories import recipes as repo
@@ -37,7 +38,8 @@ MAX_DURATION_S = 366 * 24 * 60 * 60
 Seconds = Annotated[int, Field(ge=0, le=MAX_DURATION_S)]
 Complexity = Annotated[int, Field(ge=1, le=10)]
 Temperature = Annotated[float, Field(allow_inf_nan=False)]
-# Typed quantity text is read with regular expressions; a bound keeps any slow input small.
+# Typed quantity text is read with regular expressions; a bound keeps any slow input small, and leaves
+# room for "1 1/2 cups (about 350 g), sifted".
 MAX_QUANTITY_TEXT = 200
 QuantityText = Annotated[str, Field(max_length=MAX_QUANTITY_TEXT)]
 
@@ -57,6 +59,13 @@ class TagOut(TagIn):
     id: Id
 
 
+QUANTITY_DESCRIPTION = (
+    "For a range, the high end; null for 'to taste', or 'as needed' on a sub-recipe line. Leave it out to have it "
+    "read from `quantity_text` (a number, a range's high end, or a lone bracketed amount in `unit`; null when the "
+    'text has none)'
+)
+
+
 class LineIn(BaseModel):
     """An ingredient line of a new recipe: exactly one of `ingredient_id` and `sub_recipe_id`."""
 
@@ -68,10 +77,7 @@ class LineIn(BaseModel):
         description='As typed ("2-3", "a pinch"). A number or range in it must agree with `quantity` '
         '(a range ends at it), or a bracketed amount in `unit` must ("1 stick (113 g)" saved as 113 g)',
     )
-    quantity: Amount | None = Field(
-        default=None,
-        description="For a range, the high end; null for 'to taste', or 'as needed' on a sub-recipe line",
-    )
+    quantity: Amount | None = Field(default=None, description=QUANTITY_DESCRIPTION)
     unit: str | None = Field(
         default=None,
         description='A unit name or alias, or free text; null is a bare count. On a sub-recipe line a multiple: '
@@ -87,12 +93,13 @@ class LineIn(BaseModel):
 
 
 class LineReplace(LineIn):
-    """An ingredient line in a full replacement (PUT): every field is required except `id`."""
+    """An ingredient line in a full replacement (PUT): every field is required except `id` and `quantity`."""
 
     id: Id | None = Field(default=None, description="The line's stored id to keep it; leave out for a new line")
     group_label: str | None
     quantity_text: QuantityText | None
-    quantity: Amount | None
+    # Optional even in a PUT: left out, it is read from `quantity_text`, so a client sends the text alone.
+    quantity: Amount | None = Field(default=None, description=QUANTITY_DESCRIPTION)
     unit: str | None
     item_size: ItemSize | None
     ingredient_id: Id | None
@@ -235,7 +242,7 @@ class RecipeIn(BaseModel):
                 position=position,
                 group_label=line.group_label,
                 quantity_text=line.quantity_text,
-                quantity=line.quantity,
+                quantity=_line_quantity(position, line),
                 unit=line.unit,
                 item_size=line.item_size.value if line.item_size is not None else None,
                 ingredient_id=line.ingredient_id,
@@ -277,6 +284,21 @@ class RecipeIn(BaseModel):
             tags=tuple(Tag(str(uuid.uuid4()), tag.name, tag.kind) for tag in self.tags),
         )
         return recipe, minted
+
+
+def _line_quantity(index: int, line: LineIn) -> float | None:
+    """The line's quantity as sent, or, when it was left out, as its typed text gives it."""
+    if 'quantity' in line.model_fields_set:
+        return line.quantity  # checked against the text when the recipe is validated
+    try:
+        # A sub-recipe line is a multiple of that recipe, so it must be one number, not a range.
+        quantity = quantity_from_text(line.quantity_text, unit=line.unit, allow_range=line.sub_recipe_id is None)
+    except QuantityTextError as error:
+        raise InvalidFieldError(('lines', index, 'quantity_text'), str(error)) from None
+    # The same bounds as a quantity sent as a number (Amount), whatever the reader gives.
+    if quantity is not None and not (math.isfinite(quantity) and quantity > 0):
+        raise InvalidFieldError(('lines', index, 'quantity_text'), f'{line.quantity_text!r} gives no usable quantity')
+    return quantity
 
 
 def _inputs(step: int, field: str, indexes: list[int], ids: list[str], limit: int) -> tuple[str, ...]:
@@ -390,6 +412,27 @@ class RecipeOut(RecipeSummaryOut):
                 for step in recipe.steps
             ],
         )
+
+
+class QuantityReadingOut(BaseModel):
+    """What a line with this typed text and no `quantity` would store, or why it can't be saved."""
+
+    quantity: float | None = Field(description="The number, or a range's high end; null for text with none")
+    problem: str | None = Field(
+        description='Why the text would be refused (422 on quantity_text); null if it would not'
+    )
+
+
+@router.get('/quantity-text')
+def read_quantity_text(
+    text: Annotated[str, Query(max_length=MAX_QUANTITY_TEXT, description='Quantity text as typed')],
+    sub_recipe: Annotated[bool, Query(description='For a sub-recipe line, which must be one number')] = False,
+) -> QuantityReadingOut:
+    """Read typed quantity text as saving a line without `quantity` would, so a form can say what it will store."""
+    try:
+        return QuantityReadingOut(quantity=quantity_from_text(text, allow_range=not sub_recipe), problem=None)
+    except QuantityTextError as error:
+        return QuantityReadingOut(quantity=None, problem=str(error))
 
 
 class ScalingFlagOut(BaseModel):

@@ -1,0 +1,140 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { useMemo, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router';
+import {
+  createRecipe,
+  readQuantityText,
+  updateRecipe,
+  useGetRecipe,
+  useListRecipes,
+  useListUnits,
+} from '../api/generated/recipeasy';
+import type { RecipeReplace, UnitOut } from '../api/generated/recipeasy.schemas';
+import { draftFromRecipe, emptyDraft, type RecipeDraft } from '../recipe-form/draft';
+import { RecipeForm } from '../recipe-form/RecipeForm';
+import { useCatalogue } from '../recipe-form/useCatalogue';
+import { useUnsavedChangesWarning } from '../recipe-form/useUnsavedChangesWarning';
+
+const NO_UNITS: UnitOut[] = [];
+
+/** The server's reading of typed amount text, for the form's "will not scale" note. */
+const readQuantity = (text: string, subRecipe: boolean) =>
+  readQuantityText({ text, sub_recipe: subRecipe });
+
+/** /recipes/new: a blank form; saving creates the recipe and opens it. */
+export function NewRecipePage() {
+  const initial = useMemo(() => emptyDraft(), []);
+  return (
+    <RecipeEditor
+      heading="New recipe"
+      initial={initial}
+      submitLabel="Create recipe"
+      cancelTo="/"
+      save={(body) => createRecipe(body)}
+    />
+  );
+}
+
+/** /recipes/:recipeId/edit: the stored recipe in the form; saving replaces it and opens it. */
+export function EditRecipePage() {
+  const { recipeId = '' } = useParams();
+  const recipe = useGetRecipe(recipeId);
+  // Sub-recipe lines carry only an id; the recipe list gives their titles.
+  const recipes = useListRecipes();
+  const initial = useMemo(
+    () =>
+      recipe.data && !recipes.isPending
+        ? draftFromRecipe(recipe.data, new Map((recipes.data ?? []).map((r) => [r.id, r.title])))
+        : null,
+    [recipe.data, recipes.isPending, recipes.data],
+  );
+
+  if (recipe.isError) {
+    return recipe.error.status === 404 ? (
+      <>
+        <h1>Recipe not found</h1>
+        <p>
+          <Link to="/">All recipes</Link>
+        </p>
+      </>
+    ) : (
+      <p role="alert" className="error">
+        Could not load the recipe. Check that the server is running, then reload.
+      </p>
+    );
+  }
+  if (initial === null || recipe.data === undefined) return <p role="status">Loading recipe…</p>;
+  return (
+    <RecipeEditor
+      // Opening another recipe's editor starts a fresh form.
+      key={recipeId}
+      heading={`Edit ${recipe.data.title}`}
+      initial={initial}
+      submitLabel="Save changes"
+      cancelTo={`/recipes/${recipeId}`}
+      excludeRecipeId={recipeId}
+      save={(body) => updateRecipe(recipeId, body)}
+    />
+  );
+}
+
+function RecipeEditor({
+  heading,
+  initial,
+  submitLabel,
+  cancelTo,
+  excludeRecipeId,
+  save,
+}: {
+  heading: string;
+  initial: RecipeDraft;
+  submitLabel: string;
+  cancelTo: string;
+  excludeRecipeId?: string;
+  save: (body: RecipeReplace) => Promise<{ id: string }>;
+}) {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const units = useListUnits({ query: { staleTime: Infinity } });
+  const catalogue = useCatalogue(excludeRecipeId);
+  const [dirty, setDirty] = useState(false);
+  const allowLeaving = useUnsavedChangesWarning(dirty);
+
+  if (units.isPending) return <p role="status">Loading…</p>;
+
+  const onSubmit = async (body: RecipeReplace) => {
+    const saved = await save(body);
+    // Every list, view and scaled view of recipes may now be out of date.
+    await queryClient.invalidateQueries();
+    allowLeaving();
+    navigate(`/recipes/${saved.id}`);
+  };
+
+  return (
+    <>
+      <p className="back">
+        <Link to={cancelTo}>{excludeRecipeId ? 'Back to the recipe' : 'All recipes'}</Link>
+      </p>
+      <h1>{heading}</h1>
+      {units.isError && (
+        <p role="alert" className="inline-error">
+          Could not load the list of units: type units by hand, or reload to try again.
+        </p>
+      )}
+      <RecipeForm
+        initial={initial}
+        units={units.data ?? NO_UNITS}
+        catalogue={catalogue}
+        readQuantity={readQuantity}
+        onSubmit={onSubmit}
+        submitLabel={submitLabel}
+        onDirtyChange={setDirty}
+        cancel={
+          <Link to={cancelTo} className="button-link">
+            Cancel
+          </Link>
+        }
+      />
+    </>
+  );
+}

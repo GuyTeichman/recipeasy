@@ -31,6 +31,17 @@ export interface CategoryReplace {
 }
 
 /**
+ * What a unit measures; each has one base unit that normalised quantities use.
+ */
+export type Dimension = (typeof Dimension)[keyof typeof Dimension];
+
+export const Dimension = {
+  mass: 'mass',
+  volume: 'volume',
+  count: 'count',
+} as const;
+
+/**
  * Why a quantity is not shown as asked: as entered instead of in the preferred units, or without its range.
  */
 export type DisplayNote = (typeof DisplayNote)[keyof typeof DisplayNote];
@@ -191,7 +202,7 @@ export interface LineIn {
   group_label?: string | null;
   /** As typed ("2-3", "a pinch"). A number or range in it must agree with `quantity` (a range ends at it), or a bracketed amount in `unit` must ("1 stick (113 g)" saved as 113 g) */
   quantity_text?: string | null;
-  /** For a range, the high end; null for 'to taste', or 'as needed' on a sub-recipe line */
+  /** For a range, the high end; null for 'to taste', or 'as needed' on a sub-recipe line. Leave it out to have it read from `quantity_text` (a number, a range's high end, or a lone bracketed amount in `unit`; null when the text has none) */
   quantity?: number | null;
   /** A unit name or alias, or free text; null is a bare count. On a sub-recipe line a multiple: 'x', '×', 'times', 'recipe(s)', 'batch(es)' or null, all stored as 'x' */
   unit?: string | null;
@@ -238,12 +249,13 @@ export interface LineOut {
 }
 
 /**
- * An ingredient line in a full replacement (PUT): every field is required except `id`.
+ * An ingredient line in a full replacement (PUT): every field is required except `id` and `quantity`.
  */
 export interface LineReplace {
   group_label: string | null;
   quantity_text: string | null;
-  quantity: number | null;
+  /** For a range, the high end; null for 'to taste', or 'as needed' on a sub-recipe line. Leave it out to have it read from `quantity_text` (a number, a range's high end, or a lone bracketed amount in `unit`; null when the text has none) */
+  quantity?: number | null;
   unit: string | null;
   item_size: ItemSize | null;
   ingredient_id: string | null;
@@ -285,6 +297,16 @@ export interface LineView {
   /** Why the amount is not in the chosen units, or lost its range */
   note: DisplayNote | null;
   flags: FlagReason[];
+}
+
+/**
+ * What a line with this typed text and no `quantity` would store, or why it can't be saved.
+ */
+export interface QuantityReadingOut {
+  /** The number, or a range's high end; null for text with none */
+  quantity: number | null;
+  /** Why the text would be refused (422 on quantity_text); null if it would not */
+  problem: string | null;
 }
 
 export type StepInTemperatureUnit =
@@ -578,11 +600,47 @@ export interface ScaledRecipeOut {
   sub_recipes: ScaledRecipeOut[];
 }
 
+/**
+ * metric (g, kg, mg, ml, l, dl, cl); us or uk for a unit whose size differs between the two (cup, pint, quart, gallon, fl oz, tsp, tbsp); null for a unit both share (lb, oz) and for counted items (egg, stick)
+ */
+export type UnitOutSystem = (typeof UnitOutSystem)[keyof typeof UnitOutSystem] | null;
+
+export const UnitOutSystem = {
+  metric: 'metric',
+  us: 'us',
+  uk: 'uk',
+} as const;
+
+/**
+ * A known unit: its canonical name (what a line stores), a display label and its aliases.
+ */
+export interface UnitOut {
+  /** Canonical name, e.g. us_cup; what a line should send as its unit */
+  name: string;
+  /** For a picker: "cup (US)", "cup (UK)", "g" */
+  label: string;
+  /** metric (g, kg, mg, ml, l, dl, cl); us or uk for a unit whose size differs between the two (cup, pint, quart, gallon, fl oz, tsp, tbsp); null for a unit both share (lb, oz) and for counted items (egg, stick) */
+  system: UnitOutSystem;
+  dimension: Dimension;
+  /** Other names typed text may use; an unqualified "cup" is the US cup */
+  aliases: string[];
+}
+
 export type Health200 = { [key: string]: string };
 
 export type LookupIngredientParams = {
   /** A name or alias */
   name: string;
+};
+
+export type ReadQuantityTextParams = {
+  /**
+   * Quantity text as typed
+   * @maxLength 200
+   */
+  text: string;
+  /** For a sub-recipe line, which must be one number */
+  sub_recipe?: boolean;
 };
 
 export type GetScaledRecipeParams = {
