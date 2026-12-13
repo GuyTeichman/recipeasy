@@ -34,6 +34,14 @@ class MigrationError(Exception):
     """A migration file is malformed or failed to apply; the database is left at its previous version."""
 
 
+class TransactionAbortedError(sqlite3.OperationalError):
+    """SQLite rolled back the whole transaction mid-block (INSERT OR ROLLBACK, SQLITE_FULL, …).
+
+    Nothing written in the block so far is kept, and anything run after it would autocommit
+    statement by statement, so the block is stopped rather than allowed to carry on.
+    """
+
+
 class SchemaTooNewError(MigrationError):
     """The database was migrated by a newer Recipeasy than this one; it is refused rather than touched."""
 
@@ -88,6 +96,10 @@ def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
         if conn.in_transaction:
             conn.execute('ROLLBACK')
         raise
+    if not conn.in_transaction:
+        # Something in the block caught an error that had rolled the whole transaction back: its
+        # writes are gone, and any after it were autocommitted. Never report that as a commit.
+        raise TransactionAbortedError('the transaction was rolled back inside the block; nothing was committed')
     try:
         conn.execute('COMMIT')
     except BaseException:
@@ -105,13 +117,20 @@ def _savepoint(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
     conn.execute('SAVEPOINT nested')
     try:
         yield conn
-    except BaseException:
-        # An error SQLite answers with a full rollback (SQLITE_FULL, ...) has already ended the
-        # transaction, savepoint included; there is then nothing left to roll back to.
-        if conn.in_transaction:
+    except BaseException as exc:
+        if not conn.in_transaction:
+            # An error SQLite answers with a full rollback (INSERT OR ROLLBACK, SQLITE_FULL, …) has
+            # ended the enclosing transaction too. Re-raising `exc` would let a caller that handles
+            # it carry on in autocommit, so raise something that says the transaction is gone.
+            raise TransactionAbortedError('the enclosing transaction was rolled back') from exc
+        try:
             conn.execute('ROLLBACK TO nested')
             conn.execute('RELEASE nested')
+        except BaseException as rollback_error:
+            raise rollback_error from exc  # keep the failure that started it in view
         raise
+    if not conn.in_transaction:
+        raise TransactionAbortedError('the enclosing transaction was rolled back inside the nested block')
     conn.execute('RELEASE nested')
 
 
