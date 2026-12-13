@@ -5,15 +5,25 @@ variants, edit the base, fix the patch) on a really migrated database, using an 
 Expected values are worked out by hand in comments, not read from the code.
 """
 
+import json
 import uuid
 from dataclasses import replace
 
 import pytest
 
 from recipeasy import db
-from recipeasy.domain.catalogue import Ingredient
-from recipeasy.domain.errors import NotFoundError
-from recipeasy.domain.patch import RemoveStep, ReplaceLine, ReplaceStep, RescaleLine, StaleOperation, StaleReason
+from recipeasy.domain.catalogue import Ingredient, ItemSize, ItemWeight
+from recipeasy.domain.errors import InUseError, NotFoundError
+from recipeasy.domain.patch import (
+    AddLine,
+    RemoveStep,
+    ReplaceLine,
+    ReplaceStep,
+    RescaleLine,
+    StaleOperation,
+    StaleReason,
+    SwitchSubVariant,
+)
 from recipeasy.domain.recipe import IngredientLine, Recipe, Step
 from recipeasy.domain.variant import Variant, VariantReview
 from recipeasy.repositories import catalogue, variant_review
@@ -123,7 +133,6 @@ def test_removing_a_targeted_line_and_step_marks_the_variant_needs_review_with_t
             StaleOperation(1, sponge.whisk, sponge.cream.id, StaleReason.MISSING),
         ),
     )
-    assert review.derived_tags_hidden is True
 
     stored = variant_repo.get_variant(conn, sponge.oil_sponge.id)
     assert stored.status == 'needs_review'
@@ -142,9 +151,13 @@ def test_a_variant_whose_targets_survive_the_base_edit_stays_ok(conn, sponge):
     elsewhere = create_variant(
         conn, other_base, 'Gone', (RemoveStep(op='remove_step', step_id=new_id()),)
     )  # stale from the start; another recipe's edit must not touch it
+    backdate(conn, sponge.less_sugar)
+    before = variant_repo.get_variant(conn, sponge.less_sugar.id)
     drop_butter_and_creaming(conn, sponge)
     assert variant_review.get_review(conn, sponge.less_sugar.id).status == 'ok'
-    assert variant_repo.get_variant(conn, sponge.less_sugar.id).status == 'ok'
+    # Nothing about it changes, its updated_at included.
+    assert variant_repo.get_variant(conn, sponge.less_sugar.id) == before
+    assert before.updated_at == BACKDATED
     assert variant_repo.get_variant(conn, elsewhere.id).status == 'needs_review'
 
 
@@ -179,7 +192,7 @@ def test_fixing_the_patch_clears_the_status(conn, sponge):
     assert fixed.updated_at > BACKDATED
     assert variant_repo.get_variant(conn, broken.id) == fixed
     review = variant_review.get_review(conn, broken.id)
-    assert (review.status, review.broken, review.derived_tags_hidden) == ('ok', (), False)
+    assert (review.status, review.broken) == ('ok', ())
 
 
 def test_a_saved_status_comes_from_the_patch_not_the_caller(conn, sponge):
@@ -206,3 +219,159 @@ def test_a_new_variant_targeting_what_the_base_lacks_needs_review_at_once(conn, 
 def test_the_review_of_an_unknown_variant_is_not_found(conn):
     with pytest.raises(NotFoundError):
         variant_review.get_review(conn, new_id())
+
+
+# ---- sub-recipe variants: switching to one, deleting one, and derived tags across the tree ----
+
+
+class JamSponge:
+    """A jam sponge (2x jam) with a raspberry variant of the jam, and a variant of the sponge switching to it."""
+
+    def __init__(self, conn):
+        self.jam = recipe_repo.create_recipe(conn, Recipe(id=new_id(), title='Jam'), minted_ids=())
+        self.raspberry = create_variant(conn, self.jam, 'Raspberry', ())
+        jam_line = IngredientLine(
+            id=new_id(), position=0, quantity_text='2', quantity=2, unit='x', sub_recipe_id=self.jam.id
+        )
+        recipe = Recipe(id=new_id(), title='Jam sponge', lines=(jam_line,))
+        self.recipe = recipe_repo.create_recipe(conn, recipe, minted_ids={jam_line.id})
+        self.jam_line = self.recipe.lines[0]
+        self.switch = SwitchSubVariant(op='switch_sub_variant', line_id=self.jam_line.id, variant_id=self.raspberry.id)
+        self.raspberry_sponge = create_variant(conn, self.recipe, 'Raspberry', (self.switch,))
+
+
+def test_a_base_edit_that_lets_the_patch_apply_again_clears_needs_review(conn):
+    jammy = JamSponge(conn)
+    sugar = add_ingredient(conn, 'Caster sugar')
+    # The jam line becomes plain sugar: switching its sub-recipe's variant no longer makes sense.
+    as_sugar = replace(
+        jammy.jam_line, sub_recipe_id=None, ingredient_id=sugar.id, quantity_text='400 g', quantity=400, unit='g'
+    )
+    recipe_repo.update_recipe(conn, replace(jammy.recipe, lines=(as_sugar,)), minted_ids=())
+    assert variant_review.get_review(conn, jammy.raspberry_sponge.id) == VariantReview(
+        variant_id=jammy.raspberry_sponge.id,
+        status='needs_review',
+        broken=(StaleOperation(0, jammy.switch, jammy.jam_line.id, StaleReason.NOT_A_SUB_RECIPE_LINE),),
+    )
+    assert variant_repo.get_variant(conn, jammy.raspberry_sponge.id).status == 'needs_review'
+    # Putting the jam back (same line id) lets the switch apply again: the next base edit clears it.
+    recipe_repo.update_recipe(conn, replace(jammy.recipe, lines=(jammy.jam_line,)), minted_ids=())
+    assert variant_repo.get_variant(conn, jammy.raspberry_sponge.id).status == 'ok'
+    assert variant_review.get_review(conn, jammy.raspberry_sponge.id).broken == ()
+
+
+def test_deleting_a_variant_another_variant_switches_to_is_refused_naming_it(conn):
+    jammy = JamSponge(conn)
+    with pytest.raises(InUseError, match="variant 'Raspberry' of 'Jam'.*'Raspberry' of 'Jam sponge'"):
+        variant_repo.delete_variant(conn, jammy.raspberry.id)
+    assert variant_repo.get_variant(conn, jammy.raspberry.id) == jammy.raspberry
+    assert variant_repo.get_variant(conn, jammy.raspberry_sponge.id).status == 'ok'
+    # Once the switch is gone from the patch, the delete goes through.
+    variant_repo.update_variant(conn, replace(jammy.raspberry_sponge, operations=()))
+    variant_repo.delete_variant(conn, jammy.raspberry.id)
+    with pytest.raises(NotFoundError):
+        variant_repo.get_variant(conn, jammy.raspberry.id)
+
+
+def test_the_switch_check_reads_past_operations_that_are_not_objects(conn):
+    jammy = JamSponge(conn)
+    # Corrupt rows (a scalar, a list) beside a real switch must neither raise nor hide the use.
+    junk = json.dumps(
+        [1, ['x'], {'op': 'switch_sub_variant', 'line_id': jammy.jam_line.id, 'variant_id': jammy.raspberry.id}]
+    )
+    conn.execute('UPDATE variant SET operations = ? WHERE id = ?', (junk, jammy.raspberry_sponge.id))
+    with pytest.raises(InUseError, match="'Raspberry' of 'Jam sponge'"):
+        variant_repo.delete_variant(conn, jammy.raspberry.id)
+
+
+def test_derived_tags_hide_for_any_recipe_whose_tree_has_a_variant_needing_review(conn):
+    jammy = JamSponge(conn)
+    berries = add_ingredient(conn, 'Invented raspberries')
+    fruit = grams(300, berries)
+    jam = recipe_repo.update_recipe(conn, replace(jammy.jam, lines=(fruit,)), minted_ids={fruit.id})
+    more_fruit = RescaleLine(op='rescale_line', line_id=fruit.id, factor=1.5)
+    variant_repo.update_variant(conn, replace(jammy.raspberry, operations=(more_fruit,)))
+    plain_jam_sponge = Recipe(id=new_id(), title='Plain jam sponge', lines=(replace(jammy.jam_line, id=new_id()),))
+    plain = recipe_repo.create_recipe(conn, plain_jam_sponge, minted_ids={plain_jam_sponge.lines[0].id})
+    raspberry_line = replace(jammy.jam_line, id=new_id(), sub_recipe_variant_id=jammy.raspberry.id)
+    named = Recipe(id=new_id(), title='Raspberry jam sponge', lines=(raspberry_line,))
+    named = recipe_repo.create_recipe(conn, named, minted_ids={raspberry_line.id})
+    everything = [(jammy.recipe.id, jammy.raspberry_sponge.id), (named.id, None), (jam.id, jammy.raspberry.id)]
+    assert [variant_review.derived_tags_hidden(conn, *pair) for pair in everything] == [False, False, False]
+
+    # The jam loses the fruit line the raspberry variant rescales: it needs review ...
+    recipe_repo.update_recipe(conn, replace(jam, lines=()), minted_ids=())
+    assert variant_repo.get_variant(conn, jammy.raspberry.id).status == 'needs_review'
+    # ... and every recipe resolving it hides derived tags: the variant itself, a variant switching to
+    # it (whose own patch is clean, so it stays ok), and a base whose line names it.
+    assert variant_repo.get_variant(conn, jammy.raspberry_sponge.id).status == 'ok'
+    assert [variant_review.derived_tags_hidden(conn, *pair) for pair in everything] == [True, True, True]
+    # The bases that use the jam itself, not the variant, still show them.
+    assert variant_review.derived_tags_hidden(conn, jammy.recipe.id) is False
+    assert variant_review.derived_tags_hidden(conn, plain.id) is False
+
+
+# ---- unreadable patches, and ingredient changes ----
+
+
+def test_a_base_edit_marks_a_variant_whose_operations_cannot_be_read_and_still_saves(conn, sponge):
+    # A row a future version wrote (an op this version does not know) must not block editing its base.
+    conn.execute(
+        'UPDATE variant SET operations = ? WHERE id = ?',
+        (json.dumps([{'op': 'from_the_future'}]), sponge.oil_sponge.id),
+    )
+    stored = recipe_repo.get_recipe(conn, sponge.recipe.id)
+    assert recipe_repo.update_recipe(conn, replace(stored, title='Sponge 2'), minted_ids=()).title == 'Sponge 2'
+    statuses = dict(conn.execute('SELECT name, status FROM variant WHERE base_recipe_id = ?', (sponge.recipe.id,)))
+    assert statuses == {'Oil': 'needs_review', 'Less sugar': 'ok'}
+
+
+def huge_egg_line(egg: Ingredient) -> IngredientLine:
+    # 1e305 eggs: with no weight per egg their grams are unknown; at 1000 g each they are 1e308 g, still
+    # a float, but x1000 (1e311 g) is not.
+    return IngredientLine(
+        id=new_id(), position=0, quantity_text='1' + '0' * 305, quantity=1e305, unit=None, ingredient_id=egg.id
+    )
+
+
+def test_an_ingredient_change_that_makes_a_rescale_overflow_marks_the_variants(conn, sponge):
+    egg = add_ingredient(conn, 'Invented giant egg')
+    big = huge_egg_line(egg)
+    base = recipe_repo.create_recipe(conn, Recipe(id=new_id(), title='Egg cake', lines=(big,)), minted_ids={big.id})
+    rescale = RescaleLine(op='rescale_line', line_id=big.id, factor=1000)
+    on_base = create_variant(conn, base, 'Very big', (rescale,))
+    # A variant of another recipe whose own patch adds the eggs, then rescales them.
+    added = huge_egg_line(egg)
+    add = AddLine.model_validate(
+        {
+            'op': 'add_line',
+            'after_line_id': None,
+            'line': {
+                'id': added.id,
+                'quantity': 1e305,
+                'ingredient_id': egg.id,
+            },
+        }
+    )
+    grow = RescaleLine(op='rescale_line', line_id=added.id, factor=1000)
+    in_patch = create_variant(conn, sponge.recipe, 'Egg heavy', (add, grow))
+    assert (on_base.status, in_patch.status, variant_repo.get_variant(conn, sponge.less_sugar.id).status) == (
+        'ok',
+        'ok',
+        'ok',
+    )
+
+    backdate(conn, sponge.less_sugar)
+    weighed = replace(catalogue.get_ingredient(conn, egg.id), item_weights={ItemSize.EACH: ItemWeight(1000.0)})
+    catalogue.update_ingredient(conn, weighed)
+    assert variant_review.get_review(conn, on_base.id).broken == (
+        StaleOperation(0, rescale, big.id, StaleReason.OUT_OF_RANGE),
+    )
+    assert variant_review.get_review(conn, in_patch.id).broken == (
+        StaleOperation(1, grow, added.id, StaleReason.OUT_OF_RANGE),
+    )
+    assert variant_repo.get_variant(conn, on_base.id).status == 'needs_review'
+    assert variant_repo.get_variant(conn, in_patch.id).status == 'needs_review'
+    # A variant that uses no such egg is untouched.
+    untouched = variant_repo.get_variant(conn, sponge.less_sugar.id)
+    assert (untouched.status, untouched.updated_at) == ('ok', BACKDATED)

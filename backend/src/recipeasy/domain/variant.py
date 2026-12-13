@@ -6,7 +6,7 @@ from typing import Literal
 
 from recipeasy.domain.patch import Operation, StaleOperation
 
-__all__ = ['Variant', 'VariantReview', 'VariantStatus', 'hides_derived_tags', 'status_for']
+__all__ = ['Variant', 'VariantReview', 'VariantStatus', 'status_for']
 
 VariantStatus = Literal['ok', 'needs_review']
 """`needs_review` when the patch has a stale operation (e.g. one targeting a line the base no longer has)."""
@@ -31,20 +31,13 @@ def status_for(stale: Sequence[StaleOperation]) -> VariantStatus:
     return 'needs_review' if stale else 'ok'
 
 
-def hides_derived_tags(status: VariantStatus) -> bool:
-    """Whether derived diet/allergen tags must be hidden for a variant with this status.
-
-    A variant that needs review resolves without its broken operations, so tags derived from that
-    result could claim what the cook's real recipe does not support (CLAUDE.md rule 7). Whatever
-    shows or indexes derived tags for a variant (resolved-recipe rows, search, the recipe view) must
-    check this and show none, not the base's, until the patch is fixed.
-    """
-    return status == 'needs_review'
-
-
 @dataclass(frozen=True, kw_only=True)
 class VariantReview:
-    """A variant's review state: its status and the operations of its patch that broke, by their place in it."""
+    """A variant's review state: its status and the operations of its own patch that broke, by their place in it.
+
+    Whether its derived tags show is a question about its whole resolved tree, not this:
+    see `ResolvedTree.derived_tags_hidden`.
+    """
 
     variant_id: str
     status: VariantStatus
@@ -54,8 +47,3 @@ class VariantReview:
     def of(cls, variant_id: str, stale: Sequence[StaleOperation]) -> 'VariantReview':
         """The review state for a variant whose patch has these stale operations."""
         return cls(variant_id=variant_id, status=status_for(stale), broken=tuple(stale))
-
-    @property
-    def derived_tags_hidden(self) -> bool:
-        """See `hides_derived_tags`."""
-        return hides_derived_tags(self.status)

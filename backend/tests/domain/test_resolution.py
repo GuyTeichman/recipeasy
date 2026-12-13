@@ -400,6 +400,25 @@ def test_stale_operations_of_sub_recipe_variants_are_collected_per_variant():
     assert [node.variant_id for node in tree.sub_recipes] == [None, broken_cream.id, broken_cream.id]
 
 
+def test_derived_tags_are_hidden_when_any_patch_in_the_resolved_tree_is_stale():
+    # Derived tags read the whole tree, so one broken patch anywhere in it makes them unreliable (rule 7).
+    gone = RemoveLine(op='remove_line', line_id=GONE)
+    broken_cream = Variant(id=uid(64), base_recipe_id=CREAM, name='Broken', operations=(gone,))
+    chooser = Variant(id=uid(65), base_recipe_id=CAKE, name='Chooser', operations=(switch(K_CREAM, broken_cream.id),))
+    lib = library(variants=[broken_cream, chooser])
+    # The top variant's own patch is clean; the sub-recipe variant it switches to is not.
+    assert resolve(cake(), chooser, lib).derived_tags_hidden is True
+    # A base (no variant at all) whose stored line names the broken variant.
+    naming = replace(cake(), lines=(cake().lines[0], sub(K_CREAM, 1, 400, 'g', cream(), broken_cream.id, 400)))
+    assert resolve(naming, None, lib).derived_tags_hidden is True
+    # The top variant's own patch is stale.
+    broken_sponge = Variant(id=uid(66), base_recipe_id=SPONGE, name='Broken', operations=(gone,))
+    assert resolve(sponge(), broken_sponge, library(variants=[broken_sponge])).derived_tags_hidden is True
+    # Clean trees show them: the base, and the vegan cake through its two clean sub-recipe variants.
+    assert resolve(cake(), None, lib).derived_tags_hidden is False
+    assert resolve(cake(), vegan_cake(), library()).derived_tags_hidden is False
+
+
 def test_stale_operations_checks_only_the_variants_own_patch_without_walking_sub_recipes():
     # The sponge has lost its eggs line: the vegan sponge's second replacement (index 1) targets it.
     eggless = replace(sponge(), lines=tuple(line for line in sponge().lines if line.id != S_EGGS))

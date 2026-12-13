@@ -408,13 +408,19 @@ def test_0004_keeps_the_users_own_entries_made_under_version_3(tmp_path):
         conn, Ingredient(id=str(uuid.uuid4()), name='Pecans', density_g_per_ml=0.5, density_source='mine')
     )
     canola = seeded(conn, 'Canola oil')
-    repo.update_ingredient(conn, dataclasses.replace(canola, aliases=('vegetable oil',)))
+    # Edits and deletes in plain SQL, as version 3 made them: today's repository also reads and writes
+    # the variant table, which v3 lacks.
+    conn.execute(
+        "INSERT INTO ingredient_alias (alias_key, alias, ingredient_id) VALUES ('vegetable oil', 'vegetable oil', ?)",
+        (canola.id,),
+    )
     repo.create_category(conn, IngredientCategory(id=str(uuid.uuid4()), name='Fruit'))
-    # Plain SQL, as version 3 could delete it: today's repository also reads the variant table, which v3 lacks.
     conn.execute('DELETE FROM ingredient WHERE id = ?', (seeded(conn, 'Salted butter').id,))
     butter = seeded(conn, 'Butter')
-    repo.update_ingredient(
-        conn, dataclasses.replace(butter, item_weights={ItemSize.EACH: ItemWeight(110.0, 'my scale')})
+    conn.execute('DELETE FROM ingredient_item_weight WHERE ingredient_id = ?', (butter.id,))
+    conn.execute(
+        "INSERT INTO ingredient_item_weight (ingredient_id, size, weight_g, source) VALUES (?, 'each', 110.0, ?)",
+        (butter.id, 'my scale'),
     )
 
     assert migrate_to_version_4(conn, tmp_path) == [4]
@@ -454,7 +460,8 @@ def test_0004_skips_a_seeded_ingredient_whose_alias_the_user_already_has(tmp_pat
 def test_0004_gives_no_stick_weight_to_a_seeded_butter_the_user_renamed(tmp_path):
     # The stick weight is for butter: a seeded row renamed to something else ("Ghee") keeps no 113 g.
     conn = migrated_to_version_3(tmp_path)
-    repo.update_ingredient(conn, dataclasses.replace(seeded(conn, 'Butter'), name='Ghee'))
+    # Plain SQL, as version 3 renamed it (today's repository also writes the variant table, which v3 lacks).
+    conn.execute("UPDATE ingredient SET name = 'Ghee', name_key = 'ghee' WHERE id = ?", (seeded(conn, 'Butter').id,))
 
     assert migrate_to_version_4(conn, tmp_path) == [4]
     assert seeded(conn, 'Ghee').item_weights == {}

@@ -27,7 +27,7 @@ from recipeasy.domain.patch import (
     prepare_line_body,
 )
 from recipeasy.domain.variant import Variant, VariantStatus, status_for
-from recipeasy.repositories import recipes, variant_review
+from recipeasy.repositories import patch_uses, recipes, variant_review
 
 _NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
 
@@ -37,14 +37,14 @@ def get_variant(conn: sqlite3.Connection, variant_id: str) -> Variant:
     row = conn.execute('SELECT * FROM variant WHERE id = ?', (variant_id,)).fetchone()
     if row is None:
         raise NotFoundError(f'no variant with id {variant_id}')
-    return _variant(row)
+    return variant_from_row(row)
 
 
 def list_variants(conn: sqlite3.Connection, base_recipe_id: str) -> list[Variant]:
     """Return the variants of a recipe, ordered by the name key of their name; NotFoundError if there is no recipe."""
     _base_title(conn, base_recipe_id)
     rows = conn.execute('SELECT * FROM variant WHERE base_recipe_id = ?', (base_recipe_id,)).fetchall()
-    return sorted((_variant(row) for row in rows), key=lambda variant: (name_key(variant.name), variant.id))
+    return sorted((variant_from_row(row) for row in rows), key=lambda variant: (name_key(variant.name), variant.id))
 
 
 def create_variant(conn: sqlite3.Connection, variant: Variant) -> Variant:
@@ -100,7 +100,7 @@ def update_variant(conn: sqlite3.Connection, variant: Variant) -> Variant:
 
 
 def delete_variant(conn: sqlite3.Connection, variant_id: str) -> None:
-    """Delete a variant; refused with InUseError, naming the recipes, while a sub-recipe line uses it.
+    """Delete a variant; refused with InUseError, naming them, while a line or another variant's patch uses it.
 
     Its operations are not read, so a row whose patch cannot be parsed can still be deleted.
     """
@@ -120,6 +120,10 @@ def delete_variant(conn: sqlite3.Connection, variant_id: str) -> None:
                 f'variant {variant["name"]!r} of {base_title!r} is used by {names}; '
                 'switch them to another variant first'
             )
+        if switchers := patch_uses.variants_switching_to(conn, variant_id):
+            # Their switch would go stale with no save to mark them: refused, like the other uses of a patch.
+            base_title = _base_title(conn, variant['base_recipe_id'])
+            raise InUseError(patch_uses.in_use_message(f'variant {variant["name"]!r} of {base_title!r}', switchers))
         conn.execute('DELETE FROM variant WHERE id = ?', (variant_id,))
 
 
@@ -192,7 +196,8 @@ def _checked_name_key(conn: sqlite3.Connection, variant: Variant, base_title: st
     return key
 
 
-def _variant(row: sqlite3.Row) -> Variant:
+def variant_from_row(row: sqlite3.Row) -> Variant:
+    """A variant from its table row; InvalidFieldError if its operations cannot be read."""
     return Variant(
         id=row['id'],
         base_recipe_id=row['base_recipe_id'],

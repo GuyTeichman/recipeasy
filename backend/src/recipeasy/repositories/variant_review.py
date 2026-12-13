@@ -1,23 +1,29 @@
 """Stale-patch detection (#29): which of a variant's operations no longer apply to its base, and its stored status.
 
-A variant's `status` column is `needs_review` exactly when some operation of its patch is stale
-(`resolution.stale_operations`). It is rewritten whenever that can change through a save: when the
-variant is created or updated (`variants`), and when its base is edited (`recipes.update_recipe`
-calls `recheck_variants` inside its own transaction). The broken operations themselves are not
-stored: they are recomputed on read by `get_review`, so they can never disagree with the patch and
-base they describe, and storing them needs no schema change. The stored status is what a listing
-(or search, or the resolved-recipe rows) can read without resolving every variant.
+A variant's `status` column is `needs_review` exactly when some operation of its own patch is stale
+(`resolution.stale_operations`), or its patch cannot be read at all. It is rewritten in the
+transaction of every save that can change that: creating or updating the variant (`variants`),
+editing its base (`recipes.update_recipe` calls `recheck_variants`), and changing an ingredient's
+weights (`catalogue.update_ingredient` calls `recheck_ingredient_users`: a rescale can overflow once a
+line's grams grow). Deleting a recipe, ingredient or variant a patch uses is refused instead.
 
-Each variant's own patch is checked against its own base; a sub-recipe variant it switches to has
-its own status.
+The broken operations themselves are not stored: `get_review` recomputes them, so they can never
+disagree with the patch and base they describe, and storing them needs no schema change. The stored
+status is what a listing (or search, or the resolved-recipe rows) can read without resolving.
+
+Each variant's status is about its own patch. Whether a recipe's derived tags show is about its
+whole resolved tree: `derived_tags_hidden`.
 """
 
+import json
 import sqlite3
+from collections.abc import Iterable
 
+from recipeasy.domain.errors import InvalidFieldError
 from recipeasy.domain.patch import StaleOperation
 from recipeasy.domain.resolution import stale_operations
-from recipeasy.domain.variant import Variant, VariantReview, status_for
-from recipeasy.repositories import recipes, resolution, variants
+from recipeasy.domain.variant import Variant, VariantReview, VariantStatus, status_for
+from recipeasy.repositories import patch_uses, recipes, resolution, variants
 
 
 def get_review(conn: sqlite3.Connection, variant_id: str) -> VariantReview:
@@ -30,6 +36,15 @@ def get_review(conn: sqlite3.Connection, variant_id: str) -> VariantReview:
     return VariantReview.of(variant.id, broken_operations(conn, variant))
 
 
+def derived_tags_hidden(conn: sqlite3.Connection, recipe_id: str, variant_id: str | None = None) -> bool:
+    """Whether derived diet/allergen tags must be hidden for this recipe or its variant (see `ResolvedTree`).
+
+    True when any patch in its resolved tree, its own or a sub-recipe variant's, has a stale operation.
+    Errors as `resolution.resolve_recipe`.
+    """
+    return resolution.resolve_recipe(conn, recipe_id, variant_id).derived_tags_hidden
+
+
 def broken_operations(conn: sqlite3.Connection, variant: Variant) -> tuple[StaleOperation, ...]:
     """The operations of `variant`'s patch (stored or about to be) that cannot apply to its stored base."""
     base = recipes.get_recipe(conn, variant.base_recipe_id)
@@ -37,17 +52,43 @@ def broken_operations(conn: sqlite3.Connection, variant: Variant) -> tuple[Stale
 
 
 def recheck_variants(conn: sqlite3.Connection, base_recipe_id: str) -> None:
-    """Rewrite the status of every variant of this base from its patch; call it in the transaction that edits the base.
+    """Rewrite the status of every variant of this base; call it in the transaction that edits the base."""
+    _recheck(conn, conn.execute('SELECT * FROM variant WHERE base_recipe_id = ?', (base_recipe_id,)))
 
-    Only the status changes: the patch is kept as written for the cook to fix, and `updated_at`,
-    which records the cook's own edits to the variant, is left alone.
+
+def recheck_ingredient_users(conn: sqlite3.Connection, ingredient_id: str) -> None:
+    """Rewrite the status of every variant whose resolution reads this ingredient's weights.
+
+    Those of a base with a line of it, and those whose own patch adds or puts in a line of it. Call it
+    in the transaction that changes the ingredient.
     """
-    ids = [row['id'] for row in conn.execute('SELECT id FROM variant WHERE base_recipe_id = ?', (base_recipe_id,))]
-    if not ids:
+    in_patches = patch_uses.variant_ids_using(conn, 'ingredient_id', ingredient_id)
+    rows = conn.execute(
+        'SELECT * FROM variant WHERE base_recipe_id IN (SELECT recipe_id FROM ingredient_line WHERE ingredient_id = ?) '
+        'OR id IN (SELECT value FROM json_each(?))',
+        (ingredient_id, json.dumps(in_patches)),
+    )
+    _recheck(conn, rows)
+
+
+def _recheck(conn: sqlite3.Connection, rows: Iterable[sqlite3.Row]) -> None:
+    """Rewrite each variant row's status from its patch.
+
+    Only the status changes: the patch is kept as written for the cook to fix, and `updated_at`, which
+    records the cook's own edits to the variant, is left alone. A patch that cannot be read (written
+    by a newer version, or corrupt) is marked `needs_review`, never allowed to block the save.
+    """
+    rows = list(rows)
+    if not rows:
         return
-    base = recipes.get_recipe(conn, base_recipe_id)
-    library = resolution.library(conn)  # read once for all the base's variants
-    for variant_id in ids:
-        variant = variants.get_variant(conn, variant_id)
-        status = status_for(stale_operations(base, variant, library))
-        conn.execute('UPDATE variant SET status = ? WHERE id = ? AND status <> ?', (status, variant_id, status))
+    library = resolution.library(conn)  # read once, its recipes cached, for all of them
+    for row in rows:
+        status: VariantStatus
+        try:
+            variant = variants.variant_from_row(row)
+        except InvalidFieldError:
+            status = 'needs_review'
+        else:
+            base = library.recipe(variant.base_recipe_id)  # never None: a base with variants cannot be deleted
+            status = 'needs_review' if base is None else status_for(stale_operations(base, variant, library))
+        conn.execute('UPDATE variant SET status = ? WHERE id = ? AND status <> ?', (status, row['id'], status))
