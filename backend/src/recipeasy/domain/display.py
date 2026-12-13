@@ -23,17 +23,18 @@ Rounding rules (rounding is half-up, not half-to-even, so 2.25 g shows as 2.5 g)
 3. Spoons (tsp, tbsp) snap to the nearest of ⅛ ¼ ½ ¾, the sizes in a measuring-spoon set.
    There is no ⅓ spoon, so 0.33 tbsp shows as ¼ tbsp.
 4. Cups (US and UK) snap to the nearest of ⅛ ¼ ⅓ ½ ⅔ ¾: measuring cups plus the common
-   two-thirds and three-quarters.
+   two-thirds and three-quarters. Quarts and gallons use the same grid: a quarter quart is a whole
+   cup, too coarse a step (⅓ quart would show as ¼, 25 % low).
 5. Other imperial units (oz, lb, fl oz, pints) snap to the nearest quarter: ¼ ½ ¾.
-6. Counted items (eggs, cloves, pieces) are whole or ½.
+6. Counted items (eggs, cloves, pieces, sticks) are whole or ½.
 7. Fractions are Unicode vulgar fractions, joined to the whole part: "1½ cups". A tie between two
    fractions goes to the larger one.
 8. A nonzero amount is never shown as zero. If it rounds to 0, it shows as "less than the
    smallest step" ("<0.1 g", "<⅛ tsp", "<½ egg") with `less_than` set and `amount` that step.
    Zero itself shows as "0 g".
 
-Labels: metric and abbreviated units (g, kg, ml, l, tsp, tbsp, oz, lb, fl oz) never pluralise;
-word units (cup, pint, egg, clove, piece) take an "s" above 1 ("½ cup", "1 cup", "1½ cups").
+Labels: metric and abbreviated units (mg, g, kg, ml, cl, dl, l, tsp, tbsp, oz, lb, fl oz) never pluralise;
+word units (cup, pint, quart, gallon, egg, clove, piece, stick) take an "s" above 1 ("½ cup", "1 cup", "1½ cups").
 Unqualified US units are shown without "US"; UK ones are labelled "UK".
 
 Ingredient lines (`display_line`) are shown from `quantity`, `unit` and `scaled_by`, never from the
@@ -56,6 +57,14 @@ must be the typed form of `quantity` and `unit` (see `ranges`): its numbers are 
 - "1-1/2" is the US way of writing one and a half, not the range 1 to ½.
 - A bare count ("3 lemons", no unit) is shown as a number alone ("4½"); the ingredient name
   supplies the noun. Converted to grams it gets its unit ("300 g").
+- A sub-recipe multiple (unit "x", any other spelling of it, or a bare number on a sub-recipe line)
+  is shown as times the batch, "3×", to 0.01 with trailing zeros
+  dropped ("2.5×", "0.75×", "<0.01×"), and never converted: a batch is not a count, so 0.75× must
+  not round to 1.
+- A unit the table does not know ("cans") is shown only once scaling has scaled it, which it does
+  for a sub-recipe line in its sub-recipe's own yield unit ("6 cookies" of 24 cookies, x 1.5 ->
+  "9 cookies"): the number is rounded as a count (whole or ½) and the unit kept as typed. Unscaled,
+  such a line raises UnknownUnitError: its typed text is still current, so show that.
 """
 
 import math
@@ -66,7 +75,7 @@ from enum import StrEnum
 from fractions import Fraction
 
 from recipeasy.domain.ranges import scaled_low_end
-from recipeasy.domain.recipe import IngredientLine
+from recipeasy.domain.recipe import IngredientLine, asks_for_multiple
 from recipeasy.domain.units import (
     GRAM,
     MILLILITRE,
@@ -75,6 +84,7 @@ from recipeasy.domain.units import (
     MissingWeightPerItemError,
     Quantity,
     Unit,
+    UnknownUnitError,
     convert,
     get_unit,
 )
@@ -122,6 +132,8 @@ class DisplayRange:
 _KILOGRAM = get_unit('kg')
 _PIECE = get_unit('piece')
 _LITRE = get_unit('l')
+# Not in the unit table, which holds only what converts; built here for showing a sub-recipe multiple.
+_MULTIPLE = Unit('x', Dimension.COUNT, 1.0)
 
 # (singular, plural) display labels by canonical unit name.
 _LABELS: dict[str, tuple[str, str]] = {
@@ -129,19 +141,27 @@ _LABELS: dict[str, tuple[str, str]] = {
     'kg': ('kg', 'kg'),
     'lb': ('lb', 'lb'),
     'oz': ('oz', 'oz'),
+    'mg': ('mg', 'mg'),
     'ml': ('ml', 'ml'),
     'l': ('l', 'l'),
+    'dl': ('dl', 'dl'),
+    'cl': ('cl', 'cl'),
     'us_tsp': ('tsp', 'tsp'),
     'us_tbsp': ('tbsp', 'tbsp'),
     'us_fl_oz': ('fl oz', 'fl oz'),
     'us_cup': ('cup', 'cups'),
     'us_pint': ('pint', 'pints'),
+    'us_quart': ('quart', 'quarts'),
+    'us_gallon': ('gallon', 'gallons'),
     'uk_fl_oz': ('UK fl oz', 'UK fl oz'),
     'uk_cup': ('UK cup', 'UK cups'),
     'uk_pint': ('UK pint', 'UK pints'),
+    'uk_quart': ('UK quart', 'UK quarts'),
+    'uk_gallon': ('UK gallon', 'UK gallons'),
     'piece': ('piece', 'pieces'),
     'clove': ('clove', 'cloves'),
     'egg': ('egg', 'eggs'),
+    'stick': ('stick', 'sticks'),
 }
 
 _SPOON_FRACTIONS = (Fraction(1, 8), Fraction(1, 4), Fraction(1, 2), Fraction(3, 4))
@@ -160,6 +180,10 @@ _FRACTIONS_BY_UNIT: dict[str, tuple[Fraction, ...]] = {
     'uk_fl_oz': _QUARTERS,
     'us_pint': _QUARTERS,
     'uk_pint': _QUARTERS,
+    'us_quart': _CUP_FRACTIONS,
+    'uk_quart': _CUP_FRACTIONS,
+    'us_gallon': _CUP_FRACTIONS,
+    'uk_gallon': _CUP_FRACTIONS,
 }
 
 _VULGAR = {
@@ -196,14 +220,22 @@ def display_line(
 ) -> DisplayQuantity | DisplayRange | None:
     """Show a line's current amount, scaled ranges included; None for an unmeasured line ("to taste").
 
-    A line that is not a range is shown exactly as `display_quantity` shows its quantity. A unit
-    the unit table does not know ("cans") raises UnknownUnitError: scaling never changes such a
-    line, so its typed text is still current.
+    A line that is not a range is shown exactly as `display_quantity` shows its quantity. A sub-recipe
+    multiple is shown as "3×". A unit the unit table does not know ("cans") raises UnknownUnitError
+    while the line is unscaled (its typed text is still current); once scaled, which happens only to a
+    sub-recipe line in its sub-recipe's yield unit, it is shown as a count in that unit ("9 cookies").
     """
     if line.quantity is None:
         return None
+    if asks_for_multiple(line):
+        return _format_multiple(line.quantity)
     bare = line.unit is None or not line.unit.strip()
-    unit = _PIECE if bare else get_unit(line.unit)
+    try:
+        unit = _PIECE if bare else get_unit(line.unit)
+    except UnknownUnitError:
+        if line.scaled_by == 1:
+            raise
+        return _format_free_text(line.quantity, line.unit.strip())
     high = _format(*_convert(Quantity(line.quantity, unit), preference, density, weight_per_item))
     low_end = scaled_low_end(line.quantity_text, line.quantity, line.scaled_by)
     if low_end is not None and math.isnan(low_end):
@@ -224,6 +256,29 @@ def display_line(
     return DisplayRange(low=low, high=high, text=text, note=high.note)
 
 
+def _format_multiple(amount: float) -> DisplayQuantity:
+    """A batch multiple to 0.01: "3×", "0.75×"; a nonzero one below that is "<0.01×"."""
+    _require_amount(amount)
+    rounded = _round_half_up(amount, '0.01')
+    if rounded == 0 and amount > 0:
+        return DisplayQuantity(amount=0.01, unit=_MULTIPLE, text='<0.01\u00d7', less_than=True)
+    return DisplayQuantity(amount=float(rounded), unit=_MULTIPLE, text=f'{_decimal_text(float(rounded))}\u00d7')
+
+
+def _format_free_text(amount: float, unit_text: str) -> DisplayQuantity:
+    """A scaled count in a free-text unit, kept as typed: "9 cookies", "7½ Cookies"."""
+    _require_amount(amount)
+    unit = Unit(unit_text, Dimension.COUNT, 1.0)
+    shown = _format_fraction(Quantity(amount, unit), _HALVES, None)
+    # Rebuilt from the number so a typed unit is never swapped for a table label.
+    return replace(shown, text=f'{shown.text.split(" ", 1)[0]} {unit_text}')
+
+
+def _require_amount(amount: float) -> None:
+    if not (math.isfinite(amount) and amount >= 0):
+        raise ValueError(f'amount must be finite and not negative, got {amount!r}')
+
+
 def _unlabelled(shown: DisplayQuantity) -> DisplayQuantity:
     """A bare count without the placeholder 'piece' label; converted amounts keep their unit."""
     if shown.unit != _PIECE:
@@ -235,8 +290,7 @@ def _convert(
     quantity: Quantity, preference: DisplayPreference, density: float | None, weight_per_item: float | None
 ) -> tuple[Quantity, DisplayNote | None]:
     """The quantity in the preferred unit, or as entered with a note saying why it could not be."""
-    if not (math.isfinite(quantity.amount) and quantity.amount >= 0):
-        raise ValueError(f'amount must be finite and not negative, got {quantity.amount!r}')
+    _require_amount(quantity.amount)
     target = _preferred_unit(quantity.unit.dimension, preference)
     if target is None:
         return quantity, None
@@ -274,7 +328,7 @@ def _round_half_up(value: float, step: str) -> Decimal:
 
 
 def _format_metric(quantity: Quantity, note: DisplayNote | None, force_large: bool = False) -> DisplayQuantity:
-    # Metric units (g, kg, ml, l): re-chosen by size from the base amount (rules 1, 2, 8).
+    # Metric units (mg, g, kg, ml, cl, dl, l): re-chosen by size from the base amount (rules 1, 2, 8).
     is_mass = quantity.unit.dimension is Dimension.MASS
     small_unit, large_unit = (GRAM, _KILOGRAM) if is_mass else (MILLILITRE, _LITRE)
     base = quantity.amount * quantity.unit.factor

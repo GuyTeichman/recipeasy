@@ -713,7 +713,7 @@
           "recipes"
         ],
         "summary": "Update Recipe",
-        "description": "Replace a recipe with the full body; 409 if a sub-recipe would make it contain itself.",
+        "description": "Replace a recipe with the full body.\n\n409 if a sub-recipe would make it contain itself, or if another recipe takes an amount of it that\nits new yield cannot be converted to.",
         "operationId": "update_recipe",
         "parameters": [
           {
@@ -800,6 +800,82 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Name taken, entity in use, or a cycle",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/recipes/{recipe_id}/scaled": {
+      "get": {
+        "tags": [
+          "recipes"
+        ],
+        "summary": "Get Scaled Recipe",
+        "description": "Read a recipe scaled by `factor`, each sub-recipe scaled by its share, with what needs a cook's review.\n\nNothing is stored. 409 if sub-recipes are nested too deep or too many to follow, or if a scaled amount\nor factor is out of range.",
+        "operationId": "get_scaled_recipe",
+        "parameters": [
+          {
+            "name": "recipe_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Recipe Id"
+            }
+          },
+          {
+            "name": "factor",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number",
+              "maximum": 1000,
+              "minimum": 0.001,
+              "description": "Scale factor: 1.5 makes one and a half times",
+              "title": "Factor"
+            },
+            "description": "Scale factor: 1.5 makes one and a half times"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScaledRecipeOut"
+                }
+              }
+            }
           },
           "404": {
             "description": "No entity with that id",
@@ -1083,10 +1159,21 @@
           "unknown_unit",
           "unreadable_range",
           "tin_size",
-          "step_needs_review"
+          "step_needs_review",
+          "unknown_sub_recipe_factor"
         ],
         "title": "FlagReason",
         "description": "Why a scaled value needs a cook's review."
+      },
+      "FlagTarget": {
+        "type": "string",
+        "enum": [
+          "line",
+          "step",
+          "recipe"
+        ],
+        "title": "FlagTarget",
+        "description": "What a flag points at; its ``target_id`` is that line's, step's or recipe's id."
       },
       "HTTPValidationError": {
         "properties": {
@@ -1447,14 +1534,15 @@
           "quantity_text": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 200
               },
               {
                 "type": "null"
               }
             ],
             "title": "Quantity Text",
-            "description": "As typed (\"2-3\", \"a pinch\"). A number or range in it must agree with `quantity` (a range ends at it)"
+            "description": "As typed (\"2-3\", \"a pinch\"). A number or range in it must agree with `quantity` (a range ends at it), or a bracketed amount in `unit` must (\"1 stick (113 g)\" saved as 113 g)"
           },
           "quantity": {
             "anyOf": [
@@ -1467,7 +1555,7 @@
               }
             ],
             "title": "Quantity",
-            "description": "For a range, the high end; null for 'to taste'"
+            "description": "For a range, the high end; null for 'to taste', or 'as needed' on a sub-recipe line"
           },
           "unit": {
             "anyOf": [
@@ -1479,7 +1567,7 @@
               }
             ],
             "title": "Unit",
-            "description": "A unit name or alias, or free text; null is a bare count; 'x' is a multiple of a sub-recipe"
+            "description": "A unit name or alias, or free text; null is a bare count. On a sub-recipe line a multiple: 'x', '×', 'times', 'recipe(s)', 'batch(es)' or null, all stored as 'x'"
           },
           "item_size": {
             "anyOf": [
@@ -1576,7 +1664,8 @@
                 "type": "null"
               }
             ],
-            "title": "Quantity"
+            "title": "Quantity",
+            "description": "As stored; once scaled (`scaled_by` not 1), rounded to 10 significant digits"
           },
           "unit": {
             "anyOf": [
@@ -1659,7 +1748,7 @@
               }
             ],
             "title": "Normalised Quantity",
-            "description": "In grams or millilitres; null when unknown"
+            "description": "In grams or millilitres, rounded to 10 significant digits; null when unknown"
           },
           "normalised_unit": {
             "anyOf": [
@@ -1675,6 +1764,23 @@
               }
             ],
             "title": "Normalised Unit"
+          },
+          "scaled_by": {
+            "type": "number",
+            "title": "Scaled By",
+            "description": "How many times `quantity` (and `normalised_quantity`) has been scaled since it was typed: 1 for a stored line. Once it is not 1, `quantity_text` is out of date; show `quantity` and `unit`. Rounded to 10 significant digits"
+          },
+          "sub_recipe_factor": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sub Recipe Factor",
+            "description": "How many times the line takes its sub-recipe: a multiple ('x') as is, an amount divided by the sub-recipe's current yield, rounded to 10 significant digits. Null for an ingredient line, for a sub-recipe line with no quantity ('as needed'), and for one whose amount the yield can no longer be converted to (saved before that was checked)"
           }
         },
         "type": "object",
@@ -1691,7 +1797,9 @@
           "optional",
           "prep_note",
           "normalised_quantity",
-          "normalised_unit"
+          "normalised_unit",
+          "scaled_by",
+          "sub_recipe_factor"
         ],
         "title": "LineOut",
         "description": "A stored ingredient line; `normalised_quantity` is computed on save, null when it can't be converted."
@@ -1712,7 +1820,8 @@
           "quantity_text": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 200
               },
               {
                 "type": "null"
@@ -2833,6 +2942,89 @@
         ],
         "title": "RecipeView",
         "description": "A recipe scaled by `factor`, its lines shown in `units`, every scaling flag beside what it is about."
+      },
+      "ScaledRecipeOut": {
+        "properties": {
+          "line_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "A lowercase uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line Id",
+            "description": "The sub-recipe line this recipe is scaled for; null at the top"
+          },
+          "factor": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Factor",
+            "description": "How many times this recipe is made, counted from the top, rounded to 10 significant digits. Null when it cannot be worked out, or the line above has no quantity ('as needed'): the recipe is then shown as stored"
+          },
+          "recipe": {
+            "$ref": "#/components/schemas/RecipeOut",
+            "description": "Its lines and yield scaled by `factor`, rounded to 10 significant digits; steps and tin as stored"
+          },
+          "flags": {
+            "items": {
+              "$ref": "#/components/schemas/ScalingFlagOut"
+            },
+            "type": "array",
+            "title": "Flags",
+            "description": "This recipe's own flags: lines, then yield and tin, then steps"
+          },
+          "sub_recipes": {
+            "items": {
+              "$ref": "#/components/schemas/ScaledRecipeOut"
+            },
+            "type": "array",
+            "title": "Sub Recipes",
+            "description": "One per sub-recipe line, in line order"
+          }
+        },
+        "type": "object",
+        "required": [
+          "line_id",
+          "factor",
+          "recipe",
+          "flags",
+          "sub_recipes"
+        ],
+        "title": "ScaledRecipeOut",
+        "description": "A recipe scaled by a factor, with each of its sub-recipes scaled in turn."
+      },
+      "ScalingFlagOut": {
+        "properties": {
+          "target": {
+            "$ref": "#/components/schemas/FlagTarget"
+          },
+          "target_id": {
+            "type": "string",
+            "title": "Target Id",
+            "description": "A lowercase uuid"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/FlagReason",
+            "description": "fractional_count, leavening, unreadable_range: scaled, but check it (fractional_count on the recipe: its yield in a counted or free-text unit is not whole, e.g. 2.5 layers). unknown_unit: the line was left unscaled. tin_size, step_needs_review: unchanged, but may not fit the new batch. unknown_sub_recipe_factor: on a sub-recipe line whose factor cannot be worked out, or with no quantity ('as needed') in a scaled recipe; that sub-recipe is shown unscaled"
+          }
+        },
+        "type": "object",
+        "required": [
+          "target",
+          "target_id",
+          "reason"
+        ],
+        "title": "ScalingFlagOut",
+        "description": "One scaled value a cook should review; `target_id` is the id of the line, step or recipe it is on."
       },
       "StepIn": {
         "properties": {
