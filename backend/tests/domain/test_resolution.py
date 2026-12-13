@@ -8,6 +8,7 @@ sub-recipe yields filled in). Expected values are worked out by hand in comments
 import pytest
 
 from recipeasy.domain.catalogue import Ingredient, ItemSize, ItemWeight, Tag
+from recipeasy.domain.errors import NotFoundError
 from recipeasy.domain.patch import (
     AddLine,
     AddTag,
@@ -395,6 +396,25 @@ def test_stale_operations_of_sub_recipe_variants_are_collected_per_variant():
     expected = (StaleOperation(0, gone, GONE, StaleReason.MISSING),)
     assert tree.stale_by_variant() == {twice.id: (), broken_cream.id: expected}
     assert [node.variant_id for node in tree.sub_recipes] == [None, broken_cream.id, broken_cream.id]
+
+
+def test_an_overflowing_rescale_of_an_added_line_is_stale_as_on_a_stored_line():
+    # 1e305 lb is 4.5359237e307 g, still a float; x1000 makes the grams infinite, so the rescale cannot apply.
+    add = add_line(None, NEW_LINE, **body(1e305, 'lb', ingredient_id=FLOUR_ID))
+    rescale = RescaleLine(op='rescale_line', line_id=NEW_LINE, factor=1000)
+    huge = Variant(id=uid(64), base_recipe_id=SPONGE, name='Huge', operations=(add, rescale))
+    tree = resolve(sponge(), huge, library(variants=[huge]))
+    assert tree.stale == (StaleOperation(1, rescale, NEW_LINE, StaleReason.OUT_OF_RANGE),)
+    added = by_id(tree.recipe)[NEW_LINE]
+    assert (added.quantity, added.scaled_by) == (1e305, 1)  # as added, not rescaled
+    assert (added.normalised_quantity, added.normalised_unit) == (approx(4.5359237e307), 'g')
+
+
+def test_a_stored_line_whose_sub_recipe_is_missing_is_not_found():
+    recipes = {r.id: r for r in (cake(), cream())}  # the sponge is gone, though the cake's line names it
+    gone = Library(recipe=recipes.get, variant={}.__getitem__, ingredient=INGREDIENTS.get, tags={}, variant_bases={})
+    with pytest.raises(NotFoundError):
+        resolve(cake(), None, gone)
 
 
 # --- limits -----------------------------------------------------------------------------------------

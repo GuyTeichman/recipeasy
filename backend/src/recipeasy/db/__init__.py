@@ -113,6 +113,27 @@ def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
         raise
 
 
+@contextmanager
+def read_snapshot(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
+    """Run the block's reads against one state of the database, unchanged by other connections' commits.
+
+    A deferred transaction: under WAL its first read fixes the snapshot, and writers elsewhere carry on.
+    Inside a transaction that is already open, the block simply joins it, which is one snapshot already.
+    """
+    if conn.in_transaction:
+        yield conn
+        return
+    conn.execute('BEGIN')
+    try:
+        yield conn
+    except BaseException:
+        if conn.in_transaction:
+            conn.execute('ROLLBACK')  # a read-only block has nothing to undo, but never commit a failed one
+        raise
+    if conn.in_transaction:
+        conn.execute('COMMIT')  # ends the read and releases the snapshot
+
+
 def _savepoint(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
     """The nested form of `transaction`: a savepoint inside the transaction already open."""
     # Savepoint names may repeat; ROLLBACK TO and RELEASE act on the innermost one of that name,

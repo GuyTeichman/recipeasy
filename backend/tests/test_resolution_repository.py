@@ -11,6 +11,7 @@ from dataclasses import replace
 
 import pytest
 
+from recipeasy import db
 from recipeasy.domain.catalogue import Ingredient, Tag
 from recipeasy.domain.errors import NotFoundError
 from recipeasy.domain.patch import (
@@ -240,6 +241,32 @@ def test_a_cycle_through_a_selected_variant_is_refused(conn, bakery):
     )
     with pytest.raises(SubRecipeCycleError):
         repo.resolve_recipe(conn, bakery.cake.id, chooser.id)
+
+
+def test_a_resolve_reads_one_snapshot_of_the_database(conn, bakery, tmp_path, monkeypatch):
+    # Another connection deletes the vegan sponge after the resolve has listed the variants but before
+    # it reads that one. One snapshot means the resolve still sees the database as it was when it began.
+    other = db.open_database(tmp_path / 'db')
+    real_get_recipe = recipe_repo.get_recipe
+
+    def get_recipe_while_another_deletes(connection, recipe_id):
+        if recipe_id == bakery.sponge.id:
+            other.execute('DELETE FROM variant WHERE id = ?', (bakery.vegan_sponge.id,))
+        return real_get_recipe(connection, recipe_id)
+
+    monkeypatch.setattr(recipe_repo, 'get_recipe', get_recipe_while_another_deletes)
+    # The cake variant's switch still points at it, so only the patch refers to it: nothing stops the delete.
+    tree = repo.resolve_recipe(conn, bakery.cake.id, bakery.vegan_cake.id)
+    assert tree.sub_recipes[0].variant_id == bakery.vegan_sponge.id
+    assert not conn.in_transaction
+    other.close()
+
+
+def test_a_resolve_inside_a_transaction_joins_it(conn, bakery):
+    with db.transaction(conn):
+        tree = repo.scale_loaded(conn, bakery.cake, 1, variant=bakery.vegan_cake)
+        assert conn.in_transaction
+    assert tree.sub_recipes[0].variant_id == bakery.vegan_sponge.id
 
 
 def test_unknown_recipe_or_variant_is_not_found(conn, bakery):
