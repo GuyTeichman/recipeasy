@@ -22,6 +22,7 @@ from recipeasy.domain.patch import (
     ReplaceStep,
     RescaleLine,
     SetMeta,
+    StaleReason,
     SwitchSubVariant,
     apply,
     dump_operations,
@@ -175,6 +176,11 @@ def test_each_op_parses_into_its_own_type():
         ({'op': 'rescale_line', 'line_id': FLOUR, 'factor': -2}, ('operations', 0, 'rescale_line', 'factor')),
         ({'op': 'rescale_line', 'line_id': FLOUR, 'factor': '2'}, ('operations', 0, 'rescale_line', 'factor')),
         ({'op': 'rescale_line', 'line_id': FLOUR, 'factor': float('inf')}, ('operations', 0, 'rescale_line', 'factor')),
+        # Bounded to what a cook means by rescaling one line: between a thousandth and a thousandfold.
+        ({'op': 'rescale_line', 'line_id': FLOUR, 'factor': 0.0009}, ('operations', 0, 'rescale_line', 'factor')),
+        ({'op': 'rescale_line', 'line_id': FLOUR, 'factor': 1000.5}, ('operations', 0, 'rescale_line', 'factor')),
+        # A variant photo comes later, with the variant owning its file (ADR-0003).
+        ({'op': 'set_meta', 'photo': None}, ('operations', 0, 'set_meta', 'photo')),
         ({'op': 'set_meta'}, ('operations', 0, 'set_meta')),  # overrides nothing
         ({'op': 'set_meta', 'complexity': 11}, ('operations', 0, 'set_meta', 'complexity')),
         ({'op': 'set_meta', 'work_time_s': -1}, ('operations', 0, 'set_meta', 'work_time_s')),
@@ -190,9 +196,10 @@ def test_each_op_parses_into_its_own_type():
             {
                 'op': 'replace_line',
                 'line_id': FLOUR,
-                'line': {'ingredient_id': FLOUR_ID, 'sub_recipe_variant_id': SUGAR},
+                'line': {'sub_recipe_id': SUGAR, 'sub_recipe_variant_id': SUGAR_VANILLA},
             },
-            ('operations', 0, 'replace_line', 'line'),
+            # A patch chooses a sub-variant only with switch_sub_variant, which checks it.
+            ('operations', 0, 'replace_line', 'line', 'sub_recipe_variant_id'),
         ),
         (
             {'op': 'replace_line', 'line_id': FLOUR, 'line': {'ingredient_id': FLOUR_ID, 'quantity': 0}},
@@ -251,11 +258,11 @@ def test_dump_round_trips_to_the_same_stored_form():
             'after_step_id': None,
             'step': {'id': NEW_STEP, 'text': 'Prove.', 'input_line_ids': [FLOUR]},
         },
-        {'op': 'set_meta', 'photo': None, 'complexity': 7},
+        {'op': 'set_meta', 'total_time_s': None, 'complexity': 7},
     ]
     dumped = dump_operations(parse_operations(raw, FORMAT_VERSION))
     # Only what was given is stored: nothing left out comes back as a default, and an explicit
-    # null (photo cleared, the base's variant chosen, add at the start) is kept as null.
+    # null (total time cleared, the base's variant chosen, add at the start) is kept as null.
     assert dumped == raw
 
 
@@ -530,18 +537,13 @@ def test_set_meta_overrides_only_the_fields_given():
         2400,
         10800,
         4,
-        'photos/bun.jpg',
+        'photos/bun.jpg',  # the base's photo: a patch cannot change it yet
     )
 
 
 def test_set_meta_null_clears_a_field():
-    result = run({'op': 'set_meta', 'photo': None, 'total_time_s': None})
-    assert (result.recipe.photo, result.recipe.total_time_s, result.recipe.work_time_s) == (None, None, 3600)
-
-
-def test_set_meta_photo_overrides_the_recipe_photo():
-    result = run({'op': 'set_meta', 'photo': 'photos/vegan-bun.jpg'})
-    assert result.recipe.photo == 'photos/vegan-bun.jpg'
+    result = run({'op': 'set_meta', 'total_time_s': None})
+    assert (result.recipe.total_time_s, result.recipe.work_time_s) == (None, 3600)
 
 
 # ---- apply: stale targets ----
@@ -565,7 +567,7 @@ def test_an_op_whose_target_is_gone_is_not_applied_and_is_reported(raw):
     assert result.recipe == BASE
     assert len(result.stale) == 1
     stale = result.stale[0]
-    assert (stale.index, stale.missing_id) == (0, GONE)
+    assert (stale.index, stale.missing_id, stale.reason) == (0, GONE, StaleReason.MISSING)
     assert stale.operation == parse_operations([raw], 1)[0]
 
 
@@ -609,8 +611,132 @@ def test_removing_a_line_then_targeting_it_is_stale():
     assert line_ids(result.recipe) == [FLOUR, BUTTER, TOPPING]
 
 
-def test_a_rescale_too_large_for_a_float_is_refused_on_its_factor():
-    # 500 g x 1e308 overflows to infinity, which is no amount anyone can weigh.
-    with pytest.raises(InvalidFieldError) as error:
-        run({'op': 'set_meta', 'complexity': 2}, {'op': 'rescale_line', 'line_id': FLOUR, 'factor': 1e308})
-    assert error.value.loc == ('operations', 1, 'factor')
+def test_a_rescale_too_large_for_a_float_is_stale_not_raised():
+    # 1e306 g x 1000 = 1e309, past the largest float (about 1.8e308): no amount anyone can weigh.
+    # Applying never raises, so resolving a recipe cannot fail on it; the line is left as it was.
+    huge = Recipe(
+        id=BUN,
+        title='Bun',
+        lines=(IngredientLine(id=FLOUR, position=0, quantity=1e306, unit='g', ingredient_id=FLOUR_ID),),
+    )
+    ops = parse_operations(
+        [{'op': 'set_meta', 'complexity': 2}, {'op': 'rescale_line', 'line_id': FLOUR, 'factor': 1000}], 1
+    )
+    result = apply(huge, ops, tags=TAGS, variant_bases=VARIANT_BASES)
+    assert [(s.index, s.missing_id, s.reason) for s in result.stale] == [(1, FLOUR, StaleReason.OUT_OF_RANGE)]
+    assert result.recipe.lines == huge.lines
+    assert result.recipe.complexity == 2
+
+
+def test_a_rescale_whose_grams_overflow_is_stale_too():
+    # 1 lb stored as 1e306 g (an invented, extreme case) x 1000: the quantity fits, its grams do not.
+    huge = Recipe(
+        id=BUN,
+        title='Bun',
+        lines=(
+            IngredientLine(
+                id=FLOUR,
+                position=0,
+                quantity=1,
+                unit='lb',
+                normalised_quantity=1e306,
+                normalised_unit='g',
+                ingredient_id=FLOUR_ID,
+            ),
+        ),
+    )
+    ops = parse_operations([{'op': 'rescale_line', 'line_id': FLOUR, 'factor': 1000}], 1)
+    result = apply(huge, ops, tags=TAGS, variant_bases=VARIANT_BASES)
+    assert [s.reason for s in result.stale] == [StaleReason.OUT_OF_RANGE]
+    assert result.recipe.lines == huge.lines
+
+
+@pytest.mark.parametrize('factor', [0.001, 1000])
+def test_rescale_factor_bounds_are_inclusive(factor):
+    result = run({'op': 'rescale_line', 'line_id': FLOUR, 'factor': factor})
+    assert result.recipe.lines[0].quantity == pytest.approx(500 * factor)  # 0.5 g or 500 kg
+
+
+# ---- stale reasons ----
+
+
+def test_each_kind_of_stale_operation_says_why():
+    result = run(
+        {'op': 'remove_line', 'line_id': GONE},
+        {'op': 'add_line', 'after_line_id': None, 'line': {'id': FLOUR, 'ingredient_id': VANILLA_ID}},
+        {'op': 'switch_sub_variant', 'line_id': FLOUR, 'variant_id': None},
+        {'op': 'switch_sub_variant', 'line_id': TOPPING, 'variant_id': GONE},
+        {'op': 'switch_sub_variant', 'line_id': TOPPING, 'variant_id': OTHER_VARIANT},
+        {'op': 'replace_step', 'step_id': MIX, 'step': {'text': 'Knead.', 'input_step_ids': [BAKE]}},
+        {'op': 'add_tag', 'tag_id': GONE},
+    )
+    assert [(s.index, s.missing_id, s.reason) for s in result.stale] == [
+        (0, GONE, StaleReason.MISSING),
+        (1, FLOUR, StaleReason.ALREADY_PRESENT),
+        (2, FLOUR, StaleReason.NOT_A_SUB_RECIPE_LINE),
+        (3, GONE, StaleReason.MISSING),  # the variant was deleted
+        (4, OTHER_VARIANT, StaleReason.NOT_A_VARIANT_OF_THE_SUB_RECIPE),
+        (5, BAKE, StaleReason.INPUT_NOT_EARLIER),
+        (6, GONE, StaleReason.MISSING),  # the tag was deleted
+    ]
+
+
+# ---- replace_line and the line's sub-variant ----
+
+
+def test_replace_line_keeps_the_sub_variant_while_the_sub_recipe_is_the_same():
+    # The variant chose the vanilla cardamom sugar; replacing the amount keeps that choice.
+    result = run(
+        {'op': 'switch_sub_variant', 'line_id': TOPPING, 'variant_id': SUGAR_VANILLA},
+        {
+            'op': 'replace_line',
+            'line_id': TOPPING,
+            'line': {'quantity_text': '2', 'quantity': 2, 'unit': 'x', 'sub_recipe_id': SUGAR},
+        },
+    )
+    assert result.stale == ()
+    assert result.recipe.lines[3] == IngredientLine(
+        id=TOPPING,
+        position=3,
+        quantity_text='2',
+        quantity=2,
+        unit='x',
+        sub_recipe_id=SUGAR,
+        sub_recipe_variant_id=SUGAR_VANILLA,
+    )
+
+
+@pytest.mark.parametrize(
+    'body',
+    [
+        {'quantity': 1, 'unit': 'x', 'sub_recipe_id': BUN},  # another sub-recipe: the variant is not one of its
+        {'quantity': 50, 'unit': 'g', 'ingredient_id': VANILLA_ID},  # no longer a sub-recipe line at all
+    ],
+)
+def test_replace_line_clears_the_sub_variant_when_the_sub_recipe_changes(body):
+    result = run(
+        {'op': 'switch_sub_variant', 'line_id': TOPPING, 'variant_id': SUGAR_VANILLA},
+        {'op': 'replace_line', 'line_id': TOPPING, 'line': body},
+    )
+    assert result.recipe.lines[3].sub_recipe_variant_id is None
+
+
+def test_replace_line_on_a_base_line_naming_a_variant_keeps_it_for_the_same_sub_recipe():
+    # The base itself may name the variant (a stored sub_recipe_variant_id), not only the patch.
+    base = replace(BASE, lines=(*BASE.lines[:3], replace(BASE.lines[3], sub_recipe_variant_id=SUGAR_VANILLA)))
+    ops = parse_operations(
+        [{'op': 'replace_line', 'line_id': TOPPING, 'line': {'quantity': 3, 'unit': 'x', 'sub_recipe_id': SUGAR}}], 1
+    )
+    result = apply(base, ops, tags=TAGS, variant_bases=VARIANT_BASES)
+    assert result.recipe.lines[3].sub_recipe_variant_id == SUGAR_VANILLA
+
+
+def test_an_added_line_starts_on_the_sub_recipe_itself():
+    result = run(
+        {
+            'op': 'add_line',
+            'after_line_id': None,
+            'line': {'id': NEW_LINE, 'quantity': 1, 'unit': 'x', 'sub_recipe_id': SUGAR},
+        }
+    )
+    assert result.recipe.lines[0].sub_recipe_variant_id is None

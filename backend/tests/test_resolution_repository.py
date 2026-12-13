@@ -13,7 +13,15 @@ import pytest
 
 from recipeasy.domain.catalogue import Ingredient, Tag
 from recipeasy.domain.errors import NotFoundError
-from recipeasy.domain.patch import AddLine, AddTag, RemoveLine, ReplaceLine, StaleOperation, SwitchSubVariant
+from recipeasy.domain.patch import (
+    AddLine,
+    AddTag,
+    RemoveLine,
+    ReplaceLine,
+    StaleOperation,
+    StaleReason,
+    SwitchSubVariant,
+)
 from recipeasy.domain.recipe import IngredientLine, Recipe
 from recipeasy.domain.scaling import SubRecipeCycleError
 from recipeasy.domain.variant import Variant
@@ -181,7 +189,7 @@ def test_a_base_edit_that_removes_a_targeted_line_makes_the_operation_stale(conn
     (operation,) = bakery.vegan_sponge.operations
     assert tree.stale_by_variant() == {
         bakery.vegan_cake.id: (),
-        bakery.vegan_sponge.id: (StaleOperation(0, operation, bakery.sponge_butter),),
+        bakery.vegan_sponge.id: (StaleOperation(0, operation, bakery.sponge_butter, StaleReason.MISSING),),
         bakery.vegan_cream.id: (),
     }
     assert [item.ingredient_name for item in tree.sub_recipes[0].recipe.lines] == ['Flour']
@@ -193,9 +201,10 @@ def test_a_patch_naming_a_deleted_ingredient_reports_it_stale(conn, bakery):
     margarine = add_ingredient(conn, 'Invented margarine')
     swap = replace_with(bakery.cream_butter, 250, 'g', margarine)
     variant = create_variant(conn, bakery.cream, 'Margarine', [swap, RemoveLine(op='remove_line', line_id=new_id())])
-    catalogue.delete_ingredient(conn, margarine.id)  # no stored line uses it, so nothing stops the delete
+    # Deleting it is refused now that a patch uses it; a database from before that check can still lack it.
+    conn.execute('DELETE FROM ingredient WHERE id = ?', (margarine.id,))
     tree = repo.resolve_recipe(conn, bakery.cream.id, variant.id)
-    assert tree.stale[0] == StaleOperation(0, swap, margarine.id)
+    assert tree.stale[0] == StaleOperation(0, swap, margarine.id, StaleReason.MISSING)
     assert tree.recipe.lines[0].ingredient_name == 'Butter'  # left as the base has it
 
 
@@ -204,9 +213,10 @@ def test_a_patch_naming_a_deleted_sub_recipe_reports_it_stale(conn, bakery):
     added = {'id': new_id(), 'quantity_text': '1', 'quantity': 1, 'unit': 'x', 'sub_recipe_id': crumble.id}
     add = AddLine.model_validate({'op': 'add_line', 'after_line_id': None, 'line': added})
     variant = create_variant(conn, bakery.sponge, 'Crumble top', [add])
-    recipe_repo.delete_recipe(conn, crumble.id)  # no stored line uses it
+    # As above: written straight to the table, as a database from before deletes checked patches could be.
+    conn.execute('DELETE FROM recipe WHERE id = ?', (crumble.id,))
     tree = repo.resolve_recipe(conn, bakery.sponge.id, variant.id)
-    assert tree.stale == (StaleOperation(0, add, crumble.id),)
+    assert tree.stale == (StaleOperation(0, add, crumble.id, StaleReason.MISSING),)
     assert tree.sub_recipes == ()
 
 

@@ -30,7 +30,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 
 from recipeasy.domain.catalogue import Ingredient, Tag
-from recipeasy.domain.patch import AddLine, Operation, ReplaceLine, StaleOperation, apply
+from recipeasy.domain.patch import AddLine, Operation, ReplaceLine, StaleOperation, StaleReason, apply
 from recipeasy.domain.recipe import IngredientLine, Recipe, derive_line
 from recipeasy.domain.scaling import TreeWalk
 from recipeasy.domain.variant import Variant
@@ -121,7 +121,7 @@ def _patched(recipe: Recipe, variant: Variant, library: Library) -> tuple[Recipe
     stale: list[StaleOperation] = []
     for index, operation in enumerate(variant.operations):
         if (missing := _missing_reference(operation, library)) is not None:
-            stale.append(StaleOperation(index, operation, missing))
+            stale.append(StaleOperation(index, operation, missing, StaleReason.MISSING))
         else:
             kept.append((index, operation))
     result = apply(recipe, [op for _, op in kept], tags=library.tags, variant_bases=library.variant_bases)

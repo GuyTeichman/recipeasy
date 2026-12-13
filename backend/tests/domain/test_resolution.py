@@ -15,6 +15,7 @@ from recipeasy.domain.patch import (
     ReplaceLine,
     RescaleLine,
     StaleOperation,
+    StaleReason,
     SwitchSubVariant,
 )
 from recipeasy.domain.recipe import IngredientLine, Recipe, Step
@@ -364,9 +365,9 @@ def test_stale_operations_are_reported_with_their_place_in_the_patch_and_the_res
     broken = Variant(id=uid(64), base_recipe_id=SPONGE, name='Broken', operations=ops)
     tree = resolve(sponge(), broken, library(variants=[broken]))
     assert tree.stale == (
-        StaleOperation(0, ops[0], uid(98)),
-        StaleOperation(1, ops[1], GONE),
-        StaleOperation(3, ops[3], uid(97)),
+        StaleOperation(0, ops[0], uid(98), StaleReason.MISSING),
+        StaleOperation(1, ops[1], GONE, StaleReason.MISSING),
+        StaleOperation(3, ops[3], uid(97), StaleReason.MISSING),
     )
     lines = by_id(tree.recipe)
     assert lines[S_FLOUR] == sponge().lines[0]  # not replaced
@@ -391,7 +392,8 @@ def test_stale_operations_of_sub_recipe_variants_are_collected_per_variant():
         ),
     )
     tree = resolve(cake(), twice, library(variants=[broken_cream, twice]))
-    assert tree.stale_by_variant() == {twice.id: (), broken_cream.id: (StaleOperation(0, gone, GONE),)}
+    expected = (StaleOperation(0, gone, GONE, StaleReason.MISSING),)
+    assert tree.stale_by_variant() == {twice.id: (), broken_cream.id: expected}
     assert [node.variant_id for node in tree.sub_recipes] == [None, broken_cream.id, broken_cream.id]
 
 

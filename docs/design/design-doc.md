@@ -63,7 +63,8 @@ Recipes are stored once as a base; variants are stored as patches; a separate re
 - Replace, add, remove, or rescale an ingredient line.
 - Switch which variant of a sub-recipe a line uses.
 - Edit, add, or remove a step.
-- Add or remove a manual tag; override time, complexity, or photo.
+- Add or remove a manual tag; override time or complexity. A variant photo comes later, with the variant
+  owning its file (ADR-0003).
 
 Patches target line and step ids, not positions, so reordering the base does not break them. The
 operations are stored as a JSON array with a patch format version (now 1); the exact format, its
@@ -111,7 +112,10 @@ A variant is resolved by applying its patch to the base, then resolving each sub
   the patch operations.
 - A line that names a sub-recipe's variant must name a variant of that sub-recipe.
 - Deleting a base that has variants is refused, naming them, as is deleting a variant a recipe line
-  uses; delete or switch those first. Nothing is deleted along with it.
+  uses, or a recipe or ingredient a variant's patch uses; delete or switch those first. Nothing is
+  deleted along with it.
+- A line a patch adds or replaces obeys the same rules as a recipe's own lines, and cannot make the
+  variant contain its own base.
 - Rescaling a line in a patch works like scaling: a range ("2–3 eggs") scales at both ends.
 
 **Stale patches**

@@ -18,7 +18,7 @@ from recipeasy.domain.errors import CycleError, InUseError, InvalidFieldError, N
 from recipeasy.domain.names import name_key
 from recipeasy.domain.recipe import IngredientLine, Recipe, Step, normalise_line, normalise_multiple, validate_recipe
 from recipeasy.domain.scaling import IncompatibleYieldError, NoYieldError, sub_recipe_factor
-from recipeasy.repositories import catalogue
+from recipeasy.repositories import catalogue, patch_uses
 from recipeasy.repositories.lines import normalised_columns
 
 # Everything a client writes in a recipe body. `photo` is not among them: `set_photo` sets it, and an update keeps it.
@@ -108,13 +108,15 @@ def update_recipe(conn: sqlite3.Connection, recipe: Recipe, *, minted_ids: Colle
 
 
 def delete_recipe(conn: sqlite3.Connection, recipe_id: str) -> str | None:
-    """Delete a recipe and what it owns; refused with InUseError while it has variants or is another's sub-recipe.
+    """Delete a recipe and what it owns; refused with InUseError while it has variants, or a recipe or patch uses it.
 
     Returns the recipe's stored photo path, if any, for the caller to delete once this has committed.
     """
     with db.transaction(conn):
         recipe = get_recipe(conn, recipe_id)
         _check_has_no_variants(conn, recipe)
+        if users := patch_uses.variants_using(conn, 'sub_recipe_id', recipe_id):
+            raise InUseError(patch_uses.in_use_message(f'recipe {recipe.title!r}', users))
         try:
             conn.execute('DELETE FROM recipe WHERE id = ?', (recipe_id,))
         except sqlite3.IntegrityError as exc:
@@ -241,54 +243,81 @@ def _check_variant_of_sub_recipe(conn: sqlite3.Connection, index: int, line: Ing
         )
 
 
+def check_line_references(
+    conn: sqlite3.Connection, line: IngredientLine, loc: tuple[str | int, ...], *, recipe_id: str, recipe_title: str
+) -> None:
+    """The database checks a line must pass to be part of the recipe `recipe_id`, refused at `loc` + the field.
+
+    Its ingredient or sub-recipe exists; its grams are finite; its sub-recipe is not that recipe and
+    does not contain it; its amount suits the sub-recipe's yield. A variant's patch lines pass them too.
+    """
+    if line.ingredient_id is not None and not _exists(conn, 'ingredient', line.ingredient_id):
+        raise InvalidFieldError((*loc, 'ingredient_id'), f'no ingredient with id {line.ingredient_id}')
+    if line.sub_recipe_id is not None and not _exists(conn, 'recipe', line.sub_recipe_id):
+        raise InvalidFieldError((*loc, 'sub_recipe_id'), f'no recipe with id {line.sub_recipe_id}')
+    _check_line_normalised(conn, line, loc)
+    _check_cycle(conn, line, recipe_id, recipe_title)
+    _check_sub_recipe_amount(conn, line, loc)
+
+
 def _check_normalised(conn: sqlite3.Connection, recipe: Recipe) -> None:
-    """Refuse a quantity too large to express in grams or millilitres: infinity is no amount to store."""
     for index, line in enumerate(recipe.lines):
-        ingredient = catalogue.get_ingredient(conn, line.ingredient_id) if line.ingredient_id is not None else None
-        normalised = normalise_line(line, ingredient)
-        if normalised is not None and not math.isfinite(normalised.amount):
-            amount = f'{line.quantity:g} {line.unit}' if line.unit is not None else f'{line.quantity:g}'
-            raise InvalidFieldError(
-                ('lines', index, 'quantity'), f'{amount} is too large to convert to {normalised.unit.name}'
-            )
+        _check_line_normalised(conn, line, ('lines', index))
+
+
+def _check_line_normalised(conn: sqlite3.Connection, line: IngredientLine, loc: tuple[str | int, ...]) -> None:
+    """Refuse a quantity too large to express in grams or millilitres: infinity is no amount to store."""
+    ingredient = catalogue.get_ingredient(conn, line.ingredient_id) if line.ingredient_id is not None else None
+    normalised = normalise_line(line, ingredient)
+    if normalised is not None and not math.isfinite(normalised.amount):
+        amount = f'{line.quantity:g} {line.unit}' if line.unit is not None else f'{line.quantity:g}'
+        raise InvalidFieldError((*loc, 'quantity'), f'{amount} is too large to convert to {normalised.unit.name}')
 
 
 def _check_cycles(conn: sqlite3.Connection, recipe: Recipe) -> None:
-    """Refuse a sub-recipe that is this recipe, or already contains it at any depth."""
     for line in recipe.lines:
-        if line.sub_recipe_id is None:
-            continue
-        if line.sub_recipe_id == recipe.id:
-            raise CycleError(f'recipe {recipe.title!r} cannot be a sub-recipe of itself')
-        # Walk down from the proposed sub-recipe through the sub-recipes stored so far; meeting this
-        # recipe means the sub-recipe contains it. UNION (not UNION ALL) stops on repeats.
-        contains = conn.execute(
-            'WITH RECURSIVE down(id) AS ('
-            '  SELECT ?'
-            '  UNION SELECT l.sub_recipe_id FROM ingredient_line l JOIN down ON l.recipe_id = down.id'
-            '  WHERE l.sub_recipe_id IS NOT NULL'
-            ') SELECT 1 FROM down WHERE id = ?',
-            (line.sub_recipe_id, recipe.id),
-        ).fetchone()
-        if contains:
-            sub_title = conn.execute('SELECT title FROM recipe WHERE id = ?', (line.sub_recipe_id,)).fetchone()[0]
-            raise CycleError(
-                f'{sub_title!r} already contains {recipe.title!r}, so it cannot be a sub-recipe of {recipe.title!r}'
-            )
+        _check_cycle(conn, line, recipe.id, recipe.title)
+
+
+def _check_cycle(conn: sqlite3.Connection, line: IngredientLine, recipe_id: str, recipe_title: str) -> None:
+    """Refuse a sub-recipe that is the recipe `recipe_id`, or already contains it at any depth."""
+    if line.sub_recipe_id is None:
+        return
+    if line.sub_recipe_id == recipe_id:
+        raise CycleError(f'recipe {recipe_title!r} cannot be a sub-recipe of itself')
+    # Walk down from the proposed sub-recipe through the sub-recipes stored so far; meeting this
+    # recipe means the sub-recipe contains it. UNION (not UNION ALL) stops on repeats.
+    contains = conn.execute(
+        'WITH RECURSIVE down(id) AS ('
+        '  SELECT ?'
+        '  UNION SELECT l.sub_recipe_id FROM ingredient_line l JOIN down ON l.recipe_id = down.id'
+        '  WHERE l.sub_recipe_id IS NOT NULL'
+        ') SELECT 1 FROM down WHERE id = ?',
+        (line.sub_recipe_id, recipe_id),
+    ).fetchone()
+    if contains:
+        sub_title = conn.execute('SELECT title FROM recipe WHERE id = ?', (line.sub_recipe_id,)).fetchone()[0]
+        raise CycleError(
+            f'{sub_title!r} already contains {recipe_title!r}, so it cannot be a sub-recipe of {recipe_title!r}'
+        )
 
 
 def _check_sub_recipe_amounts(conn: sqlite3.Connection, recipe: Recipe) -> None:
-    """A sub-recipe line takes a multiple, an amount its sub-recipe's yield converts to, or nothing ("as needed")."""
     for index, line in enumerate(recipe.lines):
-        if line.sub_recipe_id is None:
-            continue
-        sub = conn.execute(
-            'SELECT title, yield_quantity, yield_unit FROM recipe WHERE id = ?', (line.sub_recipe_id,)
-        ).fetchone()
-        problem = _amount_problem(line.quantity, line.unit, sub['title'], sub['yield_quantity'], sub['yield_unit'])
-        if problem is not None:
-            field, message = problem
-            raise InvalidFieldError(('lines', index, field), message)
+        _check_sub_recipe_amount(conn, line, ('lines', index))
+
+
+def _check_sub_recipe_amount(conn: sqlite3.Connection, line: IngredientLine, loc: tuple[str | int, ...]) -> None:
+    """A sub-recipe line takes a multiple, an amount its sub-recipe's yield converts to, or nothing ("as needed")."""
+    if line.sub_recipe_id is None:
+        return
+    sub = conn.execute(
+        'SELECT title, yield_quantity, yield_unit FROM recipe WHERE id = ?', (line.sub_recipe_id,)
+    ).fetchone()
+    problem = _amount_problem(line.quantity, line.unit, sub['title'], sub['yield_quantity'], sub['yield_unit'])
+    if problem is not None:
+        field, message = problem
+        raise InvalidFieldError((*loc, field), message)
 
 
 def _check_yield_still_serves_users(conn: sqlite3.Connection, recipe: Recipe) -> None:

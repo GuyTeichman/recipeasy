@@ -1,8 +1,10 @@
 """Variants: named patches on a base recipe, stored as JSON operations with their patch format version.
 
 Operations are written in the current format (`patch.FORMAT_VERSION`) and validated, and upgraded
-from an older format, on read. Nothing here applies a patch or checks its targets against the base:
-that is resolution (#28) and stale detection (#29).
+from an older format, on read. On save, every line body a patch adds or puts in place passes the
+rules a recipe's own line does (`patch.prepare_line_body`, then the recipe repository's database
+checks, cycles included) and is stored normalised. Nothing here applies a patch or checks its
+targets against the base: that is resolution (#28) and stale detection (#29).
 """
 
 import json
@@ -11,8 +13,18 @@ import sqlite3
 from recipeasy import db
 from recipeasy.domain.errors import InUseError, InvalidFieldError, NameTakenError, NotFoundError
 from recipeasy.domain.names import name_key
-from recipeasy.domain.patch import FORMAT_VERSION, dump_operations, parse_operations
+from recipeasy.domain.patch import (
+    FORMAT_VERSION,
+    AddLine,
+    Operation,
+    ReplaceLine,
+    dump_operations,
+    line_from_body,
+    parse_operations,
+    prepare_line_body,
+)
 from recipeasy.domain.variant import Variant
+from recipeasy.repositories import recipes
 
 _NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
 
@@ -37,6 +49,7 @@ def create_variant(conn: sqlite3.Connection, variant: Variant) -> Variant:
     with db.transaction(conn):
         base_title = _base_title(conn, variant.base_recipe_id)
         key = _checked_name_key(conn, variant, base_title)
+        operations = _prepared(conn, variant, base_title)
         conn.execute(
             'INSERT INTO variant (id, base_recipe_id, name, name_key, format_version, operations, status) '
             'VALUES (?, ?, ?, ?, ?, ?, ?)',
@@ -46,7 +59,7 @@ def create_variant(conn: sqlite3.Connection, variant: Variant) -> Variant:
                 variant.name,
                 key,
                 FORMAT_VERSION,
-                json.dumps(dump_operations(variant.operations)),
+                json.dumps(dump_operations(operations)),
                 variant.status,
             ),
         )
@@ -60,7 +73,9 @@ def update_variant(conn: sqlite3.Connection, variant: Variant) -> Variant:
         if variant.base_recipe_id != stored.base_recipe_id:
             # Its operations target the base's line and step ids, which mean nothing on another recipe.
             raise InvalidFieldError(('base_recipe_id',), "a variant's base recipe cannot be changed")
-        key = _checked_name_key(conn, variant, _base_title(conn, variant.base_recipe_id))
+        base_title = _base_title(conn, variant.base_recipe_id)
+        key = _checked_name_key(conn, variant, base_title)
+        operations = _prepared(conn, variant, base_title)
         conn.execute(
             'UPDATE variant SET name = ?, name_key = ?, format_version = ?, operations = ?, status = ?, '
             f'updated_at = {_NOW} WHERE id = ?',
@@ -68,7 +83,7 @@ def update_variant(conn: sqlite3.Connection, variant: Variant) -> Variant:
                 variant.name,
                 key,
                 FORMAT_VERSION,
-                json.dumps(dump_operations(variant.operations)),
+                json.dumps(dump_operations(operations)),
                 variant.status,
                 variant.id,
             ),
@@ -77,9 +92,14 @@ def update_variant(conn: sqlite3.Connection, variant: Variant) -> Variant:
 
 
 def delete_variant(conn: sqlite3.Connection, variant_id: str) -> None:
-    """Delete a variant; refused with InUseError, naming the recipes, while a sub-recipe line uses it."""
+    """Delete a variant; refused with InUseError, naming the recipes, while a sub-recipe line uses it.
+
+    Its operations are not read, so a row whose patch cannot be parsed can still be deleted.
+    """
     with db.transaction(conn):
-        variant = get_variant(conn, variant_id)
+        variant = conn.execute('SELECT name, base_recipe_id FROM variant WHERE id = ?', (variant_id,)).fetchone()
+        if variant is None:
+            raise NotFoundError(f'no variant with id {variant_id}')
         users = conn.execute(
             'SELECT DISTINCT r.title FROM ingredient_line l JOIN recipe r ON r.id = l.recipe_id '
             'WHERE l.sub_recipe_variant_id = ? ORDER BY r.title',
@@ -87,11 +107,35 @@ def delete_variant(conn: sqlite3.Connection, variant_id: str) -> None:
         ).fetchall()
         if users:
             names = ', '.join(repr(row['title']) for row in users)
-            base_title = _base_title(conn, variant.base_recipe_id)
+            base_title = _base_title(conn, variant['base_recipe_id'])
             raise InUseError(
-                f'variant {variant.name!r} of {base_title!r} is used by {names}; switch them to another variant first'
+                f'variant {variant["name"]!r} of {base_title!r} is used by {names}; '
+                'switch them to another variant first'
             )
         conn.execute('DELETE FROM variant WHERE id = ?', (variant_id,))
+
+
+def _prepared(conn: sqlite3.Connection, variant: Variant, base_title: str) -> tuple[Operation, ...]:
+    """The variant's operations with every line body checked and normalised; InvalidFieldError or CycleError if not."""
+    prepared = []
+    for index, op in enumerate(variant.operations):
+        if isinstance(op, AddLine | ReplaceLine):
+            loc = ('operations', index, 'line')
+            line_id = op.line.id if isinstance(op, AddLine) else op.line_id
+            body = op.line
+            if body.sub_recipe_id is not None:
+                row = conn.execute('SELECT yield_unit FROM recipe WHERE id = ?', (body.sub_recipe_id,)).fetchone()
+                if row is None:
+                    raise InvalidFieldError((*loc, 'sub_recipe_id'), f'no recipe with id {body.sub_recipe_id}')
+                body = prepare_line_body(body, sub_recipe_yield_unit=row['yield_unit'], loc=loc)
+            else:
+                body = prepare_line_body(body, sub_recipe_yield_unit=None, loc=loc)
+            recipes.check_line_references(
+                conn, line_from_body(body, line_id), loc, recipe_id=variant.base_recipe_id, recipe_title=base_title
+            )
+            op = op.model_copy(update={'line': body})
+        prepared.append(op)
+    return tuple(prepared)
 
 
 def _base_title(conn: sqlite3.Connection, recipe_id: str) -> str:
