@@ -406,3 +406,11 @@ def test_start_up_removes_orphaned_photo_files_and_keeps_the_rest(data_dir):
         assert client.get(f'/api/recipes/{recipe["id"]}/photo').status_code == 200
 
     assert stored_files(data_dir) == sorted([kept, 'readme.txt'])
+
+
+def test_recipe_view_gives_the_photo_url_not_the_stored_path(client):
+    recipe = post_recipe(client)
+    url = put_photo(client, recipe['id'], jpeg()).json()['photo_url']
+    view = client.get(f'/api/recipes/{recipe["id"]}/view').json()
+    assert view['photo_url'] == url
+    assert 'photo' not in view
