@@ -8,6 +8,7 @@ from recipeasy import db
 from recipeasy.domain.catalogue import Ingredient, IngredientCategory, ItemSize, ItemWeight
 from recipeasy.domain.errors import CycleError, InUseError, InvalidFieldError, NameTakenError, NotFoundError
 from recipeasy.domain.names import name_key
+from recipeasy.repositories import patch_uses
 from recipeasy.repositories.lines import renormalise_lines
 
 _INGREDIENT_COLUMNS = 'id, name, category_id, density_g_per_ml, density_source, default_item_size, leavening'
@@ -79,8 +80,10 @@ def update_ingredient(conn: sqlite3.Connection, ingredient: Ingredient) -> Ingre
 
 
 def delete_ingredient(conn: sqlite3.Connection, ingredient_id: str) -> None:
-    """Delete an ingredient and what it owns; refused with InUseError while a recipe line uses it."""
+    """Delete an ingredient and what it owns; refused with InUseError while a recipe line or a patch uses it."""
     name = get_ingredient(conn, ingredient_id).name
+    if users := patch_uses.variants_using(conn, 'ingredient_id', ingredient_id):
+        raise InUseError(patch_uses.in_use_message(f'ingredient {name!r}', users))
     try:
         conn.execute('DELETE FROM ingredient WHERE id = ?', (ingredient_id,))
     except sqlite3.IntegrityError as exc:

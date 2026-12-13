@@ -4,13 +4,20 @@ Field names follow the database schema (#14). Ids are strings (UUIDs) and indepe
 so patches and step inputs survive reordering.
 """
 
+import math
 from dataclasses import dataclass, field, replace
 from typing import Literal
 
 from recipeasy.domain.catalogue import Ingredient, Tag
 from recipeasy.domain.errors import InvalidFieldError
 from recipeasy.domain.names import name_key
-from recipeasy.domain.ranges import quantity_text_problem, range_low_end, words_after_number
+from recipeasy.domain.ranges import (
+    QuantityTextError,
+    quantity_from_text,
+    quantity_text_problem,
+    range_low_end,
+    words_after_number,
+)
 from recipeasy.domain.units import Quantity, UnitError, get_unit, normalise
 
 __all__ = [
@@ -25,7 +32,9 @@ __all__ = [
     'takes_multiple',
     'normalise_line',
     'normalise_multiple',
+    'validate_line',
     'validate_recipe',
+    'quantity_given_by_text',
 ]
 
 MULTIPLE_UNIT = 'x'
@@ -250,51 +259,74 @@ def _validate_lines(lines: tuple[IngredientLine, ...]) -> None:
         if line.id in seen:
             raise InvalidFieldError(('lines', index, 'id'), f'line {line.id} is listed twice')
         seen.add(line.id)
-        if (line.ingredient_id is None) == (line.sub_recipe_id is None):
-            raise InvalidFieldError(
-                ('lines', index, 'ingredient_id'), 'a line names exactly one of ingredient_id and sub_recipe_id'
-            )
-        if line.sub_recipe_variant_id is not None and line.sub_recipe_id is None:
-            raise InvalidFieldError(
-                ('lines', index, 'sub_recipe_variant_id'), 'only a sub-recipe line can name a variant'
-            )
-        if line.item_size is not None and line.ingredient_id is None:
-            raise InvalidFieldError(('lines', index, 'item_size'), 'only an ingredient line has an item size')
-        # A factor is one number: the high end of "200-300 g" would pass for an exact 300 g. Text that
-        # merely looks like a range ("200 to about 300") is refused too, rather than guessed at.
-        if line.sub_recipe_id is not None and range_low_end(line.quantity_text) is not None:
-            raise InvalidFieldError(
-                ('lines', index, 'quantity_text'), 'a sub-recipe line takes a single amount or multiple, not a range'
-            )
-        # Display and scaling read a range's low end from the typed text: stale text would show wrong amounts.
-        if (problem := quantity_text_problem(line.quantity_text, line.quantity, line.unit)) is not None:
-            # A number typed with no quantity is a missing quantity, not wrong text.
-            field = 'quantity' if line.quantity is None else 'quantity_text'
-            raise InvalidFieldError(('lines', index, field), problem)
-        # A bare sub-recipe number is a multiple; "3 pieces" typed with no unit would silently become 3x.
-        if (
-            line.sub_recipe_id is not None
-            and _bare(line.unit)
-            and line.quantity is not None
-            and not _names_no_unit(line.quantity_text)
-        ):
-            raise InvalidFieldError(
-                ('lines', index, 'unit'),
-                f'{line.quantity_text!r} names {words_after_number(line.quantity_text)!r}, but the line has no unit; '
-                'set the unit, or use "x" for a multiple of the recipe',
-            )
-        # Likewise "400 g" typed on a multiple: the text names an amount, so 400 whole recipes would be a guess.
-        if (
-            line.sub_recipe_id is not None
-            and is_multiple_unit(line.unit)
-            and line.quantity is not None
-            and not _names_no_unit(line.quantity_text)
-        ):
-            raise InvalidFieldError(
-                ('lines', index, 'unit'),
-                f'{line.quantity_text!r} names {words_after_number(line.quantity_text)!r}, but the line asks for a '
-                'multiple of the recipe; set the unit to that, or type only the number of times',
-            )
+        validate_line(line, ('lines', index))
+
+
+def validate_line(line: IngredientLine, loc: tuple[str | int, ...]) -> None:
+    """Raise InvalidFieldError at `loc` + the field for the first per-line rule `line` breaks.
+
+    The rules a line obeys wherever it is stored: in a recipe, or in a variant's patch.
+    """
+    if (line.ingredient_id is None) == (line.sub_recipe_id is None):
+        raise InvalidFieldError((*loc, 'ingredient_id'), 'a line names exactly one of ingredient_id and sub_recipe_id')
+    if line.sub_recipe_variant_id is not None and line.sub_recipe_id is None:
+        raise InvalidFieldError((*loc, 'sub_recipe_variant_id'), 'only a sub-recipe line can name a variant')
+    if line.item_size is not None and line.ingredient_id is None:
+        raise InvalidFieldError((*loc, 'item_size'), 'only an ingredient line has an item size')
+    # A factor is one number: the high end of "200-300 g" would pass for an exact 300 g. Text that
+    # merely looks like a range ("200 to about 300") is refused too, rather than guessed at.
+    if line.sub_recipe_id is not None and range_low_end(line.quantity_text) is not None:
+        raise InvalidFieldError(
+            (*loc, 'quantity_text'), 'a sub-recipe line takes a single amount or multiple, not a range'
+        )
+    # Display and scaling read a range's low end from the typed text: stale text would show wrong amounts.
+    if (problem := quantity_text_problem(line.quantity_text, line.quantity, line.unit)) is not None:
+        # A number typed with no quantity is a missing quantity, not wrong text.
+        field = 'quantity' if line.quantity is None else 'quantity_text'
+        raise InvalidFieldError((*loc, field), problem)
+    # A bare sub-recipe number is a multiple; "3 pieces" typed with no unit would silently become 3x.
+    if (
+        line.sub_recipe_id is not None
+        and _bare(line.unit)
+        and line.quantity is not None
+        and not _names_no_unit(line.quantity_text)
+    ):
+        raise InvalidFieldError(
+            (*loc, 'unit'),
+            f'{line.quantity_text!r} names {words_after_number(line.quantity_text)!r}, but the line has no unit; '
+            'set the unit, or use "x" for a multiple of the recipe',
+        )
+    # Likewise "400 g" typed on a multiple: the text names an amount, so 400 whole recipes would be a guess.
+    if (
+        line.sub_recipe_id is not None
+        and is_multiple_unit(line.unit)
+        and line.quantity is not None
+        and not _names_no_unit(line.quantity_text)
+    ):
+        raise InvalidFieldError(
+            (*loc, 'unit'),
+            f'{line.quantity_text!r} names {words_after_number(line.quantity_text)!r}, but the line asks for a '
+            'multiple of the recipe; set the unit to that, or type only the number of times',
+        )
+
+
+def quantity_given_by_text(
+    quantity_text: str | None, unit: str | None, *, sub_recipe: bool, loc: tuple[str | int, ...]
+) -> float | None:
+    """The quantity a line's typed text gives, for a line sent without one; None when the text has no number.
+
+    Text that can't give a usable one ("1,000", "3-2", zero, a number too large to store, or a range
+    on a sub-recipe line) is refused with InvalidFieldError at `loc` + 'quantity_text'.
+    """
+    try:
+        # A sub-recipe line is a multiple of that recipe, so it must be one number, not a range.
+        quantity = quantity_from_text(quantity_text, unit=unit, allow_range=not sub_recipe)
+    except QuantityTextError as error:
+        raise InvalidFieldError((*loc, 'quantity_text'), str(error)) from None
+    # The same bounds as a quantity sent as a number, whatever the reader gives.
+    if quantity is not None and not (math.isfinite(quantity) and quantity > 0):
+        raise InvalidFieldError((*loc, 'quantity_text'), f'{quantity_text!r} gives no usable quantity')
+    return quantity
 
 
 def _validate_steps(steps: tuple[Step, ...], line_ids: set[str]) -> None:

@@ -410,7 +410,8 @@ def test_0004_keeps_the_users_own_entries_made_under_version_3(tmp_path):
     canola = seeded(conn, 'Canola oil')
     repo.update_ingredient(conn, dataclasses.replace(canola, aliases=('vegetable oil',)))
     repo.create_category(conn, IngredientCategory(id=str(uuid.uuid4()), name='Fruit'))
-    repo.delete_ingredient(conn, seeded(conn, 'Salted butter').id)
+    # Plain SQL, as version 3 could delete it: today's repository also reads the variant table, which v3 lacks.
+    conn.execute('DELETE FROM ingredient WHERE id = ?', (seeded(conn, 'Salted butter').id,))
     butter = seeded(conn, 'Butter')
     repo.update_ingredient(
         conn, dataclasses.replace(butter, item_weights={ItemSize.EACH: ItemWeight(110.0, 'my scale')})

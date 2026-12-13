@@ -2410,7 +2410,9 @@ export const getDeleteRecipeUrl = (recipeId: string) => {
 };
 
 /**
- * Delete a recipe with its lines, steps, tag links and photo; 409 while another recipe uses it as a sub-recipe.
+ * Delete a recipe with its lines, steps, tag links and photo.
+ *
+ * 409 while it has variants, or another recipe or a variant's patch uses it as a sub-recipe.
  * @summary Delete Recipe
  */
 export const deleteRecipe = async (recipeId: string, options?: RequestInit): Promise<void> => {
@@ -2481,7 +2483,9 @@ export type DeleteRecipeMutationError = globalThis.Error & {
 export type DeleteRecipeMutationVariables = { recipeId: string };
 
 /**
- * Delete a recipe with its lines, steps, tag links and photo; 409 while another recipe uses it as a sub-recipe.
+ * Delete a recipe with its lines, steps, tag links and photo.
+ *
+ * 409 while it has variants, or another recipe or a variant's patch uses it as a sub-recipe.
  * @summary Delete Recipe
  */
 export const useDeleteRecipe = <

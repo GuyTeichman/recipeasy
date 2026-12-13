@@ -9,15 +9,21 @@ patch of an older version is upgraded on read, one version step at a time.
 Validation is strict: an unknown op or field, or a value of the wrong JSON type, is refused, never
 ignored or coerced, so a misspelt target cannot silently become a no-op.
 
-``apply`` is pure. An operation whose target is gone (the base no longer has the line or step, the
-tag or variant was deleted) is not applied and is reported in ``PatchResult.stale``, so the caller can
-mark the variant "needs review"; the rest of the patch still applies.
+``apply`` is pure and never raises. An operation whose target is gone (the base no longer has the
+line or step, the tag or variant was deleted), or that cannot be applied (a rescale past the largest
+float), is not applied and is reported in ``PatchResult.stale`` with a reason, so the caller can mark
+the variant "needs review"; the rest of the patch still applies.
+
+A line body must also pass the per-line rules a recipe's own lines obey; ``prepare_line_body`` checks
+and normalises one, and saving a variant runs it on every body (with the database checks the
+repository adds).
 """
 
 import copy
 import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from enum import StrEnum
 from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
@@ -25,7 +31,14 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, TypeAdapter, 
 from recipeasy.domain.catalogue import Tag
 from recipeasy.domain.errors import InvalidFieldError
 from recipeasy.domain.names import name_key
-from recipeasy.domain.recipe import IngredientLine, Recipe, Step
+from recipeasy.domain.recipe import (
+    IngredientLine,
+    Recipe,
+    Step,
+    normalise_multiple,
+    quantity_given_by_text,
+    validate_line,
+)
 
 __all__ = [
     'FORMAT_VERSION',
@@ -46,11 +59,14 @@ __all__ = [
     'RescaleLine',
     'SetMeta',
     'StaleOperation',
+    'StaleReason',
     'StepBody',
     'SwitchSubVariant',
     'apply',
     'dump_operations',
+    'line_from_body',
     'parse_operations',
+    'prepare_line_body',
     'upgrade',
 ]
 
@@ -80,6 +96,8 @@ Id = Annotated[str, Field(pattern=r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 Amount = Annotated[float, Field(gt=0, allow_inf_nan=False)]
 Seconds = Annotated[int, Field(ge=0, le=_MAX_DURATION_S)]
 Complexity = Annotated[int, Field(ge=1, le=10)]
+# What a cook means by rescaling one line: a thousandth to a thousandfold.
+Factor = Annotated[float, Field(ge=0.001, le=1000, allow_inf_nan=False)]
 Text = Annotated[str, AfterValidator(_not_blank)]
 
 
@@ -92,7 +110,8 @@ class LineBody(_Model):
     """An ingredient line's fields as a patch stores them: exactly one of an ingredient and a sub-recipe.
 
     Derived values (normalised quantity, ingredient name, sub-recipe yield) are not part of the format:
-    they are worked out from these when the variant is resolved, as for a base recipe's lines.
+    they are worked out from these when the variant is resolved, as for a base recipe's lines. Nor is a
+    sub-recipe's variant: a patch chooses one only with `switch_sub_variant`, which checks it.
     """
 
     group_label: str | None = None
@@ -102,7 +121,6 @@ class LineBody(_Model):
     item_size: Literal['each', 's', 'm', 'l', 'xl'] | None = None
     ingredient_id: Id | None = None
     sub_recipe_id: Id | None = None
-    sub_recipe_variant_id: Id | None = None
     optional: bool = False
     prep_note: str | None = None
 
@@ -110,8 +128,6 @@ class LineBody(_Model):
     def _one_source(self) -> 'LineBody':
         if (self.ingredient_id is None) == (self.sub_recipe_id is None):
             raise ValueError('a line names exactly one of ingredient_id and sub_recipe_id')
-        if self.sub_recipe_variant_id is not None and self.sub_recipe_id is None:
-            raise ValueError('only a sub-recipe line can name a variant')
         if self.item_size is not None and self.ingredient_id is None:
             raise ValueError('only an ingredient line has an item size')
         return self
@@ -147,7 +163,11 @@ class NewStep(StepBody):
 
 
 class ReplaceLine(_Model):
-    """Replace a line's fields whole; it keeps its id and position."""
+    """Replace a line's fields whole; it keeps its id and position.
+
+    It keeps its sub-recipe variant too while its sub-recipe stays the same, and loses it otherwise:
+    a variant belongs to one recipe.
+    """
 
     op: Literal['replace_line']
     line_id: Id
@@ -155,7 +175,10 @@ class ReplaceLine(_Model):
 
 
 class AddLine(_Model):
-    """Add a line after another one, or first when `after_line_id` is null."""
+    """Add a line after another one, or first when `after_line_id` is null.
+
+    A sub-recipe line starts on the sub-recipe itself; a later `switch_sub_variant` can choose a variant.
+    """
 
     op: Literal['add_line']
     after_line_id: Id | None
@@ -174,7 +197,7 @@ class RescaleLine(_Model):
 
     op: Literal['rescale_line']
     line_id: Id
-    factor: Amount
+    factor: Factor
 
 
 class SwitchSubVariant(_Model):
@@ -225,19 +248,18 @@ class RemoveTag(_Model):
 class SetMeta(_Model):
     """Override the given metadata fields; one given as null clears it. Fields left out keep the base's value.
 
-    `photo` overrides only the recipe photo; step photos go with their step.
+    No photo yet: a variant photo comes later, with the variant owning its file (ADR-0003).
     """
 
     op: Literal['set_meta']
     work_time_s: Seconds | None = None
     total_time_s: Seconds | None = None
     complexity: Complexity | None = None
-    photo: str | None = None
 
     @model_validator(mode='after')
     def _sets_something(self) -> 'SetMeta':
         if not self.model_fields_set - {'op'}:
-            raise ValueError('set_meta must set at least one of work_time_s, total_time_s, complexity, photo')
+            raise ValueError('set_meta must set at least one of work_time_s, total_time_s, complexity')
         return self
 
 
@@ -303,13 +325,25 @@ def dump_operations(operations: Sequence[Operation]) -> list[dict[str, Any]]:
     return [operation.model_dump(mode='json', exclude_unset=True) for operation in operations]
 
 
+class StaleReason(StrEnum):
+    """Why an operation was not applied."""
+
+    MISSING = 'missing'  # its line, step, step input, tag or variant is not there
+    ALREADY_PRESENT = 'already_present'  # it adds a line or step whose id the recipe already has
+    NOT_A_SUB_RECIPE_LINE = 'not_a_sub_recipe_line'  # it switches the variant of a line that names no sub-recipe
+    NOT_A_VARIANT_OF_THE_SUB_RECIPE = 'not_a_variant_of_the_sub_recipe'  # the variant is another recipe's
+    INPUT_NOT_EARLIER = 'input_not_earlier'  # a step's input step comes at or after it
+    OUT_OF_RANGE = 'out_of_range'  # the rescaled amount is too large for a float
+
+
 @dataclass(frozen=True)
 class StaleOperation:
-    """An operation that was not applied because something it targets is not there."""
+    """An operation that was not applied, and why."""
 
     index: int  # its place in the patch
     operation: Operation
-    missing_id: str  # the line, step, tag or variant id it could not find (or an added id already present)
+    missing_id: str  # the id it concerns: the one it could not find, or the line it could not rescale
+    reason: StaleReason
 
 
 @dataclass(frozen=True)
@@ -332,9 +366,9 @@ def apply(
     patching = _Patching(list(base.lines), list(base.steps), list(base.tags), {}, tags, variant_bases)
     stale = []
     for index, operation in enumerate(operations):
-        missing = patching.apply(index, operation)
-        if missing is not None:
-            stale.append(StaleOperation(index, operation, missing))
+        problem = patching.apply(operation)
+        if problem is not None:
+            stale.append(StaleOperation(index, operation, *problem))
     recipe = replace(
         base,
         lines=tuple(replace(line, position=position) for position, line in enumerate(patching.lines)),
@@ -349,8 +383,36 @@ def _find(items: Sequence[IngredientLine] | Sequence[Step], item_id: str) -> int
     return next((index for index, item in enumerate(items) if item.id == item_id), None)
 
 
-def _line(body: LineBody, line_id: str) -> IngredientLine:
-    return IngredientLine(id=line_id, position=0, **body.model_dump(exclude={'id'}))
+def line_from_body(body: LineBody, line_id: str, *, sub_recipe_variant_id: str | None = None) -> IngredientLine:
+    """The ingredient line a patch's line body describes, at position 0 (positions are set after applying)."""
+    return IngredientLine(
+        id=line_id, position=0, sub_recipe_variant_id=sub_recipe_variant_id, **body.model_dump(exclude={'id'})
+    )
+
+
+def prepare_line_body(body: LineBody, *, sub_recipe_yield_unit: str | None, loc: tuple[str | int, ...]) -> LineBody:
+    """Check a line body against the per-line rules, and normalise it as a recipe line is on save.
+
+    A quantity left out is read from the typed text; a sub-recipe multiple's unit is stored as 'x'
+    (`sub_recipe_yield_unit` is the sub-recipe's, which decides whether "1 batch" is a multiple).
+    Raises InvalidFieldError at `loc` + the field. Checks needing the database are the repository's.
+    """
+    quantity = (
+        body.quantity
+        if 'quantity' in body.model_fields_set
+        else quantity_given_by_text(body.quantity_text, body.unit, sub_recipe=body.sub_recipe_id is not None, loc=loc)
+    )
+    line = replace(line_from_body(body, ''), quantity=quantity, sub_recipe_yield_unit=sub_recipe_yield_unit)
+    line = normalise_multiple(line)
+    validate_line(line, loc)
+    changes: dict[str, Any] = {'quantity': line.quantity}  # stored explicitly, read back with no text parsing
+    if line.unit != body.unit:
+        changes['unit'] = line.unit
+    return body.model_copy(update=changes)
+
+
+_Problem = tuple[str, StaleReason] | None
+"""Why an operation could not be applied: the id concerned and the reason; None when it applied."""
 
 
 def _step(body: StepBody, step_id: str) -> Step:
@@ -368,7 +430,7 @@ def _step(body: StepBody, step_id: str) -> Step:
 
 @dataclass
 class _Patching:
-    """The recipe's parts while a patch is applied to them. Each method returns the id it missed, or None."""
+    """The recipe's parts while a patch is applied to them. Each method returns why it could not apply, or None."""
 
     lines: list[IngredientLine]
     steps: list[Step]
@@ -377,8 +439,8 @@ class _Patching:
     known_tags: Mapping[str, Tag]
     variant_bases: Mapping[str, str]
 
-    def apply(self, index: int, op: Operation) -> str | None:
-        """Apply one operation, or leave everything as it was and return the id it could not find."""
+    def apply(self, op: Operation) -> _Problem:
+        """Apply one operation, or leave everything as it was and say why not."""
         match op:
             case ReplaceLine():
                 return self._replace_line(op)
@@ -387,7 +449,7 @@ class _Patching:
             case RemoveLine():
                 return self._remove_line(op)
             case RescaleLine():
-                return self._rescale_line(index, op)
+                return self._rescale_line(op)
             case SwitchSubVariant():
                 return self._switch_sub_variant(op)
             case ReplaceStep():
@@ -406,26 +468,29 @@ class _Patching:
                 return None
         raise TypeError(f'not a patch operation: {op!r}')  # pragma: no cover - the union is closed
 
-    def _replace_line(self, op: ReplaceLine) -> str | None:
+    def _replace_line(self, op: ReplaceLine) -> _Problem:
         if (i := _find(self.lines, op.line_id)) is None:
-            return op.line_id
-        self.lines[i] = _line(op.line, op.line_id)
+            return op.line_id, StaleReason.MISSING
+        old = self.lines[i]
+        # A variant is one recipe's: kept while the line names the same sub-recipe, dropped otherwise.
+        variant = old.sub_recipe_variant_id if op.line.sub_recipe_id == old.sub_recipe_id else None
+        self.lines[i] = line_from_body(op.line, op.line_id, sub_recipe_variant_id=variant)
         return None
 
-    def _add_line(self, op: AddLine) -> str | None:
+    def _add_line(self, op: AddLine) -> _Problem:
         if _find(self.lines, op.line.id) is not None:
-            return op.line.id
+            return op.line.id, StaleReason.ALREADY_PRESENT
         at = 0
         if op.after_line_id is not None:
             if (i := _find(self.lines, op.after_line_id)) is None:
-                return op.after_line_id
+                return op.after_line_id, StaleReason.MISSING
             at = i + 1
-        self.lines.insert(at, _line(op.line, op.line.id))
+        self.lines.insert(at, line_from_body(op.line, op.line.id))
         return None
 
-    def _remove_line(self, op: RemoveLine) -> str | None:
+    def _remove_line(self, op: RemoveLine) -> _Problem:
         if (i := _find(self.lines, op.line_id)) is None:
-            return op.line_id
+            return op.line_id, StaleReason.MISSING
         del self.lines[i]
         self.steps = [
             replace(step, input_line_ids=tuple(id_ for id_ in step.input_line_ids if id_ != op.line_id))
@@ -433,16 +498,16 @@ class _Patching:
         ]
         return None
 
-    def _rescale_line(self, index: int, op: RescaleLine) -> str | None:
+    def _rescale_line(self, op: RescaleLine) -> _Problem:
         if (i := _find(self.lines, op.line_id)) is None:
-            return op.line_id
+            return op.line_id, StaleReason.MISSING
         line = self.lines[i]
         if line.quantity is None:
             return None  # "to taste": nothing to scale
         quantity = line.quantity * op.factor
         normalised = None if line.normalised_quantity is None else line.normalised_quantity * op.factor
         if not math.isfinite(quantity) or (normalised is not None and not math.isfinite(normalised)):
-            raise InvalidFieldError(('operations', index, 'factor'), 'the rescaled amount is out of range')
+            return op.line_id, StaleReason.OUT_OF_RANGE  # infinity is no amount; reported, never raised
         # The typed text is kept; scaled_by says how far the quantity has moved from it, so display
         # rescales a range's low end from the text, exactly as scaling does.
         self.lines[i] = replace(
@@ -450,47 +515,56 @@ class _Patching:
         )
         return None
 
-    def _switch_sub_variant(self, op: SwitchSubVariant) -> str | None:
-        i = _find(self.lines, op.line_id)
-        if i is None or self.lines[i].sub_recipe_id is None:
-            return op.line_id  # gone, or the base made it an ingredient line
-        if op.variant_id is not None and self.variant_bases.get(op.variant_id) != self.lines[i].sub_recipe_id:
-            return op.variant_id  # deleted, or a variant of some other recipe
+    def _switch_sub_variant(self, op: SwitchSubVariant) -> _Problem:
+        if (i := _find(self.lines, op.line_id)) is None:
+            return op.line_id, StaleReason.MISSING
+        if self.lines[i].sub_recipe_id is None:
+            return op.line_id, StaleReason.NOT_A_SUB_RECIPE_LINE  # the base made it an ingredient line
+        if op.variant_id is not None:
+            if (base := self.variant_bases.get(op.variant_id)) is None:
+                return op.variant_id, StaleReason.MISSING  # deleted
+            if base != self.lines[i].sub_recipe_id:
+                return op.variant_id, StaleReason.NOT_A_VARIANT_OF_THE_SUB_RECIPE
         self.lines[i] = replace(self.lines[i], sub_recipe_variant_id=op.variant_id)
         return None
 
-    def _missing_input(self, step: StepBody, at: int) -> str | None:
+    def _input_problem(self, step: StepBody, at: int) -> _Problem:
         """The first input of a step placed at `at` that is not a line, or not a step before it."""
         line_ids = {line.id for line in self.lines}
         earlier = {s.id for s in self.steps[:at]}
-        missing = [id_ for id_ in step.input_line_ids if id_ not in line_ids]
-        missing += [id_ for id_ in step.input_step_ids if id_ not in earlier]
-        return missing[0] if missing else None
+        every_step = {s.id for s in self.steps}
+        for id_ in step.input_line_ids:
+            if id_ not in line_ids:
+                return id_, StaleReason.MISSING
+        for id_ in step.input_step_ids:
+            if id_ not in earlier:
+                return id_, StaleReason.INPUT_NOT_EARLIER if id_ in every_step else StaleReason.MISSING
+        return None
 
-    def _replace_step(self, op: ReplaceStep) -> str | None:
+    def _replace_step(self, op: ReplaceStep) -> _Problem:
         if (i := _find(self.steps, op.step_id)) is None:
-            return op.step_id
-        if (missing := self._missing_input(op.step, i)) is not None:
-            return missing
+            return op.step_id, StaleReason.MISSING
+        if (problem := self._input_problem(op.step, i)) is not None:
+            return problem
         self.steps[i] = _step(op.step, op.step_id)
         return None
 
-    def _add_step(self, op: AddStep) -> str | None:
+    def _add_step(self, op: AddStep) -> _Problem:
         if _find(self.steps, op.step.id) is not None:
-            return op.step.id
+            return op.step.id, StaleReason.ALREADY_PRESENT
         at = 0
         if op.after_step_id is not None:
             if (i := _find(self.steps, op.after_step_id)) is None:
-                return op.after_step_id
+                return op.after_step_id, StaleReason.MISSING
             at = i + 1
-        if (missing := self._missing_input(op.step, at)) is not None:
-            return missing
+        if (problem := self._input_problem(op.step, at)) is not None:
+            return problem
         self.steps.insert(at, _step(op.step, op.step.id))
         return None
 
-    def _remove_step(self, op: RemoveStep) -> str | None:
+    def _remove_step(self, op: RemoveStep) -> _Problem:
         if (i := _find(self.steps, op.step_id)) is None:
-            return op.step_id
+            return op.step_id, StaleReason.MISSING
         del self.steps[i]
         self.steps = [
             replace(step, input_step_ids=tuple(id_ for id_ in step.input_step_ids if id_ != op.step_id))
@@ -498,10 +572,10 @@ class _Patching:
         ]
         return None
 
-    def _add_tag(self, op: AddTag) -> str | None:
+    def _add_tag(self, op: AddTag) -> _Problem:
         if any(tag.id == op.tag_id for tag in self.tags):
             return None
         if (tag := self.known_tags.get(op.tag_id)) is None:
-            return op.tag_id  # the tag was deleted
+            return op.tag_id, StaleReason.MISSING  # the tag was deleted
         self.tags.append(tag)
         return None

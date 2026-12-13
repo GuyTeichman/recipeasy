@@ -10,10 +10,12 @@ from dataclasses import replace
 
 import pytest
 
-from recipeasy.domain.errors import InUseError, InvalidFieldError, NameTakenError, NotFoundError
-from recipeasy.domain.patch import AddTag, RemoveLine, RescaleLine, SetMeta
+from recipeasy.domain.catalogue import Ingredient
+from recipeasy.domain.errors import CycleError, InUseError, InvalidFieldError, NameTakenError, NotFoundError
+from recipeasy.domain.patch import AddTag, RemoveLine, RescaleLine, SetMeta, parse_operations
 from recipeasy.domain.recipe import IngredientLine, Recipe
 from recipeasy.domain.variant import Variant
+from recipeasy.repositories import catalogue
 from recipeasy.repositories import recipes as recipe_repo
 from recipeasy.repositories import variants as repo
 
@@ -52,7 +54,7 @@ def test_created_variant_reads_back_with_every_field(conn, sponge):
     ops = (
         RemoveLine(op='remove_line', line_id=line_id),
         RescaleLine(op='rescale_line', line_id=line_id, factor=1.5),
-        SetMeta(op='set_meta', photo=None),
+        SetMeta(op='set_meta', total_time_s=None),
         AddTag(op='add_tag', tag_id=tag_id),
     )
     created = create_variant(conn, sponge, '  Chocolate ', ops)
@@ -70,13 +72,15 @@ def test_created_variant_reads_back_with_every_field(conn, sponge):
 def test_operations_are_stored_as_format_version_1_json_with_only_the_given_fields(conn, sponge):
     line_id = new_id()
     created = create_variant(
-        conn, sponge, operations=(RemoveLine(op='remove_line', line_id=line_id), SetMeta(op='set_meta', photo=None))
+        conn,
+        sponge,
+        operations=(RemoveLine(op='remove_line', line_id=line_id), SetMeta(op='set_meta', total_time_s=None)),
     )
     row = conn.execute('SELECT format_version, operations FROM variant WHERE id = ?', (created.id,)).fetchone()
     assert row['format_version'] == 1
     assert json.loads(row['operations']) == [
         {'op': 'remove_line', 'line_id': line_id},
-        {'op': 'set_meta', 'photo': None},  # an explicit null clears the photo; unset fields are not stored
+        {'op': 'set_meta', 'total_time_s': None},  # an explicit null clears it; unset fields are not stored
     ]
 
 
@@ -252,3 +256,170 @@ def test_a_base_can_be_deleted_once_its_variants_are(conn, sponge):
     recipe_repo.delete_recipe(conn, sponge.id)
     with pytest.raises(NotFoundError):
         recipe_repo.get_recipe(conn, sponge.id)
+
+
+# ---- line bodies in a patch are checked on save ----
+
+
+def add_line_op(**line):
+    """An add_line op at the start, in stored form, with a freshly minted line id."""
+    return {'op': 'add_line', 'after_line_id': None, 'line': {'id': new_id(), **line}}
+
+
+def ops(*raw):
+    return parse_operations(list(raw), 1)
+
+
+def stored_lines(conn, variant_id):
+    """The line bodies of a variant's add_line and replace_line ops, as stored in its JSON."""
+    row = conn.execute('SELECT operations FROM variant WHERE id = ?', (variant_id,)).fetchone()
+    return [op['line'] for op in json.loads(row['operations']) if 'line' in op]
+
+
+@pytest.fixture
+def cardamom(conn) -> Ingredient:
+    return catalogue.create_ingredient(conn, Ingredient(id=new_id(), name='Ground cardamom'))
+
+
+def test_a_line_body_breaking_a_line_rule_is_refused_on_create_naming_the_field(conn, sponge, cardamom):
+    # Typed "2" but stored 3 g: the same rule a recipe's own line is held to.
+    bad = ops(
+        {'op': 'remove_line', 'line_id': new_id()},
+        add_line_op(quantity_text='2', quantity=3, unit='g', ingredient_id=cardamom.id),
+    )
+    with pytest.raises(InvalidFieldError) as error:
+        create_variant(conn, sponge, operations=bad)
+    assert error.value.loc == ('operations', 1, 'line', 'quantity_text')
+    assert repo.list_variants(conn, sponge.id) == []
+
+
+def test_a_line_body_breaking_a_line_rule_is_refused_on_update(conn, sponge):
+    curd = create_recipe(conn, 'Lemon curd')
+    created = create_variant(conn, sponge)
+    bad = ops(
+        {
+            'op': 'replace_line',
+            'line_id': new_id(),
+            'line': {'quantity_text': '400 g', 'quantity': 400, 'unit': 'x', 'sub_recipe_id': curd.id},
+        }
+    )
+    with pytest.raises(InvalidFieldError) as error:
+        repo.update_variant(conn, replace(created, operations=bad))
+    assert error.value.loc == ('operations', 0, 'line', 'unit')
+    assert repo.get_variant(conn, created.id) == created
+
+
+def test_line_bodies_are_stored_normalised(conn, sponge, cardamom):
+    curd = create_recipe(conn, 'Lemon curd')
+    created = create_variant(
+        conn,
+        sponge,
+        operations=ops(
+            add_line_op(quantity_text='2', unit='batch', sub_recipe_id=curd.id),  # a multiple, quantity left out
+            add_line_op(quantity_text='1-2', unit='tsp', ingredient_id=cardamom.id),
+        ),
+    )
+    lines = stored_lines(conn, created.id)
+    # "2 batch" of a recipe with no yield unit is a multiple: stored as unit 'x', quantity 2 read from the text.
+    assert (lines[0]['quantity'], lines[0]['unit'], lines[0]['quantity_text']) == (2, 'x', '2')
+    assert (lines[1]['quantity'], lines[1]['unit']) == (2, 'tsp')  # a range's high end
+    assert created.operations[0].line.unit == 'x'
+
+
+@pytest.mark.parametrize('field', ['ingredient_id', 'sub_recipe_id'])
+def test_a_line_body_naming_something_missing_is_refused(conn, sponge, field):
+    with pytest.raises(InvalidFieldError) as error:
+        create_variant(
+            conn,
+            sponge,
+            operations=ops(add_line_op(quantity=1, unit='x' if field == 'sub_recipe_id' else 'g', **{field: new_id()})),
+        )
+    assert error.value.loc == ('operations', 0, 'line', field)
+
+
+def test_a_line_body_amount_the_sub_recipes_yield_cannot_take_is_refused(conn, sponge):
+    # 400 g of a recipe yielding 24 cookies can't be worked out without guessing a cookie's weight.
+    cookies = recipe_repo.create_recipe(
+        conn, Recipe(id=new_id(), title='Cookies', yield_quantity=24, yield_unit='cookies'), minted_ids=()
+    )
+    with pytest.raises(InvalidFieldError) as error:
+        create_variant(
+            conn,
+            sponge,
+            operations=ops(add_line_op(quantity_text='400', quantity=400, unit='g', sub_recipe_id=cookies.id)),
+        )
+    assert error.value.loc == ('operations', 0, 'line', 'unit')
+
+
+def test_a_variant_cannot_use_its_own_base_as_a_sub_recipe(conn, sponge):
+    with pytest.raises(CycleError, match='Sponge'):
+        create_variant(conn, sponge, operations=ops(add_line_op(quantity=1, unit='x', sub_recipe_id=sponge.id)))
+
+
+def test_a_variant_cannot_use_a_recipe_that_contains_its_base(conn, sponge):
+    # The layer cake takes 2x sponge, so a sponge variant taking the layer cake would contain itself.
+    cake = create_recipe(conn, 'Layer cake', [sub_line(sponge.id)])
+    with pytest.raises(CycleError, match='Layer cake'):
+        create_variant(conn, sponge, operations=ops(add_line_op(quantity=1, unit='x', sub_recipe_id=cake.id)))
+
+
+# ---- what a patch uses stays referenced ----
+
+
+def test_deleting_a_recipe_a_variant_adds_as_a_sub_recipe_is_refused_naming_the_variant(conn, sponge):
+    curd = create_recipe(conn, 'Lemon curd')
+    create_variant(conn, sponge, 'Lemon', operations=ops(add_line_op(quantity=1, unit='x', sub_recipe_id=curd.id)))
+    with pytest.raises(InUseError) as error:
+        recipe_repo.delete_recipe(conn, curd.id)
+    assert (
+        str(error.value)
+        == "recipe 'Lemon curd' is used by variant 'Lemon' of 'Sponge'; remove it from that variant first"
+    )
+    assert recipe_repo.get_recipe(conn, curd.id) == curd
+
+
+def test_deleting_a_recipe_a_variant_puts_in_a_replaced_line_is_refused(conn, sponge):
+    curd = create_recipe(conn, 'Lemon curd')
+    cake = create_recipe(conn, 'Layer cake', [sub_line(sponge.id)])
+    create_variant(
+        conn,
+        cake,
+        'Lemon',
+        operations=ops(
+            {
+                'op': 'replace_line',
+                'line_id': cake.lines[0].id,
+                'line': {'quantity': 1, 'unit': 'x', 'sub_recipe_id': curd.id},
+            }
+        ),
+    )
+    create_variant(conn, sponge, 'Curd', operations=ops(add_line_op(quantity=1, unit='x', sub_recipe_id=curd.id)))
+    with pytest.raises(InUseError) as error:
+        recipe_repo.delete_recipe(conn, curd.id)
+    assert "variants 'Lemon' of 'Layer cake', 'Curd' of 'Sponge'; remove it from them first" in str(error.value)
+
+
+def test_a_recipe_no_patch_uses_can_still_be_deleted(conn, sponge, cardamom):
+    curd = create_recipe(conn, 'Lemon curd')
+    create_variant(conn, sponge, operations=ops(add_line_op(quantity=1, unit='g', ingredient_id=cardamom.id)))
+    recipe_repo.delete_recipe(conn, curd.id)
+
+
+def test_deleting_an_ingredient_a_variant_adds_is_refused_naming_the_variant(conn, sponge, cardamom):
+    create_variant(conn, sponge, 'Spiced', operations=ops(add_line_op(quantity=1, unit='g', ingredient_id=cardamom.id)))
+    with pytest.raises(InUseError) as error:
+        catalogue.delete_ingredient(conn, cardamom.id)
+    assert str(error.value) == (
+        "ingredient 'Ground cardamom' is used by variant 'Spiced' of 'Sponge'; remove it from that variant first"
+    )
+    assert catalogue.get_ingredient(conn, cardamom.id) == cardamom
+
+
+def test_delete_variant_works_on_a_row_whose_operations_cannot_be_read(conn, sponge):
+    created = create_variant(conn, sponge)
+    conn.execute(
+        'UPDATE variant SET operations = \'[{"op": "from_the_future"}]\', format_version = 99 WHERE id = ?',
+        (created.id,),
+    )
+    repo.delete_variant(conn, created.id)
+    assert conn.execute('SELECT count(*) FROM variant WHERE id = ?', (created.id,)).fetchone()[0] == 0

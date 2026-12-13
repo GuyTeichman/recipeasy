@@ -15,7 +15,7 @@ from recipeasy.domain.catalogue import ItemSize, Tag
 from recipeasy.domain.errors import InvalidFieldError, NotFoundError
 from recipeasy.domain.names import name_key
 from recipeasy.domain.ranges import QuantityTextError, quantity_from_text
-from recipeasy.domain.recipe import IngredientLine, Recipe, Step
+from recipeasy.domain.recipe import IngredientLine, Recipe, Step, quantity_given_by_text
 from recipeasy.domain.scaling import FlagReason, FlagTarget, ScaledTree, ScalingError, sub_recipe_factor
 from recipeasy.repositories import recipes as repo
 
@@ -292,15 +292,9 @@ def _line_quantity(index: int, line: LineIn) -> float | None:
     """The line's quantity as sent, or, when it was left out, as its typed text gives it."""
     if 'quantity' in line.model_fields_set:
         return line.quantity  # checked against the text when the recipe is validated
-    try:
-        # A sub-recipe line is a multiple of that recipe, so it must be one number, not a range.
-        quantity = quantity_from_text(line.quantity_text, unit=line.unit, allow_range=line.sub_recipe_id is None)
-    except QuantityTextError as error:
-        raise InvalidFieldError(('lines', index, 'quantity_text'), str(error)) from None
-    # The same bounds as a quantity sent as a number (Amount), whatever the reader gives.
-    if quantity is not None and not (math.isfinite(quantity) and quantity > 0):
-        raise InvalidFieldError(('lines', index, 'quantity_text'), f'{line.quantity_text!r} gives no usable quantity')
-    return quantity
+    return quantity_given_by_text(
+        line.quantity_text, line.unit, sub_recipe=line.sub_recipe_id is not None, loc=('lines', index)
+    )
 
 
 def _inputs(step: int, field: str, indexes: list[int], ids: list[str], limit: int) -> tuple[str, ...]:
@@ -562,7 +556,10 @@ def update_recipe(conn: Connection, recipe_id: str, body: RecipeReplace) -> Reci
 
 @router.delete('/recipes/{recipe_id}', status_code=204, responses=NOT_FOUND | CONFLICT)
 def delete_recipe(conn: Connection, data_dir: DataDir, recipe_id: str) -> Response:
-    """Delete a recipe with its lines, steps, tag links and photo; 409 while another recipe uses it as a sub-recipe."""
+    """Delete a recipe with its lines, steps, tag links and photo.
+
+    409 while it has variants, or another recipe or a variant's patch uses it as a sub-recipe.
+    """
     photo = repo.delete_recipe(conn, recipe_id)
     if photo is not None:
         photos.remove(data_dir, photo)  # only now that the delete has committed
