@@ -215,3 +215,12 @@ def test_as_needed_sub_recipe_is_shown_unscaled_and_flagged_when_scaled(client):
     assert (node['factor'], node['recipe']['yield_quantity']) == (None, 300)
     unscaled = client.get(f'/api/recipes/{cake["id"]}/scaled', params={'factor': 1}).json()
     assert unscaled['flags'] == []
+
+
+def test_scaled_and_normalised_quantities_are_rounded_to_ten_significant_digits(client):
+    sugar = post(client, '/api/ingredients', {'name': 'Muscovado'})
+    tart = post(client, '/api/recipes', {'title': 'Tart', 'lines': [ingredient_line(sugar, 3, 'g')]})
+    tree = client.get(f'/api/recipes/{tart["id"]}/scaled', params={'factor': 0.1}).json()
+    # 3 g x 0.1 = 0.3 g, which floats compute as 0.30000000000000004.
+    (line,) = tree['recipe']['lines']
+    assert (line['quantity'], line['normalised_quantity']) == (0.3, 0.3)

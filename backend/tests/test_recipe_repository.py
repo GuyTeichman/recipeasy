@@ -566,7 +566,8 @@ def test_dual_unit_text_is_saved_as_its_parenthesised_amount(conn, quince):
 
 
 def test_dual_unit_text_matching_neither_amount_is_invalid(conn, quince):
-    with pytest.raises(InvalidFieldError, match='reads 1') as error:
+    # The bracket is in grams, so comparable with the line: 113 g is not 200 g.
+    with pytest.raises(InvalidFieldError, match='gives 113 g in brackets, but the line is 200 g') as error:
         create(conn, lines=(new_line(200, 'g', quantity_text='1 stick (113g)', ingredient_id=quince.id),))
     assert error.value.loc == ('lines', 0, 'quantity_text')
 
@@ -735,3 +736,32 @@ def test_single_typed_amount_on_a_sub_recipe_line_is_saved(conn):
     cream = create(conn, 'Cream', yield_quantity=1, yield_unit='kg')
     cake = create(conn, 'Layer cake', lines=(new_line(400, 'g', quantity_text='400 g', sub_recipe_id=cream.id),))
     assert cake.lines[0].quantity_text == '400 g'
+
+
+def test_bare_sub_recipe_number_whose_text_names_a_unit_is_invalid_on_the_unit(conn):
+    # "3 pieces" with no unit must not quietly become 3 whole recipes.
+    ganache = create(conn, 'Ganache', yield_quantity=300, yield_unit='g')
+    with pytest.raises(InvalidFieldError, match='pieces') as error:
+        create(conn, 'Layer cake', lines=(new_line(3, None, quantity_text='3 pieces', sub_recipe_id=ganache.id),))
+    assert error.value.loc == ('lines', 0, 'unit')
+    assert [recipe.title for recipe in repo.list_recipes(conn)] == ['Ganache']
+
+
+def test_bare_sub_recipe_number_with_a_multiple_word_is_stored_as_x(conn):
+    ganache = create(conn, 'Ganache', yield_quantity=300, yield_unit='g')
+    cake = create(
+        conn, 'Layer cake', lines=(new_line(0.5, None, quantity_text='\u00bd batch', sub_recipe_id=ganache.id),)
+    )
+    assert (cake.lines[0].unit, cake.lines[0].quantity_text) == ('x', '\u00bd batch')
+
+
+def test_batch_of_a_recipe_yielding_batches_is_stored_as_a_share_of_its_yield(conn):
+    stock = create(conn, 'Stock', yield_quantity=2, yield_unit='batches')
+    soup = create(conn, 'Soup', lines=(new_line(1, 'batch', quantity_text='1 batch', sub_recipe_id=stock.id),))
+    assert soup.lines[0].unit == 'batch'  # not rewritten to 'x': it is 1 of the stock's 2 batches
+
+
+def test_stale_bracketed_amount_is_invalid_on_the_quantity_text(conn, quince):
+    with pytest.raises(InvalidFieldError, match='in brackets') as error:
+        create(conn, lines=(new_line(200, 'g', quantity_text='a stick (113 g)', ingredient_id=quince.id),))
+    assert error.value.loc == ('lines', 0, 'quantity_text')

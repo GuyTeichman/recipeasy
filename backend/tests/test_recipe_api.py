@@ -748,3 +748,47 @@ def test_range_on_a_sub_recipe_line_is_422_on_quantity_text(client):
     (error,) = response.json()['detail']
     assert error['loc'] == ['body', 'lines', 0, 'quantity_text']
     assert 'single amount or multiple' in error['msg']
+
+
+def test_bare_sub_recipe_number_naming_a_unit_is_422_on_the_unit(client):
+    ganache = post_recipe(client, 'Ganache', yield_quantity=300, yield_unit='g')
+    response = client.post(
+        '/api/recipes',
+        json={'title': 'Cake', 'lines': [{'sub_recipe_id': ganache['id'], 'quantity': 3, 'quantity_text': '3 pieces'}]},
+    )
+    assert response.status_code == 422
+    assert response.json()['detail'][0]['loc'] == ['body', 'lines', 0, 'unit']
+
+
+def test_batch_of_a_recipe_yielding_batches_gives_a_share(client):
+    stock = post_recipe(client, 'Stock', yield_quantity=2, yield_unit='batches')
+    soup = post_recipe(client, 'Soup', lines=[{'sub_recipe_id': stock['id'], 'quantity': 1, 'unit': 'batch'}])
+    assert soup['lines'][0]['sub_recipe_factor'] == 0.5  # 1 of 2 batches
+
+
+@pytest.mark.parametrize('method', ['post', 'put'])
+def test_quantity_text_longer_than_200_characters_is_422(client, ghee, method):
+    long_line = line(ghee['id'], 1, 'g', quantity_text='1' + ' ' * 200)
+    if method == 'post':
+        response = client.post('/api/recipes', json={'title': 'Tart', 'lines': [long_line]})
+    else:
+        created = post_recipe(client)
+        response = client.put(
+            f'/api/recipes/{created["id"]}',
+            json=replace_body(
+                created,
+                lines=[
+                    long_line
+                    | {
+                        'id': None,
+                        'group_label': None,
+                        'item_size': None,
+                        'sub_recipe_id': None,
+                        'optional': False,
+                        'prep_note': None,
+                    }
+                ],
+            ),
+        )
+    assert response.status_code == 422
+    assert response.json()['detail'][0]['loc'][-1] == 'quantity_text'

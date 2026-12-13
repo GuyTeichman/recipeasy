@@ -663,13 +663,6 @@ def test_parenthesised_amount_stored_is_shown_from_the_quantity():
     assert line_text(scaled(ingredient(113, 'g', '1 stick (113g)'), 2)) == '226 g'
 
 
-def test_leading_range_is_not_read_when_the_parenthesised_amount_is_stored():
-    # Stored as 226 g: "1-2 sticks" is a range of sticks, not grams, so there is no low end of 1 g.
-    result = display_line(ingredient(226, 'g', '1-2 sticks (226 g)'), AS_ENTERED)
-    assert isinstance(result, DisplayQuantity)
-    assert (result.text, result.note) == ('226 g', None)
-
-
 def test_leading_range_is_still_read_when_it_is_the_stored_amount():
     # Stored as 2 cups: the range 1-2 cups is the stored amount; x 1.5 = 1½-3 cups.
     assert line_text(scaled(ingredient(2, 'cup', '1-2 cups (475 ml)'), 1.5)) == '1½–3 cups'

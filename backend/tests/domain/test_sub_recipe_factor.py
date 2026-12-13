@@ -21,6 +21,22 @@ def test_a_multiple_is_the_factor_itself(unit):
     assert sub_recipe_factor(2, unit, yield_quantity=1, yield_unit='kg') == 2
 
 
+@pytest.mark.parametrize(
+    ('quantity', 'unit', 'yield_quantity', 'yield_unit', 'expected'),
+    [
+        (1, 'batch', 2, 'batches', 0.5),  # the yield is counted in batches: 1 of 2 is half the recipe
+        (1, 'Batches', 4, 'batch', 0.25),  # singular and plural are one word
+        (3, 'recipes', 6, 'Recipe', 0.5),
+        (1, 'batch', 2, 'kg', 1),  # a yield in kg: "1 batch" is one whole recipe
+        (1, 'batch', 2, 'recipes', 1),  # a yield in recipes is not in batches: still a multiple
+    ],
+)
+def test_a_multiple_word_that_is_the_yield_unit_is_a_share_of_the_yield(
+    quantity, unit, yield_quantity, yield_unit, expected
+):
+    assert sub_recipe_factor(quantity, unit, yield_quantity=yield_quantity, yield_unit=yield_unit) == approx(expected)
+
+
 @pytest.mark.parametrize(('yield_quantity', 'yield_unit'), [(None, None), (24, 'cookies')])
 def test_a_multiple_needs_no_convertible_yield(yield_quantity, yield_unit):
     assert sub_recipe_factor(0.5, 'x', yield_quantity=yield_quantity, yield_unit=yield_unit) == 0.5

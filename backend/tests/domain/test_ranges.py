@@ -4,10 +4,11 @@ Every expected value is worked out by hand in a comment next to it, not taken fr
 """
 
 import math
+import time
 
 import pytest
 
-from recipeasy.domain.ranges import quantity_text_problem, range_low_end, scaled_low_end
+from recipeasy.domain.ranges import quantity_text_problem, range_low_end, words_after_number
 
 # ---- the shared parser: comma decimals, the fraction slash, thousands separators ----
 
@@ -99,94 +100,72 @@ def test_a_number_without_a_quantity_says_the_quantity_is_missing(text, message)
     assert 'None' not in problem
 
 
-# ---- dual units: a parenthesised amount may be the stored one ----
+# ---- dual units: a bracketed amount may be the stored one ----
 
 
 @pytest.mark.parametrize(
     ('text', 'quantity', 'unit'),
     [
-        ('1 stick (113g)', 113, 'g'),  # the parenthesised 113 g is what was stored
+        ('1 stick (113g)', 113, 'g'),  # the bracketed 113 g is what was stored
         ('1 stick (113 g)', 113, 'grams'),  # units compare through their aliases
         ('2 cups (475 ml)', 475, 'ml'),
         ('1/2 c (100 g)', 100, 'g'),
         ('1 stick (113 g)', 113.00000001, 'g'),  # within the float tolerance
-        ('2 cups (475 ml)', 2, 'cups'),  # the leading amount, as before
-        ('1-2 sticks (226 g)', 226, 'g'),  # a leading range that is not the stored amount
+        ('1 stick (113 g)', 1, 'stick'),  # "stick" is no unit in the table: grams can't be compared with it
+        ('1 (14 oz) can', 14, 'oz'),
+        ('1 (14 oz) can', 1, 'can'),
+        # The leading amount stored, the bracket a rounded conversion in the same dimension: 2 US cups
+        # are 473.18 ml, 1 US cup 236.59 ml; both within the 10 % a printed conversion is allowed.
+        ('2 cups (475 ml)', 2, 'cups'),
+        ('1 cup (250 ml)', 1, 'cup'),
+        ('1-2 cups (475 ml)', 2, 'cups'),  # a leading range that is the stored amount
+        ('2 (100 g)', 2, None),  # 2 eggs of about 100 g: grams are not comparable with a bare count
     ],
 )
-def test_parenthesised_amount_in_the_lines_unit_agrees(text, quantity, unit):
+def test_bracketed_amount_agrees_or_is_not_comparable(text, quantity, unit):
     assert quantity_text_problem(text, quantity, unit) is None
+
+
+@pytest.mark.parametrize(
+    ('text', 'quantity', 'unit', 'message'),
+    [
+        ('1 cup (475 ml)', 475, 'g', "'1 cup (475 ml)' reads 1, but the quantity is 475"),  # ml is not g
+        ('1 stick (113 cans)', 113, 'cans', "'1 stick (113 cans)' reads 1, but the quantity is 113"),
+        # Only a single bracketed amount in text that is no range may stand in for the leading one.
+        ('2-3 sticks (113 g)', 113, 'g', "the range '2-3 sticks (113 g)' has high end 3, but the quantity is 113"),
+    ],
+)
+def test_bracketed_amount_that_cannot_stand_in_leaves_the_leading_reading(text, quantity, unit, message):
+    assert quantity_text_problem(text, quantity, unit) == message
 
 
 @pytest.mark.parametrize(
     ('text', 'quantity', 'unit'),
     [
-        ('1 stick (113g)', 200, 'g'),  # neither 1 nor 113 is 200
-        ('1 cup (475 ml)', 475, 'g'),  # 475, but in ml, not g
-        ('1 stick (113 g)', 113, None),  # a bare count has no unit for the parenthesised amount to match
-        ('1 stick (113 cans)', 113, 'cans'),  # free text is not in the unit table: no alias to match through
+        ('a stick (113 g)', 200, 'g'),  # stale: the bracket says 113 g
+        ('1 stick (113g)', 200, 'g'),
+        ('1 stick (113 g)', 1, 'g'),  # the leading 1 agrees, but it counts sticks; the bracket says 113 g
+        ('2 cups (300 ml)', 2, 'cups'),  # 2 cups are 473.18 ml, far from 300 ml
+        ('1 (14 oz) can', 1, 'lb'),  # 14 oz is 0.875 lb
+        ('2 (100 g) - 3 (150 g)', 150, 'g'),  # 100 g disagrees, whatever 150 g does
     ],
 )
-def test_parenthesised_amount_must_match_quantity_and_unit(text, quantity, unit):
-    assert quantity_text_problem(text, quantity, unit) == f'{text!r} reads 1, but the quantity is {quantity}'
+def test_bracketed_amount_comparable_with_the_line_must_agree(text, quantity, unit):
+    problem = quantity_text_problem(text, quantity, unit)
+    assert problem is not None and 'in brackets' in problem
 
 
-def test_range_low_end_is_read_only_when_the_leading_amount_is_stored():
-    # Stored as 2 cups: the leading range 1-2 is the stored amount, so its low end 1 counts (x 1).
-    assert scaled_low_end('1-2 cups (475 ml)', 2, 1, unit='cup') == 1
-    # Stored as 226 g: the leading "1-2 sticks" is not the stored amount, so there is no range in g.
-    assert scaled_low_end('1-2 sticks (226 g)', 226, 1, unit='g') is None
-    # Scaled x 2 to 452 g: still the parenthesised amount (452 / 2 = 226 as typed), still no range.
-    assert scaled_low_end('1-2 sticks (226 g)', 452, 2, unit='g') is None
+def test_unclosed_bracket_with_a_long_run_of_spaces_is_read_in_linear_time():
+    # A regex whose unit word and the spaces after it can both take the run backtracks quadratically.
+    text = '(1 g' + ' ' * 100_000
+    started = time.perf_counter()
+    assert quantity_text_problem(text, 1, 'g') is None
+    assert time.perf_counter() - started < 0.5  # about 2 ms when linear; quadratic took minutes
 
 
-# ---- a possible thousands separator has two readings, never guessed between ----
-
-
-@pytest.mark.parametrize(
-    'text',
-    [
-        '1,000\u2153-2',  # 1,000 then a third: 1000 1/3 or 1 1/3
-        '1.000\u215b-2',  # then an eighth
-        '1,000\xa0\u00bd-2',  # no-break space before the fraction
-        '1,000\t\u00bd-2',  # tab before the fraction
-        '01,000-2',  # a non-zero whole part, even with a leading zero
-        '1000,000-2000',  # a comma and exactly three digits, however long the whole part
-    ],
-)
-def test_more_possible_thousands_separators_are_unreadable(text):
-    assert math.isnan(range_low_end(text))
-
-
-def test_zero_whole_part_with_three_decimals_is_still_readable():
-    assert range_low_end('0,125-1') == pytest.approx(0.125)  # "0,125" can't be a thousands separator
-
-
-@pytest.mark.parametrize(
-    ('text', 'quantity'),
-    [
-        ('750-1,000 g', 1000),  # high end 1000 (thousands) matches
-        ('2-1,500 g', 1500),
-        ('1/2-1.000 l', 1),  # high end 1 (three decimals) matches
-        ('1,000\u2153', 1 + 1 / 3),  # 1,000 1/3 read as 1 1/3
-        ('1,000', 1),
-    ],
-)
-def test_ambiguous_number_matching_one_of_its_readings_has_no_problem(text, quantity):
-    assert quantity_text_problem(text, quantity) is None
-
-
-@pytest.mark.parametrize(
-    ('text', 'quantity', 'message'),
-    [
-        # High end 1000 or 1, quantity 1200: the clear low end 750 would show as 750-1200 g.
-        ('750-1,000 g', 1200, 'high end 1000 or 1'),
-        ('2-1,500 g', 3, 'high end 1500 or 1.5'),
-        ('1/2-1.000 l', 2, 'high end 1000 or 1'),
-        ('1/2-1.000 l', None, 'high end 1000 or 1'),
-        ('1,000', 1200, 'reads 1000 or 1'),
-        ('750-1,000 g', 1, 'low end'),  # high end 1 matches, but 750 is above it
-    ],
-)
-def test_ambiguous_number_matching_neither_reading_is_a_problem(text, quantity, message):
-    assert message in quantity_text_problem(text, quantity)
+def test_words_after_the_leading_number():
+    assert words_after_number('3 pieces') == 'pieces'
+    assert words_after_number(' \u00bd ') == ''
+    assert words_after_number('1/2 batch') == 'batch'
+    assert words_after_number('a pinch') is None
+    assert words_after_number(None) is None

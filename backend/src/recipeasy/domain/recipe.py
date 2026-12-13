@@ -10,7 +10,7 @@ from typing import Literal
 from recipeasy.domain.catalogue import Ingredient, Tag
 from recipeasy.domain.errors import InvalidFieldError
 from recipeasy.domain.names import name_key
-from recipeasy.domain.ranges import quantity_text_problem, typed_range_low_end
+from recipeasy.domain.ranges import quantity_text_problem, range_low_end, words_after_number
 from recipeasy.domain.units import Quantity, UnitError, get_unit, normalise
 
 __all__ = [
@@ -21,6 +21,8 @@ __all__ = [
     'Step',
     'asks_for_multiple',
     'is_multiple_unit',
+    'names_yield_unit',
+    'takes_multiple',
     'normalise_line',
     'normalise_multiple',
     'validate_recipe',
@@ -32,6 +34,9 @@ MULTIPLE_UNIT = 'x'
 # How cooks write a multiple; compared case-insensitively, whitespace trimmed. Saving stores any of
 # them as MULTIPLE_UNIT, but scaling and display read them all, so an unsaved line works the same.
 _MULTIPLE_SPELLINGS = frozenset({MULTIPLE_UNIT, '\u00d7', 'times', 'recipe', 'recipes', 'batch', 'batches'})
+# The spellings that are words a recipe may also count its own yield in ("makes 2 batches"); each
+# maps to one form, so singular and plural compare equal.
+_MULTIPLE_WORDS = {'batch': 'batch', 'batches': 'batch', 'recipe': 'recipe', 'recipes': 'recipe'}
 
 ItemSize = Literal['each', 's', 'm', 'l', 'xl']
 """Size of a counted item; the ingredient has a weight per size, and a missing one is unknown."""
@@ -133,20 +138,54 @@ def _bare(unit: str | None) -> bool:
     return unit is None or not unit.strip()
 
 
+def _word(unit: str) -> str | None:
+    return _MULTIPLE_WORDS.get(' '.join(unit.casefold().split()))
+
+
+def names_yield_unit(unit: str | None, yield_unit: str | None) -> bool:
+    """Whether a multiple's word is the sub-recipe's own yield unit: "1 batch" of a recipe yielding 2 batches.
+
+    Such a line asks for a share of the yield (half the recipe), not a multiple (one whole recipe).
+    """
+    if unit is None or yield_unit is None:
+        return False
+    word = _word(unit)
+    return word is not None and word == _word(yield_unit)
+
+
+def takes_multiple(unit: str | None, yield_unit: str | None) -> bool:
+    """Whether a sub-recipe line in `unit` takes a multiple of a sub-recipe yielding in `yield_unit`.
+
+    A multiple's spelling does, unless it names the yield's unit; so does a bare number ("½" ganache
+    is half the recipe).
+    """
+    return _bare(unit) or (is_multiple_unit(unit) and not names_yield_unit(unit, yield_unit))
+
+
 def asks_for_multiple(line: IngredientLine) -> bool:
-    """Whether the line takes a multiple of its sub-recipe: a multiple's spelling, or a bare number."""
-    return line.sub_recipe_id is not None and (_bare(line.unit) or is_multiple_unit(line.unit))
+    """Whether the line takes a multiple of its sub-recipe (see `takes_multiple`)."""
+    return line.sub_recipe_id is not None and takes_multiple(line.unit, line.sub_recipe_yield_unit)
+
+
+def _names_no_unit(quantity_text: str | None) -> bool:
+    """Whether typed text names nothing after its number, or only a multiple: "½", "½ batch", not "3 pieces"."""
+    words = words_after_number(quantity_text)
+    return words is None or not words or is_multiple_unit(words)
 
 
 def normalise_multiple(line: IngredientLine) -> IngredientLine:
     """The line with a sub-recipe multiple's unit stored as MULTIPLE_UNIT; its typed text is kept.
 
-    A bare number on a sub-recipe line is a multiple too: "½" ganache is half the recipe. A line with
-    no quantity ("as needed") has no number for a bare unit to describe, so it keeps its unit.
+    The line's `sub_recipe_yield_unit` must be set: a multiple's word that is the yield's unit ("1
+    batch" of 2 batches) is a share of the yield, and kept. A bare number is a multiple too ("½"
+    ganache is half the recipe), unless its text names a unit ("3 pieces"), which `validate_recipe`
+    refuses rather than guess. A line with no quantity ("as needed") keeps its unit.
     """
     if line.sub_recipe_id is None:
         return line
-    if is_multiple_unit(line.unit) or (_bare(line.unit) and line.quantity is not None):
+    if is_multiple_unit(line.unit) and not names_yield_unit(line.unit, line.sub_recipe_yield_unit):
+        return replace(line, unit=MULTIPLE_UNIT)
+    if _bare(line.unit) and line.quantity is not None and _names_no_unit(line.quantity_text):
         return replace(line, unit=MULTIPLE_UNIT)
     return line
 
@@ -217,10 +256,7 @@ def _validate_lines(lines: tuple[IngredientLine, ...]) -> None:
             raise InvalidFieldError(('lines', index, 'item_size'), 'only an ingredient line has an item size')
         # A factor is one number: the high end of "200-300 g" would pass for an exact 300 g. Text that
         # merely looks like a range ("200 to about 300") is refused too, rather than guessed at.
-        if (
-            line.sub_recipe_id is not None
-            and typed_range_low_end(line.quantity_text, line.quantity, line.unit) is not None
-        ):
+        if line.sub_recipe_id is not None and range_low_end(line.quantity_text) is not None:
             raise InvalidFieldError(
                 ('lines', index, 'quantity_text'), 'a sub-recipe line takes a single amount or multiple, not a range'
             )
@@ -229,6 +265,18 @@ def _validate_lines(lines: tuple[IngredientLine, ...]) -> None:
             # A number typed with no quantity is a missing quantity, not wrong text.
             field = 'quantity' if line.quantity is None else 'quantity_text'
             raise InvalidFieldError(('lines', index, field), problem)
+        # A bare sub-recipe number is a multiple; "3 pieces" typed with no unit would silently become 3x.
+        if (
+            line.sub_recipe_id is not None
+            and _bare(line.unit)
+            and line.quantity is not None
+            and not _names_no_unit(line.quantity_text)
+        ):
+            raise InvalidFieldError(
+                ('lines', index, 'unit'),
+                f'{line.quantity_text!r} names {words_after_number(line.quantity_text)!r}, but the line has no unit; '
+                'set the unit, or use "x" for a multiple of the recipe',
+            )
 
 
 def _validate_steps(steps: tuple[Step, ...], line_ids: set[str]) -> None:

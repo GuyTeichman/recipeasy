@@ -574,3 +574,13 @@ def test_as_needed_sub_recipe_in_a_scaled_recipe_is_shown_as_stored_and_flagged(
     assert flags_on(tree, 'l-drizzle') == (
         ScalingFlag(FlagTarget.LINE, 'l-drizzle', FlagReason.UNKNOWN_SUB_RECIPE_FACTOR),
     )
+
+
+def test_batch_of_a_recipe_yielding_batches_is_a_share_of_its_yield():
+    stock = Recipe(id='r-stock', title='Stock', yield_quantity=2, yield_unit='batches')
+    soup = Recipe(id='r-soup', title='Soup', lines=(sub('s-stock', 0, 1, 'batch', stock),))
+    tree = scale_tree(soup, 2, library(stock), leavening_ingredient_ids=LEAVENERS)
+    # 1 batch of 2 is half the stock; the soup x 2 takes 2 batches, the whole stock: 2 x 0.5 = 1.
+    assert tree.recipe.lines[0].quantity == approx(2)
+    assert tree.flags == ()  # a share of the yield, so scaled, never an unknown unit
+    assert child(tree, 's-stock').factor == approx(1)

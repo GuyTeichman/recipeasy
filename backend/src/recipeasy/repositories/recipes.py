@@ -88,7 +88,7 @@ def create_recipe(conn: sqlite3.Connection, recipe: Recipe, *, minted_ids: Colle
     `minted_ids` are the line and step ids the caller has just generated for new items. A new recipe
     owns no lines or steps yet, so every line and step id must be among them.
     """
-    recipe = _with_multiples_normalised(recipe)
+    recipe = _with_multiples_normalised(conn, recipe)
     with db.transaction(conn):
         _check(conn, recipe, minted_ids)
         columns = ', '.join(_WRITABLE)
@@ -107,7 +107,7 @@ def update_recipe(conn: sqlite3.Connection, recipe: Recipe, *, minted_ids: Colle
     fields); one with an id in `minted_ids` is added; the recipe's lines and steps left out are deleted.
     Any other id, including one belonging to another recipe, is refused with InvalidFieldError.
     """
-    recipe = _with_multiples_normalised(recipe)
+    recipe = _with_multiples_normalised(conn, recipe)
     with db.transaction(conn):
         if conn.execute('SELECT 1 FROM recipe WHERE id = ?', (recipe.id,)).fetchone() is None:
             raise NotFoundError(f'no recipe with id {recipe.id}')
@@ -138,9 +138,17 @@ def delete_recipe(conn: sqlite3.Connection, recipe_id: str) -> None:
         raise InUseError(f'recipe {title!r} is a sub-recipe of {names}; remove it from {whom} first') from exc
 
 
-def _with_multiples_normalised(recipe: Recipe) -> Recipe:
+def _with_multiples_normalised(conn: sqlite3.Connection, recipe: Recipe) -> Recipe:
     """The recipe with every sub-recipe multiple's unit stored as 'x', so display and scaling read one form."""
-    return replace(recipe, lines=tuple(normalise_multiple(line) for line in recipe.lines))
+
+    def normalised(line: IngredientLine) -> IngredientLine:
+        if line.sub_recipe_id is None:
+            return line
+        # Its sub-recipe's yield unit decides whether "1 batch" is a multiple or a share of that yield.
+        row = conn.execute('SELECT yield_unit FROM recipe WHERE id = ?', (line.sub_recipe_id,)).fetchone()
+        return normalise_multiple(replace(line, sub_recipe_yield_unit=row['yield_unit'] if row else None))
+
+    return replace(recipe, lines=tuple(normalised(line) for line in recipe.lines))
 
 
 # ---- checks before writing ----

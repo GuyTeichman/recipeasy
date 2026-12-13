@@ -23,7 +23,7 @@ silently left alone:
   free-text unit may or may not be proportional.
 
 A sub-recipe line is scaled like any other: a multiple ("2 x sponge", however spelled, or a bare
-number: see ``recipe.is_multiple_unit``) is multiplied by the factor (it is not a count, so 2.5x is
+number: see ``recipe.takes_multiple``) is multiplied by the factor (it is not a count, so 2.5x is
 not flagged), and an amount ("400 g buttercream") scales as an
 amount. An amount in a free-text unit is proportional when it is the sub-recipe's own yield unit
 ("6 cookies" of a batch yielding 24 cookies), so that is scaled too.
@@ -47,7 +47,14 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 
 from recipeasy.domain.ranges import scaled_low_end
-from recipeasy.domain.recipe import MULTIPLE_UNIT, IngredientLine, Recipe, asks_for_multiple, is_multiple_unit
+from recipeasy.domain.recipe import (
+    MULTIPLE_UNIT,
+    IngredientLine,
+    Recipe,
+    asks_for_multiple,
+    names_yield_unit,
+    takes_multiple,
+)
 from recipeasy.domain.units import Dimension, Quantity, UnitError, UnknownUnitError, convert, get_unit
 
 __all__ = [
@@ -161,7 +168,7 @@ def _range_or_count_flag(
 ) -> ScalingFlag | None:
     """Flag any line whose typed range cannot be read; flag a counted line whose amount is not whole."""
     # quantity holds a range's high end; the low end is only in the typed text, so scale it from there.
-    low = scaled_low_end(line.quantity_text, quantity, scaled_by, unit=line.unit)
+    low = scaled_low_end(line.quantity_text, quantity, scaled_by)
     if low is not None and math.isnan(low):
         # Whatever the unit: display could otherwise show the high end as if it were the whole amount.
         return ScalingFlag(FlagTarget.LINE, line.id, FlagReason.UNREADABLE_RANGE)
@@ -177,7 +184,10 @@ def _is_share_of_yield(line: IngredientLine) -> bool:
         line.sub_recipe_id is not None
         and line.unit is not None
         and line.sub_recipe_yield_unit is not None
-        and _free_text_key(line.unit) == _free_text_key(line.sub_recipe_yield_unit)
+        and (
+            _free_text_key(line.unit) == _free_text_key(line.sub_recipe_yield_unit)
+            or names_yield_unit(line.unit, line.sub_recipe_yield_unit)  # "1 batch" of 2 batches
+        )
     )
 
 
@@ -233,13 +243,17 @@ def scale(recipe: Recipe, factor: float, *, leavening_ingredient_ids: Collection
 
 
 def _is_counted_yield(unit: str | None) -> bool:
-    """A yield counted in items: a count unit from the table ("pieces"), or free text ("layers", "cookies")."""
-    if unit is None:
-        return False
+    """A yield counted in items: a bare count, a count unit from the table ("pieces"), or free text ("layers").
+
+    A unit the table does not know is taken as counted, the safe direction: at worst a non-whole
+    weight or volume in an unlisted unit is flagged for review, never a fraction of a layer let through.
+    """
+    if unit is None or not unit.strip():
+        return True  # a bare count, as on a line: "3" loaves
     try:
         return get_unit(unit).dimension is Dimension.COUNT
     except UnknownUnitError:
-        return True  # a weight or volume would be in the table; free text names things you count
+        return True
 
 
 def _free_text_key(unit: str) -> str:
@@ -283,16 +297,19 @@ def sub_recipe_factor(
 ) -> float:
     """How many times a line of `quantity` `unit` takes a sub-recipe yielding `yield_quantity` `yield_unit`.
 
-    A multiple (unit 'x' or another spelling, see ``recipe.is_multiple_unit``, or no unit at all: a
-    bare "½" of a sub-recipe is half of it) is the factor itself and needs no yield. An amount ("400 g") is converted to
-    the yield's unit and divided by the yield: NoYieldError if there is no yield quantity,
+    A multiple (see ``recipe.takes_multiple``: unit 'x' or another spelling, or no unit at all, a bare
+    "½" of a sub-recipe being half of it) is the factor itself and needs no yield. A multiple's word
+    that is the yield's unit ("1 batch" of 2 batches) is a share of the yield instead. An amount
+    ("400 g") is converted to the yield's unit and divided by the yield: NoYieldError if there is no yield quantity,
     IncompatibleYieldError if the units cannot be converted without guessing (grams of "24 cookies").
     """
     _require_positive_finite(quantity, 'sub-recipe quantity')
-    if unit is None or not unit.strip() or is_multiple_unit(unit):
+    if takes_multiple(unit, yield_unit):
         return quantity
     if yield_quantity is None or yield_unit is None or not yield_quantity > 0:
         raise NoYieldError('the sub-recipe has no yield quantity to take an amount from')
+    if names_yield_unit(unit, yield_unit):
+        return quantity / yield_quantity  # "1 batch" of a recipe yielding 2 batches: half of it
     return _target_in_recipe_unit(yield_unit, quantity, unit) / yield_quantity
 
 

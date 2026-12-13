@@ -197,6 +197,7 @@ export interface LineOut {
   id: string;
   group_label: string | null;
   quantity_text: string | null;
+  /** As stored; once scaled (`scaled_by` not 1), rounded to 10 significant digits */
   quantity: number | null;
   unit: string | null;
   item_size: ItemSize | null;
@@ -205,7 +206,7 @@ export interface LineOut {
   sub_recipe_id: string | null;
   optional: boolean;
   prep_note: string | null;
-  /** In grams or millilitres; null when unknown */
+  /** In grams or millilitres, rounded to 10 significant digits; null when unknown */
   normalised_quantity: number | null;
   normalised_unit: LineOutNormalisedUnit;
   /** How many times `quantity` (and `normalised_quantity`) has been scaled since it was typed: 1 for a stored line. Once it is not 1, `quantity_text` is out of date; show `quantity` and `unit`. Rounded to 10 significant digits */
@@ -461,7 +462,7 @@ export interface ScaledRecipeOut {
   line_id: string | null;
   /** How many times this recipe is made, counted from the top, rounded to 10 significant digits. Null when it cannot be worked out, or the line above has no quantity ('as needed'): the recipe is then shown as stored */
   factor: number | null;
-  /** Its lines and yield scaled by `factor`; steps and tin as stored */
+  /** Its lines and yield scaled by `factor`, rounded to 10 significant digits; steps and tin as stored */
   recipe: RecipeOut;
   /** This recipe's own flags: lines, then yield and tin, then steps */
   flags: ScalingFlagOut[];

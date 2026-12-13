@@ -585,6 +585,7 @@ def layers(yield_quantity: float, yield_unit: str) -> Recipe:
     [
         (2, 'layers', 1.25, 2.5),  # free text: 2 x 1.25 = 2.5 layers, half a layer to think about
         (12, 'pieces', 0.125, 1.5),  # a counted unit from the table: 12 x 0.125 = 1.5 pieces
+        (3, ' ', 0.5, 1.5),  # a blank unit is a bare count, as on a line: 3 x 0.5 = 1.5
     ],
 )
 def test_counted_yield_that_is_not_whole_is_flagged_on_the_recipe(yield_quantity, yield_unit, factor, expected):
@@ -620,12 +621,3 @@ def test_yield_flag_comes_after_lines_and_before_the_tin():
         ScalingFlag(FlagTarget.RECIPE, 'r-sponge', FlagReason.TIN_SIZE),
         ScalingFlag(FlagTarget.STEP, 's-bake', FlagReason.STEP_NEEDS_REVIEW),
     )
-
-
-def test_range_in_the_leading_amount_is_ignored_when_the_parenthesised_amount_is_stored():
-    # Stored as 2 eggs from "(2 eggs)": the leading "1-3 cups" is another unit's range, so it has no low
-    # end in eggs. 2 x 1.5 = 3 eggs, whole: no flag (reading 1 x 1.5 = 1.5 as a low end would flag it).
-    recipe = replace(cookies(), steps=(), lines=(line('l-eggs', 0, 2, 'egg', 'egg', text='1-3 cups (2 eggs)'),))
-    result = scale(recipe, 1.5, leavening_ingredient_ids=LEAVENERS)
-    assert result.recipe.lines[0].quantity == approx(3)
-    assert result.flags == ()

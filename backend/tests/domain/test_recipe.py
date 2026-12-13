@@ -123,3 +123,15 @@ def test_a_sub_recipe_multiple_is_stored_as_x_keeping_its_text(quantity, unit):
 )
 def test_other_lines_keep_their_unit(typed):
     assert normalise_multiple(typed) == typed
+
+
+def test_a_multiple_word_that_is_the_sub_recipes_yield_unit_is_kept():
+    typed = replace(line(1, 'batch', sub_recipe_id='r-stock'), sub_recipe_yield_unit='batches')
+    assert normalise_multiple(typed) == typed  # 1 of its 2 batches: an amount of its yield, not 1x
+    assert normalise_multiple(typed).unit == 'batch'
+
+
+@pytest.mark.parametrize(('text', 'plain'), [('1/2', True), ('\u00bd batch', True), ('3 pieces', False), (None, True)])
+def test_a_bare_sub_recipe_number_is_a_multiple_only_when_its_text_names_no_unit(text, plain):
+    typed = replace(line(0.5, None, sub_recipe_id='r-ganache'), quantity_text=text)
+    assert (normalise_multiple(typed).unit == 'x') is plain

@@ -1399,7 +1399,8 @@
           "quantity_text": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 200
               },
               {
                 "type": "null"
@@ -1528,7 +1529,8 @@
                 "type": "null"
               }
             ],
-            "title": "Quantity"
+            "title": "Quantity",
+            "description": "As stored; once scaled (`scaled_by` not 1), rounded to 10 significant digits"
           },
           "unit": {
             "anyOf": [
@@ -1611,7 +1613,7 @@
               }
             ],
             "title": "Normalised Quantity",
-            "description": "In grams or millilitres; null when unknown"
+            "description": "In grams or millilitres, rounded to 10 significant digits; null when unknown"
           },
           "normalised_unit": {
             "anyOf": [
@@ -1683,7 +1685,8 @@
           "quantity_text": {
             "anyOf": [
               {
-                "type": "string"
+                "type": "string",
+                "maxLength": 200
               },
               {
                 "type": "null"
@@ -2478,7 +2481,7 @@
           },
           "recipe": {
             "$ref": "#/components/schemas/RecipeOut",
-            "description": "Its lines and yield scaled by `factor`; steps and tin as stored"
+            "description": "Its lines and yield scaled by `factor`, rounded to 10 significant digits; steps and tin as stored"
           },
           "flags": {
             "items": {

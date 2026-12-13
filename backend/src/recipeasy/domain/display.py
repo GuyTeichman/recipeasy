@@ -39,8 +39,7 @@ Unqualified US units are shown without "US"; UK ones are labelled "UK".
 Ingredient lines (`display_line`) are shown from `quantity`, `unit` and `scaled_by`, never from the
 typed `quantity_text`, which is stale once a line is scaled. The text is read only for a range's
 low end ("2-3": `quantity` holds the high end, 3), which is scaled by `scaled_by` here. The text
-must be the typed form of `quantity` and `unit` (see `ranges`): its numbers are read in `unit`. When
-the stored amount is the text's bracketed one ("1-2 sticks (226 g)" as 226 g), the text is no range.
+must be the typed form of `quantity` and `unit` (see `ranges`): its numbers are read in `unit`.
 
 - Each end is converted and rounded on its own by the rules above: "1-2 eggs" x 1.5 -> "1½–3 eggs".
 - Both ends are shown in one unit, the one the high end's rounding picks, so the range reads as a
@@ -225,7 +224,7 @@ def display_line(
             raise
         return _format_free_text(line.quantity, line.unit.strip())
     high = _format(*_convert(Quantity(line.quantity, unit), preference, density, weight_per_item))
-    low_end = scaled_low_end(line.quantity_text, line.quantity, line.scaled_by, unit=line.unit)
+    low_end = scaled_low_end(line.quantity_text, line.quantity, line.scaled_by)
     if low_end is not None and math.isnan(low_end):
         high = replace(high, note=DisplayNote.UNREADABLE_RANGE)
     if low_end is None or math.isnan(low_end):
