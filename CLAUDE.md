@@ -18,7 +18,8 @@ public, the author's recipes are not.
   once it exists) must not import FastAPI or touch the database — it is tested without either.
 - `web/` — front end (installable web app): React + TypeScript (strict) on Vite, React Router,
   TanStack Query, vite-plugin-pwa, Vitest; oxlint + Prettier. Stack fixed in
-  [ADR-0001](docs/adr/0001-python-backend-sqlite.md). Talks to the backend only through the typed
+  [ADR-0001](docs/adr/0001-python-backend-sqlite.md), whose *Tooling* note says why orval and oxlint
+  (TypeScript 7) — read it before swapping either. Talks to the backend only through the typed
   client in `web/src/api/generated/` (orval: fetch functions + TanStack Query hooks), generated from
   the backend's OpenAPI schema — never edit it; after changing an endpoint run `npm run api` in
   `web/` and commit the result (CI's `web` job fails on a stale client). Route function names are
