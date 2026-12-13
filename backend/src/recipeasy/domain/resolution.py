@@ -7,7 +7,8 @@ The design's resolution steps, and where each happens:
 2. Apply the variant's patch operations in order (``patch.apply``). Lines a patch adds or replaces
    carry no derived values, so they get theirs worked out as saving a recipe works them out
    (``recipe.derive_line``): ingredient name, sub-recipe yield, a multiple stored as 'x', normalised
-   quantity. Lines the patch leaves alone stay exactly as stored.
+   quantity. Each gets them the moment its operation applies, so a later rescale of it is checked
+   for overflow as on a stored line. Lines the patch leaves alone stay exactly as stored.
 3. Resolve each sub-recipe line the same way, with the variant the line names (stored on the line,
    or chosen by the parent's ``switch_sub_variant``), recursively.
 4. Derived tags, times and search text are computed from the resolved tree by their own code (#33
@@ -30,6 +31,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 
 from recipeasy.domain.catalogue import Ingredient, Tag
+from recipeasy.domain.errors import NotFoundError
 from recipeasy.domain.patch import AddLine, Operation, ReplaceLine, StaleOperation, StaleReason, apply
 from recipeasy.domain.recipe import IngredientLine, Recipe, derive_line
 from recipeasy.domain.scaling import TreeWalk
@@ -123,7 +125,7 @@ def _resolve(
 def _recipe(library: Library, recipe_id: str) -> Recipe:
     found = library.recipe(recipe_id)
     if found is None:  # a stored line's sub-recipe always exists; a patch's missing one was already made stale
-        raise LookupError(f'no recipe with id {recipe_id}')
+        raise NotFoundError(f'no recipe with id {recipe_id}')
     return found
 
 
@@ -136,17 +138,16 @@ def _patched(recipe: Recipe, variant: Variant, library: Library) -> tuple[Recipe
             stale.append(StaleOperation(index, operation, missing, StaleReason.MISSING))
         else:
             kept.append((index, operation))
-    result = apply(recipe, [op for _, op in kept], tags=library.tags, variant_bases=library.variant_bases)
+    result = apply(
+        recipe,
+        [op for _, op in kept],
+        tags=library.tags,
+        variant_bases=library.variant_bases,
+        derive=lambda line: _derived(line, library),
+    )
     # apply numbers its stale operations within the list it was given; report them by their place in the patch.
     stale.extend(replace(found, index=kept[found.index][0]) for found in result.stale)
-    not_applied = {found.index for found in stale}
-    patched_ids = {
-        operation.line_id if isinstance(operation, ReplaceLine) else operation.line.id
-        for index, operation in kept
-        if isinstance(operation, ReplaceLine | AddLine) and index not in not_applied
-    }
-    lines = tuple(_derived(line, library) if line.id in patched_ids else line for line in result.recipe.lines)
-    return replace(result.recipe, lines=lines), tuple(sorted(stale, key=lambda found: found.index))
+    return result.recipe, tuple(sorted(stale, key=lambda found: found.index))
 
 
 def _derived(line: IngredientLine, library: Library) -> IngredientLine:

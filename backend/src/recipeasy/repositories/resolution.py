@@ -1,13 +1,16 @@
 """Resolving and scaling stored recipes: the database side of `domain.resolution` and `domain.scaling`.
 
 Reads what resolution looks up (recipes, variants, ingredients, tags), each recipe, variant and
-ingredient at most once per call, and hands it to the pure domain functions. Nothing is written:
-a variant's status is kept by `variant_review` (#29), and the resolved-recipe row is #33's.
+ingredient at most once per call, all from one snapshot of the database (`db.read_snapshot`), so a
+concurrent edit cannot leave a resolve half-way between two states; and hands it to the pure domain
+functions. Nothing is written: a variant's status is kept by `variant_review` (#29), and the
+resolved-recipe row is #33's.
 """
 
 import sqlite3
 from collections.abc import Callable
 
+from recipeasy import db
 from recipeasy.domain.catalogue import Tag
 from recipeasy.domain.errors import NotFoundError
 from recipeasy.domain.recipe import Recipe
@@ -36,14 +39,16 @@ def resolve_recipe(conn: sqlite3.Connection, recipe_id: str, variant_id: str | N
 
     ValueError if the variant is not one of the recipe's.
     """
-    recipe = recipe_repo.get_recipe(conn, recipe_id)
-    variant = variants.get_variant(conn, variant_id) if variant_id is not None else None
-    return resolve(recipe, variant, library(conn))
+    with db.read_snapshot(conn):
+        recipe = recipe_repo.get_recipe(conn, recipe_id)
+        variant = variants.get_variant(conn, variant_id) if variant_id is not None else None
+        return resolve(recipe, variant, library(conn))
 
 
 def scale_recipe(conn: sqlite3.Connection, recipe_id: str, factor: float) -> ScaledTree:
     """Return the recipe scaled by `factor` with its sub-recipes, resolved; NotFoundError if missing."""
-    return scale_loaded(conn, recipe_repo.get_recipe(conn, recipe_id), factor)
+    with db.read_snapshot(conn):  # the recipe and everything below it, as of one moment
+        return scale_loaded(conn, recipe_repo.get_recipe(conn, recipe_id), factor)
 
 
 def scale_loaded(
@@ -54,8 +59,10 @@ def scale_loaded(
     Each sub-recipe line is resolved with the variant it names. Raises ScalingError (SubRecipeCycleError
     included) for a tree that cannot be resolved or scaled.
     """
-    tree = resolve(recipe, variant, library(conn))
-    return scale_resolved(tree, factor, leavening_ingredient_ids=catalogue.leavening_ingredient_ids(conn))
+    with db.read_snapshot(conn):
+        tree = resolve(recipe, variant, library(conn))
+        leaveners = catalogue.leavening_ingredient_ids(conn)
+    return scale_resolved(tree, factor, leavening_ingredient_ids=leaveners)
 
 
 def _or_none[T](get: Callable[[sqlite3.Connection, str], T], conn: sqlite3.Connection, row_id: str) -> T | None:

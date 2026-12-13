@@ -20,7 +20,7 @@ A single-user recipe store built around a structured data model: recipes compose
 
 **Assumed out of scope for now**
 
-- Multiple users, sharing, or public access.
+- Multiple users, sharing, or public access. Later, others on the home network may get access behind a login (#10, #47); public access stays out.
 - Meal planning, shopping lists, and nutrition data.
 - A native mobile app; a web app installable on the phone covers access.
 
@@ -38,7 +38,8 @@ A single-user recipe store built around a structured data model: recipes compose
 | Search | By tags or free text |
 | Filters | Include or exclude tags, ingredient types, and similar |
 | Metadata | Optional photo, work time, total time, and complexity |
-| Access | Phone and computer |
+| Access | Phone and computer; one user for now, others on the home network later, behind a login (#10) |
+| Offline | The app and every recipe open without a connection; recipes drafted or edited offline are kept on the phone and uploaded on the home network (#9, #51, #106) |
 | Safety | Security, backups, and safe handling of imported content |
 | Future | Recipe flow chart in the style of Cooking for Engineers |
 
@@ -115,7 +116,8 @@ A variant is resolved by applying its patch to the base, then resolving each sub
   uses, or a recipe or ingredient a variant's patch uses; delete or switch those first. Nothing is
   deleted along with it.
 - A line a patch adds or replaces obeys the same rules as a recipe's own lines, and cannot make the
-  variant contain its own base.
+  variant contain its own base. Saving is also refused if a recipe would contain itself through a variant
+  a line chooses (what its patch adds or switches to).
 - Rescaling a line in a patch works like scaling: a range ("2–3 eggs") scales at both ends.
 
 **Stale patches**
@@ -317,9 +319,9 @@ The build runs in five phases, each usable on its own. Open questions are tracke
 **Open questions**
 
 - [x] Which language is most comfortable: Python, TypeScript, or either? → Python (ADR-0001)
-- [ ] Is there an always-on device at home, or should this run on a rented server? (#8)
-- [ ] Does it need to work offline in the kitchen, or is a connection always available? (#9)
-- [ ] Is anyone else going to use it, even read-only? (#10)
+- [x] Is there an always-on device at home, or should this run on a rented server? (#8) → at home: the author's PC or a Raspberry Pi, on the private network only; no remote editing, with local drafts on the phone uploaded at home (ADR-0004)
+- [x] Does it need to work offline in the kitchen, or is a connection always available? (#9) → yes: the app and all recipes open offline, read-only; edits need a connection (#51)
+- [x] Is anyone else going to use it, even read-only? (#10) → not for now: one user, from a PC and a phone. Later, others on the home network, with a login (#47)
 - [x] Which diet and allergen tags matter enough to derive automatically? (#11) → see [Derived tags](#derived-tags)
 - [x] Should a variant be able to build on another variant? (#12) → not for now: a variant patches a base only (ADR-0003)
 - [x] Front end: SvelteKit or React? (#7) — **React** (TypeScript, Vite); see ADR-0001.

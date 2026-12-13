@@ -11,6 +11,7 @@ from dataclasses import replace
 
 import pytest
 
+from recipeasy import db
 from recipeasy.domain.catalogue import Ingredient, Tag
 from recipeasy.domain.errors import NotFoundError
 from recipeasy.domain.patch import (
@@ -223,26 +224,54 @@ def test_a_patch_naming_a_deleted_sub_recipe_reports_it_stale(conn, bakery):
     assert tree.sub_recipes == ()
 
 
-def test_a_cycle_through_a_selected_variant_is_refused(conn, bakery):
-    added = {'id': new_id(), 'quantity_text': '1', 'quantity': 1, 'unit': 'x', 'sub_recipe_id': bakery.cake.id}
-    # Written straight to the table, as a database from before save-time checks could hold it:
-    # resolution must refuse the cycle whatever the variant repository lets through.
-    looping_id = new_id()
-    add = AddLine.model_validate({'op': 'add_line', 'after_line_id': None, 'line': added})
+def insert_unchecked(conn, base: Recipe, name, operations) -> Variant:
+    """Write a variant straight to the table, past the repository's save-time checks."""
+    variant_id = new_id()
+    stored = json.dumps([op.model_dump(mode='json', exclude_unset=True) for op in operations])
     conn.execute(
         'INSERT INTO variant (id, base_recipe_id, name, name_key, format_version, operations, status) '
-        "VALUES (?, ?, 'Looping', 'looping', 1, ?, 'ok')",
-        (looping_id, bakery.cream.id, json.dumps([add.model_dump(mode='json', exclude_unset=True)])),
+        "VALUES (?, ?, ?, ?, 1, ?, 'ok')",
+        (variant_id, base.id, name, name.casefold(), stored),
     )
-    looping = variant_repo.get_variant(conn, looping_id)
-    chooser = create_variant(
-        conn,
-        bakery.cake,
-        'Chooser',
-        [SwitchSubVariant(op='switch_sub_variant', line_id=bakery.cake_cream, variant_id=looping.id)],
-    )
+    return variant_repo.get_variant(conn, variant_id)
+
+
+def test_a_cycle_through_a_selected_variant_is_refused(conn, bakery):
+    # Saving refuses both of these variants now; a database from before those checks can still hold
+    # them, and resolution must refuse the cycle whatever the variant repository lets through.
+    added = {'id': new_id(), 'quantity_text': '1', 'quantity': 1, 'unit': 'x', 'sub_recipe_id': bakery.cake.id}
+    add = AddLine.model_validate({'op': 'add_line', 'after_line_id': None, 'line': added})
+    looping = insert_unchecked(conn, bakery.cream, 'Looping', [add])
+    switch = SwitchSubVariant(op='switch_sub_variant', line_id=bakery.cake_cream, variant_id=looping.id)
+    chooser = insert_unchecked(conn, bakery.cake, 'Chooser', [switch])
     with pytest.raises(SubRecipeCycleError):
         repo.resolve_recipe(conn, bakery.cake.id, chooser.id)
+
+
+def test_a_resolve_reads_one_snapshot_of_the_database(conn, bakery, tmp_path, monkeypatch):
+    # Another connection deletes the vegan sponge after the resolve has listed the variants but before
+    # it reads that one. One snapshot means the resolve still sees the database as it was when it began.
+    other = db.open_database(tmp_path / 'db')
+    real_get_recipe = recipe_repo.get_recipe
+
+    def get_recipe_while_another_deletes(connection, recipe_id):
+        if recipe_id == bakery.sponge.id:
+            other.execute('DELETE FROM variant WHERE id = ?', (bakery.vegan_sponge.id,))
+        return real_get_recipe(connection, recipe_id)
+
+    monkeypatch.setattr(recipe_repo, 'get_recipe', get_recipe_while_another_deletes)
+    # The cake variant's switch still points at it, so only the patch refers to it: nothing stops the delete.
+    tree = repo.resolve_recipe(conn, bakery.cake.id, bakery.vegan_cake.id)
+    assert tree.sub_recipes[0].variant_id == bakery.vegan_sponge.id
+    assert not conn.in_transaction
+    other.close()
+
+
+def test_a_resolve_inside_a_transaction_joins_it(conn, bakery):
+    with db.transaction(conn):
+        tree = repo.scale_loaded(conn, bakery.cake, 1, variant=bakery.vegan_cake)
+        assert conn.in_transaction
+    assert tree.sub_recipes[0].variant_id == bakery.vegan_sponge.id
 
 
 def test_unknown_recipe_or_variant_is_not_found(conn, bakery):

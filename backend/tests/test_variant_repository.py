@@ -424,3 +424,187 @@ def test_delete_variant_works_on_a_row_whose_operations_cannot_be_read(conn, spo
     )
     repo.delete_variant(conn, created.id)
     assert conn.execute('SELECT count(*) FROM variant WHERE id = ?', (created.id,)).fetchone()[0] == 0
+
+
+# ---- cycles through variants a line chooses ----
+
+
+def switch_op(line_id, variant_id):
+    return {'op': 'switch_sub_variant', 'line_id': line_id, 'variant_id': variant_id}
+
+
+def test_choosing_a_variant_whose_patch_adds_this_recipe_is_refused(conn):
+    # The trifle sponge variant adds 1x trifle; a trifle taking 2x trifle sponge would contain itself.
+    sponge, trifle = create_recipe(conn, 'Sponge'), create_recipe(conn, 'Trifle')
+    v = create_variant(
+        conn, sponge, 'Trifle sponge', operations=ops(add_line_op(quantity=1, unit='x', sub_recipe_id=trifle.id))
+    )
+    line = sub_line(sponge.id, v.id)
+    with pytest.raises(CycleError, match='Trifle'):
+        recipe_repo.update_recipe(conn, replace(trifle, lines=(line,)), minted_ids={line.id})
+    assert recipe_repo.get_recipe(conn, trifle.id) == trifle
+
+
+def test_a_variant_adding_a_recipe_that_already_chooses_it_is_refused(conn):
+    # The other order: the trifle already takes the trifle sponge variant, which then tries to add the trifle.
+    sponge = create_recipe(conn, 'Sponge')
+    v = create_variant(conn, sponge, 'Trifle sponge')
+    trifle = create_recipe(conn, 'Trifle', [sub_line(sponge.id, v.id)])
+    with pytest.raises(CycleError, match='Trifle'):
+        repo.update_variant(
+            conn, replace(v, operations=ops(add_line_op(quantity=1, unit='x', sub_recipe_id=trifle.id)))
+        )
+    assert repo.get_variant(conn, v.id) == v
+
+
+def test_a_variant_switching_to_a_variant_that_contains_it_is_refused(conn):
+    # V of the sponge adds the curd; W of the curd adds the sponge. W switching its sponge line to V would
+    # make the curd's W contain V, which contains the curd: refused, whichever of the two saves comes last.
+    sponge, curd = create_recipe(conn, 'Sponge'), create_recipe(conn, 'Lemon curd')
+    v = create_variant(conn, sponge, 'Lemon', operations=ops(add_line_op(quantity=1, unit='x', sub_recipe_id=curd.id)))
+    sponge_line = new_id()
+    w_ops = [
+        {
+            'op': 'add_line',
+            'after_line_id': None,
+            'line': {'id': sponge_line, 'quantity': 1, 'unit': 'x', 'sub_recipe_id': sponge.id},
+        }
+    ]
+    w = create_variant(conn, curd, 'Sponge-lined', operations=ops(*w_ops))  # the sponge base holds no curd: fine
+    with pytest.raises(CycleError):
+        repo.update_variant(conn, replace(w, operations=ops(*w_ops, switch_op(sponge_line, v.id))))
+    assert repo.get_variant(conn, w.id) == w
+
+
+def test_closing_a_loop_of_two_variants_switching_to_each_other_is_refused(conn):
+    # W of the curd adds the sponge and switches it to V (V is still empty: no loop yet). V then adds the
+    # curd and switches it to W: V would contain W, which contains V.
+    sponge, curd = create_recipe(conn, 'Sponge'), create_recipe(conn, 'Lemon curd')
+    v = create_variant(conn, sponge, 'Lemon')
+    sponge_line, curd_line = new_id(), new_id()
+    w = create_variant(
+        conn,
+        curd,
+        'Sponge-lined',
+        operations=ops(
+            {
+                'op': 'add_line',
+                'after_line_id': None,
+                'line': {'id': sponge_line, 'quantity': 1, 'unit': 'x', 'sub_recipe_id': sponge.id},
+            },
+            switch_op(sponge_line, v.id),
+        ),
+    )
+    closing = ops(
+        {
+            'op': 'add_line',
+            'after_line_id': None,
+            'line': {'id': curd_line, 'quantity': 1, 'unit': 'x', 'sub_recipe_id': curd.id},
+        },
+        switch_op(curd_line, w.id),
+    )
+    with pytest.raises(CycleError, match='Sponge-lined'):
+        repo.update_variant(conn, replace(v, operations=closing))
+    assert repo.get_variant(conn, v.id) == v
+
+
+def test_a_cycle_through_a_switch_on_a_base_line_is_refused(conn):
+    # The cake takes 2x sponge; V of the sponge adds the trifle; the cake's Fancy variant switches its sponge
+    # line to V. The trifle may take the plain cake (its base never applies Fancy), but not the Fancy cake,
+    # which contains V, which contains the trifle.
+    sponge, trifle = create_recipe(conn, 'Sponge'), create_recipe(conn, 'Trifle')
+    cake = create_recipe(conn, 'Layer cake', [sub_line(sponge.id)])
+    v = create_variant(
+        conn, sponge, 'Trifle sponge', operations=ops(add_line_op(quantity=1, unit='x', sub_recipe_id=trifle.id))
+    )
+    fancy = create_variant(conn, cake, 'Fancy', operations=ops(switch_op(cake.lines[0].id, v.id)))
+    plain = sub_line(cake.id)
+    recipe_repo.update_recipe(conn, replace(trifle, lines=(plain,)), minted_ids={plain.id})  # the cake base: no loop
+    chooses = sub_line(cake.id, fancy.id)
+    with pytest.raises(CycleError):
+        recipe_repo.update_recipe(conn, replace(trifle, lines=(chooses,)), minted_ids={chooses.id})
+
+
+def test_choosing_a_variant_with_unrelated_additions_is_fine(conn):
+    sponge, curd = create_recipe(conn, 'Sponge'), create_recipe(conn, 'Lemon curd')
+    v = create_variant(conn, sponge, 'Lemon', operations=ops(add_line_op(quantity=1, unit='x', sub_recipe_id=curd.id)))
+    cake = create_recipe(conn, 'Layer cake', [sub_line(sponge.id, v.id)])
+    assert cake.lines[0].sub_recipe_variant_id == v.id
+
+
+# ---- a yield change must not strand a patch's amount line ----
+
+
+def test_a_yield_change_stranding_a_patch_amount_line_is_refused_naming_the_variant(conn, sponge):
+    # V of the sponge adds 200 g of a 500 g curd (0.4x). As "4 pieces" the curd's yield takes no grams.
+    curd = recipe_repo.create_recipe(
+        conn, Recipe(id=new_id(), title='Lemon curd', yield_quantity=500, yield_unit='g'), minted_ids=()
+    )
+    v = create_variant(
+        conn,
+        sponge,
+        'Lemon',
+        operations=ops(add_line_op(quantity_text='200', quantity=200, unit='g', sub_recipe_id=curd.id)),
+    )
+    with pytest.raises(InUseError) as error:
+        recipe_repo.update_recipe(conn, replace(curd, yield_quantity=4, yield_unit='pieces'), minted_ids=())
+    assert "variant 'Lemon' of 'Sponge'" in str(error.value)
+    assert recipe_repo.get_recipe(conn, curd.id).yield_unit == 'g'
+    repo.update_variant(conn, replace(v, name='Lemony'))  # the variant is still saveable
+
+
+def test_a_yield_change_a_patch_amount_line_still_converts_to_is_fine(conn, sponge):
+    curd = recipe_repo.create_recipe(
+        conn, Recipe(id=new_id(), title='Lemon curd', yield_quantity=500, yield_unit='g'), minted_ids=()
+    )
+    create_variant(
+        conn,
+        sponge,
+        'Lemon',
+        operations=ops(add_line_op(quantity_text='200', quantity=200, unit='g', sub_recipe_id=curd.id)),
+    )
+    saved = recipe_repo.update_recipe(conn, replace(curd, yield_quantity=1, yield_unit='kg'), minted_ids=())
+    assert (saved.yield_quantity, saved.yield_unit) == (1, 'kg')
+
+
+# ---- a malformed operations element never breaks a delete or a check ----
+
+
+def junk_variant(conn, base, *elements):
+    """A variant row whose operations array holds the given raw elements, written past validation."""
+    created = create_variant(conn, base, 'Junk')
+    conn.execute('UPDATE variant SET operations = ? WHERE id = ?', (json.dumps(list(elements)), created.id))
+    return created
+
+
+def test_deletes_work_past_a_junk_operations_element(conn, sponge, cardamom):
+    curd = create_recipe(conn, 'Lemon curd')
+    junk_variant(conn, sponge, 'junk', 3, None, [1])
+    recipe_repo.delete_recipe(conn, curd.id)
+    catalogue.delete_ingredient(conn, cardamom.id)
+
+
+def test_a_use_beside_a_junk_element_is_still_found(conn, sponge):
+    curd = create_recipe(conn, 'Lemon curd')
+    junk_variant(
+        conn,
+        sponge,
+        'junk',
+        {
+            'op': 'add_line',
+            'after_line_id': None,
+            'line': {'id': new_id(), 'quantity': 1, 'unit': 'x', 'sub_recipe_id': curd.id},
+        },
+    )
+    with pytest.raises(InUseError, match="variant 'Junk' of 'Sponge'"):
+        recipe_repo.delete_recipe(conn, curd.id)
+
+
+def test_cycle_and_yield_checks_work_past_a_junk_element(conn, sponge):
+    curd = recipe_repo.create_recipe(
+        conn, Recipe(id=new_id(), title='Lemon curd', yield_quantity=500, yield_unit='g'), minted_ids=()
+    )
+    v = junk_variant(conn, sponge, 'junk', {'op': 'switch_sub_variant'})
+    recipe_repo.update_recipe(conn, replace(curd, yield_quantity=1, yield_unit='kg'), minted_ids=())
+    line = sub_line(sponge.id, v.id)
+    create_recipe(conn, 'Layer cake', [line])
