@@ -1,0 +1,375 @@
+import { describe, expect, it } from 'vitest';
+import type { LineOut, RecipeOut, StepOut } from '../api/generated/recipeasy.schemas';
+import {
+  draftFromRecipe,
+  emptyDraft,
+  emptyLine,
+  emptyStep,
+  FORM_ERROR,
+  mapServerErrors,
+  moveItem,
+  removeLine,
+  removeStep,
+  toRequest,
+  validateDraft,
+  withQuantityText,
+  type RecipeDraft,
+} from './draft';
+
+function line(id: string, name: string, overrides: Partial<LineOut> = {}): LineOut {
+  return {
+    id,
+    group_label: null,
+    quantity_text: '100',
+    quantity: 100,
+    unit: 'g',
+    item_size: null,
+    ingredient_id: `ing-${id}`,
+    ingredient_name: name,
+    sub_recipe_id: null,
+    optional: false,
+    prep_note: null,
+    normalised_quantity: 100,
+    normalised_unit: 'g',
+    ...overrides,
+  };
+}
+
+function step(id: string, text: string, overrides: Partial<StepOut> = {}): StepOut {
+  return {
+    id,
+    text,
+    duration_s: null,
+    temperature: null,
+    temperature_unit: null,
+    input_line_ids: [],
+    input_step_ids: [],
+    ...overrides,
+  };
+}
+
+/** An invented shortbread: three lines, two steps, the second using the first. */
+function shortbread(): RecipeOut {
+  return {
+    id: 'r1',
+    title: 'Test shortbread',
+    description: 'Crumbly.',
+    yield_quantity: 12,
+    yield_unit: 'fingers',
+    yield_label: null,
+    work_time_s: 900,
+    total_time_s: 3600,
+    complexity: 2,
+    tin_size: '20 cm square',
+    photo: null,
+    tags: [{ id: 't1', name: 'Biscuit', kind: 'type' }],
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+    source: null,
+    notes: null,
+    lines: [
+      line('l-flour', 'flour', { quantity_text: '1 1/2 cups', quantity: 1.5, unit: 'cup' }),
+      line('l-butter', 'butter'),
+      line('l-sugar', 'sugar', { quantity_text: null, quantity: 50 }),
+    ],
+    steps: [
+      step('s-cream', 'Cream the butter and sugar.', { input_line_ids: ['l-butter', 'l-sugar'] }),
+      step('s-bake', 'Add the flour and bake.', {
+        duration_s: 1500,
+        temperature: 160,
+        temperature_unit: 'C',
+        input_line_ids: ['l-flour'],
+        input_step_ids: ['s-cream'],
+      }),
+    ],
+  };
+}
+
+describe('draftFromRecipe', () => {
+  it('keeps every stored field, with times in minutes', () => {
+    const draft = draftFromRecipe(shortbread());
+
+    expect(draft.workTime).toBe('15');
+    expect(draft.totalTime).toBe('60');
+    expect(draft.yieldQuantity).toBe('12');
+    expect(draft.lines.map((l) => [l.key, l.id, l.quantityText, l.quantity])).toEqual([
+      ['l-flour', 'l-flour', '1 1/2 cups', 1.5],
+      ['l-butter', 'l-butter', '100', 100],
+      // Saved without typed text: shows its number.
+      ['l-sugar', 'l-sugar', '50', 50],
+    ]);
+    expect(draft.steps[1]).toMatchObject({
+      duration: '25',
+      temperature: '160',
+      inputLineKeys: ['l-flour'],
+      inputStepKeys: ['s-cream'],
+    });
+  });
+
+  it('gives a sub-recipe line its recipe title', () => {
+    const recipe = shortbread();
+    recipe.lines = [
+      line('l-curd', '', {
+        ingredient_id: null,
+        ingredient_name: null,
+        sub_recipe_id: 'r-curd',
+        unit: 'x',
+      }),
+    ];
+    const draft = draftFromRecipe(recipe, new Map([['r-curd', 'Lemon curd']]));
+    expect(draft.lines[0]?.item).toEqual({ kind: 'recipe', id: 'r-curd', name: 'Lemon curd' });
+  });
+});
+
+describe('reordering', () => {
+  it('moves an item and keeps every stored id with its own line', () => {
+    const draft = draftFromRecipe(shortbread());
+    const moved = moveItem(draft.lines, 2, -2);
+
+    expect(moved.map((l) => [l.id, l.item?.name])).toEqual([
+      ['l-sugar', 'sugar'],
+      ['l-flour', 'flour'],
+      ['l-butter', 'butter'],
+    ]);
+    const body = toRequest({ ...draft, lines: moved });
+    expect(body.lines.map((l) => [l.id, l.ingredient_id])).toEqual([
+      ['l-sugar', 'ing-l-sugar'],
+      ['l-flour', 'ing-l-flour'],
+      ['l-butter', 'ing-l-butter'],
+    ]);
+  });
+
+  it('leaves the list alone for a move past either end', () => {
+    const items = ['a', 'b', 'c'];
+    expect(moveItem(items, 0, -1)).toEqual(['a', 'b', 'c']);
+    expect(moveItem(items, 2, 1)).toEqual(['a', 'b', 'c']);
+    expect(moveItem(items, 1, 1)).toEqual(['a', 'c', 'b']);
+  });
+
+  it('sends a new item without an id, in its place among the stored ones', () => {
+    const draft = draftFromRecipe(shortbread());
+    const added = {
+      ...emptyLine(),
+      item: { kind: 'ingredient' as const, id: 'ing-salt', name: 'salt' },
+    };
+    const lines = moveItem([...draft.lines, added], 3, -1);
+
+    const body = toRequest({ ...draft, lines });
+
+    expect(body.lines.map((l) => l.id ?? null)).toEqual(['l-flour', 'l-butter', null, 'l-sugar']);
+    expect(Object.keys(body.lines[2] ?? {})).not.toContain('id');
+  });
+});
+
+describe('step inputs as request indexes', () => {
+  it('turns input keys into the indexes of this body, after any reordering', () => {
+    const draft = draftFromRecipe(shortbread());
+    // Move flour to the end: lines are now butter(0), sugar(1), flour(2).
+    const reordered: RecipeDraft = { ...draft, lines: moveItem(draft.lines, 0, 2) };
+
+    const body = toRequest(reordered);
+
+    expect(body.steps.map((s) => [s.id, s.input_lines, s.input_steps])).toEqual([
+      ['s-cream', [0, 1], []],
+      ['s-bake', [2], [0]],
+    ]);
+  });
+
+  it('points a new step at a new line before either has an id', () => {
+    const start = emptyDraft();
+    const flour = {
+      ...emptyLine(),
+      item: { kind: 'ingredient' as const, id: 'ing-f', name: 'flour' },
+    };
+    const sift = { ...emptyStep(), text: 'Sift.', inputLineKeys: [flour.key] };
+    const bake = { ...emptyStep(), text: 'Bake.', inputStepKeys: [sift.key] };
+
+    const body = toRequest({ ...start, title: 'X', lines: [flour], steps: [sift, bake] });
+
+    expect(body.steps.map((s) => [s.input_lines, s.input_steps])).toEqual([
+      [[0], []],
+      [[], [0]],
+    ]);
+  });
+
+  it('drops a removed line and a removed step from every step that used them', () => {
+    const draft = draftFromRecipe(shortbread());
+    const after = removeStep(removeLine(draft, 'l-butter'), 's-cream');
+
+    expect(after.steps.map((s) => [s.key, s.inputLineKeys, s.inputStepKeys])).toEqual([
+      ['s-bake', ['l-flour'], []],
+    ]);
+    // Lines left: flour (0), sugar (1).
+    expect(toRequest(after).steps[0]).toMatchObject({ input_lines: [0], input_steps: [] });
+  });
+
+  it('refuses a step that uses a step moved after it', () => {
+    const draft = draftFromRecipe(shortbread());
+    const swapped = { ...draft, steps: moveItem(draft.steps, 1, -1) };
+
+    expect(validateDraft(swapped)).toEqual({
+      'steps.s-bake.input_steps': 'Step 1 can only use earlier steps; untick step 2 or move it up.',
+    });
+  });
+});
+
+describe('toRequest', () => {
+  it('builds the full PUT body from the draft', () => {
+    const body = toRequest(draftFromRecipe(shortbread()));
+
+    expect(body).toMatchObject({
+      title: 'Test shortbread',
+      description: 'Crumbly.',
+      yield_quantity: 12,
+      yield_unit: 'fingers',
+      yield_label: null,
+      work_time_s: 900,
+      total_time_s: 3600,
+      complexity: 2,
+      tin_size: '20 cm square',
+      source: null,
+      notes: null,
+      tags: [{ name: 'Biscuit', kind: 'type' }],
+    });
+    expect(body.lines[0]).toEqual({
+      id: 'l-flour',
+      group_label: null,
+      quantity_text: '1 1/2 cups',
+      quantity: 1.5,
+      unit: 'cup',
+      item_size: null,
+      ingredient_id: 'ing-l-flour',
+      sub_recipe_id: null,
+      optional: false,
+      prep_note: null,
+    });
+    expect(body.steps[1]).toEqual({
+      id: 's-bake',
+      text: 'Add the flour and bake.',
+      duration_s: 1500,
+      temperature: 160,
+      temperature_unit: 'C',
+      input_lines: [0],
+      input_steps: [0],
+    });
+  });
+
+  it('derives the quantity from what was typed', () => {
+    const typed = withQuantityText(emptyLine(), '2-3');
+    expect([typed.quantityText, typed.quantity]).toEqual(['2-3', 3]);
+    expect(withQuantityText(typed, 'a pinch').quantity).toBeNull();
+  });
+});
+
+describe('validateDraft', () => {
+  it('asks for a title, an ingredient, step text and a yield unit', () => {
+    const draft = emptyDraft();
+    const blankLine = emptyLine();
+    const blankStep = emptyStep();
+
+    const errors = validateDraft({
+      ...draft,
+      yieldQuantity: '4',
+      lines: [withQuantityText(blankLine, '1,000')],
+      steps: [blankStep],
+    });
+
+    expect(Object.keys(errors).sort()).toEqual(
+      [
+        'title',
+        'yield_unit',
+        `lines.${blankLine.key}.item`,
+        `lines.${blankLine.key}.quantity_text`,
+        `steps.${blankStep.key}.text`,
+      ].sort(),
+    );
+  });
+
+  it('checks complexity and that total time covers work time', () => {
+    const errors = validateDraft({
+      ...emptyDraft(),
+      title: 'X',
+      complexity: '11',
+      workTime: '30',
+      totalTime: '20',
+    });
+    expect(Object.keys(errors).sort()).toEqual(['complexity', 'total_time_s']);
+  });
+});
+
+describe('mapServerErrors', () => {
+  it("puts an indexed error on that item's input, by form key", () => {
+    const draft = draftFromRecipe(shortbread());
+
+    const errors = mapServerErrors(
+      [
+        {
+          loc: ['body', 'lines', 1, 'quantity_text'],
+          msg: "'2' reads 2, but the quantity is 3.0",
+          type: 'value_error',
+        },
+        { loc: ['body', 'title'], msg: 'Value error, must not be blank', type: 'value_error' },
+      ],
+      draft,
+    );
+
+    expect(errors).toEqual({
+      'lines.l-butter.quantity_text': "'2' reads 2, but the quantity is 3.0.",
+      title: 'Must not be blank.',
+    });
+  });
+
+  it('shows errors on fields without an input of their own on the input they come from', () => {
+    const draft = draftFromRecipe(shortbread());
+
+    const errors = mapServerErrors(
+      [
+        {
+          loc: ['body', 'lines', 0, 'quantity'],
+          msg: 'Input should be greater than 0',
+          type: 'greater_than',
+        },
+        {
+          loc: ['body', 'lines', 2, 'ingredient_id'],
+          msg: 'a line names exactly one',
+          type: 'value_error',
+        },
+        {
+          loc: ['body', 'steps', 1, 'input_step_ids', 0],
+          msg: 'not an earlier step',
+          type: 'value_error',
+        },
+        {
+          loc: ['body', 'steps', 0, 'input_lines', 1],
+          msg: 'there is no line at index 7',
+          type: 'value_error',
+        },
+        {
+          loc: ['body', 'tags', 0, 'name'],
+          msg: "tag 'Biscuit' is listed twice",
+          type: 'value_error',
+        },
+      ],
+      draft,
+    );
+
+    expect(errors).toEqual({
+      'lines.l-flour.quantity_text': 'Input should be greater than 0.',
+      'lines.l-sugar.item': 'A line names exactly one.',
+      'steps.s-bake.input_steps': 'Not an earlier step.',
+      'steps.s-cream.input_lines': 'There is no line at index 7.',
+      'tags.t1.name': "Tag 'Biscuit' is listed twice.",
+    });
+  });
+
+  it('keeps an error it cannot place as a form error', () => {
+    const errors = mapServerErrors(
+      [
+        { loc: ['body', 'lines', 9, 'unit'], msg: 'no such line', type: 'value_error' },
+        { loc: ['query', 'x'], msg: 'odd', type: 'value_error' },
+      ],
+      draftFromRecipe(shortbread()),
+    );
+    expect(errors).toEqual({ [FORM_ERROR]: 'No such line. Odd.' });
+  });
+});

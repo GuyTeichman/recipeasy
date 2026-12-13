@@ -77,8 +77,11 @@ export function RecipeViewPage() {
 
   return (
     <article className="recipe">
-      <p className="back">
+      <p className="back recipe-nav">
         <Link to="/">All recipes</Link>
+        <Link to={`/recipes/${recipe.id}/edit`} className="button-link">
+          Edit
+        </Link>
       </p>
       <h1>{recipe.title}</h1>
       {recipe.description && <p className="description">{recipe.description}</p>}

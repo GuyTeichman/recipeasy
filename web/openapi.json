@@ -948,6 +948,32 @@
           }
         }
       }
+    },
+    "/api/units": {
+      "get": {
+        "tags": [
+          "units"
+        ],
+        "summary": "List Units",
+        "description": "List every known unit in table order; US and UK cups, pints and fluid ounces are distinct units.",
+        "operationId": "list_units",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/UnitOut"
+                  },
+                  "type": "array",
+                  "title": "Response List Units"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1040,6 +1066,16 @@
         ],
         "title": "CategoryReplace",
         "description": "The full replacement for a stored category (PUT): `parent_id` is required, null for a top-level category."
+      },
+      "Dimension": {
+        "type": "string",
+        "enum": [
+          "mass",
+          "volume",
+          "count"
+        ],
+        "title": "Dimension",
+        "description": "What a unit measures; each has one base unit that normalised quantities use."
       },
       "DisplayNote": {
         "type": "string",
@@ -3217,6 +3253,58 @@
         ],
         "title": "TagOut",
         "description": "A stored manual tag."
+      },
+      "UnitOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "Canonical name, e.g. us_cup; what a line should send as its unit"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label",
+            "description": "For a picker: \"cup (US)\", \"cup (UK)\", \"g\""
+          },
+          "system": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "metric",
+                  "us",
+                  "uk"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "System",
+            "description": "us or uk for a unit that differs between them; null when shared"
+          },
+          "dimension": {
+            "$ref": "#/components/schemas/Dimension"
+          },
+          "aliases": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Aliases",
+            "description": "Other names typed text may use; an unqualified \"cup\" is the US cup"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "label",
+          "system",
+          "dimension",
+          "aliases"
+        ],
+        "title": "UnitOut",
+        "description": "A known unit: its canonical name (what a line stores), a display label and its aliases."
       },
       "ValidationError": {
         "properties": {

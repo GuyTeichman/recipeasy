@@ -3,7 +3,7 @@ from pathlib import Path
 from fastapi import FastAPI
 
 from recipeasy import db
-from recipeasy.api import catalogue, recipe_view, recipes
+from recipeasy.api import catalogue, recipe_view, recipes, units
 from recipeasy.api.errors import install_error_handlers
 from recipeasy.config import Settings
 
@@ -30,6 +30,7 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
     app.include_router(catalogue.router)
     app.include_router(recipes.router)
     app.include_router(recipe_view.router)
+    app.include_router(units.router)
     install_error_handlers(app)
 
     return app

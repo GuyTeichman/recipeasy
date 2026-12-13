@@ -1,0 +1,416 @@
+/**
+ * The recipe form's working copy (a draft) and the pure steps around it: building one from a stored
+ * recipe, moving items, checking it, turning it into a request body, and placing a server's 422 on
+ * the right inputs. Nothing here fetches; the import review screen builds drafts the same way.
+ */
+import type {
+  ItemSize,
+  RecipeOut,
+  RecipeReplace,
+  TagInKind,
+  ValidationError,
+} from '../api/generated/recipeasy.schemas';
+import { quantityFor, quantityProblem } from './quantity';
+
+/** What an ingredient line uses: a catalogue ingredient or another recipe (a sub-recipe). */
+export interface LineItem {
+  kind: 'ingredient' | 'recipe';
+  id: string;
+  name: string;
+}
+
+/**
+ * One ingredient line being edited. `key` names it inside the form (React keys, step inputs,
+ * errors) and never changes; `id` is the stored id, absent until the line is first saved.
+ */
+export interface LineDraft {
+  key: string;
+  id?: string;
+  groupLabel: string;
+  /** As typed; the stored `quantity` is derived from it (see quantity.ts). */
+  quantityText: string;
+  quantity: number | null;
+  unit: string | null;
+  itemSize: ItemSize | null;
+  item: LineItem | null;
+  optional: boolean;
+  prepNote: string;
+}
+
+/** One method step being edited; its inputs name lines and earlier steps by form key. */
+export interface StepDraft {
+  key: string;
+  id?: string;
+  text: string;
+  /** Minutes, as typed. */
+  duration: string;
+  temperature: string;
+  temperatureUnit: 'C' | 'F';
+  inputLineKeys: string[];
+  inputStepKeys: string[];
+}
+
+export interface TagDraft {
+  key: string;
+  name: string;
+  kind: TagInKind;
+}
+
+/** The whole recipe being edited. Numbers are kept as typed and checked on submit. */
+export interface RecipeDraft {
+  title: string;
+  description: string;
+  yieldQuantity: string;
+  yieldUnit: string;
+  yieldLabel: string;
+  /** Minutes, as typed. */
+  workTime: string;
+  totalTime: string;
+  complexity: string;
+  tinSize: string;
+  source: string;
+  notes: string;
+  lines: LineDraft[];
+  steps: StepDraft[];
+  tags: TagDraft[];
+}
+
+/**
+ * Field errors by path: "title", "lines.<key>.quantity_text", "steps.<key>.input_steps". Lines,
+ * steps and tags are named by form key, not position, so an error stays on its item when the user
+ * moves things before fixing it.
+ */
+export type FieldErrors = Record<string, string>;
+
+/** The key of form-level errors that belong to no input. */
+export const FORM_ERROR = 'form';
+
+let counter = 0;
+/** A form key for an item that has no stored id yet. */
+export function newKey(): string {
+  counter += 1;
+  return `new-${counter}`;
+}
+
+export function emptyLine(): LineDraft {
+  return {
+    key: newKey(),
+    groupLabel: '',
+    quantityText: '',
+    quantity: null,
+    unit: null,
+    itemSize: null,
+    item: null,
+    optional: false,
+    prepNote: '',
+  };
+}
+
+export function emptyStep(): StepDraft {
+  return {
+    key: newKey(),
+    text: '',
+    duration: '',
+    temperature: '',
+    temperatureUnit: 'C',
+    inputLineKeys: [],
+    inputStepKeys: [],
+  };
+}
+
+export function emptyTag(): TagDraft {
+  return { key: newKey(), name: '', kind: 'type' };
+}
+
+/** A blank recipe, for /recipes/new. */
+export function emptyDraft(): RecipeDraft {
+  return {
+    title: '',
+    description: '',
+    yieldQuantity: '',
+    yieldUnit: '',
+    yieldLabel: '',
+    workTime: '',
+    totalTime: '',
+    complexity: '',
+    tinSize: '',
+    source: '',
+    notes: '',
+    lines: [],
+    steps: [],
+    tags: [],
+  };
+}
+
+const text = (value: string | null | undefined) => value ?? '';
+const minutes = (seconds: number | null) => (seconds === null ? '' : String(seconds / 60));
+const number = (value: number | null) => (value === null ? '' : String(value));
+
+/**
+ * The draft for a stored recipe. A line's stored id is its form key. `recipeTitles` names the
+ * sub-recipes its lines use; a missing title shows as "Recipe".
+ */
+export function draftFromRecipe(
+  recipe: RecipeOut,
+  recipeTitles: ReadonlyMap<string, string> = new Map(),
+): RecipeDraft {
+  return {
+    title: recipe.title,
+    description: text(recipe.description),
+    yieldQuantity: number(recipe.yield_quantity),
+    yieldUnit: text(recipe.yield_unit),
+    yieldLabel: text(recipe.yield_label),
+    workTime: minutes(recipe.work_time_s),
+    totalTime: minutes(recipe.total_time_s),
+    complexity: number(recipe.complexity),
+    tinSize: text(recipe.tin_size),
+    source: text(recipe.source),
+    notes: text(recipe.notes),
+    lines: recipe.lines.map((line) => ({
+      key: line.id,
+      id: line.id,
+      groupLabel: text(line.group_label),
+      // A line saved without typed text (by the API) shows its number, which reads back the same.
+      quantityText: line.quantity_text ?? number(line.quantity),
+      quantity: line.quantity,
+      unit: line.unit,
+      itemSize: line.item_size,
+      item:
+        line.sub_recipe_id !== null
+          ? {
+              kind: 'recipe',
+              id: line.sub_recipe_id,
+              name: recipeTitles.get(line.sub_recipe_id) ?? 'Recipe',
+            }
+          : line.ingredient_id !== null
+            ? { kind: 'ingredient', id: line.ingredient_id, name: line.ingredient_name ?? '' }
+            : null,
+      optional: line.optional,
+      prepNote: text(line.prep_note),
+    })),
+    steps: recipe.steps.map((step) => ({
+      key: step.id,
+      id: step.id,
+      text: step.text,
+      duration: minutes(step.duration_s),
+      temperature: number(step.temperature),
+      temperatureUnit: step.temperature_unit ?? 'C',
+      inputLineKeys: [...step.input_line_ids],
+      inputStepKeys: [...step.input_step_ids],
+    })),
+    tags: recipe.tags.map((tag) => ({ key: tag.id, name: tag.name, kind: tag.kind })),
+  };
+}
+
+/** The list with the item at `index` moved by `delta` places; out of range leaves it as is. */
+export function moveItem<T>(items: readonly T[], index: number, delta: number): T[] {
+  const target = index + delta;
+  if (index < 0 || index >= items.length || target < 0 || target >= items.length) return [...items];
+  const moved = [...items];
+  moved.splice(target, 0, ...moved.splice(index, 1));
+  return moved;
+}
+
+/** A line's new typed quantity, with the stored number re-derived from it. */
+export function withQuantityText(line: LineDraft, quantityText: string): LineDraft {
+  return { ...line, quantityText, quantity: quantityFor(quantityText) };
+}
+
+/** The draft without the line `key`, dropped from every step's inputs too. */
+export function removeLine(draft: RecipeDraft, key: string): RecipeDraft {
+  return {
+    ...draft,
+    lines: draft.lines.filter((line) => line.key !== key),
+    steps: draft.steps.map((step) => ({
+      ...step,
+      inputLineKeys: step.inputLineKeys.filter((k) => k !== key),
+    })),
+  };
+}
+
+/** The draft without the step `key`, dropped from later steps' inputs too. */
+export function removeStep(draft: RecipeDraft, key: string): RecipeDraft {
+  return {
+    ...draft,
+    steps: draft.steps
+      .filter((step) => step.key !== key)
+      .map((step) => ({ ...step, inputStepKeys: step.inputStepKeys.filter((k) => k !== key) })),
+  };
+}
+
+const blank = (value: string) => value.trim() === '';
+const orNull = (value: string) => (blank(value) ? null : value.trim());
+
+function parseNumber(value: string): number | null {
+  if (blank(value)) return null;
+  const parsed = Number(value.trim().replace(',', '.'));
+  return Number.isFinite(parsed) ? parsed : Number.NaN;
+}
+
+const toSeconds = (value: string) => {
+  const parsed = parseNumber(value);
+  return parsed === null || Number.isNaN(parsed) ? parsed : Math.round(parsed * 60);
+};
+
+/** Problems the browser can find before sending: required fields, numbers, step order. */
+export function validateDraft(draft: RecipeDraft): FieldErrors {
+  const errors: FieldErrors = {};
+  if (blank(draft.title)) errors.title = 'Give the recipe a title.';
+
+  const yieldQuantity = parseNumber(draft.yieldQuantity);
+  if (yieldQuantity !== null && !(yieldQuantity > 0)) {
+    errors.yield_quantity = 'Enter a number above zero.';
+  } else if (yieldQuantity !== null && blank(draft.yieldUnit)) {
+    errors.yield_unit = 'Say what the yield counts: g, cookies, slices…';
+  }
+  const work = parseNumber(draft.workTime);
+  const total = parseNumber(draft.totalTime);
+  if (work !== null && !(work >= 0)) errors.work_time_s = 'Enter minutes, 0 or more.';
+  if (total !== null && !(total >= 0)) errors.total_time_s = 'Enter minutes, 0 or more.';
+  else if (total !== null && work !== null && work >= 0 && total < work) {
+    errors.total_time_s = 'Total time includes the work time, so it cannot be shorter.';
+  }
+  const complexity = parseNumber(draft.complexity);
+  if (
+    complexity !== null &&
+    !(Number.isInteger(complexity) && complexity >= 1 && complexity <= 10)
+  ) {
+    errors.complexity = 'Enter a whole number from 1 to 10.';
+  }
+
+  draft.lines.forEach((line) => {
+    if (line.item === null) errors[`lines.${line.key}.item`] = 'Choose an ingredient or recipe.';
+    const problem = quantityProblem(line.quantityText, line.quantity);
+    if (problem !== null) errors[`lines.${line.key}.quantity_text`] = problem;
+  });
+
+  const lineKeys = new Set(draft.lines.map((line) => line.key));
+  const earlier = new Set<string>();
+  draft.steps.forEach((step, index) => {
+    const path = `steps.${step.key}`;
+    if (blank(step.text)) errors[`${path}.text`] = 'Describe the step, or remove it.';
+    const duration = parseNumber(step.duration);
+    if (duration !== null && !(duration >= 0))
+      errors[`${path}.duration_s`] = 'Enter minutes, 0 or more.';
+    if (Number.isNaN(parseNumber(step.temperature)))
+      errors[`${path}.temperature`] = 'Enter a number.';
+    if (step.inputLineKeys.some((key) => !lineKeys.has(key))) {
+      errors[`${path}.input_lines`] = 'Uses a line that is no longer in the recipe.';
+    }
+    const later = step.inputStepKeys.filter((key) => !earlier.has(key));
+    if (later.length > 0) {
+      const numbers = later.map((key) => draft.steps.findIndex((s) => s.key === key) + 1);
+      errors[`${path}.input_steps`] =
+        `Step ${index + 1} can only use earlier steps; untick step ${numbers.join(', ')} or move it up.`;
+    }
+    earlier.add(step.key);
+  });
+
+  draft.tags.forEach((tag) => {
+    if (blank(tag.name)) errors[`tags.${tag.key}.name`] = 'Name the tag, or remove it.';
+  });
+  return errors;
+}
+
+/**
+ * The request body for a draft that passed `validateDraft`: a full PUT body, which is also a valid
+ * POST body for a draft with no stored ids. Lines and steps keep their stored id (wherever they were
+ * moved); new ones are sent without one. Step inputs become indexes into this body's lists.
+ */
+export function toRequest(draft: RecipeDraft): RecipeReplace {
+  const lineIndex = new Map(draft.lines.map((line, index) => [line.key, index]));
+  const stepIndex = new Map(draft.steps.map((step, index) => [step.key, index]));
+  const yieldQuantity = parseNumber(draft.yieldQuantity);
+  return {
+    title: draft.title.trim(),
+    description: orNull(draft.description),
+    yield_quantity: yieldQuantity,
+    yield_unit: orNull(draft.yieldUnit),
+    yield_label: orNull(draft.yieldLabel),
+    work_time_s: toSeconds(draft.workTime),
+    total_time_s: toSeconds(draft.totalTime),
+    complexity: parseNumber(draft.complexity),
+    tin_size: orNull(draft.tinSize),
+    source: orNull(draft.source),
+    notes: orNull(draft.notes),
+    lines: draft.lines.map((line) => ({
+      ...(line.id !== undefined && { id: line.id }),
+      group_label: orNull(line.groupLabel),
+      quantity_text: orNull(line.quantityText),
+      quantity: line.quantity,
+      unit: line.unit,
+      item_size: line.item?.kind === 'ingredient' ? line.itemSize : null,
+      ingredient_id: line.item?.kind === 'ingredient' ? line.item.id : null,
+      sub_recipe_id: line.item?.kind === 'recipe' ? line.item.id : null,
+      optional: line.optional,
+      prep_note: orNull(line.prepNote),
+    })),
+    steps: draft.steps.map((step) => {
+      const temperature = parseNumber(step.temperature);
+      return {
+        ...(step.id !== undefined && { id: step.id }),
+        text: step.text.trim(),
+        duration_s: toSeconds(step.duration),
+        temperature,
+        temperature_unit: temperature === null ? null : step.temperatureUnit,
+        input_lines: step.inputLineKeys.flatMap((key) => lineIndex.get(key) ?? []),
+        input_steps: step.inputStepKeys.flatMap((key) => stepIndex.get(key) ?? []),
+      };
+    }),
+    tags: draft.tags.map((tag) => ({ name: tag.name.trim(), kind: tag.kind })),
+  };
+}
+
+// A server field that has no input of its own is shown on the input it comes from.
+const LINE_FIELDS: Record<string, string> = {
+  quantity: 'quantity_text', // derived from the typed text
+  ingredient_id: 'item',
+  sub_recipe_id: 'item',
+};
+const STEP_FIELDS: Record<string, string> = {
+  input_line_ids: 'input_lines', // the domain's names for the request's input indexes
+  input_step_ids: 'input_steps',
+  temperature_unit: 'temperature',
+};
+
+/**
+ * Place a 422's errors on the form, by path. `submitted` is the draft the request was built from:
+ * a path's index ("body.lines.1.quantity_text") is turned into that line's form key. An error with
+ * no matching input is kept under FORM_ERROR, so it is shown rather than lost.
+ */
+export function mapServerErrors(detail: ValidationError[], submitted: RecipeDraft): FieldErrors {
+  const errors: FieldErrors = {};
+  const add = (path: string, message: string) => {
+    errors[path] = errors[path] ? `${errors[path]} ${message}` : message;
+  };
+  for (const error of detail) {
+    const [where, ...loc] = error.loc;
+    const message = sentence(error.msg);
+    const [section, index, field] = loc;
+    if (where !== 'body' || loc.length === 0) {
+      add(FORM_ERROR, message);
+      continue;
+    }
+    if (section === 'lines' || section === 'steps' || section === 'tags') {
+      const items: { key: string }[] = submitted[section];
+      const item = typeof index === 'number' ? items[index] : undefined;
+      if (item === undefined) {
+        add(FORM_ERROR, message);
+        continue;
+      }
+      const fields = section === 'lines' ? LINE_FIELDS : section === 'steps' ? STEP_FIELDS : {};
+      const name = typeof field === 'string' ? (fields[field] ?? field) : null;
+      add(name === null ? `${section}.${item.key}` : `${section}.${item.key}.${name}`, message);
+      continue;
+    }
+    add(String(section), message);
+  }
+  return errors;
+}
+
+/** A server message as a sentence: capitalised, with a full stop. */
+function sentence(message: string): string {
+  const trimmed = message.replace(/^Value error, /, '').trim();
+  const capital = trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
+  return /[.!?]$/.test(capital) ? capital : `${capital}.`;
+}

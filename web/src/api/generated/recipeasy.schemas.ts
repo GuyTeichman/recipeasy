@@ -31,6 +31,17 @@ export interface CategoryReplace {
 }
 
 /**
+ * What a unit measures; each has one base unit that normalised quantities use.
+ */
+export type Dimension = (typeof Dimension)[keyof typeof Dimension];
+
+export const Dimension = {
+  mass: 'mass',
+  volume: 'volume',
+  count: 'count',
+} as const;
+
+/**
  * Why a quantity is not shown as asked: as entered instead of in the preferred units, or without its range.
  */
 export type DisplayNote = (typeof DisplayNote)[keyof typeof DisplayNote];
@@ -532,6 +543,32 @@ export interface RecipeView {
   flags: FlagReason[];
   lines: LineView[];
   steps: StepView[];
+}
+
+/**
+ * us or uk for a unit that differs between them; null when shared
+ */
+export type UnitOutSystem = (typeof UnitOutSystem)[keyof typeof UnitOutSystem] | null;
+
+export const UnitOutSystem = {
+  metric: 'metric',
+  us: 'us',
+  uk: 'uk',
+} as const;
+
+/**
+ * A known unit: its canonical name (what a line stores), a display label and its aliases.
+ */
+export interface UnitOut {
+  /** Canonical name, e.g. us_cup; what a line should send as its unit */
+  name: string;
+  /** For a picker: "cup (US)", "cup (UK)", "g" */
+  label: string;
+  /** us or uk for a unit that differs between them; null when shared */
+  system: UnitOutSystem;
+  dimension: Dimension;
+  /** Other names typed text may use; an unqualified "cup" is the US cup */
+  aliases: string[];
 }
 
 export type Health200 = { [key: string]: string };

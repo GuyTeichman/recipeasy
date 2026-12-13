@@ -117,6 +117,15 @@ beforeEach(() => {
 });
 
 describe('recipe view', () => {
+  it('links to the editor', async () => {
+    stubView();
+    renderApp('/recipes/r1');
+    expect(await screen.findByRole('link', { name: 'Edit' })).toHaveAttribute(
+      'href',
+      '/recipes/r1/edit',
+    );
+  });
+
   it('shows ingredients by group, the amounts as the backend wrote them, and optional lines marked', async () => {
     stubView();
     renderApp('/recipes/r1');

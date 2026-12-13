@@ -36,6 +36,7 @@ import type {
   RecipeReplace,
   RecipeSummaryOut,
   RecipeView,
+  UnitOut,
   ViewRecipeParams,
 } from './recipeasy.schemas';
 
@@ -2498,6 +2499,157 @@ export function useViewRecipe<
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof viewRecipe>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getListUnitsUrl = () => {
+  return `/api/units`;
+};
+
+/**
+ * List every known unit in table order; US and UK cups, pints and fluid ounces are distinct units.
+ * @summary List Units
+ */
+export const listUnits = async (options?: RequestInit): Promise<UnitOut[]> => {
+  const res = await fetch(getListUnitsUrl(), {
+    ...options,
+    method: 'GET',
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: any; status?: number } = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: UnitOut[] = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export const getListUnitsQueryKey = () => {
+  const queryKey = [`/api/units`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listUnits>>,
+    globalThis.Error & { info?: unknown; status?: number }
+  >;
+};
+
+export const getListUnitsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listUnits>>,
+  TError = globalThis.Error & { info?: unknown; status?: number },
+>(options?: {
+  query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listUnits>>, TError, TData>>;
+  fetch?: RequestInit;
+}) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListUnitsQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listUnits>>> = ({ signal }) =>
+    listUnits({ signal, ...fetchOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listUnits>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listUnits>>, TError> };
+};
+
+export type ListUnitsQueryResult = NonNullable<Awaited<ReturnType<typeof listUnits>>>;
+export type ListUnitsQueryError = globalThis.Error & { info?: unknown; status?: number };
+
+/**
+ * List every known unit in table order; US and UK cups, pints and fluid ounces are distinct units.
+ * @summary List Units
+ */
+export function useListUnits<
+  TData = Awaited<ReturnType<typeof listUnits>>,
+  TError = globalThis.Error & { info?: unknown; status?: number },
+>(
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof listUnits>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listUnits>>,
+          TError,
+          Awaited<ReturnType<typeof listUnits>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listUnits>>, TError>;
+};
+/**
+ * List every known unit in table order; US and UK cups, pints and fluid ounces are distinct units.
+ * @summary List Units
+ */
+export function useListUnits<
+  TData = Awaited<ReturnType<typeof listUnits>>,
+  TError = globalThis.Error & { info?: unknown; status?: number },
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listUnits>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listUnits>>,
+          TError,
+          Awaited<ReturnType<typeof listUnits>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listUnits>>, TError>;
+};
+/**
+ * List every known unit in table order; US and UK cups, pints and fluid ounces are distinct units.
+ * @summary List Units
+ */
+export function useListUnits<
+  TData = Awaited<ReturnType<typeof listUnits>>,
+  TError = globalThis.Error & { info?: unknown; status?: number },
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listUnits>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listUnits>>, TError>;
+};
+/**
+ * List every known unit in table order; US and UK cups, pints and fluid ounces are distinct units.
+ * @summary List Units
+ */
+export function useListUnits<
+  TData = Awaited<ReturnType<typeof listUnits>>,
+  TError = globalThis.Error & { info?: unknown; status?: number },
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listUnits>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listUnits>>, TError>;
+} {
+  const queryOptions = getListUnitsQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listUnits>>, TError>;
   };
 
   return withQueryKey(query, queryOptions.queryKey);
