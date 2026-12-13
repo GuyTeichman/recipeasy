@@ -213,6 +213,29 @@ def test_nested_block_that_swallows_a_full_rollback_still_raises(tmp_path):
     assert conn.execute('SELECT count(*) FROM t').fetchone()[0] == 0
 
 
+def test_aborted_transaction_says_later_writes_may_have_been_autocommitted(tmp_path):
+    conn = connect(tmp_path / 'test.db')
+    conn.execute('CREATE TABLE t (x INTEGER UNIQUE)')
+    with pytest.raises(db.TransactionAbortedError, match='may have been autocommitted'), db.transaction(conn):
+        conn.execute('INSERT INTO t VALUES (1)')
+        with contextlib.suppress(sqlite3.IntegrityError):
+            conn.execute('INSERT OR ROLLBACK INTO t VALUES (1)')
+        conn.execute('INSERT INTO t VALUES (2)')  # autocommitted: the transaction is gone
+    assert [r[0] for r in conn.execute('SELECT x FROM t')] == [2]
+
+
+def test_keyboard_interrupt_in_a_nested_block_is_not_converted(tmp_path):
+    conn = connect(tmp_path / 'test.db')
+    conn.execute('CREATE TABLE t (x INTEGER UNIQUE)')
+    with pytest.raises(KeyboardInterrupt), db.transaction(conn):
+        conn.execute('INSERT INTO t VALUES (1)')
+        with db.transaction(conn):
+            with contextlib.suppress(sqlite3.IntegrityError):
+                conn.execute('INSERT OR ROLLBACK INTO t VALUES (1)')  # the transaction is gone
+            raise KeyboardInterrupt
+    assert not conn.in_transaction
+
+
 # ---- loading migration files ----
 
 
