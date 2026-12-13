@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 
 from recipeasy.api.deps import Connection
 from recipeasy.api.errors import CONFLICT, NOT_FOUND
-from recipeasy.api.recipes import Id, StepPhotoOut, TagOut, photo_url_of, step_photos_out
+from recipeasy.api.recipes import Id, PortionKind, StepPhotoOut, TagOut, photo_url_of, step_photos_out
 from recipeasy.domain.catalogue import Ingredient
 from recipeasy.domain.display import (
     DisplayNote,
@@ -27,7 +27,8 @@ from recipeasy.domain.display import (
     display_quantity,
     display_servings,
 )
-from recipeasy.domain.recipe import IngredientLine, Recipe
+from recipeasy.domain.portions import fraction_text, portion_share
+from recipeasy.domain.recipe import IngredientLine, Portion, Recipe, asks_for_multiple
 from recipeasy.domain.scaling import FlagReason, FlagTarget, ScaledTree, ScalingError, scale_to_yield
 from recipeasy.domain.units import Quantity, UnknownUnitError, get_unit
 from recipeasy.domain.variant import Variant
@@ -62,6 +63,18 @@ class LineView(BaseModel):
     )
 
 
+class PortionView(BaseModel):
+    """How much of an input a step uses, ready to show: "½ of the jam (≈ 300 g)", "120 ml of the milk"."""
+
+    kind: PortionKind
+    value: float = Field(description="A fraction, or an amount in the line's own unit, scaled with it")
+    text: str = Field(description="A fraction ('½', 'all'), or an amount in the chosen units ('120 ml')")
+    amount_text: str | None = Field(
+        description="For a fraction of a measured line: the amount it comes to, in the chosen units ('300 g'); "
+        "null for a step's output, an unmeasured line, or a multiple of a sub-recipe"
+    )
+
+
 class StepView(BaseModel):
     """A method step as written, with its scaling flags."""
 
@@ -72,6 +85,9 @@ class StepView(BaseModel):
     temperature_unit: Literal['C', 'F'] | None
     input_line_ids: list[Id]
     input_step_ids: list[Id]
+    portions: dict[str, PortionView] = Field(
+        description="By input id (a line's or an earlier step's); an input not listed uses the whole"
+    )
     photos: list[StepPhotoOut] = Field(description='In display order, as on the recipe')
     flags: list[FlagReason]
 
@@ -228,6 +244,7 @@ def _contents(
         )
         for line in tree.recipe.lines
     ]
+    by_id = {line.id: line for line in tree.recipe.lines}
     steps = [
         StepView(
             id=step.id,
@@ -237,6 +254,10 @@ def _contents(
             temperature_unit=step.temperature_unit,
             input_line_ids=list(step.input_line_ids),
             input_step_ids=list(step.input_step_ids),
+            portions={
+                input_id: _portion_view(portion, by_id.get(input_id), units, ingredient)
+                for input_id, portion in step.portions
+            },
             photos=step_photos_out(tree.recipe.id, step),
             flags=reasons.get((FlagTarget.STEP, step.id), []),
         )
@@ -291,6 +312,35 @@ def _factor(
     return result.factor
 
 
+def _portion_view(
+    portion: Portion, line: IngredientLine | None, units: DisplayPreference, ingredient: IngredientOf
+) -> PortionView:
+    """A portion of `line` (as scaled), or of an earlier step's output when `line` is None, as shown."""
+    share = None if line is None else portion_share(line, portion)
+    amount = None if share is None else _amount(share, units, ingredient(share.ingredient_id))[0]
+    if portion.kind == 'amount':
+        return PortionView(kind='amount', value=portion.value, text=amount or '', amount_text=None)
+    # "½ of the filling (≈ 1×)" says nothing a cook can measure, so a multiple's share gets no amount.
+    if line is not None and asks_for_multiple(line):
+        amount = None
+    text = 'all' if fraction_text(portion.value) == '1' else fraction_text(portion.value)
+    return PortionView(kind='fraction', value=portion.value, text=text, amount_text=amount)
+
+
+def _amount(
+    line: IngredientLine, units: DisplayPreference, ingredient: Ingredient | None
+) -> tuple[str | None, DisplayNote | None]:
+    """The line's amount as shown in `units`, and why it is not in them if it is not; None if unmeasured."""
+    density = ingredient.density_g_per_ml if ingredient is not None else None
+    weight = ingredient.weight_per_item(line.item_size) if ingredient is not None else None
+    try:
+        shown = display_line(line, units, density=density, weight_per_item=weight)
+    except UnknownUnitError:
+        # A free-text unit ("sprigs") is never scaled, so the line still reads as typed.
+        return f'{line.quantity_text or _number(line.quantity)} {line.unit}', None
+    return (None, None) if shown is None else (shown.text, shown.note)
+
+
 def _line_view(
     line: IngredientLine,
     units: DisplayPreference,
@@ -298,16 +348,7 @@ def _line_view(
     sub_recipe: SubRecipeView | None,
     flags: list[FlagReason],
 ) -> LineView:
-    density = ingredient.density_g_per_ml if ingredient is not None else None
-    weight = ingredient.weight_per_item(line.item_size) if ingredient is not None else None
-    text, note = None, None
-    try:
-        shown = display_line(line, units, density=density, weight_per_item=weight)
-        if shown is not None:
-            text, note = shown.text, shown.note
-    except UnknownUnitError:
-        # A free-text unit ("sprigs") is never scaled, so the line still reads as typed.
-        text = f'{line.quantity_text or _number(line.quantity)} {line.unit}'
+    text, note = _amount(line, units, ingredient)
     return LineView(
         id=line.id,
         group_label=line.group_label,

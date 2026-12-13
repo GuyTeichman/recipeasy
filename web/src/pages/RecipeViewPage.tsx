@@ -1,11 +1,12 @@
-import { type ReactNode, useId, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useGetVariant, useViewRecipe, useViewVariant } from '../api/generated/recipeasy';
 import {
   DisplayPreference,
   type FlagReason,
   type LineView,
   type RecipeView,
+  type ScalingFlagOut,
   type StepView,
   type SubRecipeView,
   type TagOut,
@@ -37,6 +38,12 @@ import { scaleFromParams, scaleToParams, scaleToQuery } from '../recipe/scale';
 import { useUnitPreference } from '../recipe/useUnitPreference';
 import { useWakeLock } from '../recipe/useWakeLock';
 
+/** What a save hands the recipe view through the router: what the method uses more than all of. */
+export interface SavedState {
+  recipeId: string;
+  overused: ScalingFlagOut[];
+}
+
 /** Which item of the view a mark is for: an item's id, or a time or complexity. */
 interface Marks {
   lines: Map<string, Mark>;
@@ -55,6 +62,7 @@ export function RecipeViewPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const scale = scaleFromParams(searchParams);
   const [units, setUnits] = useUnitPreference();
+  const saved = useSaveNotice();
   useWakeLock();
   const params = { ...scaleToQuery(scale), units };
   // Keep showing the recipe while a new scale or unit loads, instead of flashing "Loading"; but
@@ -160,6 +168,10 @@ export function RecipeViewPage() {
           Variant of <Link to={`/recipes/${recipe.id}`}>{recipe.title}</Link>
         </p>
       )}
+      {/* A base save's notice: the variant view shares the base's id, so it is kept off there. */}
+      {!asVariant && saved?.recipeId === recipe.id && saved.overused.length > 0 && (
+        <SaveNotice names={saved.overused.map((flag) => overusedName(flag, recipe))} />
+      )}
       <VariantSwitcher recipeId={recipe.id} currentVariantId={asVariant?.variant.id} />
       {asVariant && asVariant.stale_operations.length > 0 && (
         <NeedsReview stale={asVariant.stale_operations} editPath={editPath} />
@@ -218,7 +230,7 @@ export function RecipeViewPage() {
       )}
       <div className="recipe-body">
         <Ingredients lines={lines} marks={marks.lines} />
-        <Steps steps={steps} marks={marks.steps} />
+        <Steps steps={steps} lines={lines} marks={marks.steps} />
       </div>
       {recipe.notes && (
         <section>
@@ -480,27 +492,43 @@ function SubRecipe({ id, sub }: { id: string; sub: SubRecipeView }) {
       {sub.steps.length > 0 && (
         <>
           <h4>Method</h4>
-          <StepList steps={sub.steps} />
+          <StepList steps={sub.steps} lines={sub.lines} />
         </>
       )}
     </div>
   );
 }
 
-function Steps({ steps, marks }: { steps: StepView[]; marks: Map<string, Mark> }) {
+function Steps({
+  steps,
+  lines,
+  marks,
+}: {
+  steps: StepView[];
+  lines: LineView[];
+  marks: Map<string, Mark>;
+}) {
   return (
     <section className="steps" aria-labelledby="method-heading">
       <h2 id="method-heading">Method</h2>
       {steps.length === 0 ? (
         <p className="muted">No steps.</p>
       ) : (
-        <StepList steps={steps} marks={marks} />
+        <StepList steps={steps} lines={lines} marks={marks} />
       )}
     </section>
   );
 }
 
-function StepList({ steps, marks }: { steps: StepView[]; marks?: Map<string, Mark> }) {
+function StepList({
+  steps,
+  lines,
+  marks,
+}: {
+  steps: StepView[];
+  lines: LineView[];
+  marks?: Map<string, Mark>;
+}) {
   // A removed step (the base's, struck through) takes no number; the steps after it keep counting.
   const numbers = new Map<string, number>();
   for (const step of steps) {
@@ -539,12 +567,49 @@ function StepList({ steps, marks }: { steps: StepView[]; marks?: Map<string, Mar
               )}
             </p>
             {details.length > 0 && <p className="muted">{details.join(' · ')}</p>}
+            <Portions step={step} lines={lines} numbers={numbers} />
             <StepPhotos photos={step.photos} stepNumber={number} />
             <Flags flags={step.flags} />
           </li>
         );
       })}
     </ol>
+  );
+}
+
+/**
+ * How much of its inputs a step uses, for the inputs that take less than all: "½ of Spelt flour
+ * (≈ 125 g)", "1 tbsp Lemon juice", "⅓ of step 1". The backend gives the amounts, scaled and in the
+ * chosen units; an input with no portion uses all of it and is not listed.
+ */
+function Portions({
+  step,
+  lines,
+  numbers,
+}: {
+  step: StepView;
+  lines: LineView[];
+  /** Each step's number as the list shows it: a variant's removed step takes none. */
+  numbers: Map<string, number>;
+}) {
+  const inputs = [...step.input_line_ids, ...step.input_step_ids].flatMap((id) => {
+    const portion = step.portions[id];
+    if (portion === undefined) return [];
+    const line = lines.find((l) => l.id === id);
+    const name = line ? (line.name ?? 'Unnamed') : `step ${numbers.get(id) ?? '?'}`;
+    const text =
+      portion.kind === 'amount'
+        ? `${portion.text} ${name}`
+        : `${portion.text} of ${name}${portion.amount_text ? ` (≈ ${portion.amount_text})` : ''}`;
+    return [{ id, text }];
+  });
+  if (inputs.length === 0) return null;
+  return (
+    <ul className="portions" aria-label="How much it uses">
+      {inputs.map(({ id, text }) => (
+        <li key={id}>{text}</li>
+      ))}
+    </ul>
   );
 }
 
@@ -579,4 +644,46 @@ function failureText(error: { status?: number; info?: unknown }): string {
       : 'This recipe cannot be scaled that way.';
   }
   return 'Could not load the recipe. Check that the server is running, then reload.';
+}
+
+/** "a", "a and b", "a, b and c". */
+function listed(names: string[]): string {
+  return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+}
+
+/**
+ * What the save that opened this page handed it, kept for as long as the page is open; the history
+ * entry is cleared at once, so a reload or coming back to it does not say it again.
+ */
+function useSaveNotice(): SavedState | null {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [saved] = useState(() => location.state as SavedState | null);
+  const carriesState = location.state !== null;
+  useEffect(() => {
+    if (carriesState) {
+      void navigate(location.pathname + location.search, { replace: true, state: null });
+    }
+  }, [carriesState, navigate, location.pathname, location.search]);
+  return saved;
+}
+
+/** The notice a save with over-use warnings opens the recipe with, focused so a screen reader reads it. */
+function SaveNotice({ names }: { names: string[] }) {
+  const notice = useRef<HTMLParagraphElement>(null);
+  useEffect(() => notice.current?.focus(), []);
+  return (
+    <p className="save-notice" role="status" tabIndex={-1} ref={notice}>
+      Saved, but the method uses more than all of {listed(names)}. Check the portions of its steps.
+    </p>
+  );
+}
+
+/** A flagged line or step as the view names it: "the wholemeal flour", "the Pound cake", "step 2". */
+function overusedName(flag: ScalingFlagOut, recipe: RecipeView): string {
+  if (flag.target === 'step') {
+    return `step ${recipe.steps.findIndex((step) => step.id === flag.target_id) + 1}`;
+  }
+  const line = recipe.lines.find((l) => l.id === flag.target_id);
+  return line?.name ? `the ${line.name}` : 'a line';
 }

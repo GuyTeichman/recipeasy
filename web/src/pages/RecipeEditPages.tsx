@@ -8,7 +8,7 @@ import {
   useListRecipes,
   useListUnits,
 } from '../api/generated/recipeasy';
-import type { RecipeReplace, UnitOut } from '../api/generated/recipeasy.schemas';
+import type { RecipeOut, RecipeReplace, UnitOut } from '../api/generated/recipeasy.schemas';
 import {
   draftFromRecipe,
   emptyDraft,
@@ -21,6 +21,7 @@ import { readQuantity } from '../recipe-form/readQuantity';
 import { RecipeForm } from '../recipe-form/RecipeForm';
 import { useCatalogue } from '../recipe-form/useCatalogue';
 import { useUnsavedChangesWarning } from '../recipe-form/useUnsavedChangesWarning';
+import type { SavedState } from './RecipeViewPage';
 import { SubRecipeVariantSelect } from '../variant/SubRecipeVariantSelect';
 
 const NO_UNITS: UnitOut[] = [];
@@ -134,7 +135,7 @@ function RecipeEditor({
   /** Each step's photo area, saved on its own like the recipe photo. */
   stepPhotos: (step: StepDraft, stepNumber: number) => ReactNode;
   confirmRemoveStep?: (step: StepDraft, stepNumber: number) => boolean;
-  save: (body: RecipeReplace) => Promise<{ id: string }>;
+  save: (body: RecipeReplace) => Promise<RecipeOut>;
 }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -150,7 +151,12 @@ function RecipeEditor({
     // Every list, view and scaled view of recipes may now be out of date.
     await queryClient.invalidateQueries();
     allowLeaving();
-    navigate(`/recipes/${saved.id}`);
+    // Flagged on save, not refused: the saved recipe says so once, as it opens.
+    const state: SavedState = {
+      recipeId: saved.id,
+      overused: saved.warnings.filter((flag) => flag.reason === 'portion_overused'),
+    };
+    navigate(`/recipes/${saved.id}`, { state });
   };
 
   return (

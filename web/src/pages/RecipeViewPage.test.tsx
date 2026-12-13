@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { LineView, RecipeView } from '../api/generated/recipeasy.schemas';
+import type { LineView, RecipeView, StepView } from '../api/generated/recipeasy.schemas';
 import { UNIT_PREFERENCE_KEY } from '../recipe/useUnitPreference';
 import { renderApp, requestedUrls, stubApi, withoutVariants } from '../test/render';
 
@@ -69,6 +69,7 @@ function biscuits(): RecipeView {
         temperature_unit: null,
         input_line_ids: ['flour'],
         input_step_ids: [],
+        portions: {},
         photos: [],
         flags: [],
       },
@@ -80,6 +81,7 @@ function biscuits(): RecipeView {
         temperature_unit: 'C',
         input_line_ids: [],
         input_step_ids: ['s1'],
+        portions: {},
         photos: [],
         flags: [],
       },
@@ -166,6 +168,55 @@ describe('recipe view', () => {
     fireEvent.keyDown(dialog, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(thumbnail).toHaveFocus();
+  });
+
+  it('lists the portions a step uses under it, with what a fraction comes to', async () => {
+    const recipe = biscuits();
+    const rubStep: StepView = {
+      ...recipe.steps[0]!,
+      input_line_ids: ['flour', 'juice', 'egg'],
+      portions: {
+        flour: { kind: 'fraction', value: 0.5, text: '½', amount_text: '125 g' },
+        juice: { kind: 'amount', value: 1, text: '1 tbsp', amount_text: null },
+      },
+    };
+    const bakeStep: StepView = {
+      ...recipe.steps[1]!,
+      portions: { s1: { kind: 'fraction', value: 1 / 3, text: '⅓', amount_text: null } },
+    };
+    stubView(() => ({ ...recipe, steps: [rubStep, bakeStep] }));
+    renderApp('/recipes/r1');
+
+    const method = await screen.findByRole('region', { name: 'Method' });
+    const [rub, bake] = within(method).getAllByRole('list', { name: 'How much it uses' });
+    expect(
+      within(rub!)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['½ of Spelt flour (≈ 125 g)', '1 tbsp Lemon juice']);
+    // An input with no portion (the egg) uses all of it, so it is not listed.
+    expect(within(method).queryByText(/Duck egg/)).toBeNull();
+    expect(
+      within(bake!)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['⅓ of step 1']);
+  });
+
+  it('flags a line whose portions in the method add up to more than all of it', async () => {
+    const recipe = biscuits();
+    stubView(() => ({
+      ...recipe,
+      lines: recipe.lines.map((l) =>
+        l.id === 'flour' ? { ...l, flags: ['portion_overused'] } : l,
+      ),
+    }));
+    renderApp('/recipes/r1');
+
+    const ingredients = await screen.findByRole('region', { name: 'Ingredients' });
+    expect(
+      within(ingredients).getByText('The method uses more than all of this'),
+    ).toBeInTheDocument();
   });
 
   it('shows the photo, described by the recipe title', async () => {

@@ -58,6 +58,11 @@ export interface StepDraft {
   temperatureUnit: 'C' | 'F';
   inputLineKeys: string[];
   inputStepKeys: string[];
+  /**
+   * How much of an input the step uses, as typed ("½", "1/3", "½ cup"), by the input's form key. The
+   * server reads it (domain/portions.py), as it reads a line's amount. Blank, or missing, is the whole.
+   */
+  portions: Record<string, string>;
 }
 
 export interface TagDraft {
@@ -140,6 +145,7 @@ export function emptyStep(): StepDraft {
     temperatureUnit: 'C',
     inputLineKeys: [],
     inputStepKeys: [],
+    portions: {},
   };
 }
 
@@ -235,6 +241,9 @@ export function draftFromRecipe(
       temperatureUnit: step.temperature_unit ?? 'C',
       inputLineKeys: [...step.input_line_ids],
       inputStepKeys: [...step.input_step_ids],
+      portions: Object.fromEntries(
+        Object.entries(step.portions).map(([inputId, portion]) => [inputId, portion.text]),
+      ),
     })),
     tags: recipe.tags.map((tag) => ({ key: tag.id, name: tag.name, kind: tag.kind })),
   };
@@ -262,6 +271,7 @@ export function removeLine(draft: RecipeDraft, key: string): RecipeDraft {
     steps: draft.steps.map((step) => ({
       ...step,
       inputLineKeys: step.inputLineKeys.filter((k) => k !== key),
+      portions: without(step.portions, key),
     })),
   };
 }
@@ -272,8 +282,28 @@ export function removeStep(draft: RecipeDraft, key: string): RecipeDraft {
     ...draft,
     steps: draft.steps
       .filter((step) => step.key !== key)
-      .map((step) => ({ ...step, inputStepKeys: step.inputStepKeys.filter((k) => k !== key) })),
+      .map((step) => ({
+        ...step,
+        inputStepKeys: step.inputStepKeys.filter((k) => k !== key),
+        portions: without(step.portions, key),
+      })),
   };
+}
+
+function without(portions: Record<string, string>, key: string): Record<string, string> {
+  return Object.fromEntries(Object.entries(portions).filter(([k]) => k !== key));
+}
+
+/**
+ * The inputs whose portion a step sends, in request order: used lines, then used earlier steps, each
+ * with a portion typed. A server error on `portions.<k>` is about the k-th of these.
+ */
+export function portionedInputs(step: StepDraft): { key: string; kind: 'line' | 'step' }[] {
+  const typed = (key: string) => !blank(step.portions[key] ?? '');
+  return [
+    ...step.inputLineKeys.filter(typed).map((key) => ({ key, kind: 'line' as const })),
+    ...step.inputStepKeys.filter(typed).map((key) => ({ key, kind: 'step' as const })),
+  ];
 }
 
 const blank = (value: string) => value.trim() === '';
@@ -470,6 +500,13 @@ export function toRequest(draft: RecipeDraft): RecipeReplace {
         temperature_unit: temperature === null ? null : step.temperatureUnit,
         input_lines: step.inputLineKeys.flatMap((key) => lineIndex.get(key) ?? []),
         input_steps: step.inputStepKeys.flatMap((key) => stepIndex.get(key) ?? []),
+        portions: portionedInputs(step).flatMap(({ key, kind }) => {
+          const index = (kind === 'line' ? lineIndex : stepIndex).get(key);
+          const text = (step.portions[key] ?? '').trim();
+          return index === undefined
+            ? []
+            : [kind === 'line' ? { line: index, text } : { step: index, text }];
+        }),
       };
     }),
     tags: draft.tags.map((tag) => ({ name: tag.name.trim(), kind: tag.kind })),
@@ -512,6 +549,12 @@ export function mapServerErrors(detail: ValidationError[], submitted: RecipeDraf
       const item = typeof index === 'number' ? items[index] : undefined;
       if (item === undefined) {
         add(FORM_ERROR, message);
+        continue;
+      }
+      // A portion's error names its place among the step's sent portions; show it on that input's field.
+      if (section === 'steps' && field === 'portions') {
+        const input = portionedInputs(item as StepDraft)[Number(loc[3])];
+        add(input ? `steps.${item.key}.portion.${input.key}` : `steps.${item.key}`, message);
         continue;
       }
       const fields = section === 'lines' ? LINE_FIELDS : section === 'steps' ? STEP_FIELDS : {};

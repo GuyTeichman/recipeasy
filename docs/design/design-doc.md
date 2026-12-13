@@ -53,7 +53,7 @@ Recipes are stored once as a base; variants are stored as patches; a separate re
 | Ingredient line | Quantity and unit as entered, normalised quantity (g or ml), ingredient *or* sub-recipe (+ optional variant), optional flag, prep note, group label | Each line has a stable id so patches and steps can point at it |
 | Ingredient | Name, aliases, density (g/ml), weight per item, category, diet and allergen flags | Shared across recipes; the basis for conversion and derived tags |
 | Ingredient category | Name, parent | Small hierarchy, e.g. dairy > butter, nuts > walnut |
-| Step | Action text, inputs (ingredient lines and/or earlier steps), duration, temperature, up to 6 photos (each with an optional caption) | Inputs are optional; a plain-text step is valid. Photos belong to the step: they survive edits and reordering, and go when the step goes |
+| Step | Action text, inputs (ingredient lines and/or earlier steps, each with an optional portion), duration, temperature, up to 6 photos (each with an optional caption) | Inputs are optional; a plain-text step is valid. A portion says how much of an input the step uses ("½" of the filling, "½ cup" of the milk); none means the whole (#76). Photos belong to the step: they survive edits and reordering, and go when the step goes |
 | Variant | Base recipe, name, patch format version, list of patch operations, status (ok / needs review) | Never a copy of the base; name unique per base |
 | Tag | Name, kind (type, diet, cuisine, occasion) | Manual tags attach to a recipe; a variant can add or remove them |
 | Resolved recipe | One row per base and per named variant: final ingredient list, derived tags, searchable text, times | Rebuilt on change; the only thing search reads |
@@ -90,7 +90,11 @@ Every quantity is stored twice: as entered, and normalised to grams or millilitr
 - When the sub-recipe's yield is not a weight ("2 layers", a volume such as "1 l", a label, or none), a weight amount ("400 g") is converted through its **measured weight**, what the whole recipe weighs: 400 g of a sponge weighed at 1200 g is ⅓ of it. A line choosing one of the sub-recipe's variants takes that variant's measured weight, which its `set_meta` may override, so editing that variant's weight is checked against those lines (and against patches switching a line to it) too. A weight yield is used first, and a volume or count amount never uses the measured weight. With no measured weight the factor stays unknown and flagged, never guessed; saving refuses such a line, and removing a measured weight that a line or a variant's patch line relies on is refused like a yield change. The form nudges the cook to weigh a recipe whose yield is not a weight or a volume. Scaling to a target weight works the same way.
 - Servings ("Serves 8", or "8–10") and the measured weight scale with the factor. Servings show as whole numbers, each end rounded *down*, so a scaled recipe never claims more servings than it makes: 8–10 at ×1.5 is "Serves 12–15", 8.33 at ×1.5 is "Serves 12". A low end under one shows only the high end ("up to 1"), and both under one is "less than 1". Fractional servings are not flagged: rounding down already says nothing untrue.
 - Quantities that do not scale cleanly are flagged, not silently changed: eggs, leavening, tin size, times, and a yield counted in items that stops being whole ("2.5 layers").
-- Step text refers to its input lines, so quantities shown in the method scale too.
+- Step text refers to its input lines, so quantities shown in the method scale too. A step's portion of a line scales the
+  same way: an amount ("reserve ½ cup") scales with the line, a fraction ("half the filling") stays that fraction and
+  shows what it comes to ("½ of the filling (≈ 200 g)"). An amount scales by its own line's ratio, so an amount of a
+  line that does not scale (a free-text unit: "1 can" of "2 cans") stays as it is. Portions of a line that add up to
+  more than the whole are flagged, not refused; an amount of a range is measured against its high end.
 
 ## Variants and composition
 

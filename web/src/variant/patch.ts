@@ -21,6 +21,7 @@ import type {
 import {
   draftFromRecipe,
   type LineDraft,
+  portionedInputs,
   type RecipeDraft,
   type StepDraft,
   type TagDraft,
@@ -147,7 +148,22 @@ const stepState = (step: StepDraft) =>
     step.temperatureUnit,
     [...step.inputLineKeys].sort(),
     [...step.inputStepKeys].sort(),
+    Object.entries(usedPortions(step, (key) => key)).sort(),
   ]);
+
+/**
+ * The portions a step sends, by input id (`idOf` maps a form key to it): only of inputs it uses, typed
+ * (trimmed, not blank). Text, not a reading: the server reads it against the line (domain/portions.py).
+ */
+function usedPortions(step: StepDraft, idOf: (key: string) => string | undefined) {
+  const used = new Set([...step.inputLineKeys, ...step.inputStepKeys]);
+  return Object.fromEntries(
+    Object.entries(step.portions).flatMap(([key, text]) => {
+      const id = idOf(key);
+      return used.has(key) && id !== undefined && text.trim() !== '' ? [[id, text.trim()]] : [];
+    }),
+  );
+}
 
 /** A step's fields with inputs as sorted ids, to compare steps whatever order inputs were ticked in. */
 function stepComparable(step: StepFields): string {
@@ -158,6 +174,7 @@ function stepComparable(step: StepFields): string {
     step.temperature_unit,
     [...step.input_line_ids].sort(),
     [...step.input_step_ids].sort(),
+    Object.entries(step.portions).sort(),
   ]);
 }
 
@@ -168,6 +185,8 @@ interface StepFields {
   temperature_unit: 'C' | 'F' | null;
   input_line_ids: string[];
   input_step_ids: string[];
+  /** Typed portion text by input id, of used inputs only. */
+  portions: Record<string, string>;
 }
 
 /** A step body without nulls and empty input lists. */
@@ -180,6 +199,11 @@ function stepBody(step: StepFields): Record<string, unknown> {
   }
   if (step.input_line_ids.length > 0) body.input_line_ids = step.input_line_ids;
   if (step.input_step_ids.length > 0) body.input_step_ids = step.input_step_ids;
+  // Each portion as typed text ({text}), which the variant API reads and stores as {kind, value, unit}.
+  const portions = Object.entries(step.portions);
+  if (portions.length > 0) {
+    body.portions = Object.fromEntries(portions.map(([id, text]) => [id, { text }]));
+  }
   return body;
 }
 
@@ -299,6 +323,7 @@ export function diffToOperations(input: DiffInput): Diff {
   const baseSteps = new Map<string, StepFields>(
     base.steps.map((step, index) => {
       const sent = baseRequest.steps[index]!;
+      const kept = (id: string) => !removedLines.has(id) && !removedSteps.has(id);
       return [
         step.id,
         {
@@ -306,8 +331,10 @@ export function diffToOperations(input: DiffInput): Diff {
           duration_s: sent.duration_s,
           temperature: sent.temperature,
           temperature_unit: sent.temperature_unit,
-          input_line_ids: step.input_line_ids.filter((id) => !removedLines.has(id)),
-          input_step_ids: step.input_step_ids.filter((id) => !removedSteps.has(id)),
+          input_line_ids: step.input_line_ids.filter(kept),
+          input_step_ids: step.input_step_ids.filter(kept),
+          // A removal drops its input's portion too; the rest as the form shows the base's.
+          portions: usedPortions(baseDraft.steps[index]!, (key) => (kept(key) ? key : undefined)),
         },
       ];
     }),
@@ -324,13 +351,16 @@ export function diffToOperations(input: DiffInput): Diff {
       temperature_unit: request.temperature_unit,
       input_line_ids: step.inputLineKeys.flatMap((key) => lineIds.get(key) ?? []),
       input_step_ids: step.inputStepKeys.flatMap((key) => stepIds.get(key) ?? []),
+      portions: usedPortions(step, (key) => lineIds.get(key) ?? stepIds.get(key)),
     };
     const before = initialSteps.get(step.key);
     const untouched = before !== undefined && stepState(before) === stepState(step);
     const stored = previousFor(id);
     const baseStep = baseSteps.get(id);
     if (baseStep !== undefined) {
-      if (untouched && stored.length > 0) stored.forEach((op) => add(op, origin));
+      // Untouched, a base step keeps what it was: a rescale may have moved its portion's amount from
+      // the base's text, which it moves again itself, so comparing with the base would pin it.
+      if (untouched) stored.forEach((op) => add(op, origin));
       else if (stepComparable(fields) !== stepComparable(baseStep)) {
         add({ op: 'replace_step', step_id: id, step: stepBody(fields) as never }, origin);
       }
@@ -568,6 +598,15 @@ export function variantErrorsToForm(
     if (at === -1) return error;
     // Inside a body ("line"/"step") the field is the next part; a target field names the item itself.
     const [first, second] = rest;
+    // A typed portion's error, by input id: the form numbers a step's portions as it sends them.
+    if (kind === 'steps' && first === 'step' && second === 'portions') {
+      const inputs = portionedInputs(draft.steps[at]!);
+      const place = inputs.findIndex((input) => input.key === rest[2]);
+      return {
+        ...error,
+        loc: place === -1 ? ['body', kind, at] : ['body', kind, at, 'portions', place],
+      };
+    }
     const field =
       (first === 'line' || first === 'step') && typeof second === 'string' ? second : null;
     return {

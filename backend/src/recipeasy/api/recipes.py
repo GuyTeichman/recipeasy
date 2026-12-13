@@ -8,7 +8,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, Response, UploadFile
 from fastapi.responses import FileResponse
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 from recipeasy import photos
 from recipeasy.api.deps import Connection, DataDir
@@ -17,9 +17,18 @@ from recipeasy.domain.catalogue import ItemSize, Tag
 from recipeasy.domain.display import whole_servings
 from recipeasy.domain.errors import InvalidFieldError, NotFoundError
 from recipeasy.domain.names import name_key
+from recipeasy.domain.portions import portion_text, read_portion
 from recipeasy.domain.ranges import QuantityTextError, quantity_from_text
-from recipeasy.domain.recipe import IngredientLine, Recipe, Step, StepPhoto, quantity_given_by_text
-from recipeasy.domain.scaling import FlagReason, FlagTarget, ScaledTree, ScalingError, sub_recipe_factor
+from recipeasy.domain.recipe import IngredientLine, Portion, Recipe, Step, StepPhoto, quantity_given_by_text
+from recipeasy.domain.scaling import (
+    FlagReason,
+    FlagTarget,
+    ScaledTree,
+    ScalingError,
+    ScalingFlag,
+    overuse_flags,
+    sub_recipe_factor,
+)
 from recipeasy.repositories import recipes as repo
 from recipeasy.repositories import resolution as resolution_repo
 
@@ -193,6 +202,54 @@ def _factor(line: IngredientLine) -> float | None:
     return _significant(factor) if math.isfinite(factor) else None
 
 
+PortionKind = Literal['fraction', 'amount']
+
+
+class PortionIn(BaseModel):
+    """How much of one of the step's inputs it uses, as typed `text`: the one way in, so it is always read
+    against its line and converted to the line's unit.
+
+    The input is a line (`line`) or an earlier step (`step`), by its index in this body, and must be among
+    the step's `input_lines` or `input_steps`. An input with no portion uses the whole, or whatever is left.
+    """
+
+    model_config = ConfigDict(extra='forbid')
+
+    line: Index | None = Field(default=None, description='Index into `lines` of this body; one of `line` and `step`')
+    step: Index | None = Field(default=None, description='Index of an earlier step in `steps`')
+    text: QuantityText = Field(
+        description='As typed: a number alone is a fraction ("½", "1/3", at most 1); with a unit, an amount ("½ cup"), '
+        "converted to the line's unit (a step's output takes a fraction only)",
+    )
+
+    @model_validator(mode='after')
+    def _one_input_one_portion(self) -> 'PortionIn':
+        if (self.line is None) == (self.step is None):
+            raise ValueError('a portion names exactly one of line and step')
+        return self
+
+
+class PortionOut(BaseModel):
+    """How much of an input a step uses, as stored, and as text the step editor shows (and reads back)."""
+
+    kind: PortionKind
+    value: float = Field(description="A fraction (at most 1), or an amount in the line's own unit")
+    text: str = Field(description="'½', '120 g', '2 pieces' (of a bare count)")
+
+
+def portions_out(step: Step, lines: dict[str, IngredientLine]) -> dict[str, PortionOut]:
+    """A step's portions by input id, as a response gives them."""
+    return {
+        input_id: PortionOut(kind=portion.kind, value=portion.value, text=portion_text(portion, lines.get(input_id)))
+        for input_id, portion in step.portions
+    }
+
+
+PORTIONS_DESCRIPTION = (
+    "By input id (a line's or an earlier step's): how much of it the step uses. An input not listed uses the whole"
+)
+
+
 class StepIn(BaseModel):
     """A method step of a new recipe. Inputs are indexes into this same body's `lines` and `steps`."""
 
@@ -204,6 +261,9 @@ class StepIn(BaseModel):
     temperature_unit: Literal['C', 'F'] | None = None
     input_lines: list[Index] = Field(default_factory=list, description='Indexes into `lines` of this body')
     input_steps: list[Index] = Field(default_factory=list, description='Indexes of earlier steps in `steps`')
+    portions: list[PortionIn] = Field(
+        default_factory=list, description='How much of an input it uses, for inputs that take less than the whole'
+    )
 
 
 class StepReplace(StepIn):
@@ -215,6 +275,7 @@ class StepReplace(StepIn):
     temperature_unit: Literal['C', 'F'] | None
     input_lines: list[Index] = Field(description='Indexes into `lines` of this body')
     input_steps: list[Index] = Field(description='Indexes of earlier steps in `steps`')
+    portions: list[PortionIn] = Field(description='How much of an input it uses; [] for the whole of each')
 
 
 class StepPhotoOut(BaseModel):
@@ -243,6 +304,7 @@ class StepOut(BaseModel):
     temperature_unit: Literal['C', 'F'] | None
     input_line_ids: list[Id]
     input_step_ids: list[Id]
+    portions: dict[str, PortionOut] = Field(description=PORTIONS_DESCRIPTION)
     photos: list[StepPhotoOut] = Field(description='In display order; at most 6')
 
 
@@ -309,6 +371,7 @@ class RecipeIn(BaseModel):
                 temperature_unit=step.temperature_unit,
                 input_line_ids=_inputs(position, 'input_lines', step.input_lines, line_ids, len(line_ids)),
                 input_step_ids=_inputs(position, 'input_steps', step.input_steps, step_ids, position),
+                portions=_portions(position, step, lines, step_ids),
             )
             for position, (step_id, step) in enumerate(zip(step_ids, self.steps, strict=True))
         )
@@ -354,6 +417,28 @@ def _inputs(step: int, field: str, indexes: list[int], ids: list[str], limit: in
         if index in indexes[:k]:
             raise InvalidFieldError(('steps', step, field, k), f'{what} {index} is listed twice')
     return tuple(ids[index] for index in indexes)
+
+
+def _portions(
+    position: int, step: StepIn, lines: tuple[IngredientLine, ...], step_ids: list[str]
+) -> tuple[tuple[str, Portion], ...]:
+    """The step's portions by input id, in the order sent; typed text is read against its line.
+
+    Each must name one of the step's inputs; the domain checks the rest (one each, a fraction at most 1, ...).
+    """
+    portions = []
+    for k, portion in enumerate(step.portions):
+        loc = ('steps', position, 'portions', k)
+        if portion.line is not None:
+            if portion.line not in step.input_lines:
+                raise InvalidFieldError((*loc, 'line'), f'line {portion.line} is not an input of this step')
+            input_id, line = lines[portion.line].id, lines[portion.line]
+        else:
+            if portion.step not in step.input_steps:
+                raise InvalidFieldError((*loc, 'step'), f'step {portion.step} is not an input of this step')
+            input_id, line = step_ids[portion.step], None
+        portions.append((input_id, read_portion(portion.text, line, loc)))
+    return tuple(portions)
 
 
 class RecipeReplace(RecipeIn):
@@ -444,6 +529,10 @@ class RecipeOut(RecipeSummaryOut):
     notes: str | None
     lines: list[LineOut]
     steps: list[StepOut]
+    warnings: list['ScalingFlagOut'] = Field(
+        description='What saving allowed but a cook should check: portion_overused, on a line or a step whose '
+        'portions in the method add up to more than the whole'
+    )
 
     @classmethod
     def from_domain(cls, recipe: Recipe) -> 'RecipeOut':
@@ -452,6 +541,7 @@ class RecipeOut(RecipeSummaryOut):
         A stored quantity is sent as stored (scaled_by 1), so a client sending it back changes nothing.
         """
         summary = RecipeSummaryOut.from_domain(recipe)
+        lines = {line.id: line for line in recipe.lines}
         return cls(
             **dict(summary),
             source=recipe.source,
@@ -486,10 +576,12 @@ class RecipeOut(RecipeSummaryOut):
                     temperature_unit=step.temperature_unit,
                     input_line_ids=list(step.input_line_ids),
                     input_step_ids=list(step.input_step_ids),
+                    portions=portions_out(step, lines),
                     photos=step_photos_out(recipe.id, step),
                 )
                 for step in recipe.steps
             ],
+            warnings=[flag_out(flag) for flag in overuse_flags(recipe)],
         )
 
 
@@ -524,8 +616,17 @@ class ScalingFlagOut(BaseModel):
         'recipe: its yield in a counted or free-text unit is not whole, e.g. 2.5 layers). unknown_unit: the line was '
         'left unscaled. tin_size, step_needs_review: unchanged, but may not fit the new batch. '
         'unknown_sub_recipe_factor: on a sub-recipe line whose factor cannot be worked out, or with no quantity '
-        "('as needed') in a scaled recipe; that sub-recipe is shown unscaled"
+        "('as needed') in a scaled recipe; that sub-recipe is shown unscaled. portion_overused: the portions the "
+        'method takes of a line or a step add up to more than the whole (at any factor)'
     )
+
+
+def flag_out(flag: ScalingFlag) -> ScalingFlagOut:
+    """A domain flag as a response gives it."""
+    return ScalingFlagOut(target=flag.target, target_id=flag.target_id, reason=flag.reason)
+
+
+RecipeOut.model_rebuild()  # its warnings are flags, defined after it
 
 
 class ScaledRecipeOut(BaseModel):
@@ -561,7 +662,7 @@ class ScaledRecipeOut(BaseModel):
                     'measured_weight_g': _significant(recipe.measured_weight_g),
                 }
             ),
-            flags=[ScalingFlagOut(target=f.target, target_id=f.target_id, reason=f.reason) for f in tree.flags],
+            flags=[flag_out(f) for f in tree.flags],
             sub_recipes=[cls.from_domain(node) for node in tree.sub_recipes],
         )
 

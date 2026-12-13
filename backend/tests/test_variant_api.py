@@ -107,6 +107,14 @@ def replace_body(recipe, **changes):
             'temperature_unit': step['temperature_unit'],
             'input_lines': [line_index[i] for i in step['input_line_ids'] if i in line_index],
             'input_steps': [step_index[i] for i in step['input_step_ids']],
+            # Each portion as the text the response gives for it, by the index of its input (#76).
+            'portions': [
+                {'line': line_index[i], 'text': p['text']}
+                if i in line_index
+                else {'step': step_index[i], 'text': p['text']}
+                for i, p in step['portions'].items()
+                if i in line_index or i in step_index
+            ],
         }
         for step in recipe['steps']
     ]

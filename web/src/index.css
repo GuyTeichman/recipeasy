@@ -289,7 +289,8 @@ h1 {
   color: #8a1c12;
 }
 
-.scaled-banner {
+.scaled-banner,
+.save-notice {
   margin: 0 0 1rem;
   padding: 0.5rem 0.75rem;
   border-left: 4px solid var(--flag-border);
@@ -414,6 +415,23 @@ h3 {
 
 .step .muted {
   font-size: 0.875rem;
+}
+
+/* The portions a step uses, listed small under its text: "½ of Spelt flour (≈ 125 g)". */
+.portions {
+  margin: 0.25rem 0 0;
+  padding: 0;
+  font-size: 0.875rem;
+  list-style: none;
+}
+
+.portions li {
+  display: inline;
+}
+
+.portions li + li::before {
+  content: ' · ';
+  color: var(--muted);
 }
 
 /* Step photos: a row of square thumbnails under the step, each a button that enlarges it. */
@@ -881,6 +899,27 @@ h3 {
   margin: 0 0 0.5rem;
   padding: 0;
   border: none;
+}
+
+/* A step input: its checkbox, and once ticked, a small "how much" field beside it. */
+.input-choice {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0 0.5rem;
+  align-items: center;
+  margin-right: 1rem;
+}
+
+.input-choice .check {
+  margin-right: 0;
+}
+
+.portion input {
+  width: 7rem;
+}
+
+.portion .field-error {
+  flex-basis: 100%;
 }
 
 .tag-edit-list {

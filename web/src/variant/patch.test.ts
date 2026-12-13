@@ -51,6 +51,7 @@ function step(id: string, text: string, overrides: Partial<StepOut> = {}): StepO
     temperature_unit: null,
     input_line_ids: [],
     input_step_ids: [],
+    portions: {},
     photos: [],
     ...overrides,
   };
@@ -76,6 +77,7 @@ function shortbread(): RecipeOut {
     servings_high: 16,
     measured_weight_g: 450,
     photo_url: null,
+    warnings: [],
     tags: [{ id: 't-biscuit', name: 'Biscuit', kind: 'type' }],
     created_at: '2026-12-01T10:00:00Z',
     updated_at: '2026-12-01T10:00:00Z',
@@ -1112,5 +1114,229 @@ describe('servings and a measured weight (#111)', () => {
     });
     const draft = { ...initial, servingsLow: '8', servingsHigh: '16' };
     expect(diff(draft, { base, initial, previous: ops }).operations).toEqual([]);
+  });
+});
+
+describe('step portions (#76)', () => {
+  /** The shortbread with the creaming taking 50 g of the butter, and the bake half the creamed mix. */
+  function portioned(): RecipeOut {
+    const base = shortbread();
+    return {
+      ...base,
+      steps: [
+        {
+          ...base.steps[0]!,
+          portions: { 'l-butter': { kind: 'amount', value: 50, text: '50 g' } },
+        },
+        { ...base.steps[1]!, portions: { 's-cream': { kind: 'fraction', value: 0.5, text: '½' } } },
+      ],
+    };
+  }
+  const start = () => draftFromRecipe(portioned(), titles);
+  const portionDiff = (draft: RecipeDraft, overrides: Partial<DiffInput> = {}) =>
+    diff(draft, { base: portioned(), initial: start(), ...overrides });
+
+  it('sends an edited portion as the text typed, by the input’s id, for the server to read', () => {
+    const draft = editStep(start(), 's-cream', { portions: { 'l-butter': '60 g' } });
+    expect(portionDiff(draft).operations).toEqual([
+      {
+        op: 'replace_step',
+        step_id: 's-cream',
+        step: {
+          text: 'Cream the butter and sugar.',
+          input_line_ids: ['l-butter', 'l-sugar'],
+          portions: { 'l-butter': { text: '60 g' } },
+        },
+      },
+    ]);
+  });
+
+  it('makes nothing of portions typed back to the base’s, stray spaces aside', () => {
+    let draft = editStep(start(), 's-bake', { portions: { 's-cream': '⅓' } });
+    draft = editStep(draft, 's-bake', { portions: { 's-cream': ' ½ ' } });
+    expect(portionDiff(draft).operations).toEqual([]);
+  });
+
+  it('keeps the other portions of an edited step as their text, and leaves out a cleared one', () => {
+    // The bake's text changes; its half of the creamed mix stays, sent as the text the form shows.
+    const draft = editStep(start(), 's-bake', { text: 'Fold in the flour; bake 25 min.' });
+    expect(portionDiff(draft).operations).toEqual([
+      {
+        op: 'replace_step',
+        step_id: 's-bake',
+        step: {
+          text: 'Fold in the flour; bake 25 min.',
+          duration_s: 1500,
+          temperature: 160,
+          temperature_unit: 'C',
+          input_line_ids: ['l-flour'],
+          input_step_ids: ['s-cream'],
+          portions: { 's-cream': { text: '½' } },
+        },
+      },
+    ]);
+    // Cleared, the creaming takes the whole butter: no portions at all.
+    const cleared = editStep(start(), 's-cream', { portions: { 'l-butter': '' } });
+    expect(portionDiff(cleared).operations).toEqual([
+      {
+        op: 'replace_step',
+        step_id: 's-cream',
+        step: { text: 'Cream the butter and sugar.', input_line_ids: ['l-butter', 'l-sugar'] },
+      },
+    ]);
+  });
+
+  it('leaves out the portion of an input the step no longer uses', () => {
+    const draft = editStep(start(), 's-cream', { inputLineKeys: ['l-sugar'] });
+    expect(portionDiff(draft).operations).toEqual([
+      {
+        op: 'replace_step',
+        step_id: 's-cream',
+        step: { text: 'Cream the butter and sugar.', input_line_ids: ['l-sugar'] },
+      },
+    ]);
+  });
+
+  it('gives an added step’s portions of an added line and an earlier step by their ids', () => {
+    const begin = start();
+    const nibs = {
+      ...emptyLine(),
+      quantityText: '30 g',
+      unit: 'g',
+      item: { kind: 'ingredient' as const, id: 'i-nibs', name: 'nibs' },
+    };
+    const sprinkle = {
+      ...emptyStep(),
+      text: 'Sprinkle with nibs.',
+      inputLineKeys: [nibs.key],
+      inputStepKeys: ['s-cream'],
+      portions: { [nibs.key]: '10 g', 's-cream': '¼' },
+    };
+    const result = portionDiff({
+      ...begin,
+      lines: [...begin.lines, nibs],
+      steps: [...begin.steps, sprinkle],
+    });
+    expect(result.operations).toEqual([
+      {
+        op: 'add_line',
+        after_line_id: 'l-curd',
+        line: { id: 'n1', quantity_text: '30 g', unit: 'g', ingredient_id: 'i-nibs' },
+      },
+      {
+        op: 'add_step',
+        after_step_id: 's-bake',
+        step: {
+          id: 'n2',
+          text: 'Sprinkle with nibs.',
+          input_line_ids: ['n1'],
+          input_step_ids: ['s-cream'],
+          portions: { n1: { text: '10 g' }, 's-cream': { text: '¼' } },
+        },
+      },
+    ]);
+  });
+
+  /** A variant storing the creaming's portion of butter as 0.25 kg; resolved, it reads 250 g. */
+  function storedPortion() {
+    const base = portioned();
+    const ops: Operation[] = [
+      {
+        op: 'replace_step',
+        step_id: 's-cream',
+        step: {
+          text: 'Cream the butter and sugar.',
+          input_line_ids: ['l-butter', 'l-sugar'],
+          portions: { 'l-butter': { kind: 'amount', value: 0.25, unit: 'kg' } },
+        },
+      },
+    ];
+    const resolved: RecipeOut = {
+      ...base,
+      steps: [
+        {
+          ...base.steps[0]!,
+          portions: { 'l-butter': { kind: 'amount', value: 250, text: '250 g' } },
+        },
+        base.steps[1]!,
+      ],
+    };
+    const initial = draftFromResolved(resolved, titles, {
+      base,
+      operations: ops,
+      stale: new Set(),
+    });
+    return { base, ops, initial };
+  }
+
+  it('carries a stored step body with its portions exactly while the step is untouched', () => {
+    const { base, ops, initial } = storedPortion();
+    expect(diff(initial, { base, initial, previous: ops }).operations).toEqual(ops);
+    const lineEdited = editLine(initial, 'l-flour', { prepNote: 'sifted' });
+    const out = diff(lineEdited, { base, initial, previous: ops }).operations;
+    expect(out.filter((op) => op.op === 'replace_step')).toEqual(ops);
+  });
+
+  it('rebuilds a stored step from the text the form shows once the step is edited', () => {
+    const { base, ops, initial } = storedPortion();
+    const draft = editStep(initial, 's-cream', { text: 'Cream well.' });
+    expect(diff(draft, { base, initial, previous: ops }).operations).toEqual([
+      {
+        op: 'replace_step',
+        step_id: 's-cream',
+        step: {
+          text: 'Cream well.',
+          input_line_ids: ['l-butter', 'l-sugar'],
+          portions: { 'l-butter': { text: '250 g' } },
+        },
+      },
+    ]);
+  });
+
+  it('leaves a base step alone while untouched, though a rescale moved its portion', () => {
+    // Butter ×2: the creaming's 50 g of it resolves to 100 g, which the base step does not say.
+    const base = portioned();
+    const ops: Operation[] = [{ op: 'rescale_line', line_id: 'l-butter', factor: 2 }];
+    const resolved: RecipeOut = {
+      ...base,
+      lines: base.lines.map((l) =>
+        l.id === 'l-butter' ? { ...l, quantity: 200, normalised_quantity: 200, scaled_by: 2 } : l,
+      ),
+      steps: [
+        {
+          ...base.steps[0]!,
+          portions: { 'l-butter': { kind: 'amount', value: 100, text: '100 g' } },
+        },
+        base.steps[1]!,
+      ],
+    };
+    const initial = draftFromResolved(resolved, titles, {
+      base,
+      operations: ops,
+      stale: new Set(),
+    });
+    const draft = { ...initial, workTime: '25' };
+    // 25 min of work: 1500 s. No step operation: the rescale moves the base's portion itself.
+    expect(diff(draft, { base, initial, previous: ops }).operations).toEqual([
+      { op: 'rescale_line', line_id: 'l-butter', factor: 2 },
+      { op: 'set_meta', work_time_s: 1500 },
+    ]);
+  });
+
+  it('puts a 422 on a typed portion back on that input’s portion in the form', () => {
+    const draft = start();
+    expect(
+      variantErrorsToForm(
+        [
+          {
+            loc: ['body', 'operations', 0, 'step', 'portions', 'l-butter', 'text'],
+            msg: 'no amount',
+            type: 'x',
+          },
+        ],
+        ['steps.s-cream'],
+        draft,
+      ),
+    ).toEqual([{ loc: ['body', 'steps', 0, 'portions', 0], msg: 'no amount', type: 'x' }]);
   });
 });

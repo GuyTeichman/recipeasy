@@ -49,6 +49,7 @@ function step(id: string, text: string, overrides: Partial<StepOut> = {}): StepO
     temperature_unit: null,
     input_line_ids: [],
     input_step_ids: [],
+    portions: {},
     photos: [],
     ...overrides,
   };
@@ -75,6 +76,7 @@ function shortbread(): RecipeOut {
     created_at: '2026-01-01T00:00:00Z',
     updated_at: '2026-01-01T00:00:00Z',
     source: null,
+    warnings: [],
     notes: null,
     lines: [
       line('l-flour', 'flour', { quantity_text: '1 1/2 cups', quantity: 1.5, unit: 'cup' }),
@@ -269,6 +271,7 @@ describe('toRequest', () => {
       temperature_unit: 'C',
       input_lines: [0],
       input_steps: [0],
+      portions: [],
     });
   });
 
@@ -593,5 +596,102 @@ describe('mapServerErrors', () => {
       draftFromRecipe(shortbread()),
     );
     expect(errors).toEqual({ [FORM_ERROR]: 'No such line. Odd.' });
+  });
+});
+
+describe('step input portions', () => {
+  /** The shortbread with half the butter creamed, and a third of the creamed mix used to bake. */
+  function portioned(): RecipeOut {
+    const recipe = shortbread();
+    recipe.steps = [
+      step('s-cream', 'Cream half the butter with the sugar.', {
+        input_line_ids: ['l-butter', 'l-sugar'],
+        portions: { 'l-butter': { kind: 'fraction', value: 0.5, text: '½' } },
+      }),
+      step('s-bake', 'Add the flour and a third of the mix.', {
+        input_line_ids: ['l-flour'],
+        input_step_ids: ['s-cream'],
+        portions: {
+          's-cream': { kind: 'fraction', value: 1 / 3, text: '⅓' },
+          'l-flour': { kind: 'amount', value: 0.5, text: '0.5 cup' },
+        },
+      }),
+    ];
+    return recipe;
+  }
+
+  it('starts each portion from the text the server gives, by input key', () => {
+    const draft = draftFromRecipe(portioned());
+
+    expect(draft.steps.map((s) => s.portions)).toEqual([
+      { 'l-butter': '½' },
+      { 's-cream': '⅓', 'l-flour': '0.5 cup' },
+    ]);
+  });
+
+  it('sends the typed text of each used input, lines first, by index', () => {
+    const draft = draftFromRecipe(portioned());
+
+    expect(toRequest(draft).steps.map((s) => s.portions)).toEqual([
+      [{ line: 1, text: '½' }],
+      [
+        { line: 0, text: '0.5 cup' },
+        { step: 0, text: '⅓' },
+      ],
+    ]);
+  });
+
+  it('leaves out a blank portion and one of an input no longer used', () => {
+    const draft = draftFromRecipe(portioned());
+    const [cream, bake] = draft.steps;
+    const edited: RecipeDraft = {
+      ...draft,
+      steps: [
+        { ...cream!, portions: { 'l-butter': '  ' } },
+        { ...bake!, inputStepKeys: [] }, // its ⅓ of step 1 stays in the draft, but is not sent
+      ],
+    };
+
+    expect(toRequest(edited).steps.map((s) => s.portions)).toEqual([
+      [],
+      [{ line: 0, text: '0.5 cup' }],
+    ]);
+  });
+
+  it('drops the portions of a removed line or step', () => {
+    const after = removeStep(removeLine(draftFromRecipe(portioned()), 'l-flour'), 's-cream');
+
+    expect(after.steps.map((s) => s.portions)).toEqual([{}]);
+  });
+
+  it("places a server's error about a portion on that input's field", () => {
+    const draft = draftFromRecipe(portioned());
+
+    const errors = mapServerErrors(
+      [
+        {
+          loc: ['body', 'steps', 1, 'portions', 1, 'text'],
+          msg: "an earlier step's output has no amount; give a fraction",
+          type: 'value_error',
+        },
+        {
+          loc: ['body', 'steps', 1, 'portions', 0, 'text'],
+          msg: "'0.5 cup' is in 'cup', which can't be converted",
+          type: 'value_error',
+        },
+        {
+          loc: ['body', 'steps', 0, 'portions', 5],
+          msg: 'no such portion',
+          type: 'value_error',
+        },
+      ],
+      draft,
+    );
+
+    expect(errors).toEqual({
+      'steps.s-bake.portion.s-cream': "An earlier step's output has no amount; give a fraction.",
+      'steps.s-bake.portion.l-flour': "'0.5 cup' is in 'cup', which can't be converted.",
+      'steps.s-cream': 'No such portion.',
+    });
   });
 });

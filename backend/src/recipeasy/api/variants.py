@@ -25,6 +25,7 @@ from recipeasy.api.deps import Connection
 from recipeasy.api.errors import CONFLICT, NOT_FOUND
 from recipeasy.api.recipe_view import Factor, RecipeView, YieldAmount, build_view
 from recipeasy.api.recipes import Id, Name, RecipeOut
+from recipeasy.api.variant_portions import OperationIn, stored_operations
 from recipeasy.domain.display import DisplayPreference
 from recipeasy.domain.patch import Operation, StaleReason
 from recipeasy.domain.variant import Variant, VariantStatus
@@ -37,7 +38,9 @@ router = APIRouter(prefix='/api/recipes/{recipe_id}/variants', tags=['variants']
 
 OPERATIONS_DESCRIPTION = (
     'The patch, applied in order: each operation targets a line, step or tag of the base by its id. Lines and '
-    'steps an operation adds carry a new lowercase uuid the client mints'
+    "steps an operation adds carry a new lowercase uuid the client mints. A step body's portion may be sent as "
+    'typed text ({"text": "½ cup"}): it is read against the line as the operations before it leave it, and '
+    'stored as {kind, value, unit}'
 )
 STATUS_DESCRIPTION = (
     "'needs_review' while an operation is stale (its target gone since a base edit; derived diet and allergen tags "
@@ -51,13 +54,13 @@ class VariantIn(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
     name: Name = Field(description="Unique among the recipe's variants, compared by name key")
-    operations: list[Operation] = Field(default_factory=list, description=OPERATIONS_DESCRIPTION)
+    operations: list[OperationIn] = Field(default_factory=list, description=OPERATIONS_DESCRIPTION)
 
 
 class VariantReplace(VariantIn):
     """The full replacement for a variant (PUT): both fields are required."""
 
-    operations: list[Operation] = Field(description=OPERATIONS_DESCRIPTION)
+    operations: list[OperationIn] = Field(description=OPERATIONS_DESCRIPTION)
 
 
 class VariantOut(BaseModel):
@@ -166,11 +169,19 @@ def create_variant(conn: Connection, recipe_id: str, body: VariantIn) -> Variant
     422 at an operation whose target the base does not have, or a `remove_tag` that changes nothing; 409 if the
     name is taken.
     """
-    variant = Variant(id=str(uuid.uuid4()), base_recipe_id=recipe_id, name=body.name, operations=tuple(body.operations))
     with db.transaction(conn):
+        operations = _stored_operations(conn, recipe_id, body.operations)
+        variant = Variant(id=str(uuid.uuid4()), base_recipe_id=recipe_id, name=body.name, operations=operations)
         stored = repo.create_variant(conn, variant)
         variant_review.check_save(conn, stored, previous=None)
     return VariantOut.from_domain(stored)
+
+
+def _stored_operations(conn: Connection, recipe_id: str, operations: list[OperationIn]) -> tuple[Operation, ...]:
+    """The operations as stored, typed portions read (see `variant_portions`); the base is read only for those."""
+    return stored_operations(
+        operations, lambda: (recipe_repo.get_recipe(conn, recipe_id), resolution_repo.library(conn))
+    )
 
 
 @router.get('/{variant_id}', responses=NOT_FOUND | CONFLICT, **_AS_STORED)
@@ -189,9 +200,8 @@ def update_variant(conn: Connection, recipe_id: str, variant_id: str, body: Vari
     """
     with db.transaction(conn):
         stored = repo.get_variant(conn, variant_id, base_recipe_id=recipe_id)
-        variant = Variant(
-            id=stored.id, base_recipe_id=stored.base_recipe_id, name=body.name, operations=tuple(body.operations)
-        )
+        operations = _stored_operations(conn, recipe_id, body.operations)
+        variant = Variant(id=stored.id, base_recipe_id=stored.base_recipe_id, name=body.name, operations=operations)
         updated = repo.update_variant(conn, variant)
         variant_review.check_save(conn, updated, previous=stored)
     return VariantOut.from_domain(updated)

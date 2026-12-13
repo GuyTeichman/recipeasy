@@ -50,6 +50,8 @@ export const NewStepTemperatureUnit = {
   F: 'F',
 } as const;
 
+export type NewStepPortions = { [key: string]: unknown };
+
 /**
  * A step a patch adds, with the id the app minted for it.
  */
@@ -62,6 +64,7 @@ export interface NewStep {
   input_line_ids?: string[];
   /** @items.pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ */
   input_step_ids?: string[];
+  portions?: NewStepPortions;
   /** @pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ */
   id: string;
 }
@@ -73,6 +76,46 @@ export interface AddStep {
   op: 'add_step';
   after_step_id: string | null;
   step: NewStep;
+}
+
+export type NewStepInTemperatureUnit =
+  (typeof NewStepInTemperatureUnit)[keyof typeof NewStepInTemperatureUnit] | null;
+
+export const NewStepInTemperatureUnit = {
+  C: 'C',
+  F: 'F',
+} as const;
+
+/**
+ * By input id: how much of it the step uses, as stored or as typed text. An input not in it uses the whole
+ */
+export type NewStepInPortions = { [key: string]: unknown };
+
+/**
+ * A step a patch adds, with the id the app minted for it.
+ */
+export interface NewStepIn {
+  text: string;
+  duration_s?: number | null;
+  temperature?: number | null;
+  temperature_unit?: NewStepInTemperatureUnit;
+  /** @items.pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ */
+  input_line_ids?: string[];
+  /** @items.pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ */
+  input_step_ids?: string[];
+  /** By input id: how much of it the step uses, as stored or as typed text. An input not in it uses the whole */
+  portions?: NewStepInPortions;
+  /** @pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ */
+  id: string;
+}
+
+/**
+ * Add a step after another one, or first when `after_step_id` is null.
+ */
+export interface AddStepIn {
+  op: 'add_step';
+  after_step_id: string | null;
+  step: NewStepIn;
 }
 
 /**
@@ -175,6 +218,7 @@ export const FlagReason = {
   tin_size: 'tin_size',
   step_needs_review: 'step_needs_review',
   unknown_sub_recipe_factor: 'unknown_sub_recipe_factor',
+  portion_overused: 'portion_overused',
 } as const;
 
 /**
@@ -411,6 +455,26 @@ export const StepViewTemperatureUnit = {
   F: 'F',
 } as const;
 
+export type PortionViewKind = (typeof PortionViewKind)[keyof typeof PortionViewKind];
+
+export const PortionViewKind = {
+  fraction: 'fraction',
+  amount: 'amount',
+} as const;
+
+/**
+ * How much of an input a step uses, ready to show: "½ of the jam (≈ 300 g)", "120 ml of the milk".
+ */
+export interface PortionView {
+  kind: PortionViewKind;
+  /** A fraction, or an amount in the line's own unit, scaled with it */
+  value: number;
+  /** A fraction ('½', 'all'), or an amount in the chosen units ('120 ml') */
+  text: string;
+  /** For a fraction of a measured line: the amount it comes to, in the chosen units ('300 g'); null for a step's output, an unmeasured line, or a multiple of a sub-recipe */
+  amount_text: string | null;
+}
+
 /**
  * A photo of a step: where to GET it, and its caption.
  */
@@ -421,6 +485,11 @@ export interface StepPhotoOut {
   url: string;
   caption: string | null;
 }
+
+/**
+ * By input id (a line's or an earlier step's); an input not listed uses the whole
+ */
+export type StepViewPortions = { [key: string]: PortionView };
 
 /**
  * A method step as written, with its scaling flags.
@@ -434,6 +503,8 @@ export interface StepView {
   temperature_unit: StepViewTemperatureUnit;
   input_line_ids: string[];
   input_step_ids: string[];
+  /** By input id (a line's or an earlier step's); an input not listed uses the whole */
+  portions: StepViewPortions;
   /** In display order, as on the recipe */
   photos: StepPhotoOut[];
   flags: FlagReason[];
@@ -486,6 +557,74 @@ export interface LineView {
   sub_recipe: SubRecipeView | null;
 }
 
+export type PortionBodyKind = (typeof PortionBodyKind)[keyof typeof PortionBodyKind];
+
+export const PortionBodyKind = {
+  fraction: 'fraction',
+  amount: 'amount',
+} as const;
+
+/**
+ * How much of an input a step uses (#76): a fraction (at most 1), or an amount in a named unit.
+ *
+ * An amount names its `unit` (null: a bare count), so a later change to the line's unit in the base or
+ * the patch can never make 120 g read as 120 ml. It is put in the line's unit when the patch is applied.
+ */
+export interface PortionBody {
+  kind: PortionBodyKind;
+  /** @exclusiveMinimum 0 */
+  value: number;
+  unit?: string | null;
+}
+
+/**
+ * How much of one of the step's inputs it uses, as typed `text`: the one way in, so it is always read
+ * against its line and converted to the line's unit.
+ *
+ * The input is a line (`line`) or an earlier step (`step`), by its index in this body, and must be among
+ * the step's `input_lines` or `input_steps`. An input with no portion uses the whole, or whatever is left.
+ */
+export interface PortionIn {
+  /** Index into `lines` of this body; one of `line` and `step` */
+  line?: number | null;
+  /** Index of an earlier step in `steps` */
+  step?: number | null;
+  /**
+   * As typed: a number alone is a fraction ("½", "1/3", at most 1); with a unit, an amount ("½ cup"), converted to the line's unit (a step's output takes a fraction only)
+   * @maxLength 200
+   */
+  text: string;
+}
+
+export type PortionOutKind = (typeof PortionOutKind)[keyof typeof PortionOutKind];
+
+export const PortionOutKind = {
+  fraction: 'fraction',
+  amount: 'amount',
+} as const;
+
+/**
+ * How much of an input a step uses, as stored, and as text the step editor shows (and reads back).
+ */
+export interface PortionOut {
+  kind: PortionOutKind;
+  /** A fraction (at most 1), or an amount in the line's own unit */
+  value: number;
+  /** '½', '120 g', '2 pieces' (of a bare count) */
+  text: string;
+}
+
+/**
+ * A portion as typed: read against its line when the variant is saved, and stored as `{kind, value, unit}`.
+ */
+export interface PortionTextIn {
+  /**
+   * As typed: a number alone is a fraction ("½", "1/3", at most 1); with a unit, an amount ("½ cup"), read against the line as the operations before this one leave it (a step's output takes a fraction only)
+   * @maxLength 200
+   */
+  text: string;
+}
+
 /**
  * What a line with this typed text and no `quantity` would store, or why it can't be saved.
  */
@@ -522,6 +661,8 @@ export interface StepIn {
    * @items.minimum 0
    */
   input_steps?: number[];
+  /** How much of an input it uses, for inputs that take less than the whole */
+  portions?: PortionIn[];
 }
 
 export type TagInKind = (typeof TagInKind)[keyof typeof TagInKind];
@@ -598,6 +739,11 @@ export const StepOutTemperatureUnit = {
 } as const;
 
 /**
+ * By input id (a line's or an earlier step's): how much of it the step uses. An input not listed uses the whole
+ */
+export type StepOutPortions = { [key: string]: PortionOut };
+
+/**
  * A stored method step; its inputs are line and step ids.
  */
 export interface StepOut {
@@ -609,8 +755,21 @@ export interface StepOut {
   temperature_unit: StepOutTemperatureUnit;
   input_line_ids: string[];
   input_step_ids: string[];
+  /** By input id (a line's or an earlier step's): how much of it the step uses. An input not listed uses the whole */
+  portions: StepOutPortions;
   /** In display order; at most 6 */
   photos: StepPhotoOut[];
+}
+
+/**
+ * One scaled value a cook should review; `target_id` is the id of the line, step or recipe it is on.
+ */
+export interface ScalingFlagOut {
+  target: FlagTarget;
+  /** A lowercase uuid */
+  target_id: string;
+  /** fractional_count, leavening, unreadable_range: scaled, but check it (fractional_count on the recipe: its yield in a counted or free-text unit is not whole, e.g. 2.5 layers). unknown_unit: the line was left unscaled. tin_size, step_needs_review: unchanged, but may not fit the new batch. unknown_sub_recipe_factor: on a sub-recipe line whose factor cannot be worked out, or with no quantity ('as needed') in a scaled recipe; that sub-recipe is shown unscaled. portion_overused: the portions the method takes of a line or a step add up to more than the whole (at any factor) */
+  reason: FlagReason;
 }
 
 /**
@@ -643,6 +802,8 @@ export interface RecipeOut {
   notes: string | null;
   lines: LineOut[];
   steps: StepOut[];
+  /** What saving allowed but a cook should check: portion_overused, on a line or a step whose portions in the method add up to more than the whole */
+  warnings: ScalingFlagOut[];
 }
 
 export type StepReplaceTemperatureUnit =
@@ -671,6 +832,8 @@ export interface StepReplace {
    * @items.minimum 0
    */
   input_steps: number[];
+  /** How much of an input it uses; [] for the whole of each */
+  portions: PortionIn[];
   /** The step's stored id to keep it; leave out for a new step */
   id?: string | null;
 }
@@ -819,8 +982,13 @@ export const StepBodyTemperatureUnit = {
   F: 'F',
 } as const;
 
+export type StepBodyPortions = { [key: string]: unknown };
+
 /**
  * A method step's fields as a patch stores them; inputs are line ids and earlier step ids.
+ *
+ * `portions` maps an input's id to the portion of it the step uses; an input not in it uses the whole.
+ * Added to v1 before its release (#76), so a step stored without it still parses.
  */
 export interface StepBody {
   text: string;
@@ -831,6 +999,7 @@ export interface StepBody {
   input_line_ids?: string[];
   /** @items.pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ */
   input_step_ids?: string[];
+  portions?: StepBodyPortions;
 }
 
 /**
@@ -841,6 +1010,45 @@ export interface ReplaceStep {
   /** @pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ */
   step_id: string;
   step: StepBody;
+}
+
+export type StepBodyInTemperatureUnit =
+  (typeof StepBodyInTemperatureUnit)[keyof typeof StepBodyInTemperatureUnit] | null;
+
+export const StepBodyInTemperatureUnit = {
+  C: 'C',
+  F: 'F',
+} as const;
+
+/**
+ * By input id: how much of it the step uses, as stored or as typed text. An input not in it uses the whole
+ */
+export type StepBodyInPortions = { [key: string]: unknown };
+
+/**
+ * A step body as sent: each portion stored as `{kind, value, unit}`, or typed as `{text}`.
+ */
+export interface StepBodyIn {
+  text: string;
+  duration_s?: number | null;
+  temperature?: number | null;
+  temperature_unit?: StepBodyInTemperatureUnit;
+  /** @items.pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ */
+  input_line_ids?: string[];
+  /** @items.pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ */
+  input_step_ids?: string[];
+  /** By input id: how much of it the step uses, as stored or as typed text. An input not in it uses the whole */
+  portions?: StepBodyInPortions;
+}
+
+/**
+ * Replace a step's fields whole; it keeps its id and position.
+ */
+export interface ReplaceStepIn {
+  op: 'replace_step';
+  /** @pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ */
+  step_id: string;
+  step: StepBodyIn;
 }
 
 /**
@@ -855,17 +1063,6 @@ export interface RescaleLine {
    * @maximum 1000
    */
   factor: number;
-}
-
-/**
- * One scaled value a cook should review; `target_id` is the id of the line, step or recipe it is on.
- */
-export interface ScalingFlagOut {
-  target: FlagTarget;
-  /** A lowercase uuid */
-  target_id: string;
-  /** fractional_count, leavening, unreadable_range: scaled, but check it (fractional_count on the recipe: its yield in a counted or free-text unit is not whole, e.g. 2.5 layers). unknown_unit: the line was left unscaled. tin_size, step_needs_review: unchanged, but may not fit the new batch. unknown_sub_recipe_factor: on a sub-recipe line whose factor cannot be worked out, or with no quantity ('as needed') in a scaled recipe; that sub-recipe is shown unscaled */
-  reason: FlagReason;
 }
 
 /**
@@ -922,6 +1119,7 @@ export const StaleReason = {
   not_a_sub_recipe_line: 'not_a_sub_recipe_line',
   not_a_variant_of_the_sub_recipe: 'not_a_variant_of_the_sub_recipe',
   input_not_earlier: 'input_not_earlier',
+  amount_not_convertible: 'amount_not_convertible',
   out_of_range: 'out_of_range',
 } as const;
 
@@ -990,15 +1188,15 @@ export interface UnitOut {
 export interface VariantIn {
   /** Unique among the recipe's variants, compared by name key */
   name: string;
-  /** The patch, applied in order: each operation targets a line, step or tag of the base by its id. Lines and steps an operation adds carry a new lowercase uuid the client mints */
+  /** The patch, applied in order: each operation targets a line, step or tag of the base by its id. Lines and steps an operation adds carry a new lowercase uuid the client mints. A step body's portion may be sent as typed text ({"text": "½ cup"}): it is read against the line as the operations before it leave it, and stored as {kind, value, unit} */
   operations?: (
     | ReplaceLine
     | AddLine
     | RemoveLine
     | RescaleLine
     | SwitchSubVariant
-    | ReplaceStep
-    | AddStep
+    | ReplaceStepIn
+    | AddStepIn
     | RemoveStep
     | AddTag
     | RemoveTag
@@ -1072,15 +1270,15 @@ export interface VariantRef {
 export interface VariantReplace {
   /** Unique among the recipe's variants, compared by name key */
   name: string;
-  /** The patch, applied in order: each operation targets a line, step or tag of the base by its id. Lines and steps an operation adds carry a new lowercase uuid the client mints */
+  /** The patch, applied in order: each operation targets a line, step or tag of the base by its id. Lines and steps an operation adds carry a new lowercase uuid the client mints. A step body's portion may be sent as typed text ({"text": "½ cup"}): it is read against the line as the operations before it leave it, and stored as {kind, value, unit} */
   operations: (
     | ReplaceLine
     | AddLine
     | RemoveLine
     | RescaleLine
     | SwitchSubVariant
-    | ReplaceStep
-    | AddStep
+    | ReplaceStepIn
+    | AddStepIn
     | RemoveStep
     | AddTag
     | RemoveTag

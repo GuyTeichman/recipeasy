@@ -53,6 +53,7 @@ function flapjack(): RecipeDraft {
         temperatureUnit: 'C',
         inputLineKeys: ['l-syrup'],
         inputStepKeys: [],
+        portions: {},
       },
       {
         key: 's-mix',
@@ -63,6 +64,7 @@ function flapjack(): RecipeDraft {
         temperatureUnit: 'C',
         inputLineKeys: ['l-oats'],
         inputStepKeys: ['s-melt'],
+        portions: {},
       },
     ],
   };
@@ -671,6 +673,76 @@ describe('RecipeForm: sub-recipe lines', () => {
       "Could not save: 'Hazelnut sponge' already contains 'Layer cake', so it cannot be a " +
         "sub-recipe of 'Layer cake'",
     );
+  });
+});
+
+describe('step input portions', () => {
+  it('gives each used input a "how much" field and sends what is typed', async () => {
+    const onSubmit = renderForm(flapjack());
+    const mix = screen.getByRole('listitem', { name: 'Step 2' });
+    // Only used inputs have one: the syrup is not used by step 2.
+    expect(within(mix).queryByRole('textbox', { name: /How much of .*golden syrup/ })).toBeNull();
+
+    fireEvent.change(within(mix).getByRole('textbox', { name: 'How much of 200 g oats' }), {
+      target: { value: '½' },
+    });
+    fireEvent.change(within(mix).getByRole('textbox', { name: 'How much of step 1' }), {
+      target: { value: '1/3' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+    expect(saved(onSubmit).steps.map((s) => s.portions)).toEqual([
+      [],
+      [
+        { line: 0, text: '½' },
+        { step: 0, text: '1/3' },
+      ],
+    ]);
+  });
+
+  it('a newly ticked input gets a field, and an unticked one loses it', () => {
+    renderForm(flapjack());
+    const mix = screen.getByRole('listitem', { name: 'Step 2' });
+
+    fireEvent.click(within(mix).getByRole('checkbox', { name: /golden syrup/ }));
+    expect(within(mix).getByRole('textbox', { name: /How much of .*golden syrup/ })).toHaveValue(
+      '',
+    );
+    fireEvent.click(within(mix).getByRole('checkbox', { name: '200 g oats' }));
+    expect(within(mix).queryByRole('textbox', { name: 'How much of 200 g oats' })).toBeNull();
+  });
+
+  it("shows the server's refusal of a portion on its field, and clears it on typing", async () => {
+    const onSubmit = vi.fn<Submit>(async () => {
+      throw Object.assign(new Error(), {
+        status: 422,
+        info: {
+          detail: [
+            {
+              type: 'value_error',
+              loc: ['body', 'steps', 1, 'portions', 0, 'text'],
+              msg: "'½ cup' is in 'cup', which can't be converted to the line's unit (g) without guessing",
+            },
+          ],
+        },
+      });
+    });
+    const draft = flapjack();
+    draft.steps[1] = { ...draft.steps[1]!, portions: { 'l-oats': '½ cup' } };
+    renderForm(draft, onSubmit);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    const field = await screen.findByRole('textbox', { name: 'How much of 200 g oats' });
+    await waitFor(() => expect(field).toHaveAttribute('aria-invalid', 'true'));
+    expect(field).toHaveAccessibleDescription(
+      "'½ cup' is in 'cup', which can't be converted to the line's unit (g) without guessing.",
+    );
+    // On the field only, not repeated at the foot of the step.
+    expect(screen.getAllByText(/can't be converted/)).toHaveLength(1);
+
+    fireEvent.change(field, { target: { value: '50 g' } });
+    expect(field).not.toHaveAttribute('aria-invalid');
   });
 });
 

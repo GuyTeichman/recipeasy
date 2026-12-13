@@ -161,6 +161,17 @@ export function describeStale(stale: StaleOperationOut, names: Names): string {
     if (missing === op.line.sub_recipe_id) {
       return end(`Uses a recipe that has been deleted, in ${where}`);
     }
+    // A step's amount of the line must follow it to its new unit (#76), and stay an amount.
+    if (op.op === 'replace_line' && reason === 'amount_not_convertible') {
+      return end(
+        `Changes the line ${quoted}, but a step takes an amount of it that cannot be put in its new unit`,
+      );
+    }
+    if (op.op === 'replace_line' && reason === 'out_of_range') {
+      return end(
+        `Changes the line ${quoted}, but a step’s amount of it would then be too large or too small`,
+      );
+    }
     if (op.op === 'replace_line') return end(`Changes a line the base no longer has, to ${quoted}`);
     if (reason === 'already_present') {
       return end(`Adds ${quoted}, but the base already has a line with the same id`);
@@ -190,6 +201,15 @@ export function describeStale(stale: StaleOperationOut, names: Names): string {
       const target = op.op === 'replace_step' ? op.step_id : op.after_step_id;
       if (reason === 'already_present') {
         return end(`Adds the step ${quoted}, but the base already has a step with the same id`);
+      }
+      if (reason === 'amount_not_convertible' || reason === 'out_of_range') {
+        const amount =
+          reason === 'out_of_range'
+            ? 'an amount of a line that would be too large or too small'
+            : 'an amount of a line that cannot be put in the line’s unit';
+        return op.op === 'replace_step'
+          ? end(`Changes the step ${quoted} to take ${amount}`)
+          : end(`Adds the step ${quoted}, taking ${amount}`);
       }
       if (reason === 'input_not_earlier') {
         return op.op === 'replace_step'

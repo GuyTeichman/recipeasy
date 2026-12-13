@@ -18,7 +18,8 @@ silently left alone:
   ``ingredient.leavening``), never guessed from the line's name. The list is a required argument
   so a caller cannot skip the check by omission;
 - the tin size, which stays as written;
-- every step, which stays as written: times, heat and pan sizes may live only in its text;
+- every step, which stays as written: times, heat and pan sizes may live only in its text (an amount
+  a step takes of a line, "reserve 120 g", scales with the line; a fraction of it stays that fraction);
 - a quantity in a unit the table does not know ("2 cans"), which is left unchanged, since a
   free-text unit may or may not be proportional.
 
@@ -47,11 +48,14 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Protocol
 
+from recipeasy.domain.portions import overused_inputs
 from recipeasy.domain.ranges import scaled_low_end
 from recipeasy.domain.recipe import (
     MULTIPLE_UNIT,
     IngredientLine,
+    Portion,
     Recipe,
+    Step,
     asks_for_multiple,
     names_yield_unit,
     takes_multiple,
@@ -73,6 +77,7 @@ __all__ = [
     'ScalingFlag',
     'SubRecipeCycleError',
     'TreeWalk',
+    'overuse_flags',
     'scale',
     'scale_resolved',
     'scale_to_yield',
@@ -128,6 +133,9 @@ class FlagReason(StrEnum):
     # On a sub-recipe line: no factor can be worked out from it (or it has no quantity, and its recipe is
     # scaled), so its sub-recipe is shown unscaled
     UNKNOWN_SUB_RECIPE_FACTOR = 'unknown_sub_recipe_factor'
+    # On a line, or a step's output: the portions the method takes of it add up to more than the whole
+    # (past 1%). Not about scaling, and flagged at any factor, unscaled too
+    PORTION_OVERUSED = 'portion_overused'
 
 
 @dataclass(frozen=True)
@@ -243,9 +251,17 @@ def scale(recipe: Recipe, factor: float, *, leavening_ingredient_ids: Collection
     if recipe.tin_size is not None:
         flags.append(ScalingFlag(FlagTarget.RECIPE, recipe.id, FlagReason.TIN_SIZE))
     flags.extend(ScalingFlag(FlagTarget.STEP, step.id, FlagReason.STEP_NEEDS_REVIEW) for step in recipe.steps)
+    # Each line's own ratio, not the factor: a line left unscaled (a free-text unit) keeps its amounts too.
+    ratios = {
+        old.id: new.quantity / old.quantity
+        for old, new in zip(recipe.lines, lines, strict=True)
+        if old.quantity is not None and new.quantity is not None
+    }
+    steps = tuple(_scale_portions(step, ratios) for step in recipe.steps)
     scaled = replace(
         recipe,
         lines=tuple(lines),
+        steps=steps,
         yield_quantity=yield_quantity,
         # Kept as the arithmetic gives them (12.5 servings): display rounds servings down, never up.
         servings_low=_scaled(recipe.servings_low, factor),
@@ -257,6 +273,27 @@ def scale(recipe: Recipe, factor: float, *, leavening_ingredient_ids: Collection
 
 def _scaled(value: float | None, factor: float) -> float | None:
     return None if value is None else _in_range(value * factor)
+
+
+def _scale_portions(step: Step, ratios: dict[str, float]) -> Step:
+    """The step with each amount it takes of a line scaled by that line's ratio; a fraction stays the same share."""
+    if not any(portion.kind == 'amount' for _, portion in step.portions):
+        return step
+    portions = tuple(
+        (input_id, Portion('amount', _in_range(portion.value * ratios.get(input_id, 1.0))))
+        if portion.kind == 'amount'
+        else (input_id, portion)
+        for input_id, portion in step.portions
+    )
+    return replace(step, portions=portions)
+
+
+def overuse_flags(recipe: Recipe) -> list[ScalingFlag]:
+    """A flag on each line and step output whose portions add up to more than the whole."""
+    lines, steps = overused_inputs(recipe)
+    return [ScalingFlag(FlagTarget.LINE, line_id, FlagReason.PORTION_OVERUSED) for line_id in lines] + [
+        ScalingFlag(FlagTarget.STEP, step_id, FlagReason.PORTION_OVERUSED) for step_id in steps
+    ]
 
 
 def _is_counted_yield(unit: str | None) -> bool:
@@ -515,6 +552,8 @@ def _scale_node(node: RecipeNode, factor: float | None, leavening_ids: Collectio
                         f'the factor for sub-recipe {subs[line.id].recipe.title!r} is out of range ({child_factor!r})'
                     )
         nodes.append(_scale_node(subs[line.id], child_factor, leavening_ids))
+    # On the recipe as resolved (a variant's own steps included), whatever the factor: over-use is wrong unscaled too.
+    flags.extend(overuse_flags(recipe))
     return ScaledTree(node.line_id, scaled, factor, _in_recipe_order(flags, lines), tuple(nodes), node.variant_id)
 
 

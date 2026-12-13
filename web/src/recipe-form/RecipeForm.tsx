@@ -127,6 +127,13 @@ const SHOWN_FIELDS: Record<'lines' | 'steps' | 'tags', string[]> = {
   tags: ['name'],
 };
 
+/** Whether an item's field has an input of its own; a step's portions do ("portion.<input key>"). */
+function shownField(section: 'lines' | 'steps' | 'tags', field: string): boolean {
+  return (
+    SHOWN_FIELDS[section].includes(field) || (section === 'steps' && field.startsWith('portion.'))
+  );
+}
+
 /**
  * The recipe editor: every field, ingredient lines and steps that can be added, removed and moved,
  * and errors shown on the inputs they concern. It fetches nothing; the page passes in the starting
@@ -321,6 +328,29 @@ export function RecipeForm({
     return words.length > 0 ? words.join(' ') : `Line ${index + 1}`;
   };
 
+  /** The "how much" field beside an input the step uses; blank is the whole. */
+  const portionField = (step: StepDraft, inputKey: string, name: string) => {
+    const path = `steps.${step.key}.portion.${inputKey}`;
+    return (
+      <span className="portion">
+        <input
+          type="text"
+          {...field(path)}
+          aria-label={`How much of ${name}`}
+          placeholder="how much?"
+          value={step.portions[inputKey] ?? ''}
+          onChange={(event) =>
+            updateStep(
+              step.key,
+              { portions: { ...step.portions, [inputKey]: event.target.value } },
+              `portion.${inputKey}`,
+            )
+          }
+        />
+        {errorFor(path)}
+      </span>
+    );
+  };
   const weighNudge = wantsMeasuredWeight(draft, units);
 
   const unplaced = Object.entries(errors).filter(([path]) => {
@@ -337,7 +367,7 @@ export function RecipeForm({
       .filter(
         ([p]) =>
           p === path ||
-          (p.startsWith(`${path}.`) && !SHOWN_FIELDS[section].includes(p.slice(path.length + 1))),
+          (p.startsWith(`${path}.`) && !shownField(section, p.slice(path.length + 1))),
       )
       .map(([, message]) => message);
     return messages.length > 0 ? (
@@ -707,7 +737,12 @@ export function RecipeForm({
                 {(draft.lines.length > 0 || stepChoices.length > 0) && (
                   <StepInputs
                     count={step.inputLineKeys.length + step.inputStepKeys.length}
-                    hasError={`${path}.input_lines` in errors || `${path}.input_steps` in errors}
+                    hasError={Object.keys(errors).some(
+                      (p) =>
+                        p === `${path}.input_lines` ||
+                        p === `${path}.input_steps` ||
+                        p.startsWith(`${path}.portion.`),
+                    )}
                   >
                     <fieldset
                       id={inputId(`${path}.input_lines`)}
@@ -715,26 +750,34 @@ export function RecipeForm({
                       aria-describedby={describedBy(`${path}.input_lines`)}
                     >
                       <legend className="sr-only">Ingredients {label} uses</legend>
-                      {draft.lines.map((line, lineIndex) => (
-                        <label key={line.key} className="check">
-                          <input
-                            type="checkbox"
-                            checked={step.inputLineKeys.includes(line.key)}
-                            onChange={(event) =>
-                              updateStep(
-                                step.key,
-                                {
-                                  inputLineKeys: event.target.checked
-                                    ? [...step.inputLineKeys, line.key]
-                                    : step.inputLineKeys.filter((k) => k !== line.key),
-                                },
-                                'input_lines',
-                              )
-                            }
-                          />
-                          {lineLabel(line, lineIndex)}
-                        </label>
-                      ))}
+                      {draft.lines.map((line, lineIndex) => {
+                        const used = step.inputLineKeys.includes(line.key);
+                        const name = lineLabel(line, lineIndex);
+                        return (
+                          <div key={line.key} className="input-choice">
+                            <label className="check">
+                              <input
+                                type="checkbox"
+                                checked={used}
+                                onChange={(event) =>
+                                  updateStep(
+                                    step.key,
+                                    {
+                                      inputLineKeys: event.target.checked
+                                        ? [...step.inputLineKeys, line.key]
+                                        : step.inputLineKeys.filter((k) => k !== line.key),
+                                    },
+                                    'input_lines',
+                                    `portion.${line.key}`,
+                                  )
+                                }
+                              />
+                              {name}
+                            </label>
+                            {used && portionField(step, line.key, name)}
+                          </div>
+                        );
+                      })}
                     </fieldset>
                     {errorFor(`${path}.input_lines`)}
                     {stepChoices.length > 0 && (
@@ -746,31 +789,36 @@ export function RecipeForm({
                         <legend className="sr-only">Earlier steps {label} uses</legend>
                         {stepChoices.map((choice) => {
                           const number = draft.steps.indexOf(choice) + 1;
+                          const used = step.inputStepKeys.includes(choice.key);
                           return (
-                            <label key={choice.key} className="check">
-                              <input
-                                type="checkbox"
-                                checked={step.inputStepKeys.includes(choice.key)}
-                                onChange={(event) =>
-                                  updateStep(
-                                    step.key,
-                                    {
-                                      inputStepKeys: event.target.checked
-                                        ? [...step.inputStepKeys, choice.key]
-                                        : step.inputStepKeys.filter((k) => k !== choice.key),
-                                    },
-                                    'input_steps',
-                                  )
-                                }
-                              />
-                              {/* One flex item, so "Step 1: text" wraps as a sentence. */}
-                              <span>
-                                {`Step ${number}`}
-                                {choice.text.trim() && (
-                                  <span className="muted">: {truncate(choice.text)}</span>
-                                )}
-                              </span>
-                            </label>
+                            <div key={choice.key} className="input-choice">
+                              <label className="check">
+                                <input
+                                  type="checkbox"
+                                  checked={used}
+                                  onChange={(event) =>
+                                    updateStep(
+                                      step.key,
+                                      {
+                                        inputStepKeys: event.target.checked
+                                          ? [...step.inputStepKeys, choice.key]
+                                          : step.inputStepKeys.filter((k) => k !== choice.key),
+                                      },
+                                      'input_steps',
+                                      `portion.${choice.key}`,
+                                    )
+                                  }
+                                />
+                                {/* One flex item, so "Step 1: text" wraps as a sentence. */}
+                                <span>
+                                  {`Step ${number}`}
+                                  {choice.text.trim() && (
+                                    <span className="muted">: {truncate(choice.text)}</span>
+                                  )}
+                                </span>
+                              </label>
+                              {used && portionField(step, choice.key, `step ${number}`)}
+                            </div>
                           );
                         })}
                       </fieldset>

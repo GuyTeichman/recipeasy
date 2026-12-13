@@ -23,6 +23,7 @@ from recipeasy.domain.names import name_key
 from recipeasy.domain.patch import Operation, meta_overrides, parse_operations
 from recipeasy.domain.recipe import (
     IngredientLine,
+    Portion,
     Recipe,
     Step,
     StepPhoto,
@@ -805,13 +806,23 @@ def _write_contents(conn: sqlite3.Connection, recipe: Recipe) -> None:
     for step in recipe.steps:
         # Inserted in the step's order; reads return them by rowid, so that order is kept.
         conn.executemany(
-            'INSERT INTO step_input (recipe_id, step_id, line_id, from_step_id) VALUES (?, ?, ?, ?)',
-            [(recipe.id, step.id, line_id, None) for line_id in step.input_line_ids]
-            + [(recipe.id, step.id, None, from_step_id) for from_step_id in step.input_step_ids],
+            'INSERT INTO step_input (recipe_id, step_id, line_id, from_step_id, portion_kind, portion_value) '
+            'VALUES (?, ?, ?, ?, ?, ?)',
+            [(recipe.id, step.id, line_id, None, *_portion_values(step, line_id)) for line_id in step.input_line_ids]
+            + [
+                (recipe.id, step.id, None, from_step_id, *_portion_values(step, from_step_id))
+                for from_step_id in step.input_step_ids
+            ],
         )
     conn.execute('DELETE FROM recipe_tag WHERE recipe_id = ?', (recipe.id,))
     for tag in recipe.tags:
         conn.execute('INSERT INTO recipe_tag (recipe_id, tag_id) VALUES (?, ?)', (recipe.id, _tag_id(conn, tag)))
+
+
+def _portion_values(step: Step, input_id: str) -> tuple[str | None, float | None]:
+    """The portion columns of one of the step's inputs: kind and value, or two nulls for the whole."""
+    portion = step.portion(input_id)
+    return (None, None) if portion is None else (portion.kind, portion.value)
 
 
 def _write_rows(
@@ -894,13 +905,13 @@ def _load_recipes(conn: sqlite3.Connection, where: str, params: tuple) -> list[R
         )
     )
     steps = _group(conn.execute(f'SELECT * FROM step WHERE {in_recipes} ORDER BY position', (ids,)))
-    inputs: dict[str, tuple[list[str], list[str]]] = {}
+    inputs: dict[str, _Inputs] = {}
     for row in conn.execute(f'SELECT * FROM step_input WHERE {in_recipes} ORDER BY rowid', (ids,)):
-        line_ids, step_ids = inputs.setdefault(row['step_id'], ([], []))
-        if row['line_id'] is not None:
-            line_ids.append(row['line_id'])
-        else:
-            step_ids.append(row['from_step_id'])
+        line_ids, step_ids, portions = inputs.setdefault(row['step_id'], _Inputs([], [], []))
+        input_id = row['line_id'] if row['line_id'] is not None else row['from_step_id']
+        (line_ids if row['line_id'] is not None else step_ids).append(input_id)
+        if row['portion_kind'] is not None:
+            portions.append((input_id, Portion(row['portion_kind'], row['portion_value'])))
     step_photos: dict[str, list[StepPhoto]] = {}
     for row in conn.execute(
         f'SELECT p.step_id, p.id, p.path, p.caption FROM step_photo p JOIN step s ON s.id = p.step_id '
@@ -924,7 +935,7 @@ def _load_recipes(conn: sqlite3.Connection, where: str, params: tuple) -> list[R
             updated_at=row['updated_at'],
             lines=tuple(_line(conn, line) for line in lines.get(row['id'], [])),
             steps=tuple(
-                _step(step, inputs.get(step['id'], ([], [])), step_photos.get(step['id'], []))
+                _step(step, inputs.get(step['id'], _Inputs([], [], [])), step_photos.get(step['id'], []))
                 for step in steps.get(row['id'], [])
             ),
             tags=tuple(Tag(tag['id'], tag['name'], tag['kind']) for tag in tags.get(row['id'], [])),
@@ -965,7 +976,15 @@ def _line(conn: sqlite3.Connection, row: sqlite3.Row) -> IngredientLine:
     )
 
 
-def _step(row: sqlite3.Row, inputs: tuple[list[str], list[str]], step_photos: list[StepPhoto]) -> Step:
+class _Inputs(NamedTuple):
+    """A step's inputs as read: line ids, step ids, and the portions of those that have one, in input order."""
+
+    line_ids: list[str]
+    step_ids: list[str]
+    portions: list[tuple[str, Portion]]
+
+
+def _step(row: sqlite3.Row, inputs: _Inputs, step_photos: list[StepPhoto]) -> Step:
     return Step(
         photos=tuple(step_photos),
         id=row['id'],
@@ -974,8 +993,10 @@ def _step(row: sqlite3.Row, inputs: tuple[list[str], list[str]], step_photos: li
         duration_s=row['duration_s'],
         temperature=row['temperature'],
         temperature_unit=row['temperature_unit'],
-        input_line_ids=tuple(inputs[0]),
-        input_step_ids=tuple(inputs[1]),
+        input_line_ids=tuple(inputs.line_ids),
+        input_step_ids=tuple(inputs.step_ids),
+        # In input order (lines, then steps), as written; not the order they were given in.
+        portions=tuple(inputs.portions),
     )
 
 

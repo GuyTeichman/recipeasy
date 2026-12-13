@@ -250,7 +250,7 @@ def display_line(
     except UnknownUnitError:
         if line.scaled_by == 1:
             raise
-        return _format_free_text(line.quantity, line.unit.strip())
+        return _free_text_range(line) or _format_free_text(line.quantity, line.unit.strip())
     high = _format(*_convert(Quantity(line.quantity, unit), preference, density, weight_per_item))
     low_end = scaled_low_end(line.quantity_text, line.quantity, line.scaled_by)
     if low_end is not None and math.isnan(low_end):
@@ -311,6 +311,18 @@ def _format_multiple(amount: float) -> DisplayQuantity:
     if rounded == 0 and amount > 0:
         return DisplayQuantity(amount=0.01, unit=_MULTIPLE, text='<0.01\u00d7', less_than=True)
     return DisplayQuantity(amount=float(rounded), unit=_MULTIPLE, text=f'{_decimal_text(float(rounded))}\u00d7')
+
+
+def _free_text_range(line: IngredientLine) -> DisplayRange | None:
+    """A scaled range in a free-text unit, both ends kept: "1–2 sprigs"; None if the line is no readable range."""
+    low_end = scaled_low_end(line.quantity_text, line.quantity, line.scaled_by)
+    if low_end is None or math.isnan(low_end):
+        return None
+    unit_text = line.unit.strip()
+    low, high = _format_free_text(low_end, unit_text), _format_free_text(line.quantity, unit_text)
+    low_number = low.text.split(' ', 1)[0]
+    text = high.text if low_number == high.text.split(' ', 1)[0] else f'{low_number}\u2013{high.text}'
+    return DisplayRange(low=low, high=high, text=text, note=None)
 
 
 def _format_free_text(amount: float, unit_text: str) -> DisplayQuantity:
