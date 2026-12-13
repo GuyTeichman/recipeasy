@@ -1,14 +1,15 @@
-"""Domain errors as HTTP responses: 404 not found, 409 conflict, 422 invalid field."""
+"""Domain errors as HTTP responses: 404 not found, 409 conflict, 413/415 refused photo, 422 invalid field."""
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from recipeasy.domain.errors import ConflictError, InvalidFieldError, NotFoundError
+from recipeasy.photos import ImageTooLargeError, UnsupportedImageError
 
 
 class ErrorMessage(BaseModel):
-    """A 404 or 409 response: one human-readable message."""
+    """A 404, 409, 413 or 415 response: one human-readable message."""
 
     detail: str
 
@@ -16,6 +17,8 @@ class ErrorMessage(BaseModel):
 # Merge into a route's `responses=` so OpenAPI documents the statuses it can return.
 NOT_FOUND = {404: {'model': ErrorMessage, 'description': 'No entity with that id'}}
 CONFLICT = {409: {'model': ErrorMessage, 'description': 'Name taken, entity in use, or a cycle'}}
+TOO_LARGE = {413: {'model': ErrorMessage, 'description': 'More bytes or pixels than the limit'}}
+UNSUPPORTED = {415: {'model': ErrorMessage, 'description': 'Not a readable JPEG, PNG or WebP image'}}
 
 
 def install_error_handlers(app: FastAPI) -> None:
@@ -28,6 +31,14 @@ def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(ConflictError)
     async def _conflict(request: Request, exc: ConflictError) -> JSONResponse:
         return JSONResponse(status_code=409, content={'detail': str(exc)})
+
+    @app.exception_handler(ImageTooLargeError)
+    async def _too_large(request: Request, exc: ImageTooLargeError) -> JSONResponse:
+        return JSONResponse(status_code=413, content={'detail': str(exc)})
+
+    @app.exception_handler(UnsupportedImageError)
+    async def _unsupported(request: Request, exc: UnsupportedImageError) -> JSONResponse:
+        return JSONResponse(status_code=415, content={'detail': str(exc)})
 
     @app.exception_handler(InvalidFieldError)
     async def _invalid(request: Request, exc: InvalidFieldError) -> JSONResponse:

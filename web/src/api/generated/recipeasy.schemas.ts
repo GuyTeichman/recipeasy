@@ -4,6 +4,11 @@
  * Recipeasy
  * OpenAPI spec version: 0.1.0
  */
+export interface BodyPutRecipePhoto {
+  /** A JPEG, PNG or WebP image, at most 10 MiB and 50 megapixels */
+  file: Blob | File;
+}
+
 /**
  * An ingredient category as written by a client.
  */
@@ -31,7 +36,7 @@ export interface CategoryReplace {
 }
 
 /**
- * A 404 or 409 response: one human-readable message.
+ * A 404, 409, 413 or 415 response: one human-readable message.
  */
 export interface ErrorMessage {
   detail: string;
@@ -325,8 +330,8 @@ export interface RecipeOut {
   total_time_s: number | null;
   complexity: number | null;
   tin_size: string | null;
-  /** Set by photo upload; read-only here */
-  photo: string | null;
+  /** Where to GET the photo, null when there is none; the query changes with each upload, so a cached copy is never shown for a new photo */
+  photo_url: string | null;
   tags: TagOut[];
   created_at: string;
   updated_at: string;
@@ -405,8 +410,8 @@ export interface RecipeSummaryOut {
   total_time_s: number | null;
   complexity: number | null;
   tin_size: string | null;
-  /** Set by photo upload; read-only here */
-  photo: string | null;
+  /** Where to GET the photo, null when there is none; the query changes with each upload, so a cached copy is never shown for a new photo */
+  photo_url: string | null;
   tags: TagOut[];
   created_at: string;
   updated_at: string;

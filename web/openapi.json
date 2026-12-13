@@ -784,7 +784,7 @@
           "recipes"
         ],
         "summary": "Delete Recipe",
-        "description": "Delete a recipe with its lines, steps and tag links; 409 while another recipe uses it as a sub-recipe.",
+        "description": "Delete a recipe with its lines, steps, tag links and photo; 409 while another recipe uses it as a sub-recipe.",
         "operationId": "delete_recipe",
         "parameters": [
           {
@@ -833,10 +833,217 @@
           }
         }
       }
+    },
+    "/api/recipes/{recipe_id}/photo": {
+      "put": {
+        "tags": [
+          "recipes"
+        ],
+        "summary": "Put Recipe Photo",
+        "description": "Upload or replace a recipe's photo.\n\nThe type is read from the content, not the file name. The image is stored upright, at most 2048 px on\nits long edge, with its metadata (EXIF including GPS, XMP) stripped. 413 if too large, 415 if not a\nJPEG, PNG or WebP image.",
+        "operationId": "put_recipe_photo",
+        "parameters": [
+          {
+            "name": "recipe_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Recipe Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_put_recipe_photo"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipeOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "More bytes or pixels than the limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Not a readable JPEG, PNG or WebP image",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "recipes"
+        ],
+        "summary": "Get Recipe Photo",
+        "description": "Download a recipe's photo; 404 if the recipe has none.",
+        "operationId": "get_recipe_photo",
+        "parameters": [
+          {
+            "name": "recipe_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Recipe Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The photo",
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "recipes"
+        ],
+        "summary": "Delete Recipe Photo",
+        "description": "Remove a recipe's photo; 204 also when it had none.",
+        "operationId": "delete_recipe_photo",
+        "parameters": [
+          {
+            "name": "recipe_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Recipe Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
     "schemas": {
+      "Body_put_recipe_photo": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "description": "A JPEG, PNG or WebP image, at most 10 MiB and 50 megapixels"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_put_recipe_photo"
+      },
       "CategoryIn": {
         "properties": {
           "name": {
@@ -938,7 +1145,7 @@
           "detail"
         ],
         "title": "ErrorMessage",
-        "description": "A 404 or 409 response: one human-readable message."
+        "description": "A 404, 409, 413 or 415 response: one human-readable message."
       },
       "HTTPValidationError": {
         "properties": {
@@ -1929,7 +2136,7 @@
             ],
             "title": "Tin Size"
           },
-          "photo": {
+          "photo_url": {
             "anyOf": [
               {
                 "type": "string"
@@ -1938,8 +2145,8 @@
                 "type": "null"
               }
             ],
-            "title": "Photo",
-            "description": "Set by photo upload; read-only here"
+            "title": "Photo Url",
+            "description": "Where to GET the photo, null when there is none; the query changes with each upload, so a cached copy is never shown for a new photo"
           },
           "tags": {
             "items": {
@@ -2005,7 +2212,7 @@
           "total_time_s",
           "complexity",
           "tin_size",
-          "photo",
+          "photo_url",
           "tags",
           "created_at",
           "updated_at",
@@ -2282,7 +2489,7 @@
             ],
             "title": "Tin Size"
           },
-          "photo": {
+          "photo_url": {
             "anyOf": [
               {
                 "type": "string"
@@ -2291,8 +2498,8 @@
                 "type": "null"
               }
             ],
-            "title": "Photo",
-            "description": "Set by photo upload; read-only here"
+            "title": "Photo Url",
+            "description": "Where to GET the photo, null when there is none; the query changes with each upload, so a cached copy is never shown for a new photo"
           },
           "tags": {
             "items": {
@@ -2322,7 +2529,7 @@
           "total_time_s",
           "complexity",
           "tin_size",
-          "photo",
+          "photo_url",
           "tags",
           "created_at",
           "updated_at"

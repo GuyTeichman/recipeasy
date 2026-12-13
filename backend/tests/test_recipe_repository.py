@@ -458,6 +458,65 @@ def test_delete_missing_recipe_raises_not_found(conn):
         repo.delete_recipe(conn, new_id())
 
 
+# ---- photo ----
+
+PHOTO_A = 'photos/0123456789abcdef0123456789abcdef.jpg'
+PHOTO_B = 'photos/fedcba9876543210fedcba9876543210.png'
+
+
+def test_set_photo_stores_the_path_and_returns_the_previous_one(conn, quince):
+    tart = create(conn, lines=(new_line(150, 'g', ingredient_id=quince.id),), notes='Best warm.')
+
+    assert repo.set_photo(conn, tart.id, PHOTO_A) is None
+    assert repo.set_photo(conn, tart.id, PHOTO_B) == PHOTO_A
+
+    stored = repo.get_recipe(conn, tart.id)
+    assert stored.photo == PHOTO_B
+    assert repo.get_photo(conn, tart.id) == PHOTO_B
+    assert stored.updated_at >= tart.updated_at
+    # Only the photo (and updated_at) changed: everything else is as created.
+    assert replace(stored, photo=None, updated_at=tart.updated_at) == tart
+
+
+def test_set_photo_to_none_clears_it(conn):
+    tart = create(conn)
+    repo.set_photo(conn, tart.id, PHOTO_A)
+    assert repo.set_photo(conn, tart.id, None) == PHOTO_A
+    assert repo.get_recipe(conn, tart.id).photo is None
+    assert repo.set_photo(conn, tart.id, None) is None  # clearing an empty photo is a no-op
+
+
+def test_set_and_get_photo_of_a_missing_recipe_raise_not_found(conn):
+    with pytest.raises(NotFoundError):
+        repo.set_photo(conn, new_id(), PHOTO_A)
+    with pytest.raises(NotFoundError):
+        repo.get_photo(conn, new_id())
+
+
+def test_updating_a_recipe_keeps_its_photo(conn):
+    tart = create(conn)
+    repo.set_photo(conn, tart.id, PHOTO_A)
+    edited = update(conn, replace(repo.get_recipe(conn, tart.id), title='Renamed tart', photo=None))
+    assert edited.photo == PHOTO_A  # the body's photo is ignored: only set_photo writes it
+
+
+def test_delete_recipe_returns_its_photo_path(conn):
+    with_photo, without = create(conn, 'Kept'), create(conn, 'Plain')
+    repo.set_photo(conn, with_photo.id, PHOTO_A)
+    assert repo.delete_recipe(conn, with_photo.id) == PHOTO_A
+    assert repo.delete_recipe(conn, without.id) is None
+
+
+def test_a_refused_delete_keeps_the_photo(conn):
+    sponge = create(conn, 'Sponge')
+    create(conn, 'Layer cake', lines=(new_line(2, 'x', sub_recipe_id=sponge.id),))
+    repo.set_photo(conn, sponge.id, PHOTO_A)
+    with pytest.raises(InUseError):
+        repo.delete_recipe(conn, sponge.id)
+    assert repo.get_photo(conn, sponge.id) == PHOTO_A
+    assert not conn.in_transaction
+
+
 # ---- quantity text agrees with quantity ----
 
 

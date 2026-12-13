@@ -123,7 +123,7 @@ def test_create_recipe_returns_it_with_ids_and_normalised_quantities(client, ghe
     assert response.status_code == 201, response.text
     recipe = response.json()
     uuid.UUID(recipe['id'], version=4)
-    assert recipe['photo'] is None
+    assert recipe['photo_url'] is None
     assert recipe['created_at'] == recipe['updated_at']
     for key in (
         'title',
