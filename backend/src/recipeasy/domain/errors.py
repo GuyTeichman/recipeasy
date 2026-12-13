@@ -36,3 +36,7 @@ class InvalidFieldError(ValueError):
         super().__init__(message)
         self.loc = loc
         self.message = message
+
+
+class UnreadableError(ConflictError):
+    """A stored row this Recipeasy cannot read, such as a patch written in a newer format version."""

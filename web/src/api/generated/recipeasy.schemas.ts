@@ -4,6 +4,86 @@
  * Recipeasy
  * OpenAPI spec version: 0.1.0
  */
+export type NewLineItemSize = (typeof NewLineItemSize)[keyof typeof NewLineItemSize] | null;
+
+export const NewLineItemSize = {
+  each: 'each',
+  s: 's',
+  m: 'm',
+  l: 'l',
+  xl: 'xl',
+} as const;
+
+/**
+ * A line a patch adds, with the id the app minted for it.
+ */
+export interface NewLine {
+  group_label?: string | null;
+  quantity_text?: string | null;
+  quantity?: number | null;
+  unit?: string | null;
+  item_size?: NewLineItemSize;
+  ingredient_id?: string | null;
+  sub_recipe_id?: string | null;
+  optional?: boolean;
+  prep_note?: string | null;
+  /** @pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ */
+  id: string;
+}
+
+/**
+ * Add a line after another one, or first when `after_line_id` is null.
+ *
+ * A sub-recipe line starts on the sub-recipe itself; a later `switch_sub_variant` can choose a variant.
+ */
+export interface AddLine {
+  op: 'add_line';
+  after_line_id: string | null;
+  line: NewLine;
+}
+
+export type NewStepTemperatureUnit =
+  (typeof NewStepTemperatureUnit)[keyof typeof NewStepTemperatureUnit] | null;
+
+export const NewStepTemperatureUnit = {
+  C: 'C',
+  F: 'F',
+} as const;
+
+/**
+ * A step a patch adds, with the id the app minted for it.
+ */
+export interface NewStep {
+  text: string;
+  duration_s?: number | null;
+  temperature?: number | null;
+  temperature_unit?: NewStepTemperatureUnit;
+  /** @items.pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ */
+  input_line_ids?: string[];
+  /** @items.pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ */
+  input_step_ids?: string[];
+  /** @pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ */
+  id: string;
+}
+
+/**
+ * Add a step after another one, or first when `after_step_id` is null.
+ */
+export interface AddStep {
+  op: 'add_step';
+  after_step_id: string | null;
+  step: NewStep;
+}
+
+/**
+ * Add a manual tag to the variant (a no-op when the base already has it).
+ */
+export interface AddTag {
+  op: 'add_tag';
+  /** @pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ */
+  tag_id: string;
+}
+
 export interface BodyAddStepPhoto {
   /** A JPEG, PNG or WebP image: at most 10 MiB, and 120 megapixels (JPEG) or 40 (PNG, WebP) */
   file: Blob | File;
@@ -207,6 +287,35 @@ export interface IngredientReplace {
   leavening: boolean;
 }
 
+export type LineBodyItemSize = (typeof LineBodyItemSize)[keyof typeof LineBodyItemSize] | null;
+
+export const LineBodyItemSize = {
+  each: 'each',
+  s: 's',
+  m: 'm',
+  l: 'l',
+  xl: 'xl',
+} as const;
+
+/**
+ * An ingredient line's fields as a patch stores them: exactly one of an ingredient and a sub-recipe.
+ *
+ * Derived values (normalised quantity, ingredient name, sub-recipe yield) are not part of the format:
+ * they are worked out from these when the variant is resolved, as for a base recipe's lines. Nor is a
+ * sub-recipe's variant: a patch chooses one only with `switch_sub_variant`, which checks it.
+ */
+export interface LineBody {
+  group_label?: string | null;
+  quantity_text?: string | null;
+  quantity?: number | null;
+  unit?: string | null;
+  item_size?: LineBodyItemSize;
+  ingredient_id?: string | null;
+  sub_recipe_id?: string | null;
+  optional?: boolean;
+  prep_note?: string | null;
+}
+
 /**
  * An ingredient line of a new recipe: exactly one of `ingredient_id` and `sub_recipe_id`.
  */
@@ -222,6 +331,8 @@ export interface LineIn {
   item_size?: ItemSize | null;
   ingredient_id?: string | null;
   sub_recipe_id?: string | null;
+  /** Sub-recipe lines only: one of the sub-recipe's variants to use ('2x pound cake (chocolate)'); null for the sub-recipe itself */
+  sub_recipe_variant_id?: string | null;
   optional?: boolean;
   prep_note?: string | null;
 }
@@ -249,6 +360,8 @@ export interface LineOut {
   ingredient_id: string | null;
   ingredient_name: string | null;
   sub_recipe_id: string | null;
+  /** Sub-recipe lines only: one of the sub-recipe's variants to use ('2x pound cake (chocolate)'); null for the sub-recipe itself */
+  sub_recipe_variant_id: string | null;
   optional: boolean;
   prep_note: string | null;
   /** In grams or millilitres, rounded to 10 significant digits; null when unknown */
@@ -272,6 +385,8 @@ export interface LineReplace {
   item_size: ItemSize | null;
   ingredient_id: string | null;
   sub_recipe_id: string | null;
+  /** Sub-recipe lines only: one of the sub-recipe's variants to use ('2x pound cake (chocolate)'); null for the sub-recipe itself */
+  sub_recipe_variant_id: string | null;
   optional: boolean;
   prep_note: string | null;
   /** The line's stored id to keep it; leave out for a new line */
@@ -657,6 +772,92 @@ export interface RecipeView {
 }
 
 /**
+ * Remove a line, and every step input pointing at it.
+ */
+export interface RemoveLine {
+  op: 'remove_line';
+  /** @pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ */
+  line_id: string;
+}
+
+/**
+ * Remove a step, and every later step's input from it.
+ */
+export interface RemoveStep {
+  op: 'remove_step';
+  /** @pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ */
+  step_id: string;
+}
+
+/**
+ * Remove a manual tag the variant inherits from its base (a no-op when the base has no such tag).
+ */
+export interface RemoveTag {
+  op: 'remove_tag';
+  /** @pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ */
+  tag_id: string;
+}
+
+/**
+ * Replace a line's fields whole; it keeps its id and position.
+ *
+ * It keeps its sub-recipe variant too while its sub-recipe stays the same, and loses it otherwise:
+ * a variant belongs to one recipe.
+ */
+export interface ReplaceLine {
+  op: 'replace_line';
+  /** @pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ */
+  line_id: string;
+  line: LineBody;
+}
+
+export type StepBodyTemperatureUnit =
+  (typeof StepBodyTemperatureUnit)[keyof typeof StepBodyTemperatureUnit] | null;
+
+export const StepBodyTemperatureUnit = {
+  C: 'C',
+  F: 'F',
+} as const;
+
+/**
+ * A method step's fields as a patch stores them; inputs are line ids and earlier step ids.
+ */
+export interface StepBody {
+  text: string;
+  duration_s?: number | null;
+  temperature?: number | null;
+  temperature_unit?: StepBodyTemperatureUnit;
+  /** @items.pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ */
+  input_line_ids?: string[];
+  /** @items.pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ */
+  input_step_ids?: string[];
+}
+
+/**
+ * Replace a step's fields whole; it keeps its id and position.
+ */
+export interface ReplaceStep {
+  op: 'replace_step';
+  /** @pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ */
+  step_id: string;
+  step: StepBody;
+}
+
+/**
+ * Multiply a line's quantity by `factor`; a range's two ends both scale, as in scaling.
+ */
+export interface RescaleLine {
+  op: 'rescale_line';
+  /** @pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ */
+  line_id: string;
+  /**
+   * @minimum 0.001
+   * @maximum 1000
+   */
+  factor: number;
+}
+
+/**
  * One scaled value a cook should review; `target_id` is the id of the line, step or recipe it is on.
  */
 export interface ScalingFlagOut {
@@ -681,6 +882,70 @@ export interface ScaledRecipeOut {
   flags: ScalingFlagOut[];
   /** One per sub-recipe line, in line order */
   sub_recipes: ScaledRecipeOut[];
+}
+
+/**
+ * Override the given metadata fields; one given as null clears it. Fields left out keep the base's value.
+ *
+ * Servings are set as a pair: `servings_low` and `servings_high` both given (high null for one
+ * number, both null to clear), so a variant's range is never half its own and half its base's.
+ * No photo yet: a variant photo comes later, with the variant owning its file (ADR-0003).
+ */
+export interface SetMeta {
+  op: 'set_meta';
+  work_time_s?: number | null;
+  total_time_s?: number | null;
+  complexity?: number | null;
+  servings_low?: number | null;
+  servings_high?: number | null;
+  measured_weight_g?: number | null;
+}
+
+/**
+ * Make a sub-recipe line use one of that sub-recipe's variants, or the sub-recipe itself when null.
+ */
+export interface SwitchSubVariant {
+  op: 'switch_sub_variant';
+  /** @pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ */
+  line_id: string;
+  variant_id: string | null;
+}
+
+/**
+ * Why an operation was not applied.
+ */
+export type StaleReason = (typeof StaleReason)[keyof typeof StaleReason];
+
+export const StaleReason = {
+  missing: 'missing',
+  already_present: 'already_present',
+  not_a_sub_recipe_line: 'not_a_sub_recipe_line',
+  not_a_variant_of_the_sub_recipe: 'not_a_variant_of_the_sub_recipe',
+  input_not_earlier: 'input_not_earlier',
+  out_of_range: 'out_of_range',
+} as const;
+
+/**
+ * An operation of the variant that was not applied, and why.
+ */
+export interface StaleOperationOut {
+  /** Its place in `operations` */
+  index: number;
+  operation:
+    | ReplaceLine
+    | AddLine
+    | RemoveLine
+    | RescaleLine
+    | SwitchSubVariant
+    | ReplaceStep
+    | AddStep
+    | RemoveStep
+    | AddTag
+    | RemoveTag
+    | SetMeta;
+  /** The id it concerns: the one it could not find, or the line it could not rescale */
+  missing_id: string;
+  reason: StaleReason;
 }
 
 /**
@@ -719,6 +984,171 @@ export interface UnitOut {
   aliases: string[];
 }
 
+/**
+ * A new variant of the recipe.
+ */
+export interface VariantIn {
+  /** Unique among the recipe's variants, compared by name key */
+  name: string;
+  /** The patch, applied in order: each operation targets a line, step or tag of the base by its id. Lines and steps an operation adds carry a new lowercase uuid the client mints */
+  operations?: (
+    | ReplaceLine
+    | AddLine
+    | RemoveLine
+    | RescaleLine
+    | SwitchSubVariant
+    | ReplaceStep
+    | AddStep
+    | RemoveStep
+    | AddTag
+    | RemoveTag
+    | SetMeta
+  )[];
+}
+
+/**
+ * 'needs_review' while an operation is stale (its target gone since a base edit; derived diet and allergen tags are then hidden), 'ok' otherwise. Kept current by every save of the variant, its base or an ingredient it reads
+ */
+export type VariantOutStatus = (typeof VariantOutStatus)[keyof typeof VariantOutStatus];
+
+export const VariantOutStatus = {
+  ok: 'ok',
+  needs_review: 'needs_review',
+} as const;
+
+/**
+ * A stored variant: a named patch on its base recipe.
+ */
+export interface VariantOut {
+  /** A lowercase uuid */
+  id: string;
+  /** A lowercase uuid */
+  base_recipe_id: string;
+  name: string;
+  /** 'needs_review' while an operation is stale (its target gone since a base edit; derived diet and allergen tags are then hidden), 'ok' otherwise. Kept current by every save of the variant, its base or an ingredient it reads */
+  status: VariantOutStatus;
+  /** As stored: only the fields each operation was given */
+  operations: (
+    | ReplaceLine
+    | AddLine
+    | RemoveLine
+    | RescaleLine
+    | SwitchSubVariant
+    | ReplaceStep
+    | AddStep
+    | RemoveStep
+    | AddTag
+    | RemoveTag
+    | SetMeta
+  )[];
+  created_at: string;
+  updated_at: string;
+}
+
+/**
+ * 'needs_review' while an operation is stale (its target gone since a base edit; derived diet and allergen tags are then hidden), 'ok' otherwise. Kept current by every save of the variant, its base or an ingredient it reads
+ */
+export type VariantRefStatus = (typeof VariantRefStatus)[keyof typeof VariantRefStatus];
+
+export const VariantRefStatus = {
+  ok: 'ok',
+  needs_review: 'needs_review',
+} as const;
+
+/**
+ * Which variant a view shows.
+ */
+export interface VariantRef {
+  /** A lowercase uuid */
+  id: string;
+  name: string;
+  /** 'needs_review' while an operation is stale (its target gone since a base edit; derived diet and allergen tags are then hidden), 'ok' otherwise. Kept current by every save of the variant, its base or an ingredient it reads */
+  status: VariantRefStatus;
+}
+
+/**
+ * The full replacement for a variant (PUT): both fields are required.
+ */
+export interface VariantReplace {
+  /** Unique among the recipe's variants, compared by name key */
+  name: string;
+  /** The patch, applied in order: each operation targets a line, step or tag of the base by its id. Lines and steps an operation adds carry a new lowercase uuid the client mints */
+  operations: (
+    | ReplaceLine
+    | AddLine
+    | RemoveLine
+    | RescaleLine
+    | SwitchSubVariant
+    | ReplaceStep
+    | AddStep
+    | RemoveStep
+    | AddTag
+    | RemoveTag
+    | SetMeta
+  )[];
+}
+
+/**
+ * A variant as listed, without its operations.
+ */
+export interface VariantSummaryOut {
+  /** A lowercase uuid */
+  id: string;
+  name: string;
+  /** 'needs_review' while an operation is stale (its target gone since a base edit; derived diet and allergen tags are then hidden), 'ok' otherwise. Kept current by every save of the variant, its base or an ingredient it reads. 'unreadable' when its patch was written by a newer Recipeasy: reading it is then a 409; deleting it still works, even while other variants switch to it, unless a recipe line uses it */
+  status: 'ok' | 'needs_review' | 'unreadable';
+  /** How many of its operations do not apply to the base as it is now; null when unreadable */
+  stale_operation_count: number | null;
+  /** Why its patch cannot be read; null when it can */
+  unreadable_reason: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/**
+ * The variant resolved, shown as the recipe view shows a recipe; `id` and `title` are its base's.
+ */
+export interface VariantView {
+  /** A lowercase uuid */
+  id: string;
+  title: string;
+  description: string | null;
+  factor: number;
+  units: DisplayPreference;
+  /** Scaled */
+  yield_quantity: number | null;
+  yield_unit: string | null;
+  yield_label: string | null;
+  /** The yield to show ('36 biscuits', '1.2 kg', a label); null if none */
+  yield_text: string | null;
+  work_time_s: number | null;
+  total_time_s: number | null;
+  complexity: number | null;
+  tin_size: string | null;
+  /** Scaled, as the arithmetic gives it; show `servings_text` */
+  servings_low: number | null;
+  /** Scaled, as the arithmetic gives it; show `servings_text` */
+  servings_high: number | null;
+  /** How many it serves, to show after 'Serves': whole servings rounded down ('12–15', '12', 'up to 1', 'less than 1'); null if unknown */
+  servings_text: string | null;
+  /** What the whole recipe weighs, scaled; null if not weighed */
+  measured_weight_g: number | null;
+  /** The measured weight to show ('1.2 kg'); null if none */
+  measured_weight_text: string | null;
+  /** Where to GET the photo, as on the recipe; null when there is none */
+  photo_url: string | null;
+  source: string | null;
+  notes: string | null;
+  tags: TagOut[];
+  /** Flags on the recipe itself, such as 'tin_size' */
+  flags: FlagReason[];
+  lines: LineView[];
+  steps: StepView[];
+  variant: VariantRef;
+  /** Its operations that do not apply to the base as it is now, worked out live; the rest are applied */
+  stale_operations: StaleOperationOut[];
+}
+
 export type Health200 = { [key: string]: string };
 
 export type LookupIngredientParams = {
@@ -746,6 +1176,14 @@ export type GetScaledRecipeParams = {
 };
 
 export type ViewRecipeParams = {
+  factor?: number | null;
+  yield_amount?: number | null;
+  /** Default: the recipe's own yield unit */
+  yield_unit?: string | null;
+  units?: DisplayPreference;
+};
+
+export type ViewVariantParams = {
   factor?: number | null;
   yield_amount?: number | null;
   /** Default: the recipe's own yield unit */

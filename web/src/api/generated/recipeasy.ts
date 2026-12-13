@@ -44,7 +44,13 @@ import type {
   ScaledRecipeOut,
   StepPhotoPatch,
   UnitOut,
+  VariantIn,
+  VariantOut,
+  VariantReplace,
+  VariantSummaryOut,
+  VariantView,
   ViewRecipeParams,
+  ViewVariantParams,
 } from './recipeasy.schemas';
 
 const getHeaders = (
@@ -3993,6 +3999,908 @@ export function useListUnits<
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listUnits>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getListVariantsUrl = (recipeId: string) => {
+  return `/api/recipes/${recipeId}/variants`;
+};
+
+/**
+ * List a recipe's variants, ordered by name, each with its status and how many operations are stale now.
+ * @summary List Variants
+ */
+export const listVariants = async (
+  recipeId: string,
+  options?: RequestInit,
+): Promise<VariantSummaryOut[]> => {
+  const res = await fetch(getListVariantsUrl(recipeId), {
+    ...options,
+    method: 'GET',
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: VariantSummaryOut[]; status?: number } =
+      new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: VariantSummaryOut[] = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export const getListVariantsQueryKey = (recipeId: string) => {
+  const queryKey = [`/api/recipes/${recipeId}/variants`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listVariants>>,
+    globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number }
+  >;
+};
+
+export const getListVariantsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listVariants>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listVariants>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListVariantsQueryKey(recipeId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listVariants>>> = ({ signal }) =>
+    listVariants(recipeId, { signal, ...fetchOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: recipeId !== null && recipeId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof listVariants>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listVariants>>, TError>;
+  };
+};
+
+export type ListVariantsQueryResult = NonNullable<Awaited<ReturnType<typeof listVariants>>>;
+export type ListVariantsQueryError = globalThis.Error & {
+  info?: ErrorMessage | HTTPValidationError;
+  status?: number;
+};
+
+/**
+ * List a recipe's variants, ordered by name, each with its status and how many operations are stale now.
+ * @summary List Variants
+ */
+export function useListVariants<
+  TData = Awaited<ReturnType<typeof listVariants>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof listVariants>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listVariants>>,
+          TError,
+          Awaited<ReturnType<typeof listVariants>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listVariants>>, TError>;
+};
+/**
+ * List a recipe's variants, ordered by name, each with its status and how many operations are stale now.
+ * @summary List Variants
+ */
+export function useListVariants<
+  TData = Awaited<ReturnType<typeof listVariants>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listVariants>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listVariants>>,
+          TError,
+          Awaited<ReturnType<typeof listVariants>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listVariants>>, TError>;
+};
+/**
+ * List a recipe's variants, ordered by name, each with its status and how many operations are stale now.
+ * @summary List Variants
+ */
+export function useListVariants<
+  TData = Awaited<ReturnType<typeof listVariants>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listVariants>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listVariants>>, TError>;
+};
+/**
+ * List a recipe's variants, ordered by name, each with its status and how many operations are stale now.
+ * @summary List Variants
+ */
+export function useListVariants<
+  TData = Awaited<ReturnType<typeof listVariants>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listVariants>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listVariants>>, TError>;
+} {
+  const queryOptions = getListVariantsQueryOptions(recipeId, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listVariants>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getCreateVariantUrl = (recipeId: string) => {
+  return `/api/recipes/${recipeId}/variants`;
+};
+
+/**
+ * Add a variant to a recipe.
+ *
+ * 422 at an operation whose target the base does not have, or a `remove_tag` that changes nothing; 409 if the
+ * name is taken.
+ * @summary Create Variant
+ */
+export const createVariant = async (
+  recipeId: string,
+  variantIn: VariantIn,
+  options?: RequestInit,
+): Promise<VariantOut> => {
+  const res = await fetch(getCreateVariantUrl(recipeId), {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(variantIn),
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: VariantOut; status?: number } = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: VariantOut = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export const getCreateVariantMutationKey = () => ['createVariant'] as const;
+
+export const getCreateVariantMutationOptions = <
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createVariant>>,
+    TError,
+    CreateVariantMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createVariant>>,
+  TError,
+  CreateVariantMutationVariables,
+  TContext
+> => {
+  const mutationKey = getCreateVariantMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createVariant>>,
+    CreateVariantMutationVariables
+  > = (props) => {
+    const { recipeId, data } = props ?? {};
+
+    return createVariant(recipeId, data, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreateVariantMutationResult = NonNullable<Awaited<ReturnType<typeof createVariant>>>;
+export type CreateVariantMutationBody = VariantIn;
+export type CreateVariantMutationError = globalThis.Error & {
+  info?: ErrorMessage | HTTPValidationError;
+  status?: number;
+};
+export type CreateVariantMutationVariables = { recipeId: string; data: VariantIn };
+
+/**
+ * Add a variant to a recipe.
+ *
+ * 422 at an operation whose target the base does not have, or a `remove_tag` that changes nothing; 409 if the
+ * name is taken.
+ * @summary Create Variant
+ */
+export const useCreateVariant = <
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof createVariant>>,
+      TError,
+      CreateVariantMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof createVariant>>,
+  TError,
+  CreateVariantMutationVariables,
+  TContext
+> => {
+  return useMutation(getCreateVariantMutationOptions(options), queryClient);
+};
+
+export const getGetVariantUrl = (recipeId: string, variantId: string) => {
+  return `/api/recipes/${recipeId}/variants/${variantId}`;
+};
+
+/**
+ * Read one variant with its operations; 409 if it was written by a newer Recipeasy.
+ * @summary Get Variant
+ */
+export const getVariant = async (
+  recipeId: string,
+  variantId: string,
+  options?: RequestInit,
+): Promise<VariantOut> => {
+  const res = await fetch(getGetVariantUrl(recipeId, variantId), {
+    ...options,
+    method: 'GET',
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: VariantOut; status?: number } = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: VariantOut = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export const getGetVariantQueryKey = (recipeId: string, variantId: string) => {
+  const queryKey = [`/api/recipes/${recipeId}/variants/${variantId}`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getVariant>>,
+    globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number }
+  >;
+};
+
+export const getGetVariantQueryOptions = <
+  TData = Awaited<ReturnType<typeof getVariant>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  variantId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getVariant>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetVariantQueryKey(recipeId, variantId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getVariant>>> = ({ signal }) =>
+    getVariant(recipeId, variantId, { signal, ...fetchOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      recipeId !== null && recipeId !== undefined && variantId !== null && variantId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof getVariant>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getVariant>>, TError>;
+  };
+};
+
+export type GetVariantQueryResult = NonNullable<Awaited<ReturnType<typeof getVariant>>>;
+export type GetVariantQueryError = globalThis.Error & {
+  info?: ErrorMessage | HTTPValidationError;
+  status?: number;
+};
+
+/**
+ * Read one variant with its operations; 409 if it was written by a newer Recipeasy.
+ * @summary Get Variant
+ */
+export function useGetVariant<
+  TData = Awaited<ReturnType<typeof getVariant>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  variantId: string,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof getVariant>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getVariant>>,
+          TError,
+          Awaited<ReturnType<typeof getVariant>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getVariant>>, TError>;
+};
+/**
+ * Read one variant with its operations; 409 if it was written by a newer Recipeasy.
+ * @summary Get Variant
+ */
+export function useGetVariant<
+  TData = Awaited<ReturnType<typeof getVariant>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  variantId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getVariant>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getVariant>>,
+          TError,
+          Awaited<ReturnType<typeof getVariant>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getVariant>>, TError>;
+};
+/**
+ * Read one variant with its operations; 409 if it was written by a newer Recipeasy.
+ * @summary Get Variant
+ */
+export function useGetVariant<
+  TData = Awaited<ReturnType<typeof getVariant>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  variantId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getVariant>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getVariant>>, TError>;
+};
+/**
+ * Read one variant with its operations; 409 if it was written by a newer Recipeasy.
+ * @summary Get Variant
+ */
+export function useGetVariant<
+  TData = Awaited<ReturnType<typeof getVariant>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  variantId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getVariant>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getVariant>>, TError>;
+} {
+  const queryOptions = getGetVariantQueryOptions(recipeId, variantId, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getVariant>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getUpdateVariantUrl = (recipeId: string, variantId: string) => {
+  return `/api/recipes/${recipeId}/variants/${variantId}`;
+};
+
+/**
+ * Replace a variant's name and operations; its status is worked out again from them.
+ *
+ * 422 at an operation it would newly break (whose target the base does not have, or a `remove_tag` that changes
+ * nothing); one already broken in the stored version is kept, so sending back what was read always works. 409 if
+ * the name is taken, or the stored variant was written by a newer Recipeasy (it is not overwritten).
+ * @summary Update Variant
+ */
+export const updateVariant = async (
+  recipeId: string,
+  variantId: string,
+  variantReplace: VariantReplace,
+  options?: RequestInit,
+): Promise<VariantOut> => {
+  const res = await fetch(getUpdateVariantUrl(recipeId, variantId), {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(variantReplace),
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: VariantOut; status?: number } = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: VariantOut = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export const getUpdateVariantMutationKey = () => ['updateVariant'] as const;
+
+export const getUpdateVariantMutationOptions = <
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateVariant>>,
+    TError,
+    UpdateVariantMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateVariant>>,
+  TError,
+  UpdateVariantMutationVariables,
+  TContext
+> => {
+  const mutationKey = getUpdateVariantMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateVariant>>,
+    UpdateVariantMutationVariables
+  > = (props) => {
+    const { recipeId, variantId, data } = props ?? {};
+
+    return updateVariant(recipeId, variantId, data, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateVariantMutationResult = NonNullable<Awaited<ReturnType<typeof updateVariant>>>;
+export type UpdateVariantMutationBody = VariantReplace;
+export type UpdateVariantMutationError = globalThis.Error & {
+  info?: ErrorMessage | HTTPValidationError;
+  status?: number;
+};
+export type UpdateVariantMutationVariables = {
+  recipeId: string;
+  variantId: string;
+  data: VariantReplace;
+};
+
+/**
+ * Replace a variant's name and operations; its status is worked out again from them.
+ *
+ * 422 at an operation it would newly break (whose target the base does not have, or a `remove_tag` that changes
+ * nothing); one already broken in the stored version is kept, so sending back what was read always works. 409 if
+ * the name is taken, or the stored variant was written by a newer Recipeasy (it is not overwritten).
+ * @summary Update Variant
+ */
+export const useUpdateVariant = <
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof updateVariant>>,
+      TError,
+      UpdateVariantMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof updateVariant>>,
+  TError,
+  UpdateVariantMutationVariables,
+  TContext
+> => {
+  return useMutation(getUpdateVariantMutationOptions(options), queryClient);
+};
+
+export const getDeleteVariantUrl = (recipeId: string, variantId: string) => {
+  return `/api/recipes/${recipeId}/variants/${variantId}`;
+};
+
+/**
+ * Delete a variant; 409 while a recipe line uses it, or another variant's patch switches to it.
+ *
+ * One written by a newer Recipeasy can be deleted even while variants switch to it (they then need review),
+ * but not while a recipe line uses it.
+ * @summary Delete Variant
+ */
+export const deleteVariant = async (
+  recipeId: string,
+  variantId: string,
+  options?: RequestInit,
+): Promise<void> => {
+  const res = await fetch(getDeleteVariantUrl(recipeId, variantId), {
+    ...options,
+    method: 'DELETE',
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: void; status?: number } = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: void = body ? JSON.parse(body) : undefined;
+  return data;
+};
+
+export const getDeleteVariantMutationKey = () => ['deleteVariant'] as const;
+
+export const getDeleteVariantMutationOptions = <
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteVariant>>,
+    TError,
+    DeleteVariantMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof deleteVariant>>,
+  TError,
+  DeleteVariantMutationVariables,
+  TContext
+> => {
+  const mutationKey = getDeleteVariantMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof deleteVariant>>,
+    DeleteVariantMutationVariables
+  > = (props) => {
+    const { recipeId, variantId } = props ?? {};
+
+    return deleteVariant(recipeId, variantId, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DeleteVariantMutationResult = NonNullable<Awaited<ReturnType<typeof deleteVariant>>>;
+
+export type DeleteVariantMutationError = globalThis.Error & {
+  info?: ErrorMessage | HTTPValidationError;
+  status?: number;
+};
+export type DeleteVariantMutationVariables = { recipeId: string; variantId: string };
+
+/**
+ * Delete a variant; 409 while a recipe line uses it, or another variant's patch switches to it.
+ *
+ * One written by a newer Recipeasy can be deleted even while variants switch to it (they then need review),
+ * but not while a recipe line uses it.
+ * @summary Delete Variant
+ */
+export const useDeleteVariant = <
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof deleteVariant>>,
+      TError,
+      DeleteVariantMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof deleteVariant>>,
+  TError,
+  DeleteVariantMutationVariables,
+  TContext
+> => {
+  return useMutation(getDeleteVariantMutationOptions(options), queryClient);
+};
+
+export const getViewVariantUrl = (
+  recipeId: string,
+  variantId: string,
+  params?: ViewVariantParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/recipes/${recipeId}/variants/${variantId}/view?${stringifiedParams}`
+    : `/api/recipes/${recipeId}/variants/${variantId}/view`;
+};
+
+/**
+ * Show a variant resolved, as the recipe view shows a recipe (same parameters), with its stale operations.
+ *
+ * Nothing is stored. 409 as for the recipe view, or if the variant was written by a newer Recipeasy.
+ * @summary View Variant
+ */
+export const viewVariant = async (
+  recipeId: string,
+  variantId: string,
+  params?: ViewVariantParams,
+  options?: RequestInit,
+): Promise<VariantView> => {
+  const res = await fetch(getViewVariantUrl(recipeId, variantId, params), {
+    ...options,
+    method: 'GET',
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: VariantView; status?: number } = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: VariantView = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export const getViewVariantQueryKey = (
+  recipeId: string,
+  variantId: string,
+  params?: ViewVariantParams,
+) => {
+  const queryKey = [
+    `/api/recipes/${recipeId}/variants/${variantId}/view`,
+    ...(params ? [params] : []),
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof viewVariant>>,
+    globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number }
+  >;
+};
+
+export const getViewVariantQueryOptions = <
+  TData = Awaited<ReturnType<typeof viewVariant>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  variantId: string,
+  params?: ViewVariantParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof viewVariant>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getViewVariantQueryKey(recipeId, variantId, params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof viewVariant>>> = ({ signal }) =>
+    viewVariant(recipeId, variantId, params, { signal, ...fetchOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      recipeId !== null && recipeId !== undefined && variantId !== null && variantId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof viewVariant>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof viewVariant>>, TError>;
+  };
+};
+
+export type ViewVariantQueryResult = NonNullable<Awaited<ReturnType<typeof viewVariant>>>;
+export type ViewVariantQueryError = globalThis.Error & {
+  info?: ErrorMessage | HTTPValidationError;
+  status?: number;
+};
+
+/**
+ * Show a variant resolved, as the recipe view shows a recipe (same parameters), with its stale operations.
+ *
+ * Nothing is stored. 409 as for the recipe view, or if the variant was written by a newer Recipeasy.
+ * @summary View Variant
+ */
+export function useViewVariant<
+  TData = Awaited<ReturnType<typeof viewVariant>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  variantId: string,
+  params: undefined | ViewVariantParams,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof viewVariant>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof viewVariant>>,
+          TError,
+          Awaited<ReturnType<typeof viewVariant>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof viewVariant>>, TError>;
+};
+/**
+ * Show a variant resolved, as the recipe view shows a recipe (same parameters), with its stale operations.
+ *
+ * Nothing is stored. 409 as for the recipe view, or if the variant was written by a newer Recipeasy.
+ * @summary View Variant
+ */
+export function useViewVariant<
+  TData = Awaited<ReturnType<typeof viewVariant>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  variantId: string,
+  params?: ViewVariantParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof viewVariant>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof viewVariant>>,
+          TError,
+          Awaited<ReturnType<typeof viewVariant>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof viewVariant>>, TError>;
+};
+/**
+ * Show a variant resolved, as the recipe view shows a recipe (same parameters), with its stale operations.
+ *
+ * Nothing is stored. 409 as for the recipe view, or if the variant was written by a newer Recipeasy.
+ * @summary View Variant
+ */
+export function useViewVariant<
+  TData = Awaited<ReturnType<typeof viewVariant>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  variantId: string,
+  params?: ViewVariantParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof viewVariant>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof viewVariant>>, TError>;
+};
+/**
+ * Show a variant resolved, as the recipe view shows a recipe (same parameters), with its stale operations.
+ *
+ * Nothing is stored. 409 as for the recipe view, or if the variant was written by a newer Recipeasy.
+ * @summary View Variant
+ */
+export function useViewVariant<
+  TData = Awaited<ReturnType<typeof viewVariant>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  variantId: string,
+  params?: ViewVariantParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof viewVariant>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof viewVariant>>, TError>;
+} {
+  const queryOptions = getViewVariantQueryOptions(recipeId, variantId, params, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof viewVariant>>, TError>;
   };
 
   return withQueryKey(query, queryOptions.queryKey);

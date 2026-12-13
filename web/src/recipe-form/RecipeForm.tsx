@@ -15,6 +15,7 @@ import {
   type LineDraft,
   mapServerErrors,
   moveItem,
+  pickedItem,
   type RecipeDraft,
   removeLine,
   removeStep,
@@ -460,7 +461,7 @@ export function RecipeForm({
                         updateLine(
                           line.key,
                           {
-                            item,
+                            item: pickedItem(line.item, item),
                             itemSize: item.kind === 'ingredient' ? line.itemSize : null,
                             // A known quantity was read for the other kind of line (a sub-recipe
                             // line refuses ranges), so the server reads the text afresh.

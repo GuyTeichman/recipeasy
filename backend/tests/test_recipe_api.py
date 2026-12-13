@@ -160,6 +160,7 @@ def test_create_recipe_returns_it_with_ids_and_normalised_quantities(client, ghe
         'ingredient_id': ghee['id'],
         'ingredient_name': 'Brown-butter ghee',
         'sub_recipe_id': None,
+        'sub_recipe_variant_id': None,
         'optional': False,
         'prep_note': 'melted',
         # 3 US tbsp = 3 * 14.78676478125 ml = 44.36029434375 ml
@@ -236,6 +237,7 @@ def test_put_reorders_and_edits_keeping_ids_and_adds_new_ones(client, ghee, egg)
             quantity_text='1',
             item_size=None,
             sub_recipe_id=None,
+            sub_recipe_variant_id=None,
             optional=False,
         ),
         body['lines'][0],
@@ -420,6 +422,7 @@ def test_cycle_through_sub_recipes_is_409(client):
                 'quantity_text': None,
                 'item_size': None,
                 'ingredient_id': None,
+                'sub_recipe_variant_id': None,
                 'optional': False,
                 'prep_note': None,
             }
@@ -444,6 +447,7 @@ def sub_line(sub_recipe_id, quantity, unit, **fields):
         'item_size': None,
         'ingredient_id': None,
         'sub_recipe_id': sub_recipe_id,
+        'sub_recipe_variant_id': None,
         'optional': False,
         'prep_note': None,
     } | fields
@@ -994,6 +998,7 @@ def test_quantity_text_longer_than_200_characters_is_422(client, ghee, method):
                         'group_label': None,
                         'item_size': None,
                         'sub_recipe_id': None,
+                        'sub_recipe_variant_id': None,
                         'optional': False,
                         'prep_note': None,
                     }

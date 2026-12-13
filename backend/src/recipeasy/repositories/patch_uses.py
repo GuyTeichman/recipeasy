@@ -34,6 +34,11 @@ def variants_switching_to(conn: sqlite3.Connection, variant_id: str) -> list[str
     return _names(_using(conn, ('switch_sub_variant',), '.variant_id', variant_id))
 
 
+def variant_ids_switching_to(conn: sqlite3.Connection, variant_id: str) -> list[str]:
+    """The ids of the variants whose patch switches a sub-recipe line to `variant_id`."""
+    return [row['id'] for row in _using(conn, ('switch_sub_variant',), '.variant_id', variant_id)]
+
+
 def in_use_message(what: str, users: list[str]) -> str:
     """The refusal for deleting `what` while the variants `users` (from `variants_using`) use it."""
     if len(users) == 1:
