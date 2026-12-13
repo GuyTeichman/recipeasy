@@ -17,7 +17,7 @@ type Direction = 'earlier' | 'later';
 
 const STATUS: Record<Exclude<Busy, null>, string> = {
   upload: 'Uploading the photo…',
-  change: 'Saving…',
+  change: 'Moving the photo…',
   remove: 'Removing the photo…',
 };
 
@@ -45,6 +45,10 @@ export function StepPhotoEditor({
   const [error, setError] = useState<string | null>(null);
   // Captions as typed and not yet saved, by photo id; a saved one shows the server's value again.
   const [typed, setTyped] = useState<Record<string, string>>({});
+  // Captions being saved, by photo id: the value sent. A ref, so Enter then blur (before the next
+  // render) still sees the first save and does not send a second; `savingCaptions` drives the status.
+  const captionsInFlight = useRef<Record<string, string>>({});
+  const [savingCaptions, setSavingCaptions] = useState(0);
   // A moved photo whose button should get focus once the step shows it in its new place.
   const moved = useRef<{ id: string; to: number; direction: Direction } | null>(null);
 
@@ -60,6 +64,16 @@ export function StepPhotoEditor({
     document.getElementById(`${idBase}-${target.id}-${direction}`)?.focus();
   });
 
+  /**
+   * Record this step's photos from a reply. Only this step's photos are taken from it: a reply to
+   * an earlier request for another step may arrive after a newer one and must not roll it back.
+   */
+  const savedPhotos = (saved: RecipeOut) => {
+    const photosNow = saved.steps.find((step) => step.id === stepId)?.photos;
+    if (photosNow !== undefined) changed((recipe) => withStepPhotos(recipe, stepId, photosNow));
+    return photosNow ?? [];
+  };
+
   const run = async (kind: Exclude<Busy, null>, action: () => Promise<void>) => {
     setBusy(kind);
     setError(null);
@@ -67,6 +81,8 @@ export function StepPhotoEditor({
       await action();
     } catch (failure) {
       setError(photoErrorText(kind, failure));
+      // The button that was pressed was disabled while busy, so focus has gone; keep it here.
+      if (kind !== 'upload') labelRef.current?.focus();
     } finally {
       setBusy(null);
     }
@@ -74,24 +90,41 @@ export function StepPhotoEditor({
 
   const upload = (file: File) =>
     run('upload', async () => {
-      const saved = await addStepPhoto(recipeId, stepId, { file });
-      changed(() => saved);
+      const after = savedPhotos(await addStepPhoto(recipeId, stepId, { file }));
+      // The picker that had focus is replaced by the note about the limit.
+      if (after.length >= MAX_STEP_PHOTOS) labelRef.current?.focus();
     });
 
-  const saveCaption = (photo: StepPhotoOut) => {
+  /**
+   * Save a caption, apart from `busy`: leaving the field happens on mousedown, so a busy state would
+   * disable the button being clicked before its click lands.
+   */
+  const saveCaption = async (photo: StepPhotoOut) => {
     const value = typed[photo.id];
     if (value === undefined || value.trim() === (photo.caption ?? '')) return;
-    return run('change', async () => {
-      const saved = await updateStepPhoto(recipeId, stepId, photo.id, { caption: value });
-      changed(() => saved);
-      setTyped(({ [photo.id]: _saved, ...rest }) => rest);
-    });
+    if (captionsInFlight.current[photo.id] === value) return; // already on its way
+    captionsInFlight.current[photo.id] = value;
+    setSavingCaptions((count) => count + 1);
+    setError(null);
+    try {
+      savedPhotos(await updateStepPhoto(recipeId, stepId, photo.id, { caption: value }));
+      // Text typed while it was saving is newer than the reply: keep it.
+      setTyped((current) => {
+        if (current[photo.id] !== value) return current;
+        const { [photo.id]: _saved, ...rest } = current;
+        return rest;
+      });
+    } catch (failure) {
+      setError(photoErrorText('change', failure));
+    } finally {
+      if (captionsInFlight.current[photo.id] === value) delete captionsInFlight.current[photo.id];
+      setSavingCaptions((count) => count - 1);
+    }
   };
 
   const move = (photo: StepPhotoOut, to: number, direction: Direction) =>
     run('change', async () => {
-      const saved = await updateStepPhoto(recipeId, stepId, photo.id, { position: to });
-      changed(() => saved);
+      savedPhotos(await updateStepPhoto(recipeId, stepId, photo.id, { position: to }));
       moved.current = { id: photo.id, to, direction };
     });
 
@@ -182,7 +215,7 @@ export function StepPhotoEditor({
       )}
       {/* Always mounted: a live region added together with its text is often not announced. */}
       <p role="status" className="photo-status">
-        {busy !== null ? STATUS[busy] : ''}
+        {busy !== null ? STATUS[busy] : savingCaptions > 0 ? 'Saving the caption…' : ''}
       </p>
       {error !== null && (
         <p role="alert" className="inline-error">
@@ -200,6 +233,14 @@ export function StepPhotosAfterSaving() {
 
 function opposite(direction: Direction): Direction {
   return direction === 'earlier' ? 'later' : 'earlier';
+}
+
+/** The recipe with one step's photos replaced, the rest of it as cached. */
+function withStepPhotos(recipe: RecipeOut, stepId: string, photos: StepPhotoOut[]): RecipeOut {
+  return {
+    ...recipe,
+    steps: recipe.steps.map((step) => (step.id === stepId ? { ...step, photos } : step)),
+  };
 }
 
 /** The recipe with one step photo gone, as the server now holds it after a delete (204, no body). */

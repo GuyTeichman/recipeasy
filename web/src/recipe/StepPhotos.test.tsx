@@ -118,4 +118,45 @@ describe('step photos in the recipe view', () => {
     expect(fireEvent.keyDown(close, { key: 'Tab', shiftKey: true })).toBe(false);
     expect(close).toHaveFocus();
   });
+
+  it('closes on Escape and traps Tab even when focus has left the dialog', () => {
+    renderPhotos();
+    const thumbnail = screen.getByRole('button', { name: /Enlarge photo 1/ });
+    fireEvent.click(thumbnail);
+    const close = screen.getByRole('button', { name: 'Close' });
+    // Tapping the photo itself sends focus to the body in a browser.
+    close.blur();
+    expect(document.body).toHaveFocus();
+
+    expect(fireEvent.keyDown(document.body, { key: 'Tab' })).toBe(false);
+    expect(close).toHaveFocus();
+    close.blur();
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(thumbnail).toHaveFocus();
+  });
+
+  it('follows the open photo by id when the photos are reordered', () => {
+    const { rerender } = render(<StepPhotos photos={PHOTOS} stepNumber={2} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Enlarge photo 2 of step 2' }));
+
+    rerender(<StepPhotos photos={[PHOTOS[1]!, PHOTOS[0]!]} stepNumber={2} />);
+
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByRole('img')).toHaveAttribute('src', PHOTOS[1]!.url);
+  });
+
+  it('closes when the open photo disappears, moves focus to a remaining thumbnail, and never reopens', () => {
+    const { rerender } = render(<StepPhotos photos={PHOTOS} stepNumber={2} />);
+    fireEvent.click(screen.getByRole('button', { name: /Enlarge photo 1/ }));
+
+    rerender(<StepPhotos photos={[PHOTOS[1]!]} stepNumber={2} />);
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Enlarge photo 1 of step 2' })).toHaveFocus();
+
+    rerender(<StepPhotos photos={PHOTOS} stepNumber={2} />);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
 });

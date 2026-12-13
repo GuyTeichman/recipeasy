@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { StepPhotoOut } from '../api/generated/recipeasy.schemas';
 import { PhotoPlaceholder } from './PhotoPlaceholder';
@@ -14,20 +14,48 @@ function photoName(stepNumber: number, index: number, caption: string | null): s
  * without photos.
  */
 export function StepPhotos({ photos, stepNumber }: { photos: StepPhotoOut[]; stepNumber: number }) {
-  const [open, setOpen] = useState<number | null>(null);
+  // The open photo by id, not by place: a refetch may reorder or remove photos while it is open.
+  const [openId, setOpenId] = useState<string | null>(null);
   // The thumbnail that opened the photo gets focus back when it closes.
   const opener = useRef<HTMLButtonElement | null>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const open = openId === null ? -1 : photos.findIndex((photo) => photo.id === openId);
+  const vanished = openId !== null && open === -1;
+
+  // Each time the open photo vanished; the effect below moves focus after such a close.
+  const [vanishedCount, setVanishedCount] = useState(0);
+
+  // The open photo is gone (deleted elsewhere, then refetched): close it, adjusting state during
+  // render as React recommends for state derived from props. Forgetting the id means a photo that
+  // comes back at some later refetch never reopens by itself.
+  if (vanished) {
+    setOpenId(null);
+    setVanishedCount((count) => count + 1);
+  }
+
+  // Keep focus in the list rather than on the body, where closing would otherwise leave it.
+  useEffect(() => {
+    if (vanishedCount === 0) return;
+    const list = listRef.current;
+    (list?.querySelector('button') ?? list)?.focus();
+  }, [vanishedCount]);
+
   if (photos.length === 0) return null;
 
   const close = () => {
-    setOpen(null);
+    setOpenId(null);
     opener.current?.focus();
   };
-  const shown = open !== null ? photos[open] : undefined;
+  const shown = open === -1 ? undefined : photos[open];
 
   return (
     <>
-      <ul className="step-photos" aria-label={`Photos for step ${stepNumber}`}>
+      <ul
+        ref={listRef}
+        tabIndex={-1}
+        className="step-photos"
+        aria-label={`Photos for step ${stepNumber}`}
+      >
         {photos.map((photo, index) => (
           <li key={photo.id}>
             <button
@@ -38,7 +66,7 @@ export function StepPhotos({ photos, stepNumber }: { photos: StepPhotoOut[]; ste
               }`}
               onClick={(event) => {
                 opener.current = event.currentTarget;
-                setOpen(index);
+                setOpenId(photo.id);
               }}
             >
               <StepThumbnail url={photo.url} />
@@ -47,7 +75,7 @@ export function StepPhotos({ photos, stepNumber }: { photos: StepPhotoOut[]; ste
           </li>
         ))}
       </ul>
-      {shown !== undefined && open !== null && (
+      {shown !== undefined && (
         <Lightbox
           url={shown.url}
           label={
@@ -105,26 +133,33 @@ function Lightbox({
 }) {
   const closeRef = useRef<HTMLButtonElement>(null);
   const captionId = useId();
+  // The latest onClose, for the key listener set up once below.
+  const closeLatest = useRef(onClose);
+  useEffect(() => {
+    closeLatest.current = onClose;
+  });
 
   useEffect(() => {
     closeRef.current?.focus();
+    // On the document, not the dialog: tapping the photo moves focus to the body, and Escape and
+    // the Tab trap must still work then.
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeLatest.current();
+      } else if (event.key === 'Tab') {
+        event.preventDefault();
+        closeRef.current?.focus();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
     const root = document.getElementById('root');
-    if (root === null) return;
-    root.inert = true;
+    if (root !== null) root.inert = true;
     return () => {
-      root.inert = false;
+      document.removeEventListener('keydown', onKeyDown);
+      if (root !== null) root.inert = false;
     };
   }, []);
-
-  const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key === 'Escape') {
-      event.preventDefault();
-      onClose();
-    } else if (event.key === 'Tab') {
-      event.preventDefault();
-      closeRef.current?.focus();
-    }
-  };
 
   return createPortal(
     <div className="lightbox-backdrop" data-testid="lightbox-backdrop" onClick={onClose}>
@@ -134,7 +169,6 @@ function Lightbox({
         aria-label={label}
         aria-describedby={caption !== null ? captionId : undefined}
         className="lightbox"
-        onKeyDown={onKeyDown}
         // A tap on the photo or its caption is not a tap outside.
         onClick={(event) => event.stopPropagation()}
       >

@@ -700,3 +700,206 @@ describe('step photos on the edit page', () => {
     ).toBeInTheDocument();
   });
 });
+
+describe('step photos on the edit page: overlapping and failed changes', () => {
+  const photo = (step: string, n: number, caption: string | null = null) => ({
+    id: `p${n}`,
+    url: `/api/recipes/r-soda/steps/${step}/photos/p${n}?v=${n}`,
+    caption,
+  });
+  const bakeStep = {
+    id: 's-bake',
+    text: 'Bake until hollow.',
+    duration_s: null,
+    temperature: null,
+    temperature_unit: null,
+    input_line_ids: [],
+    input_step_ids: [],
+    photos: [] as ReturnType<typeof photo>[],
+  };
+  /** The soda bread with these photos on its mix step and, optionally, a second (bake) step. */
+  const recipeWith = (
+    mix: ReturnType<typeof photo>[],
+    bake?: ReturnType<typeof photo>[],
+  ): RecipeOut => {
+    const recipe = sodaBread();
+    const steps = recipe.steps.map((step) => ({ ...step, photos: mix }));
+    return { ...recipe, steps: bake ? [...steps, { ...bakeStep, photos: bake }] : steps };
+  };
+  const jpeg = () =>
+    new File([new Uint8Array([0xff, 0xd8, 0xff])], 'peaks.jpg', { type: 'image/jpeg' });
+  const MIX = '/api/recipes/r-soda/steps/s-mix/photos';
+
+  /** A route answer held open until `release()` is called. */
+  function held(answer: () => Answer) {
+    let release = () => {};
+    const route = () => new Promise<Answer>((done) => (release = () => done(answer())));
+    return { route, release: () => release() };
+  }
+
+  function editPage(recipe: RecipeOut, routes: Routes) {
+    return fakeApi({
+      'GET /api/units': () => [200, UNITS],
+      'GET /api/recipes': () => [200, []],
+      'GET /api/recipes/r-soda': () => [200, recipe],
+      ...routes,
+    });
+  }
+
+  const group = (step = 1) => screen.findByRole('group', { name: `Photos for step ${step}` });
+
+  it('keeps a caption typed while the previous one was saving', async () => {
+    const patch = held(() => [200, recipeWith([photo('s-mix', 1, 'Soft')])]);
+    editPage(recipeWith([photo('s-mix', 1)]), { [`PATCH ${MIX}/p1`]: patch.route });
+    renderApp('/recipes/r-soda/edit');
+
+    const caption = within(await group()).getByLabelText('Caption for photo 1 of step 1');
+    fireEvent.change(caption, { target: { value: 'Soft' } });
+    fireEvent.blur(caption);
+    fireEvent.change(caption, { target: { value: 'Soft peaks' } });
+    patch.release();
+
+    // Let the reply land and the cache update before looking.
+    await new Promise((done) => setTimeout(done, 20));
+    expect(caption).toHaveValue('Soft peaks');
+  });
+
+  it('sends one caption save for Enter followed by leaving the field', async () => {
+    const patch = held(() => [200, recipeWith([photo('s-mix', 1, 'Soft')])]);
+    const calls = editPage(recipeWith([photo('s-mix', 1)]), { [`PATCH ${MIX}/p1`]: patch.route });
+    renderApp('/recipes/r-soda/edit');
+
+    const caption = within(await group()).getByLabelText('Caption for photo 1 of step 1');
+    fireEvent.change(caption, { target: { value: 'Soft' } });
+    fireEvent.keyDown(caption, { key: 'Enter' });
+    fireEvent.blur(caption);
+    patch.release();
+
+    await waitFor(() => expect(caption).toHaveValue('Soft'));
+    expect(calls.filter((c) => c.method === 'PATCH')).toHaveLength(1);
+  });
+
+  it('leaves move, remove and add usable while a caption saves', async () => {
+    const patch = held(() => [200, recipeWith([photo('s-mix', 1, 'a'), photo('s-mix', 2)])]);
+    editPage(recipeWith([photo('s-mix', 1), photo('s-mix', 2)]), {
+      [`PATCH ${MIX}/p1`]: patch.route,
+    });
+    renderApp('/recipes/r-soda/edit');
+
+    const photos = await group();
+    const caption = within(photos).getByLabelText('Caption for photo 1 of step 1');
+    fireEvent.change(caption, { target: { value: 'a' } });
+    fireEvent.blur(caption);
+
+    expect(
+      within(photos).getByRole('button', { name: 'Move photo 2 of step 1 earlier' }),
+    ).toBeEnabled();
+    expect(within(photos).getByRole('button', { name: 'Remove photo 1 of step 1' })).toBeEnabled();
+    expect(within(photos).getByLabelText('Add a photo to step 1')).toBeEnabled();
+    patch.release();
+  });
+
+  it('moves focus to the step photos once the sixth upload replaces the picker', async () => {
+    const five = [1, 2, 3, 4, 5].map((n) => photo('s-mix', n));
+    editPage(recipeWith(five), {
+      [`POST ${MIX}`]: () => [201, recipeWith([...five, photo('s-mix', 6)])],
+    });
+    renderApp('/recipes/r-soda/edit');
+
+    const photos = await group();
+    fireEvent.change(within(photos).getByLabelText('Add a photo to step 1'), {
+      target: { files: [jpeg()] },
+    });
+
+    await within(photos).findByText('A step can have up to 6 photos.');
+    expect(within(photos).getByText('Photos for step 1')).toHaveFocus();
+  });
+
+  it('moves focus to the step photos after a failed move', async () => {
+    editPage(recipeWith([photo('s-mix', 1), photo('s-mix', 2)]), {
+      [`PATCH ${MIX}/p2`]: () => [500, { detail: 'boom' }],
+    });
+    renderApp('/recipes/r-soda/edit');
+
+    const photos = await group();
+    fireEvent.click(within(photos).getByRole('button', { name: 'Move photo 2 of step 1 earlier' }));
+
+    await within(photos).findByRole('alert');
+    expect(within(photos).getByText('Photos for step 1')).toHaveFocus();
+  });
+
+  it('moves focus to the step photos after a failed remove', async () => {
+    editPage(recipeWith([photo('s-mix', 1)]), {
+      [`DELETE ${MIX}/p1`]: () => [500, { detail: 'boom' }],
+    });
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    renderApp('/recipes/r-soda/edit');
+
+    const photos = await group();
+    fireEvent.click(within(photos).getByRole('button', { name: 'Remove photo 1 of step 1' }));
+
+    expect(await within(photos).findByRole('alert')).toHaveTextContent(
+      'Could not remove the photo: boom.',
+    );
+    expect(within(photos).getByText('Photos for step 1')).toHaveFocus();
+  });
+
+  it("a late reply for one step does not roll back another step's photos", async () => {
+    const upload = held(() => [
+      201,
+      // Answered last, but read before the bake caption was saved: its bake step is stale.
+      recipeWith([photo('s-mix', 1), photo('s-mix', 3)], [photo('s-bake', 2, 'old')]),
+    ]);
+    editPage(recipeWith([photo('s-mix', 1)], [photo('s-bake', 2, 'old')]), {
+      [`POST ${MIX}`]: upload.route,
+      'PATCH /api/recipes/r-soda/steps/s-bake/photos/p2': () => [
+        200,
+        recipeWith([photo('s-mix', 1)], [photo('s-bake', 2, 'new')]),
+      ],
+    });
+    renderApp('/recipes/r-soda/edit');
+
+    const mix = await group(1);
+    fireEvent.change(within(mix).getByLabelText('Add a photo to step 1'), {
+      target: { files: [jpeg()] },
+    });
+    const bakeCaption = within(await group(2)).getByLabelText('Caption for photo 1 of step 2');
+    fireEvent.change(bakeCaption, { target: { value: 'new' } });
+    fireEvent.blur(bakeCaption);
+    await waitFor(() => expect(bakeCaption).toHaveValue('new'));
+    upload.release();
+
+    await waitFor(() => expect(within(mix).getAllByRole('img')).toHaveLength(2));
+    expect(bakeCaption).toHaveValue('new');
+  });
+
+  it('asks before removing a step whose photos will be deleted on save', async () => {
+    editPage(recipeWith([photo('s-mix', 1), photo('s-mix', 2)]), {});
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    renderApp('/recipes/r-soda/edit');
+
+    await group();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove step 1' }));
+
+    expect(confirm).toHaveBeenCalledWith(
+      'Remove step 1? Its 2 photos will be deleted when you save.',
+    );
+    expect(screen.getByRole('listitem', { name: 'Step 1' })).toBeInTheDocument();
+
+    confirm.mockReturnValue(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove step 1' }));
+    expect(screen.queryByRole('listitem', { name: 'Step 1' })).toBeNull();
+  });
+
+  it('removes a step without photos without asking', async () => {
+    editPage(recipeWith([]), {});
+    const confirm = vi.spyOn(window, 'confirm');
+    renderApp('/recipes/r-soda/edit');
+
+    await group();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove step 1' }));
+
+    expect(confirm).not.toHaveBeenCalled();
+    expect(screen.queryByRole('listitem', { name: 'Step 1' })).toBeNull();
+  });
+});
