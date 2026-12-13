@@ -21,6 +21,7 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  BodyAddStepPhoto,
   BodyPutRecipePhoto,
   CategoryIn,
   CategoryOut,
@@ -41,6 +42,7 @@ import type {
   RecipeSummaryOut,
   RecipeView,
   ScaledRecipeOut,
+  StepPhotoPatch,
   UnitOut,
   VariantIn,
   VariantOut,
@@ -2302,7 +2304,7 @@ export const getUpdateRecipeUrl = (recipeId: string) => {
 };
 
 /**
- * Replace a recipe with the full body.
+ * Replace a recipe with the full body. A step kept by its id keeps its photos; a step left out loses them.
  *
  * 409 if a sub-recipe would make it contain itself, or if another recipe takes an amount of it that
  * its new yield cannot be converted to.
@@ -2382,7 +2384,7 @@ export type UpdateRecipeMutationError = globalThis.Error & {
 export type UpdateRecipeMutationVariables = { recipeId: string; data: RecipeReplace };
 
 /**
- * Replace a recipe with the full body.
+ * Replace a recipe with the full body. A step kept by its id keeps its photos; a step left out loses them.
  *
  * 409 if a sub-recipe would make it contain itself, or if another recipe takes an amount of it that
  * its new yield cannot be converted to.
@@ -2416,7 +2418,7 @@ export const getDeleteRecipeUrl = (recipeId: string) => {
 };
 
 /**
- * Delete a recipe with its lines, steps, tag links and photo.
+ * Delete a recipe with its lines, steps, tag links and photos.
  *
  * 409 while it has variants, or another recipe or a variant's patch uses it as a sub-recipe.
  * @summary Delete Recipe
@@ -2489,7 +2491,7 @@ export type DeleteRecipeMutationError = globalThis.Error & {
 export type DeleteRecipeMutationVariables = { recipeId: string };
 
 /**
- * Delete a recipe with its lines, steps, tag links and photo.
+ * Delete a recipe with its lines, steps, tag links and photos.
  *
  * 409 while it has variants, or another recipe or a variant's patch uses it as a sub-recipe.
  * @summary Delete Recipe
@@ -3106,6 +3108,551 @@ export const useDeleteRecipePhoto = <
   return useMutation(getDeleteRecipePhotoMutationOptions(options), queryClient);
 };
 
+export const getAddStepPhotoUrl = (recipeId: string, stepId: string) => {
+  return `/api/recipes/${recipeId}/steps/${stepId}/photos`;
+};
+
+/**
+ * Add a photo after a step's others, as a recipe photo is stored (upright, at most 2048 px, metadata stripped).
+ *
+ * 404 if the recipe has no such step, 409 if it already has 6 photos, 413 if too large, 415 if not a JPEG,
+ * PNG or WebP image.
+ * @summary Add Step Photo
+ */
+export const addStepPhoto = async (
+  recipeId: string,
+  stepId: string,
+  bodyAddStepPhoto: BodyAddStepPhoto,
+  options?: RequestInit,
+): Promise<RecipeOut> => {
+  const formData = new FormData();
+  formData.append(`file`, bodyAddStepPhoto.file);
+  if (bodyAddStepPhoto.caption !== undefined && bodyAddStepPhoto.caption !== null) {
+    formData.append(`caption`, bodyAddStepPhoto.caption);
+  }
+
+  const res = await fetch(getAddStepPhotoUrl(recipeId, stepId), {
+    ...options,
+    method: 'POST',
+    body: formData,
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: RecipeOut; status?: number } = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: RecipeOut = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export const getAddStepPhotoMutationKey = () => ['addStepPhoto'] as const;
+
+export const getAddStepPhotoMutationOptions = <
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof addStepPhoto>>,
+    TError,
+    AddStepPhotoMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof addStepPhoto>>,
+  TError,
+  AddStepPhotoMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAddStepPhotoMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof addStepPhoto>>,
+    AddStepPhotoMutationVariables
+  > = (props) => {
+    const { recipeId, stepId, data } = props ?? {};
+
+    return addStepPhoto(recipeId, stepId, data, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AddStepPhotoMutationResult = NonNullable<Awaited<ReturnType<typeof addStepPhoto>>>;
+export type AddStepPhotoMutationBody = BodyAddStepPhoto;
+export type AddStepPhotoMutationError = globalThis.Error & {
+  info?: ErrorMessage | HTTPValidationError;
+  status?: number;
+};
+export type AddStepPhotoMutationVariables = {
+  recipeId: string;
+  stepId: string;
+  data: BodyAddStepPhoto;
+};
+
+/**
+ * Add a photo after a step's others, as a recipe photo is stored (upright, at most 2048 px, metadata stripped).
+ *
+ * 404 if the recipe has no such step, 409 if it already has 6 photos, 413 if too large, 415 if not a JPEG,
+ * PNG or WebP image.
+ * @summary Add Step Photo
+ */
+export const useAddStepPhoto = <
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof addStepPhoto>>,
+      TError,
+      AddStepPhotoMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof addStepPhoto>>,
+  TError,
+  AddStepPhotoMutationVariables,
+  TContext
+> => {
+  return useMutation(getAddStepPhotoMutationOptions(options), queryClient);
+};
+
+export const getGetStepPhotoUrl = (recipeId: string, stepId: string, photoId: string) => {
+  return `/api/recipes/${recipeId}/steps/${stepId}/photos/${photoId}`;
+};
+
+/**
+ * Download a step photo; 404 unless it is a photo of that step of that recipe.
+ * @summary Get Step Photo
+ */
+export const getStepPhoto = async (
+  recipeId: string,
+  stepId: string,
+  photoId: string,
+  options?: RequestInit,
+): Promise<Blob> => {
+  const res = await fetch(getGetStepPhotoUrl(recipeId, stepId, photoId), {
+    ...options,
+    method: 'GET',
+  });
+
+  if (!res.ok) {
+    const errorBody = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+    const err: globalThis.Error & { info?: Blob; status?: number } = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = errorBody ? JSON.parse(errorBody) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const body = [204, 205, 304].includes(res.status) ? null : await res.blob();
+  const data: Blob = body as Blob;
+  return data;
+};
+
+export const getGetStepPhotoQueryKey = (recipeId: string, stepId: string, photoId: string) => {
+  const queryKey = [`/api/recipes/${recipeId}/steps/${stepId}/photos/${photoId}`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getStepPhoto>>,
+    globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number }
+  >;
+};
+
+export const getGetStepPhotoQueryOptions = <
+  TData = Awaited<ReturnType<typeof getStepPhoto>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  stepId: string,
+  photoId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getStepPhoto>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetStepPhotoQueryKey(recipeId, stepId, photoId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getStepPhoto>>> = ({ signal }) =>
+    getStepPhoto(recipeId, stepId, photoId, { signal, ...fetchOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      recipeId !== null &&
+      recipeId !== undefined &&
+      stepId !== null &&
+      stepId !== undefined &&
+      photoId !== null &&
+      photoId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof getStepPhoto>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getStepPhoto>>, TError>;
+  };
+};
+
+export type GetStepPhotoQueryResult = NonNullable<Awaited<ReturnType<typeof getStepPhoto>>>;
+export type GetStepPhotoQueryError = globalThis.Error & {
+  info?: ErrorMessage | HTTPValidationError;
+  status?: number;
+};
+
+/**
+ * Download a step photo; 404 unless it is a photo of that step of that recipe.
+ * @summary Get Step Photo
+ */
+export function useGetStepPhoto<
+  TData = Awaited<ReturnType<typeof getStepPhoto>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  stepId: string,
+  photoId: string,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof getStepPhoto>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getStepPhoto>>,
+          TError,
+          Awaited<ReturnType<typeof getStepPhoto>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getStepPhoto>>, TError>;
+};
+/**
+ * Download a step photo; 404 unless it is a photo of that step of that recipe.
+ * @summary Get Step Photo
+ */
+export function useGetStepPhoto<
+  TData = Awaited<ReturnType<typeof getStepPhoto>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  stepId: string,
+  photoId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getStepPhoto>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getStepPhoto>>,
+          TError,
+          Awaited<ReturnType<typeof getStepPhoto>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getStepPhoto>>, TError>;
+};
+/**
+ * Download a step photo; 404 unless it is a photo of that step of that recipe.
+ * @summary Get Step Photo
+ */
+export function useGetStepPhoto<
+  TData = Awaited<ReturnType<typeof getStepPhoto>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  stepId: string,
+  photoId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getStepPhoto>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getStepPhoto>>, TError>;
+};
+/**
+ * Download a step photo; 404 unless it is a photo of that step of that recipe.
+ * @summary Get Step Photo
+ */
+export function useGetStepPhoto<
+  TData = Awaited<ReturnType<typeof getStepPhoto>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  stepId: string,
+  photoId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getStepPhoto>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getStepPhoto>>, TError>;
+} {
+  const queryOptions = getGetStepPhotoQueryOptions(recipeId, stepId, photoId, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getStepPhoto>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getUpdateStepPhotoUrl = (recipeId: string, stepId: string, photoId: string) => {
+  return `/api/recipes/${recipeId}/steps/${stepId}/photos/${photoId}`;
+};
+
+/**
+ * Change a step photo's caption and/or move it to `position`, shifting the step's other photos.
+ *
+ * 422 on `position` if it is past the last photo.
+ * @summary Update Step Photo
+ */
+export const updateStepPhoto = async (
+  recipeId: string,
+  stepId: string,
+  photoId: string,
+  stepPhotoPatch: StepPhotoPatch,
+  options?: RequestInit,
+): Promise<RecipeOut> => {
+  const res = await fetch(getUpdateStepPhotoUrl(recipeId, stepId, photoId), {
+    ...options,
+    method: 'PATCH',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(stepPhotoPatch),
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: RecipeOut; status?: number } = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: RecipeOut = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export const getUpdateStepPhotoMutationKey = () => ['updateStepPhoto'] as const;
+
+export const getUpdateStepPhotoMutationOptions = <
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateStepPhoto>>,
+    TError,
+    UpdateStepPhotoMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateStepPhoto>>,
+  TError,
+  UpdateStepPhotoMutationVariables,
+  TContext
+> => {
+  const mutationKey = getUpdateStepPhotoMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateStepPhoto>>,
+    UpdateStepPhotoMutationVariables
+  > = (props) => {
+    const { recipeId, stepId, photoId, data } = props ?? {};
+
+    return updateStepPhoto(recipeId, stepId, photoId, data, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateStepPhotoMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateStepPhoto>>
+>;
+export type UpdateStepPhotoMutationBody = StepPhotoPatch;
+export type UpdateStepPhotoMutationError = globalThis.Error & {
+  info?: ErrorMessage | HTTPValidationError;
+  status?: number;
+};
+export type UpdateStepPhotoMutationVariables = {
+  recipeId: string;
+  stepId: string;
+  photoId: string;
+  data: StepPhotoPatch;
+};
+
+/**
+ * Change a step photo's caption and/or move it to `position`, shifting the step's other photos.
+ *
+ * 422 on `position` if it is past the last photo.
+ * @summary Update Step Photo
+ */
+export const useUpdateStepPhoto = <
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof updateStepPhoto>>,
+      TError,
+      UpdateStepPhotoMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof updateStepPhoto>>,
+  TError,
+  UpdateStepPhotoMutationVariables,
+  TContext
+> => {
+  return useMutation(getUpdateStepPhotoMutationOptions(options), queryClient);
+};
+
+export const getDeleteStepPhotoUrl = (recipeId: string, stepId: string, photoId: string) => {
+  return `/api/recipes/${recipeId}/steps/${stepId}/photos/${photoId}`;
+};
+
+/**
+ * Remove a step photo and its file; the step's later photos move up one place.
+ * @summary Delete Step Photo
+ */
+export const deleteStepPhoto = async (
+  recipeId: string,
+  stepId: string,
+  photoId: string,
+  options?: RequestInit,
+): Promise<void> => {
+  const res = await fetch(getDeleteStepPhotoUrl(recipeId, stepId, photoId), {
+    ...options,
+    method: 'DELETE',
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: void; status?: number } = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: void = body ? JSON.parse(body) : undefined;
+  return data;
+};
+
+export const getDeleteStepPhotoMutationKey = () => ['deleteStepPhoto'] as const;
+
+export const getDeleteStepPhotoMutationOptions = <
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteStepPhoto>>,
+    TError,
+    DeleteStepPhotoMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof deleteStepPhoto>>,
+  TError,
+  DeleteStepPhotoMutationVariables,
+  TContext
+> => {
+  const mutationKey = getDeleteStepPhotoMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof deleteStepPhoto>>,
+    DeleteStepPhotoMutationVariables
+  > = (props) => {
+    const { recipeId, stepId, photoId } = props ?? {};
+
+    return deleteStepPhoto(recipeId, stepId, photoId, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DeleteStepPhotoMutationResult = NonNullable<
+  Awaited<ReturnType<typeof deleteStepPhoto>>
+>;
+
+export type DeleteStepPhotoMutationError = globalThis.Error & {
+  info?: ErrorMessage | HTTPValidationError;
+  status?: number;
+};
+export type DeleteStepPhotoMutationVariables = {
+  recipeId: string;
+  stepId: string;
+  photoId: string;
+};
+
+/**
+ * Remove a step photo and its file; the step's later photos move up one place.
+ * @summary Delete Step Photo
+ */
+export const useDeleteStepPhoto = <
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof deleteStepPhoto>>,
+      TError,
+      DeleteStepPhotoMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof deleteStepPhoto>>,
+  TError,
+  DeleteStepPhotoMutationVariables,
+  TContext
+> => {
+  return useMutation(getDeleteStepPhotoMutationOptions(options), queryClient);
+};
+
 export const getViewRecipeUrl = (recipeId: string, params?: ViewRecipeParams) => {
   const normalizedParams = new URLSearchParams();
 
@@ -3630,7 +4177,10 @@ export const getCreateVariantUrl = (recipeId: string) => {
 };
 
 /**
- * Add a variant to a recipe. 422 at an operation whose target the base does not have; 409 if the name is taken.
+ * Add a variant to a recipe.
+ *
+ * 422 at an operation whose target the base does not have, or a `remove_tag` that changes nothing; 409 if the
+ * name is taken.
  * @summary Create Variant
  */
 export const createVariant = async (
@@ -3707,7 +4257,10 @@ export type CreateVariantMutationError = globalThis.Error & {
 export type CreateVariantMutationVariables = { recipeId: string; data: VariantIn };
 
 /**
- * Add a variant to a recipe. 422 at an operation whose target the base does not have; 409 if the name is taken.
+ * Add a variant to a recipe.
+ *
+ * 422 at an operation whose target the base does not have, or a `remove_tag` that changes nothing; 409 if the
+ * name is taken.
  * @summary Create Variant
  */
 export const useCreateVariant = <
@@ -3912,10 +4465,11 @@ export const getUpdateVariantUrl = (recipeId: string, variantId: string) => {
 };
 
 /**
- * Replace a variant's name and operations; it is `ok` again, every target being checked.
+ * Replace a variant's name and operations; its status is worked out again from them.
  *
- * 422 at an operation whose target the base does not have; 409 if the name is taken, or the stored
- * variant was written by a newer Recipeasy (it is not overwritten).
+ * 422 at an operation it would newly break (whose target the base does not have, or a `remove_tag` that changes
+ * nothing); one already broken in the stored version is kept, so sending back what was read always works. 409 if
+ * the name is taken, or the stored variant was written by a newer Recipeasy (it is not overwritten).
  * @summary Update Variant
  */
 export const updateVariant = async (
@@ -3997,10 +4551,11 @@ export type UpdateVariantMutationVariables = {
 };
 
 /**
- * Replace a variant's name and operations; it is `ok` again, every target being checked.
+ * Replace a variant's name and operations; its status is worked out again from them.
  *
- * 422 at an operation whose target the base does not have; 409 if the name is taken, or the stored
- * variant was written by a newer Recipeasy (it is not overwritten).
+ * 422 at an operation it would newly break (whose target the base does not have, or a `remove_tag` that changes
+ * nothing); one already broken in the stored version is kept, so sending back what was read always works. 409 if
+ * the name is taken, or the stored variant was written by a newer Recipeasy (it is not overwritten).
  * @summary Update Variant
  */
 export const useUpdateVariant = <
@@ -4031,7 +4586,9 @@ export const getDeleteVariantUrl = (recipeId: string, variantId: string) => {
 };
 
 /**
- * Delete a variant, readable or not; 409 while a recipe line uses it.
+ * Delete a variant; 409 while a recipe line uses it, or another variant's patch switches to it.
+ *
+ * One written by a newer Recipeasy can always be deleted; variants switching to it then need review.
  * @summary Delete Variant
  */
 export const deleteVariant = async (
@@ -4106,7 +4663,9 @@ export type DeleteVariantMutationError = globalThis.Error & {
 export type DeleteVariantMutationVariables = { recipeId: string; variantId: string };
 
 /**
- * Delete a variant, readable or not; 409 while a recipe line uses it.
+ * Delete a variant; 409 while a recipe line uses it, or another variant's patch switches to it.
+ *
+ * One written by a newer Recipeasy can always be deleted; variants switching to it then need review.
  * @summary Delete Variant
  */
 export const useDeleteVariant = <

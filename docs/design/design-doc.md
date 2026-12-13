@@ -53,7 +53,7 @@ Recipes are stored once as a base; variants are stored as patches; a separate re
 | Ingredient line | Quantity and unit as entered, normalised quantity (g or ml), ingredient *or* sub-recipe (+ optional variant), optional flag, prep note, group label | Each line has a stable id so patches and steps can point at it |
 | Ingredient | Name, aliases, density (g/ml), weight per item, category, diet and allergen flags | Shared across recipes; the basis for conversion and derived tags |
 | Ingredient category | Name, parent | Small hierarchy, e.g. dairy > butter, nuts > walnut |
-| Step | Action text, inputs (ingredient lines and/or earlier steps), duration, temperature | Inputs are optional; a plain-text step is valid |
+| Step | Action text, inputs (ingredient lines and/or earlier steps), duration, temperature, up to 6 photos (each with an optional caption) | Inputs are optional; a plain-text step is valid. Photos belong to the step: they survive edits and reordering, and go when the step goes |
 | Variant | Base recipe, name, patch format version, list of patch operations, status (ok / needs review) | Never a copy of the base; name unique per base |
 | Tag | Name, kind (type, diet, cuisine, occasion) | Manual tags attach to a recipe; a variant can add or remove them |
 | Resolved recipe | One row per base and per named variant: final ingredient list, derived tags, searchable text, times | Rebuilt on change; the only thing search reads |
@@ -63,7 +63,7 @@ Recipes are stored once as a base; variants are stored as patches; a separate re
 
 - Replace, add, remove, or rescale an ingredient line.
 - Switch which variant of a sub-recipe a line uses.
-- Edit, add, or remove a step.
+- Edit, add, or remove a step. A step replaced or removed takes its photos with it.
 - Add or remove a manual tag; override time or complexity. A variant photo comes later, with the variant
   owning its file (ADR-0003).
 
@@ -126,8 +126,26 @@ A variant is resolved by applying its patch to the base, then resolving each sub
   Applying a patch skips any operation whose target is gone (a line, step, tag or sub-recipe variant,
   or an ingredient or sub-recipe a patched line names) and reports it; the rest of the patch still
   applies. Resolution reports stale operations per variant across the whole tree, sub-recipe variants
-  included; recording the status is a separate step.
-- A variant in that state stays visible but its diet and allergen tags are hidden until it is fixed.
+  included.
+- The status is recorded in the same transaction as the save that can change it: a base edit
+  re-checks that base's variants (marking, too, one whose patch cannot be read, rather than refusing
+  the edit), an ingredient's weight change re-checks the variants that read it (a rescale can
+  overflow), and saving a variant works its status out from its patch, so fixing the broken
+  operations clears it. Deleting a variant another variant's patch switches to is refused instead.
+  Only the status is stored; which operations broke (index, op, reason) is recomputed from the patch
+  and base on read, so it cannot drift from them. Each variant's own patch decides its status; a
+  sub-recipe variant it switches to has its own.
+- Saving a variant through the API refuses an operation it would *newly* break: one whose target the
+  base does not have now, or a `remove_tag` that could change nothing (a misspelt target must not
+  become a silent no-op). Operations already broken in the stored version are kept, so a variant that
+  needs review can be renamed, fixed one operation at a time, or sent back unchanged.
+- A variant whose patch this Recipeasy cannot read (a newer format version) is listed as unreadable;
+  reading or editing it is refused, so it is never overwritten, but it can always be deleted, even
+  while other variants switch to it (they then need review).
+- A variant in that state stays visible. Derived diet and allergen tags read the whole resolved tree,
+  so they are hidden for any recipe or variant whose tree has a stale operation anywhere: its own
+  patch, a sub-recipe variant it switches to, or one a line names
+  (`ResolvedTree.derived_tags_hidden`, which whatever shows or indexes derived tags must check).
 
 ## Search and filtering
 

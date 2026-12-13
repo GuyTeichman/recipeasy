@@ -2,9 +2,12 @@
 
 A variant's operations are the stored patch format (ADR-0003, `recipeasy.domain.patch`), sent and
 returned as is: only the fields each operation was given, so a client sending back what it read
-changes nothing. Saving checks the format, every line body a patch adds or puts in place, and that
-every operation's target exists on the base as it is now (a 422 at that operation). A variant that
-saves is therefore `ok`; the base being edited afterwards is what can leave operations stale.
+changes nothing. Saving checks the format, every line body a patch adds or puts in place, and
+refuses an operation it would newly break (a 422 at that operation): one whose target the base does
+not have now, or a `remove_tag` that could change nothing. An operation already broken in the stored
+version (by a base edit since) is kept, so a variant that needs review can be renamed, fixed bit by
+bit, or sent back unchanged. Its status is worked out from the patch on every save, and kept current
+by base edits (#29): `needs_review` while any operation is stale.
 
 A stored variant this Recipeasy cannot read (a patch written by a newer version) is listed with the
 status `unreadable`; reading, viewing or updating it is a 409 saying why, so it is never overwritten.
@@ -26,7 +29,7 @@ from recipeasy.domain.display import DisplayPreference
 from recipeasy.domain.patch import Operation, StaleReason
 from recipeasy.domain.variant import Variant, VariantStatus
 from recipeasy.repositories import recipes as recipe_repo
-from recipeasy.repositories import resolution as resolution_repo
+from recipeasy.repositories import variant_review
 from recipeasy.repositories import variants as repo
 
 router = APIRouter(prefix='/api/recipes/{recipe_id}/variants', tags=['variants'])
@@ -36,8 +39,8 @@ OPERATIONS_DESCRIPTION = (
     'steps an operation adds carry a new lowercase uuid the client mints'
 )
 STATUS_DESCRIPTION = (
-    "As stored: 'needs_review' once a base edit has left an operation stale (its diet and allergen tags are then "
-    "hidden), 'ok' otherwise"
+    "'needs_review' while an operation is stale (its target gone since a base edit; derived diet and allergen tags "
+    "are then hidden), 'ok' otherwise. Kept current by every save of the variant, its base or an ingredient it reads"
 )
 
 
@@ -91,9 +94,9 @@ class VariantSummaryOut(BaseModel):
         'it is then a 409, deleting it still works'
     )
     stale_operation_count: int | None = Field(
-        description='How many of its operations do not apply to the base as it is now, worked out live (the stored '
-        'status may lag behind it). Null when unreadable'
+        description='How many of its operations do not apply to the base as it is now; null when unreadable'
     )
+    unreadable_reason: str | None = Field(description='Why its patch cannot be read; null when it can')
     created_at: str
     updated_at: str
 
@@ -135,13 +138,14 @@ def list_variants(conn: Connection, recipe_id: str) -> list[VariantSummaryOut]:
     """List a recipe's variants, ordered by name, each with its status and how many operations are stale now."""
     with db.read_snapshot(conn):  # the rows and their stale counts as of one moment
         entries = repo.list_variant_entries(conn, recipe_id)
-        stale = resolution_repo.stale_operations(conn, [e.variant for e in entries if e.variant is not None])
+        stale = {e.id: variant_review.broken_operations(conn, e.variant) for e in entries if e.variant is not None}
     return [
         VariantSummaryOut(
             id=entry.id,
             name=entry.name,
             status='unreadable' if entry.variant is None else entry.variant.status,
             stale_operation_count=None if entry.variant is None else len(stale[entry.id]),
+            unreadable_reason=entry.unreadable_reason,
             created_at=entry.created_at,
             updated_at=entry.updated_at,
         )
@@ -151,11 +155,15 @@ def list_variants(conn: Connection, recipe_id: str) -> list[VariantSummaryOut]:
 
 @router.post('', status_code=201, responses=NOT_FOUND | CONFLICT, **_AS_STORED)
 def create_variant(conn: Connection, recipe_id: str, body: VariantIn) -> VariantOut:
-    """Add a variant to a recipe. 422 at an operation whose target the base does not have; 409 if the name is taken."""
+    """Add a variant to a recipe.
+
+    422 at an operation whose target the base does not have, or a `remove_tag` that changes nothing; 409 if the
+    name is taken.
+    """
     variant = Variant(id=str(uuid.uuid4()), base_recipe_id=recipe_id, name=body.name, operations=tuple(body.operations))
     with db.transaction(conn):
         stored = repo.create_variant(conn, variant)
-        resolution_repo.check_targets(conn, stored)
+        variant_review.check_save(conn, stored, previous=None)
     return VariantOut.from_domain(stored)
 
 
@@ -167,28 +175,28 @@ def get_variant(conn: Connection, recipe_id: str, variant_id: str) -> VariantOut
 
 @router.put('/{variant_id}', responses=NOT_FOUND | CONFLICT, **_AS_STORED)
 def update_variant(conn: Connection, recipe_id: str, variant_id: str, body: VariantReplace) -> VariantOut:
-    """Replace a variant's name and operations; it is `ok` again, every target being checked.
+    """Replace a variant's name and operations; its status is worked out again from them.
 
-    422 at an operation whose target the base does not have; 409 if the name is taken, or the stored
-    variant was written by a newer Recipeasy (it is not overwritten).
+    422 at an operation it would newly break (whose target the base does not have, or a `remove_tag` that changes
+    nothing); one already broken in the stored version is kept, so sending back what was read always works. 409 if
+    the name is taken, or the stored variant was written by a newer Recipeasy (it is not overwritten).
     """
     with db.transaction(conn):
         stored = repo.get_variant(conn, variant_id, base_recipe_id=recipe_id)
         variant = Variant(
-            id=stored.id,
-            base_recipe_id=stored.base_recipe_id,
-            name=body.name,
-            operations=tuple(body.operations),
-            status='ok',  # every target is checked below, so nothing in it is stale
+            id=stored.id, base_recipe_id=stored.base_recipe_id, name=body.name, operations=tuple(body.operations)
         )
         updated = repo.update_variant(conn, variant)
-        resolution_repo.check_targets(conn, updated)
+        variant_review.check_save(conn, updated, previous=stored)
     return VariantOut.from_domain(updated)
 
 
 @router.delete('/{variant_id}', status_code=204, responses=NOT_FOUND | CONFLICT)
 def delete_variant(conn: Connection, recipe_id: str, variant_id: str) -> Response:
-    """Delete a variant, readable or not; 409 while a recipe line uses it."""
+    """Delete a variant; 409 while a recipe line uses it, or another variant's patch switches to it.
+
+    One written by a newer Recipeasy can always be deleted; variants switching to it then need review.
+    """
     repo.delete_variant(conn, variant_id, base_recipe_id=recipe_id)
     return Response(status_code=204)
 
@@ -212,7 +220,7 @@ def view_variant(
         variant = repo.get_variant(conn, variant_id, base_recipe_id=recipe_id)
         view = build_view(conn, recipe, variant, factor, yield_amount, yield_unit, units)
         # Resolved again for the variant's own level only: the scaled tree does not carry stale operations.
-        stale = resolution_repo.stale_operations(conn, [variant])[variant.id]
+        stale = variant_review.broken_operations(conn, variant)
     return VariantView(
         **dict(view),
         variant=VariantRef(id=variant.id, name=variant.name, status=variant.status),

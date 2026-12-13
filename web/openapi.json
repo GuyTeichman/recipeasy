@@ -771,7 +771,7 @@
           "recipes"
         ],
         "summary": "Update Recipe",
-        "description": "Replace a recipe with the full body.\n\n409 if a sub-recipe would make it contain itself, or if another recipe takes an amount of it that\nits new yield cannot be converted to.",
+        "description": "Replace a recipe with the full body. A step kept by its id keeps its photos; a step left out loses them.\n\n409 if a sub-recipe would make it contain itself, or if another recipe takes an amount of it that\nits new yield cannot be converted to.",
         "operationId": "update_recipe",
         "parameters": [
           {
@@ -842,7 +842,7 @@
           "recipes"
         ],
         "summary": "Delete Recipe",
-        "description": "Delete a recipe with its lines, steps, tag links and photo.\n\n409 while it has variants, or another recipe or a variant's patch uses it as a sub-recipe.",
+        "description": "Delete a recipe with its lines, steps, tag links and photos.\n\n409 while it has variants, or another recipe or a variant's patch uses it as a sub-recipe.",
         "operationId": "delete_recipe",
         "parameters": [
           {
@@ -1159,6 +1159,333 @@
         }
       }
     },
+    "/api/recipes/{recipe_id}/steps/{step_id}/photos": {
+      "post": {
+        "tags": [
+          "recipes"
+        ],
+        "summary": "Add Step Photo",
+        "description": "Add a photo after a step's others, as a recipe photo is stored (upright, at most 2048 px, metadata stripped).\n\n404 if the recipe has no such step, 409 if it already has 6 photos, 413 if too large, 415 if not a JPEG,\nPNG or WebP image.",
+        "operationId": "add_step_photo",
+        "parameters": [
+          {
+            "name": "recipe_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Recipe Id"
+            }
+          },
+          {
+            "name": "step_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Step Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_add_step_photo"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipeOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Name taken, entity in use, a cycle, or a stored row this version cannot read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "More bytes or pixels than the limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Not a readable JPEG, PNG or WebP image",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/recipes/{recipe_id}/steps/{step_id}/photos/{photo_id}": {
+      "get": {
+        "tags": [
+          "recipes"
+        ],
+        "summary": "Get Step Photo",
+        "description": "Download a step photo; 404 unless it is a photo of that step of that recipe.",
+        "operationId": "get_step_photo",
+        "parameters": [
+          {
+            "name": "recipe_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Recipe Id"
+            }
+          },
+          {
+            "name": "step_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Step Id"
+            }
+          },
+          {
+            "name": "photo_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Photo Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The photo",
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "recipes"
+        ],
+        "summary": "Update Step Photo",
+        "description": "Change a step photo's caption and/or move it to `position`, shifting the step's other photos.\n\n422 on `position` if it is past the last photo.",
+        "operationId": "update_step_photo",
+        "parameters": [
+          {
+            "name": "recipe_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Recipe Id"
+            }
+          },
+          {
+            "name": "step_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Step Id"
+            }
+          },
+          {
+            "name": "photo_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Photo Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StepPhotoPatch"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipeOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "recipes"
+        ],
+        "summary": "Delete Step Photo",
+        "description": "Remove a step photo and its file; the step's later photos move up one place.",
+        "operationId": "delete_step_photo",
+        "parameters": [
+          {
+            "name": "recipe_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Recipe Id"
+            }
+          },
+          {
+            "name": "step_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Step Id"
+            }
+          },
+          {
+            "name": "photo_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Photo Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/recipes/{recipe_id}/view": {
       "get": {
         "tags": [
@@ -1371,7 +1698,7 @@
           "variants"
         ],
         "summary": "Create Variant",
-        "description": "Add a variant to a recipe. 422 at an operation whose target the base does not have; 409 if the name is taken.",
+        "description": "Add a variant to a recipe.\n\n422 at an operation whose target the base does not have, or a `remove_tag` that changes nothing; 409 if the\nname is taken.",
         "operationId": "create_variant",
         "parameters": [
           {
@@ -1514,7 +1841,7 @@
           "variants"
         ],
         "summary": "Update Variant",
-        "description": "Replace a variant's name and operations; it is `ok` again, every target being checked.\n\n422 at an operation whose target the base does not have; 409 if the name is taken, or the stored\nvariant was written by a newer Recipeasy (it is not overwritten).",
+        "description": "Replace a variant's name and operations; its status is worked out again from them.\n\n422 at an operation it would newly break (whose target the base does not have, or a `remove_tag` that changes\nnothing); one already broken in the stored version is kept, so sending back what was read always works. 409 if\nthe name is taken, or the stored variant was written by a newer Recipeasy (it is not overwritten).",
         "operationId": "update_variant",
         "parameters": [
           {
@@ -1594,7 +1921,7 @@
           "variants"
         ],
         "summary": "Delete Variant",
-        "description": "Delete a variant, readable or not; 409 while a recipe line uses it.",
+        "description": "Delete a variant; 409 while a recipe line uses it, or another variant's patch switches to it.\n\nOne written by a newer Recipeasy can always be deleted; variants switching to it then need review.",
         "operationId": "delete_variant",
         "parameters": [
           {
@@ -1877,6 +2204,35 @@
         ],
         "title": "AddTag",
         "description": "Add a manual tag to the variant (a no-op when the base already has it)."
+      },
+      "Body_add_step_photo": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "description": "A JPEG, PNG or WebP image: at most 10 MiB, and 120 megapixels (JPEG) or 40 (PNG, WebP)"
+          },
+          "caption": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Caption",
+            "description": "Optional; blank means none"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_add_step_photo"
       },
       "Body_put_recipe_photo": {
         "properties": {
@@ -4799,6 +5155,14 @@
             },
             "type": "array",
             "title": "Input Step Ids"
+          },
+          "photos": {
+            "items": {
+              "$ref": "#/components/schemas/StepPhotoOut"
+            },
+            "type": "array",
+            "title": "Photos",
+            "description": "In display order; at most 6"
           }
         },
         "type": "object",
@@ -4809,10 +5173,78 @@
           "temperature",
           "temperature_unit",
           "input_line_ids",
-          "input_step_ids"
+          "input_step_ids",
+          "photos"
         ],
         "title": "StepOut",
         "description": "A stored method step; its inputs are line and step ids."
+      },
+      "StepPhotoOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "A lowercase uuid"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url",
+            "description": "Where to GET the image; the query names the stored file, so a cached copy stays valid"
+          },
+          "caption": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Caption"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "url",
+          "caption"
+        ],
+        "title": "StepPhotoOut",
+        "description": "A photo of a step: where to GET it, and its caption."
+      },
+      "StepPhotoPatch": {
+        "properties": {
+          "caption": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 300
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Caption",
+            "description": "Blank or null means no caption"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Position",
+            "description": "Its new place among the step's photos, from 0"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "StepPhotoPatch",
+        "description": "What to change about a step photo; a field left out is kept."
       },
       "StepReplace": {
         "properties": {
@@ -4968,6 +5400,14 @@
             "type": "array",
             "title": "Input Step Ids"
           },
+          "photos": {
+            "items": {
+              "$ref": "#/components/schemas/StepPhotoOut"
+            },
+            "type": "array",
+            "title": "Photos",
+            "description": "In display order, as on the recipe"
+          },
           "flags": {
             "items": {
               "$ref": "#/components/schemas/FlagReason"
@@ -4985,6 +5425,7 @@
           "temperature_unit",
           "input_line_ids",
           "input_step_ids",
+          "photos",
           "flags"
         ],
         "title": "StepView",
@@ -5374,7 +5815,7 @@
               "needs_review"
             ],
             "title": "Status",
-            "description": "As stored: 'needs_review' once a base edit has left an operation stale (its diet and allergen tags are then hidden), 'ok' otherwise"
+            "description": "'needs_review' while an operation is stale (its target gone since a base edit; derived diet and allergen tags are then hidden), 'ok' otherwise. Kept current by every save of the variant, its base or an ingredient it reads"
           },
           "operations": {
             "items": {
@@ -5474,7 +5915,7 @@
               "needs_review"
             ],
             "title": "Status",
-            "description": "As stored: 'needs_review' once a base edit has left an operation stale (its diet and allergen tags are then hidden), 'ok' otherwise"
+            "description": "'needs_review' while an operation is stale (its target gone since a base edit; derived diet and allergen tags are then hidden), 'ok' otherwise. Kept current by every save of the variant, its base or an ingredient it reads"
           }
         },
         "type": "object",
@@ -5587,7 +6028,7 @@
               }
             ],
             "title": "Status",
-            "description": "As stored: 'needs_review' once a base edit has left an operation stale (its diet and allergen tags are then hidden), 'ok' otherwise. 'unreadable' when its patch was written by a newer Recipeasy: reading it is then a 409, deleting it still works"
+            "description": "'needs_review' while an operation is stale (its target gone since a base edit; derived diet and allergen tags are then hidden), 'ok' otherwise. Kept current by every save of the variant, its base or an ingredient it reads. 'unreadable' when its patch was written by a newer Recipeasy: reading it is then a 409, deleting it still works"
           },
           "stale_operation_count": {
             "anyOf": [
@@ -5599,7 +6040,19 @@
               }
             ],
             "title": "Stale Operation Count",
-            "description": "How many of its operations do not apply to the base as it is now, worked out live (the stored status may lag behind it). Null when unreadable"
+            "description": "How many of its operations do not apply to the base as it is now; null when unreadable"
+          },
+          "unreadable_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unreadable Reason",
+            "description": "Why its patch cannot be read; null when it can"
           },
           "created_at": {
             "type": "string",
@@ -5616,6 +6069,7 @@
           "name",
           "status",
           "stale_operation_count",
+          "unreadable_reason",
           "created_at",
           "updated_at"
         ],

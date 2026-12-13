@@ -187,6 +187,7 @@ def test_list_gives_each_variant_with_its_status_and_stale_count_ordered_by_name
             'name': 'Brown sugar',
             'status': 'ok',
             'stale_operation_count': 0,
+            'unreadable_reason': None,
             'created_at': brown['created_at'],
             'updated_at': brown['updated_at'],
         },
@@ -195,6 +196,7 @@ def test_list_gives_each_variant_with_its_status_and_stale_count_ordered_by_name
             'name': 'zesty',
             'status': 'ok',
             'stale_operation_count': 0,
+            'unreadable_reason': None,
             'created_at': zesty['created_at'],
             'updated_at': zesty['updated_at'],
         },
@@ -205,7 +207,7 @@ def test_list_of_a_recipe_without_variants_is_empty(client, cake):
     assert client.get(variants_path(cake)).json() == []
 
 
-def test_list_counts_operations_a_base_edit_left_stale_and_keeps_the_stored_status(client, cake):
+def test_list_counts_operations_a_base_edit_left_stale_and_shows_needs_review(client, cake):
     flour, butter, sugar = line_ids(cake)
     variant = post(
         client,
@@ -220,8 +222,8 @@ def test_list_counts_operations_a_base_edit_left_stale_and_keeps_the_stored_stat
     [listed] = client.get(variants_path(cake)).json()
     assert listed['id'] == variant['id']
     assert listed['stale_operation_count'] == 2
-    # Recording needs_review is #29's; the list shows the stored status.
-    assert listed['status'] == 'ok'
+    # The base edit recorded it.
+    assert listed['status'] == 'needs_review'
 
 
 def test_unknown_recipe_is_404_for_list_and_create(client):
@@ -504,18 +506,108 @@ def test_view_lists_the_variants_stale_operations_live(client, cake):
     assert view['stale_operations'] == [{'index': 0, 'operation': ops[0], 'missing_id': sugar, 'reason': 'missing'}]
     # The rest still applies: butter 200 x1.5 = 300 g.
     assert [line['text'] for line in view['lines']] == ['200 g', '300 g']
-    assert view['variant']['status'] == 'ok'  # stored; recording needs_review is #29's
+    assert view['variant']['status'] == 'needs_review'  # recorded by the base edit
 
 
-def test_a_variant_whose_targets_went_stale_can_be_fixed_by_saving_valid_operations(client, cake):
+def status_and_broken(client, recipe, variant_id):
+    """The variant's stored status, with the place of each stale operation as the view reports it."""
+    stored = client.get(f'{variants_path(recipe)}/{variant_id}').json()
+    view = client.get(f'{variants_path(recipe)}/{variant_id}/view').json()
+    return stored['status'], [s['index'] for s in view['stale_operations']]
+
+
+def test_a_variant_a_base_edit_broke_can_be_renamed_fixed_bit_by_bit_and_not_broken_further(client, cake):
     flour, butter, sugar = line_ids(cake)
-    variant = post(client, variants_path(cake), {'name': 'Less sugar', 'operations': [rescale(sugar, 0.5)]})
+    ops = [rescale(sugar, 0.5), rescale(butter, 1.5), {'op': 'remove_line', 'line_id': sugar}]
+    variant = post(client, variants_path(cake), {'name': 'Less sugar', 'operations': ops})
     put(client, f'/api/recipes/{cake["id"]}', without_line(cake, sugar))
     path = f'{variants_path(cake)}/{variant["id"]}'
-    # Saving the stale op again is refused; saving without it is accepted.
-    assert client.put(path, json={'name': 'Less sugar', 'operations': variant['operations']}).status_code == 422
-    put(client, path, {'name': 'Less sugar', 'operations': [rescale(butter, 0.9)]})
-    assert client.get(f'{path}/view').json()['stale_operations'] == []
+    # Ops 0 and 2 target the sugar line the base no longer has.
+    assert status_and_broken(client, cake, variant['id']) == ('needs_review', [0, 2])
+
+    # Sent back exactly as read: accepted, nothing new is broken.
+    stored = client.get(path).json()
+    unchanged = put(client, path, {'name': stored['name'], 'operations': stored['operations']})
+    assert (unchanged['status'], unchanged['operations']) == ('needs_review', ops)
+
+    # Renamed, the broken ops kept: still needs review.
+    renamed = put(client, path, {'name': 'Rich', 'operations': ops})
+    assert (renamed['name'], renamed['status']) == ('Rich', 'needs_review')
+
+    # One of the two fixed: still needs review, the other still broken (now at index 1).
+    partly = put(client, path, {'name': 'Rich', 'operations': [rescale(butter, 1.5), ops[2]]})
+    assert partly['status'] == 'needs_review'
+    assert status_and_broken(client, cake, variant['id']) == ('needs_review', [1])
+
+    # A new broken op beside the old one: refused at it, nothing stored.
+    ghost = new_id()
+    response = client.put(path, json={'name': 'Rich', 'operations': [rescale(butter, 1.5), ops[2], rescale(ghost, 2)]})
+    [error] = error_of(response)
+    assert error['loc'] == ['body', 'operations', 2, 'line_id']
+    assert client.get(path).json() == partly
+
+    # The rest fixed: ok again.
+    fixed = put(client, path, {'name': 'Rich', 'operations': [rescale(butter, 1.5)]})
+    assert fixed['status'] == 'ok'
+    assert status_and_broken(client, cake, variant['id']) == ('ok', [])
+
+
+def test_a_stale_op_cannot_be_brought_into_a_variant_from_elsewhere(client, cake):
+    flour, butter, sugar = line_ids(cake)
+    broken = post(client, variants_path(cake), {'name': 'Less sugar', 'operations': [rescale(sugar, 0.5)]})
+    healthy = post(client, variants_path(cake), {'name': 'Rich'})
+    put(client, f'/api/recipes/{cake["id"]}', without_line(cake, sugar))
+    assert client.get(f'{variants_path(cake)}/{broken["id"]}').json()['status'] == 'needs_review'
+    # The same op is new to the healthy variant, so it is refused there.
+    response = client.put(
+        f'{variants_path(cake)}/{healthy["id"]}', json={'name': 'Rich', 'operations': broken['operations']}
+    )
+    assert error_of(response)[0]['loc'] == ['body', 'operations', 0, 'line_id']
+
+
+# ---- remove_tag that would change nothing ----
+
+
+def test_removing_a_tag_that_does_not_exist_is_a_422(client, cake):
+    response = client.post(
+        variants_path(cake), json={'name': 'Odd', 'operations': [{'op': 'remove_tag', 'tag_id': new_id()}]}
+    )
+    [error] = error_of(response)
+    assert error['loc'] == ['body', 'operations', 0, 'tag_id']
+
+
+def test_removing_a_tag_the_base_does_not_carry_is_a_422(client, cake):
+    other = post(client, '/api/recipes', {'title': 'Lime curd', 'tags': [{'name': 'Curd', 'kind': 'type'}]})
+    curd_tag = other['tags'][0]['id']
+    response = client.post(
+        variants_path(cake), json={'name': 'Odd', 'operations': [{'op': 'remove_tag', 'tag_id': curd_tag}]}
+    )
+    [error] = error_of(response)
+    assert error['loc'] == ['body', 'operations', 0, 'tag_id']
+    assert 'Hazelnut pound cake' in error['msg']
+
+
+def test_removing_a_tag_the_base_carries_or_the_patch_added_is_accepted(client, cake):
+    other = post(client, '/api/recipes', {'title': 'Lime curd', 'tags': [{'name': 'Curd', 'kind': 'type'}]})
+    curd_tag = other['tags'][0]['id']
+    cake_tag = cake['tags'][0]['id']
+    ops = [
+        {'op': 'remove_tag', 'tag_id': cake_tag},
+        {'op': 'add_tag', 'tag_id': curd_tag},
+        {'op': 'remove_tag', 'tag_id': curd_tag},
+    ]
+    variant = post(client, variants_path(cake), {'name': 'Untagged', 'operations': ops})
+    assert variant['operations'] == ops
+
+
+def test_a_remove_tag_a_base_edit_left_without_effect_can_be_sent_back(client, cake):
+    cake_tag = cake['tags'][0]['id']
+    variant = post(
+        client, variants_path(cake), {'name': 'Untagged', 'operations': [{'op': 'remove_tag', 'tag_id': cake_tag}]}
+    )
+    put(client, f'/api/recipes/{cake["id"]}', replace_body(cake, tags=[]))
+    path = f'{variants_path(cake)}/{variant["id"]}'
+    put(client, path, {'name': 'Renamed', 'operations': variant['operations']})
 
 
 # ---- a recipe line naming a sub-recipe's variant ----
@@ -637,9 +729,15 @@ def test_an_unreadable_variant_is_listed_as_unreadable_beside_the_others(client,
     store_future_patch(database, future['id'])
     listed = client.get(variants_path(cake))
     assert listed.status_code == 200
-    assert [(v['name'], v['status'], v['stale_operation_count']) for v in listed.json()] == [
-        ('Extra rich', 'ok', 0),
-        ('Future', 'unreadable', None),
+    assert [(v['name'], v['status'], v['stale_operation_count'], v['unreadable_reason']) for v in listed.json()] == [
+        ('Extra rich', 'ok', 0, None),
+        (
+            'Future',
+            'unreadable',
+            None,
+            "variant 'Future' cannot be read: patch format version 99 is newer than this Recipeasy knows (1); "
+            'upgrade Recipeasy to read it',
+        ),
     ]
     assert client.get(f'{variants_path(cake)}/{readable["id"]}').status_code == 200
 
@@ -663,3 +761,46 @@ def test_an_unreadable_variant_can_still_be_deleted(client, cake, database):
     store_future_patch(database, future['id'])
     assert client.delete(f'{variants_path(cake)}/{future["id"]}').status_code == 204
     assert client.get(variants_path(cake)).json() == []
+
+
+def test_editing_a_base_with_an_unreadable_variant_saves_and_marks_it_needs_review(client, cake, database):
+    future = post(client, variants_path(cake), {'name': 'Future'})
+    store_future_patch(database, future['id'])
+    put(client, f'/api/recipes/{cake["id"]}', replace_body(cake, title='Hazelnut loaf'))
+    stored = database.execute('SELECT status FROM variant WHERE id = ?', (future['id'],)).fetchone()[0]
+    assert stored == 'needs_review'
+    # Still listed as unreadable: that says more than the stored status.
+    assert client.get(variants_path(cake)).json()[0]['status'] == 'unreadable'
+
+
+# ---- a variant another variant's patch switches to ----
+
+
+@pytest.fixture
+def tart_with_switch(client, curd):
+    """A curd tart whose 'Lime' variant switches its curd line to the curd's 'Lime' variant."""
+    recipe, lime = curd
+    tart = post(
+        client, '/api/recipes', {'title': 'Curd tart', 'lines': [{'sub_recipe_id': recipe['id'], 'quantity': 1}]}
+    )
+    switch = {'op': 'switch_sub_variant', 'line_id': tart['lines'][0]['id'], 'variant_id': lime['id']}
+    lime_tart = post(client, variants_path(tart), {'name': 'Lime', 'operations': [switch]})
+    return recipe, lime, tart, lime_tart
+
+
+def test_deleting_a_variant_another_variants_patch_switches_to_is_a_409(client, tart_with_switch):
+    curd, lime, _, _ = tart_with_switch
+    response = client.delete(f'{variants_path(curd)}/{lime["id"]}')
+    assert error_of(response, 409) == (
+        "variant 'Lime' of 'Lemon curd' is used by variant 'Lime' of 'Curd tart'; remove it from that variant first"
+    )
+
+
+def test_an_unreadable_switch_target_can_still_be_deleted_and_its_switchers_need_review(
+    client, tart_with_switch, database
+):
+    curd, lime, tart, lime_tart = tart_with_switch
+    store_future_patch(database, lime['id'])
+    assert client.delete(f'{variants_path(curd)}/{lime["id"]}').status_code == 204
+    # The tart's switch now names a variant that is gone.
+    assert status_and_broken(client, tart, lime_tart['id']) == ('needs_review', [0])

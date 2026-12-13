@@ -100,6 +100,17 @@ export function newKey(): string {
   return `new-${counter}`;
 }
 
+/**
+ * The item a line has once `picked` is chosen in its picker. Picking the recipe it already has keeps
+ * that recipe's variant; any other choice starts without one, since a variant belongs to one recipe.
+ */
+export function pickedItem(previous: LineItem | null, picked: LineItem): LineItem {
+  const same = previous?.kind === 'recipe' && picked.kind === 'recipe' && previous.id === picked.id;
+  return same && previous.variantId !== undefined
+    ? { ...picked, variantId: previous.variantId }
+    : picked;
+}
+
 export function emptyLine(): LineDraft {
   return {
     key: newKey(),

@@ -25,6 +25,10 @@ class CycleError(ConflictError):
     """The change would make an entity its own ancestor."""
 
 
+class LimitReachedError(ConflictError):
+    """The write would take a collection past its limit (a step's seventh photo)."""
+
+
 class InvalidFieldError(ValueError):
     """One field of the input is invalid on its own terms (blank, repeated, or naming nothing that exists)."""
 

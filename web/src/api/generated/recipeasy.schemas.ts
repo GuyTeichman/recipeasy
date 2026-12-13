@@ -84,6 +84,13 @@ export interface AddTag {
   tag_id: string;
 }
 
+export interface BodyAddStepPhoto {
+  /** A JPEG, PNG or WebP image: at most 10 MiB, and 120 megapixels (JPEG) or 40 (PNG, WebP) */
+  file: Blob | File;
+  /** Optional; blank means none */
+  caption?: string | null;
+}
+
 export interface BodyPutRecipePhoto {
   /** A JPEG, PNG or WebP image: at most 10 MiB, and 120 megapixels (JPEG) or 40 (PNG, WebP) */
   file: Blob | File;
@@ -405,6 +412,17 @@ export const StepViewTemperatureUnit = {
 } as const;
 
 /**
+ * A photo of a step: where to GET it, and its caption.
+ */
+export interface StepPhotoOut {
+  /** A lowercase uuid */
+  id: string;
+  /** Where to GET the image; the query names the stored file, so a cached copy stays valid */
+  url: string;
+  caption: string | null;
+}
+
+/**
  * A method step as written, with its scaling flags.
  */
 export interface StepView {
@@ -416,6 +434,8 @@ export interface StepView {
   temperature_unit: StepViewTemperatureUnit;
   input_line_ids: string[];
   input_step_ids: string[];
+  /** In display order, as on the recipe */
+  photos: StepPhotoOut[];
   flags: FlagReason[];
 }
 
@@ -583,6 +603,8 @@ export interface StepOut {
   temperature_unit: StepOutTemperatureUnit;
   input_line_ids: string[];
   input_step_ids: string[];
+  /** In display order; at most 6 */
+  photos: StepPhotoOut[];
 }
 
 /**
@@ -891,6 +913,16 @@ export interface StaleOperationOut {
 }
 
 /**
+ * What to change about a step photo; a field left out is kept.
+ */
+export interface StepPhotoPatch {
+  /** Blank or null means no caption */
+  caption?: string | null;
+  /** Its new place among the step's photos, from 0 */
+  position?: number | null;
+}
+
+/**
  * metric (g, kg, mg, ml, l, dl, cl); us or uk for a unit whose size differs between the two (cup, pint, quart, gallon, fl oz, tsp, tbsp); null for a unit both share (lb, oz) and for counted items (egg, stick)
  */
 export type UnitOutSystem = (typeof UnitOutSystem)[keyof typeof UnitOutSystem] | null;
@@ -939,7 +971,7 @@ export interface VariantIn {
 }
 
 /**
- * As stored: 'needs_review' once a base edit has left an operation stale (its diet and allergen tags are then hidden), 'ok' otherwise
+ * 'needs_review' while an operation is stale (its target gone since a base edit; derived diet and allergen tags are then hidden), 'ok' otherwise. Kept current by every save of the variant, its base or an ingredient it reads
  */
 export type VariantOutStatus = (typeof VariantOutStatus)[keyof typeof VariantOutStatus];
 
@@ -957,7 +989,7 @@ export interface VariantOut {
   /** A lowercase uuid */
   base_recipe_id: string;
   name: string;
-  /** As stored: 'needs_review' once a base edit has left an operation stale (its diet and allergen tags are then hidden), 'ok' otherwise */
+  /** 'needs_review' while an operation is stale (its target gone since a base edit; derived diet and allergen tags are then hidden), 'ok' otherwise. Kept current by every save of the variant, its base or an ingredient it reads */
   status: VariantOutStatus;
   /** As stored: only the fields each operation was given */
   operations: (
@@ -978,7 +1010,7 @@ export interface VariantOut {
 }
 
 /**
- * As stored: 'needs_review' once a base edit has left an operation stale (its diet and allergen tags are then hidden), 'ok' otherwise
+ * 'needs_review' while an operation is stale (its target gone since a base edit; derived diet and allergen tags are then hidden), 'ok' otherwise. Kept current by every save of the variant, its base or an ingredient it reads
  */
 export type VariantRefStatus = (typeof VariantRefStatus)[keyof typeof VariantRefStatus];
 
@@ -994,7 +1026,7 @@ export interface VariantRef {
   /** A lowercase uuid */
   id: string;
   name: string;
-  /** As stored: 'needs_review' once a base edit has left an operation stale (its diet and allergen tags are then hidden), 'ok' otherwise */
+  /** 'needs_review' while an operation is stale (its target gone since a base edit; derived diet and allergen tags are then hidden), 'ok' otherwise. Kept current by every save of the variant, its base or an ingredient it reads */
   status: VariantRefStatus;
 }
 
@@ -1027,10 +1059,12 @@ export interface VariantSummaryOut {
   /** A lowercase uuid */
   id: string;
   name: string;
-  /** As stored: 'needs_review' once a base edit has left an operation stale (its diet and allergen tags are then hidden), 'ok' otherwise. 'unreadable' when its patch was written by a newer Recipeasy: reading it is then a 409, deleting it still works */
+  /** 'needs_review' while an operation is stale (its target gone since a base edit; derived diet and allergen tags are then hidden), 'ok' otherwise. Kept current by every save of the variant, its base or an ingredient it reads. 'unreadable' when its patch was written by a newer Recipeasy: reading it is then a 409, deleting it still works */
   status: 'ok' | 'needs_review' | 'unreadable';
-  /** How many of its operations do not apply to the base as it is now, worked out live (the stored status may lag behind it). Null when unreadable */
+  /** How many of its operations do not apply to the base as it is now; null when unreadable */
   stale_operation_count: number | null;
+  /** Why its patch cannot be read; null when it can */
+  unreadable_reason: string | null;
   created_at: string;
   updated_at: string;
 }

@@ -26,6 +26,7 @@ __all__ = [
     'ItemSize',
     'Recipe',
     'Step',
+    'StepPhoto',
     'asks_for_multiple',
     'derive_line',
     'is_multiple_unit',
@@ -90,6 +91,15 @@ class IngredientLine:
     group_label: str | None = None
 
 
+@dataclass(frozen=True)
+class StepPhoto:
+    """An image showing what a step should look like; it belongs to its step and goes with it."""
+
+    id: str
+    path: str  # relative to RECIPEASY_DATA_DIR, as `recipeasy.photos.save` names it
+    caption: str | None = None
+
+
 @dataclass(frozen=True, kw_only=True)
 class Step:
     """One method step; its inputs are ingredient lines and/or earlier steps, by id."""
@@ -102,6 +112,9 @@ class Step:
     temperature_unit: Literal['C', 'F'] | None = None
     input_line_ids: tuple[str, ...] = ()
     input_step_ids: tuple[str, ...] = ()
+    # In display order. Only the step photo operations write them: saving a recipe keeps a step's
+    # photos by its id, whatever this field holds.
+    photos: tuple[StepPhoto, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True)

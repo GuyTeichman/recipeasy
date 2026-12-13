@@ -8,6 +8,7 @@ import {
   FORM_ERROR,
   mapServerErrors,
   moveItem,
+  pickedItem,
   removeLine,
   removeStep,
   toRequest,
@@ -46,6 +47,7 @@ function step(id: string, text: string, overrides: Partial<StepOut> = {}): StepO
     temperature_unit: null,
     input_line_ids: [],
     input_step_ids: [],
+    photos: [],
     ...overrides,
   };
 }
@@ -276,6 +278,27 @@ describe('toRequest', () => {
     const jam = { kind: 'recipe' as const, id: 'r-jam', name: 'Jam' };
     const switched = { ...draft, lines: [{ ...curd, item: jam }] };
     expect(toRequest(switched).lines[0]?.sub_recipe_variant_id).toBeNull();
+  });
+
+  it('keeps the variant when the same recipe is picked again, and drops it for any other item', () => {
+    const curd = { kind: 'recipe' as const, id: 'r-curd', name: 'Lemon curd', variantId: 'v-lime' };
+    expect(pickedItem(curd, { kind: 'recipe', id: 'r-curd', name: 'Lemon curd' })).toEqual(curd);
+    expect(pickedItem(curd, { kind: 'recipe', id: 'r-jam', name: 'Jam' })).toEqual({
+      kind: 'recipe',
+      id: 'r-jam',
+      name: 'Jam',
+    });
+    // An ingredient that happens to share the id is another item.
+    expect(pickedItem(curd, { kind: 'ingredient', id: 'r-curd', name: 'Curd' })).toEqual({
+      kind: 'ingredient',
+      id: 'r-curd',
+      name: 'Curd',
+    });
+    expect(pickedItem(null, { kind: 'recipe', id: 'r-curd', name: 'Lemon curd' })).toEqual({
+      kind: 'recipe',
+      id: 'r-curd',
+      name: 'Lemon curd',
+    });
   });
 
   it("sends a stored line's quantity while its text is unchanged, and only the text once edited", () => {

@@ -177,6 +177,7 @@ def test_create_recipe_returns_it_with_ids_and_normalised_quantities(client, ghe
         'duration_s': 1800,
         'temperature': 150,
         'temperature_unit': 'C',
+        'photos': [],  # a new step has none; they are added through the step photo endpoints
         'input_line_ids': [],
         'input_step_ids': [whisk['id']],
     }
