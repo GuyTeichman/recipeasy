@@ -3,21 +3,26 @@
 -- Same rules as 0003. Every number comes from USDA FoodData Central, SR Legacy release (April
 -- 2018), https://fdc.nal.usda.gov/, food_portion table, and each row names its FDC ID, description
 -- and portion in its `source`. Density = the portion's grams / its US volume (cup 236.588 ml, tbsp
--- 14.7868 ml, tsp 4.92892 ml), rounded to 3 decimals. Where SR Legacy has no volume portion
--- (unsweetened desiccated coconut: 1 oz only) or no entry at all (almond flour, mascarpone, instant
--- espresso, almond and mint extract, pandan), the ingredient is seeded by name and category with
--- its density left NULL: unknown, never guessed (rule 7). No diet/allergen flag rows are seeded.
+-- 14.7868 ml, tsp 4.92892 ml), rounded to 3 decimals. The density is left NULL (unknown, never
+-- guessed: rule 7) where SR Legacy has no volume portion (unsweetened desiccated coconut: 1 oz
+-- only), only a nominal one (gelatin's "1 envelope (1 tbsp)" is a label: a real envelope is about
+-- 2.25-2.5 tsp, so its density would be ~20 % low; the 7 g envelope weight is kept), or no entry
+-- at all (almond flour, mascarpone, instant espresso, almond and mint extract, pandan: seeded by
+-- name and category only). No diet/allergen flag rows are seeded.
 -- Ingredients 0003 already seeds (cream cheese, sour cream, buttermilk, powdered sugar,
 -- cornstarch, cream of tartar, cinnamon, maple syrup, molasses) are not repeated.
 --
 -- Unlike 0003, this can run on a database the user has been editing since version 3, so every
 -- insert yields to what is already there instead of failing the upgrade:
 -- - a category or ingredient whose name the user already has (as a name or, for an ingredient,
---   as an alias) is skipped, and the user's entry is kept as it is;
+--   as an alias) is skipped, and the user's entry is kept as it is; so is an ingredient one of
+--   whose seeded aliases is taken (a user's own "Walnut" or "Gelatin" means no "Walnuts" or
+--   "Gelatin powder");
 -- - an ingredient is filed under the seeded category by id, else a category with the same name
 --   key (the user's own "Fruit"), else none;
 -- - an alias or item weight is added only if its ingredient exists (it was not skipped or
---   deleted), the alias is not taken as an alias or an ingredient name, and that size has no
+--   deleted) and, for a weight, still has its seeded name (a "Butter" renamed "Ghee" gets no
+--   stick weight); the alias is not taken as an alias or an ingredient name, and that size has no
 --   weight yet.
 -- Ids are fixed, as in 0003; name_key / alias_key are recipeasy.domain.names.name_key of each name
 -- (checked by tests/test_seed_catalogue.py).
@@ -30,9 +35,39 @@ INSERT INTO ingredient_category (id, name, name_key, parent_id)
 SELECT id, name, name_key, NULL FROM seed
 WHERE NOT EXISTS (SELECT 1 FROM ingredient_category c WHERE c.id = seed.id OR c.name_key = seed.name_key);
 
+-- The seeded aliases, staged first: an ingredient is skipped when one of them is already taken.
+CREATE TEMP TABLE seed_alias (alias_key TEXT PRIMARY KEY, alias TEXT NOT NULL, ingredient_id TEXT NOT NULL);
+
+INSERT INTO temp.seed_alias (alias_key, alias, ingredient_id) VALUES
+  ('unflavored gelatin', 'unflavored gelatin', 'e3c330f1-3b13-4155-9d71-6cf8d48ec4f1'),
+  ('unflavoured gelatin', 'unflavoured gelatin', 'e3c330f1-3b13-4155-9d71-6cf8d48ec4f1'),
+  ('powdered gelatin', 'powdered gelatin', 'e3c330f1-3b13-4155-9d71-6cf8d48ec4f1'),
+  ('gelatin', 'gelatin', 'e3c330f1-3b13-4155-9d71-6cf8d48ec4f1'),
+  ('condensed milk', 'condensed milk', '0a014351-c5e7-4e8a-b862-ed9a7b24ec86'),
+  ('sweetened coconut', 'sweetened coconut', '90a4320a-6d2e-4e52-8043-06c318322373'),
+  ('unsweetened coconut', 'unsweetened coconut', 'c9ca73c4-fdd0-49a6-8947-786afb988fc3'),
+  ('unsweetened desiccated coconut', 'unsweetened desiccated coconut', 'c9ca73c4-fdd0-49a6-8947-786afb988fc3'),
+  ('pecan', 'pecan', '0d8ac26c-e7b8-4f9b-8b24-21f4ebdb2e61'),
+  ('walnut', 'walnut', 'fd25fab1-6671-481d-b14c-6d033075afe1'),
+  ('hazelnut', 'hazelnut', 'f5a5a2ff-41c5-49af-8776-1cbc6937abc7'),
+  ('filberts', 'filberts', 'f5a5a2ff-41c5-49af-8776-1cbc6937abc7'),
+  ('almond', 'almond', '08dec10c-aeba-40b6-9f13-3231e7ecd1fa'),
+  ('whole almonds', 'whole almonds', '08dec10c-aeba-40b6-9f13-3231e7ecd1fa'),
+  ('light corn syrup', 'light corn syrup', '0249589e-f34f-43be-a88f-b5c52bfeeca7'),
+  ('instant coffee powder', 'instant coffee powder', '0c0451fc-1570-43e6-b98e-1d8352ac79af'),
+  ('instant coffee granules', 'instant coffee granules', '0c0451fc-1570-43e6-b98e-1d8352ac79af'),
+  ('espresso powder', 'espresso powder', '98f61d66-3a6f-4719-8ef6-708c47be75d8'),
+  ('vegetable shortening', 'vegetable shortening', 'e6181c96-5769-491e-a1aa-226421c18c14'),
+  ('nutmeg', 'nutmeg', 'a34594c4-91eb-40e9-8b28-2bf857650d20'),
+  ('ginger powder', 'ginger powder', 'f6385767-c07b-44a7-8b2c-ed89aff88586'),
+  ('lemon peel', 'lemon peel', '05dfc2ad-05bd-4857-8308-a16d310828f8'),
+  ('orange peel', 'orange peel', '8eed518c-c8f3-40e6-bc22-d51cdd96a5f4'),
+  ('pandan', 'pandan', 'cba45dfb-afab-4a79-9c1b-c8643846b148'),
+  ('screwpine leaves', 'screwpine leaves', 'cba45dfb-afab-4a79-9c1b-c8643846b148');
+
 WITH seed (id, name, name_key, category_id, category_key, density, source) AS (VALUES
   ('842ad9de-23c4-4817-bc9f-87ba41063ce2', 'White chocolate', 'white chocolate', '05c7f3de-0959-4f74-841e-37e01e2878e1', 'chocolate and cocoa', 0.719, 'USDA FoodData Central, SR Legacy FDC ID 167571 (Candies, white chocolate): 1 cup chips = 170 g; 1 US cup = 236.588 ml'),
-  ('e3c330f1-3b13-4155-9d71-6cf8d48ec4f1', 'Gelatin powder', 'gelatin powder', '1c58527f-4805-4184-ade3-0b8a00f530e2', 'gelling agents', 0.473, 'USDA FoodData Central, SR Legacy FDC ID 169599 (Gelatins, dry powder, unsweetened): 1 envelope (1 tbsp) = 7 g; 1 US tbsp = 14.7868 ml'),
+  ('e3c330f1-3b13-4155-9d71-6cf8d48ec4f1', 'Gelatin powder', 'gelatin powder', '1c58527f-4805-4184-ade3-0b8a00f530e2', 'gelling agents', NULL, NULL),
   ('0839446a-967a-4056-aa32-272f17716630', 'Evaporated milk', 'evaporated milk', 'cbb4a47b-1919-4f85-8aa4-2eaa06cef714', 'milk', 1.065, 'USDA FoodData Central, SR Legacy FDC ID 171276 (Milk, canned, evaporated, with added vitamin D and without added vitamin A): 1 cup = 252 g; 1 US cup = 236.588 ml'),
   ('0a014351-c5e7-4e8a-b862-ed9a7b24ec86', 'Sweetened condensed milk', 'sweetened condensed milk', 'cbb4a47b-1919-4f85-8aa4-2eaa06cef714', 'milk', 1.293, 'USDA FoodData Central, SR Legacy FDC ID 171275 (Milk, canned, condensed, sweetened): 1 cup = 306 g; 1 US cup = 236.588 ml'),
   ('90a4320a-6d2e-4e52-8043-06c318322373', 'Sweetened shredded coconut', 'sweetened shredded coconut', '4ed081f4-7f07-4633-aa9c-5ac10935cd89', 'nuts', 0.393, 'USDA FoodData Central, SR Legacy FDC ID 168586 (Nuts, coconut meat, dried (desiccated), sweetened, shredded): 1 cup, shredded = 93 g; 1 US cup = 236.588 ml'),
@@ -70,49 +105,30 @@ SELECT
   seed.density, seed.source, NULL, 0
 FROM seed
 WHERE NOT EXISTS (SELECT 1 FROM ingredient i WHERE i.id = seed.id OR i.name_key = seed.name_key)
-  AND NOT EXISTS (SELECT 1 FROM ingredient_alias a WHERE a.alias_key = seed.name_key);
+  AND NOT EXISTS (SELECT 1 FROM ingredient_alias a WHERE a.alias_key = seed.name_key)
+  AND NOT EXISTS (
+    SELECT 1 FROM temp.seed_alias sa
+    WHERE sa.ingredient_id = seed.id
+      AND (sa.alias_key IN (SELECT name_key FROM ingredient) OR sa.alias_key IN (SELECT alias_key FROM ingredient_alias))
+  );
 
-WITH seed (alias_key, alias, ingredient_id) AS (VALUES
-  ('unflavored gelatin', 'unflavored gelatin', 'e3c330f1-3b13-4155-9d71-6cf8d48ec4f1'),
-  ('unflavoured gelatin', 'unflavoured gelatin', 'e3c330f1-3b13-4155-9d71-6cf8d48ec4f1'),
-  ('powdered gelatin', 'powdered gelatin', 'e3c330f1-3b13-4155-9d71-6cf8d48ec4f1'),
-  ('gelatin', 'gelatin', 'e3c330f1-3b13-4155-9d71-6cf8d48ec4f1'),
-  ('condensed milk', 'condensed milk', '0a014351-c5e7-4e8a-b862-ed9a7b24ec86'),
-  ('sweetened coconut', 'sweetened coconut', '90a4320a-6d2e-4e52-8043-06c318322373'),
-  ('unsweetened coconut', 'unsweetened coconut', 'c9ca73c4-fdd0-49a6-8947-786afb988fc3'),
-  ('unsweetened desiccated coconut', 'unsweetened desiccated coconut', 'c9ca73c4-fdd0-49a6-8947-786afb988fc3'),
-  ('pecan', 'pecan', '0d8ac26c-e7b8-4f9b-8b24-21f4ebdb2e61'),
-  ('walnut', 'walnut', 'fd25fab1-6671-481d-b14c-6d033075afe1'),
-  ('hazelnut', 'hazelnut', 'f5a5a2ff-41c5-49af-8776-1cbc6937abc7'),
-  ('filberts', 'filberts', 'f5a5a2ff-41c5-49af-8776-1cbc6937abc7'),
-  ('almond', 'almond', '08dec10c-aeba-40b6-9f13-3231e7ecd1fa'),
-  ('whole almonds', 'whole almonds', '08dec10c-aeba-40b6-9f13-3231e7ecd1fa'),
-  ('light corn syrup', 'light corn syrup', '0249589e-f34f-43be-a88f-b5c52bfeeca7'),
-  ('instant coffee powder', 'instant coffee powder', '0c0451fc-1570-43e6-b98e-1d8352ac79af'),
-  ('instant coffee granules', 'instant coffee granules', '0c0451fc-1570-43e6-b98e-1d8352ac79af'),
-  ('espresso powder', 'espresso powder', '98f61d66-3a6f-4719-8ef6-708c47be75d8'),
-  ('vegetable shortening', 'vegetable shortening', 'e6181c96-5769-491e-a1aa-226421c18c14'),
-  ('nutmeg', 'nutmeg', 'a34594c4-91eb-40e9-8b28-2bf857650d20'),
-  ('ginger powder', 'ginger powder', 'f6385767-c07b-44a7-8b2c-ed89aff88586'),
-  ('lemon peel', 'lemon peel', '05dfc2ad-05bd-4857-8308-a16d310828f8'),
-  ('orange peel', 'orange peel', '8eed518c-c8f3-40e6-bc22-d51cdd96a5f4'),
-  ('pandan', 'pandan', 'cba45dfb-afab-4a79-9c1b-c8643846b148'),
-  ('screwpine leaves', 'screwpine leaves', 'cba45dfb-afab-4a79-9c1b-c8643846b148')
-)
 INSERT INTO ingredient_alias (alias_key, alias, ingredient_id)
-SELECT alias_key, alias, ingredient_id FROM seed
+SELECT alias_key, alias, ingredient_id FROM temp.seed_alias seed
 WHERE EXISTS (SELECT 1 FROM ingredient i WHERE i.id = seed.ingredient_id)
   AND NOT EXISTS (SELECT 1 FROM ingredient_alias a WHERE a.alias_key = seed.alias_key)
   AND NOT EXISTS (SELECT 1 FROM ingredient i WHERE i.name_key = seed.alias_key);
 
+DROP TABLE temp.seed_alias;
+
 -- A stick of butter is a per-item weight (`each`), not a unit: USDA gives 1 stick = 113 g for both
--- butters. A gelatin envelope is likewise USDA's 1 envelope (1 tbsp) = 7 g.
-WITH seed (ingredient_id, size, weight_g, source) AS (VALUES
-  ('0a74503f-86fa-47f7-8a36-a621bb45d106', 'each', 113, 'USDA FoodData Central, SR Legacy FDC ID 173430 (Butter, without salt): 1 stick = 113 g'),
-  ('1e322354-efc1-43c6-aff9-a8c6cbcea0fc', 'each', 113, 'USDA FoodData Central, SR Legacy FDC ID 173410 (Butter, salted): 1 stick = 113 g'),
-  ('e3c330f1-3b13-4155-9d71-6cf8d48ec4f1', 'each', 7, 'USDA FoodData Central, SR Legacy FDC ID 169599 (Gelatins, dry powder, unsweetened): 1 envelope (1 tbsp) = 7 g')
+-- butters. A gelatin envelope is likewise USDA's 1 envelope (1 tbsp) = 7 g, a weight per envelope
+-- that holds whatever its volume really is.
+WITH seed (ingredient_id, name_key, size, weight_g, source) AS (VALUES
+  ('0a74503f-86fa-47f7-8a36-a621bb45d106', 'butter', 'each', 113, 'USDA FoodData Central, SR Legacy FDC ID 173430 (Butter, without salt): 1 stick = 113 g'),
+  ('1e322354-efc1-43c6-aff9-a8c6cbcea0fc', 'salted butter', 'each', 113, 'USDA FoodData Central, SR Legacy FDC ID 173410 (Butter, salted): 1 stick = 113 g'),
+  ('e3c330f1-3b13-4155-9d71-6cf8d48ec4f1', 'gelatin powder', 'each', 7, 'USDA FoodData Central, SR Legacy FDC ID 169599 (Gelatins, dry powder, unsweetened): 1 envelope (1 tbsp) = 7 g')
 )
 INSERT INTO ingredient_item_weight (ingredient_id, size, weight_g, source)
 SELECT ingredient_id, size, weight_g, source FROM seed
-WHERE EXISTS (SELECT 1 FROM ingredient i WHERE i.id = seed.ingredient_id)
+WHERE EXISTS (SELECT 1 FROM ingredient i WHERE i.id = seed.ingredient_id AND i.name_key = seed.name_key)
   AND NOT EXISTS (SELECT 1 FROM ingredient_item_weight w WHERE w.ingredient_id = seed.ingredient_id AND w.size = seed.size);

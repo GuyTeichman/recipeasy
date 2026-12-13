@@ -227,7 +227,6 @@ def migrated_to_version_3(tmp_path):
     [
         # Each: the USDA SR Legacy portion's grams over the US volume it names.
         ('White chocolate', 170, US_CUP_ML, 167571),  # 1 cup chips = 170 g
-        ('Gelatin powder', 7, US_TBSP_ML, 169599),  # 1 envelope (1 tbsp) = 7 g
         ('Evaporated milk', 252, US_CUP_ML, 171276),
         ('Sweetened condensed milk', 306, US_CUP_ML, 171275),
         ('Sweetened shredded coconut', 93, US_CUP_ML, 168586),  # 1 cup, shredded
@@ -257,10 +256,9 @@ def test_added_density_is_the_usda_portion_over_its_volume(conn, name, grams, vo
 
 
 def test_a_few_added_densities_by_hand(conn):
-    # 170 g / 236.588 ml = 0.71855 -> 0.719; 7 g / 14.7868 ml = 0.47340 -> 0.473;
+    # 170 g / 236.588 ml = 0.71855 -> 0.719;
     # 341 g / 236.588 ml = 1.44132 -> 1.441; 1 g / 4.92892 ml = 0.20288 -> 0.203
     assert seeded(conn, 'White chocolate').density_g_per_ml == 0.719
-    assert seeded(conn, 'Gelatin powder').density_g_per_ml == 0.473
     assert seeded(conn, 'Corn syrup').density_g_per_ml == 1.441
     assert seeded(conn, 'Instant coffee').density_g_per_ml == 0.203
 
@@ -310,6 +308,10 @@ def test_a_stick_of_butter_is_the_usda_stick_portion(conn, name, fdc_id, descrip
 
 def test_an_envelope_of_gelatin_is_the_usda_envelope_portion(conn):
     gelatin = seeded(conn, 'Gelatin powder')
+    # USDA's "1 envelope (1 tbsp)" is a nominal label: a real envelope is about 2.25-2.5 tsp, so a
+    # density from it would be about 20 % low. The envelope weight stands; the density is unknown.
+    assert gelatin.density_g_per_ml is None
+    assert gelatin.density_source is None
     assert dict(gelatin.item_weights) == {
         ItemSize.EACH: ItemWeight(
             7.0,
@@ -418,4 +420,35 @@ def test_0004_keeps_the_users_own_entries_made_under_version_3(tmp_path):
     assert seeded(conn, 'Lemon juice').category_id == fruit[0].id  # filed in the user's own Fruit
     assert repo.find_ingredient(conn, 'Salted butter') is None
     assert seeded(conn, 'Butter').item_weights == {ItemSize.EACH: ItemWeight(110.0, 'my scale')}
+    conn.close()
+
+
+def test_0004_skips_a_seeded_ingredient_whose_alias_the_user_already_has(tmp_path):
+    # A v3 user with their own "Walnut", or a "Gelatin" alias, must not get a near-duplicate
+    # seeded "Walnuts" or "Gelatin powder", nor that ingredient's other aliases and weights.
+    conn = migrated_to_version_3(tmp_path)
+    walnut = repo.create_ingredient(conn, Ingredient(id=str(uuid.uuid4()), name='Walnut'))
+    leaf = repo.create_ingredient(conn, Ingredient(id=str(uuid.uuid4()), name='Gelatine leaves', aliases=('Gelatin',)))
+
+    assert db.migrate(conn) == [4]
+    assert conn.execute('PRAGMA foreign_key_check').fetchall() == []
+    assert repo.find_ingredient(conn, 'Walnuts') is None
+    assert seeded(conn, 'walnut').id == walnut.id
+    assert repo.find_ingredient(conn, 'Gelatin powder') is None
+    assert repo.find_ingredient(conn, 'unflavored gelatin') is None
+    assert seeded(conn, 'gelatin').id == leaf.id
+    for seeded_id in ('fd25fab1-6671-481d-b14c-6d033075afe1', 'e3c330f1-3b13-4155-9d71-6cf8d48ec4f1'):
+        assert conn.execute('SELECT count(*) FROM ingredient WHERE id = ?', (seeded_id,)).fetchone()[0] == 0
+    assert seeded(conn, 'Pecans').id == '0d8ac26c-e7b8-4f9b-8b24-21f4ebdb2e61'  # the rest still seeds
+    conn.close()
+
+
+def test_0004_gives_no_stick_weight_to_a_seeded_butter_the_user_renamed(tmp_path):
+    # The stick weight is for butter: a seeded row renamed to something else ("Ghee") keeps no 113 g.
+    conn = migrated_to_version_3(tmp_path)
+    repo.update_ingredient(conn, dataclasses.replace(seeded(conn, 'Butter'), name='Ghee'))
+
+    assert db.migrate(conn) == [4]
+    assert seeded(conn, 'Ghee').item_weights == {}
+    assert seeded(conn, 'Salted butter').weight_per_item(None) == 113.0
     conn.close()
