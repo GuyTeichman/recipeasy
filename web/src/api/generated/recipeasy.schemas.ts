@@ -136,6 +136,282 @@ export interface IngredientReplace {
   leavening: boolean;
 }
 
+/**
+ * An ingredient line of a new recipe: exactly one of `ingredient_id` and `sub_recipe_id`.
+ */
+export interface LineIn {
+  group_label?: string | null;
+  /** As typed ("2-3", "a pinch"). A number or range in it must agree with `quantity` (a range ends at it) */
+  quantity_text?: string | null;
+  /** For a range, the high end; null for 'to taste' */
+  quantity?: number | null;
+  /** A unit name or alias, or free text; null is a bare count; 'x' is a multiple of a sub-recipe */
+  unit?: string | null;
+  /** Ingredient lines only; null means the ingredient's default size */
+  item_size?: ItemSize | null;
+  ingredient_id?: string | null;
+  sub_recipe_id?: string | null;
+  optional?: boolean;
+  prep_note?: string | null;
+}
+
+export type LineOutNormalisedUnit =
+  (typeof LineOutNormalisedUnit)[keyof typeof LineOutNormalisedUnit] | null;
+
+export const LineOutNormalisedUnit = {
+  g: 'g',
+  ml: 'ml',
+} as const;
+
+/**
+ * A stored ingredient line; `normalised_quantity` is computed on save, null when it can't be converted.
+ */
+export interface LineOut {
+  /** A lowercase uuid */
+  id: string;
+  group_label: string | null;
+  quantity_text: string | null;
+  quantity: number | null;
+  unit: string | null;
+  item_size: ItemSize | null;
+  ingredient_id: string | null;
+  ingredient_name: string | null;
+  sub_recipe_id: string | null;
+  optional: boolean;
+  prep_note: string | null;
+  /** In grams or millilitres; null when unknown */
+  normalised_quantity: number | null;
+  normalised_unit: LineOutNormalisedUnit;
+}
+
+/**
+ * An ingredient line in a full replacement (PUT): every field is required except `id`.
+ */
+export interface LineReplace {
+  group_label: string | null;
+  quantity_text: string | null;
+  quantity: number | null;
+  unit: string | null;
+  item_size: ItemSize | null;
+  ingredient_id: string | null;
+  sub_recipe_id: string | null;
+  optional: boolean;
+  prep_note: string | null;
+  /** The line's stored id to keep it; leave out for a new line */
+  id?: string | null;
+}
+
+export type StepInTemperatureUnit =
+  (typeof StepInTemperatureUnit)[keyof typeof StepInTemperatureUnit] | null;
+
+export const StepInTemperatureUnit = {
+  C: 'C',
+  F: 'F',
+} as const;
+
+/**
+ * A method step of a new recipe. Inputs are indexes into this same body's `lines` and `steps`.
+ */
+export interface StepIn {
+  text: string;
+  duration_s?: number | null;
+  temperature?: number | null;
+  temperature_unit?: StepInTemperatureUnit;
+  /**
+   * Indexes into `lines` of this body
+   * @items.minimum 0
+   */
+  input_lines?: number[];
+  /**
+   * Indexes of earlier steps in `steps`
+   * @items.minimum 0
+   */
+  input_steps?: number[];
+}
+
+export type TagInKind = (typeof TagInKind)[keyof typeof TagInKind];
+
+export const TagInKind = {
+  type: 'type',
+  cuisine: 'cuisine',
+  occasion: 'occasion',
+  other: 'other',
+} as const;
+
+/**
+ * A manual tag, found by name (compared by name key) or created if new.
+ */
+export interface TagIn {
+  name: string;
+  kind: TagInKind;
+}
+
+/**
+ * A new recipe. A yield is a quantity with a unit, or a label, or neither.
+ */
+export interface RecipeIn {
+  title: string;
+  description?: string | null;
+  yield_quantity?: number | null;
+  /** Free text: g, kg, cookies, slices… */
+  yield_unit?: string | null;
+  yield_label?: string | null;
+  work_time_s?: number | null;
+  /** At least `work_time_s` */
+  total_time_s?: number | null;
+  complexity?: number | null;
+  /** Free text, e.g. "23 cm round" */
+  tin_size?: string | null;
+  source?: string | null;
+  notes?: string | null;
+  lines?: LineIn[];
+  steps?: StepIn[];
+  tags?: TagIn[];
+}
+
+export type TagOutKind = (typeof TagOutKind)[keyof typeof TagOutKind];
+
+export const TagOutKind = {
+  type: 'type',
+  cuisine: 'cuisine',
+  occasion: 'occasion',
+  other: 'other',
+} as const;
+
+/**
+ * A stored manual tag.
+ */
+export interface TagOut {
+  name: string;
+  kind: TagOutKind;
+  /** A lowercase uuid */
+  id: string;
+}
+
+export type StepOutTemperatureUnit =
+  (typeof StepOutTemperatureUnit)[keyof typeof StepOutTemperatureUnit] | null;
+
+export const StepOutTemperatureUnit = {
+  C: 'C',
+  F: 'F',
+} as const;
+
+/**
+ * A stored method step; its inputs are line and step ids.
+ */
+export interface StepOut {
+  /** A lowercase uuid */
+  id: string;
+  text: string;
+  duration_s: number | null;
+  temperature: number | null;
+  temperature_unit: StepOutTemperatureUnit;
+  input_line_ids: string[];
+  input_step_ids: string[];
+}
+
+/**
+ * A stored recipe with its lines, steps and tags.
+ */
+export interface RecipeOut {
+  /** A lowercase uuid */
+  id: string;
+  title: string;
+  description: string | null;
+  yield_quantity: number | null;
+  yield_unit: string | null;
+  yield_label: string | null;
+  work_time_s: number | null;
+  total_time_s: number | null;
+  complexity: number | null;
+  tin_size: string | null;
+  /** Set by photo upload; read-only here */
+  photo: string | null;
+  tags: TagOut[];
+  created_at: string;
+  updated_at: string;
+  source: string | null;
+  notes: string | null;
+  lines: LineOut[];
+  steps: StepOut[];
+}
+
+export type StepReplaceTemperatureUnit =
+  (typeof StepReplaceTemperatureUnit)[keyof typeof StepReplaceTemperatureUnit] | null;
+
+export const StepReplaceTemperatureUnit = {
+  C: 'C',
+  F: 'F',
+} as const;
+
+/**
+ * A method step in a full replacement (PUT): every field is required except `id`.
+ */
+export interface StepReplace {
+  text: string;
+  duration_s: number | null;
+  temperature: number | null;
+  temperature_unit: StepReplaceTemperatureUnit;
+  /**
+   * Indexes into `lines` of this body
+   * @items.minimum 0
+   */
+  input_lines: number[];
+  /**
+   * Indexes of earlier steps in `steps`
+   * @items.minimum 0
+   */
+  input_steps: number[];
+  /** The step's stored id to keep it; leave out for a new step */
+  id?: string | null;
+}
+
+/**
+ * The full replacement for a stored recipe (PUT): every field is required.
+ *
+ * PUT replaces the whole recipe, so a field left out would silently erase what is stored. Requiring
+ * each field makes clearing one explicit: null or []. Lines and steps sent with their stored id keep
+ * it (edited and reordered freely); ones without an id are new; stored ones left out are deleted.
+ */
+export interface RecipeReplace {
+  title: string;
+  description: string | null;
+  yield_quantity: number | null;
+  yield_unit: string | null;
+  yield_label: string | null;
+  work_time_s: number | null;
+  total_time_s: number | null;
+  complexity: number | null;
+  tin_size: string | null;
+  source: string | null;
+  notes: string | null;
+  lines: LineReplace[];
+  steps: StepReplace[];
+  tags: TagIn[];
+}
+
+/**
+ * A stored recipe without its lines and steps, for lists.
+ */
+export interface RecipeSummaryOut {
+  /** A lowercase uuid */
+  id: string;
+  title: string;
+  description: string | null;
+  yield_quantity: number | null;
+  yield_unit: string | null;
+  yield_label: string | null;
+  work_time_s: number | null;
+  total_time_s: number | null;
+  complexity: number | null;
+  tin_size: string | null;
+  /** Set by photo upload; read-only here */
+  photo: string | null;
+  tags: TagOut[];
+  created_at: string;
+  updated_at: string;
+}
+
 export type Health200 = { [key: string]: string };
 
 export type LookupIngredientParams = {
