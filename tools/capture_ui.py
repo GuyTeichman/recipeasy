@@ -47,7 +47,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    parser.add_argument("urls", nargs="+")
+    parser.add_argument("urls", nargs="*")
+    parser.add_argument(
+        "--install",
+        action="store_true",
+        help="download the Chromium build matching this Playwright version, then exit",
+    )
     parser.add_argument("--out", type=Path, default=Path(".ui_shots"))
     parser.add_argument(
         "--viewport", choices=["phone", "desktop", "both"], default="phone"

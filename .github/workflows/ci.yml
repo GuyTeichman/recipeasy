@@ -44,3 +44,35 @@ jobs:
       # private data — databases, data/ dirs, env files, screenshots.
       - name: No private data tracked
         run: uvx pre-commit run forbid-private-data --all-files
+
+  web:
+    name: web
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: web/.nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run format:check
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      # The typed client is generated from the backend's OpenAPI schema and committed. Regenerate both
+      # here and fail if anything differs, so a backend API change can't merge without its client.
+      - uses: astral-sh/setup-uv@v7
+      - name: API client is up to date
+        run: |
+          npm run api
+          if [ -n "$(git status --porcelain -- openapi.json src/api/generated)" ]; then
+            git status --porcelain -- openapi.json src/api/generated
+            git diff -- openapi.json src/api/generated
+            echo "::error::The API client is stale. Run 'npm run api' in web/ and commit the result."
+            exit 1
+          fi
