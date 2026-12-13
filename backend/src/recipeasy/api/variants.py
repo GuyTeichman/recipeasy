@@ -133,8 +133,9 @@ _AS_STORED = {'response_model_exclude_unset': True}
 @router.get('', responses=NOT_FOUND)
 def list_variants(conn: Connection, recipe_id: str) -> list[VariantSummaryOut]:
     """List a recipe's variants, ordered by name, each with its status and how many operations are stale now."""
-    entries = repo.list_variant_entries(conn, recipe_id)
-    stale = resolution_repo.stale_operations(conn, [e.variant for e in entries if e.variant is not None])
+    with db.read_snapshot(conn):  # the rows and their stale counts as of one moment
+        entries = repo.list_variant_entries(conn, recipe_id)
+        stale = resolution_repo.stale_operations(conn, [e.variant for e in entries if e.variant is not None])
     return [
         VariantSummaryOut(
             id=entry.id,
@@ -206,10 +207,12 @@ def view_variant(
 
     Nothing is stored. 409 as for the recipe view, or if the variant was written by a newer Recipeasy.
     """
-    recipe = recipe_repo.get_recipe(conn, recipe_id)
-    variant = repo.get_variant(conn, variant_id, base_recipe_id=recipe_id)
-    view = build_view(conn, recipe, variant, factor, yield_amount, yield_unit, units)
-    stale = resolution_repo.stale_operations(conn, [variant])[variant.id]
+    with db.read_snapshot(conn):  # the view and its stale operations from the same state
+        recipe = recipe_repo.get_recipe(conn, recipe_id)
+        variant = repo.get_variant(conn, variant_id, base_recipe_id=recipe_id)
+        view = build_view(conn, recipe, variant, factor, yield_amount, yield_unit, units)
+        # Resolved again for the variant's own level only: the scaled tree does not carry stale operations.
+        stale = resolution_repo.stale_operations(conn, [variant])[variant.id]
     return VariantView(
         **dict(view),
         variant=VariantRef(id=variant.id, name=variant.name, status=variant.status),
