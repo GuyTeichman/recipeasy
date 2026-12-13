@@ -81,10 +81,10 @@ __all__ = [
 ]
 
 MAX_SUB_RECIPE_DEPTH = 16
-"""How many levels of sub-recipes ``scale_tree`` follows below the top recipe before giving up."""
+"""How many levels of sub-recipes scaling and resolution follow below the top recipe before giving up."""
 
 MAX_SUB_RECIPE_NODES = 1000
-"""How many recipes ``scale_tree`` scales in one tree, the top one and every sub-recipe use counted."""
+"""How many recipes scaling and resolution follow in one tree, the top one and every sub-recipe use counted."""
 
 
 # A counted result within this relative distance of a whole number is whole: 3 x (2/3) is 2.

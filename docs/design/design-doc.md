@@ -117,8 +117,10 @@ A variant is resolved by applying its patch to the base, then resolving each sub
 **Stale patches**
 
 - If a base edit removes a line or step that a patch targets, the variant is marked "needs review".
-  Applying a patch skips any operation whose target is gone (a line, step, tag or sub-recipe variant)
-  and reports it; the rest of the patch still applies.
+  Applying a patch skips any operation whose target is gone (a line, step, tag or sub-recipe variant,
+  or an ingredient or sub-recipe a patched line names) and reports it; the rest of the patch still
+  applies. Resolution reports stale operations per variant across the whole tree, sub-recipe variants
+  included; recording the status is a separate step.
 - A variant in that state stays visible but its diet and allergen tags are hidden until it is fixed.
 
 ## Search and filtering
