@@ -10,6 +10,7 @@ from dataclasses import replace
 
 import pytest
 
+from recipeasy import db
 from recipeasy.domain.catalogue import Ingredient, ItemSize, ItemWeight, Tag
 from recipeasy.domain.errors import CycleError, InUseError, InvalidFieldError, NotFoundError
 from recipeasy.domain.recipe import IngredientLine, Recipe, Step
@@ -486,3 +487,20 @@ def test_free_quantity_text_is_accepted_with_any_quantity(conn, quince):
     created = create(conn, lines=(new_line(None, None, quantity_text='a pinch', ingredient_id=quince.id),))
     saved = update(conn, replace(created, lines=(replace(created.lines[0], quantity=1, unit='g'),)))
     assert (saved.lines[0].quantity_text, saved.lines[0].quantity) == ('a pinch', 1)
+
+
+# ---- normalised quantities follow the ingredient ----
+
+
+def test_ingredient_update_recomputes_its_lines_in_the_same_transaction(conn, egg):
+    created = create(conn, lines=(new_line(4, None, ingredient_id=egg.id),))
+    assert created.lines[0].normalised_quantity == pytest.approx(36.0)  # 4 quail eggs * 9 g
+
+    with pytest.raises(RuntimeError), db.transaction(conn):
+        catalogue.update_ingredient(conn, replace(egg, item_weights={}))
+        raise RuntimeError('the larger change failed')
+    assert repo.get_recipe(conn, created.id) == created  # rolled back together with the ingredient
+
+    catalogue.update_ingredient(conn, replace(egg, item_weights={}))
+    line = repo.get_recipe(conn, created.id).lines[0]
+    assert (line.normalised_quantity, line.normalised_unit) == (None, None)

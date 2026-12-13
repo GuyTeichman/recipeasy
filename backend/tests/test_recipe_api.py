@@ -505,3 +505,55 @@ def test_quantity_text_confidently_disagreeing_is_refused(client, ghee, text, qu
     )
     assert response.status_code == 422
     assert response.json()['detail'][0]['loc'] == ['body', 'lines', 0, 'quantity_text']
+
+
+# ---- normalised quantities follow the ingredient ----
+
+
+def ingredient_replace(ingredient, **changes):
+    return {k: v for k, v in ingredient.items() if k != 'id'} | changes
+
+
+def test_deleting_an_ingredients_item_weight_clears_normalised_quantities(client, egg):
+    recipe = post_recipe(client, lines=[line(egg['id'], 5, None)])
+    assert recipe['lines'][0]['normalised_quantity'] == 200  # 5 bantam eggs at size m * 40 g
+
+    response = client.put(
+        f'/api/ingredients/{egg["id"]}', json=ingredient_replace(egg, item_weights={'l': {'weight_g': 48.0}})
+    )
+    assert response.status_code == 200, response.text
+
+    stored = client.get(f'/api/recipes/{recipe["id"]}').json()['lines'][0]
+    assert (stored['normalised_quantity'], stored['normalised_unit']) == (None, None)  # unknown, never 200 g
+
+
+def test_changing_an_ingredients_default_size_or_weight_recomputes_its_lines(client, egg):
+    first = post_recipe(client, 'Custard', lines=[line(egg['id'], 5, None)])
+    second = post_recipe(client, 'Omelette', lines=[line(egg['id'], 2, 'eggs', item_size='m')])
+
+    client.put(
+        f'/api/ingredients/{egg["id"]}',
+        json=ingredient_replace(
+            egg, default_item_size='l', item_weights={'m': {'weight_g': 45.0}, 'l': {'weight_g': 50.0}}
+        ),
+    )
+
+    # 5 eggs now default to size l: 5 * 50 g = 250 g; 2 eggs of size m: 2 * 45 g = 90 g
+    assert client.get(f'/api/recipes/{first["id"]}').json()['lines'][0]['normalised_quantity'] == 250
+    assert client.get(f'/api/recipes/{second["id"]}').json()['lines'][0]['normalised_quantity'] == 90
+
+
+def test_recording_a_missing_weight_fills_in_normalised_quantities(client):
+    garlic = post_ingredient(client, 'Smoked garlic')
+    recipe = post_recipe(client, lines=[line(garlic['id'], 3, 'cloves')])
+    assert recipe['lines'][0]['normalised_quantity'] is None
+
+    client.put(
+        f'/api/ingredients/{garlic["id"]}',
+        json=ingredient_replace(
+            client.get(f'/api/ingredients/{garlic["id"]}').json(), item_weights={'each': {'weight_g': 6.0}}
+        ),
+    )
+
+    stored = client.get(f'/api/recipes/{recipe["id"]}').json()['lines'][0]
+    assert (stored['normalised_quantity'], stored['normalised_unit']) == (18, 'g')  # 3 cloves * 6 g

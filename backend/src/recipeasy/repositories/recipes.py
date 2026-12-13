@@ -13,8 +13,9 @@ from recipeasy import db
 from recipeasy.domain.catalogue import Tag
 from recipeasy.domain.errors import CycleError, InUseError, InvalidFieldError, NotFoundError
 from recipeasy.domain.names import name_key
-from recipeasy.domain.recipe import IngredientLine, Recipe, Step, normalise_line, validate_recipe
+from recipeasy.domain.recipe import IngredientLine, Recipe, Step, validate_recipe
 from recipeasy.repositories import catalogue
+from recipeasy.repositories.lines import normalised_columns
 
 # Everything a client writes. `photo` is not among them: photo upload (#18) sets it, and an update keeps it.
 _WRITABLE = (
@@ -248,15 +249,13 @@ def _line_values(conn: sqlite3.Connection, line: IngredientLine) -> tuple:
     """A line's columns in `_LINE_COLUMNS` order, with its normalised quantity computed now."""
     # Whatever normalised value the caller sent is ignored: it is derived from quantity and unit only.
     ingredient = catalogue.get_ingredient(conn, line.ingredient_id) if line.ingredient_id is not None else None
-    normalised = normalise_line(line, ingredient)
     return (
         line.group_label,
         line.quantity_text,
         line.quantity,
         line.unit,
         line.item_size,
-        normalised.amount if normalised is not None else None,
-        normalised.unit.name if normalised is not None else None,
+        *normalised_columns(line, ingredient),
         line.ingredient_id,
         line.sub_recipe_id,
         int(line.optional),
