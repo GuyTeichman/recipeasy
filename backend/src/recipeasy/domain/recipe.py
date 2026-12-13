@@ -4,13 +4,13 @@ Field names follow the database schema (#14). Ids are strings (UUIDs) and indepe
 so patches and step inputs survive reordering.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 
 from recipeasy.domain.catalogue import Ingredient, Tag
 from recipeasy.domain.errors import InvalidFieldError
 from recipeasy.domain.names import name_key
-from recipeasy.domain.ranges import quantity_text_problem
+from recipeasy.domain.ranges import quantity_text_problem, range_low_end
 from recipeasy.domain.units import Quantity, UnitError, get_unit, normalise
 
 __all__ = ['IngredientLine', 'ItemSize', 'Recipe', 'Step', 'normalise_line', 'validate_recipe']
@@ -40,8 +40,9 @@ class IngredientLine:
     sub_recipe_id: str | None = None  # a line names an ingredient or a sub-recipe, never both
     # The sub-recipe's yield, read with the line (like `ingredient_name`) so the line's factor can be
     # worked out with `scaling.sub_recipe_factor`. Not stored on the line; None for an ingredient line.
-    sub_recipe_yield_quantity: float | None = None
-    sub_recipe_yield_unit: str | None = None
+    # Not compared either: a stored line and the same line as sent by a client must be equal.
+    sub_recipe_yield_quantity: float | None = field(default=None, compare=False)
+    sub_recipe_yield_unit: str | None = field(default=None, compare=False)
     # `quantity`/`unit` in grams or millilitres, computed on save by `normalise_line`; both None
     # when that conversion is impossible (unknown unit, missing weight per item).
     normalised_quantity: float | None = None
@@ -134,9 +135,9 @@ def validate_recipe(recipe: Recipe) -> None:
     """
     if _blank(recipe.title):
         raise InvalidFieldError(('title',), 'title must not be blank')
-    for field in ('yield_unit', 'yield_label', 'tin_size'):
-        if _blank(getattr(recipe, field)):
-            raise InvalidFieldError((field,), f'{field} must not be blank; leave it out instead')
+    for name in ('yield_unit', 'yield_label', 'tin_size'):
+        if _blank(getattr(recipe, name)):
+            raise InvalidFieldError((name,), f'{name} must not be blank; leave it out instead')
     if recipe.yield_quantity is not None and recipe.yield_label is not None:
         raise InvalidFieldError(('yield_label',), 'a yield is a quantity and unit or a label, not both')
     if recipe.work_time_s is not None and recipe.total_time_s is not None and recipe.total_time_s < recipe.work_time_s:
@@ -165,6 +166,12 @@ def _validate_lines(lines: tuple[IngredientLine, ...]) -> None:
             )
         if line.item_size is not None and line.ingredient_id is None:
             raise InvalidFieldError(('lines', index, 'item_size'), 'only an ingredient line has an item size')
+        # A factor is one number: the high end of "200-300 g" would pass for an exact 300 g. Text that
+        # merely looks like a range ("200 to about 300") is refused too, rather than guessed at.
+        if line.sub_recipe_id is not None and range_low_end(line.quantity_text) is not None:
+            raise InvalidFieldError(
+                ('lines', index, 'quantity_text'), 'a sub-recipe line takes a single amount or multiple, not a range'
+            )
         # Display and scaling read a range's low end from the typed text: stale text would show wrong amounts.
         if (problem := quantity_text_problem(line.quantity_text, line.quantity)) is not None:
             raise InvalidFieldError(('lines', index, 'quantity_text'), problem)

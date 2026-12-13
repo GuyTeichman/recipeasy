@@ -664,3 +664,18 @@ def test_duration_of_exactly_366_days_is_saved(client):
     # 366 days * 86400 s = 31 622 400 s: a year-long cure is the longest a recipe step plausibly takes.
     recipe = post_recipe(client, total_time_s=31_622_400, steps=[{'text': 'Age.', 'duration_s': 31_622_400}])
     assert (recipe['total_time_s'], recipe['steps'][0]['duration_s']) == (31_622_400, 31_622_400)
+
+
+def test_range_on_a_sub_recipe_line_is_422_on_quantity_text(client):
+    cream = post_recipe(client, 'Buttercream', yield_quantity=1, yield_unit='kg')
+    response = client.post(
+        '/api/recipes',
+        json={
+            'title': 'Layer cake',
+            'lines': [{'sub_recipe_id': cream['id'], 'quantity': 300, 'unit': 'g', 'quantity_text': '200-300 g'}],
+        },
+    )
+    assert response.status_code == 422
+    (error,) = response.json()['detail']
+    assert error['loc'] == ['body', 'lines', 0, 'quantity_text']
+    assert 'single amount or multiple' in error['msg']

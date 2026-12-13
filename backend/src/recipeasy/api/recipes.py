@@ -113,7 +113,8 @@ class LineOut(BaseModel):
     normalised_unit: Literal['g', 'ml'] | None
     sub_recipe_factor: float | None = Field(
         description="How many times the line takes its sub-recipe: a multiple ('x') as is, an amount divided by "
-        'the sub-recipe yield; null for an ingredient line'
+        "the sub-recipe's current yield. Null for an ingredient line, and for a sub-recipe line whose amount the "
+        'yield can no longer be converted to (saved before that was checked)'
     )
 
 
@@ -129,7 +130,8 @@ def _factor(line: IngredientLine) -> float | None:
             yield_unit=line.sub_recipe_yield_unit,
         )
     except ScalingError:
-        return None  # saving refuses this; only a line stored before that rule could get here
+        # Saving and yield changes refuse this now; only a line stranded before those checks gets here.
+        return None
 
 
 class StepIn(BaseModel):

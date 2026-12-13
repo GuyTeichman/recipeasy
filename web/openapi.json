@@ -1538,7 +1538,7 @@
               }
             ],
             "title": "Sub Recipe Factor",
-            "description": "How many times the line takes its sub-recipe: a multiple ('x') as is, an amount divided by the sub-recipe yield; null for an ingredient line"
+            "description": "How many times the line takes its sub-recipe: a multiple ('x') as is, an amount divided by the sub-recipe's current yield. Null for an ingredient line, and for a sub-recipe line whose amount the yield can no longer be converted to (saved before that was checked)"
           }
         },
         "type": "object",

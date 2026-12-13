@@ -76,3 +76,12 @@ def test_impossible_conversion_gives_no_normalised_quantity(line_, ingredient):
 def test_sub_recipe_line_in_grams_normalises():
     # 400 g of a sub-recipe = 400 g
     assert normalised(line(400, 'g', sub_recipe_id='r-cream'), None) == (pytest.approx(400.0), 'g')
+
+
+def test_a_lines_sub_recipe_yield_is_not_part_of_its_equality():
+    # Read with a stored line but never sent by a client: a stored line and the same line as a
+    # request must compare equal (diffing a variant against its base relies on it).
+    request = line(400, 'g', sub_recipe_id='r-cream')
+    stored = IngredientLine(**{**request.__dict__, 'sub_recipe_yield_quantity': 1, 'sub_recipe_yield_unit': 'kg'})
+    assert stored == request
+    assert hash(stored) == hash(request)

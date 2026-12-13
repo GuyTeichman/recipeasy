@@ -182,7 +182,7 @@ export interface LineOut {
   /** In grams or millilitres; null when unknown */
   normalised_quantity: number | null;
   normalised_unit: LineOutNormalisedUnit;
-  /** How many times the line takes its sub-recipe: a multiple ('x') as is, an amount divided by the sub-recipe yield; null for an ingredient line */
+  /** How many times the line takes its sub-recipe: a multiple ('x') as is, an amount divided by the sub-recipe's current yield. Null for an ingredient line, and for a sub-recipe line whose amount the yield can no longer be converted to (saved before that was checked) */
   sub_recipe_factor: number | null;
 }
 

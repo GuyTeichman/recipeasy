@@ -500,6 +500,32 @@ def test_changing_a_yield_that_an_amount_line_relies_on_is_refused_naming_the_us
     assert repo.get_recipe(conn, cream.id) == cream
 
 
+def strand(conn, recipe_id, yield_quantity, yield_unit):
+    """Give a stored recipe a yield its users' amounts don't convert to, as data saved before that rule could."""
+    with db.transaction(conn):
+        conn.execute(
+            'UPDATE recipe SET yield_quantity = ?, yield_unit = ? WHERE id = ?', (yield_quantity, yield_unit, recipe_id)
+        )
+
+
+def test_a_stranded_amount_line_does_not_block_edits_that_keep_the_yield(conn):
+    cream = create(conn, 'Cream', yield_quantity=1, yield_unit='kg')
+    create(conn, 'Layer cake', lines=(new_line(400, 'g', sub_recipe_id=cream.id),))
+    strand(conn, cream.id, 24, 'rosettes')
+    stranded = repo.get_recipe(conn, cream.id)
+    saved = update(conn, replace(stranded, notes='Chill before piping.'))
+    assert (saved.notes, saved.yield_quantity, saved.yield_unit) == ('Chill before piping.', 24, 'rosettes')
+
+
+def test_a_yield_change_flags_only_lines_it_strands(conn):
+    cream = create(conn, 'Cream', yield_quantity=1, yield_unit='kg')
+    create(conn, 'Layer cake', lines=(new_line(400, 'g', sub_recipe_id=cream.id),))
+    strand(conn, cream.id, 24, 'rosettes')
+    # Already unconvertible under 24 rosettes, still under 30: this change strands nothing new.
+    saved = update(conn, replace(repo.get_recipe(conn, cream.id), yield_quantity=30))
+    assert (saved.yield_quantity, saved.yield_unit) == (30, 'rosettes')
+
+
 def test_changing_a_yield_that_amount_lines_still_convert_to_is_saved(conn):
     cream = create(conn, 'Cream', yield_quantity=1, yield_unit='kg')
     cake = create(conn, 'Layer cake', lines=(new_line(400, 'g', sub_recipe_id=cream.id),))
@@ -596,3 +622,17 @@ def test_ingredient_update_recomputes_its_lines_in_the_same_transaction(conn, eg
     catalogue.update_ingredient(conn, replace(egg, item_weights={}))
     line = repo.get_recipe(conn, created.id).lines[0]
     assert (line.normalised_quantity, line.normalised_unit) == (None, None)
+
+
+@pytest.mark.parametrize('text', ['200-300 g', '200 to 300', '200 to about 300'])
+def test_range_on_a_sub_recipe_line_is_invalid(conn, text):
+    cream = create(conn, 'Cream', yield_quantity=1, yield_unit='kg')
+    with pytest.raises(InvalidFieldError, match='single amount or multiple') as error:
+        create(conn, 'Layer cake', lines=(new_line(300, 'g', quantity_text=text, sub_recipe_id=cream.id),))
+    assert error.value.loc == ('lines', 0, 'quantity_text')
+
+
+def test_single_typed_amount_on_a_sub_recipe_line_is_saved(conn):
+    cream = create(conn, 'Cream', yield_quantity=1, yield_unit='kg')
+    cake = create(conn, 'Layer cake', lines=(new_line(400, 'g', quantity_text='400 g', sub_recipe_id=cream.id),))
+    assert cake.lines[0].quantity_text == '400 g'

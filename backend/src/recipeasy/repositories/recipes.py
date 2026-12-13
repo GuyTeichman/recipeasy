@@ -200,7 +200,11 @@ def _check_sub_recipe_amounts(conn: sqlite3.Connection, recipe: Recipe) -> None:
 
 
 def _check_yield_still_serves_users(conn: sqlite3.Connection, recipe: Recipe) -> None:
-    """Refuse a new yield that an amount line of another recipe can no longer be converted to."""
+    """Refuse a yield change that strands another recipe's amount line: it converted before and no longer does."""
+    old = conn.execute('SELECT yield_quantity, yield_unit FROM recipe WHERE id = ?', (recipe.id,)).fetchone()
+    old_yield = (old['yield_quantity'], old['yield_unit'])
+    if old_yield == (recipe.yield_quantity, recipe.yield_unit):
+        return  # an edit that keeps the yield never blocks on a line stranded before this rule
     users = conn.execute(
         'SELECT r.title, l.quantity, l.unit FROM ingredient_line l JOIN recipe r ON r.id = l.recipe_id '
         'WHERE l.sub_recipe_id = ?',
@@ -210,7 +214,8 @@ def _check_yield_still_serves_users(conn: sqlite3.Connection, recipe: Recipe) ->
         {
             row['title']
             for row in users
-            if _amount_problem(row['quantity'], row['unit'], recipe.title, recipe.yield_quantity, recipe.yield_unit)
+            if _amount_problem(row['quantity'], row['unit'], recipe.title, *old_yield) is None
+            and _amount_problem(row['quantity'], row['unit'], recipe.title, recipe.yield_quantity, recipe.yield_unit)
         }
     )
     if stranded:
@@ -226,7 +231,8 @@ def _amount_problem(
 ) -> str | None:
     """Why `quantity` `unit` of the sub-recipe `title` has no factor, or None when it has one."""
     if quantity is None:
-        return None  # only lines stored before this rule; the save check refuses new ones
+        # Only a line stored before saving required a quantity: it has no factor to lose, so it is never flagged.
+        return None
     amount = f'{quantity:g} {unit}' if unit is not None and unit.strip() else f'{quantity:g}'
     try:
         sub_recipe_factor(quantity, unit, yield_quantity=yield_quantity, yield_unit=yield_unit)
