@@ -126,6 +126,7 @@ def test_a_put_keeps_changes_and_clears_portions(client):
                 'item_size',
                 'ingredient_id',
                 'sub_recipe_id',
+                'sub_recipe_variant_id',
                 'optional',
                 'prep_note',
             )

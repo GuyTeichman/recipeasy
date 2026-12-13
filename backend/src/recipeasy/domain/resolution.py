@@ -27,7 +27,7 @@ deeper or larger than the scaling limits raises ScalingError. A resolved tree sc
 ``scaling.scale_resolved``.
 """
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 
 from recipeasy.domain.catalogue import Ingredient, Tag
@@ -37,7 +37,7 @@ from recipeasy.domain.recipe import IngredientLine, Recipe, derive_line
 from recipeasy.domain.scaling import TreeWalk
 from recipeasy.domain.variant import Variant
 
-__all__ = ['Library', 'ResolvedTree', 'resolve', 'stale_operations']
+__all__ = ['Library', 'ResolvedTree', 'lines_after', 'resolve', 'stale_operations']
 
 
 @dataclass(frozen=True)
@@ -111,6 +111,15 @@ def stale_operations(recipe: Recipe, variant: Variant, library: Library) -> tupl
     if variant.base_recipe_id != recipe.id:
         raise ValueError(f'{variant.name!r} is not a variant of {recipe.title!r}')
     return _patched(recipe, variant, library)[1]
+
+
+def lines_after(recipe: Recipe, operations: Sequence[Operation], library: Library) -> dict[str, IngredientLine]:
+    """`recipe`'s lines, by id, once `operations` are applied to it (stale ones skipped), derived values worked out.
+
+    What a step operation after them sees: the lines a step's portion text is read against.
+    """
+    patch = Variant(id='', base_recipe_id=recipe.id, name='', operations=tuple(operations))
+    return {line.id: line for line in _patched(recipe, patch, library)[0].lines}
 
 
 def _resolve(
