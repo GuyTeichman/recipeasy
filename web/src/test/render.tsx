@@ -26,3 +26,21 @@ export function stubFetch(status: number, body: unknown) {
   vi.stubGlobal('fetch', fetchMock);
   return fetchMock;
 }
+
+/**
+ * Stub `fetch` with a handler that answers by URL: it gets the parsed URL and returns [status, body].
+ * Returns the mock; `requestedUrls(mock)` lists what was asked for.
+ */
+export function stubApi(answer: (url: URL) => [number, unknown]) {
+  const fetchMock = vi.fn<typeof fetch>(async (input) => {
+    const [status, body] = answer(new URL(String(input), 'http://app.test'));
+    return new Response(JSON.stringify(body), { status });
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  return fetchMock;
+}
+
+/** The URLs a fetch mock was called with, parsed. */
+export function requestedUrls(fetchMock: ReturnType<typeof stubApi>): URL[] {
+  return fetchMock.mock.calls.map(([input]) => new URL(String(input), 'http://app.test'));
+}
