@@ -11,13 +11,14 @@ import json
 import sqlite3
 
 from recipeasy import db
-from recipeasy.domain.errors import InUseError, InvalidFieldError, NameTakenError, NotFoundError
+from recipeasy.domain.errors import CycleError, InUseError, InvalidFieldError, NameTakenError, NotFoundError
 from recipeasy.domain.names import name_key
 from recipeasy.domain.patch import (
     FORMAT_VERSION,
     AddLine,
     Operation,
     ReplaceLine,
+    SwitchSubVariant,
     dump_operations,
     line_from_body,
     parse_operations,
@@ -131,11 +132,31 @@ def _prepared(conn: sqlite3.Connection, variant: Variant, base_title: str) -> tu
             else:
                 body = prepare_line_body(body, sub_recipe_yield_unit=None, loc=loc)
             recipes.check_line_references(
-                conn, line_from_body(body, line_id), loc, recipe_id=variant.base_recipe_id, recipe_title=base_title
+                conn,
+                line_from_body(body, line_id),
+                loc,
+                recipe_id=variant.base_recipe_id,
+                recipe_title=base_title,
+                variant_id=variant.id,
             )
             op = op.model_copy(update={'line': body})
+        elif isinstance(op, SwitchSubVariant) and op.variant_id is not None:
+            _check_switch_cycle(conn, variant, op.variant_id, base_title)
         prepared.append(op)
     return tuple(prepared)
+
+
+def _check_switch_cycle(conn: sqlite3.Connection, variant: Variant, switch_to: str, base_title: str) -> None:
+    """Refuse switching a line to a variant that contains this variant or its base: it would contain itself."""
+    if not recipes.reaches(conn, [switch_to], [variant.base_recipe_id, variant.id]):
+        return  # also when `switch_to` does not exist: resolution reports that as stale
+    row = conn.execute(
+        'SELECT v.name, r.title FROM variant v JOIN recipe r ON r.id = v.base_recipe_id WHERE v.id = ?', (switch_to,)
+    ).fetchone()
+    raise CycleError(
+        f'variant {row["name"]!r} of {row["title"]!r} already contains {base_title!r}, '
+        f'so variant {variant.name!r} cannot switch to it'
+    )
 
 
 def _base_title(conn: sqlite3.Connection, recipe_id: str) -> str:
