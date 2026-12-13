@@ -445,7 +445,7 @@ export function RecipeForm({
                 {errorFor(`${path}.unit`)}
                 {errorFor(`${path}.item`)}
                 {line.item?.kind === 'recipe' && (
-                  <p className="field-note">
+                  <p className="field-hint">
                     How much: “× the recipe” makes it that many times (2, ½); a unit takes an amount
                     of what it makes (400 g). Leave the amount empty for “as needed”.
                   </p>

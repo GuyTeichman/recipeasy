@@ -765,6 +765,13 @@ h3 {
   font-weight: 600;
 }
 
+/* Guidance, not a warning: how a sub-recipe line's amount is read. */
+.field-hint {
+  margin: 0 0 0.5rem;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
 .field-note:not(:empty) {
   display: block;
   margin: 0 0 0.5rem;
