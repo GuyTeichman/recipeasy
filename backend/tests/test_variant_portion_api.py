@@ -218,7 +218,22 @@ def test_a_steps_amount_that_cannot_be_put_in_its_lines_unit_is_refused_at_that_
     stored = {milk: {'kind': 'amount', 'value': 0.5, 'unit': 'cup'}}
     error = refusal(client, slice_, [milk_line(slice_, '500 g', 'g'), warm_step(slice_, stored)])
     assert error['loc'] == ['body', 'operations', 1, 'step', 'portions', milk]
-    assert error['msg'] == f"the amount of line {milk} cannot be put in the line's unit; give a fraction"
+    # Shown on the portion's field, so it names no id.
+    assert error['msg'] == "this amount cannot be put in the line's unit; give a fraction"
+
+
+def test_an_amount_of_a_line_left_with_no_quantity_is_refused_saying_so(client, slice_):
+    (_, milk, _), _ = ids(slice_)
+    # The milk becomes "to taste", same unit: the step's ½ cup has nothing to be an amount of.
+    error = refusal(
+        client, slice_, [warm_step(slice_, {milk: {'text': '½ cup'}}), milk_line(slice_, 'to taste', 'cup')]
+    )
+    assert error['loc'] == ['body', 'operations', 1, 'line', 'quantity_text']
+    assert error['msg'] == 'a step takes an amount of this line, which then has none; give it a fraction'
+    stored = {milk: {'kind': 'amount', 'value': 0.5, 'unit': 'cup'}}
+    error = refusal(client, slice_, [milk_line(slice_, 'to taste', 'cup'), warm_step(slice_, stored)])
+    assert error['loc'] == ['body', 'operations', 1, 'step', 'portions', milk]
+    assert error['msg'] == 'the line has no amount to take this amount from; give a fraction'
 
 
 def test_amounts_too_large_for_their_lines_unit_are_refused_where_they_overflow(client, slice_):
@@ -227,7 +242,7 @@ def test_amounts_too_large_for_their_lines_unit_are_refused_where_they_overflow(
     # 1e306 l is 1e309 ml once the milk is in ml: infinite, no amount.
     error = refusal(client, slice_, [milk_line(slice_, '500 ml', 'ml'), warm_step(slice_, huge)])
     assert error['loc'] == ['body', 'operations', 1, 'step', 'portions', milk]
-    assert error['msg'] == f"the amount of line {milk} would be too large or too small in the line's unit"
+    assert error['msg'] == "this amount would be too large or too small in the line's unit"
     # 1e306 cups of a cup line is taken as it is; the milk then moves to ml (about 2.4e308 ml): infinite there.
     cups = {milk: {'kind': 'amount', 'value': 1e306, 'unit': 'cup'}}
     error = refusal(client, slice_, [warm_step(slice_, cups), milk_line(slice_, '500 ml', 'ml')])
