@@ -1,14 +1,5 @@
-import { useState } from 'react';
 import { PhotoPlaceholder } from './PhotoPlaceholder';
-
-/**
- * The URL to show, or null when there is none or it failed to load. Remembering which URL failed,
- * not just that one did, lets a new upload (a new `?v=`) try again.
- */
-function useLoadable(url: string | null): [string | null, () => void] {
-  const [failed, setFailed] = useState<string | null>(null);
-  return [url !== null && url !== failed ? url : null, () => setFailed(url)];
-}
+import { useLoadable } from './useLoadable';
 
 /**
  * A list card's photo, or the placeholder without one. Decorative (`alt=""`): it sits in the same

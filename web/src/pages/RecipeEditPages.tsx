@@ -10,8 +10,14 @@ import {
   useListUnits,
 } from '../api/generated/recipeasy';
 import type { RecipeReplace, UnitOut } from '../api/generated/recipeasy.schemas';
-import { draftFromRecipe, emptyDraft, type RecipeDraft } from '../recipe-form/draft';
+import {
+  draftFromRecipe,
+  emptyDraft,
+  type RecipeDraft,
+  type StepDraft,
+} from '../recipe-form/draft';
 import { PhotoAfterSaving, PhotoEditor } from '../recipe-form/PhotoEditor';
+import { StepPhotoEditor, StepPhotosAfterSaving } from '../recipe-form/StepPhotoEditor';
 import { RecipeForm } from '../recipe-form/RecipeForm';
 import { useCatalogue } from '../recipe-form/useCatalogue';
 import { useUnsavedChangesWarning } from '../recipe-form/useUnsavedChangesWarning';
@@ -21,6 +27,13 @@ const NO_UNITS: UnitOut[] = [];
 /** The server's reading of typed amount text, for the form's "will not scale" note. */
 const readQuantity = (text: string, subRecipe: boolean) =>
   readQuantityText({ text, sub_recipe: subRecipe });
+
+const afterSaving = () => <StepPhotosAfterSaving />;
+
+const removeStepQuestion = (stepNumber: number, photos: number) =>
+  `Remove step ${stepNumber}? ${
+    photos === 1 ? 'Its photo' : `Its ${photos} photos`
+  } will be deleted when you save.`;
 
 /** /recipes/new: a blank form; saving creates the recipe and opens it. */
 export function NewRecipePage() {
@@ -32,6 +45,7 @@ export function NewRecipePage() {
       submitLabel="Create recipe"
       cancelTo="/"
       photo={<PhotoAfterSaving />}
+      stepPhotos={afterSaving}
       save={(body) => createRecipe(body)}
     />
   );
@@ -78,6 +92,25 @@ export function EditRecipePage() {
       photo={
         <PhotoEditor recipeId={recipeId} title={recipe.data.title} url={recipe.data.photo_url} />
       }
+      confirmRemoveStep={(step, stepNumber) => {
+        // Its photos go with it when the edit is saved; say so, as removing one photo does.
+        const count = recipe.data.steps.find((s) => s.id === step.id)?.photos.length ?? 0;
+        return count === 0 || window.confirm(removeStepQuestion(stepNumber, count));
+      }}
+      stepPhotos={(step, stepNumber) => {
+        // Only a step the server holds can take photos; a step added in this edit is not saved yet.
+        const stored = recipe.data.steps.find((s) => s.id === step.id);
+        return stored === undefined ? (
+          afterSaving()
+        ) : (
+          <StepPhotoEditor
+            recipeId={recipeId}
+            stepId={stored.id}
+            stepNumber={stepNumber}
+            photos={stored.photos}
+          />
+        );
+      }}
       save={(body) => updateRecipe(recipeId, body)}
     />
   );
@@ -90,6 +123,8 @@ function RecipeEditor({
   cancelTo,
   excludeRecipeId,
   photo,
+  stepPhotos,
+  confirmRemoveStep,
   save,
 }: {
   heading: string;
@@ -99,6 +134,9 @@ function RecipeEditor({
   excludeRecipeId?: string;
   /** The photo section: outside the form, since a photo is saved on its own. */
   photo: ReactNode;
+  /** Each step's photo area, saved on its own like the recipe photo. */
+  stepPhotos: (step: StepDraft, stepNumber: number) => ReactNode;
+  confirmRemoveStep?: (step: StepDraft, stepNumber: number) => boolean;
   save: (body: RecipeReplace) => Promise<{ id: string }>;
 }) {
   const navigate = useNavigate();
@@ -138,6 +176,8 @@ function RecipeEditor({
         onSubmit={onSubmit}
         submitLabel={submitLabel}
         onDirtyChange={setDirty}
+        stepPhotos={stepPhotos}
+        confirmRemoveStep={confirmRemoveStep}
         cancel={
           <Link to={cancelTo} className="button-link">
             Cancel

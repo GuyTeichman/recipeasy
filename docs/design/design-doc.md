@@ -53,7 +53,7 @@ Recipes are stored once as a base; variants are stored as patches; a separate re
 | Ingredient line | Quantity and unit as entered, normalised quantity (g or ml), ingredient *or* sub-recipe (+ optional variant), optional flag, prep note, group label | Each line has a stable id so patches and steps can point at it |
 | Ingredient | Name, aliases, density (g/ml), weight per item, category, diet and allergen flags | Shared across recipes; the basis for conversion and derived tags |
 | Ingredient category | Name, parent | Small hierarchy, e.g. dairy > butter, nuts > walnut |
-| Step | Action text, inputs (ingredient lines and/or earlier steps), duration, temperature | Inputs are optional; a plain-text step is valid |
+| Step | Action text, inputs (ingredient lines and/or earlier steps), duration, temperature, up to 6 photos (each with an optional caption) | Inputs are optional; a plain-text step is valid. Photos belong to the step: they survive edits and reordering, and go when the step goes |
 | Variant | Base recipe, name, patch format version, list of patch operations, status (ok / needs review) | Never a copy of the base; name unique per base |
 | Tag | Name, kind (type, diet, cuisine, occasion) | Manual tags attach to a recipe; a variant can add or remove them |
 | Resolved recipe | One row per base and per named variant: final ingredient list, derived tags, searchable text, times | Rebuilt on change; the only thing search reads |
@@ -63,7 +63,7 @@ Recipes are stored once as a base; variants are stored as patches; a separate re
 
 - Replace, add, remove, or rescale an ingredient line.
 - Switch which variant of a sub-recipe a line uses.
-- Edit, add, or remove a step.
+- Edit, add, or remove a step. A step replaced or removed takes its photos with it.
 - Add or remove a manual tag; override time or complexity. A variant photo comes later, with the variant
   owning its file (ADR-0003).
 
