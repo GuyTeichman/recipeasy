@@ -254,16 +254,34 @@ describe('recipe view', () => {
     await waitFor(() => expect(viewRequests(fetchMock).at(-1)?.has('factor')).toBe(false));
   });
 
+  it('starts in metric weight when no units are remembered', async () => {
+    const fetchMock = stubView();
+    renderApp('/recipes/r1');
+
+    expect(await screen.findByRole('radio', { name: 'Metric weight' })).toBeChecked();
+    expect(viewRequests(fetchMock)[0]?.get('units')).toBe('metric_weight');
+    // The default is not written back: only a real choice is remembered.
+    expect(localStorage.getItem(UNIT_PREFERENCE_KEY)).toBeNull();
+  });
+
+  it('starts in metric weight when the remembered units are unknown', async () => {
+    localStorage.setItem(UNIT_PREFERENCE_KEY, 'imperial');
+    const fetchMock = stubView();
+    renderApp('/recipes/r1');
+
+    expect(await screen.findByRole('radio', { name: 'Metric weight' })).toBeChecked();
+    expect(viewRequests(fetchMock)[0]?.get('units')).toBe('metric_weight');
+  });
+
   it('asks for the chosen units and remembers the choice', async () => {
     const fetchMock = stubView();
     renderApp('/recipes/r1');
 
-    expect(await screen.findByRole('radio', { name: 'As entered' })).toBeChecked();
-    expect(viewRequests(fetchMock)[0]?.get('units')).toBe('as_entered');
-    fireEvent.click(screen.getByRole('radio', { name: 'Metric weight' }));
+    await screen.findByRole('radio', { name: 'Metric weight' });
+    fireEvent.click(screen.getByRole('radio', { name: 'As entered' }));
 
-    await waitFor(() => expect(viewRequests(fetchMock).at(-1)?.get('units')).toBe('metric_weight'));
-    expect(localStorage.getItem(UNIT_PREFERENCE_KEY)).toBe('metric_weight');
+    await waitFor(() => expect(viewRequests(fetchMock).at(-1)?.get('units')).toBe('as_entered'));
+    expect(localStorage.getItem(UNIT_PREFERENCE_KEY)).toBe('as_entered');
   });
 
   it('starts from the remembered units', async () => {
@@ -378,13 +396,13 @@ describe('recipe view', () => {
 
   it('shows a failed refetch as a notice above the recipe it keeps showing', async () => {
     stubApi((url) =>
-      url.searchParams.get('units') === 'metric_weight'
+      url.searchParams.get('units') === 'metric_volume'
         ? [500, { detail: 'boom' }]
         : [200, biscuits()],
     );
     renderApp('/recipes/r1');
 
-    fireEvent.click(await screen.findByRole('radio', { name: 'Metric weight' }));
+    fireEvent.click(await screen.findByRole('radio', { name: 'Metric volume' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the recipe');
     expect(
