@@ -1,10 +1,11 @@
-"""REST endpoints for recipes, with their ingredient lines, steps, manual tags and photo."""
+"""REST endpoints for recipes, with their ingredient lines, steps, manual tags, photo and step photos."""
 
 import math
 import uuid
+from pathlib import Path
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, File, HTTPException, Query, Response, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Query, Response, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
@@ -15,7 +16,7 @@ from recipeasy.domain.catalogue import ItemSize, Tag
 from recipeasy.domain.errors import InvalidFieldError, NotFoundError
 from recipeasy.domain.names import name_key
 from recipeasy.domain.ranges import QuantityTextError, quantity_from_text
-from recipeasy.domain.recipe import IngredientLine, Recipe, Step
+from recipeasy.domain.recipe import IngredientLine, Recipe, Step, StepPhoto
 from recipeasy.domain.scaling import FlagReason, FlagTarget, ScaledTree, ScalingError, sub_recipe_factor
 from recipeasy.repositories import recipes as repo
 
@@ -193,6 +194,22 @@ class StepReplace(StepIn):
     input_steps: list[Index] = Field(description='Indexes of earlier steps in `steps`')
 
 
+class StepPhotoOut(BaseModel):
+    """A photo of a step: where to GET it, and its caption."""
+
+    id: Id
+    url: str = Field(
+        description='Where to GET the image; the query names the stored file, so a cached copy stays valid'
+    )
+    caption: str | None
+
+    @classmethod
+    def from_domain(cls, recipe_id: str, step_id: str, photo: StepPhoto) -> 'StepPhotoOut':
+        """Describe a stored step photo, giving its URL rather than its stored path."""
+        url = f'/api/recipes/{recipe_id}/steps/{step_id}/photos/{photo.id}?v={_photo_version(photo.path)}'
+        return cls(id=photo.id, url=url, caption=photo.caption)
+
+
 class StepOut(BaseModel):
     """A stored method step; its inputs are line and step ids."""
 
@@ -203,6 +220,7 @@ class StepOut(BaseModel):
     temperature_unit: Literal['C', 'F'] | None
     input_line_ids: list[Id]
     input_step_ids: list[Id]
+    photos: list[StepPhotoOut] = Field(description='In display order; at most 6')
 
 
 class RecipeIn(BaseModel):
@@ -376,9 +394,17 @@ def photo_url_of(recipe: Recipe) -> str | None:
     """Where to GET the recipe's photo, versioned by its stored name; None without one."""
     if recipe.photo is None:
         return None
-    # The stored name is random and new on every upload, so it makes a cache-busting version.
-    version = recipe.photo.rsplit('/', 1)[-1].split('.', 1)[0]
-    return f'/api/recipes/{recipe.id}/photo?v={version}'
+    return f'/api/recipes/{recipe.id}/photo?v={_photo_version(recipe.photo)}'
+
+
+def _photo_version(stored: str) -> str:
+    """The cache-busting version of a stored photo: its file name, random and new on every upload."""
+    return stored.rsplit('/', 1)[-1].split('.', 1)[0]
+
+
+def step_photos_out(recipe_id: str, step: Step) -> list[StepPhotoOut]:
+    """A step's photos as a response gives them."""
+    return [StepPhotoOut.from_domain(recipe_id, step.id, photo) for photo in step.photos]
 
 
 class RecipeOut(RecipeSummaryOut):
@@ -429,6 +455,7 @@ class RecipeOut(RecipeSummaryOut):
                     temperature_unit=step.temperature_unit,
                     input_line_ids=list(step.input_line_ids),
                     input_step_ids=list(step.input_step_ids),
+                    photos=step_photos_out(recipe.id, step),
                 )
                 for step in recipe.steps
             ],
@@ -550,32 +577,57 @@ def get_scaled_recipe(
 
 
 @router.put('/recipes/{recipe_id}', responses=NOT_FOUND | CONFLICT)
-def update_recipe(conn: Connection, recipe_id: str, body: RecipeReplace) -> RecipeOut:
-    """Replace a recipe with the full body.
+def update_recipe(conn: Connection, data_dir: DataDir, recipe_id: str, body: RecipeReplace) -> RecipeOut:
+    """Replace a recipe with the full body. A step kept by its id keeps its photos; a step left out loses them.
 
     409 if a sub-recipe would make it contain itself, or if another recipe takes an amount of it that
     its new yield cannot be converted to.
     """
     recipe, minted = body.to_domain(recipe_id)
-    return RecipeOut.from_domain(repo.update_recipe(conn, recipe, minted_ids=minted))
+    saved = repo.update_recipe(conn, recipe, minted_ids=minted)
+    for stored in saved.removed_photos:  # the photos of steps left out, only now that the edit has committed
+        photos.remove(data_dir, stored)
+    return RecipeOut.from_domain(saved.recipe)
 
 
 @router.delete('/recipes/{recipe_id}', status_code=204, responses=NOT_FOUND | CONFLICT)
 def delete_recipe(conn: Connection, data_dir: DataDir, recipe_id: str) -> Response:
-    """Delete a recipe with its lines, steps, tag links and photo; 409 while another recipe uses it as a sub-recipe."""
-    photo = repo.delete_recipe(conn, recipe_id)
-    if photo is not None:
-        photos.remove(data_dir, photo)  # only now that the delete has committed
+    """Delete a recipe with its lines, steps, tag links and photos; 409 while another recipe uses it as a sub-recipe."""
+    for stored in repo.delete_recipe(conn, recipe_id):
+        photos.remove(data_dir, stored)  # only now that the delete has committed
     return Response(status_code=204)
 
 
-# ---- photo ----
+# ---- photos ----
 
 # Room for the multipart boundaries and part headers around the file itself.
 _MULTIPART_OVERHEAD = 64 * 1024
 _PHOTO_CONTENT = {
     media_type: {'schema': {'type': 'string', 'format': 'binary'}} for media_type in photos.MEDIA_TYPES.values()
 }
+_PHOTO_FILE_DESCRIPTION = 'A JPEG, PNG or WebP image: at most 10 MiB, and 120 megapixels (JPEG) or 40 (PNG, WebP)'
+_SERVED_PHOTO = {200: {'description': 'The photo', 'content': _PHOTO_CONTENT}}
+PhotoFile = Annotated[UploadFile, File(description=_PHOTO_FILE_DESCRIPTION)]
+
+
+def _store_upload(data_dir: Path, file: UploadFile) -> str:
+    """Check, re-encode and write an uploaded image; return its stored path (413/415 if refused)."""
+    # Called from sync endpoints, so it runs in the threadpool: decoding never blocks the event loop.
+    data = file.file.read(photos.MAX_PHOTO_BYTES + 1)
+    return photos.save(data_dir, photos.prepare(data))
+
+
+def _serve(data_dir: Path, stored: str | None, missing: str) -> FileResponse:
+    """The stored photo as a response; NotFoundError(`missing`) if there is none or its file is gone."""
+    # locate() accepts only a path the app itself wrote, so no other file in the data dir is ever served.
+    path = photos.locate(data_dir, stored) if stored is not None else None
+    if path is None:
+        raise NotFoundError(missing)
+    return FileResponse(
+        path,
+        media_type=photos.media_type(stored),
+        headers={'X-Content-Type-Options': 'nosniff', 'Content-Disposition': 'inline'},
+    )
 
 
 @router.put(
@@ -584,15 +636,7 @@ _PHOTO_CONTENT = {
     # Refuses a larger body from its Content-Length, or while it streams in, before it is stored anywhere.
     max_body_size=photos.MAX_PHOTO_BYTES + _MULTIPART_OVERHEAD,
 )
-def put_recipe_photo(
-    conn: Connection,
-    data_dir: DataDir,
-    recipe_id: str,
-    file: Annotated[
-        UploadFile,
-        File(description='A JPEG, PNG or WebP image: at most 10 MiB, and 120 megapixels (JPEG) or 40 (PNG, WebP)'),
-    ],
-) -> RecipeOut:
+def put_recipe_photo(conn: Connection, data_dir: DataDir, recipe_id: str, file: PhotoFile) -> RecipeOut:
     """Upload or replace a recipe's photo.
 
     The type is read from the content, not the file name. The image is stored upright, at most 2048 px on
@@ -600,9 +644,7 @@ def put_recipe_photo(
     large, 415 if not a JPEG, PNG or WebP image.
     """
     repo.get_photo(conn, recipe_id)  # an unknown recipe is a cheap 404, before the image is examined
-    # Sync endpoint, so it runs in the threadpool: decoding and re-encoding never block the event loop.
-    data = file.file.read(photos.MAX_PHOTO_BYTES + 1)
-    stored = photos.save(data_dir, photos.prepare(data))
+    stored = _store_upload(data_dir, file)
     try:
         previous = repo.set_photo(conn, recipe_id, stored)
     except BaseException:
@@ -613,23 +655,10 @@ def put_recipe_photo(
     return RecipeOut.from_domain(repo.get_recipe(conn, recipe_id))
 
 
-@router.get(
-    '/recipes/{recipe_id}/photo',
-    response_class=FileResponse,
-    responses={200: {'description': 'The photo', 'content': _PHOTO_CONTENT}} | NOT_FOUND,
-)
+@router.get('/recipes/{recipe_id}/photo', response_class=FileResponse, responses=_SERVED_PHOTO | NOT_FOUND)
 def get_recipe_photo(conn: Connection, data_dir: DataDir, recipe_id: str) -> FileResponse:
     """Download a recipe's photo; 404 if the recipe has none."""
-    stored = repo.get_photo(conn, recipe_id)
-    # locate() accepts only a path the app itself wrote, so no other file in the data dir is ever served.
-    path = photos.locate(data_dir, stored) if stored is not None else None
-    if path is None:
-        raise NotFoundError(f'recipe {recipe_id} has no photo')
-    return FileResponse(
-        path,
-        media_type=photos.media_type(stored),
-        headers={'X-Content-Type-Options': 'nosniff', 'Content-Disposition': 'inline'},
-    )
+    return _serve(data_dir, repo.get_photo(conn, recipe_id), f'recipe {recipe_id} has no photo')
 
 
 @router.delete('/recipes/{recipe_id}/photo', status_code=204, responses=NOT_FOUND)
@@ -638,4 +667,81 @@ def delete_recipe_photo(conn: Connection, data_dir: DataDir, recipe_id: str) -> 
     previous = repo.set_photo(conn, recipe_id, None)
     if previous is not None:
         photos.remove(data_dir, previous)  # only now that the change has committed
+    return Response(status_code=204)
+
+
+# ---- step photos ----
+
+MAX_CAPTION = 300
+Caption = Annotated[str | None, Field(max_length=MAX_CAPTION, description='Blank or null means no caption')]
+
+
+class StepPhotoPatch(BaseModel):
+    """What to change about a step photo; a field left out is kept."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    caption: Caption = None
+    position: Annotated[int | None, Field(ge=0, description="Its new place among the step's photos, from 0")] = None
+
+
+_STEP_PHOTO = '/recipes/{recipe_id}/steps/{step_id}/photos/{photo_id}'
+
+
+@router.post(
+    '/recipes/{recipe_id}/steps/{step_id}/photos',
+    status_code=201,
+    responses=NOT_FOUND | CONFLICT | TOO_LARGE | UNSUPPORTED,
+    max_body_size=photos.MAX_PHOTO_BYTES + _MULTIPART_OVERHEAD,
+)
+def add_step_photo(
+    conn: Connection,
+    data_dir: DataDir,
+    recipe_id: str,
+    step_id: str,
+    file: PhotoFile,
+    caption: Annotated[str | None, Form(max_length=MAX_CAPTION, description='Optional; blank means none')] = None,
+) -> RecipeOut:
+    """Add a photo after a step's others, as a recipe photo is stored (upright, at most 2048 px, metadata stripped).
+
+    404 if the recipe has no such step, 409 if it already has 6 photos, 413 if too large, 415 if not a JPEG,
+    PNG or WebP image.
+    """
+    repo.check_step_photo_room(conn, recipe_id, step_id)  # cheap 404/409, before the image is examined
+    stored = _store_upload(data_dir, file)
+    try:
+        repo.add_step_photo(conn, recipe_id, step_id, StepPhoto(str(uuid.uuid4()), stored, caption))
+    except BaseException:
+        photos.remove(data_dir, stored)  # the database never pointed at it: no orphan
+        raise
+    return RecipeOut.from_domain(repo.get_recipe(conn, recipe_id))
+
+
+@router.get(_STEP_PHOTO, response_class=FileResponse, responses=_SERVED_PHOTO | NOT_FOUND)
+def get_step_photo(conn: Connection, data_dir: DataDir, recipe_id: str, step_id: str, photo_id: str) -> FileResponse:
+    """Download a step photo; 404 unless it is a photo of that step of that recipe."""
+    stored = repo.get_step_photo(conn, recipe_id, step_id, photo_id).path
+    return _serve(data_dir, stored, f'step photo {photo_id} has no file')
+
+
+@router.patch(_STEP_PHOTO, responses=NOT_FOUND)
+def update_step_photo(conn: Connection, recipe_id: str, step_id: str, photo_id: str, body: StepPhotoPatch) -> RecipeOut:
+    """Change a step photo's caption and/or move it to `position`, shifting the step's other photos.
+
+    422 on `position` if it is past the last photo.
+    """
+    changes: dict = {}
+    if 'caption' in body.model_fields_set:
+        changes['caption'] = body.caption
+    if body.position is not None:
+        changes['position'] = body.position
+    repo.update_step_photo(conn, recipe_id, step_id, photo_id, **changes)
+    return RecipeOut.from_domain(repo.get_recipe(conn, recipe_id))
+
+
+@router.delete(_STEP_PHOTO, status_code=204, responses=NOT_FOUND)
+def delete_step_photo(conn: Connection, data_dir: DataDir, recipe_id: str, step_id: str, photo_id: str) -> Response:
+    """Remove a step photo and its file; the step's later photos move up one place."""
+    stored = repo.delete_step_photo(conn, recipe_id, step_id, photo_id)
+    photos.remove(data_dir, stored)  # only now that the delete has committed
     return Response(status_code=204)

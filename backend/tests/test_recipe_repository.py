@@ -43,7 +43,7 @@ def create(conn, title='Quince tart', **fields) -> Recipe:
 
 def update(conn, recipe: Recipe, *, new=()) -> Recipe:
     """Save an edited recipe; `new` are the lines and steps added in this edit."""
-    return repo.update_recipe(conn, recipe, minted_ids={item.id for item in new})
+    return repo.update_recipe(conn, recipe, minted_ids={item.id for item in new}).recipe
 
 
 @pytest.fixture
@@ -718,11 +718,11 @@ def test_updating_a_recipe_keeps_its_photo(conn):
     assert edited.photo == PHOTO_A  # the body's photo is ignored: only set_photo writes it
 
 
-def test_delete_recipe_returns_its_photo_path(conn):
+def test_delete_recipe_returns_its_photo_path_for_the_caller_to_delete(conn):
     with_photo, without = create(conn, 'Kept'), create(conn, 'Plain')
     repo.set_photo(conn, with_photo.id, PHOTO_A)
-    assert repo.delete_recipe(conn, with_photo.id) == PHOTO_A
-    assert repo.delete_recipe(conn, without.id) is None
+    assert repo.delete_recipe(conn, with_photo.id) == [PHOTO_A]
+    assert repo.delete_recipe(conn, without.id) == []
 
 
 def test_a_refused_delete_keeps_the_photo(conn):

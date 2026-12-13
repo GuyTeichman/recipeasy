@@ -45,6 +45,7 @@ function step(id: string, text: string, overrides: Partial<StepOut> = {}): StepO
     temperature_unit: null,
     input_line_ids: [],
     input_step_ids: [],
+    photos: [],
     ...overrides,
   };
 }
