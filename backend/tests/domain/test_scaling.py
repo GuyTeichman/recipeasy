@@ -196,7 +196,8 @@ def test_whole_count_is_not_flagged():
 
 
 def test_count_that_is_whole_up_to_float_error_is_not_flagged():
-    recipe = replace(cookies(), steps=(), lines=(line('l-eggs', 0, 10, 'eggs', 'egg'),))
+    # 10 cookies so the yield stays whole too: 10 x 0.3 = 3 cookies.
+    recipe = replace(cookies(), yield_quantity=10, steps=(), lines=(line('l-eggs', 0, 10, 'eggs', 'egg'),))
     result = scale(
         recipe, 0.1 * 3, leavening_ingredient_ids=LEAVENERS
     )  # 10 eggs x 0.3 = 3 eggs; in floats 3.0000000000000004
@@ -249,6 +250,7 @@ def test_counted_range_with_fractional_low_end_is_flagged(text, high, factor):
         ('½-1', 1, 2),  # 1/2-1 x 2 = 1-2
         ('1½ to 3', 3, 2),  # 1 1/2 to 3 x 2 = 3-6
         ('2.5-3', 3, 2),  # 2.5-3 x 2 = 5-6
+        ('1,5-2', 2, 2),  # decimal comma: 1.5-2 x 2 = 3-4
     ],
 )
 def test_counted_range_with_whole_ends_is_not_flagged(text, high, factor):
@@ -266,7 +268,7 @@ def test_counted_range_low_end_uses_cumulative_factor():
     assert twice.flags == (ScalingFlag(FlagTarget.LINE, 'l-eggs', FlagReason.FRACTIONAL_COUNT),)
 
 
-@pytest.mark.parametrize('text', ['1,5-2', 'one to 2', '2 or 3-ish', 'a-2'])
+@pytest.mark.parametrize('text', ['1,000-2,000', 'one to 2', '2 or 3-ish', 'a-2'])
 def test_counted_range_that_cannot_be_read_is_flagged(text):
     # Can't tell where the low end lands, so say so rather than pass it as clean.
     result = scale(eggs(text, 2), 2, leavening_ingredient_ids=LEAVENERS)
@@ -568,3 +570,54 @@ def test_domain_module_has_no_framework_or_db_imports(module):
         'recipeasy',
         '__future__',
     }
+
+
+# --- a yield in counted or free-text units ---------------------------------------------------------
+
+
+def layers(yield_quantity: float, yield_unit: str) -> Recipe:
+    """An invented sponge with no lines, tin or steps: only its yield can be flagged."""
+    return Recipe(id='r-sponge', title='Sponge layers', yield_quantity=yield_quantity, yield_unit=yield_unit)
+
+
+@pytest.mark.parametrize(
+    ('yield_quantity', 'yield_unit', 'factor', 'expected'),
+    [
+        (2, 'layers', 1.25, 2.5),  # free text: 2 x 1.25 = 2.5 layers, half a layer to think about
+        (12, 'pieces', 0.125, 1.5),  # a counted unit from the table: 12 x 0.125 = 1.5 pieces
+        (3, ' ', 0.5, 1.5),  # a blank unit is a bare count, as on a line: 3 x 0.5 = 1.5
+    ],
+)
+def test_counted_yield_that_is_not_whole_is_flagged_on_the_recipe(yield_quantity, yield_unit, factor, expected):
+    result = scale(layers(yield_quantity, yield_unit), factor, leavening_ingredient_ids=LEAVENERS)
+    assert result.recipe.yield_quantity == approx(expected)
+    assert result.flags == (ScalingFlag(FlagTarget.RECIPE, 'r-sponge', FlagReason.FRACTIONAL_COUNT),)
+
+
+@pytest.mark.parametrize(
+    ('yield_quantity', 'yield_unit', 'factor'),
+    [
+        (2, 'layers', 1.5),  # 2 x 1.5 = 3 layers: whole
+        (24, 'cookies', 0.1 * 5),  # 24 x 0.5 = 12; float noise in the factor is not a fraction
+        (1, 'kg', 1.25),  # 1.25 kg is a weight, not a count: never flagged
+        (2, 'cups', 1.25),  # nor is a volume
+    ],
+)
+def test_whole_or_measured_yield_is_not_flagged(yield_quantity, yield_unit, factor):
+    assert scale(layers(yield_quantity, yield_unit), factor, leavening_ingredient_ids=LEAVENERS).flags == ()
+
+
+def test_yield_flag_comes_after_lines_and_before_the_tin():
+    recipe = replace(
+        layers(2, 'layers'),
+        tin_size='20 cm round',
+        lines=(line('l-eggs', 0, 3, 'egg', 'egg'),),
+        steps=(Step(id='s-bake', position=0, text='Bake.'),),
+    )
+    result = scale(recipe, 1.25, leavening_ingredient_ids=LEAVENERS)
+    assert result.flags == (
+        ScalingFlag(FlagTarget.LINE, 'l-eggs', FlagReason.FRACTIONAL_COUNT),  # 3 x 1.25 = 3.75 eggs
+        ScalingFlag(FlagTarget.RECIPE, 'r-sponge', FlagReason.FRACTIONAL_COUNT),  # 2.5 layers
+        ScalingFlag(FlagTarget.RECIPE, 'r-sponge', FlagReason.TIN_SIZE),
+        ScalingFlag(FlagTarget.STEP, 's-bake', FlagReason.STEP_NEEDS_REVIEW),
+    )

@@ -9,6 +9,7 @@ import uuid
 
 import pytest
 
+from recipeasy import db
 from recipeasy.domain.catalogue import Ingredient, IngredientCategory, ItemSize, ItemWeight
 from recipeasy.domain.errors import (
     ConflictError,
@@ -458,3 +459,25 @@ def test_missing_category_raises_not_found(conn):
 def test_conflicts_share_one_base_class():
     for error in (NameTakenError, InUseError, CycleError):
         assert issubclass(error, ConflictError)
+
+
+# ---- inside a caller's transaction ----
+
+
+def test_write_inside_a_callers_transaction_is_undone_with_it(conn):
+    with pytest.raises(RuntimeError), db.transaction(conn):
+        add_category(conn, 'Dried fruit')
+        add_ingredient(conn, 'Candied angelica')
+        raise RuntimeError('the larger save failed')
+    assert repo.find_ingredient(conn, 'Candied angelica') is None
+    assert all(c.name != 'Dried fruit' for c in repo.list_categories(conn))
+
+
+def test_refused_write_inside_a_callers_transaction_leaves_the_rest_of_it(conn):
+    with db.transaction(conn):
+        kept = add_ingredient(conn, 'Candied angelica')
+        with pytest.raises(NameTakenError):
+            add_ingredient(conn, 'candied ANGELICA', aliases=('angelica stems',))
+        assert conn.in_transaction
+    assert repo.get_ingredient(conn, kept.id) == kept
+    assert repo.find_ingredient(conn, 'angelica stems') is None

@@ -37,6 +37,32 @@ export interface ErrorMessage {
   detail: string;
 }
 
+/**
+ * Why a scaled value needs a cook's review.
+ */
+export type FlagReason = (typeof FlagReason)[keyof typeof FlagReason];
+
+export const FlagReason = {
+  fractional_count: 'fractional_count',
+  leavening: 'leavening',
+  unknown_unit: 'unknown_unit',
+  unreadable_range: 'unreadable_range',
+  tin_size: 'tin_size',
+  step_needs_review: 'step_needs_review',
+  unknown_sub_recipe_factor: 'unknown_sub_recipe_factor',
+} as const;
+
+/**
+ * What a flag points at; its ``target_id`` is that line's, step's or recipe's id.
+ */
+export type FlagTarget = (typeof FlagTarget)[keyof typeof FlagTarget];
+
+export const FlagTarget = {
+  line: 'line',
+  step: 'step',
+  recipe: 'recipe',
+} as const;
+
 export type ValidationErrorCtx = { [key: string]: unknown };
 
 export interface ValidationError {
@@ -136,9 +162,326 @@ export interface IngredientReplace {
   leavening: boolean;
 }
 
+/**
+ * An ingredient line of a new recipe: exactly one of `ingredient_id` and `sub_recipe_id`.
+ */
+export interface LineIn {
+  group_label?: string | null;
+  /** As typed ("2-3", "a pinch"). A number or range in it must agree with `quantity` (a range ends at it), or a bracketed amount in `unit` must ("1 stick (113 g)" saved as 113 g) */
+  quantity_text?: string | null;
+  /** For a range, the high end; null for 'to taste', or 'as needed' on a sub-recipe line */
+  quantity?: number | null;
+  /** A unit name or alias, or free text; null is a bare count. On a sub-recipe line a multiple: 'x', '×', 'times', 'recipe(s)', 'batch(es)' or null, all stored as 'x' */
+  unit?: string | null;
+  /** Ingredient lines only; null means the ingredient's default size */
+  item_size?: ItemSize | null;
+  ingredient_id?: string | null;
+  sub_recipe_id?: string | null;
+  optional?: boolean;
+  prep_note?: string | null;
+}
+
+export type LineOutNormalisedUnit =
+  (typeof LineOutNormalisedUnit)[keyof typeof LineOutNormalisedUnit] | null;
+
+export const LineOutNormalisedUnit = {
+  g: 'g',
+  ml: 'ml',
+} as const;
+
+/**
+ * A stored ingredient line; `normalised_quantity` is computed on save, null when it can't be converted.
+ */
+export interface LineOut {
+  /** A lowercase uuid */
+  id: string;
+  group_label: string | null;
+  quantity_text: string | null;
+  /** As stored; once scaled (`scaled_by` not 1), rounded to 10 significant digits */
+  quantity: number | null;
+  unit: string | null;
+  item_size: ItemSize | null;
+  ingredient_id: string | null;
+  ingredient_name: string | null;
+  sub_recipe_id: string | null;
+  optional: boolean;
+  prep_note: string | null;
+  /** In grams or millilitres, rounded to 10 significant digits; null when unknown */
+  normalised_quantity: number | null;
+  normalised_unit: LineOutNormalisedUnit;
+  /** How many times `quantity` (and `normalised_quantity`) has been scaled since it was typed: 1 for a stored line. Once it is not 1, `quantity_text` is out of date; show `quantity` and `unit`. Rounded to 10 significant digits */
+  scaled_by: number;
+  /** How many times the line takes its sub-recipe: a multiple ('x') as is, an amount divided by the sub-recipe's current yield, rounded to 10 significant digits. Null for an ingredient line, for a sub-recipe line with no quantity ('as needed'), and for one whose amount the yield can no longer be converted to (saved before that was checked) */
+  sub_recipe_factor: number | null;
+}
+
+/**
+ * An ingredient line in a full replacement (PUT): every field is required except `id`.
+ */
+export interface LineReplace {
+  group_label: string | null;
+  quantity_text: string | null;
+  quantity: number | null;
+  unit: string | null;
+  item_size: ItemSize | null;
+  ingredient_id: string | null;
+  sub_recipe_id: string | null;
+  optional: boolean;
+  prep_note: string | null;
+  /** The line's stored id to keep it; leave out for a new line */
+  id?: string | null;
+}
+
+export type StepInTemperatureUnit =
+  (typeof StepInTemperatureUnit)[keyof typeof StepInTemperatureUnit] | null;
+
+export const StepInTemperatureUnit = {
+  C: 'C',
+  F: 'F',
+} as const;
+
+/**
+ * A method step of a new recipe. Inputs are indexes into this same body's `lines` and `steps`.
+ */
+export interface StepIn {
+  text: string;
+  duration_s?: number | null;
+  temperature?: number | null;
+  temperature_unit?: StepInTemperatureUnit;
+  /**
+   * Indexes into `lines` of this body
+   * @items.minimum 0
+   */
+  input_lines?: number[];
+  /**
+   * Indexes of earlier steps in `steps`
+   * @items.minimum 0
+   */
+  input_steps?: number[];
+}
+
+export type TagInKind = (typeof TagInKind)[keyof typeof TagInKind];
+
+export const TagInKind = {
+  type: 'type',
+  cuisine: 'cuisine',
+  occasion: 'occasion',
+  other: 'other',
+} as const;
+
+/**
+ * A manual tag, found by name (compared by name key) or created if new.
+ */
+export interface TagIn {
+  name: string;
+  kind: TagInKind;
+}
+
+/**
+ * A new recipe. A yield is a quantity with a unit, or a label, or neither.
+ */
+export interface RecipeIn {
+  title: string;
+  description?: string | null;
+  yield_quantity?: number | null;
+  /** Free text: g, kg, cookies, slices… */
+  yield_unit?: string | null;
+  yield_label?: string | null;
+  work_time_s?: number | null;
+  /** At least `work_time_s` */
+  total_time_s?: number | null;
+  complexity?: number | null;
+  /** Free text, e.g. "23 cm round" */
+  tin_size?: string | null;
+  source?: string | null;
+  notes?: string | null;
+  lines?: LineIn[];
+  steps?: StepIn[];
+  tags?: TagIn[];
+}
+
+export type TagOutKind = (typeof TagOutKind)[keyof typeof TagOutKind];
+
+export const TagOutKind = {
+  type: 'type',
+  cuisine: 'cuisine',
+  occasion: 'occasion',
+  other: 'other',
+} as const;
+
+/**
+ * A stored manual tag.
+ */
+export interface TagOut {
+  name: string;
+  kind: TagOutKind;
+  /** A lowercase uuid */
+  id: string;
+}
+
+export type StepOutTemperatureUnit =
+  (typeof StepOutTemperatureUnit)[keyof typeof StepOutTemperatureUnit] | null;
+
+export const StepOutTemperatureUnit = {
+  C: 'C',
+  F: 'F',
+} as const;
+
+/**
+ * A stored method step; its inputs are line and step ids.
+ */
+export interface StepOut {
+  /** A lowercase uuid */
+  id: string;
+  text: string;
+  duration_s: number | null;
+  temperature: number | null;
+  temperature_unit: StepOutTemperatureUnit;
+  input_line_ids: string[];
+  input_step_ids: string[];
+}
+
+/**
+ * A stored recipe with its lines, steps and tags.
+ */
+export interface RecipeOut {
+  /** A lowercase uuid */
+  id: string;
+  title: string;
+  description: string | null;
+  yield_quantity: number | null;
+  yield_unit: string | null;
+  yield_label: string | null;
+  work_time_s: number | null;
+  total_time_s: number | null;
+  complexity: number | null;
+  tin_size: string | null;
+  /** Set by photo upload; read-only here */
+  photo: string | null;
+  tags: TagOut[];
+  created_at: string;
+  updated_at: string;
+  source: string | null;
+  notes: string | null;
+  lines: LineOut[];
+  steps: StepOut[];
+}
+
+export type StepReplaceTemperatureUnit =
+  (typeof StepReplaceTemperatureUnit)[keyof typeof StepReplaceTemperatureUnit] | null;
+
+export const StepReplaceTemperatureUnit = {
+  C: 'C',
+  F: 'F',
+} as const;
+
+/**
+ * A method step in a full replacement (PUT): every field is required except `id`.
+ */
+export interface StepReplace {
+  text: string;
+  duration_s: number | null;
+  temperature: number | null;
+  temperature_unit: StepReplaceTemperatureUnit;
+  /**
+   * Indexes into `lines` of this body
+   * @items.minimum 0
+   */
+  input_lines: number[];
+  /**
+   * Indexes of earlier steps in `steps`
+   * @items.minimum 0
+   */
+  input_steps: number[];
+  /** The step's stored id to keep it; leave out for a new step */
+  id?: string | null;
+}
+
+/**
+ * The full replacement for a stored recipe (PUT): every field is required.
+ *
+ * PUT replaces the whole recipe, so a field left out would silently erase what is stored. Requiring
+ * each field makes clearing one explicit: null or []. Lines and steps sent with their stored id keep
+ * it (edited and reordered freely); ones without an id are new; stored ones left out are deleted.
+ */
+export interface RecipeReplace {
+  title: string;
+  description: string | null;
+  yield_quantity: number | null;
+  yield_unit: string | null;
+  yield_label: string | null;
+  work_time_s: number | null;
+  total_time_s: number | null;
+  complexity: number | null;
+  tin_size: string | null;
+  source: string | null;
+  notes: string | null;
+  lines: LineReplace[];
+  steps: StepReplace[];
+  tags: TagIn[];
+}
+
+/**
+ * A stored recipe without its lines and steps, for lists.
+ */
+export interface RecipeSummaryOut {
+  /** A lowercase uuid */
+  id: string;
+  title: string;
+  description: string | null;
+  yield_quantity: number | null;
+  yield_unit: string | null;
+  yield_label: string | null;
+  work_time_s: number | null;
+  total_time_s: number | null;
+  complexity: number | null;
+  tin_size: string | null;
+  /** Set by photo upload; read-only here */
+  photo: string | null;
+  tags: TagOut[];
+  created_at: string;
+  updated_at: string;
+}
+
+/**
+ * One scaled value a cook should review; `target_id` is the id of the line, step or recipe it is on.
+ */
+export interface ScalingFlagOut {
+  target: FlagTarget;
+  /** A lowercase uuid */
+  target_id: string;
+  /** fractional_count, leavening, unreadable_range: scaled, but check it (fractional_count on the recipe: its yield in a counted or free-text unit is not whole, e.g. 2.5 layers). unknown_unit: the line was left unscaled. tin_size, step_needs_review: unchanged, but may not fit the new batch. unknown_sub_recipe_factor: on a sub-recipe line whose factor cannot be worked out, or with no quantity ('as needed') in a scaled recipe; that sub-recipe is shown unscaled */
+  reason: FlagReason;
+}
+
+/**
+ * A recipe scaled by a factor, with each of its sub-recipes scaled in turn.
+ */
+export interface ScaledRecipeOut {
+  /** The sub-recipe line this recipe is scaled for; null at the top */
+  line_id: string | null;
+  /** How many times this recipe is made, counted from the top, rounded to 10 significant digits. Null when it cannot be worked out, or the line above has no quantity ('as needed'): the recipe is then shown as stored */
+  factor: number | null;
+  /** Its lines and yield scaled by `factor`, rounded to 10 significant digits; steps and tin as stored */
+  recipe: RecipeOut;
+  /** This recipe's own flags: lines, then yield and tin, then steps */
+  flags: ScalingFlagOut[];
+  /** One per sub-recipe line, in line order */
+  sub_recipes: ScaledRecipeOut[];
+}
+
 export type Health200 = { [key: string]: string };
 
 export type LookupIngredientParams = {
   /** A name or alias */
   name: string;
+};
+
+export type GetScaledRecipeParams = {
+  /**
+   * Scale factor: 1.5 makes one and a half times
+   * @minimum 0.001
+   * @maximum 1000
+   */
+  factor: number;
 };

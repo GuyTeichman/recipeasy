@@ -10,6 +10,8 @@ What does not scale cleanly is scaled but flagged with a reason, never silently 
 silently left alone:
 
 - a counted item (eggs, a bare "3 lemons") whose result is not a whole number;
+- a yield in a counted or free-text unit ("2 layers", "12 pieces") whose result is not whole
+  ("2.5 layers"), flagged on the recipe;
 - a typed range, in any unit, whose low end cannot be read ("about 1-2 cups") or is above its high
   end ("3-2"): only the high end is known, so the range cannot be shown;
 - a leavening line: one whose ingredient id the caller lists as a leavener (the catalogue's
@@ -20,29 +22,66 @@ silently left alone:
 - a quantity in a unit the table does not know ("2 cans"), which is left unchanged, since a
   free-text unit may or may not be proportional.
 
-Sub-recipes (#26) and display rounding (#20) are out of scope here.
+A sub-recipe line is scaled like any other: a multiple ("2 x sponge", however spelled, or a bare
+number: see ``recipe.takes_multiple``) is multiplied by the factor (it is not a count, so 2.5x is
+not flagged), and an amount ("400 g buttercream") scales as an
+amount. An amount in a free-text unit is proportional when it is the sub-recipe's own yield unit
+("6 cookies" of a batch yielding 24 cookies), so that is scaled too.
+
+A sub-recipe line's factor (how many times it takes its sub-recipe) is ``sub_recipe_factor``.
+``scale_tree`` passes a factor down through sub-recipes: each sub-recipe is scaled by its parent's
+factor times its line's factor, and keeps its own flags. A sub-recipe whose factor cannot be worked
+out (no yield, or an amount its yield cannot be converted to) is never guessed: it is shown as
+stored, with factor None, and the line asking for it is flagged. A sub-recipe line with no quantity
+("as needed", an optional garnish) is shown the same way, as stored with factor None, but flagged only
+when its recipe is scaled (factor not 1): unscaled, as stored is exactly what the recipe says. Display
+rounding is #20's.
+
+A scaled number too large for a float, or a sub-recipe factor that is not a positive finite number
+(a tiny factor times a tiny share rounds to 0), raises ScalingError: there is nothing sensible to show.
 """
 
 import math
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, replace
 from enum import StrEnum
 
 from recipeasy.domain.ranges import scaled_low_end
-from recipeasy.domain.recipe import IngredientLine, Recipe
+from recipeasy.domain.recipe import (
+    MULTIPLE_UNIT,
+    IngredientLine,
+    Recipe,
+    asks_for_multiple,
+    names_yield_unit,
+    takes_multiple,
+)
 from recipeasy.domain.units import Dimension, Quantity, UnitError, UnknownUnitError, convert, get_unit
 
 __all__ = [
     'FlagReason',
     'FlagTarget',
     'IncompatibleYieldError',
+    'MAX_SUB_RECIPE_DEPTH',
+    'MAX_SUB_RECIPE_NODES',
+    'MULTIPLE_UNIT',
     'NoYieldError',
     'ScaleResult',
+    'ScaledTree',
     'ScalingError',
     'ScalingFlag',
+    'SubRecipeCycleError',
     'scale',
     'scale_to_yield',
+    'scale_tree',
+    'sub_recipe_factor',
 ]
+
+MAX_SUB_RECIPE_DEPTH = 16
+"""How many levels of sub-recipes ``scale_tree`` follows below the top recipe before giving up."""
+
+MAX_SUB_RECIPE_NODES = 1000
+"""How many recipes ``scale_tree`` scales in one tree, the top one and every sub-recipe use counted."""
+
 
 # A counted result within this relative distance of a whole number is whole: 3 x (2/3) is 2.
 _WHOLE_TOLERANCE = 1e-9
@@ -60,6 +99,10 @@ class IncompatibleYieldError(ScalingError):
     """The target yield's unit cannot be compared with the recipe's yield unit."""
 
 
+class SubRecipeCycleError(ScalingError):
+    """A recipe contains itself through its sub-recipes (saving refuses this; scaling double-checks)."""
+
+
 class FlagTarget(StrEnum):
     """What a flag points at; its ``target_id`` is that line's, step's or recipe's id."""
 
@@ -71,12 +114,15 @@ class FlagTarget(StrEnum):
 class FlagReason(StrEnum):
     """Why a scaled value needs a cook's review."""
 
-    FRACTIONAL_COUNT = 'fractional_count'  # scaled, but e.g. 2.5 eggs
+    FRACTIONAL_COUNT = 'fractional_count'  # scaled, but e.g. 2.5 eggs, or on the recipe a yield of 2.5 layers
     LEAVENING = 'leavening'  # scaled, but leavening does not scale linearly
     UNKNOWN_UNIT = 'unknown_unit'  # not scaled: the unit is free text
     UNREADABLE_RANGE = 'unreadable_range'  # scaled, but the typed range's low end is unreadable or above its high end
     TIN_SIZE = 'tin_size'  # unchanged: a bigger batch needs a bigger or another tin
     STEP_NEEDS_REVIEW = 'step_needs_review'  # unchanged: times, heat or text amounts may not fit the new batch
+    # On a sub-recipe line: no factor can be worked out from it (or it has no quantity, and its recipe is
+    # scaled), so its sub-recipe is shown unscaled
+    UNKNOWN_SUB_RECIPE_FACTOR = 'unknown_sub_recipe_factor'
 
 
 @dataclass(frozen=True)
@@ -90,7 +136,7 @@ class ScalingFlag:
 
 @dataclass(frozen=True)
 class ScaleResult:
-    """A scaled copy of a recipe, the factor used, and the flags in recipe order (lines, tin, steps)."""
+    """A scaled copy of a recipe, the factor used, and the flags in recipe order (lines, yield, tin, steps)."""
 
     recipe: Recipe
     factor: float
@@ -104,6 +150,13 @@ class ScaleResult:
 def _require_positive_finite(value: float, what: str) -> None:
     if not (value > 0 and math.isfinite(value)):  # also rejects NaN
         raise ValueError(f'{what} must be positive and finite, got {value!r}')
+
+
+def _in_range(value: float) -> float:
+    """A scaled number, or ScalingError if it overflowed: infinity is not an amount anyone can weigh."""
+    if not math.isfinite(value):
+        raise ScalingError('a scaled amount is out of range: the factor is too large for this recipe')
+    return value
 
 
 def _is_whole(value: float) -> bool:
@@ -125,28 +178,47 @@ def _range_or_count_flag(
     return ScalingFlag(FlagTarget.LINE, line.id, FlagReason.FRACTIONAL_COUNT)
 
 
+def _is_share_of_yield(line: IngredientLine) -> bool:
+    """A sub-recipe line in its sub-recipe's own free-text yield unit: "6 cookies" of a 24-cookie batch."""
+    return (
+        line.sub_recipe_id is not None
+        and line.unit is not None
+        and line.sub_recipe_yield_unit is not None
+        and (
+            _free_text_key(line.unit) == _free_text_key(line.sub_recipe_yield_unit)
+            or names_yield_unit(line.unit, line.sub_recipe_yield_unit)  # "1 batch" of 2 batches
+        )
+    )
+
+
 def _scale_line(
     line: IngredientLine, factor: float, leavening_ids: Collection[str]
 ) -> tuple[IngredientLine, list[ScalingFlag]]:
     if line.quantity is None:
         return line, []  # "to taste": nothing to scale
     flag = ScalingFlag(FlagTarget.LINE, line.id, FlagReason.UNKNOWN_UNIT)
-    if line.unit is None or not line.unit.strip():
+    if asks_for_multiple(line):
+        counted = False  # a multiple of a batch: 2.5x is two and a half batches, not a fractional count
+    elif line.unit is None or not line.unit.strip():
         counted = True  # a bare number counts items: "3 lemons"
     else:
         try:
             counted = get_unit(line.unit).dimension is Dimension.COUNT
         except UnknownUnitError:
-            return line, [flag]
-    quantity = line.quantity * factor
+            if not _is_share_of_yield(line):
+                return line, [flag]
+            counted = False  # a share of the sub-recipe's batch, which is scaled (and flagged) in its own right
+    quantity = _in_range(line.quantity * factor)
     scaled_by = line.scaled_by * factor
+    # Grams and millilitres are a fixed multiple of the line's quantity, so they scale with it.
+    normalised = None if line.normalised_quantity is None else _in_range(line.normalised_quantity * factor)
     flags = []
     if (range_flag := _range_or_count_flag(line, quantity, scaled_by, counted=counted)) is not None:
         flags.append(range_flag)
     if line.ingredient_id is not None and line.ingredient_id in leavening_ids:
         flags.append(ScalingFlag(FlagTarget.LINE, line.id, FlagReason.LEAVENING))
     # The typed text ("1 1/2 cups", "2-3") is kept; scaled_by records that it is now out of date.
-    return replace(line, quantity=quantity, scaled_by=scaled_by), flags
+    return replace(line, quantity=quantity, scaled_by=scaled_by, normalised_quantity=normalised), flags
 
 
 def scale(recipe: Recipe, factor: float, *, leavening_ingredient_ids: Collection[str]) -> ScaleResult:
@@ -160,12 +232,28 @@ def scale(recipe: Recipe, factor: float, *, leavening_ingredient_ids: Collection
         scaled, line_flags = _scale_line(line, factor, leavening_ingredient_ids)
         lines.append(scaled)
         flags.extend(line_flags)
+    yield_quantity = None if recipe.yield_quantity is None else _in_range(recipe.yield_quantity * factor)
+    if yield_quantity is not None and _is_counted_yield(recipe.yield_unit) and not _is_whole(yield_quantity):
+        flags.append(ScalingFlag(FlagTarget.RECIPE, recipe.id, FlagReason.FRACTIONAL_COUNT))
     if recipe.tin_size is not None:
         flags.append(ScalingFlag(FlagTarget.RECIPE, recipe.id, FlagReason.TIN_SIZE))
     flags.extend(ScalingFlag(FlagTarget.STEP, step.id, FlagReason.STEP_NEEDS_REVIEW) for step in recipe.steps)
-    yield_quantity = None if recipe.yield_quantity is None else recipe.yield_quantity * factor
     scaled = replace(recipe, lines=tuple(lines), yield_quantity=yield_quantity)
     return ScaleResult(scaled, factor, tuple(flags))
+
+
+def _is_counted_yield(unit: str | None) -> bool:
+    """A yield counted in items: a bare count, a count unit from the table ("pieces"), or free text ("layers").
+
+    A unit the table does not know is taken as counted, the safe direction: at worst a non-whole
+    weight or volume in an unlisted unit is flagged for review, never a fraction of a layer let through.
+    """
+    if unit is None or not unit.strip():
+        return True  # a bare count, as on a line: "3" loaves
+    try:
+        return get_unit(unit).dimension is Dimension.COUNT
+    except UnknownUnitError:
+        return True
 
 
 def _free_text_key(unit: str) -> str:
@@ -202,3 +290,142 @@ def scale_to_yield(
     if math.isclose(factor, 1.0):
         factor = 1.0
     return scale(recipe, factor, leavening_ingredient_ids=leavening_ingredient_ids)
+
+
+def sub_recipe_factor(
+    quantity: float, unit: str | None, *, yield_quantity: float | None, yield_unit: str | None
+) -> float:
+    """How many times a line of `quantity` `unit` takes a sub-recipe yielding `yield_quantity` `yield_unit`.
+
+    A multiple (see ``recipe.takes_multiple``: unit 'x' or another spelling, or no unit at all, a bare
+    "½" of a sub-recipe being half of it) is the factor itself and needs no yield. A multiple's word
+    that is the yield's unit ("1 batch" of 2 batches) is a share of the yield instead. An amount
+    ("400 g") is converted to the yield's unit and divided by the yield: NoYieldError if there is no yield quantity,
+    IncompatibleYieldError if the units cannot be converted without guessing (grams of "24 cookies").
+    """
+    _require_positive_finite(quantity, 'sub-recipe quantity')
+    if takes_multiple(unit, yield_unit):
+        return quantity
+    if yield_quantity is None or yield_unit is None or not yield_quantity > 0:
+        raise NoYieldError('the sub-recipe has no yield quantity to take an amount from')
+    if names_yield_unit(unit, yield_unit):
+        return quantity / yield_quantity  # "1 batch" of a recipe yielding 2 batches: half of it
+    return _target_in_recipe_unit(yield_unit, quantity, unit) / yield_quantity
+
+
+@dataclass(frozen=True)
+class ScaledTree:
+    """A recipe scaled with its sub-recipes: this level's recipe, factor and flags, and a node per sub-recipe line.
+
+    ``factor`` is how many times this recipe is made, counted from the top; None when it cannot be
+    worked out or its line has no quantity ("as needed"), and ``recipe`` is then exactly as stored.
+    ``flags`` are this recipe's own, in recipe order (lines, yield, tin, steps). ``sub_recipes`` follow
+    the sub-recipe lines in line order, each naming its line in ``line_id`` (None only at the top), so a
+    sub-recipe used twice appears twice.
+    """
+
+    line_id: str | None
+    recipe: Recipe
+    factor: float | None
+    flags: tuple[ScalingFlag, ...]
+    sub_recipes: tuple['ScaledTree', ...]
+
+
+def scale_tree(
+    recipe: Recipe,
+    factor: float,
+    load: Callable[[str], Recipe],
+    *,
+    leavening_ingredient_ids: Collection[str],
+) -> ScaledTree:
+    """Scale a recipe by `factor`, and each sub-recipe by its parent's factor times its line's factor.
+
+    `load` returns a sub-recipe by id (a mapping's ``__getitem__`` will do); whatever it raises for a
+    missing one propagates. Raises SubRecipeCycleError for a recipe that contains itself, and
+    ScalingError for sub-recipes nested more than MAX_SUB_RECIPE_DEPTH levels deep, for more than
+    MAX_SUB_RECIPE_NODES recipes in the tree, or for an amount or factor out of range.
+    """
+    _require_positive_finite(factor, 'scale factor')
+    return _scale_node(recipe, factor, None, load, leavening_ingredient_ids, (), [0])
+
+
+def _scale_node(
+    recipe: Recipe,
+    factor: float | None,
+    line_id: str | None,
+    load: Callable[[str], Recipe],
+    leavening_ids: Collection[str],
+    path: tuple[str, ...],
+    count: list[int],
+) -> ScaledTree:
+    # Saving refuses cycles; checking again keeps a bad database from recursing without end.
+    if recipe.id in path:
+        raise SubRecipeCycleError(f'recipe {recipe.title!r} contains itself through its sub-recipes')
+    if len(path) > MAX_SUB_RECIPE_DEPTH:
+        raise ScalingError(f'sub-recipes are nested too deep (more than {MAX_SUB_RECIPE_DEPTH} levels)')
+    # Without cycles a tree is still finite but can fan out: 10 levels of 2 lines each is 2047 recipes.
+    count[0] += 1
+    if count[0] > MAX_SUB_RECIPE_NODES:
+        raise ScalingError(f'too many sub-recipes to scale (more than {MAX_SUB_RECIPE_NODES} in one tree)')
+    path = (*path, recipe.id)
+    subs = {line.id: load(line.sub_recipe_id) for line in recipe.lines if line.sub_recipe_id is not None}
+    # A line's factor is taken against its sub-recipe as loaded, so the line carries that yield too.
+    lines = tuple(
+        replace(
+            line, sub_recipe_yield_quantity=subs[line.id].yield_quantity, sub_recipe_yield_unit=subs[line.id].yield_unit
+        )
+        if line.id in subs
+        else line
+        for line in recipe.lines
+    )
+    recipe = replace(recipe, lines=lines)
+    if factor is None:
+        scaled, flags = recipe, []  # size unknown: shown as stored; the line above it is already flagged
+    else:
+        result = scale(recipe, factor, leavening_ingredient_ids=leavening_ids)
+        scaled, flags = result.recipe, list(result.flags)
+    nodes = []
+    for line in lines:
+        if line.id not in subs:
+            continue
+        child_factor = None
+        if factor is not None:
+            line_factor = _line_factor(line)
+            if line_factor is None:
+                # "As needed" has no factor to lose: unscaled, its sub-recipe as stored is what the recipe says.
+                if line.quantity is not None or factor != 1:
+                    flags.append(ScalingFlag(FlagTarget.LINE, line.id, FlagReason.UNKNOWN_SUB_RECIPE_FACTOR))
+            else:
+                child_factor = factor * line_factor
+                if not (child_factor > 0 and math.isfinite(child_factor)):
+                    raise ScalingError(
+                        f'the factor for sub-recipe {subs[line.id].title!r} is out of range ({child_factor!r})'
+                    )
+        nodes.append(_scale_node(subs[line.id], child_factor, line.id, load, leavening_ids, path, count))
+    return ScaledTree(line_id, scaled, factor, _in_recipe_order(flags, lines), tuple(nodes))
+
+
+def _line_factor(line: IngredientLine) -> float | None:
+    """How many times the line takes its sub-recipe, or None when that cannot be worked out without guessing."""
+    if line.quantity is None:
+        return None  # "as needed": no amount, so no factor
+    try:
+        return sub_recipe_factor(
+            line.quantity,
+            line.unit,
+            yield_quantity=line.sub_recipe_yield_quantity,
+            yield_unit=line.sub_recipe_yield_unit,
+        )
+    except ValueError:  # ScalingError (no yield, unconvertible unit) or a quantity that is not positive
+        return None
+
+
+def _in_recipe_order(flags: list[ScalingFlag], lines: tuple[IngredientLine, ...]) -> tuple[ScalingFlag, ...]:
+    """Lines in line order, then the yield and tin, then steps, as ``scale`` orders them; stable within each."""
+    position = {line.id: index for index, line in enumerate(lines)}
+    rank = {FlagTarget.LINE: 0, FlagTarget.RECIPE: 1, FlagTarget.STEP: 2}
+
+    def key(flag: ScalingFlag) -> tuple[int, int]:
+        return rank[flag.target], position[flag.target_id] if flag.target is FlagTarget.LINE else 0
+
+    return tuple(sorted(flags, key=key))
