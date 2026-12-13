@@ -417,7 +417,7 @@ def test_three_level_cycle_is_refused(conn):
 
 
 def test_sub_recipe_used_twice_without_a_cycle_is_fine(conn):
-    cream = create(conn, 'Cream')
+    cream = create(conn, 'Cream', yield_quantity=1, yield_unit='kg')
     sponge = create(conn, 'Sponge', lines=(new_line(1, 'x', sub_recipe_id=cream.id),))
     cake = create(
         conn,
@@ -427,6 +427,210 @@ def test_sub_recipe_used_twice_without_a_cycle_is_fine(conn):
     assert [line.sub_recipe_id for line in cake.lines] == [sponge.id, cream.id]
     assert (cake.lines[1].normalised_quantity, cake.lines[1].normalised_unit) == (pytest.approx(400.0), 'g')
     assert (cake.lines[0].normalised_quantity, cake.lines[0].normalised_unit) == (None, None)
+
+
+def test_amount_of_a_sub_recipe_whose_yield_converts_is_saved_with_that_yield(conn):
+    cream = create(conn, 'Cream', yield_quantity=1, yield_unit='kg')
+    cake = create(conn, 'Layer cake', lines=(new_line(400, 'g', sub_recipe_id=cream.id),))
+    (stored,) = repo.get_recipe(conn, cake.id).lines
+    assert (stored.quantity, stored.unit, stored.sub_recipe_id) == (400, 'g', cream.id)
+    # Read with the line, so a factor can be worked out: 400 g of 1 kg is 0.4 of the cream.
+    assert (stored.sub_recipe_yield_quantity, stored.sub_recipe_yield_unit) == (1, 'kg')
+
+
+def test_ingredient_and_multiple_lines_read_their_sub_recipe_yield_as_given(conn, quince):
+    sponge = create(conn, 'Sponge', yield_quantity=24, yield_unit='slices')
+    plain = create(conn, 'Plain')
+    cake = create(
+        conn,
+        'Layer cake',
+        lines=(
+            new_line(2, 'x', sub_recipe_id=sponge.id),
+            new_line(1, 'x', sub_recipe_id=plain.id),
+            new_line(10, 'g', ingredient_id=quince.id),
+        ),
+    )
+    yields = [(line.sub_recipe_yield_quantity, line.sub_recipe_yield_unit) for line in cake.lines]
+    assert yields == [(24, 'slices'), (None, None), (None, None)]
+
+
+def test_amount_the_sub_recipe_yield_cannot_convert_to_is_invalid_on_the_unit(conn, quince):
+    cookies = create(conn, 'Shortbread', yield_quantity=24, yield_unit='cookies')
+    with pytest.raises(InvalidFieldError, match='cookies') as error:
+        create(
+            conn,
+            'Trifle',
+            lines=(new_line(10, 'g', ingredient_id=quince.id), new_line(400, 'g', sub_recipe_id=cookies.id)),
+        )
+    assert error.value.loc == ('lines', 1, 'unit')
+    assert repo.list_recipes(conn) == [cookies]
+
+
+def test_amount_of_a_sub_recipe_without_a_yield_quantity_is_invalid(conn):
+    cream = create(conn, 'Cream', yield_label='enough for one cake')
+    with pytest.raises(InvalidFieldError, match='Cream') as error:
+        create(conn, 'Layer cake', lines=(new_line(400, 'g', sub_recipe_id=cream.id),))
+    assert error.value.loc == ('lines', 0, 'unit')
+
+
+def test_counted_amount_of_a_free_text_yield_in_the_same_word_is_saved(conn):
+    cookies = create(conn, 'Shortbread', yield_quantity=24, yield_unit='cookies')
+    trifle = create(conn, 'Trifle', lines=(new_line(6, 'cookies', sub_recipe_id=cookies.id),))
+    assert trifle.lines[0].unit == 'cookies'
+
+
+def test_sub_recipe_line_without_a_quantity_is_saved_as_needed(conn):
+    # An optional garnish "as needed": no amount, so no factor; scaling shows it unscaled.
+    ganache = create(conn, 'Ganache', yield_quantity=300, yield_unit='g')
+    cake = create(
+        conn,
+        'Layer cake',
+        lines=(new_line(None, None, quantity_text='as needed', sub_recipe_id=ganache.id, optional=True),),
+    )
+    (stored,) = repo.get_recipe(conn, cake.id).lines
+    assert (stored.quantity, stored.unit, stored.quantity_text, stored.optional) == (None, None, 'as needed', True)
+    assert (stored.normalised_quantity, stored.normalised_unit) == (None, None)
+
+
+def test_number_typed_without_a_quantity_is_invalid_on_the_quantity(conn):
+    ganache = create(conn, 'Ganache', yield_quantity=300, yield_unit='g')
+    with pytest.raises(InvalidFieldError, match='the quantity is missing') as error:
+        create(conn, 'Layer cake', lines=(new_line(None, None, quantity_text='1/2', sub_recipe_id=ganache.id),))
+    assert error.value.loc == ('lines', 0, 'quantity')
+    assert 'None' not in str(error.value)
+
+
+@pytest.mark.parametrize(
+    ('quantity', 'unit', 'text'),
+    [
+        (0.5, '\u00d7', '\u00bd \u00d7'),
+        (0.5, 'recipe', '1/2 recipe'),
+        (1, 'Batch', '1 batch'),
+        (2, 'batches', '2 batches'),
+        (3, 'times', '3 times'),
+        (0.5, None, '\u00bd'),  # a bare number on a sub-recipe line: half the recipe
+    ],
+)
+def test_every_spelling_of_a_multiple_is_stored_as_x_keeping_the_typed_text(conn, quantity, unit, text):
+    ganache = create(conn, 'Ganache', yield_quantity=300, yield_unit='g')
+    cake = create(conn, 'Layer cake', lines=(new_line(quantity, unit, quantity_text=text, sub_recipe_id=ganache.id),))
+    (stored,) = repo.get_recipe(conn, cake.id).lines
+    assert (stored.quantity, stored.unit, stored.quantity_text) == (quantity, 'x', text)
+    assert (stored.normalised_quantity, stored.normalised_unit) == (None, None)  # a multiple has no grams
+
+
+def test_quantity_too_large_to_normalise_is_invalid_and_nothing_is_stored(conn, quince):
+    # 1e308 lb x 453.59237 g/lb is beyond the largest float (about 1.8e308): it would be stored as infinity.
+    with pytest.raises(InvalidFieldError, match='too large') as error:
+        create(conn, lines=(new_line(1, 'g', ingredient_id=quince.id), new_line(1e308, 'lb', ingredient_id=quince.id)))
+    assert error.value.loc == ('lines', 1, 'quantity')
+    assert repo.list_recipes(conn) == []
+
+
+def test_a_weight_per_item_that_overflows_a_line_makes_it_unknown_not_infinite(conn, egg):
+    created = create(conn, lines=(new_line(1e300, None, ingredient_id=egg.id),))  # 1e300 x 9 g = 9e300 g
+    assert created.lines[0].normalised_quantity == pytest.approx(9e300)
+    catalogue.update_ingredient(conn, replace(egg, item_weights={ItemSize.EACH: ItemWeight(1e10)}))  # 1e310 g
+    line = repo.get_recipe(conn, created.id).lines[0]
+    assert (line.normalised_quantity, line.normalised_unit) == (None, None)
+
+
+@pytest.mark.parametrize(
+    ('yield_quantity', 'yield_unit', 'quantity', 'unit'),
+    [
+        (1e-300, 'cups', 1e10, 'cups'),  # 1e10 / 1e-300 = 1e310: beyond the largest float
+        (1e300, 'kg', 1e-300, 'g'),  # 1e-303 kg / 1e300 kg = 1e-603: rounds to 0
+    ],
+)
+def test_amount_whose_factor_is_out_of_range_is_invalid_on_the_quantity(
+    conn, yield_quantity, yield_unit, quantity, unit
+):
+    sponge = create(conn, 'Sponge', yield_quantity=yield_quantity, yield_unit=yield_unit)
+    with pytest.raises(InvalidFieldError, match='out of range') as error:
+        create(conn, 'Layer cake', lines=(new_line(quantity, unit, sub_recipe_id=sponge.id),))
+    assert error.value.loc == ('lines', 0, 'quantity')
+    assert [recipe.title for recipe in repo.list_recipes(conn)] == ['Sponge']
+
+
+def test_yield_change_that_puts_a_users_factor_out_of_range_is_refused(conn):
+    sponge = create(conn, 'Sponge', yield_quantity=4, yield_unit='cups')
+    create(conn, 'Layer cake', lines=(new_line(1e10, 'cups', sub_recipe_id=sponge.id),))  # 1e10 / 4: fine
+    with pytest.raises(InUseError, match='Layer cake'):
+        update(conn, replace(sponge, yield_quantity=1e-300))  # 1e10 / 1e-300 = 1e310: out of range
+    assert repo.get_recipe(conn, sponge.id) == sponge
+
+
+def test_dual_unit_text_is_saved_as_its_parenthesised_amount(conn, quince):
+    tart = create(conn, lines=(new_line(113, 'g', quantity_text='1 stick (113g)', ingredient_id=quince.id),))
+    assert (tart.lines[0].quantity_text, tart.lines[0].quantity, tart.lines[0].unit) == ('1 stick (113g)', 113, 'g')
+
+
+def test_dual_unit_text_matching_neither_amount_is_invalid(conn, quince):
+    # The bracket is in grams, so comparable with the line: 113 g is not 200 g.
+    with pytest.raises(InvalidFieldError, match='gives 113 g in brackets, but the line is 200 g') as error:
+        create(conn, lines=(new_line(200, 'g', quantity_text='1 stick (113g)', ingredient_id=quince.id),))
+    assert error.value.loc == ('lines', 0, 'quantity_text')
+
+
+def test_changing_a_yield_that_an_amount_line_relies_on_is_refused_naming_the_user(conn):
+    cream = create(conn, 'Cream', yield_quantity=1, yield_unit='kg')
+    create(conn, 'Layer cake', lines=(new_line(400, 'g', sub_recipe_id=cream.id),))
+    create(conn, 'Sponge roll', lines=(new_line(1, 'x', sub_recipe_id=cream.id),))  # a multiple: any yield is fine
+    for changed in (
+        replace(cream, yield_quantity=24, yield_unit='rosettes'),
+        replace(cream, yield_quantity=None, yield_unit=None, yield_label='one batch'),
+    ):
+        with pytest.raises(InUseError, match='Layer cake') as error:
+            update(conn, changed)
+        assert 'Sponge roll' not in str(error.value)
+        # One recipe: singular grammar.
+        assert "'Layer cake' takes an amount of 'Cream'" in str(error.value)
+        assert 'change that recipe first' in str(error.value)
+    assert repo.get_recipe(conn, cream.id) == cream
+
+
+def test_refused_yield_change_names_several_users_in_the_plural(conn):
+    cream = create(conn, 'Cream', yield_quantity=1, yield_unit='kg')
+    create(conn, 'Layer cake', lines=(new_line(400, 'g', sub_recipe_id=cream.id),))
+    create(conn, 'Trifle', lines=(new_line(200, 'g', sub_recipe_id=cream.id),))
+    with pytest.raises(InUseError) as error:
+        update(conn, replace(cream, yield_quantity=24, yield_unit='rosettes'))
+    assert "'Layer cake', 'Trifle' take an amount of 'Cream'" in str(error.value)
+    assert 'change those recipes first' in str(error.value)
+
+
+def strand(conn, recipe_id, yield_quantity, yield_unit):
+    """Give a stored recipe a yield its users' amounts don't convert to, as data saved before that rule could."""
+    with db.transaction(conn):
+        conn.execute(
+            'UPDATE recipe SET yield_quantity = ?, yield_unit = ? WHERE id = ?', (yield_quantity, yield_unit, recipe_id)
+        )
+
+
+def test_a_stranded_amount_line_does_not_block_edits_that_keep_the_yield(conn):
+    cream = create(conn, 'Cream', yield_quantity=1, yield_unit='kg')
+    create(conn, 'Layer cake', lines=(new_line(400, 'g', sub_recipe_id=cream.id),))
+    strand(conn, cream.id, 24, 'rosettes')
+    stranded = repo.get_recipe(conn, cream.id)
+    saved = update(conn, replace(stranded, notes='Chill before piping.'))
+    assert (saved.notes, saved.yield_quantity, saved.yield_unit) == ('Chill before piping.', 24, 'rosettes')
+
+
+def test_a_yield_change_flags_only_lines_it_strands(conn):
+    cream = create(conn, 'Cream', yield_quantity=1, yield_unit='kg')
+    create(conn, 'Layer cake', lines=(new_line(400, 'g', sub_recipe_id=cream.id),))
+    strand(conn, cream.id, 24, 'rosettes')
+    # Already unconvertible under 24 rosettes, still under 30: this change strands nothing new.
+    saved = update(conn, replace(repo.get_recipe(conn, cream.id), yield_quantity=30))
+    assert (saved.yield_quantity, saved.yield_unit) == (30, 'rosettes')
+
+
+def test_changing_a_yield_that_amount_lines_still_convert_to_is_saved(conn):
+    cream = create(conn, 'Cream', yield_quantity=1, yield_unit='kg')
+    cake = create(conn, 'Layer cake', lines=(new_line(400, 'g', sub_recipe_id=cream.id),))
+    update(conn, replace(cream, yield_quantity=800, yield_unit='g'))
+    (stored,) = repo.get_recipe(conn, cake.id).lines
+    assert (stored.sub_recipe_yield_quantity, stored.sub_recipe_yield_unit) == (800, 'g')
 
 
 def test_delete_recipe_removes_it_with_its_lines_steps_and_tag_links(conn, quince):
@@ -448,9 +652,23 @@ def test_delete_recipe_removes_it_with_its_lines_steps_and_tag_links(conn, quinc
 def test_delete_recipe_used_as_a_sub_recipe_is_refused(conn):
     sponge = create(conn, 'Sponge')
     create(conn, 'Layer cake', lines=(new_line(2, 'x', sub_recipe_id=sponge.id),))
-    with pytest.raises(InUseError, match='Layer cake'):
+    with pytest.raises(InUseError, match='Layer cake') as error:
         repo.delete_recipe(conn, sponge.id)
+    assert str(error.value) == "recipe 'Sponge' is a sub-recipe of 'Layer cake'; remove it from that recipe first"
     assert repo.get_recipe(conn, sponge.id) == sponge
+
+
+def test_refused_delete_lists_every_recipe_using_it_once(conn):
+    sponge = create(conn, 'Sponge')
+    create(
+        conn, 'Layer cake', lines=(new_line(2, 'x', sub_recipe_id=sponge.id), new_line(1, 'x', sub_recipe_id=sponge.id))
+    )
+    create(conn, 'Trifle', lines=(new_line(1, 'x', sub_recipe_id=sponge.id),))
+    with pytest.raises(InUseError) as error:
+        repo.delete_recipe(conn, sponge.id)
+    message = str(error.value)
+    assert "'Layer cake', 'Trifle'; remove it from them first" in message
+    assert message.count('Layer cake') == 1
 
 
 def test_delete_missing_recipe_raises_not_found(conn):
@@ -571,3 +789,46 @@ def test_photo_paths_lists_every_referenced_photo(conn):
     repo.set_photo(conn, second.id, PHOTO_B)
     assert plain.photo is None
     assert repo.photo_paths(conn) == {PHOTO_A, PHOTO_B}
+
+
+@pytest.mark.parametrize('text', ['200-300 g', '200 to 300', '200 to about 300'])
+def test_range_on_a_sub_recipe_line_is_invalid(conn, text):
+    cream = create(conn, 'Cream', yield_quantity=1, yield_unit='kg')
+    with pytest.raises(InvalidFieldError, match='single amount or multiple') as error:
+        create(conn, 'Layer cake', lines=(new_line(300, 'g', quantity_text=text, sub_recipe_id=cream.id),))
+    assert error.value.loc == ('lines', 0, 'quantity_text')
+
+
+def test_single_typed_amount_on_a_sub_recipe_line_is_saved(conn):
+    cream = create(conn, 'Cream', yield_quantity=1, yield_unit='kg')
+    cake = create(conn, 'Layer cake', lines=(new_line(400, 'g', quantity_text='400 g', sub_recipe_id=cream.id),))
+    assert cake.lines[0].quantity_text == '400 g'
+
+
+def test_bare_sub_recipe_number_whose_text_names_a_unit_is_invalid_on_the_unit(conn):
+    # "3 pieces" with no unit must not quietly become 3 whole recipes.
+    ganache = create(conn, 'Ganache', yield_quantity=300, yield_unit='g')
+    with pytest.raises(InvalidFieldError, match='pieces') as error:
+        create(conn, 'Layer cake', lines=(new_line(3, None, quantity_text='3 pieces', sub_recipe_id=ganache.id),))
+    assert error.value.loc == ('lines', 0, 'unit')
+    assert [recipe.title for recipe in repo.list_recipes(conn)] == ['Ganache']
+
+
+def test_bare_sub_recipe_number_with_a_multiple_word_is_stored_as_x(conn):
+    ganache = create(conn, 'Ganache', yield_quantity=300, yield_unit='g')
+    cake = create(
+        conn, 'Layer cake', lines=(new_line(0.5, None, quantity_text='\u00bd batch', sub_recipe_id=ganache.id),)
+    )
+    assert (cake.lines[0].unit, cake.lines[0].quantity_text) == ('x', '\u00bd batch')
+
+
+def test_batch_of_a_recipe_yielding_batches_is_stored_as_a_share_of_its_yield(conn):
+    stock = create(conn, 'Stock', yield_quantity=2, yield_unit='batches')
+    soup = create(conn, 'Soup', lines=(new_line(1, 'batch', quantity_text='1 batch', sub_recipe_id=stock.id),))
+    assert soup.lines[0].unit == 'batch'  # not rewritten to 'x': it is 1 of the stock's 2 batches
+
+
+def test_stale_bracketed_amount_is_invalid_on_the_quantity_text(conn, quince):
+    with pytest.raises(InvalidFieldError, match='in brackets') as error:
+        create(conn, lines=(new_line(200, 'g', quantity_text='a stick (113 g)', ingredient_id=quince.id),))
+    assert error.value.loc == ('lines', 0, 'quantity_text')

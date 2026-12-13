@@ -28,6 +28,11 @@ def list_ingredients(conn: sqlite3.Connection) -> list[Ingredient]:
     return _load_ingredients(conn, '', ())
 
 
+def leavening_ingredient_ids(conn: sqlite3.Connection) -> frozenset[str]:
+    """The ids of every ingredient marked as a leavening, for scaling to flag."""
+    return frozenset(row[0] for row in conn.execute('SELECT id FROM ingredient WHERE leavening'))
+
+
 def find_ingredient(conn: sqlite3.Connection, name: str) -> Ingredient | None:
     """Return the ingredient whose name or alias has the same name key as `name`, or None."""
     key = name_key(name)
