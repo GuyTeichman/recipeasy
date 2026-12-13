@@ -22,7 +22,8 @@ from collections.abc import Iterable
 
 from recipeasy.domain.errors import InvalidFieldError, UnreadableError
 from recipeasy.domain.patch import AddLine, AddTag, Operation, RemoveTag, StaleOperation, StaleReason
-from recipeasy.domain.resolution import stale_operations
+from recipeasy.domain.recipe import Recipe
+from recipeasy.domain.resolution import Library, stale_operations
 from recipeasy.domain.variant import Variant, VariantReview, VariantStatus, status_for
 from recipeasy.repositories import patch_uses, recipes, resolution, variants
 
@@ -46,10 +47,16 @@ def derived_tags_hidden(conn: sqlite3.Connection, recipe_id: str, variant_id: st
     return resolution.resolve_recipe(conn, recipe_id, variant_id).derived_tags_hidden
 
 
-def broken_operations(conn: sqlite3.Connection, variant: Variant) -> tuple[StaleOperation, ...]:
-    """The operations of `variant`'s patch (stored or about to be) that cannot apply to its stored base."""
-    base = recipes.get_recipe(conn, variant.base_recipe_id)
-    return stale_operations(base, variant, resolution.library(conn))
+def broken_operations(
+    conn: sqlite3.Connection, variant: Variant, *, base: Recipe | None = None, library: Library | None = None
+) -> tuple[StaleOperation, ...]:
+    """The operations of `variant`'s patch (stored or about to be) that cannot apply to its stored base.
+
+    Pass `base` and `library` to check several variants of one base without reading them again.
+    """
+    if base is None:
+        base = recipes.get_recipe(conn, variant.base_recipe_id)
+    return stale_operations(base, variant, library if library is not None else resolution.library(conn))
 
 
 def recheck_variants(conn: sqlite3.Connection, base_recipe_id: str) -> None:
@@ -88,8 +95,12 @@ def check_save(conn: sqlite3.Connection, variant: Variant, previous: Variant | N
     Broken means stale on its base as it is now (operations apply in order, so one targeting what an
     earlier one removed counts), or a `remove_tag` that could change nothing: a misspelt target must
     not become a silent no-op (ADR-0003). Only operations `previous` (the stored version) did not
-    already have broken are refused, so a variant a base edit broke can still be renamed, fixed bit
-    by bit, or sent back unchanged. On create, `previous` is None and every problem is new.
+    already have broken are refused, so a variant a base edit broke can still be renamed, fixed bit by
+    bit, or sent back unchanged. On create, `previous` is None and every problem is new.
+
+    A `remove_tag` a base edit left with nothing to remove is kept, but refused when newly added. That
+    is the one place this check and the status differ, by design: the status counts only stale
+    operations, and such a no-op is harmless once saved, while a new one is most likely a typo.
     """
     known = Counter(_key(op) for _, op, _, _ in _problems(conn, previous)) if previous is not None else Counter()
     for index, op, field, message in _problems(conn, variant):
@@ -116,6 +127,8 @@ def _problems(conn: sqlite3.Connection, variant: Variant) -> list[tuple[int, Ope
                 f'{base.title!r} has no tag {op.tag_id} to remove' if exists else f'there is no tag with id {op.tag_id}'
             )
             found.append((index, op, ('tag_id',), message))
+        elif isinstance(op, RemoveTag):
+            tags.discard(op.tag_id)  # removed: removing it again would change nothing
     return sorted(found, key=lambda problem: problem[0])
 
 

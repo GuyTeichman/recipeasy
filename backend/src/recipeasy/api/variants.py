@@ -11,7 +11,7 @@ by base edits (#29): `needs_review` while any operation is stale.
 
 A stored variant this Recipeasy cannot read (a patch written by a newer version) is listed with the
 status `unreadable`; reading, viewing or updating it is a 409 saying why, so it is never overwritten.
-It can still be deleted.
+It can still be deleted, even while other variants switch to it, but not while a recipe line uses it.
 """
 
 import uuid
@@ -29,6 +29,7 @@ from recipeasy.domain.display import DisplayPreference
 from recipeasy.domain.patch import Operation, StaleReason
 from recipeasy.domain.variant import Variant, VariantStatus
 from recipeasy.repositories import recipes as recipe_repo
+from recipeasy.repositories import resolution as resolution_repo
 from recipeasy.repositories import variant_review
 from recipeasy.repositories import variants as repo
 
@@ -91,7 +92,8 @@ class VariantSummaryOut(BaseModel):
     name: str
     status: VariantStatus | Literal['unreadable'] = Field(
         description=f"{STATUS_DESCRIPTION}. 'unreadable' when its patch was written by a newer Recipeasy: reading "
-        'it is then a 409, deleting it still works'
+        'it is then a 409; deleting it still works, even while other variants switch to it, unless a recipe line '
+        'uses it'
     )
     stale_operation_count: int | None = Field(
         description='How many of its operations do not apply to the base as it is now; null when unreadable'
@@ -138,7 +140,11 @@ def list_variants(conn: Connection, recipe_id: str) -> list[VariantSummaryOut]:
     """List a recipe's variants, ordered by name, each with its status and how many operations are stale now."""
     with db.read_snapshot(conn):  # the rows and their stale counts as of one moment
         entries = repo.list_variant_entries(conn, recipe_id)
-        stale = {e.id: variant_review.broken_operations(conn, e.variant) for e in entries if e.variant is not None}
+        readable = [e.variant for e in entries if e.variant is not None]
+        stale = {}
+        if readable:  # the base and the lookups read once for the whole list
+            base, lookups = recipe_repo.get_recipe(conn, recipe_id), resolution_repo.library(conn)
+            stale = {v.id: variant_review.broken_operations(conn, v, base=base, library=lookups) for v in readable}
     return [
         VariantSummaryOut(
             id=entry.id,
@@ -195,7 +201,8 @@ def update_variant(conn: Connection, recipe_id: str, variant_id: str, body: Vari
 def delete_variant(conn: Connection, recipe_id: str, variant_id: str) -> Response:
     """Delete a variant; 409 while a recipe line uses it, or another variant's patch switches to it.
 
-    One written by a newer Recipeasy can always be deleted; variants switching to it then need review.
+    One written by a newer Recipeasy can be deleted even while variants switch to it (they then need review),
+    but not while a recipe line uses it.
     """
     repo.delete_variant(conn, variant_id, base_recipe_id=recipe_id)
     return Response(status_code=204)

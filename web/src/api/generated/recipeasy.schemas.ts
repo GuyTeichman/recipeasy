@@ -1059,7 +1059,7 @@ export interface VariantSummaryOut {
   /** A lowercase uuid */
   id: string;
   name: string;
-  /** 'needs_review' while an operation is stale (its target gone since a base edit; derived diet and allergen tags are then hidden), 'ok' otherwise. Kept current by every save of the variant, its base or an ingredient it reads. 'unreadable' when its patch was written by a newer Recipeasy: reading it is then a 409, deleting it still works */
+  /** 'needs_review' while an operation is stale (its target gone since a base edit; derived diet and allergen tags are then hidden), 'ok' otherwise. Kept current by every save of the variant, its base or an ingredient it reads. 'unreadable' when its patch was written by a newer Recipeasy: reading it is then a 409; deleting it still works, even while other variants switch to it, unless a recipe line uses it */
   status: 'ok' | 'needs_review' | 'unreadable';
   /** How many of its operations do not apply to the base as it is now; null when unreadable */
   stale_operation_count: number | null;

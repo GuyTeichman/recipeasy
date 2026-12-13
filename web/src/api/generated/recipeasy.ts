@@ -4588,7 +4588,8 @@ export const getDeleteVariantUrl = (recipeId: string, variantId: string) => {
 /**
  * Delete a variant; 409 while a recipe line uses it, or another variant's patch switches to it.
  *
- * One written by a newer Recipeasy can always be deleted; variants switching to it then need review.
+ * One written by a newer Recipeasy can be deleted even while variants switch to it (they then need review),
+ * but not while a recipe line uses it.
  * @summary Delete Variant
  */
 export const deleteVariant = async (
@@ -4665,7 +4666,8 @@ export type DeleteVariantMutationVariables = { recipeId: string; variantId: stri
 /**
  * Delete a variant; 409 while a recipe line uses it, or another variant's patch switches to it.
  *
- * One written by a newer Recipeasy can always be deleted; variants switching to it then need review.
+ * One written by a newer Recipeasy can be deleted even while variants switch to it (they then need review),
+ * but not while a recipe line uses it.
  * @summary Delete Variant
  */
 export const useDeleteVariant = <

@@ -10,11 +10,12 @@ operation cannot apply.
 A row whose operations cannot be read (written by a newer Recipeasy, in a format version this one
 does not know, or corrupt) raises UnreadableError (a 409 over HTTP) from `get_variant`,
 `list_variants` and `update_variant`, so it is never overwritten. `list_variant_entries` lists it
-beside the readable ones, and `delete_variant` still deletes it.
+beside the readable ones, and `delete_variant` still deletes it unless a recipe line uses it.
 """
 
 import json
 import sqlite3
+from collections import Counter
 from dataclasses import dataclass, replace
 
 from recipeasy import db
@@ -120,7 +121,7 @@ def update_variant(conn: sqlite3.Connection, variant: Variant) -> Variant:
             raise InvalidFieldError(('base_recipe_id',), "a variant's base recipe cannot be changed")
         base_title = _base_title(conn, variant.base_recipe_id)
         key = _checked_name_key(conn, variant, base_title)
-        operations = _prepared(conn, variant, base_title)
+        operations = _prepared(conn, variant, base_title, kept=stored.operations)
         status = _status(conn, variant, operations)
         conn.execute(
             'UPDATE variant SET name = ?, name_key = ?, format_version = ?, operations = ?, status = ?, '
@@ -141,8 +142,9 @@ def delete_variant(conn: sqlite3.Connection, variant_id: str, *, base_recipe_id:
     """Delete a variant (of `base_recipe_id`, when given); refused with InUseError, naming them, while a recipe
     line uses it, or another variant's patch switches to it.
 
-    A row whose patch cannot be read can still be deleted, even while patches switch to it: nothing
-    could otherwise remove it. Those variants are then marked `needs_review`, their switch now stale.
+    A row whose patch cannot be read can still be deleted while patches switch to it, since nothing could
+    otherwise fix it; those variants are then marked `needs_review`, their switch now stale. A recipe line
+    using it still refuses the delete: switch the line first.
     """
     with db.transaction(conn):
         variant = _row(conn, variant_id, base_recipe_id)
@@ -176,8 +178,16 @@ def _readable(row: sqlite3.Row) -> bool:
     return True
 
 
-def _prepared(conn: sqlite3.Connection, variant: Variant, base_title: str) -> tuple[Operation, ...]:
-    """The variant's operations with every line body checked and normalised; InvalidFieldError or CycleError if not."""
+def _prepared(
+    conn: sqlite3.Connection, variant: Variant, base_title: str, *, kept: tuple[Operation, ...] = ()
+) -> tuple[Operation, ...]:
+    """The variant's operations with every line body checked and normalised; InvalidFieldError or CycleError if not.
+
+    An operation exactly as in `kept` (the stored version) skips the database checks: what it names may
+    have changed since it was saved (a sub-recipe since edited to contain the base), and refusing it then
+    would stop a variant being sent back as read. New and changed bodies are checked in full.
+    """
+    unchanged = Counter(_stored_form(op) for op in kept)
     prepared = []
     for index, op in enumerate(variant.operations):
         if isinstance(op, AddLine | ReplaceLine):
@@ -191,6 +201,10 @@ def _prepared(conn: sqlite3.Connection, variant: Variant, base_title: str) -> tu
                 body = prepare_line_body(body, sub_recipe_yield_unit=row['yield_unit'], loc=loc)
             else:
                 body = prepare_line_body(body, sub_recipe_yield_unit=None, loc=loc)
+            op = op.model_copy(update={'line': body})
+            if _take(unchanged, op):
+                prepared.append(op)
+                continue
             recipes.check_line_references(
                 conn,
                 line_from_body(body, line_id),
@@ -199,11 +213,24 @@ def _prepared(conn: sqlite3.Connection, variant: Variant, base_title: str) -> tu
                 recipe_title=base_title,
                 variant_id=variant.id,
             )
-            op = op.model_copy(update={'line': body})
-        elif isinstance(op, SwitchSubVariant) and op.variant_id is not None:
+        elif isinstance(op, SwitchSubVariant) and op.variant_id is not None and not _take(unchanged, op):
             _check_switch_cycle(conn, variant, op.variant_id, base_title)
         prepared.append(op)
     return tuple(prepared)
+
+
+def _stored_form(op: Operation) -> str:
+    """An operation as stored, for comparing one sent back with the stored version's."""
+    return json.dumps(dump_operations([op])[0], sort_keys=True)
+
+
+def _take(unchanged: Counter[str], op: Operation) -> bool:
+    """Whether `op` is one of the stored version's operations not yet matched; matches it if so."""
+    key = _stored_form(op)
+    if unchanged[key]:
+        unchanged[key] -= 1
+        return True
+    return False
 
 
 def _status(conn: sqlite3.Connection, variant: Variant, operations: tuple[Operation, ...]) -> VariantStatus:

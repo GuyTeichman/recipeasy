@@ -1921,7 +1921,7 @@
           "variants"
         ],
         "summary": "Delete Variant",
-        "description": "Delete a variant; 409 while a recipe line uses it, or another variant's patch switches to it.\n\nOne written by a newer Recipeasy can always be deleted; variants switching to it then need review.",
+        "description": "Delete a variant; 409 while a recipe line uses it, or another variant's patch switches to it.\n\nOne written by a newer Recipeasy can be deleted even while variants switch to it (they then need review),\nbut not while a recipe line uses it.",
         "operationId": "delete_variant",
         "parameters": [
           {
@@ -6028,7 +6028,7 @@
               }
             ],
             "title": "Status",
-            "description": "'needs_review' while an operation is stale (its target gone since a base edit; derived diet and allergen tags are then hidden), 'ok' otherwise. Kept current by every save of the variant, its base or an ingredient it reads. 'unreadable' when its patch was written by a newer Recipeasy: reading it is then a 409, deleting it still works"
+            "description": "'needs_review' while an operation is stale (its target gone since a base edit; derived diet and allergen tags are then hidden), 'ok' otherwise. Kept current by every save of the variant, its base or an ingredient it reads. 'unreadable' when its patch was written by a newer Recipeasy: reading it is then a 409; deleting it still works, even while other variants switch to it, unless a recipe line uses it"
           },
           "stale_operation_count": {
             "anyOf": [

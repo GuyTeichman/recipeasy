@@ -587,6 +587,14 @@ def test_removing_a_tag_the_base_does_not_carry_is_a_422(client, cake):
     assert 'Hazelnut pound cake' in error['msg']
 
 
+def test_removing_the_same_tag_twice_is_a_422_at_the_second(client, cake):
+    cake_tag = cake['tags'][0]['id']
+    ops = [{'op': 'remove_tag', 'tag_id': cake_tag}, {'op': 'remove_tag', 'tag_id': cake_tag}]
+    [error] = error_of(client.post(variants_path(cake), json={'name': 'Untagged', 'operations': ops}))
+    # The first removed it; the second would change nothing.
+    assert error['loc'] == ['body', 'operations', 1, 'tag_id']
+
+
 def test_removing_a_tag_the_base_carries_or_the_patch_added_is_accepted(client, cake):
     other = post(client, '/api/recipes', {'title': 'Lime curd', 'tags': [{'name': 'Curd', 'kind': 'type'}]})
     curd_tag = other['tags'][0]['id']
@@ -804,3 +812,83 @@ def test_an_unreadable_switch_target_can_still_be_deleted_and_its_switchers_need
     assert client.delete(f'{variants_path(curd)}/{lime["id"]}').status_code == 204
     # The tart's switch now names a variant that is gone.
     assert status_and_broken(client, tart, lime_tart['id']) == ('needs_review', [0])
+
+
+# ---- a line body the stored version already had ----
+
+
+@pytest.fixture
+def glaze(client, pantry):
+    return post(
+        client,
+        '/api/recipes',
+        {
+            'title': 'Glaze',
+            'yield_quantity': 1,
+            'yield_unit': 'batch',
+            'lines': [{'ingredient_id': pantry['Muscovado']['id'], 'quantity': 50, 'unit': 'g'}],
+        },
+    )
+
+
+def glaze_contains_cake(client, glaze, cake):
+    """Edit the glaze to take the cake (allowed: nothing stored contains the glaze yet, only a patch)."""
+    body = replace_body(glaze)
+    body['lines'].append(
+        {
+            'group_label': None,
+            'quantity_text': None,
+            'quantity': 1,
+            'unit': None,
+            'item_size': None,
+            'ingredient_id': None,
+            'sub_recipe_id': cake['id'],
+            'sub_recipe_variant_id': None,
+            'optional': False,
+            'prep_note': None,
+        }
+    )
+    put(client, f'/api/recipes/{glaze["id"]}', body)
+
+
+def add_glaze(glaze):
+    line = {'id': new_id(), 'sub_recipe_id': glaze['id'], 'quantity': 1}
+    return {'op': 'add_line', 'after_line_id': None, 'line': line}
+
+
+def test_a_line_body_kept_unchanged_is_not_rechecked_against_later_edits(client, cake, glaze):
+    variant = post(client, variants_path(cake), {'name': 'Glazed', 'operations': [add_glaze(glaze)]})
+    glaze_contains_cake(client, glaze, cake)
+    path = f'{variants_path(cake)}/{variant["id"]}'
+    stored = client.get(path).json()
+    # Sent back as read (renamed): the glaze line is as stored, so the later glaze edit does not refuse it.
+    resent = put(client, path, {'name': 'Glazed again', 'operations': stored['operations']})
+    assert (resent['name'], resent['operations']) == ('Glazed again', stored['operations'])
+
+
+def test_a_new_line_body_is_still_checked_for_a_cycle(client, cake, glaze):
+    variant = post(client, variants_path(cake), {'name': 'Plain'})
+    glaze_contains_cake(client, glaze, cake)
+    path = f'{variants_path(cake)}/{variant["id"]}'
+    response = client.put(path, json={'name': 'Plain', 'operations': [add_glaze(glaze)]})
+    assert response.status_code == 409
+    assert 'Glaze' in response.json()['detail']
+
+
+def test_a_changed_line_body_is_checked_again(client, cake, glaze):
+    op = add_glaze(glaze)
+    variant = post(client, variants_path(cake), {'name': 'Glazed', 'operations': [op]})
+    glaze_contains_cake(client, glaze, cake)
+    changed = {**op, 'line': {**op['line'], 'quantity': 2}}
+    response = client.put(f'{variants_path(cake)}/{variant["id"]}', json={'name': 'Glazed', 'operations': [changed]})
+    assert response.status_code == 409
+
+
+def test_an_unreadable_variant_a_recipe_line_uses_still_cannot_be_deleted(client, curd, database):
+    recipe, lime = curd
+    post(client, '/api/recipes', tart_body(recipe['id'], lime['id']))
+    store_future_patch(database, lime['id'])
+    response = client.delete(f'{variants_path(recipe)}/{lime["id"]}')
+    assert error_of(response, 409) == (
+        "variant 'Lime' of 'Lemon curd' is used by 'Curd tart'; switch them to another variant first"
+    )
