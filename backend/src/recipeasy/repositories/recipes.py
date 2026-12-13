@@ -14,6 +14,7 @@ from recipeasy.domain.catalogue import Tag
 from recipeasy.domain.errors import CycleError, InUseError, InvalidFieldError, NotFoundError
 from recipeasy.domain.names import name_key
 from recipeasy.domain.recipe import IngredientLine, Recipe, Step, validate_recipe
+from recipeasy.domain.scaling import IncompatibleYieldError, NoYieldError, sub_recipe_factor
 from recipeasy.repositories import catalogue
 from recipeasy.repositories.lines import normalised_columns
 
@@ -91,6 +92,7 @@ def update_recipe(conn: sqlite3.Connection, recipe: Recipe, *, minted_ids: Colle
         if conn.execute('SELECT 1 FROM recipe WHERE id = ?', (recipe.id,)).fetchone() is None:
             raise NotFoundError(f'no recipe with id {recipe.id}')
         _check(conn, recipe, minted_ids)
+        _check_yield_still_serves_users(conn, recipe)
         assignments = ', '.join(f'{column} = ?' for column in _WRITABLE)
         conn.execute(
             f'UPDATE recipe SET {assignments}, updated_at = {_NOW} WHERE id = ?', (*_recipe_values(recipe), recipe.id)
@@ -129,6 +131,7 @@ def _check(conn: sqlite3.Connection, recipe: Recipe, minted_ids: Collection[str]
         if line.sub_recipe_id is not None and not _exists(conn, 'recipe', line.sub_recipe_id):
             raise InvalidFieldError(('lines', index, 'sub_recipe_id'), f'no recipe with id {line.sub_recipe_id}')
     _check_cycles(conn, recipe)
+    _check_sub_recipe_amounts(conn, recipe)
     _check_tags(conn, recipe.tags)
 
 
@@ -176,6 +179,65 @@ def _check_cycles(conn: sqlite3.Connection, recipe: Recipe) -> None:
             raise CycleError(
                 f'{sub_title!r} already contains {recipe.title!r}, so it cannot be a sub-recipe of {recipe.title!r}'
             )
+
+
+def _check_sub_recipe_amounts(conn: sqlite3.Connection, recipe: Recipe) -> None:
+    """A sub-recipe line needs a quantity: a multiple, or an amount its sub-recipe's yield converts to."""
+    for index, line in enumerate(recipe.lines):
+        if line.sub_recipe_id is None:
+            continue
+        if line.quantity is None:
+            raise InvalidFieldError(
+                ('lines', index, 'quantity'),
+                'a sub-recipe line needs a quantity: a multiple (unit "x") or an amount of its yield',
+            )
+        sub = conn.execute(
+            'SELECT title, yield_quantity, yield_unit FROM recipe WHERE id = ?', (line.sub_recipe_id,)
+        ).fetchone()
+        problem = _amount_problem(line.quantity, line.unit, sub['title'], sub['yield_quantity'], sub['yield_unit'])
+        if problem is not None:
+            raise InvalidFieldError(('lines', index, 'unit'), problem)
+
+
+def _check_yield_still_serves_users(conn: sqlite3.Connection, recipe: Recipe) -> None:
+    """Refuse a new yield that an amount line of another recipe can no longer be converted to."""
+    users = conn.execute(
+        'SELECT r.title, l.quantity, l.unit FROM ingredient_line l JOIN recipe r ON r.id = l.recipe_id '
+        'WHERE l.sub_recipe_id = ?',
+        (recipe.id,),
+    ).fetchall()
+    stranded = sorted(
+        {
+            row['title']
+            for row in users
+            if _amount_problem(row['quantity'], row['unit'], recipe.title, recipe.yield_quantity, recipe.yield_unit)
+        }
+    )
+    if stranded:
+        names = ', '.join(repr(title) for title in stranded)
+        raise InUseError(
+            f'{names} take an amount of {recipe.title!r} that its new yield cannot be converted to; '
+            'change those lines first (a multiple, unit "x", works with any yield)'
+        )
+
+
+def _amount_problem(
+    quantity: float | None, unit: str | None, title: str, yield_quantity: float | None, yield_unit: str | None
+) -> str | None:
+    """Why `quantity` `unit` of the sub-recipe `title` has no factor, or None when it has one."""
+    if quantity is None:
+        return None  # only lines stored before this rule; the save check refuses new ones
+    amount = f'{quantity:g} {unit}' if unit is not None and unit.strip() else f'{quantity:g}'
+    try:
+        sub_recipe_factor(quantity, unit, yield_quantity=yield_quantity, yield_unit=yield_unit)
+    except NoYieldError:
+        return f'{title!r} has no yield quantity to take {amount} from; ask for a multiple (unit "x") instead'
+    except IncompatibleYieldError:
+        return (
+            f'{title!r} yields {yield_quantity:g} {yield_unit}, which {amount} cannot be converted to without '
+            f'guessing; ask for a multiple (unit "x") or an amount in {yield_unit}'
+        )
+    return None
 
 
 def _check_tags(conn: sqlite3.Connection, tags: tuple[Tag, ...]) -> None:
@@ -291,8 +353,10 @@ def _load_recipes(conn: sqlite3.Connection, where: str, params: tuple) -> list[R
     in_recipes = 'recipe_id IN (SELECT value FROM json_each(?))'
     lines = _group(
         conn.execute(
-            f'SELECT l.*, i.name AS ingredient_name FROM ingredient_line l LEFT JOIN ingredient i '
-            f'ON i.id = l.ingredient_id WHERE l.{in_recipes} ORDER BY l.position',
+            f'SELECT l.*, i.name AS ingredient_name, s.yield_quantity AS sub_recipe_yield_quantity, '
+            f's.yield_unit AS sub_recipe_yield_unit FROM ingredient_line l '
+            f'LEFT JOIN ingredient i ON i.id = l.ingredient_id LEFT JOIN recipe s ON s.id = l.sub_recipe_id '
+            f'WHERE l.{in_recipes} ORDER BY l.position',
             (ids,),
         )
     )
@@ -347,6 +411,8 @@ def _line(row: sqlite3.Row) -> IngredientLine:
         ingredient_id=row['ingredient_id'],
         ingredient_name=row['ingredient_name'],
         sub_recipe_id=row['sub_recipe_id'],
+        sub_recipe_yield_quantity=row['sub_recipe_yield_quantity'],
+        sub_recipe_yield_unit=row['sub_recipe_yield_unit'],
         optional=bool(row['optional']),
         prep_note=row['prep_note'],
     )

@@ -34,7 +34,11 @@ def post_recipe(client, title='Quince tart', **body):
 def replace_body(recipe, **changes):
     """A full PUT body for a stored recipe: every field, with lines and steps keeping their ids."""
     lines = [
-        {k: v for k, v in line.items() if k not in ('ingredient_name', 'normalised_quantity', 'normalised_unit')}
+        {
+            k: v
+            for k, v in line.items()
+            if k not in ('ingredient_name', 'normalised_quantity', 'normalised_unit', 'sub_recipe_factor')
+        }
         for line in recipe['lines']
     ]
     line_index = {line['id']: index for index, line in enumerate(recipe['lines'])}
@@ -158,6 +162,7 @@ def test_create_recipe_returns_it_with_ids_and_normalised_quantities(client, ghe
         # 3 US tbsp = 3 * 14.78676478125 ml = 44.36029434375 ml
         'normalised_quantity': pytest.approx(44.36029434375),
         'normalised_unit': 'ml',
+        'sub_recipe_factor': None,
     }
     # 5 large bantam eggs * 48 g = 240 g
     assert (egg_line['item_size'], egg_line['normalised_quantity'], egg_line['normalised_unit']) == ('l', 240, 'g')
@@ -423,6 +428,87 @@ def test_cycle_through_sub_recipes_is_409(client):
     assert client.get(f'/api/recipes/{cream["id"]}').json() == cream
 
 
+def sub_line(sub_recipe_id, quantity, unit, **fields):
+    """A full PUT line for a new sub-recipe line."""
+    return {
+        'id': None,
+        'group_label': None,
+        'quantity_text': None,
+        'quantity': quantity,
+        'unit': unit,
+        'item_size': None,
+        'ingredient_id': None,
+        'sub_recipe_id': sub_recipe_id,
+        'optional': False,
+        'prep_note': None,
+    } | fields
+
+
+def test_recipe_containing_itself_is_409(client):
+    cream = post_recipe(client, 'Cream')
+    response = client.put(
+        f'/api/recipes/{cream["id"]}', json=replace_body(cream, lines=[sub_line(cream['id'], 1, 'x')])
+    )
+    assert response.status_code == 409
+    assert 'Cream' in response.json()['detail']
+    assert client.get(f'/api/recipes/{cream["id"]}').json() == cream
+
+
+def test_sub_recipe_lines_give_their_factor(client, ghee):
+    cream = post_recipe(client, 'Cream', yield_quantity=1, yield_unit='kg')
+    sponge = post_recipe(client, 'Sponge', yield_label='one 20 cm sponge')
+    cake = post_recipe(
+        client,
+        'Layer cake',
+        lines=[
+            {'sub_recipe_id': sponge['id'], 'quantity': 2, 'unit': 'x'},  # a multiple: 2
+            {'sub_recipe_id': cream['id'], 'quantity': 400, 'unit': 'g'},  # 400 g of 1000 g: 0.4
+            line(ghee['id'], 10, 'g'),  # not a sub-recipe: null
+        ],
+    )
+    assert [ln['sub_recipe_factor'] for ln in cake['lines']] == [2, pytest.approx(0.4), None]
+    assert client.get(f'/api/recipes/{cake["id"]}').json() == cake
+
+
+def test_sub_recipe_factor_follows_a_changed_yield(client):
+    cream = post_recipe(client, 'Cream', yield_quantity=1, yield_unit='kg')
+    cake = post_recipe(client, 'Layer cake', lines=[{'sub_recipe_id': cream['id'], 'quantity': 400, 'unit': 'g'}])
+    response = client.put(f'/api/recipes/{cream["id"]}', json=replace_body(cream, yield_quantity=800, yield_unit='g'))
+    assert response.status_code == 200, response.text
+    # 400 g of 800 g is half the cream.
+    assert client.get(f'/api/recipes/{cake["id"]}').json()['lines'][0]['sub_recipe_factor'] == pytest.approx(0.5)
+
+
+def test_amount_the_sub_recipe_yield_cannot_convert_to_is_422_on_the_unit(client):
+    cookies = post_recipe(client, 'Shortbread', yield_quantity=24, yield_unit='cookies')
+    response = client.post(
+        '/api/recipes',
+        json={'title': 'Trifle', 'lines': [{'sub_recipe_id': cookies['id'], 'quantity': 400, 'unit': 'g'}]},
+    )
+    assert response.status_code == 422
+    (error,) = response.json()['detail']
+    assert error['loc'] == ['body', 'lines', 0, 'unit']
+    assert 'Shortbread' in error['msg'] and 'cookies' in error['msg']
+
+
+def test_sub_recipe_line_without_a_quantity_is_422(client):
+    cream = post_recipe(client, 'Cream', yield_quantity=1, yield_unit='kg')
+    response = client.post('/api/recipes', json={'title': 'Cake', 'lines': [{'sub_recipe_id': cream['id']}]})
+    assert response.status_code == 422
+    assert response.json()['detail'][0]['loc'] == ['body', 'lines', 0, 'quantity']
+
+
+def test_changing_a_yield_an_amount_line_relies_on_is_409(client):
+    cream = post_recipe(client, 'Cream', yield_quantity=1, yield_unit='kg')
+    post_recipe(client, 'Layer cake', lines=[{'sub_recipe_id': cream['id'], 'quantity': 400, 'unit': 'g'}])
+    response = client.put(
+        f'/api/recipes/{cream["id"]}', json=replace_body(cream, yield_quantity=30, yield_unit='rosettes')
+    )
+    assert response.status_code == 409
+    assert 'Layer cake' in response.json()['detail']
+    assert client.get(f'/api/recipes/{cream["id"]}').json() == cream
+
+
 def test_delete_recipe_is_204_then_404(client, ghee):
     created = post_recipe(client, lines=[line(ghee['id'], 1, 'g')])
     assert client.delete(f'/api/recipes/{created["id"]}').status_code == 204
@@ -433,9 +519,10 @@ def test_delete_recipe_is_204_then_404(client, ghee):
 def test_delete_recipe_used_as_a_sub_recipe_is_409(client):
     sponge = post_recipe(client, 'Sponge')
     post_recipe(client, 'Layer cake', lines=[{'sub_recipe_id': sponge['id'], 'quantity': 2, 'unit': 'x'}])
+    post_recipe(client, 'Trifle', lines=[{'sub_recipe_id': sponge['id'], 'quantity': 1, 'unit': 'x'}])
     response = client.delete(f'/api/recipes/{sponge["id"]}')
     assert response.status_code == 409
-    assert 'Layer cake' in response.json()['detail']
+    assert "'Layer cake', 'Trifle'" in response.json()['detail']
     assert client.get(f'/api/recipes/{sponge["id"]}').status_code == 200
 
 

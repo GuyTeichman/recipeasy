@@ -38,6 +38,10 @@ class IngredientLine:
     ingredient_id: str | None = None
     ingredient_name: str | None = None
     sub_recipe_id: str | None = None  # a line names an ingredient or a sub-recipe, never both
+    # The sub-recipe's yield, read with the line (like `ingredient_name`) so the line's factor can be
+    # worked out with `scaling.sub_recipe_factor`. Not stored on the line; None for an ingredient line.
+    sub_recipe_yield_quantity: float | None = None
+    sub_recipe_yield_unit: str | None = None
     # `quantity`/`unit` in grams or millilitres, computed on save by `normalise_line`; both None
     # when that conversion is impossible (unknown unit, missing weight per item).
     normalised_quantity: float | None = None

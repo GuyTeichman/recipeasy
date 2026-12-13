@@ -713,7 +713,7 @@
           "recipes"
         ],
         "summary": "Update Recipe",
-        "description": "Replace a recipe with the full body; 409 if a sub-recipe would make it contain itself.",
+        "description": "Replace a recipe with the full body.\n\n409 if a sub-recipe would make it contain itself, or if another recipe takes an amount of it that\nits new yield cannot be converted to.",
         "operationId": "update_recipe",
         "parameters": [
           {
@@ -1319,7 +1319,7 @@
               }
             ],
             "title": "Quantity",
-            "description": "For a range, the high end; null for 'to taste'"
+            "description": "For a range, the high end; null for 'to taste', on an ingredient line only"
           },
           "unit": {
             "anyOf": [
@@ -1527,6 +1527,18 @@
               }
             ],
             "title": "Normalised Unit"
+          },
+          "sub_recipe_factor": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sub Recipe Factor",
+            "description": "How many times the line takes its sub-recipe: a multiple ('x') as is, an amount divided by the sub-recipe yield; null for an ingredient line"
           }
         },
         "type": "object",
@@ -1543,7 +1555,8 @@
           "optional",
           "prep_note",
           "normalised_quantity",
-          "normalised_unit"
+          "normalised_unit",
+          "sub_recipe_factor"
         ],
         "title": "LineOut",
         "description": "A stored ingredient line; `normalised_quantity` is computed on save, null when it can't be converted."

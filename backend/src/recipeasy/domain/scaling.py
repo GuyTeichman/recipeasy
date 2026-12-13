@@ -20,7 +20,8 @@ silently left alone:
 - a quantity in a unit the table does not know ("2 cans"), which is left unchanged, since a
   free-text unit may or may not be proportional.
 
-Sub-recipes (#26) and display rounding (#20) are out of scope here.
+A sub-recipe line's factor (how many times it takes its sub-recipe) is ``sub_recipe_factor``;
+scaling through sub-recipes (#26) and display rounding (#20) are out of scope here.
 """
 
 import math
@@ -36,13 +37,19 @@ __all__ = [
     'FlagReason',
     'FlagTarget',
     'IncompatibleYieldError',
+    'MULTIPLE_UNIT',
     'NoYieldError',
     'ScaleResult',
     'ScalingError',
     'ScalingFlag',
     'scale',
     'scale_to_yield',
+    'sub_recipe_factor',
 ]
+
+MULTIPLE_UNIT = 'x'
+"""The unit of a sub-recipe line asking for a multiple of the whole recipe ("2 x sponge")."""
+
 
 # A counted result within this relative distance of a whole number is whole: 3 x (2/3) is 2.
 _WHOLE_TOLERANCE = 1e-9
@@ -202,3 +209,22 @@ def scale_to_yield(
     if math.isclose(factor, 1.0):
         factor = 1.0
     return scale(recipe, factor, leavening_ingredient_ids=leavening_ingredient_ids)
+
+
+def sub_recipe_factor(
+    quantity: float, unit: str | None, *, yield_quantity: float | None, yield_unit: str | None
+) -> float:
+    """How many times a line of `quantity` `unit` takes a sub-recipe yielding `yield_quantity` `yield_unit`.
+
+    A multiple (unit 'x') is the factor itself and needs no yield. An amount ("400 g") is converted to
+    the yield's unit and divided by the yield: NoYieldError if there is no yield quantity,
+    IncompatibleYieldError if the units cannot be converted without guessing (grams of "24 cookies").
+    """
+    _require_positive_finite(quantity, 'sub-recipe quantity')
+    if unit is not None and unit.strip().lower() == MULTIPLE_UNIT:
+        return quantity
+    if yield_quantity is None or yield_unit is None or not yield_quantity > 0:
+        raise NoYieldError('the sub-recipe has no yield quantity to take an amount from')
+    # A bare number counts items, as in scaling and normalising: "3" of a recipe yielding 12 pieces.
+    amount_unit = unit if unit is not None and unit.strip() else 'piece'
+    return _target_in_recipe_unit(yield_unit, quantity, amount_unit) / yield_quantity

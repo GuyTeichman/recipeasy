@@ -417,7 +417,7 @@ def test_three_level_cycle_is_refused(conn):
 
 
 def test_sub_recipe_used_twice_without_a_cycle_is_fine(conn):
-    cream = create(conn, 'Cream')
+    cream = create(conn, 'Cream', yield_quantity=1, yield_unit='kg')
     sponge = create(conn, 'Sponge', lines=(new_line(1, 'x', sub_recipe_id=cream.id),))
     cake = create(
         conn,
@@ -427,6 +427,85 @@ def test_sub_recipe_used_twice_without_a_cycle_is_fine(conn):
     assert [line.sub_recipe_id for line in cake.lines] == [sponge.id, cream.id]
     assert (cake.lines[1].normalised_quantity, cake.lines[1].normalised_unit) == (pytest.approx(400.0), 'g')
     assert (cake.lines[0].normalised_quantity, cake.lines[0].normalised_unit) == (None, None)
+
+
+def test_amount_of_a_sub_recipe_whose_yield_converts_is_saved_with_that_yield(conn):
+    cream = create(conn, 'Cream', yield_quantity=1, yield_unit='kg')
+    cake = create(conn, 'Layer cake', lines=(new_line(400, 'g', sub_recipe_id=cream.id),))
+    (stored,) = repo.get_recipe(conn, cake.id).lines
+    assert (stored.quantity, stored.unit, stored.sub_recipe_id) == (400, 'g', cream.id)
+    # Read with the line, so a factor can be worked out: 400 g of 1 kg is 0.4 of the cream.
+    assert (stored.sub_recipe_yield_quantity, stored.sub_recipe_yield_unit) == (1, 'kg')
+
+
+def test_ingredient_and_multiple_lines_read_their_sub_recipe_yield_as_given(conn, quince):
+    sponge = create(conn, 'Sponge', yield_quantity=24, yield_unit='slices')
+    plain = create(conn, 'Plain')
+    cake = create(
+        conn,
+        'Layer cake',
+        lines=(
+            new_line(2, 'x', sub_recipe_id=sponge.id),
+            new_line(1, 'x', sub_recipe_id=plain.id),
+            new_line(10, 'g', ingredient_id=quince.id),
+        ),
+    )
+    yields = [(line.sub_recipe_yield_quantity, line.sub_recipe_yield_unit) for line in cake.lines]
+    assert yields == [(24, 'slices'), (None, None), (None, None)]
+
+
+def test_amount_the_sub_recipe_yield_cannot_convert_to_is_invalid_on_the_unit(conn, quince):
+    cookies = create(conn, 'Shortbread', yield_quantity=24, yield_unit='cookies')
+    with pytest.raises(InvalidFieldError, match='cookies') as error:
+        create(
+            conn,
+            'Trifle',
+            lines=(new_line(10, 'g', ingredient_id=quince.id), new_line(400, 'g', sub_recipe_id=cookies.id)),
+        )
+    assert error.value.loc == ('lines', 1, 'unit')
+    assert repo.list_recipes(conn) == [cookies]
+
+
+def test_amount_of_a_sub_recipe_without_a_yield_quantity_is_invalid(conn):
+    cream = create(conn, 'Cream', yield_label='enough for one cake')
+    with pytest.raises(InvalidFieldError, match='Cream') as error:
+        create(conn, 'Layer cake', lines=(new_line(400, 'g', sub_recipe_id=cream.id),))
+    assert error.value.loc == ('lines', 0, 'unit')
+
+
+def test_counted_amount_of_a_free_text_yield_in_the_same_word_is_saved(conn):
+    cookies = create(conn, 'Shortbread', yield_quantity=24, yield_unit='cookies')
+    trifle = create(conn, 'Trifle', lines=(new_line(6, 'cookies', sub_recipe_id=cookies.id),))
+    assert trifle.lines[0].unit == 'cookies'
+
+
+def test_sub_recipe_line_without_a_quantity_is_invalid(conn):
+    cream = create(conn, 'Cream', yield_quantity=1, yield_unit='kg')
+    with pytest.raises(InvalidFieldError) as error:
+        create(conn, 'Layer cake', lines=(new_line(None, 'g', sub_recipe_id=cream.id),))
+    assert error.value.loc == ('lines', 0, 'quantity')
+
+
+def test_changing_a_yield_that_an_amount_line_relies_on_is_refused_naming_the_user(conn):
+    cream = create(conn, 'Cream', yield_quantity=1, yield_unit='kg')
+    create(conn, 'Layer cake', lines=(new_line(400, 'g', sub_recipe_id=cream.id),))
+    create(conn, 'Sponge roll', lines=(new_line(1, 'x', sub_recipe_id=cream.id),))  # a multiple: any yield is fine
+    for changed in (
+        replace(cream, yield_quantity=24, yield_unit='rosettes'),
+        replace(cream, yield_quantity=None, yield_unit=None, yield_label='one batch'),
+    ):
+        with pytest.raises(InUseError, match='Layer cake') as error:
+            update(conn, changed)
+        assert 'Sponge roll' not in str(error.value)
+    assert repo.get_recipe(conn, cream.id) == cream
+
+
+def test_changing_a_yield_that_amount_lines_still_convert_to_is_saved(conn):
+    cream = create(conn, 'Cream', yield_quantity=1, yield_unit='kg')
+    cake = create(conn, 'Layer cake', lines=(new_line(400, 'g', sub_recipe_id=cream.id),))
+    update(conn, replace(cream, yield_quantity=800, yield_unit='g'))
+    (stored,) = repo.get_recipe(conn, cake.id).lines
+    assert (stored.sub_recipe_yield_quantity, stored.sub_recipe_yield_unit) == (800, 'g')
 
 
 def test_delete_recipe_removes_it_with_its_lines_steps_and_tag_links(conn, quince):
@@ -451,6 +530,19 @@ def test_delete_recipe_used_as_a_sub_recipe_is_refused(conn):
     with pytest.raises(InUseError, match='Layer cake'):
         repo.delete_recipe(conn, sponge.id)
     assert repo.get_recipe(conn, sponge.id) == sponge
+
+
+def test_refused_delete_lists_every_recipe_using_it_once(conn):
+    sponge = create(conn, 'Sponge')
+    create(
+        conn, 'Layer cake', lines=(new_line(2, 'x', sub_recipe_id=sponge.id), new_line(1, 'x', sub_recipe_id=sponge.id))
+    )
+    create(conn, 'Trifle', lines=(new_line(1, 'x', sub_recipe_id=sponge.id),))
+    with pytest.raises(InUseError) as error:
+        repo.delete_recipe(conn, sponge.id)
+    message = str(error.value)
+    assert "'Layer cake', 'Trifle'" in message
+    assert message.count('Layer cake') == 1
 
 
 def test_delete_missing_recipe_raises_not_found(conn):

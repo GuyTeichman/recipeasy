@@ -12,6 +12,7 @@ from recipeasy.domain.catalogue import ItemSize, Tag
 from recipeasy.domain.errors import InvalidFieldError
 from recipeasy.domain.names import name_key
 from recipeasy.domain.recipe import IngredientLine, Recipe, Step
+from recipeasy.domain.scaling import ScalingError, sub_recipe_factor
 from recipeasy.repositories import recipes as repo
 
 router = APIRouter(prefix='/api', tags=['recipes'])
@@ -63,7 +64,9 @@ class LineIn(BaseModel):
         description='As typed ("2-3", "a pinch"). A number or range in it must agree with `quantity` '
         '(a range ends at it)',
     )
-    quantity: Amount | None = Field(default=None, description="For a range, the high end; null for 'to taste'")
+    quantity: Amount | None = Field(
+        default=None, description="For a range, the high end; null for 'to taste', on an ingredient line only"
+    )
     unit: str | None = Field(
         default=None,
         description="A unit name or alias, or free text; null is a bare count; 'x' is a multiple of a sub-recipe",
@@ -108,6 +111,25 @@ class LineOut(BaseModel):
     prep_note: str | None
     normalised_quantity: float | None = Field(description='In grams or millilitres; null when unknown')
     normalised_unit: Literal['g', 'ml'] | None
+    sub_recipe_factor: float | None = Field(
+        description="How many times the line takes its sub-recipe: a multiple ('x') as is, an amount divided by "
+        'the sub-recipe yield; null for an ingredient line'
+    )
+
+
+def _factor(line: IngredientLine) -> float | None:
+    """The sub-recipe line's factor against its sub-recipe's current yield; None for an ingredient line."""
+    if line.sub_recipe_id is None or line.quantity is None:
+        return None
+    try:
+        return sub_recipe_factor(
+            line.quantity,
+            line.unit,
+            yield_quantity=line.sub_recipe_yield_quantity,
+            yield_unit=line.sub_recipe_yield_unit,
+        )
+    except ScalingError:
+        return None  # saving refuses this; only a line stored before that rule could get here
 
 
 class StepIn(BaseModel):
@@ -319,6 +341,7 @@ class RecipeOut(RecipeSummaryOut):
                     prep_note=line.prep_note,
                     normalised_quantity=line.normalised_quantity,
                     normalised_unit=line.normalised_unit,
+                    sub_recipe_factor=_factor(line),
                 )
                 for line in recipe.lines
             ],
@@ -358,7 +381,11 @@ def get_recipe(conn: Connection, recipe_id: str) -> RecipeOut:
 
 @router.put('/recipes/{recipe_id}', responses=NOT_FOUND | CONFLICT)
 def update_recipe(conn: Connection, recipe_id: str, body: RecipeReplace) -> RecipeOut:
-    """Replace a recipe with the full body; 409 if a sub-recipe would make it contain itself."""
+    """Replace a recipe with the full body.
+
+    409 if a sub-recipe would make it contain itself, or if another recipe takes an amount of it that
+    its new yield cannot be converted to.
+    """
     recipe, minted = body.to_domain(recipe_id)
     return RecipeOut.from_domain(repo.update_recipe(conn, recipe, minted_ids=minted))
 
