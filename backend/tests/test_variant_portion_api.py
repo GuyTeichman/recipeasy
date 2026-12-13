@@ -185,3 +185,71 @@ def test_portion_text_of_something_not_an_input_is_a_422(client, slice_):
     (jam, _, _), _ = ids(slice_)
     response = client.post(path(slice_), json={'name': 'x', 'operations': [warm_step(slice_, {jam: {'text': '½'}})]})
     assert response.status_code == 422, response.text
+
+
+# ---- a save refused for a step's amount that cannot follow its line (review of #112) ----
+
+
+def milk_line(recipe, quantity_text, unit) -> dict:
+    """A replace_line of the milk with this amount, keeping its ingredient."""
+    (_, milk, _), _ = ids(recipe)
+    body = {'ingredient_id': recipe['lines'][1]['ingredient_id'], 'quantity_text': quantity_text, 'unit': unit}
+    return {'op': 'replace_line', 'line_id': milk, 'line': body}
+
+
+def refusal(client, recipe, operations) -> dict:
+    response = client.post(path(recipe), json={'name': 'refused', 'operations': operations})
+    assert response.status_code == 422, response.text
+    [error] = response.json()['detail']
+    return error
+
+
+def test_a_line_change_a_steps_amount_cannot_follow_is_refused_at_the_lines_unit(client, slice_):
+    (_, milk, _), _ = ids(slice_)
+    # The step takes ½ cup of milk; the milk then becomes grams: cups to grams needs a density, never guessed.
+    error = refusal(client, slice_, [warm_step(slice_, {milk: {'text': '½ cup'}}), milk_line(slice_, '500 g', 'g')])
+    assert error['loc'] == ['body', 'operations', 1, 'line', 'unit']
+    assert error['msg'] == 'a step takes an amount of this line that cannot be put in its new unit; give it a fraction'
+
+
+def test_a_steps_amount_that_cannot_be_put_in_its_lines_unit_is_refused_at_that_portion(client, slice_):
+    (_, milk, _), _ = ids(slice_)
+    # Stored as 0.5 cup, but the milk is in grams by then.
+    stored = {milk: {'kind': 'amount', 'value': 0.5, 'unit': 'cup'}}
+    error = refusal(client, slice_, [milk_line(slice_, '500 g', 'g'), warm_step(slice_, stored)])
+    assert error['loc'] == ['body', 'operations', 1, 'step', 'portions', milk]
+    assert error['msg'] == f"the amount of line {milk} cannot be put in the line's unit; give a fraction"
+
+
+def test_amounts_too_large_for_their_lines_unit_are_refused_where_they_overflow(client, slice_):
+    (_, milk, _), _ = ids(slice_)
+    huge = {milk: {'kind': 'amount', 'value': 1e306, 'unit': 'l'}}
+    # 1e306 l is 1e309 ml once the milk is in ml: infinite, no amount.
+    error = refusal(client, slice_, [milk_line(slice_, '500 ml', 'ml'), warm_step(slice_, huge)])
+    assert error['loc'] == ['body', 'operations', 1, 'step', 'portions', milk]
+    assert error['msg'] == f"the amount of line {milk} would be too large or too small in the line's unit"
+    # 1e306 cups of a cup line is taken as it is; the milk then moves to ml (about 2.4e308 ml): infinite there.
+    cups = {milk: {'kind': 'amount', 'value': 1e306, 'unit': 'cup'}}
+    error = refusal(client, slice_, [warm_step(slice_, cups), milk_line(slice_, '500 ml', 'ml')])
+    assert error['loc'] == ['body', 'operations', 1, 'line', 'unit']
+    assert error['msg'] == "a step's amount of this line would then be too large or too small in its new unit"
+
+
+def test_a_rescale_that_overflows_a_steps_amount_says_so_at_its_factor(client, slice_):
+    (_, milk, _), _ = ids(slice_)
+    # ×1000 of 1e306 cups is infinite: the line's 2 cups are fine, the step's amount is not.
+    huge = {milk: {'kind': 'amount', 'value': 1e306, 'unit': 'cup'}}
+    error = refusal(client, slice_, [warm_step(slice_, huge), {'op': 'rescale_line', 'line_id': milk, 'factor': 1000}])
+    assert error['loc'] == ['body', 'operations', 1, 'factor']
+    assert error['msg'] == "the rescaled amount, or a step's amount of the line, would be too large or too small"
+
+
+def test_a_portion_sent_as_both_text_and_a_body_is_a_422_at_the_portion(client, slice_):
+    (_, milk, _), _ = ids(slice_)
+    both = {milk: {'text': '½ cup', 'kind': 'amount', 'value': 1, 'unit': 'cup'}}
+    response = client.post(path(slice_), json={'name': 'x', 'operations': [warm_step(slice_, both)]})
+    assert response.status_code == 422, response.text
+    # Read as typed text (it has a text), whose extra fields are refused, at that one form named plainly.
+    locs = [error['loc'] for error in response.json()['detail']]
+    prefix = ['body', 'operations', 0, 'replace_step', 'step', 'portions', milk, 'as_text']
+    assert sorted(locs) == [[*prefix, 'kind'], [*prefix, 'unit'], [*prefix, 'value']]

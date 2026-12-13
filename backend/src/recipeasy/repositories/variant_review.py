@@ -21,7 +21,17 @@ from collections import Counter
 from collections.abc import Iterable
 
 from recipeasy.domain.errors import InvalidFieldError, UnreadableError
-from recipeasy.domain.patch import AddLine, AddTag, Operation, RemoveTag, StaleOperation, StaleReason
+from recipeasy.domain.patch import (
+    AddLine,
+    AddStep,
+    AddTag,
+    Operation,
+    RemoveTag,
+    ReplaceLine,
+    ReplaceStep,
+    StaleOperation,
+    StaleReason,
+)
 from recipeasy.domain.recipe import Recipe
 from recipeasy.domain.resolution import Library, stale_operations
 from recipeasy.domain.variant import Variant, VariantReview, VariantStatus, status_for
@@ -153,8 +163,28 @@ def _target_problem(op: Operation, target: str, reason: StaleReason) -> tuple[tu
         case StaleReason.ALREADY_PRESENT:
             what = 'line' if isinstance(op, AddLine) else 'step'
             return (what, 'id'), f'the recipe already has a {what} with id {target}; mint a new id'
+        # A step's amount of a line must follow it into the line's unit, and stay an amount (#76).
+        case StaleReason.AMOUNT_NOT_CONVERTIBLE if isinstance(op, ReplaceLine):
+            return (
+                'line',
+                'unit',
+            ), 'a step takes an amount of this line that cannot be put in its new unit; give it a fraction'
+        case StaleReason.AMOUNT_NOT_CONVERTIBLE if isinstance(op, ReplaceStep | AddStep):
+            return (
+                'step',
+                'portions',
+                target,
+            ), f"the amount of line {target} cannot be put in the line's unit; give a fraction"
+        case StaleReason.OUT_OF_RANGE if isinstance(op, ReplaceLine):
+            return ('line', 'unit'), "a step's amount of this line would then be too large or too small in its new unit"
+        case StaleReason.OUT_OF_RANGE if isinstance(op, ReplaceStep | AddStep):
+            return (
+                'step',
+                'portions',
+                target,
+            ), f"the amount of line {target} would be too large or too small in the line's unit"
         case StaleReason.OUT_OF_RANGE:
-            return ('factor',), 'the rescaled amount is too large'
+            return ('factor',), "the rescaled amount, or a step's amount of the line, would be too large or too small"
         case StaleReason.NOT_A_SUB_RECIPE_LINE:
             return ('line_id',), f'line {target} names no sub-recipe, so it has no variant to switch'
         case StaleReason.NOT_A_VARIANT_OF_THE_SUB_RECIPE:

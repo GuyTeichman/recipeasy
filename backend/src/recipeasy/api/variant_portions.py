@@ -10,9 +10,9 @@ the input changes; what is stored, and what a GET returns, is the format as ADR-
 
 import math
 from collections.abc import Callable
-from typing import Annotated
+from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Discriminator, Field, Tag, model_validator
 
 from recipeasy.api.recipes import QuantityText
 from recipeasy.domain.errors import InvalidFieldError
@@ -52,10 +52,24 @@ class PortionTextIn(BaseModel):
     )
 
 
+def _portion_form(value: Any) -> str:
+    """Which way a portion is sent: as typed text (it has a `text`), or as stored."""
+    if isinstance(value, PortionTextIn) or (isinstance(value, dict) and 'text' in value):
+        return 'as_text'
+    return 'as_stored'
+
+
+# Told apart by the `text` key rather than tried in turn, so a 422 is at one form, named plainly.
+PortionSent = Annotated[
+    Annotated[PortionBody, Tag('as_stored')] | Annotated[PortionTextIn, Tag('as_text')],
+    Discriminator(_portion_form),
+]
+
+
 class StepBodyIn(StepBody):
     """A step body as sent: each portion stored as `{kind, value, unit}`, or typed as `{text}`."""
 
-    portions: dict[Id, PortionBody | PortionTextIn] = Field(
+    portions: dict[Id, PortionSent] = Field(
         default_factory=dict,
         description='By input id: how much of it the step uses, as stored or as typed text. An input not in it uses '
         'the whole',
