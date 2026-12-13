@@ -52,6 +52,7 @@ function sodaBread(): RecipeOut {
         temperature_unit: 'C',
         input_line_ids: ['l-flour'],
         input_step_ids: [],
+        photos: [],
       },
     ],
   };

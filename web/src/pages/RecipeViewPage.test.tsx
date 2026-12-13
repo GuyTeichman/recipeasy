@@ -64,6 +64,7 @@ function biscuits(): RecipeView {
         temperature_unit: null,
         input_line_ids: ['flour'],
         input_step_ids: [],
+        photos: [],
         flags: [],
       },
       {
@@ -74,6 +75,7 @@ function biscuits(): RecipeView {
         temperature_unit: 'C',
         input_line_ids: [],
         input_step_ids: ['s1'],
+        photos: [],
         flags: [],
       },
     ],

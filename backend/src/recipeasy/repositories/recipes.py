@@ -1,9 +1,11 @@
-"""Recipes with their ingredient lines, steps, step inputs and manual tags.
+"""Recipes with their ingredient lines, steps, step inputs, step photos and manual tags.
 
 A save is one transaction: the recipe row, its lines (with their normalised quantities), steps,
 step inputs and tags are all written, or none are. Lines and steps keep their stable ids across
 edits and reordering; their order is their position in the recipe's tuples. A sub-recipe multiple is
 stored with unit 'x', however it was spelled ("batch", "×", or a bare number), its typed text kept.
+A step's photos are written only by the step photo functions, and belong to the step: a save keeps them
+with the step's id, and a step deleted takes its photos with it.
 """
 
 import json
@@ -11,12 +13,21 @@ import math
 import sqlite3
 from collections.abc import Collection, Iterable
 from dataclasses import replace
+from typing import NamedTuple
 
 from recipeasy import db
 from recipeasy.domain.catalogue import Tag
-from recipeasy.domain.errors import CycleError, InUseError, InvalidFieldError, NotFoundError
+from recipeasy.domain.errors import CycleError, InUseError, InvalidFieldError, LimitReachedError, NotFoundError
 from recipeasy.domain.names import name_key
-from recipeasy.domain.recipe import IngredientLine, Recipe, Step, normalise_line, normalise_multiple, validate_recipe
+from recipeasy.domain.recipe import (
+    IngredientLine,
+    Recipe,
+    Step,
+    StepPhoto,
+    normalise_line,
+    normalise_multiple,
+    validate_recipe,
+)
 from recipeasy.domain.scaling import IncompatibleYieldError, NoYieldError, ScaledTree, scale_tree, sub_recipe_factor
 from recipeasy.repositories import catalogue, patch_uses
 from recipeasy.repositories.lines import normalised_columns
@@ -105,12 +116,21 @@ def create_recipe(conn: sqlite3.Connection, recipe: Recipe, *, minted_ids: Colle
         return get_recipe(conn, recipe.id)
 
 
-def update_recipe(conn: sqlite3.Connection, recipe: Recipe, *, minted_ids: Collection[str]) -> Recipe:
-    """Replace a stored recipe's fields, lines, steps and tags; return it as stored.
+class SavedRecipe(NamedTuple):
+    """A recipe as stored after an edit, and the photo files the edit left unreferenced."""
+
+    recipe: Recipe
+    removed_photos: list[str]
+
+
+def update_recipe(conn: sqlite3.Connection, recipe: Recipe, *, minted_ids: Collection[str]) -> SavedRecipe:
+    """Replace a stored recipe's fields, lines, steps and tags; return it as stored, with the photo paths it dropped.
 
     A line or step whose id the recipe already has is updated in place (same id, new position and
-    fields); one with an id in `minted_ids` is added; the recipe's lines and steps left out are deleted.
-    Any other id, including one belonging to another recipe, is refused with InvalidFieldError.
+    fields, its photos kept); one with an id in `minted_ids` is added; the recipe's lines and steps left
+    out are deleted, a step with its photos. Their stored paths are returned for the caller to delete once
+    this has committed. Any other id, including one belonging to another recipe, is refused with
+    InvalidFieldError.
     """
     recipe = _with_multiples_normalised(conn, recipe)
     with db.transaction(conn):
@@ -122,20 +142,28 @@ def update_recipe(conn: sqlite3.Connection, recipe: Recipe, *, minted_ids: Colle
         conn.execute(
             f'UPDATE recipe SET {assignments}, updated_at = {_NOW} WHERE id = ?', (*_recipe_values(recipe), recipe.id)
         )
+        # Read before the steps go: deleting a step deletes its photo rows with it (ON DELETE CASCADE).
+        dropped = conn.execute(
+            'SELECT p.path FROM step_photo p JOIN step s ON s.id = p.step_id '
+            'WHERE s.recipe_id = ? AND s.id NOT IN (SELECT value FROM json_each(?))',
+            (recipe.id, json.dumps([step.id for step in recipe.steps])),
+        ).fetchall()
         _write_contents(conn, recipe)
-        return get_recipe(conn, recipe.id)
+        return SavedRecipe(get_recipe(conn, recipe.id), [row['path'] for row in dropped])
 
 
-def delete_recipe(conn: sqlite3.Connection, recipe_id: str) -> str | None:
+def delete_recipe(conn: sqlite3.Connection, recipe_id: str) -> list[str]:
     """Delete a recipe and what it owns; refused with InUseError while it has variants, or a recipe or patch uses it.
 
-    Returns the recipe's stored photo path, if any, for the caller to delete once this has committed.
+    Returns the stored paths of its photo and its step photos, for the caller to delete once this has committed.
     """
     with db.transaction(conn):
         recipe = get_recipe(conn, recipe_id)
         _check_has_no_variants(conn, recipe)
         if users := patch_uses.variants_using(conn, 'sub_recipe_id', recipe_id):
             raise InUseError(patch_uses.in_use_message(f'recipe {recipe.title!r}', users))
+        paths = [recipe.photo] if recipe.photo is not None else []
+        paths += [photo.path for step in recipe.steps for photo in step.photos]
         try:
             conn.execute('DELETE FROM recipe WHERE id = ?', (recipe_id,))
         except sqlite3.IntegrityError as exc:
@@ -150,7 +178,7 @@ def delete_recipe(conn: sqlite3.Connection, recipe_id: str) -> str | None:
             raise InUseError(
                 f'recipe {recipe.title!r} is a sub-recipe of {names}; remove it from {whom} first'
             ) from exc
-        return recipe.photo
+        return paths
 
 
 def _check_has_no_variants(conn: sqlite3.Connection, recipe: Recipe) -> None:
@@ -172,8 +200,9 @@ def get_photo(conn: sqlite3.Connection, recipe_id: str) -> str | None:
 
 
 def photo_paths(conn: sqlite3.Connection) -> set[str]:
-    """Every stored photo path some recipe refers to."""
-    return {row['photo'] for row in conn.execute('SELECT photo FROM recipe WHERE photo IS NOT NULL')}
+    """Every stored photo path some recipe or step refers to."""
+    rows = conn.execute('SELECT photo FROM recipe WHERE photo IS NOT NULL UNION SELECT path FROM step_photo')
+    return {row[0] for row in rows}
 
 
 def set_photo(conn: sqlite3.Connection, recipe_id: str, photo: str | None) -> str | None:
@@ -187,6 +216,107 @@ def set_photo(conn: sqlite3.Connection, recipe_id: str, photo: str | None) -> st
         if previous != photo:
             conn.execute(f'UPDATE recipe SET photo = ?, updated_at = {_NOW} WHERE id = ?', (photo, recipe_id))
         return previous
+
+
+# ---- step photos ----
+
+MAX_STEP_PHOTOS = 6
+_KEEP = object()  # update_step_photo: leave the caption as it is
+
+
+def check_step_photo_room(conn: sqlite3.Connection, recipe_id: str, step_id: str) -> None:
+    """Refuse with NotFoundError if the recipe has no such step, LimitReachedError if it has MAX_STEP_PHOTOS."""
+    _check_room(conn, recipe_id, step_id)
+
+
+def add_step_photo(conn: sqlite3.Connection, recipe_id: str, step_id: str, photo: StepPhoto) -> None:
+    """Store a photo after the step's others; a blank caption is stored as none.
+
+    Committed when this returns (unless called inside an enclosing transaction). Refused as
+    `check_step_photo_room` refuses, checked again here inside the write lock.
+    """
+    with db.transaction(conn):
+        count = _check_room(conn, recipe_id, step_id)
+        conn.execute(
+            'INSERT INTO step_photo (id, step_id, position, path, caption) VALUES (?, ?, ?, ?, ?)',
+            (photo.id, step_id, count, photo.path, _caption(photo.caption)),
+        )
+        _touch(conn, recipe_id)
+
+
+def get_step_photo(conn: sqlite3.Connection, recipe_id: str, step_id: str, photo_id: str) -> StepPhoto:
+    """Return the photo of this recipe's step with this id, or raise NotFoundError."""
+    row = conn.execute(
+        'SELECT p.id, p.path, p.caption FROM step_photo p JOIN step s ON s.id = p.step_id '
+        'WHERE p.id = ? AND p.step_id = ? AND s.recipe_id = ?',
+        (photo_id, step_id, recipe_id),
+    ).fetchone()
+    if row is None:
+        raise NotFoundError(f'step {step_id} of recipe {recipe_id} has no photo {photo_id}')
+    return StepPhoto(row['id'], row['path'], row['caption'])
+
+
+def update_step_photo(
+    conn: sqlite3.Connection,
+    recipe_id: str,
+    step_id: str,
+    photo_id: str,
+    *,
+    caption: str | None | object = _KEEP,
+    position: int | None = None,
+) -> None:
+    """Change a photo's caption (None or blank clears it) and/or move it to `position`, shifting the others."""
+    with db.transaction(conn):
+        get_step_photo(conn, recipe_id, step_id, photo_id)
+        if caption is not _KEEP:
+            conn.execute('UPDATE step_photo SET caption = ? WHERE id = ?', (_caption(caption), photo_id))
+        if position is not None:
+            order = [row[0] for row in conn.execute(_PHOTO_ORDER, (step_id,))]
+            if not 0 <= position < len(order):
+                raise InvalidFieldError(('position',), f'position must be 0 to {len(order) - 1}, not {position}')
+            order.remove(photo_id)
+            order.insert(position, photo_id)
+            _renumber(conn, step_id, order)
+        _touch(conn, recipe_id)
+
+
+def delete_step_photo(conn: sqlite3.Connection, recipe_id: str, step_id: str, photo_id: str) -> str:
+    """Delete a photo, closing the gap it leaves; return its stored path for the caller to delete once committed."""
+    with db.transaction(conn):
+        photo = get_step_photo(conn, recipe_id, step_id, photo_id)
+        conn.execute('DELETE FROM step_photo WHERE id = ?', (photo_id,))
+        _renumber(conn, step_id, [row[0] for row in conn.execute(_PHOTO_ORDER, (step_id,))])
+        _touch(conn, recipe_id)
+        return photo.path
+
+
+_PHOTO_ORDER = 'SELECT id FROM step_photo WHERE step_id = ? ORDER BY position'
+
+
+def _check_room(conn: sqlite3.Connection, recipe_id: str, step_id: str) -> int:
+    """The number of photos the step has; refused as `check_step_photo_room` says."""
+    if conn.execute('SELECT 1 FROM step WHERE id = ? AND recipe_id = ?', (step_id, recipe_id)).fetchone() is None:
+        raise NotFoundError(f'recipe {recipe_id} has no step {step_id}')
+    count = conn.execute('SELECT count(*) FROM step_photo WHERE step_id = ?', (step_id,)).fetchone()[0]
+    if count >= MAX_STEP_PHOTOS:
+        raise LimitReachedError(f'a step has at most {MAX_STEP_PHOTOS} photos; remove one first')
+    return count
+
+
+def _renumber(conn: sqlite3.Connection, step_id: str, order: list[str]) -> None:
+    """Give the step's photos positions 0, 1, 2, … in `order`."""
+    # Park every position below zero first, so UNIQUE (step_id, position) cannot trip half-way through.
+    conn.execute('UPDATE step_photo SET position = -1 - position WHERE step_id = ?', (step_id,))
+    conn.executemany('UPDATE step_photo SET position = ? WHERE id = ?', [(i, pid) for i, pid in enumerate(order)])
+
+
+def _caption(caption: str | None) -> str | None:
+    """A caption as stored: None when there is none or it is blank (the name key drops invisible characters too)."""
+    return caption if caption is not None and name_key(caption) else None
+
+
+def _touch(conn: sqlite3.Connection, recipe_id: str) -> None:
+    conn.execute(f'UPDATE recipe SET updated_at = {_NOW} WHERE id = ?', (recipe_id,))
 
 
 def _with_multiples_normalised(conn: sqlite3.Connection, recipe: Recipe) -> Recipe:
@@ -562,7 +692,7 @@ def _tag_id(conn: sqlite3.Connection, tag: Tag) -> str:
 
 
 def _load_recipes(conn: sqlite3.Connection, where: str, params: tuple) -> list[Recipe]:
-    """Read recipes matching `where` with their lines, steps, inputs and tags, in five queries in all."""
+    """Read recipes matching `where` with their lines, steps, inputs, step photos and tags, in six queries in all."""
     rows = conn.execute(
         f'SELECT id, {", ".join(_WRITABLE)}, photo, created_at, updated_at FROM recipe {where}', params
     ).fetchall()
@@ -587,6 +717,13 @@ def _load_recipes(conn: sqlite3.Connection, where: str, params: tuple) -> list[R
             line_ids.append(row['line_id'])
         else:
             step_ids.append(row['from_step_id'])
+    step_photos: dict[str, list[StepPhoto]] = {}
+    for row in conn.execute(
+        f'SELECT p.step_id, p.id, p.path, p.caption FROM step_photo p JOIN step s ON s.id = p.step_id '
+        f'WHERE s.{in_recipes} ORDER BY p.step_id, p.position',
+        (ids,),
+    ):
+        step_photos.setdefault(row['step_id'], []).append(StepPhoto(row['id'], row['path'], row['caption']))
     tags = _group(
         conn.execute(
             f'SELECT rt.recipe_id, t.id, t.name, t.kind FROM recipe_tag rt JOIN tag t ON t.id = rt.tag_id '
@@ -602,7 +739,10 @@ def _load_recipes(conn: sqlite3.Connection, where: str, params: tuple) -> list[R
             created_at=row['created_at'],
             updated_at=row['updated_at'],
             lines=tuple(_line(line) for line in lines.get(row['id'], [])),
-            steps=tuple(_step(step, inputs.get(step['id'], ([], []))) for step in steps.get(row['id'], [])),
+            steps=tuple(
+                _step(step, inputs.get(step['id'], ([], [])), step_photos.get(step['id'], []))
+                for step in steps.get(row['id'], [])
+            ),
             tags=tuple(Tag(tag['id'], tag['name'], tag['kind']) for tag in tags.get(row['id'], [])),
         )
         for row in rows
@@ -638,8 +778,9 @@ def _line(row: sqlite3.Row) -> IngredientLine:
     )
 
 
-def _step(row: sqlite3.Row, inputs: tuple[list[str], list[str]]) -> Step:
+def _step(row: sqlite3.Row, inputs: tuple[list[str], list[str]], step_photos: list[StepPhoto]) -> Step:
     return Step(
+        photos=tuple(step_photos),
         id=row['id'],
         position=row['position'],
         text=row['text'],

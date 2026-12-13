@@ -4,6 +4,13 @@
  * Recipeasy
  * OpenAPI spec version: 0.1.0
  */
+export interface BodyAddStepPhoto {
+  /** A JPEG, PNG or WebP image: at most 10 MiB, and 120 megapixels (JPEG) or 40 (PNG, WebP) */
+  file: Blob | File;
+  /** Optional; blank means none */
+  caption?: string | null;
+}
+
 export interface BodyPutRecipePhoto {
   /** A JPEG, PNG or WebP image: at most 10 MiB, and 120 megapixels (JPEG) or 40 (PNG, WebP) */
   file: Blob | File;
@@ -290,6 +297,17 @@ export const StepViewTemperatureUnit = {
 } as const;
 
 /**
+ * A photo of a step: where to GET it, and its caption.
+ */
+export interface StepPhotoOut {
+  /** A lowercase uuid */
+  id: string;
+  /** Where to GET the image; the query names the stored file, so a cached copy stays valid */
+  url: string;
+  caption: string | null;
+}
+
+/**
  * A method step as written, with its scaling flags.
  */
 export interface StepView {
@@ -301,6 +319,8 @@ export interface StepView {
   temperature_unit: StepViewTemperatureUnit;
   input_line_ids: string[];
   input_step_ids: string[];
+  /** In display order, as on the recipe */
+  photos: StepPhotoOut[];
   flags: FlagReason[];
 }
 
@@ -468,6 +488,8 @@ export interface StepOut {
   temperature_unit: StepOutTemperatureUnit;
   input_line_ids: string[];
   input_step_ids: string[];
+  /** In display order; at most 6 */
+  photos: StepPhotoOut[];
 }
 
 /**
@@ -628,6 +650,16 @@ export interface ScaledRecipeOut {
   flags: ScalingFlagOut[];
   /** One per sub-recipe line, in line order */
   sub_recipes: ScaledRecipeOut[];
+}
+
+/**
+ * What to change about a step photo; a field left out is kept.
+ */
+export interface StepPhotoPatch {
+  /** Blank or null means no caption */
+  caption?: string | null;
+  /** Its new place among the step's photos, from 0 */
+  position?: number | null;
 }
 
 /**
