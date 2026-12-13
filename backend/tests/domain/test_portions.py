@@ -5,6 +5,7 @@ Sample recipes are invented.
 """
 
 from dataclasses import replace
+from fractions import Fraction
 
 import pytest
 
@@ -17,6 +18,7 @@ from recipeasy.domain.portions import (
     portion_text,
     read_portion,
 )
+from recipeasy.domain.ranges import quantity_from_text
 from recipeasy.domain.recipe import IngredientLine, Portion, Recipe, Step, validate_recipe
 from recipeasy.domain.scaling import FlagReason, FlagTarget, ScalingFlag, scale, scale_tree
 
@@ -185,7 +187,8 @@ def test_a_multiple_line_takes_an_amount_in_batches():
         ('a little', line(), 'gives no amount'),
         ('1-2', line(), 'range'),
         ('0', line(), 'above zero'),
-        ('1,000', line(), 'without the separator'),
+        ('1,000', line(), 'write 1000, or 1 for the decimal'),
+        ('1.125 g', line(), 'write 1125, or 1.1250 for the decimal'),
         ('2', line(), 'at most 1'),  # a bare number is a fraction
         ('½ cup', line(), "can't be converted"),  # cups of a line in grams: no density guessed
         ('2 cloves', line('l-eggs', quantity=3.0, unit='eggs'), "can't be converted"),  # a clove is never an egg
@@ -468,3 +471,48 @@ def test_over_use_measures_an_amount_against_a_ranges_high_end():
         step('s2', 1, input_line_ids=('l-milk',), portions=(('l-milk', Portion('fraction', 1 / 3)),)),
     ]
     assert overused_inputs(recipe([cups], steps)) == ((), ())
+
+
+@pytest.mark.parametrize('unit', ['cup', 'cups', 'oz', 'tbsp', 'kg', 'lb'])
+@pytest.mark.parametrize('typed', ['1⅛', '3⅝', '1⅔', '0.3', '2.75'])
+def test_an_amount_in_the_lines_own_unit_is_taken_as_typed(unit, typed):
+    # "1⅛ cup" of a cup line is 1 + 0.125 = 1.125 exactly, never converted through millilitres and back
+    portion_line = line(quantity=4.0, unit=unit)
+    portion = read_portion(f'{typed} {unit}', portion_line, LOC)
+    assert portion.value == quantity_from_text(typed)
+    assert read_portion(portion_text(portion, portion_line), portion_line, LOC) == portion
+
+
+def test_amounts_in_kitchen_units_read_back_exactly():
+    import random
+
+    rng = random.Random(112)
+    for unit in ('cup', 'oz', 'tbsp', 'kg'):
+        portion_line = line(quantity=1000.0, unit=unit)
+        for value in [1.125, 3.625, *(round(rng.uniform(0.01, 500), rng.randint(0, 6)) for _ in range(200))]:
+            portion = Portion('amount', value)
+            text = portion_text(portion, portion_line)
+            assert read_portion(text, portion_line, LOC) == portion, text
+
+
+@pytest.mark.parametrize('whole', range(21))
+@pytest.mark.parametrize('char', ['⅓', '⅔', '⅛', '¾'])
+def test_a_kitchen_fraction_reads_back_both_ways(whole, char):
+    typed = f'{whole or ""}{char}'
+    reading = quantity_from_text(typed)
+    if reading > 1:
+        amount = Portion('amount', reading)
+        assert portion_text(amount, line()) == f'{typed} g'  # text -> value -> the same text
+        assert read_portion(portion_text(amount, line()), line(), LOC) == amount
+    # value -> text -> the same value, for the true fraction too (one ulp from the reader's sum)
+    for value in {reading, whole + float(Fraction(char_value(char)))}:
+        if value > 1:
+            stored = Portion('amount', value)
+            assert read_portion(portion_text(stored, line()), line(), LOC) == stored
+        else:
+            stored = Portion('fraction', value)
+            assert read_portion(portion_text(stored, line()), line(), LOC) == stored
+
+
+def char_value(char):
+    return {'⅓': '1/3', '⅔': '2/3', '⅛': '1/8', '¾': '3/4'}[char]

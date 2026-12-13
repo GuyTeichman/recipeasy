@@ -713,7 +713,7 @@ def test_put_line_without_quantity_gets_it_from_its_new_text(client, ghee):
 @pytest.mark.parametrize(
     ('text', 'message'),
     [
-        ('1,000 g', "'1,000 g' reads 1000 or 1: write the number without the separator"),
+        ('1,000 g', "'1,000 g' reads 1000 or 1: write 1000, or 1 for the decimal"),
         ('3-2', "the range '3-2' has its low end 3 above its high end 2"),
         ('0 g', "'0 g' reads 0: a quantity must be above zero"),
     ],
@@ -839,7 +839,7 @@ def test_duration_of_exactly_366_days_is_saved(client):
         ({'text': '2 to about 3'}, {'quantity': None, 'problem': None}),
         (
             {'text': '1,000'},
-            {'quantity': None, 'problem': "'1,000' reads 1000 or 1: write the number without the separator"},
+            {'quantity': None, 'problem': "'1,000' reads 1000 or 1: write 1000, or 1 for the decimal"},
         ),
         (
             {'text': '1-2', 'sub_recipe': 'true'},

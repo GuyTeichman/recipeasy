@@ -4,6 +4,8 @@ A stored step with no `portions` (every patch written before #76) still parses a
 each input. The base is an invented apricot slice; expected values are worked out by hand.
 """
 
+from dataclasses import replace
+
 import pytest
 
 from recipeasy.domain.catalogue import Ingredient
@@ -304,3 +306,50 @@ def test_a_variants_portions_resolve_to_a_valid_recipe_and_are_flagged_on_it():
         Portion('amount', pytest.approx(0.4)),
     ]
     assert ScalingFlag(FlagTarget.LINE, JAM, FlagReason.PORTION_OVERUSED) in scaled.flags
+
+
+# ---- an amount a patch would push out of range is stale, never stored ----
+
+
+def milk_base_taking(amount):
+    step = replace(MILK_BASE.steps[0], portions=((JAM, Portion('amount', amount)),))
+    return replace(MILK_BASE, steps=(step,))
+
+
+def run_on(base, *raw_ops):
+    return apply(base, parse_operations(list(raw_ops), 1), tags={}, variant_bases={})
+
+
+@pytest.mark.parametrize(
+    ('amount', 'factor'),
+    [
+        (5e-324, 0.5),  # the smallest float, halved, is 0: no amount
+        (1e307, 1000.0),  # an over-used amount whose line still fits: 1e310 is past a float
+    ],
+)
+def test_rescaling_an_amount_out_of_range_is_stale(amount, factor):
+    base = milk_base_taking(amount)
+    result = run_on(base, {'op': 'rescale_line', 'line_id': JAM, 'factor': factor})
+    assert [(s.missing_id, s.reason) for s in result.stale] == [(JAM, StaleReason.OUT_OF_RANGE)]
+    assert result.recipe == base
+    validate_recipe(result.recipe)
+
+
+def test_converting_an_amount_out_of_range_is_stale():
+    # 1e306 g is 1e309 mg: past a float
+    base = milk_base_taking(1e306)
+    result = run_on(base, milk_line(quantity_text='200000', quantity=200000, unit='mg'))
+    assert [(s.missing_id, s.reason) for s in result.stale] == [(JAM, StaleReason.OUT_OF_RANGE)]
+    assert result.recipe == base
+
+
+def test_a_stored_amount_out_of_range_in_the_lines_unit_is_stale():
+    # 1e306 kg is 1e309 g
+    step = {
+        'text': 'Reserve it.',
+        'input_line_ids': [JAM],
+        'portions': {JAM: {'kind': 'amount', 'value': 1e306, 'unit': 'kg'}},
+    }
+    result = run_on_milk({'op': 'replace_step', 'step_id': SPREAD, 'step': step})
+    assert [(s.missing_id, s.reason) for s in result.stale] == [(JAM, StaleReason.OUT_OF_RANGE)]
+    assert result.recipe.steps == MILK_BASE.steps

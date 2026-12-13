@@ -262,8 +262,8 @@ def test_quantity_from_text_is_none_for_no_number(text):
 @pytest.mark.parametrize(
     ('text', 'message'),
     [
-        ('1,000 g', "'1,000 g' reads 1000 or 1: write the number without the separator"),
-        ('1-1.500', "'1-1.500' reads 1500 or 1.5: write the number without the separator"),
+        ('1,000 g', "'1,000 g' reads 1000 or 1: write 1000, or 1 for the decimal"),
+        ('1-1.500', "'1-1.500' reads 1500 or 1.5: write 1500, or 1.5 for the decimal"),
         ('3-2', "the range '3-2' has its low end 3 above its high end 2"),
         ('0', "'0' reads 0: a quantity must be above zero"),
         ('0-0', "'0-0' reads 0: a quantity must be above zero"),

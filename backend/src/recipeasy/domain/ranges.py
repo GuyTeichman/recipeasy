@@ -27,6 +27,7 @@ it has two readings (1000 and 1), and only the line's quantity can pick one.
 import math
 import re
 import unicodedata
+from decimal import Decimal
 
 from recipeasy.domain.units import Dimension, Quantity, Unit, UnitError, convert, get_unit
 
@@ -343,7 +344,11 @@ def quantity_from_text(quantity_text: str | None, *, unit: str | None = None, al
             raise QuantityTextError(
                 f'{quantity_text!r} has a thousands separator: write the number without it, as {plain}.{decimals[1]}'
             )
-        raise QuantityTextError(f'{quantity_text!r} reads {_or(readings)}: write the number without the separator')
+        thousands, decimal = readings
+        raise QuantityTextError(
+            f'{quantity_text!r} reads {_or(readings)}: '
+            f'write {_plain(thousands)}, or {_unambiguous(decimal)} for the decimal'
+        )
     if readings[0] <= 0:
         raise QuantityTextError(_not_positive(quantity_text, readings))
     return readings[0]
@@ -362,6 +367,18 @@ def _matching(readings: tuple[float, ...], quantity: float | None) -> float | No
     if quantity is None:
         return None
     return next((r for r in readings if math.isclose(r, quantity, rel_tol=_TEXT_TOLERANCE)), None)
+
+
+def _plain(value: float) -> str:
+    """A number in plain notation, every digit that round-trips and no trailing zeros: '1125', '1.5'."""
+    text = format(Decimal(repr(value)), 'f')
+    return text.rstrip('0').rstrip('.') if '.' in text else text
+
+
+def _unambiguous(value: float) -> str:
+    """A decimal no reader takes for a thousands separator: three decimals get a fourth ('1.125' -> '1.1250')."""
+    text = _plain(value)
+    return f'{text}0' if len(text.partition('.')[2]) == 3 and abs(value) >= 1 else text
 
 
 def _or(readings: tuple[float, ...]) -> str:

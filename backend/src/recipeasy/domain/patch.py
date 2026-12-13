@@ -31,7 +31,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, TypeAdapter, 
 from recipeasy.domain.catalogue import Tag
 from recipeasy.domain.errors import InvalidFieldError
 from recipeasy.domain.names import name_key
-from recipeasy.domain.portions import amount_in_line_unit, move_amounts, rescale_amounts
+from recipeasy.domain.portions import amount_in_line_unit, amounts_in_range, move_amounts, rescale_amounts
 from recipeasy.domain.recipe import (
     IngredientLine,
     Portion,
@@ -375,7 +375,9 @@ class StaleReason(StrEnum):
     # A step's amount of the line cannot be put in the line's unit: it has none to take it from, or the
     # units need a density (grams of a line now in millilitres)
     AMOUNT_NOT_CONVERTIBLE = 'amount_not_convertible'
-    OUT_OF_RANGE = 'out_of_range'  # the rescaled amount is too large for a float
+    # The rescaled amount is too large for a float, or a step's amount of the line, converted or rescaled,
+    # would be infinite or 0
+    OUT_OF_RANGE = 'out_of_range'
 
 
 @dataclass(frozen=True)
@@ -533,6 +535,8 @@ class _Patching:
         # The steps' amounts of the line follow it to its new unit, or the replacement is not applied.
         if (steps := move_amounts(self.steps, old, new)) is None:
             return op.line_id, StaleReason.AMOUNT_NOT_CONVERTIBLE
+        if not amounts_in_range(steps, op.line_id):
+            return op.line_id, StaleReason.OUT_OF_RANGE  # 1e306 g is no amount in mg
         self.lines[i], self.steps = new, steps
         return None
 
@@ -564,12 +568,16 @@ class _Patching:
         normalised = None if line.normalised_quantity is None else line.normalised_quantity * op.factor
         if not math.isfinite(quantity) or (normalised is not None and not math.isfinite(normalised)):
             return op.line_id, StaleReason.OUT_OF_RANGE  # infinity is no amount; reported, never raised
+        # An amount scales as its line does, and must stay an amount: not 0, not infinity.
+        steps = rescale_amounts(self.steps, op.line_id, op.factor)
+        if not amounts_in_range(steps, op.line_id):
+            return op.line_id, StaleReason.OUT_OF_RANGE
         # The typed text is kept; scaled_by says how far the quantity has moved from it, so display
         # rescales a range's low end from the text, exactly as scaling does.
         self.lines[i] = replace(
             line, quantity=quantity, normalised_quantity=normalised, scaled_by=line.scaled_by * op.factor
         )
-        self.steps = rescale_amounts(self.steps, op.line_id, op.factor)  # an amount scales as its line does
+        self.steps = steps
         return None
 
     def _switch_sub_variant(self, op: SwitchSubVariant) -> _Problem:
@@ -607,6 +615,8 @@ class _Patching:
                 value = amount_in_line_unit(portion.value, body.portions[input_id].unit, lines[input_id])
                 if value is None:
                     return input_id, StaleReason.AMOUNT_NOT_CONVERTIBLE
+                if not (math.isfinite(value) and value > 0):
+                    return input_id, StaleReason.OUT_OF_RANGE  # 1e306 kg is no amount in grams
                 portion = Portion('amount', value)
             portions.append((input_id, portion))
         return replace(step, portions=tuple(portions))

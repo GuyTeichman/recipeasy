@@ -28,6 +28,7 @@ from recipeasy.domain.units import Dimension, Quantity, Unit, UnitError, Unknown
 __all__ = [
     'OVERUSE_TOLERANCE',
     'amount_in_line_unit',
+    'amounts_in_range',
     'fraction_text',
     'move_amounts',
     'overused_inputs',
@@ -60,6 +61,9 @@ def read_portion(text: str, line: IngredientLine | None, loc: tuple[str | int, .
 
     Raises InvalidFieldError at `loc` + 'text' for text that gives none: no number, a range, a bare number
     above 1, an amount of a step or of a line with no quantity, or a unit that can't be converted to the line's.
+
+    Known limit: a free-text unit that starts with a number ("14-oz cans") can't be typed as an amount, since
+    "1 14-oz can" reads as more than one number; give such a line's portion as a fraction.
     """
     at = (*loc, 'text')
     if _EXPONENT.search(text):
@@ -130,6 +134,16 @@ def move_amounts(steps: Sequence[Step], old: IngredientLine, new: IngredientLine
     return moved
 
 
+def amounts_in_range(steps: Sequence[Step], line_id: str) -> bool:
+    """Whether every amount `steps` take of the line `line_id` is still an amount: finite and above 0."""
+    return all(
+        math.isfinite(portion.value) and portion.value > 0
+        for step in steps
+        for input_id, portion in step.portions
+        if input_id == line_id and portion.kind == 'amount'
+    )
+
+
 def rescale_amounts(steps: Sequence[Step], line_id: str, factor: float) -> list[Step]:
     """`steps` with each amount they take of the line `line_id` multiplied by `factor`, as the line was."""
     return [
@@ -159,6 +173,8 @@ def _in_line_unit(number: float, unit_text: str, line: IngredientLine) -> float 
     target = _line_unit(line)
     if target is None:
         return None  # the line is in free text; a known unit is not it
+    if source == target:
+        return number  # "1⅛ cup" of a cup line is 1.125 as typed, not through millilitres and back
     if target.dimension is Dimension.COUNT and source.dimension is Dimension.COUNT and _bare(line.unit):
         return number  # a bare count ("3 eggs") names its items through the ingredient: "2 eggs", "1 piece"
     if source.dimension is not target.dimension:
@@ -221,14 +237,16 @@ def fraction_text(value: float) -> str:
 def _exact_text(value: float) -> str:
     """`value` as text the quantity reader reads back to exactly the same float, never with an exponent.
 
-    A kitchen fraction ('½', '1⅓') only when it is that float exactly; else every digit of the
+    A kitchen fraction ('½', '1⅓') only when the reader reads it as exactly that float (it adds the whole
+    number and the fraction's float, which for '1⅔' is one ulp from the true 5/3); else every digit of the
     shortest decimal that round-trips. Three decimals after a nonzero whole number ("1.125") would read
     as a thousands separator, so they get a fourth, a zero ("1.1250").
     """
     whole = math.floor(value)
-    for fraction, text in _VULGAR.items():
-        if float(whole + fraction) == value:
-            return f'{whole or ""}{text}'
+    for text in _VULGAR.values():
+        candidate = f'{whole or ""}{text}'
+        if quantity_from_text(candidate) == value:
+            return candidate
     number = _fixed(Decimal(repr(value)))
     decimals = number.partition('.')[2]
     if len(decimals) == 3 and whole != 0:
