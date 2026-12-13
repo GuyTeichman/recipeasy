@@ -1,0 +1,38 @@
+"""GET /api/units: the unit table, so a client's unit picker uses the backend's list, not a copy."""
+
+from fastapi import APIRouter
+from pydantic import BaseModel, Field
+
+from recipeasy.domain.units import UNITS, Dimension, System, Unit
+
+router = APIRouter(prefix='/api', tags=['units'])
+
+
+class UnitOut(BaseModel):
+    """A known unit: its canonical name (what a line stores), a display label and its aliases."""
+
+    name: str = Field(description='Canonical name, e.g. us_cup; what a line should send as its unit')
+    label: str = Field(description='For a picker: "cup (US)", "cup (UK)", "g"')
+    system: System | None = Field(
+        description='metric (g, kg, mg, ml, l, dl, cl); us or uk for a unit whose size differs between the two '
+        '(cup, pint, quart, gallon, fl oz, tsp, tbsp); null for a unit both share (lb, oz) and for counted '
+        'items (egg, stick)'
+    )
+    dimension: Dimension
+    aliases: list[str] = Field(description='Other names typed text may use; an unqualified "cup" is the US cup')
+
+    @classmethod
+    def from_domain(cls, unit: Unit) -> 'UnitOut':
+        """Describe a unit of the table; a US or UK unit's label names its system ("cup (UK)")."""
+        label = unit.name
+        if unit.system in ('us', 'uk'):
+            label = f'{unit.name.removeprefix(f"{unit.system}_").replace("_", " ")} ({unit.system.upper()})'
+        return cls(
+            name=unit.name, label=label, system=unit.system, dimension=unit.dimension, aliases=list(unit.aliases)
+        )
+
+
+@router.get('/units')
+def list_units() -> list[UnitOut]:
+    """List every known unit in table order; US and UK cups, pints and fluid ounces are distinct units."""
+    return [UnitOut.from_domain(unit) for unit in UNITS.values()]

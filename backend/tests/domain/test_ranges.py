@@ -8,7 +8,13 @@ import time
 
 import pytest
 
-from recipeasy.domain.ranges import quantity_text_problem, range_low_end, words_after_number
+from recipeasy.domain.ranges import (
+    QuantityTextError,
+    quantity_from_text,
+    quantity_text_problem,
+    range_low_end,
+    words_after_number,
+)
 
 # ---- the shared parser: comma decimals, the fraction slash, thousands separators ----
 
@@ -169,3 +175,176 @@ def test_words_after_the_leading_number():
     assert words_after_number('1/2 batch') == 'batch'
     assert words_after_number('a pinch') is None
     assert words_after_number(None) is None
+
+
+# ---- a possible thousands separator has two readings, never guessed between ----
+
+
+@pytest.mark.parametrize(
+    'text',
+    [
+        '1,000\u2153-2',  # 1,000 then a third: 1000 1/3 or 1 1/3
+        '1.000\u215b-2',  # then an eighth
+        '1,000\xa0\u00bd-2',  # no-break space before the fraction
+        '1,000\t\u00bd-2',  # tab before the fraction
+        '01,000-2',  # a non-zero whole part, even with a leading zero
+        '1000,000-2000',  # a comma and exactly three digits, however long the whole part
+    ],
+)
+def test_more_possible_thousands_separators_are_unreadable(text):
+    assert math.isnan(range_low_end(text))
+
+
+def test_zero_whole_part_with_three_decimals_is_still_readable():
+    assert range_low_end('0,125-1') == pytest.approx(0.125)  # "0,125" can't be a thousands separator
+
+
+@pytest.mark.parametrize(
+    ('text', 'quantity'),
+    [
+        ('750-1,000 g', 1000),  # high end 1000 (thousands) matches
+        ('2-1,500 g', 1500),
+        ('1/2-1.000 l', 1),  # high end 1 (three decimals) matches
+        ('1,000\u2153', 1 + 1 / 3),  # 1,000 1/3 read as 1 1/3
+        ('1,000', 1),
+    ],
+)
+def test_ambiguous_number_matching_one_of_its_readings_has_no_problem(text, quantity):
+    assert quantity_text_problem(text, quantity) is None
+
+
+@pytest.mark.parametrize(
+    ('text', 'quantity', 'message'),
+    [
+        # High end 1000 or 1, quantity 1200: the clear low end 750 would show as 750-1200 g.
+        ('750-1,000 g', 1200, 'high end 1000 or 1'),
+        ('2-1,500 g', 3, 'high end 1500 or 1.5'),
+        ('1/2-1.000 l', 2, 'high end 1000 or 1'),
+        ('1/2-1.000 l', None, 'high end 1000 or 1'),
+        ('1,000', 1200, 'reads 1000 or 1'),
+        ('750-1,000 g', 1, 'low end'),  # high end 1 matches, but 750 is above it
+    ],
+)
+def test_ambiguous_number_matching_neither_reading_is_a_problem(text, quantity, message):
+    assert message in quantity_text_problem(text, quantity)
+
+
+# ---- deriving the quantity from typed text ----
+
+
+@pytest.mark.parametrize(
+    ('text', 'quantity'),
+    [
+        ('2', 2),
+        ('250 g', 250),
+        ('1,5 kg', 1.5),  # decimal comma
+        ('0,125', 0.125),  # a zero whole part is no thousands separator
+        ('1 1/2 cups', 1.5),
+        ('1-1/2 cups', 1.5),  # US hyphenated mixed number, not a range
+        ('\u00bd', 0.5),
+        ('1\u00bd', 1.5),
+        ('1\u20444', 0.25),  # fraction slash
+        ('2-3', 3),  # a range: its high end, the most you need
+        ('1 to 2 cups', 2),
+        ('250g-300g', 300),
+        ('1-1 1/2', 1.5),
+    ],
+)
+def test_quantity_from_text_reads_numbers_and_range_high_ends(text, quantity):
+    assert quantity_from_text(text) == pytest.approx(quantity)
+
+
+@pytest.mark.parametrize('text', [None, '', '   ', 'a pinch', 'to taste', '2 to about 3', '1/0'])
+def test_quantity_from_text_is_none_for_no_number(text):
+    assert quantity_from_text(text) is None
+
+
+@pytest.mark.parametrize(
+    ('text', 'message'),
+    [
+        ('1,000 g', "'1,000 g' reads 1000 or 1: write the number without the separator"),
+        ('1-1.500', "'1-1.500' reads 1500 or 1.5: write the number without the separator"),
+        ('3-2', "the range '3-2' has its low end 3 above its high end 2"),
+        ('0', "'0' reads 0: a quantity must be above zero"),
+        ('0-0', "'0-0' reads 0: a quantity must be above zero"),
+    ],
+)
+def test_quantity_from_text_refuses_what_it_cannot_decide(text, message):
+    with pytest.raises(QuantityTextError) as error:
+        quantity_from_text(text)
+    assert str(error.value) == message
+
+
+def test_quantity_from_text_can_refuse_a_range():
+    # A sub-recipe line is a multiple of a recipe: "1-2" batches has no one amount to scale.
+    with pytest.raises(QuantityTextError) as error:
+        quantity_from_text('1-2', allow_range=False)
+    assert str(error.value) == "'1-2' is a range; a sub-recipe line takes a single amount or multiple, not a range"
+    assert quantity_from_text('1 1/2', allow_range=False) == 1.5
+    assert quantity_from_text('1-1/2', allow_range=False) == 1.5
+
+
+HUGE = '1' * 400  # parses as float('inf'): no amount anyone means
+
+
+@pytest.mark.parametrize('text', [HUGE, f'{HUGE} g', f'1-{HUGE}', f'{HUGE}.5'])
+def test_quantity_from_text_refuses_a_number_too_large_to_store(text):
+    with pytest.raises(QuantityTextError) as error:
+        quantity_from_text(text)
+    assert str(error.value) == f'{text!r} is too large a number'
+
+
+@pytest.mark.parametrize('text', [f'{HUGE}/2', f'1 {HUGE}/3', f'1-{HUGE}/2'])
+def test_quantity_from_text_refuses_a_fraction_too_large_to_compute(text):
+    # int / int overflows a float: an OverflowError, which must never escape as a server error.
+    with pytest.raises(QuantityTextError) as error:
+        quantity_from_text(text)
+    assert str(error.value) == f'{text!r} is too large a number'
+
+
+@pytest.mark.parametrize('text', [HUGE, f'{HUGE}/2', f'1-{HUGE}'])
+def test_a_number_too_large_is_a_problem_whatever_the_quantity(text):
+    assert quantity_text_problem(text, 5) == f'{text!r} is too large a number'
+    assert quantity_text_problem(text, None) == f'{text!r} is too large a number'
+
+
+def test_range_low_end_of_a_huge_fraction_is_unreadable_not_an_error():
+    assert math.isnan(range_low_end(f'{HUGE}/2-3'))
+
+
+def test_a_zero_reading_is_a_problem_even_with_a_zero_quantity():
+    assert quantity_text_problem('0 g', 0) == "'0 g' reads 0: a quantity must be above zero"
+
+
+def test_thousands_separator_followed_by_decimals_says_so():
+    # "1,000.5" is a thousand and a half written with a separator; "reads 1000 or 1" would mislead.
+    with pytest.raises(QuantityTextError) as error:
+        quantity_from_text('1,000.5 g')
+    assert str(error.value) == "'1,000.5 g' has a thousands separator: write the number without it, as 1000.5"
+
+
+# ---- a bracketed amount in the line's unit gives the quantity read from text ----
+
+
+@pytest.mark.parametrize(
+    ('text', 'unit', 'quantity'),
+    [
+        ('1 stick (113 g)', 'g', 113),  # the one bracketed amount is in grams: it is the quantity
+        ('1 stick (113 g)', 'grams', 113),  # compared through aliases
+        ('1 cup (250 ml)', 'ml', 250),
+        ('1 stick (113 g)', 'stick', 1),  # in sticks, the leading 1 is the quantity
+        ('1 stick (113 g)', None, 1),  # no unit: nothing for the bracket to be in
+        ('113 g (4 oz)', 'g', 113),  # the bracket is in another unit
+        ('2-3 sticks (113 g)', 'g', 3),  # a range never takes its amount from a bracket
+        ('1 (100 g) or (120 g)', 'g', 1),  # two bracketed amounts: neither stands in
+    ],
+)
+def test_quantity_from_text_takes_a_lone_bracketed_amount_in_the_line_unit(text, unit, quantity):
+    assert quantity_from_text(text, unit=unit) == pytest.approx(quantity)
+
+
+def test_a_bracketed_number_too_large_to_read_is_no_error():
+    # A huge fraction in brackets overflows a float; it is no amount to compare, never a server error.
+    text = f'1 stick ({"1" * 400}/1 g)'
+    assert quantity_text_problem(text, 1, 'stick') is None
+    assert quantity_from_text(text, unit='g') == 1

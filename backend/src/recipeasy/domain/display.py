@@ -23,17 +23,18 @@ Rounding rules (rounding is half-up, not half-to-even, so 2.25 g shows as 2.5 g)
 3. Spoons (tsp, tbsp) snap to the nearest of ⅛ ¼ ½ ¾, the sizes in a measuring-spoon set.
    There is no ⅓ spoon, so 0.33 tbsp shows as ¼ tbsp.
 4. Cups (US and UK) snap to the nearest of ⅛ ¼ ⅓ ½ ⅔ ¾: measuring cups plus the common
-   two-thirds and three-quarters.
+   two-thirds and three-quarters. Quarts and gallons use the same grid: a quarter quart is a whole
+   cup, too coarse a step (⅓ quart would show as ¼, 25 % low).
 5. Other imperial units (oz, lb, fl oz, pints) snap to the nearest quarter: ¼ ½ ¾.
-6. Counted items (eggs, cloves, pieces) are whole or ½.
+6. Counted items (eggs, cloves, pieces, sticks) are whole or ½.
 7. Fractions are Unicode vulgar fractions, joined to the whole part: "1½ cups". A tie between two
    fractions goes to the larger one.
 8. A nonzero amount is never shown as zero. If it rounds to 0, it shows as "less than the
    smallest step" ("<0.1 g", "<⅛ tsp", "<½ egg") with `less_than` set and `amount` that step.
    Zero itself shows as "0 g".
 
-Labels: metric and abbreviated units (g, kg, ml, l, tsp, tbsp, oz, lb, fl oz) never pluralise;
-word units (cup, pint, egg, clove, piece) take an "s" above 1 ("½ cup", "1 cup", "1½ cups").
+Labels: metric and abbreviated units (mg, g, kg, ml, cl, dl, l, tsp, tbsp, oz, lb, fl oz) never pluralise;
+word units (cup, pint, quart, gallon, egg, clove, piece, stick) take an "s" above 1 ("½ cup", "1 cup", "1½ cups").
 Unqualified US units are shown without "US"; UK ones are labelled "UK".
 
 Ingredient lines (`display_line`) are shown from `quantity`, `unit` and `scaled_by`, never from the
@@ -140,19 +141,27 @@ _LABELS: dict[str, tuple[str, str]] = {
     'kg': ('kg', 'kg'),
     'lb': ('lb', 'lb'),
     'oz': ('oz', 'oz'),
+    'mg': ('mg', 'mg'),
     'ml': ('ml', 'ml'),
     'l': ('l', 'l'),
+    'dl': ('dl', 'dl'),
+    'cl': ('cl', 'cl'),
     'us_tsp': ('tsp', 'tsp'),
     'us_tbsp': ('tbsp', 'tbsp'),
     'us_fl_oz': ('fl oz', 'fl oz'),
     'us_cup': ('cup', 'cups'),
     'us_pint': ('pint', 'pints'),
+    'us_quart': ('quart', 'quarts'),
+    'us_gallon': ('gallon', 'gallons'),
     'uk_fl_oz': ('UK fl oz', 'UK fl oz'),
     'uk_cup': ('UK cup', 'UK cups'),
     'uk_pint': ('UK pint', 'UK pints'),
+    'uk_quart': ('UK quart', 'UK quarts'),
+    'uk_gallon': ('UK gallon', 'UK gallons'),
     'piece': ('piece', 'pieces'),
     'clove': ('clove', 'cloves'),
     'egg': ('egg', 'eggs'),
+    'stick': ('stick', 'sticks'),
 }
 
 _SPOON_FRACTIONS = (Fraction(1, 8), Fraction(1, 4), Fraction(1, 2), Fraction(3, 4))
@@ -171,6 +180,10 @@ _FRACTIONS_BY_UNIT: dict[str, tuple[Fraction, ...]] = {
     'uk_fl_oz': _QUARTERS,
     'us_pint': _QUARTERS,
     'uk_pint': _QUARTERS,
+    'us_quart': _CUP_FRACTIONS,
+    'uk_quart': _CUP_FRACTIONS,
+    'us_gallon': _CUP_FRACTIONS,
+    'uk_gallon': _CUP_FRACTIONS,
 }
 
 _VULGAR = {
@@ -315,7 +328,7 @@ def _round_half_up(value: float, step: str) -> Decimal:
 
 
 def _format_metric(quantity: Quantity, note: DisplayNote | None, force_large: bool = False) -> DisplayQuantity:
-    # Metric units (g, kg, ml, l): re-chosen by size from the base amount (rules 1, 2, 8).
+    # Metric units (mg, g, kg, ml, cl, dl, l): re-chosen by size from the base amount (rules 1, 2, 8).
     is_mass = quantity.unit.dimension is Dimension.MASS
     small_unit, large_unit = (GRAM, _KILOGRAM) if is_mass else (MILLILITRE, _LITRE)
     base = quantity.amount * quantity.unit.factor

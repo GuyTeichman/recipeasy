@@ -76,7 +76,7 @@ Every quantity is stored twice: as entered, and normalised to grams or millilitr
 - Weight to weight and volume to volume use fixed factors.
 - Volume to weight uses the ingredient's density. If the density is missing, the app says so instead of guessing.
 - Counted items (eggs, cloves) use the ingredient's weight per item.
-- US and UK cups, pints, and fluid ounces are distinct units; an unqualified cup, pint, fl oz, tsp or tbsp means the US unit, and an import records which one the source meant.
+- US and UK cups, pints, quarts, gallons and fluid ounces are distinct units; an unqualified cup, pint, quart, gallon, fl oz, tsp or tbsp means the US unit, and an import records which one the source meant.
 - Display is a per-user choice (metric weight, metric volume, or as entered), with sensible rounding.
 
 **Scaling**

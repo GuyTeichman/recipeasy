@@ -1,0 +1,104 @@
+import type {
+  DisplayNote,
+  DisplayPreference,
+  FlagReason,
+  LineView,
+  LineViewItemSize,
+  StepViewTemperatureUnit,
+} from '../api/generated/recipeasy.schemas';
+
+// Quantities, scaling and units arrive from the backend already formatted (the view endpoint);
+// this module only words things that are not quantities: durations, labels, grouping.
+
+/** "45 min", "1 h 30 min", "2 d 3 h": seconds rounded to whole minutes; "<1 min" for a few seconds. */
+export function formatDuration(seconds: number): string {
+  if (seconds > 0 && seconds < 30) return '<1 min';
+  const totalMinutes = Math.round(seconds / 60);
+  const days = Math.floor(totalMinutes / (24 * 60));
+  const hours = Math.floor((totalMinutes % (24 * 60)) / 60);
+  const minutes = totalMinutes % 60;
+  if (days > 0) return hours > 0 ? `${days} d ${hours} h` : `${days} d`;
+  if (hours > 0) return minutes > 0 ? `${hours} h ${minutes} min` : `${hours} h`;
+  return `${minutes} min`;
+}
+
+/** "180 °C": the temperature as written; converting it would be a unit rule, which is the backend's. */
+export function formatTemperature(value: number, unit: StepViewTemperatureUnit): string {
+  return unit === null ? `${value}°` : `${value} °${unit}`;
+}
+
+const ITEM_SIZES: Record<NonNullable<LineViewItemSize>, string | null> = {
+  each: null,
+  s: 'small',
+  m: 'medium',
+  l: 'large',
+  xl: 'extra large',
+};
+
+/** "large" for an item size worth saying; null for none or "each". */
+export function itemSizeLabel(size: LineViewItemSize): string | null {
+  return size === null ? null : ITEM_SIZES[size];
+}
+
+/** What a cook should check about a scaled line, step or recipe. */
+export const FLAG_LABELS: Record<FlagReason, string> = {
+  fractional_count: 'Not a whole number: round as you see fit',
+  leavening: 'Leavening does not scale evenly: check the amount',
+  unknown_unit: 'Not scaled: the unit is free text',
+  unreadable_range: 'Range could not be read: showing the most you will need',
+  tin_size: 'Check the tin size for the new amount',
+  step_needs_review: 'Check times, heat and any amounts in this step',
+  unknown_sub_recipe_factor:
+    'Not scaled: how much of the sub-recipe this is could not be worked out',
+};
+
+/** Why a line is not in the chosen units. */
+export const NOTE_LABELS: Record<DisplayNote, string> = {
+  missing_density: 'No density recorded: shown as entered',
+  missing_weight_per_item: 'No weight per item recorded: shown as entered',
+  unreadable_range: 'Range could not be read: showing the most you will need',
+};
+
+export const UNIT_LABELS: Record<DisplayPreference, string> = {
+  as_entered: 'As entered',
+  metric_weight: 'Metric weight',
+  metric_volume: 'Metric volume',
+};
+
+export interface LineGroup {
+  label: string | null;
+  lines: LineView[];
+}
+
+/** Lines grouped by group label, groups in order of first appearance, lines in recipe order. */
+export function groupLines(lines: LineView[]): LineGroup[] {
+  const groups: LineGroup[] = [];
+  const byLabel = new Map<string | null, LineGroup>();
+  for (const line of lines) {
+    // A blank label is no label: it would otherwise make an empty heading.
+    const label = line.group_label?.trim() || null;
+    let group = byLabel.get(label);
+    if (group === undefined) {
+      group = { label, lines: [] };
+      byLabel.set(label, group);
+      groups.push(group);
+    }
+    group.lines.push(line);
+  }
+  return groups;
+}
+
+/** "2×", "1.5×", "0.33×": a factor as a cook reads it, to at most two decimals. */
+export function formatFactor(factor: number): string {
+  return `${Number(factor.toFixed(2))}×`;
+}
+
+/** Only http(s) sources become links; anything else ("Grandma's notebook") stays text. */
+export function sourceUrl(source: string): string | null {
+  try {
+    const url = new URL(source.trim());
+    return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : null;
+  } catch {
+    return null;
+  }
+}

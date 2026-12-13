@@ -1,0 +1,286 @@
+import { type ReactNode, useState } from 'react';
+import { Link, useParams, useSearchParams } from 'react-router';
+import { useViewRecipe } from '../api/generated/recipeasy';
+import {
+  DisplayPreference,
+  type FlagReason,
+  type LineView,
+  type RecipeView,
+  type StepView,
+} from '../api/generated/recipeasy.schemas';
+import { ScaleControl } from '../recipe/ScaleControl';
+import {
+  FLAG_LABELS,
+  formatDuration,
+  formatFactor,
+  formatTemperature,
+  groupLines,
+  itemSizeLabel,
+  NOTE_LABELS,
+  sourceUrl,
+  UNIT_LABELS,
+} from '../recipe/format';
+import { scaleFromParams, scaleToParams, scaleToQuery } from '../recipe/scale';
+import { useUnitPreference } from '../recipe/useUnitPreference';
+import { useWakeLock } from '../recipe/useWakeLock';
+
+/** One recipe, to cook from: scaled, in the chosen units, with what needs checking flagged. */
+export function RecipeViewPage() {
+  const { recipeId = '' } = useParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const scale = scaleFromParams(searchParams);
+  const [units, setUnits] = useUnitPreference();
+  useWakeLock();
+  const view = useViewRecipe(
+    recipeId,
+    { ...scaleToQuery(scale), units },
+    {
+      query: {
+        // Keep showing the recipe while a new scale or unit loads, instead of flashing "Loading";
+        // but never another recipe's data: the first key part is the recipe's path.
+        placeholderData: (previous, previousQuery) =>
+          previousQuery?.queryKey[0] === `/api/recipes/${recipeId}/view` ? previous : undefined,
+      },
+    },
+  );
+  // The last recipe shown, so a refused scale (422) or a failed refetch keeps it on screen with
+  // the error beside the controls; TanStack drops placeholder data once the new query fails.
+  const [lastShown, setLastShown] = useState<RecipeView | null>(null);
+  if (view.data !== undefined && !view.isPlaceholderData && view.data !== lastShown) {
+    setLastShown(view.data);
+  }
+  const recipe = view.data ?? (lastShown?.id === recipeId ? lastShown : undefined);
+
+  if (recipe === undefined) {
+    if (!view.isError) return <p role="status">Loading recipe…</p>;
+    if (view.error.status === 404) {
+      return (
+        <>
+          <h1>Recipe not found</h1>
+          <p>
+            <Link to="/">All recipes</Link>
+          </p>
+        </>
+      );
+    }
+    return (
+      <div role="alert" className="error">
+        <p>{failureText(view.error)}</p>
+        {scale !== null && (
+          <p>
+            <Link to={`/recipes/${recipeId}`}>Show it unscaled</Link>
+          </p>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <article className="recipe">
+      <p className="back recipe-nav">
+        <Link to="/">All recipes</Link>
+        <Link to={`/recipes/${recipe.id}/edit`} className="button-link">
+          Edit
+        </Link>
+      </p>
+      <h1>{recipe.title}</h1>
+      {recipe.description && <p className="description">{recipe.description}</p>}
+      <Metadata recipe={recipe} />
+      <section className="controls" aria-label="Scale and units">
+        <ScaleControl
+          // A new recipe starts its own control state.
+          key={recipe.id}
+          factor={recipe.factor}
+          yieldQuantity={recipe.yield_quantity}
+          yieldUnit={recipe.yield_unit}
+          initialKind={scale?.kind}
+          onChange={(next) => setSearchParams(scaleToParams(next, searchParams), { replace: true })}
+        />
+        <fieldset className="units-control">
+          <legend>Units</legend>
+          <div className="segmented">
+            {Object.values(DisplayPreference).map((preference) => (
+              <label key={preference}>
+                <input
+                  type="radio"
+                  name="units"
+                  value={preference}
+                  checked={units === preference}
+                  onChange={() => setUnits(preference)}
+                />
+                {UNIT_LABELS[preference]}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      </section>
+      {view.isError && (
+        <p role="alert" className="inline-error">
+          {failureText(view.error)} Showing the recipe as last loaded.
+        </p>
+      )}
+      {recipe.factor !== 1 && (
+        <p className="scaled-banner" role="status">
+          Scaled {formatFactor(recipe.factor)}. Check the flagged lines and steps.
+        </p>
+      )}
+      <div className="recipe-body">
+        <Ingredients lines={recipe.lines} />
+        <Steps steps={recipe.steps} />
+      </div>
+      {recipe.notes && (
+        <section>
+          <h2>Notes</h2>
+          <p className="notes">{recipe.notes}</p>
+        </section>
+      )}
+    </article>
+  );
+}
+
+function Metadata({ recipe }: { recipe: RecipeView }) {
+  const url = recipe.source ? sourceUrl(recipe.source) : null;
+  return (
+    <>
+      <dl className="metadata">
+        {recipe.yield_text && <Fact term="Makes">{recipe.yield_text}</Fact>}
+        {recipe.work_time_s !== null && (
+          <Fact term="Work time">{formatDuration(recipe.work_time_s)}</Fact>
+        )}
+        {recipe.total_time_s !== null && (
+          <Fact term="Total time">{formatDuration(recipe.total_time_s)}</Fact>
+        )}
+        {recipe.complexity !== null && <Fact term="Complexity">{recipe.complexity} / 10</Fact>}
+        {recipe.tin_size && (
+          <Fact term="Tin">
+            {recipe.tin_size}
+            <Flags flags={recipe.flags} />
+          </Fact>
+        )}
+        {recipe.source && (
+          <Fact term="Source">
+            {url ? (
+              <a href={url} rel="noopener noreferrer" target="_blank">
+                {recipe.source}
+              </a>
+            ) : (
+              recipe.source
+            )}
+          </Fact>
+        )}
+      </dl>
+      {recipe.tags.length > 0 && (
+        <ul className="tags" aria-label="Tags">
+          {recipe.tags.map((tag) => (
+            <li key={tag.id}>{tag.name}</li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+function Fact({ term, children }: { term: string; children: ReactNode }) {
+  return (
+    <div>
+      <dt>{term}</dt>
+      <dd>{children}</dd>
+    </div>
+  );
+}
+
+function Ingredients({ lines }: { lines: LineView[] }) {
+  return (
+    <section className="ingredients" aria-labelledby="ingredients-heading">
+      <h2 id="ingredients-heading">Ingredients</h2>
+      {lines.length === 0 ? (
+        <p className="muted">No ingredients.</p>
+      ) : (
+        groupLines(lines).map((group, index) => (
+          <div key={group.label ?? `ungrouped-${index}`} className="line-group">
+            {group.label && <h3>{group.label}</h3>}
+            <ul>
+              {group.lines.map((line) => (
+                <Line key={line.id} line={line} />
+              ))}
+            </ul>
+          </div>
+        ))
+      )}
+    </section>
+  );
+}
+
+function Line({ line }: { line: LineView }) {
+  // An unmeasured line shows its typed text ("a pinch"); `text` is the backend's display string.
+  const amount = line.text ?? line.quantity_text;
+  const size = itemSizeLabel(line.item_size);
+  const name = line.name ?? 'Unnamed';
+  return (
+    <li className={line.flags.length > 0 ? 'line flagged' : 'line'}>
+      <span className="line-main">
+        {amount && <span className="amount">{amount}</span>} {size && <span>{size} </span>}
+        {line.sub_recipe_id ? <Link to={`/recipes/${line.sub_recipe_id}`}>{name}</Link> : name}
+        {line.prep_note && <span className="muted">, {line.prep_note}</span>}
+        {line.optional && <span className="optional"> (optional)</span>}
+      </span>
+      {line.note && <span className="line-note">{NOTE_LABELS[line.note]}</span>}
+      <Flags flags={line.flags} />
+    </li>
+  );
+}
+
+function Steps({ steps }: { steps: StepView[] }) {
+  return (
+    <section className="steps" aria-labelledby="method-heading">
+      <h2 id="method-heading">Method</h2>
+      {steps.length === 0 ? (
+        <p className="muted">No steps.</p>
+      ) : (
+        <ol>
+          {steps.map((step) => {
+            const details = [
+              step.duration_s !== null ? formatDuration(step.duration_s) : null,
+              step.temperature !== null
+                ? formatTemperature(step.temperature, step.temperature_unit)
+                : null,
+            ].filter((detail) => detail !== null);
+            return (
+              <li key={step.id} className={step.flags.length > 0 ? 'step flagged' : 'step'}>
+                <p>{step.text}</p>
+                {details.length > 0 && <p className="muted">{details.join(' · ')}</p>}
+                <Flags flags={step.flags} />
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </section>
+  );
+}
+
+function Flags({ flags }: { flags: FlagReason[] }) {
+  if (flags.length === 0) return null;
+  return (
+    <ul className="flags">
+      {flags.map((flag) => (
+        <li key={flag} className="flag">
+          <span aria-hidden="true">⚠ </span>
+          {FLAG_LABELS[flag]}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** What went wrong, in words: the backend's reason for a refused scale, else a generic failure. */
+function failureText(error: { status?: number; info?: unknown }): string {
+  if (error.status === 422) {
+    const detail = (error.info as { detail?: unknown } | undefined)?.detail;
+    const reason = Array.isArray(detail) ? (detail[0] as { msg?: unknown } | undefined)?.msg : null;
+    return typeof reason === 'string'
+      ? `This recipe cannot be scaled that way: ${reason.replace(/\.$/, '')}.`
+      : 'This recipe cannot be scaled that way.';
+  }
+  return 'Could not load the recipe. Check that the server is running, then reload.';
+}
