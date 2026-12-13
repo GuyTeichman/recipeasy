@@ -178,6 +178,7 @@ describe('RecipeForm', () => {
         item_size: null,
         ingredient_id: 'i-oats',
         sub_recipe_id: null,
+        sub_recipe_variant_id: null,
         optional: false,
         prep_note: null,
       },

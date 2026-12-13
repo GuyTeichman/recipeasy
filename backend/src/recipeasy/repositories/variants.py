@@ -4,14 +4,21 @@ Operations are written in the current format (`patch.FORMAT_VERSION`) and valida
 from an older format, on read. On save, every line body a patch adds or puts in place passes the
 rules a recipe's own line does (`patch.prepare_line_body`, then the recipe repository's database
 checks, cycles included) and is stored normalised. Nothing here applies a patch or checks its
-targets against the base: that is resolution (#28) and stale detection (#29).
+targets against the base: that is resolution (#28 and `repositories.resolution.check_targets`) and
+stale detection (#29).
+
+A row whose operations cannot be read (written by a newer Recipeasy, in a format version this one
+does not know) raises UnreadableError (a 409 over HTTP) from `get_variant` and `list_variants`, and
+is never overwritten: `update_variant` reads it first. `list_variant_entries` lists it beside the
+readable ones, and `delete_variant` still deletes it.
 """
 
 import json
 import sqlite3
+from dataclasses import dataclass
 
 from recipeasy import db
-from recipeasy.domain.errors import InUseError, InvalidFieldError, NameTakenError, NotFoundError
+from recipeasy.domain.errors import InUseError, InvalidFieldError, NameTakenError, NotFoundError, UnreadableError
 from recipeasy.domain.names import name_key
 from recipeasy.domain.patch import (
     FORMAT_VERSION,
@@ -29,12 +36,43 @@ from recipeasy.repositories import recipes
 _NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
 
 
-def get_variant(conn: sqlite3.Connection, variant_id: str) -> Variant:
-    """Return the variant with this id, or raise NotFoundError."""
-    row = conn.execute('SELECT * FROM variant WHERE id = ?', (variant_id,)).fetchone()
-    if row is None:
-        raise NotFoundError(f'no variant with id {variant_id}')
-    return _variant(row)
+def get_variant(conn: sqlite3.Connection, variant_id: str, *, base_recipe_id: str | None = None) -> Variant:
+    """Return the variant with this id (of `base_recipe_id`, when given), or raise NotFoundError.
+
+    UnreadableError if its operations cannot be read.
+    """
+    return _variant(_row(conn, variant_id, base_recipe_id))
+
+
+@dataclass(frozen=True)
+class VariantEntry:
+    """A variant as listed: `variant` is None, and `unreadable` says why, when its operations cannot be read."""
+
+    id: str
+    name: str
+    status: str  # as stored
+    created_at: str
+    updated_at: str
+    variant: Variant | None
+    unreadable: str | None
+
+
+def list_variant_entries(conn: sqlite3.Connection, base_recipe_id: str) -> list[VariantEntry]:
+    """Every variant of a recipe, readable or not, ordered as `list_variants`; NotFoundError if there is no recipe."""
+    _base_title(conn, base_recipe_id)
+    rows = conn.execute('SELECT * FROM variant WHERE base_recipe_id = ?', (base_recipe_id,)).fetchall()
+    entries = []
+    for row in sorted(rows, key=lambda row: (row['name_key'], row['id'])):
+        try:
+            variant, unreadable = _variant(row), None
+        except UnreadableError as error:
+            variant, unreadable = None, str(error)
+        entries.append(
+            VariantEntry(
+                row['id'], row['name'], row['status'], row['created_at'], row['updated_at'], variant, unreadable
+            )
+        )
+    return entries
 
 
 def list_variants(conn: sqlite3.Connection, base_recipe_id: str) -> list[Variant]:
@@ -91,15 +129,14 @@ def update_variant(conn: sqlite3.Connection, variant: Variant) -> Variant:
         return get_variant(conn, variant.id)
 
 
-def delete_variant(conn: sqlite3.Connection, variant_id: str) -> None:
-    """Delete a variant; refused with InUseError, naming the recipes, while a sub-recipe line uses it.
+def delete_variant(conn: sqlite3.Connection, variant_id: str, *, base_recipe_id: str | None = None) -> None:
+    """Delete a variant (of `base_recipe_id`, when given); refused with InUseError, naming the recipes, while a
+    sub-recipe line uses it.
 
     Its operations are not read, so a row whose patch cannot be parsed can still be deleted.
     """
     with db.transaction(conn):
-        variant = conn.execute('SELECT name, base_recipe_id FROM variant WHERE id = ?', (variant_id,)).fetchone()
-        if variant is None:
-            raise NotFoundError(f'no variant with id {variant_id}')
+        variant = _row(conn, variant_id, base_recipe_id)
         users = conn.execute(
             'SELECT DISTINCT r.title FROM ingredient_line l JOIN recipe r ON r.id = l.recipe_id '
             'WHERE l.sub_recipe_variant_id = ? ORDER BY r.title',
@@ -159,12 +196,26 @@ def _checked_name_key(conn: sqlite3.Connection, variant: Variant, base_title: st
     return key
 
 
+def _row(conn: sqlite3.Connection, variant_id: str, base_recipe_id: str | None) -> sqlite3.Row:
+    """The variant's row; NotFoundError if there is none, or it is another recipe's than `base_recipe_id`."""
+    row = conn.execute('SELECT * FROM variant WHERE id = ?', (variant_id,)).fetchone()
+    if row is None or (base_recipe_id is not None and row['base_recipe_id'] != base_recipe_id):
+        what = f'no variant with id {variant_id}'
+        raise NotFoundError(what if base_recipe_id is None else f'{what} of recipe {base_recipe_id}')
+    return row
+
+
 def _variant(row: sqlite3.Row) -> Variant:
+    try:
+        operations = parse_operations(json.loads(row['operations']), row['format_version'])
+    except InvalidFieldError as error:
+        # Never a 422: the request is fine, the stored row is what this version cannot read.
+        raise UnreadableError(f'variant {row["name"]!r} cannot be read: {error.message}') from error
     return Variant(
         id=row['id'],
         base_recipe_id=row['base_recipe_id'],
         name=row['name'],
-        operations=parse_operations(json.loads(row['operations']), row['format_version']),
+        operations=operations,
         status=row['status'],
         created_at=row['created_at'],
         updated_at=row['updated_at'],

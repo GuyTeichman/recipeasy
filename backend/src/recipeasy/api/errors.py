@@ -16,7 +16,12 @@ class ErrorMessage(BaseModel):
 
 # Merge into a route's `responses=` so OpenAPI documents the statuses it can return.
 NOT_FOUND = {404: {'model': ErrorMessage, 'description': 'No entity with that id'}}
-CONFLICT = {409: {'model': ErrorMessage, 'description': 'Name taken, entity in use, or a cycle'}}
+CONFLICT = {
+    409: {
+        'model': ErrorMessage,
+        'description': 'Name taken, entity in use, a cycle, or a stored row this version cannot read',
+    }
+}
 TOO_LARGE = {413: {'model': ErrorMessage, 'description': 'More bytes or pixels than the limit'}}
 UNSUPPORTED = {415: {'model': ErrorMessage, 'description': 'Not a readable JPEG, PNG or WebP image'}}
 

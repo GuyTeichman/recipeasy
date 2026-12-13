@@ -16,6 +16,11 @@ export interface LineItem {
   kind: 'ingredient' | 'recipe';
   id: string;
   name: string;
+  /**
+   * The recipe's variant a stored sub-recipe line uses. It belongs to this item, so picking another
+   * one drops it, and saving sends it back unchanged (a PUT without it would switch the line back).
+   */
+  variantId?: string;
 }
 
 /**
@@ -186,6 +191,9 @@ export function draftFromRecipe(
                 kind: 'recipe',
                 id: line.sub_recipe_id,
                 name: recipeTitles.get(line.sub_recipe_id) ?? 'Recipe',
+                ...(line.sub_recipe_variant_id !== null && {
+                  variantId: line.sub_recipe_variant_id,
+                }),
               }
             : line.ingredient_id !== null
               ? { kind: 'ingredient', id: line.ingredient_id, name: line.ingredient_name ?? '' }
@@ -388,6 +396,7 @@ export function toRequest(draft: RecipeDraft): RecipeReplace {
       item_size: line.item?.kind === 'ingredient' ? line.itemSize : null,
       ingredient_id: line.item?.kind === 'ingredient' ? line.item.id : null,
       sub_recipe_id: line.item?.kind === 'recipe' ? line.item.id : null,
+      sub_recipe_variant_id: line.item?.kind === 'recipe' ? (line.item.variantId ?? null) : null,
       optional: line.optional,
       prep_note: orNull(line.prepNote),
     })),
@@ -412,6 +421,7 @@ const LINE_FIELDS: Record<string, string> = {
   quantity: 'quantity_text', // read from the typed text
   ingredient_id: 'item',
   sub_recipe_id: 'item',
+  sub_recipe_variant_id: 'item',
 };
 const STEP_FIELDS: Record<string, string> = {
   input_line_ids: 'input_lines', // the domain's names for the request's input indexes

@@ -35,7 +35,7 @@ from recipeasy.domain.recipe import IngredientLine, Recipe, derive_line
 from recipeasy.domain.scaling import TreeWalk
 from recipeasy.domain.variant import Variant
 
-__all__ = ['Library', 'ResolvedTree', 'resolve']
+__all__ = ['Library', 'ResolvedTree', 'apply_variant', 'resolve']
 
 
 @dataclass(frozen=True)
@@ -97,7 +97,7 @@ def _resolve(
     path = walk.enter(recipe, path)
     stale: tuple[StaleOperation, ...] = ()
     if variant is not None:
-        recipe, stale = _patched(recipe, variant, library)
+        recipe, stale = apply_variant(recipe, variant, library)
     subs = []
     for line in recipe.lines:
         if line.sub_recipe_id is None:
@@ -115,8 +115,11 @@ def _recipe(library: Library, recipe_id: str) -> Recipe:
     return found
 
 
-def _patched(recipe: Recipe, variant: Variant, library: Library) -> tuple[Recipe, tuple[StaleOperation, ...]]:
-    """The recipe with the variant's patch applied and patched lines' derived values worked out, and the stale ops."""
+def apply_variant(recipe: Recipe, variant: Variant, library: Library) -> tuple[Recipe, tuple[StaleOperation, ...]]:
+    """The recipe with the variant's patch applied and patched lines' derived values worked out, and the stale ops.
+
+    One level only: sub-recipe lines are left as they are, so this never walks the tree (nor raises its errors).
+    """
     kept: list[tuple[int, Operation]] = []
     stale: list[StaleOperation] = []
     for index, operation in enumerate(variant.operations):

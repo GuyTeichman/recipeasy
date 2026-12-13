@@ -26,6 +26,7 @@ function line(id: string, name: string, overrides: Partial<LineOut> = {}): LineO
     ingredient_id: `ing-${id}`,
     ingredient_name: name,
     sub_recipe_id: null,
+    sub_recipe_variant_id: null,
     optional: false,
     prep_note: null,
     normalised_quantity: 100,
@@ -241,6 +242,7 @@ describe('toRequest', () => {
       item_size: null,
       ingredient_id: 'ing-l-flour',
       sub_recipe_id: null,
+      sub_recipe_variant_id: null,
       optional: false,
       prep_note: null,
     });
@@ -253,6 +255,27 @@ describe('toRequest', () => {
       input_lines: [0],
       input_steps: [0],
     });
+  });
+
+  it("keeps a sub-recipe line's variant while the line keeps its sub-recipe", () => {
+    const recipe = shortbread();
+    recipe.lines = [
+      line('l-curd', '', {
+        ingredient_id: null,
+        ingredient_name: null,
+        sub_recipe_id: 'r-curd',
+        sub_recipe_variant_id: 'v-lime',
+        unit: 'x',
+      }),
+    ];
+    const draft = draftFromRecipe(recipe, new Map([['r-curd', 'Lemon curd']]));
+    expect(toRequest(draft).lines[0]?.sub_recipe_variant_id).toBe('v-lime');
+
+    // Another recipe picked for the line: the variant was the old recipe's, so it is dropped.
+    const curd = draft.lines[0]!;
+    const jam = { kind: 'recipe' as const, id: 'r-jam', name: 'Jam' };
+    const switched = { ...draft, lines: [{ ...curd, item: jam }] };
+    expect(toRequest(switched).lines[0]?.sub_recipe_variant_id).toBeNull();
   });
 
   it("sends a stored line's quantity while its text is unchanged, and only the text once edited", () => {
@@ -424,6 +447,11 @@ describe('mapServerErrors', () => {
           type: 'value_error',
         },
         {
+          loc: ['body', 'lines', 1, 'sub_recipe_variant_id'],
+          msg: 'no variant with id v-gone',
+          type: 'value_error',
+        },
+        {
           loc: ['body', 'tags', 0, 'name'],
           msg: "tag 'Biscuit' is listed twice",
           type: 'value_error',
@@ -435,6 +463,7 @@ describe('mapServerErrors', () => {
     expect(errors).toEqual({
       'lines.l-flour.quantity_text': 'Input should be greater than 0.',
       'lines.l-sugar.item': 'A line names exactly one.',
+      'lines.l-butter.item': 'No variant with id v-gone.',
       'steps.s-bake.input_steps': 'Not an earlier step.',
       'steps.s-cream.input_lines': 'There is no line at index 7.',
       'tags.t1.name': "Tag 'Biscuit' is listed twice.",

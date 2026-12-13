@@ -11,7 +11,14 @@ from dataclasses import replace
 import pytest
 
 from recipeasy.domain.catalogue import Ingredient
-from recipeasy.domain.errors import CycleError, InUseError, InvalidFieldError, NameTakenError, NotFoundError
+from recipeasy.domain.errors import (
+    CycleError,
+    InUseError,
+    InvalidFieldError,
+    NameTakenError,
+    NotFoundError,
+    UnreadableError,
+)
 from recipeasy.domain.patch import AddTag, RemoveLine, RescaleLine, SetMeta, parse_operations
 from recipeasy.domain.recipe import IngredientLine, Recipe
 from recipeasy.domain.variant import Variant
@@ -85,14 +92,50 @@ def test_operations_are_stored_as_format_version_1_json_with_only_the_given_fiel
 
 
 def test_a_stored_patch_is_validated_on_read(conn, sponge):
-    # A row written by hand with an op this version does not know is refused, never half-read.
+    # A row written by hand with an op this version does not know is refused, never half-read: a conflict
+    # with what is stored (409 over HTTP), not an invalid request.
     created = create_variant(conn, sponge)
     conn.execute(
         'UPDATE variant SET operations = ? WHERE id = ?', (json.dumps([{'op': 'rename', 'title': 'x'}]), created.id)
     )
-    with pytest.raises(InvalidFieldError) as error:
+    with pytest.raises(UnreadableError) as error:
         repo.get_variant(conn, created.id)
-    assert error.value.loc == ('operations', 0)
+    assert str(error.value).startswith("variant 'Chocolate' cannot be read: ")
+    assert error.value.__cause__.loc == ('operations', 0)
+    with pytest.raises(UnreadableError):
+        repo.list_variants(conn, sponge.id)
+
+
+def test_list_variant_entries_lists_an_unreadable_row_beside_the_readable_ones(conn, sponge):
+    future = create_variant(conn, sponge, 'Future')
+    plain = create_variant(conn, sponge, 'plain')
+    conn.execute(
+        'UPDATE variant SET format_version = 2, operations = ? WHERE id = ?',
+        (json.dumps([{'op': 'rename', 'title': 'x'}]), future.id),
+    )
+    first, second = repo.list_variant_entries(conn, sponge.id)
+    assert (first.id, first.name, first.status, first.variant) == (future.id, 'Future', 'ok', None)
+    assert first.unreadable == (
+        "variant 'Future' cannot be read: patch format version 2 is newer than this Recipeasy knows (1); "
+        'upgrade Recipeasy to read it'
+    )
+    assert (second.variant, second.unreadable) == (plain, None)
+    assert (second.created_at, second.updated_at) == (plain.created_at, plain.updated_at)
+
+
+def test_list_variant_entries_of_a_missing_recipe_is_not_found(conn):
+    with pytest.raises(NotFoundError):
+        repo.list_variant_entries(conn, new_id())
+
+
+def test_get_and_delete_with_a_base_refuse_another_recipes_variant(conn, sponge):
+    other = create_recipe(conn, 'Lemon curd')
+    created = create_variant(conn, sponge)
+    with pytest.raises(NotFoundError):
+        repo.get_variant(conn, created.id, base_recipe_id=other.id)
+    with pytest.raises(NotFoundError):
+        repo.delete_variant(conn, created.id, base_recipe_id=other.id)
+    assert repo.get_variant(conn, created.id, base_recipe_id=sponge.id) == created
 
 
 def test_list_variants_of_a_base_by_name_key(conn, sponge):
