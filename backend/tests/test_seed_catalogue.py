@@ -1,15 +1,17 @@
-"""The seed catalogue (migration 0003): common baking ingredients with sourced densities and item weights.
+"""The seed catalogue (migrations 0003 and 0004): common baking ingredients with sourced densities and item weights.
 
 Expected numbers are worked out here from the USDA FoodData Central portion each row cites
 (grams for a US cup / tbsp / tsp), not read back from the migration.
 """
 
 import dataclasses
+import shutil
+import uuid
 
 import pytest
 
 from recipeasy import db
-from recipeasy.domain.catalogue import ItemSize, ItemWeight
+from recipeasy.domain.catalogue import Ingredient, IngredientCategory, ItemSize, ItemWeight
 from recipeasy.domain.names import name_key
 from recipeasy.domain.recipe import IngredientLine
 from recipeasy.domain.units import GRAM, Quantity, get_unit, normalise
@@ -26,9 +28,9 @@ def seeded(conn, name):
     return found
 
 
-def test_seed_is_migration_3(tmp_path):
+def test_seed_is_migrations_3_and_4(tmp_path):
     conn = db.connect(tmp_path / 'fresh.db')
-    assert db.migrate(conn) == [1, 2, 3]
+    assert db.migrate(conn) == [1, 2, 3, 4]
     assert conn.execute('PRAGMA foreign_key_check').fetchall() == []
     conn.close()
 
@@ -204,3 +206,216 @@ def test_user_edits_and_deletions_survive_a_restart(tmp_path):
     assert repo.find_ingredient(reopened, 'Molasses') is None
     assert seeded(reopened, 'All-purpose flour').density_g_per_ml == 0.55
     reopened.close()
+
+
+# --- migration 0004: more common baking ingredients ---------------------------------------------
+
+
+def migrated_to_version_3(tmp_path):
+    """A database migrated with only the migrations that had shipped by version 3."""
+    shipped = tmp_path / 'migrations-v3'
+    shipped.mkdir()
+    for path in sorted(db.MIGRATIONS_DIR.glob('000[123]_*.sql')):
+        shutil.copy(path, shipped / path.name)
+    conn = db.connect(tmp_path / 'v3.db')
+    assert db.migrate(conn, shipped) == [1, 2, 3]
+    return conn
+
+
+@pytest.mark.parametrize(
+    ('name', 'grams', 'volume_ml', 'fdc_id'),
+    [
+        # Each: the USDA SR Legacy portion's grams over the US volume it names.
+        ('White chocolate', 170, US_CUP_ML, 167571),  # 1 cup chips = 170 g
+        ('Gelatin powder', 7, US_TBSP_ML, 169599),  # 1 envelope (1 tbsp) = 7 g
+        ('Evaporated milk', 252, US_CUP_ML, 171276),
+        ('Sweetened condensed milk', 306, US_CUP_ML, 171275),
+        ('Sweetened shredded coconut', 93, US_CUP_ML, 168586),  # 1 cup, shredded
+        ('Coconut milk', 226, US_CUP_ML, 170173),  # canned
+        ('Pecans', 109, US_CUP_ML, 170182),  # 1 cup, chopped
+        ('Walnuts', 117, US_CUP_ML, 170187),  # 1 cup, chopped
+        ('Hazelnuts', 115, US_CUP_ML, 170581),  # 1 cup, chopped
+        ('Almonds', 143, US_CUP_ML, 170567),  # 1 cup, whole
+        ('Peanut butter', 258, US_CUP_ML, 174266),
+        ('Corn syrup', 341, US_CUP_ML, 168837),  # light
+        ('Instant coffee', 1, US_TSP_ML, 171893),
+        ('Shortening', 205, US_CUP_ML, 173584),
+        ('Vegetable oil', 218, US_CUP_ML, 172370),
+        ('Ground nutmeg', 7, US_TBSP_ML, 171326),
+        ('Ground ginger', 5.2, US_TBSP_ML, 170926),
+        ('Lemon juice', 244, US_CUP_ML, 167747),
+        ('Orange juice', 248, US_CUP_ML, 169098),
+        ('Lemon zest', 6, US_TBSP_ML, 167749),  # USDA: lemon peel, raw
+        ('Orange zest', 6, US_TBSP_ML, 169103),  # USDA: orange peel, raw
+    ],
+)
+def test_added_density_is_the_usda_portion_over_its_volume(conn, name, grams, volume_ml, fdc_id):
+    ingredient = seeded(conn, name)
+    assert ingredient.density_g_per_ml == pytest.approx(grams / volume_ml, abs=0.0005)
+    assert f'USDA FoodData Central, SR Legacy FDC ID {fdc_id} (' in ingredient.density_source
+    assert f'= {grams:g} g' in ingredient.density_source
+
+
+def test_a_few_added_densities_by_hand(conn):
+    # 170 g / 236.588 ml = 0.71855 -> 0.719; 7 g / 14.7868 ml = 0.47340 -> 0.473;
+    # 341 g / 236.588 ml = 1.44132 -> 1.441; 1 g / 4.92892 ml = 0.20288 -> 0.203
+    assert seeded(conn, 'White chocolate').density_g_per_ml == 0.719
+    assert seeded(conn, 'Gelatin powder').density_g_per_ml == 0.473
+    assert seeded(conn, 'Corn syrup').density_g_per_ml == 1.441
+    assert seeded(conn, 'Instant coffee').density_g_per_ml == 0.203
+
+
+@pytest.mark.parametrize(
+    'name',
+    [
+        # USDA SR Legacy has no volume portion for these (or no entry at all): unknown, never guessed.
+        'Desiccated coconut',  # unsweetened: USDA gives 1 oz only
+        'Almond flour',
+        'Mascarpone',
+        'Instant espresso powder',
+        'Almond extract',
+        'Mint extract',
+        'Pandan leaves',
+    ],
+)
+def test_added_ingredient_without_usda_volume_data_has_unknown_density(conn, name):
+    ingredient = seeded(conn, name)
+    assert ingredient.density_g_per_ml is None
+    assert ingredient.density_source is None
+    assert dict(ingredient.item_weights) == {}
+
+
+@pytest.mark.parametrize(
+    ('name', 'fdc_id', 'description'),
+    [
+        ('Butter', 173430, 'Butter, without salt'),
+        ('Salted butter', 173410, 'Butter, salted'),
+    ],
+)
+def test_a_stick_of_butter_is_the_usda_stick_portion(conn, name, fdc_id, description):
+    butter = seeded(conn, name)
+    assert dict(butter.item_weights) == {
+        ItemSize.EACH: ItemWeight(
+            113.0, f'USDA FoodData Central, SR Legacy FDC ID {fdc_id} ({description}): 1 stick = 113 g'
+        )
+    }
+    # An unsized count of butter ("2 sticks") uses EACH: 2 x 113 g.
+    assert butter.weight_per_item(None) == 113.0
+    assert normalise(Quantity(2, get_unit('piece')), weight_per_item=butter.weight_per_item(None)) == Quantity(
+        226, GRAM
+    )
+    # Its density is untouched: 227 g per US cup.
+    assert butter.density_g_per_ml == 0.959
+
+
+def test_an_envelope_of_gelatin_is_the_usda_envelope_portion(conn):
+    gelatin = seeded(conn, 'Gelatin powder')
+    assert dict(gelatin.item_weights) == {
+        ItemSize.EACH: ItemWeight(
+            7.0,
+            'USDA FoodData Central, SR Legacy FDC ID 169599 (Gelatins, dry powder, unsweetened): '
+            '1 envelope (1 tbsp) = 7 g',
+        )
+    }
+
+
+@pytest.mark.parametrize(
+    ('alias', 'name'),
+    [
+        ('unflavored gelatin', 'Gelatin powder'),
+        ('Unflavoured gelatin', 'Gelatin powder'),
+        ('condensed milk', 'Sweetened condensed milk'),
+        ('unsweetened coconut', 'Desiccated coconut'),
+        ('pecan', 'Pecans'),
+        ('filberts', 'Hazelnuts'),
+        ('light corn syrup', 'Corn syrup'),
+        ('vegetable shortening', 'Shortening'),
+        ('nutmeg', 'Ground nutmeg'),
+        ('lemon peel', 'Lemon zest'),
+        ('orange peel', 'Orange zest'),
+        ('espresso powder', 'Instant espresso powder'),
+        ('pandan', 'Pandan leaves'),
+    ],
+)
+def test_added_aliases_find_the_seeded_ingredient(conn, alias, name):
+    assert seeded(conn, alias).name == name
+
+
+def test_added_ingredients_sit_in_their_categories(conn):
+    categories = {c.name: c for c in repo.list_categories(conn)}
+    assert categories['Fruit'].parent_id is None
+    assert categories['Gelling agents'].parent_id is None
+    expected = {
+        'White chocolate': 'Chocolate and cocoa',
+        'Gelatin powder': 'Gelling agents',
+        'Evaporated milk': 'Milk',
+        'Coconut milk': 'Nuts',
+        'Pecans': 'Nuts',
+        'Mascarpone': 'Cheese',
+        'Corn syrup': 'Sugars and syrups',
+        'Vegetable oil': 'Oils',
+        'Ground ginger': 'Spices',
+        'Lemon juice': 'Fruit',
+        'Orange zest': 'Fruit',
+        'Instant coffee': 'Flavourings',
+        'Pandan leaves': 'Flavourings',
+    }
+    for name, category in expected.items():
+        assert seeded(conn, name).category_id == categories[category].id, name
+
+
+def test_ingredients_seeded_by_0003_are_not_duplicated(conn):
+    # Requested again but already seeded: one entry each, still found by their common names.
+    for name in ('Cream cheese', 'Sour cream', 'Buttermilk', 'Powdered sugar', 'Cornstarch', 'Cream of tartar'):
+        assert conn.execute('SELECT count(*) FROM ingredient WHERE name_key = ?', (name_key(name),)).fetchone()[0] == 1
+    assert seeded(conn, 'cinnamon').name == 'Ground cinnamon'
+    assert seeded(conn, 'maple syrup').id == '505a1122-cc2d-4073-9ae8-532eee2a8dbe'
+    assert seeded(conn, 'molasses').id == '4e9b180c-570f-4b0c-9567-e67c30bbeac9'
+
+
+def test_added_ids_are_fixed(conn):
+    assert seeded(conn, 'Pecans').id == '0d8ac26c-e7b8-4f9b-8b24-21f4ebdb2e61'
+    assert seeded(conn, 'Pandan leaves').id == 'cba45dfb-afab-4a79-9c1b-c8643846b148'
+
+
+def test_0004_applies_on_top_of_a_version_3_database(tmp_path):
+    conn = migrated_to_version_3(tmp_path)
+    assert repo.find_ingredient(conn, 'Pecans') is None
+    assert repo.find_ingredient(conn, 'Butter').item_weights == {}
+
+    assert db.migrate(conn) == [4]
+    assert db.schema_version(conn) == 4
+    assert conn.execute('PRAGMA foreign_key_check').fetchall() == []
+    assert seeded(conn, 'Pecans').density_g_per_ml == 0.461  # 109 g / 236.588 ml = 0.46072
+    assert seeded(conn, 'Butter').weight_per_item(None) == 113.0
+    conn.close()
+
+
+def test_0004_keeps_the_users_own_entries_made_under_version_3(tmp_path):
+    # Under version 3 the user could already have catalogued some of these themselves, or deleted a
+    # seeded one. 0004 must still apply, and must not overwrite, duplicate or re-create anything.
+    conn = migrated_to_version_3(tmp_path)
+    mine = repo.create_ingredient(
+        conn, Ingredient(id=str(uuid.uuid4()), name='Pecans', density_g_per_ml=0.5, density_source='mine')
+    )
+    canola = seeded(conn, 'Canola oil')
+    repo.update_ingredient(conn, dataclasses.replace(canola, aliases=('vegetable oil',)))
+    repo.create_category(conn, IngredientCategory(id=str(uuid.uuid4()), name='Fruit'))
+    repo.delete_ingredient(conn, seeded(conn, 'Salted butter').id)
+    butter = seeded(conn, 'Butter')
+    repo.update_ingredient(
+        conn, dataclasses.replace(butter, item_weights={ItemSize.EACH: ItemWeight(110.0, 'my scale')})
+    )
+
+    assert db.migrate(conn) == [4]
+    assert conn.execute('PRAGMA foreign_key_check').fetchall() == []
+    pecans = seeded(conn, 'Pecans')
+    assert (pecans.id, pecans.density_g_per_ml, pecans.aliases) == (mine.id, 0.5, ())
+    assert seeded(conn, 'vegetable oil').id == canola.id  # the user's alias wins over the seeded name
+    assert conn.execute("SELECT count(*) FROM ingredient WHERE name_key = 'vegetable oil'").fetchone()[0] == 0
+    fruit = [c for c in repo.list_categories(conn) if c.name == 'Fruit']
+    assert len(fruit) == 1
+    assert seeded(conn, 'Lemon juice').category_id == fruit[0].id  # filed in the user's own Fruit
+    assert repo.find_ingredient(conn, 'Salted butter') is None
+    assert seeded(conn, 'Butter').item_weights == {ItemSize.EACH: ItemWeight(110.0, 'my scale')}
+    conn.close()
