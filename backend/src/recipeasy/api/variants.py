@@ -24,7 +24,7 @@ from recipeasy import db
 from recipeasy.api.deps import Connection
 from recipeasy.api.errors import CONFLICT, NOT_FOUND
 from recipeasy.api.recipe_view import Factor, RecipeView, YieldAmount, build_view
-from recipeasy.api.recipes import Id, Name
+from recipeasy.api.recipes import Id, Name, RecipeOut
 from recipeasy.domain.display import DisplayPreference
 from recipeasy.domain.patch import Operation, StaleReason
 from recipeasy.domain.variant import Variant, VariantStatus
@@ -236,3 +236,16 @@ def view_variant(
             for s in stale
         ],
     )
+
+
+@router.get('/{variant_id}/resolved', responses=NOT_FOUND | CONFLICT)
+def get_resolved_variant(conn: Connection, recipe_id: str, variant_id: str) -> RecipeOut:
+    """The variant resolved and unscaled, in the shape of a stored recipe (the base's id and title), for an editor.
+
+    Its stale operations are left out, as in the view. 409 if the variant was written by a newer Recipeasy.
+    """
+    with db.read_snapshot(conn):
+        recipe = recipe_repo.get_recipe(conn, recipe_id)
+        variant = repo.get_variant(conn, variant_id, base_recipe_id=recipe_id)
+        tree = resolution_repo.resolve_recipe(conn, recipe.id, variant.id)
+    return RecipeOut.from_domain(tree.recipe)

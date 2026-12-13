@@ -11,6 +11,7 @@ with the step's id, and a step deleted takes its photos with it.
 import json
 import math
 import sqlite3
+import uuid
 from collections.abc import Collection, Iterable
 from dataclasses import replace
 from typing import NamedTuple
@@ -583,6 +584,21 @@ def _check_tags(conn: sqlite3.Connection, tags: tuple[Tag, ...]) -> None:
             )
         if row is None and not conn.execute('SELECT 1 FROM tag_kind WHERE key = ?', (tag.kind,)).fetchone():
             raise InvalidFieldError(('tags', index, 'kind'), f'no tag kind {tag.kind!r}')
+
+
+def ensure_tag(conn: sqlite3.Connection, name: str, kind: str) -> Tag:
+    """The stored tag with this name key, storing a new one first if there is none.
+
+    InvalidFieldError on `kind` if the name is stored with another kind, as a recipe save refuses it.
+    """
+    with db.transaction(conn):
+        try:
+            _check_tags(conn, (Tag('', name, kind),))
+        except InvalidFieldError as error:
+            raise InvalidFieldError(('kind',), error.message) from None
+        tag_id = _tag_id(conn, Tag(str(uuid.uuid4()), name, kind))
+        row = conn.execute('SELECT id, name, kind FROM tag WHERE id = ?', (tag_id,)).fetchone()
+    return Tag(row['id'], row['name'], row['kind'])
 
 
 # ---- writing ----

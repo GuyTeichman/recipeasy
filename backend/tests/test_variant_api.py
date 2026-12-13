@@ -892,3 +892,82 @@ def test_an_unreadable_variant_a_recipe_line_uses_still_cannot_be_deleted(client
     assert error_of(response, 409) == (
         "variant 'Lime' of 'Lemon curd' is used by 'Curd tart'; switch them to another variant first"
     )
+
+
+# ---- the resolved form, for the variant editor ----
+
+
+def test_resolved_gives_the_variant_as_a_stored_recipe_unscaled(client, cake, pantry):
+    flour, butter, sugar = line_ids(cake)
+    cream, bake = (step['id'] for step in cake['steps'])
+    nibs_line, rest_step = new_id(), new_id()
+    nibbed = client.post('/api/tags', json={'name': 'Nibbed', 'kind': 'other'}).json()
+    variant = post(
+        client,
+        variants_path(cake),
+        {
+            'name': 'Nibbed',
+            'operations': [
+                {
+                    'op': 'replace_line',
+                    'line_id': butter,
+                    'line': {'ingredient_id': pantry['Brown butter']['id'], 'quantity_text': '180 g', 'unit': 'g'},
+                },
+                {'op': 'remove_line', 'line_id': sugar},
+                {
+                    'op': 'add_line',
+                    'after_line_id': flour,
+                    'line': {'id': nibs_line, 'ingredient_id': pantry['Cocoa nibs']['id'], 'quantity': 30, 'unit': 'g'},
+                },
+                {'op': 'add_step', 'after_step_id': cream, 'step': {'id': rest_step, 'text': 'Rest 10 min.'}},
+                {'op': 'remove_tag', 'tag_id': cake['tags'][0]['id']},
+                {'op': 'add_tag', 'tag_id': nibbed['id']},
+                {'op': 'set_meta', 'complexity': 4},
+            ],
+        },
+    )
+    response = client.get(f'{variants_path(cake)}/{variant["id"]}/resolved')
+    assert response.status_code == 200, response.text
+    resolved = response.json()
+    # The base's own fields, under its id and title.
+    assert (resolved['id'], resolved['title'], resolved['yield_quantity'], resolved['work_time_s']) == (
+        cake['id'],
+        'Hazelnut pound cake',
+        1,
+        1200,
+    )
+    assert resolved['complexity'] == 4
+    # flour as stored; nibs added after it; butter replaced as typed (180 g), keeping its id; sugar gone.
+    assert [
+        (line['id'], line['ingredient_name'], line['quantity_text'], line['quantity'], line['unit'])
+        for line in resolved['lines']
+    ] == [
+        (flour, 'Hazelnut flour', None, 200, 'g'),
+        (nibs_line, 'Cocoa nibs', None, 30, 'g'),
+        (butter, 'Brown butter', '180 g', 180, 'g'),
+    ]
+    # The creaming step loses the removed sugar; the new step sits after it.
+    assert [(step['id'], step['text'], step['input_line_ids']) for step in resolved['steps']] == [
+        (cream, 'Cream the butter and sugar.', [butter]),
+        (rest_step, 'Rest 10 min.', []),
+        (bake, 'Fold in the flour; bake 50 min.', [flour]),
+    ]
+    assert resolved['tags'] == [nibbed]
+
+
+def test_resolved_leaves_out_stale_operations(client, cake):
+    flour, butter, sugar = line_ids(cake)
+    ops = [rescale(sugar, 0.5), rescale(butter, 1.5)]
+    variant = post(client, variants_path(cake), {'name': 'Less sugar', 'operations': ops})
+    put(client, f'/api/recipes/{cake["id"]}', without_line(cake, sugar))
+    resolved = client.get(f'{variants_path(cake)}/{variant["id"]}/resolved').json()
+    # butter 200 g x1.5 = 300 g; the text it was typed as is kept.
+    assert [(line['id'], line['quantity']) for line in resolved['lines']] == [(flour, 200), (butter, 300)]
+
+
+def test_resolved_is_404_for_another_recipes_variant_and_409_when_unreadable(client, cake, database):
+    other = post(client, '/api/recipes', {'title': 'Plain loaf'})
+    variant = post(client, variants_path(cake), {'name': 'Plain'})
+    assert client.get(f'{variants_path(other)}/{variant["id"]}/resolved').status_code == 404
+    store_future_patch(database, variant['id'])
+    assert client.get(f'{variants_path(cake)}/{variant["id"]}/resolved').status_code == 409

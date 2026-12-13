@@ -43,6 +43,8 @@ import type {
   RecipeView,
   ScaledRecipeOut,
   StepPhotoPatch,
+  TagIn,
+  TagOut,
   UnitOut,
   VariantIn,
   VariantOut,
@@ -1876,6 +1878,114 @@ export function useReadQuantityText<
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+export const getEnsureTagUrl = () => {
+  return `/api/tags`;
+};
+
+/**
+ * Find a manual tag by name (compared by name key), storing it if new, so a variant's patch can add it by id.
+ *
+ * 422 at `kind` if the name is stored with another kind.
+ * @summary Ensure Tag
+ */
+export const ensureTag = async (tagIn: TagIn, options?: RequestInit): Promise<TagOut> => {
+  const res = await fetch(getEnsureTagUrl(), {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(tagIn),
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: TagOut; status?: number } = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: TagOut = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export const getEnsureTagMutationKey = () => ['ensureTag'] as const;
+
+export const getEnsureTagMutationOptions = <
+  TError = globalThis.Error & { info?: HTTPValidationError; status?: number },
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof ensureTag>>,
+    TError,
+    EnsureTagMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof ensureTag>>,
+  TError,
+  EnsureTagMutationVariables,
+  TContext
+> => {
+  const mutationKey = getEnsureTagMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof ensureTag>>,
+    EnsureTagMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return ensureTag(data, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type EnsureTagMutationResult = NonNullable<Awaited<ReturnType<typeof ensureTag>>>;
+export type EnsureTagMutationBody = TagIn;
+export type EnsureTagMutationError = globalThis.Error & {
+  info?: HTTPValidationError;
+  status?: number;
+};
+export type EnsureTagMutationVariables = { data: TagIn };
+
+/**
+ * Find a manual tag by name (compared by name key), storing it if new, so a variant's patch can add it by id.
+ *
+ * 422 at `kind` if the name is stored with another kind.
+ * @summary Ensure Tag
+ */
+export const useEnsureTag = <
+  TError = globalThis.Error & { info?: HTTPValidationError; status?: number },
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof ensureTag>>,
+      TError,
+      EnsureTagMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof ensureTag>>,
+  TError,
+  EnsureTagMutationVariables,
+  TContext
+> => {
+  return useMutation(getEnsureTagMutationOptions(options), queryClient);
+};
 
 export const getListRecipesUrl = () => {
   return `/api/recipes`;
@@ -4901,6 +5011,194 @@ export function useViewVariant<
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof viewVariant>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getGetResolvedVariantUrl = (recipeId: string, variantId: string) => {
+  return `/api/recipes/${recipeId}/variants/${variantId}/resolved`;
+};
+
+/**
+ * The variant resolved and unscaled, in the shape of a stored recipe (the base's id and title), for an editor.
+ *
+ * Its stale operations are left out, as in the view. 409 if the variant was written by a newer Recipeasy.
+ * @summary Get Resolved Variant
+ */
+export const getResolvedVariant = async (
+  recipeId: string,
+  variantId: string,
+  options?: RequestInit,
+): Promise<RecipeOut> => {
+  const res = await fetch(getGetResolvedVariantUrl(recipeId, variantId), {
+    ...options,
+    method: 'GET',
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: RecipeOut; status?: number } = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: RecipeOut = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export const getGetResolvedVariantQueryKey = (recipeId: string, variantId: string) => {
+  const queryKey = [`/api/recipes/${recipeId}/variants/${variantId}/resolved`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getResolvedVariant>>,
+    globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number }
+  >;
+};
+
+export const getGetResolvedVariantQueryOptions = <
+  TData = Awaited<ReturnType<typeof getResolvedVariant>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  variantId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getResolvedVariant>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetResolvedVariantQueryKey(recipeId, variantId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getResolvedVariant>>> = ({ signal }) =>
+    getResolvedVariant(recipeId, variantId, { signal, ...fetchOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      recipeId !== null && recipeId !== undefined && variantId !== null && variantId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof getResolvedVariant>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getResolvedVariant>>, TError>;
+  };
+};
+
+export type GetResolvedVariantQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getResolvedVariant>>
+>;
+export type GetResolvedVariantQueryError = globalThis.Error & {
+  info?: ErrorMessage | HTTPValidationError;
+  status?: number;
+};
+
+/**
+ * The variant resolved and unscaled, in the shape of a stored recipe (the base's id and title), for an editor.
+ *
+ * Its stale operations are left out, as in the view. 409 if the variant was written by a newer Recipeasy.
+ * @summary Get Resolved Variant
+ */
+export function useGetResolvedVariant<
+  TData = Awaited<ReturnType<typeof getResolvedVariant>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  variantId: string,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof getResolvedVariant>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getResolvedVariant>>,
+          TError,
+          Awaited<ReturnType<typeof getResolvedVariant>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getResolvedVariant>>, TError>;
+};
+/**
+ * The variant resolved and unscaled, in the shape of a stored recipe (the base's id and title), for an editor.
+ *
+ * Its stale operations are left out, as in the view. 409 if the variant was written by a newer Recipeasy.
+ * @summary Get Resolved Variant
+ */
+export function useGetResolvedVariant<
+  TData = Awaited<ReturnType<typeof getResolvedVariant>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  variantId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getResolvedVariant>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getResolvedVariant>>,
+          TError,
+          Awaited<ReturnType<typeof getResolvedVariant>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getResolvedVariant>>, TError>;
+};
+/**
+ * The variant resolved and unscaled, in the shape of a stored recipe (the base's id and title), for an editor.
+ *
+ * Its stale operations are left out, as in the view. 409 if the variant was written by a newer Recipeasy.
+ * @summary Get Resolved Variant
+ */
+export function useGetResolvedVariant<
+  TData = Awaited<ReturnType<typeof getResolvedVariant>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  variantId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getResolvedVariant>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getResolvedVariant>>, TError>;
+};
+/**
+ * The variant resolved and unscaled, in the shape of a stored recipe (the base's id and title), for an editor.
+ *
+ * Its stale operations are left out, as in the view. 409 if the variant was written by a newer Recipeasy.
+ * @summary Get Resolved Variant
+ */
+export function useGetResolvedVariant<
+  TData = Awaited<ReturnType<typeof getResolvedVariant>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  variantId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getResolvedVariant>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getResolvedVariant>>, TError>;
+} {
+  const queryOptions = getGetResolvedVariantQueryOptions(recipeId, variantId, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getResolvedVariant>>, TError>;
   };
 
   return withQueryKey(query, queryOptions.queryKey);

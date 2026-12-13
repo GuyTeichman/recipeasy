@@ -648,6 +648,49 @@
         }
       }
     },
+    "/api/tags": {
+      "post": {
+        "tags": [
+          "recipes",
+          "tags"
+        ],
+        "summary": "Ensure Tag",
+        "description": "Find a manual tag by name (compared by name key), storing it if new, so a variant's patch can add it by id.\n\n422 at `kind` if the name is stored with another kind.",
+        "operationId": "ensure_tag",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TagIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/recipes": {
       "get": {
         "tags": [
@@ -2077,6 +2120,78 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/VariantView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Name taken, entity in use, a cycle, or a stored row this version cannot read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/recipes/{recipe_id}/variants/{variant_id}/resolved": {
+      "get": {
+        "tags": [
+          "variants"
+        ],
+        "summary": "Get Resolved Variant",
+        "description": "The variant resolved and unscaled, in the shape of a stored recipe (the base's id and title), for an editor.\n\nIts stale operations are left out, as in the view. 409 if the variant was written by a newer Recipeasy.",
+        "operationId": "get_resolved_variant",
+        "parameters": [
+          {
+            "name": "recipe_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Recipe Id"
+            }
+          },
+          {
+            "name": "variant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Variant Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipeOut"
                 }
               }
             }

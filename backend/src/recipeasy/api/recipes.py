@@ -538,6 +538,16 @@ MIN_SCALE_FACTOR = 0.001
 MAX_SCALE_FACTOR = 1000
 
 
+@router.post('/tags', tags=['tags'])
+def ensure_tag(conn: Connection, body: TagIn) -> TagOut:
+    """Find a manual tag by name (compared by name key), storing it if new, so a variant's patch can add it by id.
+
+    422 at `kind` if the name is stored with another kind.
+    """
+    tag = repo.ensure_tag(conn, body.name.strip(), body.kind)
+    return TagOut(id=tag.id, name=tag.name, kind=tag.kind)
+
+
 @router.get('/recipes')
 def list_recipes(conn: Connection) -> list[RecipeSummaryOut]:
     """List every recipe, ordered by title, without lines and steps."""
