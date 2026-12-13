@@ -39,7 +39,7 @@ A single-user recipe store built around a structured data model: recipes compose
 | Filters | Include or exclude tags, ingredient types, and similar |
 | Metadata | Optional photo, work time, total time, and complexity |
 | Access | Phone and computer; one user for now, others on the home network later, behind a login (#10) |
-| Offline | The app and every recipe open without a connection, read-only; editing needs the server (#9, #51) |
+| Offline | The app and every recipe open without a connection; recipes drafted or edited offline are kept on the phone and uploaded on the home network (#9, #51, #106) |
 | Safety | Security, backups, and safe handling of imported content |
 | Future | Recipe flow chart in the style of Cooking for Engineers |
 
@@ -296,7 +296,7 @@ The build runs in five phases, each usable on its own. Open questions are tracke
 **Open questions**
 
 - [x] Which language is most comfortable: Python, TypeScript, or either? → Python (ADR-0001)
-- [ ] Is there an always-on device at home, or should this run on a rented server? (#8)
+- [x] Is there an always-on device at home, or should this run on a rented server? (#8) → at home: the author's PC or a Raspberry Pi, on the private network only; no remote editing, with local drafts on the phone uploaded at home (ADR-0004)
 - [x] Does it need to work offline in the kitchen, or is a connection always available? (#9) → yes: the app and all recipes open offline, read-only; edits need a connection (#51)
 - [x] Is anyone else going to use it, even read-only? (#10) → not for now: one user, from a PC and a phone. Later, others on the home network, with a login (#47)
 - [x] Which diet and allergen tags matter enough to derive automatically? (#11) → see [Derived tags](#derived-tags)
