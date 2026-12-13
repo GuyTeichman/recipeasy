@@ -842,7 +842,7 @@
           "recipes"
         ],
         "summary": "Delete Recipe",
-        "description": "Delete a recipe with its lines, steps, tag links and photos; 409 while another recipe uses it as a sub-recipe.",
+        "description": "Delete a recipe with its lines, steps, tag links and photos.\n\n409 while it has variants, or another recipe or a variant's patch uses it as a sub-recipe.",
         "operationId": "delete_recipe",
         "parameters": [
           {
