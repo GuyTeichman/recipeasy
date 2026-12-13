@@ -115,7 +115,8 @@ A variant is resolved by applying its patch to the base, then resolving each sub
   uses, or a recipe or ingredient a variant's patch uses; delete or switch those first. Nothing is
   deleted along with it.
 - A line a patch adds or replaces obeys the same rules as a recipe's own lines, and cannot make the
-  variant contain its own base.
+  variant contain its own base. Saving is also refused if a recipe would contain itself through a variant
+  a line chooses (what its patch adds or switches to).
 - Rescaling a line in a patch works like scaling: a range ("2–3 eggs") scales at both ends.
 
 **Stale patches**

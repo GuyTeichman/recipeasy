@@ -59,6 +59,11 @@ stored form is a compatibility contract that is hard to change once real variant
   - the ingredient or sub-recipe exists, and the sub-recipe's yield can take the amount;
   - the sub-recipe is not the variant's base and does not contain it.
 
+  The cycle check on save, for a recipe line or a patch, walks variants too. A line that chooses a
+  variant also contains what that variant's patch adds and switches to. A variant contains what its
+  base does, its patch's sub-recipes and its switch targets. A `switch_sub_variant` to a variant that
+  contains this variant or its base is refused.
+
   The body is stored normalised: a quantity left out is read from the text, and a multiple's unit is
   stored as `x`. Errors point at `operations.<i>.line.<field>`.
 - **Upgrades.** Code writes `FORMAT_VERSION`. A stored patch of an older version is upgraded on
@@ -99,5 +104,8 @@ function. Some deletes are refused (409, naming what still uses the thing):
 - a base that has variants;
 - a variant a recipe line uses;
 - a recipe or ingredient that a variant's line body uses. That use is found with `json_each` over
-  `operations`, so a new format version that moves these fields must update that query too. A line's variant must belong to the line's sub-recipe. `ADD COLUMN` cannot add a composite
+  `operations`, so a new format version that moves these fields must update that query too.
+
+A sub-recipe's yield change that strands a patch's amount line is refused too, naming the variant. These
+queries read each element through the parent array, so a malformed element gives NULL instead of failing. A line's variant must belong to the line's sub-recipe. `ADD COLUMN` cannot add a composite
 foreign key, so triggers in 0005 enforce this, and the repository checks it first to name the field.
