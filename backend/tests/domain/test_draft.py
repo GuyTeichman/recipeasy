@@ -1,0 +1,213 @@
+"""The draft schema, version 1: what an import's draft may hold, how its text is cleaned, and how a problem is named."""
+
+import pytest
+
+from recipeasy.domain.draft import DraftError, clean_text, empty_draft, parse_draft_text, validate_draft
+
+SUGAR = '62172916-e38a-4e56-a9a8-ed8184544131'
+
+
+def test_an_empty_document_is_the_empty_draft_with_every_field():
+    assert validate_draft({}) == empty_draft()
+    assert empty_draft() == {
+        'title': None,
+        'description': None,
+        'yield_quantity': None,
+        'yield_unit': None,
+        'yield_label': None,
+        'servings_low': None,
+        'servings_high': None,
+        'work_time_s': None,
+        'total_time_s': None,
+        'complexity': None,
+        'tin_size': None,
+        'source': None,
+        'notes': None,
+        'region': None,
+        'image_url': None,
+        'region_inferred': False,
+        'region_clues': [],
+        'tags': [],
+        'lines': [],
+        'steps': [],
+        'confidence': {},
+    }
+
+
+@pytest.mark.parametrize('url', ['https://example.com/img/loaf.jpg', 'HTTP://example.com/a.png'])
+def test_an_image_url_is_kept_as_an_http_address(url):
+    assert validate_draft({'image_url': url})['image_url'] == url
+
+
+@pytest.mark.parametrize(
+    'url', ['javascript:alert(1)', 'data:image/png;base64,AAAA', '/img/loaf.jpg', 'https://example.com/a b.jpg']
+)
+def test_an_image_url_that_is_not_an_http_address_is_refused(url):
+    with pytest.raises(DraftError, match=r'^image_url: must be an http or https address$'):
+        validate_draft({'image_url': url})
+
+
+def test_a_line_and_a_step_keep_their_values_and_gain_their_defaults():
+    draft = validate_draft(
+        {
+            'title': 'Lemon drizzle',
+            'lines': [
+                {
+                    'text': '1 ½ cups (180 g) flour, sifted',
+                    'quantity_text': '180 g',
+                    'quantity': 180,
+                    'unit': 'g',
+                    'name': 'flour',
+                    'prep_note': 'sifted',
+                    'confidence': {'unit': 'medium'},
+                }
+            ],
+            'steps': [{'text': 'Bake at 180 °C.', 'temperature': 180, 'temperature_unit': 'C'}],
+            'tags': [{'name': 'Cake', 'kind': 'type'}],
+            'confidence': {'title': 'low'},
+        }
+    )
+    assert draft['lines'] == [
+        {
+            'text': '1 ½ cups (180 g) flour, sifted',
+            'status': 'parsed',
+            'group_label': None,
+            'quantity_text': '180 g',
+            'quantity': 180,
+            'unit': 'g',
+            'item_size': None,
+            'name': 'flour',
+            'ingredient_id': None,
+            'sub_recipe_id': None,
+            'optional': False,
+            'prep_note': 'sifted',
+            'confidence': {'unit': 'medium'},
+        }
+    ]
+    assert draft['steps'] == [
+        {'text': 'Bake at 180 °C.', 'duration_s': None, 'temperature': 180, 'temperature_unit': 'C', 'confidence': {}}
+    ]
+    assert draft['tags'] == [{'name': 'Cake', 'kind': 'type'}]
+    assert draft['confidence'] == {'title': 'low'}
+
+
+def test_a_draft_may_be_looser_than_a_recipe():
+    # No title, a line naming no ingredient yet, an unparsed line, a negative oven temperature (a freezer).
+    draft = validate_draft(
+        {
+            'lines': [{'text': 'a little of this and that', 'status': 'unparsed'}],
+            'steps': [{'text': 'Freeze.', 'temperature': -18}],
+        }
+    )
+    assert draft['lines'][0]['status'] == 'unparsed'
+    assert draft['steps'][0]['temperature'] == -18
+
+
+@pytest.mark.parametrize(
+    ('document', 'problem'),
+    [
+        ({'title': 5}, 'title: must be text'),
+        ({'lines': [{'text': 'a'}] * 3 + [{'text': '2 eggs', 'quantity': '2'}]}, 'lines.3.quantity: must be a number'),
+        ({'yield_quantity': float('nan')}, 'yield_quantity: must be a number'),
+        ({'yield_quantity': -1}, 'yield_quantity: must not be negative'),
+        ({'work_time_s': 1.5}, 'work_time_s: must be a whole number'),
+        ({'complexity': True}, 'complexity: must be a whole number'),
+        ({'region_inferred': 1}, 'region_inferred: must be true or false'),
+        ({'region': 'mars'}, 'region: must be one of us, eu'),
+        ({'lines': {}}, 'lines: must be a list'),
+        ({'lines': ['2 eggs']}, 'lines.0: must be an object'),
+        ({'lines': [{}]}, 'lines.0.text: is required'),
+        ({'lines': [{'text': 'x', 'status': 'maybe'}]}, 'lines.0.status: must be one of parsed, unparsed'),
+        ({'lines': [{'text': 'x', 'ingredient_id': '42'}]}, 'lines.0.ingredient_id: must be an id'),
+        ({'lines': [{'text': 'x', 'item_size': 'huge'}]}, 'lines.0.item_size: must be one of each, s, m, l, xl'),
+        ({'lines': [{'text': 'x' * 501}]}, 'lines.0.text: must be at most 500 characters'),
+        ({'lines': [{'text': 'x'}] * 501}, 'lines: must hold at most 500 items'),
+        ({'steps': [{'text': 'x'}] * 201}, 'steps: must hold at most 200 items'),
+        ({'tags': [{'name': 'x', 'kind': 'type'}] * 51}, 'tags: must hold at most 50 items'),
+        ({'tags': [{'name': 'x', 'kind': 'diet'}]}, 'tags.0.kind: must be one of type, cuisine, occasion, other'),
+        ({'title': 'x' * 201}, 'title: must be at most 200 characters'),
+        ({'notes': 'x' * 10_001}, 'notes: must be at most 10000 characters'),
+        (
+            {'lines': [{'text': 'x', 'confidence': {'unit': 'sure'}}]},
+            'lines.0.confidence.unit: must be one of high, medium, low',
+        ),
+        ({'lines': [{'text': 'x', 'confidence': {'colour': 'low'}}]}, 'lines.0.confidence.colour: is not a field'),
+        ({'confidence': {'lines': 'low'}}, 'confidence.lines: is not a field'),
+        ({'steps': [{'text': 'x', 'temperature_unit': 'K'}]}, 'steps.0.temperature_unit: must be one of C, F'),
+        ({'calories': 300}, 'calories: is not a field'),
+        ({'region_clues': ['x' * 201]}, 'region_clues.0: must be at most 200 characters'),
+        ([], 'the draft must be an object'),
+    ],
+)
+def test_a_problem_is_named_by_its_place_in_plain_words(document, problem):
+    with pytest.raises(DraftError) as caught:
+        validate_draft(document)
+    assert str(caught.value) == problem
+
+
+def test_a_draft_over_one_mebibyte_is_refused():
+    # 200 steps of 6000 characters each is 1 200 000 characters of text, past 1 048 576 once stored.
+    with pytest.raises(DraftError, match='^the draft is larger than 1 MiB$'):
+        validate_draft({'steps': [{'text': 'x' * 6000}] * 200})
+
+
+def test_ids_must_be_lowercase_uuids():
+    assert validate_draft({'lines': [{'text': 'x', 'ingredient_id': SUGAR}]})['lines'][0]['ingredient_id'] == SUGAR
+    with pytest.raises(DraftError):
+        validate_draft({'lines': [{'text': 'x', 'sub_recipe_id': SUGAR.upper()}]})
+
+
+@pytest.mark.parametrize(
+    ('text', 'cleaned'),
+    [
+        ('Bake\u202e at 180', 'Bake at 180'),  # a right-to-left override cannot reorder what follows
+        ('a\u202ab\u202bc\u202cd\u202de', 'abcde'),  # every explicit embedding and override goes
+        ('two\r\nlines', 'two\nlines'),
+        ('old\rmac', 'old\nmac'),
+        ('tab\tand\nnewline', 'tab\tand\nnewline'),
+        ('bell\x07 null\x00 del\x7f c1\x85\x9b', 'bell null del c1'),
+        ('קמח \u200f(200 g)\u200e', 'קמח \u200f(200 g)\u200e'),  # LRM, RLM kept
+        ('\u2067קמח\u2069', '\u2067קמח\u2069'),  # isolates kept
+        ('cafe\u0301', 'café'),  # NFC
+    ],
+)
+def test_clean_text(text, cleaned):
+    assert clean_text(text) == cleaned
+
+
+def test_every_string_in_a_draft_is_cleaned():
+    draft = validate_draft(
+        {
+            'title': 'Lemon\u202e drizzle',
+            'lines': [{'text': '2\x00 eggs', 'name': 'egg\u202d', 'prep_note': 'beaten\r\n'}],
+            'steps': [{'text': 'Bake\u202e at 180'}],
+            'tags': [{'name': 'Ca\x07ke', 'kind': 'type'}],
+            'region_clues': ['\u202ebutter'],
+        }
+    )
+    assert draft['title'] == 'Lemon drizzle'
+    assert draft['lines'][0]['text'] == '2 eggs'
+    assert draft['lines'][0]['name'] == 'egg'
+    assert draft['lines'][0]['prep_note'] == 'beaten\n'
+    assert draft['steps'][0]['text'] == 'Bake at 180'
+    assert draft['tags'][0]['name'] == 'Cake'
+    assert draft['region_clues'] == ['butter']
+
+
+def test_parse_draft_text_reads_json_and_refuses_what_is_not():
+    assert parse_draft_text('{"title": "Scones"}')['title'] == 'Scones'
+    with pytest.raises(DraftError, match='^the draft is not valid JSON'):
+        parse_draft_text('{"title": ')
+    with pytest.raises(DraftError, match='^yield_quantity: must be a number$'):
+        parse_draft_text('{"yield_quantity": NaN}')
+
+
+@pytest.mark.parametrize('field', ['yield_quantity', 'work_time_s'])
+def test_a_number_too_large_for_a_float_is_a_problem_not_a_crash(field):
+    with pytest.raises(DraftError, match=f'^{field}: must be a'):
+        parse_draft_text('{"' + field + '": 1' + '0' * 400 + '}')
+
+
+def test_a_lone_surrogate_is_removed_from_draft_text():
+    assert clean_text('a\ud800b\udfffc') == 'abc'
+    assert validate_draft({'title': 'Scones\ud83d'})['title'] == 'Scones'

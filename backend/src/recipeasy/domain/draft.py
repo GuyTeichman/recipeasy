@@ -1,0 +1,307 @@
+"""The draft of an import, version 1: the structured, unsaved recipe a cook reviews beside the original.
+
+A draft mirrors a recipe as the API takes it (`RecipeIn`), field for field, so the review form maps onto it
+directly, but it is deliberately looser: any field may be empty, a line may name no ingredient yet or be kept
+only as its text (`unparsed`), and nothing is checked against the catalogue. Every rule for a recipe is applied
+when the reviewed form is saved, not here.
+
+Everything in a draft comes from untrusted content (a page, a PDF, a photo, a model's output), so validation
+is strict about shape: unknown fields are refused, every string is cleaned (`clean_text`), and every list and
+string has a limit. A problem is reported in plain words with its place (`lines.3.quantity: must be a number`).
+
+Each part may carry a confidence: `high`, `medium` or `low`, the ingredient-line parser's levels. A part with no
+entry is high. A new optional field does not change the version; a breaking change does, with an upgrade on read.
+"""
+
+import json
+import math
+import re
+import unicodedata
+from collections.abc import Callable, Mapping
+from typing import Any, get_args
+
+from recipeasy.domain.catalogue import ItemSize, RegionKey
+from recipeasy.domain.ingredient_parser import MAX_LINE_LENGTH, Confidence, ParseStatus
+
+DRAFT_VERSION = 1
+MAX_LINES = 500
+MAX_STEPS = 200
+MAX_TAGS = 50
+MAX_CLUES = 50
+MAX_TEXT = 10_000
+MAX_NAME = 200
+MAX_URL = 2048
+# As the draft column's CHECK has it: characters of the stored JSON.
+MAX_DRAFT_CHARS = 1_048_576
+
+TAG_KINDS = ('type', 'cuisine', 'occasion', 'other')
+CONFIDENCE_LEVELS = tuple(level.value for level in Confidence)
+LINE_STATUSES = tuple(status.value for status in ParseStatus)
+ITEM_SIZES = tuple(size.value for size in ItemSize)
+TEMPERATURE_UNITS = ('C', 'F')
+# The ingredient-line parser's parts, which a line's confidence is keyed by.
+LINE_PARTS = ('quantity', 'unit', 'item_size', 'name', 'prep_note', 'optional')
+STEP_PARTS = ('text', 'duration_s', 'temperature', 'temperature_unit')
+
+# C0 and C1 controls (and DEL) except tab and newline; the explicit bidi embeddings and overrides (LRE, RLE,
+# PDF, LRO, RLO), which let text visually reorder what follows it. LRM, RLM and the isolates are kept: Hebrew
+# text uses them legitimately, and an isolate cannot leak past its own run. Lone surrogates, which JSON can
+# carry but UTF-8 (and so the database) cannot.
+_UNWANTED = re.compile('[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\ud800-\udfff]')
+_HTTP_URL = re.compile(r'https?://[^\s<>"]+', re.IGNORECASE)
+_UUID = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')
+
+Loc = tuple[str | int, ...]
+
+
+class DraftError(ValueError):
+    """A draft that does not fit the schema; `loc` is where, and str() reads `lines.3.quantity: must be a number`."""
+
+    def __init__(self, loc: Loc, message: str) -> None:
+        super().__init__(f'{".".join(map(str, loc))}: {message}' if loc else message)
+        self.loc = loc
+        self.message = message
+
+
+def clean_text(text: str) -> str:
+    """Imported text made safe to store and show as plain text: no controls, no bidi overrides, LF, NFC."""
+    text = text.replace('\r\n', '\n').replace('\r', '\n')
+    return unicodedata.normalize('NFC', _UNWANTED.sub('', text))
+
+
+# ---- field checkers: each takes a value and its place, and returns the value cleaned or raises DraftError ----
+
+Check = Callable[[Any, Loc], Any]
+
+
+def _text(limit: int) -> Check:
+    def check(value: Any, loc: Loc) -> str:
+        if not isinstance(value, str):
+            raise DraftError(loc, 'must be text')
+        value = clean_text(value)
+        if len(value) > limit:
+            raise DraftError(loc, f'must be at most {limit} characters')
+        return value
+
+    return check
+
+
+def _number(*, negative: bool = False) -> Check:
+    def check(value: Any, loc: Loc) -> float | int:
+        if isinstance(value, bool) or not isinstance(value, int | float) or not _finite(value):
+            raise DraftError(loc, 'must be a number')
+        if value < 0 and not negative:
+            raise DraftError(loc, 'must not be negative')
+        return value
+
+    return check
+
+
+def _finite(value: int | float) -> bool:
+    try:
+        return math.isfinite(value)
+    except OverflowError:  # an int past the largest float
+        return False
+
+
+# The largest whole number a JSON reader is sure to hold exactly (2^53 - 1); far past any time or count.
+MAX_WHOLE = 2**53 - 1
+
+
+def _whole(value: Any, loc: Loc) -> int:
+    if isinstance(value, float) and math.isfinite(value) and value.is_integer():
+        value = int(value)  # a model may well write 3.0
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise DraftError(loc, 'must be a whole number')
+    if value < 0:
+        raise DraftError(loc, 'must not be negative')
+    if value > MAX_WHOLE:
+        raise DraftError(loc, f'must be a whole number of at most {MAX_WHOLE}')
+    return value
+
+
+def _flag(value: Any, loc: Loc) -> bool:
+    if not isinstance(value, bool):
+        raise DraftError(loc, 'must be true or false')
+    return value
+
+
+def _choice(options: tuple[str, ...]) -> Check:
+    def check(value: Any, loc: Loc) -> str:
+        if not isinstance(value, str) or value not in options:
+            raise DraftError(loc, f'must be one of {", ".join(options)}')
+        return value
+
+    return check
+
+
+def _id(value: Any, loc: Loc) -> str:
+    if not isinstance(value, str) or not _UUID.fullmatch(value):
+        raise DraftError(loc, 'must be an id')
+    return value
+
+
+def _http_url(value: Any, loc: Loc) -> str:
+    value = _text(MAX_URL)(value, loc)
+    if not _HTTP_URL.fullmatch(value):
+        raise DraftError(loc, 'must be an http or https address')
+    return value
+
+
+def _confidence(parts: tuple[str, ...]) -> Check:
+    level = _choice(CONFIDENCE_LEVELS)
+
+    def check(value: Any, loc: Loc) -> dict[str, str]:
+        if not isinstance(value, Mapping):
+            raise DraftError(loc, 'must be an object')
+        for key in value:
+            if key not in parts:
+                raise DraftError((*loc, str(key)), 'is not a field')
+        return {key: level(value[key], (*loc, key)) for key in value}
+
+    return check
+
+
+def _list(item: Check, limit: int) -> Check:
+    def check(value: Any, loc: Loc) -> list:
+        if not isinstance(value, list):
+            raise DraftError(loc, 'must be a list')
+        if len(value) > limit:
+            raise DraftError(loc, f'must hold at most {limit} items')
+        return [item(element, (*loc, index)) for index, element in enumerate(value)]
+
+    return check
+
+
+_REQUIRED = object()
+
+
+class _Field:
+    """One field of an object: how to check it, and its value when left out (or `_REQUIRED`)."""
+
+    def __init__(self, check: Check, default: Any = None, *, nullable: bool = True) -> None:
+        self.check, self.default, self.nullable = check, default, nullable
+
+    def read(self, value: Any, loc: Loc) -> Any:
+        if value is None and self.nullable:
+            return None
+        return self.check(value, loc)
+
+
+def _object(fields: dict[str, _Field]) -> Check:
+    def check(value: Any, loc: Loc) -> dict[str, Any]:
+        if not isinstance(value, Mapping):
+            raise DraftError(loc, 'must be an object') if loc else DraftError((), 'the draft must be an object')
+        for key in value:
+            if key not in fields:
+                raise DraftError((*loc, str(key)), 'is not a field')
+        result = {}
+        for name, field in fields.items():
+            if name in value:
+                result[name] = field.read(value[name], (*loc, name))
+            elif field.default is _REQUIRED:
+                raise DraftError((*loc, name), 'is required')
+            else:
+                # A fresh list or dict each time, so no two drafts share a default.
+                result[name] = field.default() if callable(field.default) else field.default
+        return result
+
+    return check
+
+
+_TEXT, _NAME = _text(MAX_TEXT), _text(MAX_NAME)
+
+_LINE = _object(
+    {
+        'text': _Field(_text(MAX_LINE_LENGTH), _REQUIRED, nullable=False),
+        'status': _Field(_choice(LINE_STATUSES), ParseStatus.PARSED.value, nullable=False),
+        'group_label': _Field(_NAME),
+        'quantity_text': _Field(_NAME),
+        'quantity': _Field(_number()),
+        'unit': _Field(_NAME),
+        'item_size': _Field(_choice(ITEM_SIZES)),
+        'name': _Field(_NAME),
+        'ingredient_id': _Field(_id),
+        'sub_recipe_id': _Field(_id),
+        'optional': _Field(_flag, False, nullable=False),
+        'prep_note': _Field(_TEXT),
+        'confidence': _Field(_confidence(LINE_PARTS), dict, nullable=False),
+    }
+)
+
+_STEP = _object(
+    {
+        'text': _Field(_TEXT, _REQUIRED, nullable=False),
+        'duration_s': _Field(_whole),
+        'temperature': _Field(_number(negative=True)),  # a freezer is below zero
+        'temperature_unit': _Field(_choice(TEMPERATURE_UNITS)),
+        'confidence': _Field(_confidence(STEP_PARTS), dict, nullable=False),
+    }
+)
+
+_TAG = _object(
+    {
+        'name': _Field(_NAME, _REQUIRED, nullable=False),
+        'kind': _Field(_choice(TAG_KINDS), _REQUIRED, nullable=False),
+    }
+)
+
+# The recipe's own fields, each of which may be null; the confidence of each is keyed by its name.
+_RECIPE_FIELDS = {
+    'title': _Field(_NAME),
+    'description': _Field(_TEXT),
+    'yield_quantity': _Field(_number()),
+    'yield_unit': _Field(_NAME),
+    'yield_label': _Field(_NAME),
+    'servings_low': _Field(_whole),
+    'servings_high': _Field(_whole),
+    'work_time_s': _Field(_whole),
+    'total_time_s': _Field(_whole),
+    'complexity': _Field(_whole),
+    'tin_size': _Field(_NAME),
+    'source': _Field(_TEXT),
+    'notes': _Field(_TEXT),
+    'region': _Field(_choice(get_args(RegionKey))),
+}
+RECIPE_PARTS = tuple(_RECIPE_FIELDS)
+
+_DRAFT = _object(
+    _RECIPE_FIELDS
+    | {
+        # The source's picture, as an address only: never fetched by the import (#41).
+        'image_url': _Field(_http_url),
+        'region_inferred': _Field(_flag, False, nullable=False),
+        'region_clues': _Field(_list(_NAME, MAX_CLUES), list, nullable=False),
+        'tags': _Field(_list(_TAG, MAX_TAGS), list, nullable=False),
+        'lines': _Field(_list(_LINE, MAX_LINES), list, nullable=False),
+        'steps': _Field(_list(_STEP, MAX_STEPS), list, nullable=False),
+        'confidence': _Field(_confidence(RECIPE_PARTS), dict, nullable=False),
+    }
+)
+
+
+def validate_draft(document: Any) -> dict[str, Any]:
+    """The draft `document` checked against version 1 and cleaned, with every field present; DraftError if not."""
+    draft = _DRAFT(document, ())
+    if len(dump_draft(draft)) > MAX_DRAFT_CHARS:
+        raise DraftError((), 'the draft is larger than 1 MiB')
+    return draft
+
+
+def parse_draft_text(text: str) -> dict[str, Any]:
+    """A draft given as JSON text (a model's output, say), parsed and validated; DraftError if either fails."""
+    try:
+        document = json.loads(text)
+    except (ValueError, RecursionError) as exc:
+        raise DraftError((), f'the draft is not valid JSON ({exc.__class__.__name__})') from exc
+    return validate_draft(document)
+
+
+def dump_draft(draft: dict[str, Any]) -> str:
+    """A validated draft as the JSON text that is stored."""
+    return json.dumps(draft, ensure_ascii=False, allow_nan=False)
+
+
+def empty_draft() -> dict[str, Any]:
+    """The draft with nothing in it: what manual entry starts from."""
+    return _DRAFT({}, ())

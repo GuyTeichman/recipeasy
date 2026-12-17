@@ -1,10 +1,16 @@
-"""Domain errors as HTTP responses: 404 not found, 409 conflict, 413/415 refused photo, 422 invalid field."""
+"""Domain errors as HTTP responses: 404 not found, 409 conflict, 413/415 refused photo or import, 422 invalid field."""
+
+import email.message
+from typing import Any
 
 from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from recipeasy.domain.errors import ConflictError, InvalidFieldError, NotFoundError
+from recipeasy.imports import OriginalTooLargeError, UnsupportedOriginalError
 from recipeasy.photos import ImageTooLargeError, UnsupportedImageError
 
 
@@ -26,8 +32,98 @@ TOO_LARGE = {413: {'model': ErrorMessage, 'description': 'More bytes or pixels t
 UNSUPPORTED = {415: {'model': ErrorMessage, 'description': 'Not a readable JPEG, PNG or WebP image'}}
 
 
+# Pydantic's own message for a string it cannot read as Unicode (it says this of a dict key holding a lone surrogate).
+UNICODE_MSG = 'Input should be a valid string, unable to parse raw data as a unicode string'
+
+
+def _encodable(text: str) -> bool:
+    try:
+        text.encode('utf-8')
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _lone_surrogates(body: Any) -> list[dict[str, Any]]:
+    """A `string_unicode` error for every string in a parsed JSON body holding a lone surrogate, in body order."""
+    # An explicit stack, not recursion: Python's JSON parser accepts nesting deeper than the recursion limit.
+    errors: list[dict[str, Any]] = []
+    stack: list[tuple[Any, tuple[Any, ...]]] = [(body, ('body',))]
+    while stack:
+        value, loc = stack.pop()
+        if isinstance(value, str):
+            if not _encodable(value):
+                errors.append({'type': 'string_unicode', 'loc': loc, 'msg': UNICODE_MSG, 'input': value})
+        elif isinstance(value, dict):
+            children = []
+            for key, item in value.items():
+                if not _encodable(key):
+                    # Pydantic's convention for an error in a dict key, as in `item_weights.huge.[key]`.
+                    children.append(((*loc, key, '[key]'), key))
+                children.append(((*loc, key), item))
+            # A key's own error is a plain string, so it is reported before anything under that key.
+            stack.extend((item, child_loc) for child_loc, item in reversed(children))
+        elif isinstance(value, list):
+            stack.extend(((item, (*loc, index)) for index, item in reversed(list(enumerate(value)))))
+    return errors
+
+
+def _is_json(request: Request) -> bool:
+    # The same test FastAPI applies before it parses a body as JSON (a body with no content type is read as JSON too).
+    content_type = request.headers.get('content-type')
+    if not content_type:
+        return True
+    message = email.message.Message()
+    message['content-type'] = content_type
+    subtype = message.get_content_subtype()
+    return message.get_content_maintype() == 'application' and (subtype == 'json' or subtype.endswith('+json'))
+
+
+async def reject_lone_surrogates(request: Request) -> None:
+    """Refuse a JSON body with a lone surrogate in any string, as a 422 on that string.
+
+    A JSON string may escape one (`"\\ud800"`) and Python's parser accepts it, but it is not text: SQLite and the
+    response encoder both fail on it, so it would be a 500. Pydantic refuses one only in a dict key, so this app-wide
+    dependency checks every key and value of the body FastAPI has already parsed (Starlette caches it).
+    """
+    if not _is_json(request) or not await request.body():
+        return
+    try:
+        body = await request.json()
+    except (ValueError, RecursionError):
+        # Not JSON, or nested too deep to parse: the route's own body handling reports it, or the route reads no body.
+        return
+    if errors := _lone_surrogates(body):
+        raise RequestValidationError(errors, body=body)
+
+
+def _safe(value: Any) -> Any:
+    """`value` with every string, keys included, made encodable: a lone surrogate becomes the escape `\\ud800`."""
+    if isinstance(value, str):
+        return value if _encodable(value) else value.encode('utf-8', 'backslashreplace').decode('utf-8')
+    if isinstance(value, dict):
+        return {_safe(key): _safe(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_safe(item) for item in value]
+    return value
+
+
 def install_error_handlers(app: FastAPI) -> None:
     """Register the handlers that turn domain errors into responses."""
+
+    @app.exception_handler(RequestValidationError)
+    async def _request_invalid(request: Request, exc: RequestValidationError) -> JSONResponse:
+        # FastAPI's default handler, except that what it echoes (`input`, and `loc` for a bad key) is made encodable:
+        # a lone surrogate there made encoding the 422 fail, so the client got a 500. Text that encodes is unchanged,
+        # so `loc` and `msg` stay as they were and the web client still maps each error to its field.
+        try:
+            detail = _safe(jsonable_encoder(exc.errors()))
+        except RecursionError:
+            # An echoed input nested too deep to encode (a whole body, say) is left out; loc and msg are shallow.
+            detail = _safe(
+                jsonable_encoder([{k: v for k, v in error.items() if k != 'input'} for error in exc.errors()])
+            )
+        return JSONResponse(status_code=422, content={'detail': detail})
 
     @app.exception_handler(NotFoundError)
     async def _not_found(request: Request, exc: NotFoundError) -> JSONResponse:
@@ -38,11 +134,13 @@ def install_error_handlers(app: FastAPI) -> None:
         return JSONResponse(status_code=409, content={'detail': str(exc)})
 
     @app.exception_handler(ImageTooLargeError)
-    async def _too_large(request: Request, exc: ImageTooLargeError) -> JSONResponse:
+    @app.exception_handler(OriginalTooLargeError)
+    async def _too_large(request: Request, exc: Exception) -> JSONResponse:
         return JSONResponse(status_code=413, content={'detail': str(exc)})
 
     @app.exception_handler(UnsupportedImageError)
-    async def _unsupported(request: Request, exc: UnsupportedImageError) -> JSONResponse:
+    @app.exception_handler(UnsupportedOriginalError)
+    async def _unsupported(request: Request, exc: Exception) -> JSONResponse:
         return JSONResponse(status_code=415, content={'detail': str(exc)})
 
     @app.exception_handler(InvalidFieldError)
