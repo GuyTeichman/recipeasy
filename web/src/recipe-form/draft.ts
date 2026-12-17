@@ -326,7 +326,7 @@ const orNull = (value: string) => (blank(value) ? null : value.trim());
  * from. The backend never guesses (domain/ranges.py), so neither does the form. A zero whole part
  * ("0,125") is clear.
  */
-function ambiguousSeparator(value: string): string | null {
+export function ambiguousSeparator(value: string): string | null {
   const match = /^(\d+)[.,](\d{3})$/.exec(value.trim());
   if (match === null || Number(match[1]) === 0) return null;
   const thousands = Number(`${match[1]}${match[2]}`);
@@ -335,7 +335,7 @@ function ambiguousSeparator(value: string): string | null {
 }
 
 /** A typed number: a comma is a decimal point, except where it may be a thousands separator (NaN). */
-function parseNumber(value: string): number | null {
+export function parseNumber(value: string): number | null {
   if (blank(value)) return null;
   if (ambiguousSeparator(value) !== null) return Number.NaN;
   const parsed = Number(value.trim().replace(',', '.'));
@@ -608,7 +608,7 @@ export function mapServerErrors(detail: ValidationError[], submitted: RecipeDraf
 }
 
 /** A server message as a sentence: capitalised, with a full stop. */
-function sentence(message: string): string {
+export function sentence(message: string): string {
   const trimmed = message.replace(/^Value error, /, '').trim();
   const capital = trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
   return /[.!?]$/.test(capital) ? capital : `${capital}.`;
