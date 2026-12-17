@@ -1,4 +1,4 @@
-"""Migration 0011 (#67, PR 2): regions, recipe.region, regional item weights, and a version-10 upgrade.
+"""Migration 0013 (#67, PR 2): regions, recipe.region, regional item weights, and a version-12 upgrade.
 
 Expected weights are worked out by hand from the plan's table (#67), not read back from the migration:
 - US, USDA FoodData Central SR Legacy (unchanged from 0003): egg S/M/L/XL 38/44/50/56 g, white L 33 g, yolk L 17 g.
@@ -8,8 +8,8 @@ Expected weights are worked out by hand from the plan's table (#67), not read ba
   white L 60 x 33/50 = 39.6 -> 40 g, M 51 x 33/50 = 33.66 -> 34 g; yolk L 60 x 17/50 = 20.4 -> 20 g, M 51 x 17/50 =
   17.34 -> 17 g.
 
-The upgrade's starting state is written with plain SQL, as version 10 wrote it: the repositories now read
-columns a version-10 database does not have yet. Only invented sample recipes.
+The upgrade's starting state is written with plain SQL, as version 12 wrote it: the repositories now read
+columns a version-12 database does not have yet. Only invented sample recipes.
 """
 
 import shutil
@@ -47,14 +47,14 @@ def grams(weights) -> dict:
     return {key: w.weight_g for key, w in weights.items()}
 
 
-def migrated_to_version_10(tmp_path) -> sqlite3.Connection:
-    """A database migrated with only the migrations that had shipped by version 10, seed included."""
-    shipped = tmp_path / 'migrations-v10'
+def migrated_to_version_12(tmp_path) -> sqlite3.Connection:
+    """A database migrated with only the migrations that had shipped by version 12, seed included."""
+    shipped = tmp_path / 'migrations-v12'
     shipped.mkdir()
-    for path in sorted(p for p in db.MIGRATIONS_DIR.glob('*.sql') if int(p.name[:4]) <= 10):
+    for path in sorted(p for p in db.MIGRATIONS_DIR.glob('*.sql') if int(p.name[:4]) <= 12):
         shutil.copy(path, shipped / path.name)
-    conn = db.connect(tmp_path / 'v10.db')
-    assert db.migrate(conn, shipped) == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+    conn = db.connect(tmp_path / 'v12.db')
+    assert db.migrate(conn, shipped) == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     return conn
 
 
@@ -65,7 +65,7 @@ def insert_recipe(conn, title: str) -> str:
 
 
 def insert_line(conn, recipe_id, position, ingredient_id, quantity, unit, item_size, grams_, unit_out='g') -> str:
-    """A line as version 10 stored it, with the grams version 10 worked out (region-free weights only)."""
+    """A line as version 12 stored it, with the grams version 12 worked out (region-free weights only)."""
     line_id = new_id()
     conn.execute(
         'INSERT INTO ingredient_line (id, recipe_id, position, quantity_text, quantity, unit, item_size, '
@@ -173,14 +173,14 @@ def test_recipe_region_must_be_a_known_region_and_is_unknown_by_default(conn):
         conn.execute('UPDATE recipe SET region_inferred = 2 WHERE id = ?', (recipe_id,))
 
 
-# ---- upgrading a version-10 database ----
+# ---- upgrading a version-12 database ----
 
 
-def test_0011_upgrades_untouched_seed_rows_to_us_and_adds_eu_rows(tmp_path):
-    conn = migrated_to_version_10(tmp_path)
+def test_0013_upgrades_untouched_seed_rows_to_us_and_adds_eu_rows(tmp_path):
+    conn = migrated_to_version_12(tmp_path)
     recipe_id = insert_recipe(conn, 'Sponge fingers')
 
-    assert db.migrate(conn)[:1] == [11]
+    assert db.migrate(conn)[:1] == [13]
 
     assert db.schema_version(conn) == len(db.load_migrations())
     assert conn.execute('PRAGMA foreign_key_check').fetchall() == []
@@ -204,10 +204,10 @@ def test_0011_upgrades_untouched_seed_rows_to_us_and_adds_eu_rows(tmp_path):
     conn.close()
 
 
-def test_0011_clears_grams_only_on_lines_that_count_a_now_regional_size(tmp_path):
-    conn = migrated_to_version_10(tmp_path)
+def test_0013_clears_grams_only_on_lines_that_count_a_now_regional_size(tmp_path):
+    conn = migrated_to_version_12(tmp_path)
     recipe_id = insert_recipe(conn, 'Sponge fingers')
-    # Grams as version 10 stored them, from the region-free (then US) weights.
+    # Grams as version 12 stored them, from the region-free (then US) weights.
     two_large = insert_line(conn, recipe_id, 0, EGG, 2, None, 'l', 100.0)  # 2 x 50 g
     three_eggs = insert_line(conn, recipe_id, 1, EGG, 3, 'eggs', None, 150.0)  # default size L
     four_whites = insert_line(conn, recipe_id, 2, WHITE, 4, None, None, 132.0)  # 4 x 33 g
@@ -230,9 +230,9 @@ def test_0011_clears_grams_only_on_lines_that_count_a_now_regional_size(tmp_path
     conn.close()
 
 
-def test_0011_keeps_the_users_own_weights_region_free_and_adds_no_eu_row_for_them(tmp_path):
-    conn = migrated_to_version_10(tmp_path)
-    # Under version 10 the user weighed their own large eggs (52 g), gave egg whites a medium weight of
+def test_0013_keeps_the_users_own_weights_region_free_and_adds_no_eu_row_for_them(tmp_path):
+    conn = migrated_to_version_12(tmp_path)
+    # Under version 12 the user weighed their own large eggs (52 g), gave egg whites a medium weight of
     # their own, and renamed Egg yolk to Duck egg yolk, keeping its seeded weight.
     conn.execute(
         "UPDATE ingredient_item_weight SET weight_g = 52, source = 'my scale' WHERE ingredient_id = ? AND size = 'l'",
@@ -271,10 +271,10 @@ def test_0011_keeps_the_users_own_weights_region_free_and_adds_no_eu_row_for_the
     conn.close()
 
 
-def test_0011_treats_every_count_unit_spelling_as_a_count_and_no_other_unit(tmp_path):
-    conn = migrated_to_version_10(tmp_path)
+def test_0013_treats_every_count_unit_spelling_as_a_count_and_no_other_unit(tmp_path):
+    conn = migrated_to_version_12(tmp_path)
     recipe_id = insert_recipe(conn, 'Unit spellings')
-    # The count spellings version 10 knew, pinned: the migration is frozen, while the unit table may grow.
+    # The count spellings version 12 knew, pinned: the migration is frozen, while the unit table may grow.
     count_spellings = ['piece', 'pieces', 'pc', 'pcs', 'item', 'items', 'whole', 'clove', 'cloves', 'egg', 'eggs']
     count_spellings += ['stick', 'sticks']
     assert set(count_spellings) <= {
@@ -303,8 +303,8 @@ def test_0011_treats_every_count_unit_spelling_as_a_count_and_no_other_unit(tmp_
     conn.close()
 
 
-def test_0011_leaves_ingredients_without_regional_weights_alone(tmp_path):
-    conn = migrated_to_version_10(tmp_path)
+def test_0013_leaves_ingredients_without_regional_weights_alone(tmp_path):
+    conn = migrated_to_version_12(tmp_path)
     quail = new_id()
     conn.execute("INSERT INTO ingredient (id, name, name_key) VALUES (?, 'Quail egg', 'quail egg')", (quail,))
     conn.execute(
@@ -321,10 +321,10 @@ def test_0011_leaves_ingredients_without_regional_weights_alone(tmp_path):
     conn.close()
 
 
-def test_0011_keeps_every_child_row_of_a_populated_version_10_database(tmp_path):
+def test_0013_keeps_every_child_row_of_a_populated_version_12_database(tmp_path):
     # The runner migrates with foreign keys off: the weight table rebuild and the recipe columns must neither
     # lose nor orphan a child row, and the runner's foreign_key_check must pass at the end.
-    conn = migrated_to_version_10(tmp_path)
+    conn = migrated_to_version_12(tmp_path)
     duck = new_id()
     conn.execute("INSERT INTO ingredient (id, name, name_key) VALUES (?, 'Duck egg', 'duck egg')", (duck,))
     conn.execute("INSERT INTO ingredient_alias (alias_key, alias, ingredient_id) VALUES ('duck', 'duck', ?)", (duck,))
@@ -332,8 +332,9 @@ def test_0011_keeps_every_child_row_of_a_populated_version_10_database(tmp_path)
         "INSERT INTO ingredient_item_weight (ingredient_id, size, weight_g, source) VALUES (?, 'l', 70, 'mine')",
         (duck,),
     )
-    conn.execute("INSERT INTO flag (key, label) VALUES ('egg', 'Egg')")
-    conn.execute("INSERT INTO ingredient_flag (ingredient_id, flag, value) VALUES (?, 'egg', 'yes')", (EGG,))
+    # Version 12 already defines the 'egg' flag and seeds Egg's value (0011); keep them if present.
+    conn.execute("INSERT OR IGNORE INTO flag (key, label) VALUES ('egg', 'Egg')")
+    conn.execute("INSERT OR IGNORE INTO ingredient_flag (ingredient_id, flag, value) VALUES (?, 'egg', 'yes')", (EGG,))
     cake = insert_recipe(conn, 'Sponge')
     custard = insert_recipe(conn, 'Custard')
     eggs = insert_line(conn, cake, 0, EGG, 3, None, 'l', 150.0)
@@ -369,7 +370,7 @@ def test_0011_keeps_every_child_row_of_a_populated_version_10_database(tmp_path)
     weights_before = conn.execute('SELECT count(*) FROM ingredient_item_weight').fetchone()[0]
     assert conn.execute('PRAGMA foreign_key_check').fetchall() == []
 
-    assert db.migrate(conn)[:1] == [11]
+    assert db.migrate(conn)[:1] == [13]
 
     assert conn.execute('PRAGMA foreign_key_check').fetchall() == []
     assert {table: conn.execute(f'SELECT count(*) FROM {table}').fetchone()[0] for table in tables} == before

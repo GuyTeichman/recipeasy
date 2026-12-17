@@ -76,7 +76,7 @@ def test_every_density_and_item_weight_has_a_source(conn):
 
 
 def us_only(ingredient: Ingredient) -> dict:
-    """The ingredient's US weights; 0011 added EU ones beside them (tests/test_region_schema.py)."""
+    """The ingredient's US weights; 0013 added EU ones beside them (tests/test_region_schema.py)."""
     return {key: weight for key, weight in ingredient.item_weights.items() if key[1] == 'us'}
 
 

@@ -86,6 +86,7 @@ def test_a_variant_needing_review_shows_no_derived_tags(client, custard):
     # The base loses its sugar line (a full PUT body, the custard having no steps or tags): the rescale is stale.
     keys = ('title', 'description', 'yield_quantity', 'yield_unit', 'yield_label', 'work_time_s', 'total_time_s')
     keys += ('complexity', 'tin_size', 'source', 'notes', 'servings_low', 'servings_high', 'measured_weight_g')
+    keys += ('region', 'region_inferred')
     derived = ('ingredient_name', 'normalised_quantity', 'normalised_unit', 'scaled_by', 'sub_recipe_factor')
     lines = [
         {k: v for k, v in line.items() if k not in derived} for line in custard['lines'] if line['id'] != sugar_line

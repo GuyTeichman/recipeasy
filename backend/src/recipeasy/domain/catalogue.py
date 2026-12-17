@@ -23,7 +23,7 @@ class ItemSize(StrEnum):
 # Where a recipe's text comes from ('us', 'eu'), which says what its sizes mean: a US large egg is
 # 50 g, an EU large one 60 g. None is unknown for a recipe, and "the same everywhere" for a weight.
 Region = str
-# The known regions: the rows of the `region` table (migration 0011), which tests/test_region_schema.py
+# The known regions: the rows of the `region` table (migration 0013), which tests/test_region_schema.py
 # checks this against. Adding a region is a migration inserting its row, plus a key here.
 RegionKey = Literal['us', 'eu']
 REGIONS: frozenset[Region] = frozenset(get_args(RegionKey))
