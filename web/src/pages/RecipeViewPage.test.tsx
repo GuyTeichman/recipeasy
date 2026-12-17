@@ -8,6 +8,7 @@ function line(fields: Partial<LineView> & Pick<LineView, 'id' | 'name'>): LineVi
   return {
     group_label: null,
     text: null,
+    weight_text: null,
     quantity_text: null,
     ingredient_id: 'i-' + fields.id,
     sub_recipe_id: null,
@@ -266,6 +267,26 @@ describe('recipe view', () => {
       'a pinch Flaky salt', // unmeasured: the typed text
       '2–3 tbsp Lemon juice',
       '2 sprigs Lemon thyme (optional)',
+    ]);
+  });
+
+  it('shows a line counted first with its grams in brackets after the name', async () => {
+    stubView(() => ({
+      ...biscuits(),
+      lines: [
+        line({ id: 'egg', name: 'Egg', text: '3', weight_text: '150 g', item_size: 'l' }),
+        line({ id: 'yolk', name: 'Egg yolk', text: '2', weight_text: '34 g', prep_note: 'beaten' }),
+        line({ id: 'white', name: 'Egg white', text: '150 g' }),
+      ],
+    }));
+    renderApp('/recipes/r1');
+
+    const ingredients = await screen.findByRole('region', { name: 'Ingredients' });
+    const lines = within(ingredients).getAllByRole('listitem');
+    expect(lines.map((li) => li.textContent)).toEqual([
+      '3 large Egg (150 g)',
+      '2 Egg yolk (34 g), beaten',
+      '150 g Egg white', // typed in grams: no brackets
     ]);
   });
 

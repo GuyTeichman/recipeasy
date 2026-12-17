@@ -82,6 +82,7 @@ Every quantity is stored twice: as entered, and normalised to grams or millilitr
 - Counted items (eggs, cloves) use the ingredient's weight per item.
 - US and UK cups, pints, quarts, gallons and fluid ounces are distinct units; an unqualified cup, pint, quart, gallon, fl oz, tsp or tbsp means the US unit, and an import records which one the source meant.
 - Display is a per-user choice (metric weight, metric volume, or as entered), with sensible rounding. The default is metric weight: grams scale and weigh cleanly, and a line that can't be converted falls back to its entered form with a note.
+- An ingredient bought by the piece can be *shown as a count* (eggs are, from the seed): under metric weight its lines entered as a count read count first with their grams after the name, "3 large eggs (150 g)", since grams alone are awkward for eggs. Display only; a line typed in grams shows as typed.
 
 **Scaling**
 

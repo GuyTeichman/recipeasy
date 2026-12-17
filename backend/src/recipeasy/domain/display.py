@@ -65,6 +65,11 @@ must be the typed form of `quantity` and `unit` (see `ranges`): its numbers are 
   for a sub-recipe line in its sub-recipe's own yield unit ("6 cookies" of 24 cookies, x 1.5 ->
   "9 cookies"): the number is rounded as a count (whole or ½) and the unit kept as typed. Unscaled,
   such a line raises UnknownUnitError: its typed text is still current, so show that.
+- Count first (`display_count_first`): an ingredient bought by the piece (eggs) reads better as a count,
+  so under metric weight a line of it entered as a count shows the count as entered with its grams beside
+  it, "3 large eggs (150 g)". The count is rounded as a count (whole or ½), the grams as any weight, both
+  from the same (scaled) quantity. A line typed in grams or a volume, or whose weight per item is unknown,
+  is not shown count first: the caller shows it as `display_line` does.
 - Servings are whole people, so each end is rounded *down* (``display_servings``), and shown as
   what follows "Serves": 12.5 servings is "12", never 13, since the batch does not make the
   thirteenth. A value within float error of a whole number is that number (6 x 5/6 is 5, not 4).
@@ -95,10 +100,12 @@ from recipeasy.domain.units import (
 )
 
 __all__ = [
+    'CountFirst',
     'DisplayNote',
     'DisplayPreference',
     'DisplayQuantity',
     'DisplayRange',
+    'display_count_first',
     'display_line',
     'display_multiple',
     'display_quantity',
@@ -142,6 +149,14 @@ class DisplayRange:
     high: DisplayQuantity
     text: str  # "4–6 eggs"; one amount when both ends round the same
     note: DisplayNote | None = None  # set when the preference could not be honoured (for both ends)
+
+
+@dataclass(frozen=True)
+class CountFirst:
+    """A counted line shown count first: the count as entered and what it weighs, for "3 large eggs (150 g)"."""
+
+    count: DisplayQuantity | DisplayRange  # as entered: "3", "4½ eggs", "2–3 eggs"
+    weight: DisplayQuantity | DisplayRange  # in grams, rounded as any weight: "150 g", "100–150 g"
 
 
 _KILOGRAM = get_unit('kg')
@@ -269,6 +284,28 @@ def display_line(
     same = low_number == high_number or (low.less_than and low.amount == high.amount)
     text = high.text if same else f'{low_number}\u2013{high.text}'
     return DisplayRange(low=low, high=high, text=text, note=high.note)
+
+
+def display_count_first(line: IngredientLine, *, weight_per_item: float | None) -> CountFirst | None:
+    """A line entered as a count, shown count first with its grams; None when it is no such line.
+
+    None for a line in grams or a volume (shown as entered under metric weight anyway), an unmeasured
+    line, a multiple, a free-text unit, or a count whose weight per item is unknown: the caller then
+    shows it as `display_line` does, with its note.
+    """
+    if line.quantity is None or weight_per_item is None or asks_for_multiple(line):
+        return None
+    bare = line.unit is None or not line.unit.strip()
+    try:
+        unit = _PIECE if bare else get_unit(line.unit)
+    except UnknownUnitError:
+        return None
+    if unit.dimension is not Dimension.COUNT:
+        return None
+    weight = display_line(line, DisplayPreference.METRIC_WEIGHT, weight_per_item=weight_per_item)
+    count = display_line(line, DisplayPreference.AS_ENTERED)
+    assert weight is not None and count is not None  # measured, known count unit: never None
+    return CountFirst(count=count, weight=weight)
 
 
 def display_servings(low: float | None, high: float | None) -> str | None:
