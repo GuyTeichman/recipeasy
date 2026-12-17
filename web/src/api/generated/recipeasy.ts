@@ -34,6 +34,7 @@ import type {
   IngredientIn,
   IngredientOut,
   IngredientReplace,
+  KitchenRegionSetting,
   KitniyotSetting,
   LookupIngredientParams,
   QuantityReadingOut,
@@ -43,6 +44,7 @@ import type {
   RecipeReplace,
   RecipeSummaryOut,
   RecipeView,
+  RegionIn,
   ScaledRecipeOut,
   SearchHitOut,
   SearchRecipesParams,
@@ -2984,6 +2986,120 @@ export function useGetScaledRecipe<
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+export const getSetRecipeRegionUrl = (recipeId: string) => {
+  return `/api/recipes/${recipeId}/region`;
+};
+
+/**
+ * Set a recipe's region by hand (`region_inferred` false), and weigh its counted items in it again.
+ *
+ * Everything else is kept as stored. Confirming an inferred region is setting it to the same one.
+ * @summary Set Recipe Region
+ */
+export const setRecipeRegion = async (
+  recipeId: string,
+  regionIn: RegionIn,
+  options?: RequestInit,
+): Promise<RecipeOut> => {
+  const res = await fetch(getSetRecipeRegionUrl(recipeId), {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(regionIn),
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: RecipeOut; status?: number } = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: RecipeOut = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export const getSetRecipeRegionMutationKey = () => ['setRecipeRegion'] as const;
+
+export const getSetRecipeRegionMutationOptions = <
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof setRecipeRegion>>,
+    TError,
+    SetRecipeRegionMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof setRecipeRegion>>,
+  TError,
+  SetRecipeRegionMutationVariables,
+  TContext
+> => {
+  const mutationKey = getSetRecipeRegionMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof setRecipeRegion>>,
+    SetRecipeRegionMutationVariables
+  > = (props) => {
+    const { recipeId, data } = props ?? {};
+
+    return setRecipeRegion(recipeId, data, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SetRecipeRegionMutationResult = NonNullable<
+  Awaited<ReturnType<typeof setRecipeRegion>>
+>;
+export type SetRecipeRegionMutationBody = RegionIn;
+export type SetRecipeRegionMutationError = globalThis.Error & {
+  info?: ErrorMessage | HTTPValidationError;
+  status?: number;
+};
+export type SetRecipeRegionMutationVariables = { recipeId: string; data: RegionIn };
+
+/**
+ * Set a recipe's region by hand (`region_inferred` false), and weigh its counted items in it again.
+ *
+ * Everything else is kept as stored. Confirming an inferred region is setting it to the same one.
+ * @summary Set Recipe Region
+ */
+export const useSetRecipeRegion = <
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof setRecipeRegion>>,
+      TError,
+      SetRecipeRegionMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof setRecipeRegion>>,
+  TError,
+  SetRecipeRegionMutationVariables,
+  TContext
+> => {
+  return useMutation(getSetRecipeRegionMutationOptions(options), queryClient);
+};
 
 export const getPutRecipePhotoUrl = (recipeId: string) => {
   return `/api/recipes/${recipeId}/photo`;
@@ -5990,3 +6106,282 @@ export function useSearchRecipes<
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+export const getGetKitchenRegionSettingUrl = () => {
+  return `/api/settings/kitchen-region`;
+};
+
+/**
+ * Read the kitchen region.
+ * @summary Get Kitchen Region Setting
+ */
+export const getKitchenRegionSetting = async (
+  options?: RequestInit,
+): Promise<KitchenRegionSetting> => {
+  const res = await fetch(getGetKitchenRegionSettingUrl(), {
+    ...options,
+    method: 'GET',
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: any; status?: number } = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: KitchenRegionSetting = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export const getGetKitchenRegionSettingQueryKey = () => {
+  const queryKey = [`/api/settings/kitchen-region`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getKitchenRegionSetting>>,
+    globalThis.Error & { info?: unknown; status?: number }
+  >;
+};
+
+export const getGetKitchenRegionSettingQueryOptions = <
+  TData = Awaited<ReturnType<typeof getKitchenRegionSetting>>,
+  TError = globalThis.Error & { info?: unknown; status?: number },
+>(options?: {
+  query?: Partial<
+    UseQueryOptions<Awaited<ReturnType<typeof getKitchenRegionSetting>>, TError, TData>
+  >;
+  fetch?: RequestInit;
+}) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetKitchenRegionSettingQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getKitchenRegionSetting>>> = ({
+    signal,
+  }) => getKitchenRegionSetting({ signal, ...fetchOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getKitchenRegionSetting>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getKitchenRegionSetting>>, TError> };
+};
+
+export type GetKitchenRegionSettingQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getKitchenRegionSetting>>
+>;
+export type GetKitchenRegionSettingQueryError = globalThis.Error & {
+  info?: unknown;
+  status?: number;
+};
+
+/**
+ * Read the kitchen region.
+ * @summary Get Kitchen Region Setting
+ */
+export function useGetKitchenRegionSetting<
+  TData = Awaited<ReturnType<typeof getKitchenRegionSetting>>,
+  TError = globalThis.Error & { info?: unknown; status?: number },
+>(
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getKitchenRegionSetting>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getKitchenRegionSetting>>,
+          TError,
+          Awaited<ReturnType<typeof getKitchenRegionSetting>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getKitchenRegionSetting>>, TError>;
+};
+/**
+ * Read the kitchen region.
+ * @summary Get Kitchen Region Setting
+ */
+export function useGetKitchenRegionSetting<
+  TData = Awaited<ReturnType<typeof getKitchenRegionSetting>>,
+  TError = globalThis.Error & { info?: unknown; status?: number },
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getKitchenRegionSetting>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getKitchenRegionSetting>>,
+          TError,
+          Awaited<ReturnType<typeof getKitchenRegionSetting>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getKitchenRegionSetting>>, TError>;
+};
+/**
+ * Read the kitchen region.
+ * @summary Get Kitchen Region Setting
+ */
+export function useGetKitchenRegionSetting<
+  TData = Awaited<ReturnType<typeof getKitchenRegionSetting>>,
+  TError = globalThis.Error & { info?: unknown; status?: number },
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getKitchenRegionSetting>>, TError, TData>
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getKitchenRegionSetting>>, TError>;
+};
+/**
+ * Read the kitchen region.
+ * @summary Get Kitchen Region Setting
+ */
+export function useGetKitchenRegionSetting<
+  TData = Awaited<ReturnType<typeof getKitchenRegionSetting>>,
+  TError = globalThis.Error & { info?: unknown; status?: number },
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getKitchenRegionSetting>>, TError, TData>
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getKitchenRegionSetting>>, TError>;
+} {
+  const queryOptions = getGetKitchenRegionSettingQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getKitchenRegionSetting>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getPutKitchenRegionSettingUrl = () => {
+  return `/api/settings/kitchen-region`;
+};
+
+/**
+ * Set or clear the kitchen region; it changes only how recipes are shown, never what is stored.
+ * @summary Put Kitchen Region Setting
+ */
+export const putKitchenRegionSetting = async (
+  kitchenRegionSetting: KitchenRegionSetting,
+  options?: RequestInit,
+): Promise<KitchenRegionSetting> => {
+  const res = await fetch(getPutKitchenRegionSettingUrl(), {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(kitchenRegionSetting),
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: KitchenRegionSetting; status?: number } =
+      new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: KitchenRegionSetting = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export const getPutKitchenRegionSettingMutationKey = () => ['putKitchenRegionSetting'] as const;
+
+export const getPutKitchenRegionSettingMutationOptions = <
+  TError = globalThis.Error & { info?: HTTPValidationError; status?: number },
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof putKitchenRegionSetting>>,
+    TError,
+    PutKitchenRegionSettingMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof putKitchenRegionSetting>>,
+  TError,
+  PutKitchenRegionSettingMutationVariables,
+  TContext
+> => {
+  const mutationKey = getPutKitchenRegionSettingMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof putKitchenRegionSetting>>,
+    PutKitchenRegionSettingMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return putKitchenRegionSetting(data, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type PutKitchenRegionSettingMutationResult = NonNullable<
+  Awaited<ReturnType<typeof putKitchenRegionSetting>>
+>;
+export type PutKitchenRegionSettingMutationBody = KitchenRegionSetting;
+export type PutKitchenRegionSettingMutationError = globalThis.Error & {
+  info?: HTTPValidationError;
+  status?: number;
+};
+export type PutKitchenRegionSettingMutationVariables = { data: KitchenRegionSetting };
+
+/**
+ * Set or clear the kitchen region; it changes only how recipes are shown, never what is stored.
+ * @summary Put Kitchen Region Setting
+ */
+export const usePutKitchenRegionSetting = <
+  TError = globalThis.Error & { info?: HTTPValidationError; status?: number },
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof putKitchenRegionSetting>>,
+      TError,
+      PutKitchenRegionSettingMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof putKitchenRegionSetting>>,
+  TError,
+  PutKitchenRegionSettingMutationVariables,
+  TContext
+> => {
+  return useMutation(getPutKitchenRegionSettingMutationOptions(options), queryClient);
+};

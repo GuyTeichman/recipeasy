@@ -80,7 +80,7 @@ def test_each_sub_recipes_eggs_are_shown_in_its_own_regions_grams():
     recipes = {CAKE: cake, FROSTING: frosting}
     tree = scale_tree(cake, 1.5, recipes.__getitem__, leavening_ingredient_ids=())
 
-    lines, _, _ = _contents(tree, DisplayPreference.METRIC_WEIGHT, ingredient)
+    lines, _, _ = _contents(tree, DisplayPreference.METRIC_WEIGHT, ingredient, None)
 
     assert text_of(lines, CAKE_EGGS) == ('270 g', None)  # 3 x 1.5 = 4.5 EU large eggs x 60 g
     sub_lines = next(line for line in lines if line.id == CAKE_FROSTING).sub_recipe.lines
@@ -92,6 +92,6 @@ def test_eggs_in_a_recipe_with_no_region_are_shown_as_typed_with_the_region_unkn
     omelette = saved(Recipe(id=uid(40), title='Omelette', lines=(large_eggs(uid(41), 2),)))
     tree = scale_tree(omelette, 1, {}.__getitem__, leavening_ingredient_ids=())
 
-    lines, _, _ = _contents(tree, DisplayPreference.METRIC_WEIGHT, ingredient)
+    lines, _, _ = _contents(tree, DisplayPreference.METRIC_WEIGHT, ingredient, None)
 
     assert text_of(lines, uid(41)) == ('2 eggs', DisplayNote.REGION_UNKNOWN)

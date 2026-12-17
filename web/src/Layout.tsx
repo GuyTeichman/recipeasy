@@ -13,6 +13,7 @@ export function Layout() {
             Recipes
           </NavLink>
           <NavLink to="/search">Search</NavLink>
+          <NavLink to="/settings">Settings</NavLink>
         </nav>
       </header>
       <main className="page">

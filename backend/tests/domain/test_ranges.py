@@ -9,7 +9,9 @@ import time
 import pytest
 
 from recipeasy.domain.ranges import (
+    LeadingAmount,
     QuantityTextError,
+    leading_amount,
     quantity_from_text,
     quantity_text_problem,
     range_low_end,
@@ -167,6 +169,31 @@ def test_unclosed_bracket_with_a_long_run_of_spaces_is_read_in_linear_time():
     started = time.perf_counter()
     assert quantity_text_problem(text, 1, 'g') is None
     assert time.perf_counter() - started < 0.5  # about 2 ms when linear; quadratic took minutes
+
+
+@pytest.mark.parametrize(
+    ('text', 'expected'),
+    [
+        ('2-3 cups', LeadingAmount(3, None)),  # "2-3" ends at index 3
+        ('250g-300g flour', LeadingAmount(8, 'g')),  # "300" spans 5-7; the low end's unit word is kept apart
+        ('1 cup - 2 cups', LeadingAmount(9, 'cup')),
+        ('2 1/2 cups', LeadingAmount(5, None)),  # trailing spaces are not part of the amount
+        ('1-1/2 tsp', LeadingAmount(5, None)),  # one and a half, not a range
+        ('300g', LeadingAmount(3, None)),
+        ('1 to 2 eggs', LeadingAmount(6, None)),
+        ('\u00bd tsp', LeadingAmount(1, None)),
+        ('flour', None),
+    ],
+)
+def test_leading_amount_says_where_the_typed_amount_ends(text, expected):
+    assert leading_amount(text) == expected
+
+
+def test_a_long_run_of_digits_is_read_in_linear_time():
+    # An unanchored "digits-digits/digits" search restarted inside every run of digits: quadratic.
+    started = time.perf_counter()
+    assert range_low_end('1' * 50_000) is None
+    assert time.perf_counter() - started < 0.5  # a few ms when linear; quadratic took seconds
 
 
 def test_words_after_the_leading_number():
