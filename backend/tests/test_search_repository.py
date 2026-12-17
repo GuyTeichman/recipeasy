@@ -10,8 +10,8 @@ from dataclasses import replace
 
 import pytest
 
-from recipeasy.domain.catalogue import Ingredient, Tag
-from recipeasy.domain.derived_tags import TAG_KEYS
+from recipeasy.domain.catalogue import Ingredient, IngredientCategory, Tag
+from recipeasy.domain.derived_tags import FLAG_KEYS, TAG_KEYS
 from recipeasy.domain.patch import AddTag, RemoveLine, ReplaceStep, RescaleLine, StepBody
 from recipeasy.domain.recipe import IngredientLine, Recipe, Step
 from recipeasy.domain.variant import Variant
@@ -325,3 +325,77 @@ def test_the_index_matches_the_table_after_saves_and_rebuilds(conn):
     conn.execute("INSERT INTO resolved_fts (resolved_fts, rank) VALUES ('integrity-check', 1)")
     assert found(conn, 'bakewell') == [('Bakewell pudding', None), ('Bakewell pudding', 'Cherry')]
     assert found(conn, 'tart') == []
+
+
+# ---- filters (#37) on rows whose contents are uncertain ----
+
+
+def classified(conn, name, *yes) -> Ingredient:
+    """An ingredient with every flag recorded: the named ones yes, the rest no."""
+    return ingredient(conn, name, flags={key: key in yes for key in FLAG_KEYS})
+
+
+def filtered(conn, query='', **filters) -> list[tuple[str, str | None]]:
+    """The hits for `query` under these filters, in order, as (title, variant name)."""
+    return [(hit.title, hit.variant_name) for hit in search.search(conn, query, search.Filters(**filters))]
+
+
+def test_a_variant_needing_review_matches_no_derived_tag_and_no_exclusion(conn):
+    oats = classified(conn, 'Porridge oats')
+    sugar_line = grams(classified(conn, 'Light muscovado'))
+    peanuts = classified(conn, 'Salted peanuts', 'peanut')
+    flapjack = create(conn, 'Flapjacks', [sugar_line, grams(oats)])
+    create_variant(conn, flapjack, 'Less sweet', [RescaleLine(op='rescale_line', line_id=sugar_line.id, factor=0.5)])
+    # Every flag recorded no: both rows read vegan yes and use no peanuts, until the base drops the sugar line.
+    assert filtered(conn, derived=('vegan',)) == [('Flapjacks', None), ('Flapjacks', 'Less sweet')]
+    update(conn, flapjack, lines=(flapjack.lines[1],))  # the rescale is stale: the variant needs review
+
+    # Its derived tags are hidden, so it reads vegan nowhere (rule 7), and its contents are uncertain, so
+    # no exclusion may claim it is free of anything.
+    assert filtered(conn, derived=('vegan',)) == [('Flapjacks', None)]
+    assert filtered(conn, exclude_ingredients=(peanuts.id,)) == [('Flapjacks', None)]
+    nuts = catalogue.create_category(conn, IngredientCategory(new_id(), 'Test legumes'))
+    assert filtered(conn, exclude_categories=(nuts.id,)) == [('Flapjacks', None)]
+    # What it does hold still counts towards an inclusion, and so do its tags and times.
+    assert filtered(conn, ingredients=(oats.id,)) == [('Flapjacks', None), ('Flapjacks', 'Less sweet')]
+
+
+def test_an_unreadable_variant_matches_only_by_its_names_and_no_filter(conn):
+    oats = classified(conn, 'Pinhead oats')
+    porridge = create(
+        conn, 'Porridge', [grams(oats)], tags=(Tag(new_id(), 'Breakfast', 'type'),), work_time_s=600, complexity=1
+    )
+    breakfast = porridge.tags[0]
+    future = create_variant(conn, porridge, 'Overnight')
+    conn.execute(
+        'UPDATE variant SET format_version = 2, operations = ? WHERE id = ?', ('[{"op": "rename"}]', future.id)
+    )  # as a newer Recipeasy would write it
+    resolved.rebuild_all(conn)
+    other = catalogue.create_category(conn, IngredientCategory(new_id(), 'Test pulses'))
+    assert set(filtered(conn, 'porridge')) == {('Porridge', None), ('Porridge', 'Overnight')}
+
+    # Nothing is known of what it holds, its tags or its times: no filter of any kind matches it.
+    for filters in (
+        {'tags': (breakfast.id,)},
+        {'exclude_tags': (breakfast.id,)},
+        {'ingredients': (oats.id,)},
+        {'exclude_ingredients': (oats.id,)},
+        {'exclude_categories': (other.id,)},
+        {'derived': ('vegan',)},
+        {'max_work_time_s': 600},
+        {'max_complexity': 10},
+    ):
+        assert ('Porridge', 'Overnight') not in filtered(conn, 'porridge', **filters), filters
+    assert filtered(conn, 'porridge', exclude_categories=(other.id,)) == [('Porridge', None)]
+
+
+def test_a_recipe_with_nothing_written_down_passes_no_exclusion(conn):
+    # Its contents are unknown, not empty: no exclusion may claim it is free of anything.
+    nuts = classified(conn, 'Test cobnuts', 'tree_nut')
+    category = catalogue.create_category(conn, IngredientCategory(new_id(), 'Test seeds'))
+    empty = create(conn, 'Birthday cake')
+    create(conn, 'Cake stand', [batches(empty)])  # only an empty sub-recipe: nothing known either
+    create(conn, 'Shortbread', [grams(classified(conn, 'Test rice flour'))])
+    assert filtered(conn) == [('Birthday cake', None), ('Cake stand', None), ('Shortbread', None)]
+    assert filtered(conn, exclude_ingredients=(nuts.id,)) == [('Shortbread', None)]
+    assert filtered(conn, exclude_categories=(category.id,)) == [('Shortbread', None)]

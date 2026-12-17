@@ -2419,7 +2419,7 @@
           "search"
         ],
         "summary": "Search Recipes",
-        "description": "Search every base recipe and variant by title, tags, ingredients (through sub-recipes), notes and steps.\n\nBest matches first, weighted towards title matches, then tags, ingredients, and notes or steps.",
+        "description": "Search every base recipe and variant by title, tags, ingredients (through sub-recipes), notes and steps.\n\nBest matches first, weighted towards title matches, then tags, ingredients, and notes or steps. The filters\nnarrow the hits, with or without words; a recipe that could not be resolved matches none of them. 422 for an\nid that names nothing.",
         "operationId": "search_recipes",
         "parameters": [
           {
@@ -2434,6 +2434,181 @@
               "title": "Q"
             },
             "description": "Words to find, each as the start of a word, all of them; accents, case and Hebrew vowel points are ignored. Empty, or with no letters or digits: every recipe and variant, by title"
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "maxItems": 50,
+              "description": "Manual tag ids it must have, every one",
+              "default": [],
+              "title": "Tag"
+            },
+            "description": "Manual tag ids it must have, every one"
+          },
+          {
+            "name": "exclude_tag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "maxItems": 50,
+              "description": "Manual tag ids it must not have, any of them",
+              "default": [],
+              "title": "Exclude Tag"
+            },
+            "description": "Manual tag ids it must not have, any of them"
+          },
+          {
+            "name": "derived",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "vegetarian",
+                  "pescatarian",
+                  "vegan",
+                  "gluten_free",
+                  "dairy_free",
+                  "egg_free",
+                  "peanut_free",
+                  "tree_nut_free",
+                  "soy_free",
+                  "sesame_free",
+                  "fish_free",
+                  "shellfish_free",
+                  "alcohol_free",
+                  "kosher",
+                  "kosher_for_passover",
+                  "halal"
+                ],
+                "type": "string"
+              },
+              "maxItems": 50,
+              "description": "Derived tags that must each read yes; unknown never matches, nor does a recipe whose derived tags are hidden",
+              "default": [],
+              "title": "Derived"
+            },
+            "description": "Derived tags that must each read yes; unknown never matches, nor does a recipe whose derived tags are hidden"
+          },
+          {
+            "name": "ingredient",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "maxItems": 50,
+              "description": "Ingredient ids it must use, every one, anywhere in its tree (optional lines count)",
+              "default": [],
+              "title": "Ingredient"
+            },
+            "description": "Ingredient ids it must use, every one, anywhere in its tree (optional lines count)"
+          },
+          {
+            "name": "exclude_ingredient",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "maxItems": 50,
+              "description": "Ingredient ids it must not use anywhere in its tree, optional lines included. A recipe whose derived tags are hidden (a patch in its tree needs review) never passes: its contents are uncertain",
+              "default": [],
+              "title": "Exclude Ingredient"
+            },
+            "description": "Ingredient ids it must not use anywhere in its tree, optional lines included. A recipe whose derived tags are hidden (a patch in its tree needs review) never passes: its contents are uncertain"
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "maxItems": 50,
+              "description": "Ingredient category ids: for each, it uses an ingredient in it or in a category under it",
+              "default": [],
+              "title": "Category"
+            },
+            "description": "Ingredient category ids: for each, it uses an ingredient in it or in a category under it"
+          },
+          {
+            "name": "exclude_category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "maxItems": 50,
+              "description": "Ingredient category ids: it uses no ingredient in any of them or under them, as for exclusions",
+              "default": [],
+              "title": "Exclude Category"
+            },
+            "description": "Ingredient category ids: it uses no ingredient in any of them or under them, as for exclusions"
+          },
+          {
+            "name": "max_work_time_s",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 31622400,
+              "minimum": 0,
+              "description": "Work time at most this; none recorded never passes",
+              "title": "Max Work Time S"
+            },
+            "description": "Work time at most this; none recorded never passes"
+          },
+          {
+            "name": "max_total_time_s",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 31622400,
+              "minimum": 0,
+              "description": "Total time at most this; none recorded never passes",
+              "title": "Max Total Time S"
+            },
+            "description": "Total time at most this; none recorded never passes"
+          },
+          {
+            "name": "max_complexity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 10,
+              "minimum": 1,
+              "description": "Complexity at most this; none recorded never passes",
+              "title": "Max Complexity"
+            },
+            "description": "Complexity at most this; none recorded never passes"
           }
         ],
         "responses": {
