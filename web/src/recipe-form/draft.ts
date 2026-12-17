@@ -6,6 +6,7 @@
 import type {
   ItemSize,
   RecipeOut,
+  RecipeOutRegion,
   RecipeReplace,
   TagInKind,
   UnitOut,
@@ -90,6 +91,13 @@ export interface RecipeDraft {
   measuredWeight: string;
   source: string;
   notes: string;
+  /**
+   * Where the recipe's text comes from (what its egg sizes mean), and whether the app inferred it.
+   * The form has no input for them yet: they are sent back as they were read, so a save never
+   * clears them.
+   */
+  region: RecipeOutRegion;
+  regionInferred: boolean;
   lines: LineDraft[];
   steps: StepDraft[];
   tags: TagDraft[];
@@ -170,6 +178,8 @@ export function emptyDraft(): RecipeDraft {
     measuredWeight: '',
     source: '',
     notes: '',
+    region: null,
+    regionInferred: false,
     lines: [],
     steps: [],
     tags: [],
@@ -203,6 +213,8 @@ export function draftFromRecipe(
     measuredWeight: number(recipe.measured_weight_g),
     source: text(recipe.source),
     notes: text(recipe.notes),
+    region: recipe.region,
+    regionInferred: recipe.region_inferred,
     lines: recipe.lines.map((line) => {
       // A line saved without typed text (by the API) shows an empty amount, and keeps sending its
       // stored quantity until the user types one; the form never invents text it was not given.
@@ -477,6 +489,8 @@ export function toRequest(draft: RecipeDraft): RecipeReplace {
     measured_weight_g: parseNumber(draft.measuredWeight),
     source: orNull(draft.source),
     notes: orNull(draft.notes),
+    region: draft.region,
+    region_inferred: draft.regionInferred,
     lines: draft.lines.map((line) => ({
       ...(line.id !== undefined && { id: line.id }),
       group_label: orNull(line.groupLabel),

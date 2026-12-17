@@ -73,6 +73,8 @@ def replace_body(recipe, **changes):
             'measured_weight_g',
             'source',
             'notes',
+            'region',
+            'region_inferred',
         )
     }
     body |= {'lines': lines, 'steps': steps, 'tags': [{'name': t['name'], 'kind': t['kind']} for t in recipe['tags']]}

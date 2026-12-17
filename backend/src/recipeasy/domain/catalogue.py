@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from types import MappingProxyType
+from typing import Literal, get_args
 
 from recipeasy.domain.names import name_key
 
@@ -21,8 +22,10 @@ class ItemSize(StrEnum):
 # Where a recipe's text comes from ('us', 'eu'), which says what its sizes mean: a US large egg is
 # 50 g, an EU large one 60 g. None is unknown for a recipe, and "the same everywhere" for a weight.
 Region = str
-# The regions there are weights for. One place, so the region table (#67, PR 2) can supply them later.
-REGIONS: frozenset[Region] = frozenset({'us', 'eu'})
+# The known regions: the rows of the `region` table (migration 0009), which tests/test_region_schema.py
+# checks this against. Adding a region is a migration inserting its row, plus a key here.
+RegionKey = Literal['us', 'eu']
+REGIONS: frozenset[Region] = frozenset(get_args(RegionKey))
 
 
 class UnknownWeight(StrEnum):

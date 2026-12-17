@@ -95,6 +95,8 @@ RECIPES: list[RecipeSpec] = [
         # a free-text unit, a photo, and every metadata field.
         'title': 'Lemon thyme drizzle loaf',
         'description': 'A tender lemon loaf soaked in a thyme-scented sugar drizzle.',
+        # Written with EU eggs: its 3 medium eggs weigh 3 x 51 g.
+        'region': 'eu',
         'yield_quantity': 10,
         'yield_unit': 'slices',
         'work_time_s': 25 * 60,
@@ -197,6 +199,8 @@ RECIPES: list[RecipeSpec] = [
     {
         # Ranges, sized counted items, a yield label instead of a quantity.
         'title': 'Cocoa breakfast pancakes',
+        # Written with US eggs: its 2 large eggs weigh 2 x 50 g. (Lemon curd has no region: its eggs have no grams.)
+        'region': 'us',
         'description': 'Thick cocoa pancakes, not too sweet.',
         'yield_label': 'about 10 pancakes',
         'servings_low': 4,

@@ -47,6 +47,8 @@ def put_body(recipe, **changes):
         'measured_weight_g',
         'source',
         'notes',
+        'region',
+        'region_inferred',
     )
     return {key: recipe[key] for key in keys} | {'lines': [], 'steps': [], 'tags': []} | changes
 

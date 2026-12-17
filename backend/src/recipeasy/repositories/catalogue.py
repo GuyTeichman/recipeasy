@@ -111,20 +111,17 @@ def _ingredient_values(ingredient: Ingredient) -> tuple:
 
 
 def _insert_owned_rows(conn: sqlite3.Connection, ingredient: Ingredient) -> None:
-    """Insert the aliases, item weights and flags of an ingredient whose own row exists.
-
-    ValueError for a regional item weight: the schema has no region column yet (#67), and dropping
-    the weight's region would store it as holding everywhere.
-    """
-    if any(region is not None for _, region in ingredient.item_weights):
-        raise ValueError(f'regional item weights cannot be stored yet ({ingredient.name!r})')
+    """Insert the aliases, item weights (each with its region or none) and flags of an ingredient already stored."""
     conn.executemany(
         'INSERT INTO ingredient_alias (alias_key, alias, ingredient_id) VALUES (?, ?, ?)',
         [(name_key(alias), alias, ingredient.id) for alias in ingredient.aliases],
     )
     conn.executemany(
-        'INSERT INTO ingredient_item_weight (ingredient_id, size, weight_g, source) VALUES (?, ?, ?, ?)',
-        [(ingredient.id, size.value, w.weight_g, w.source) for (size, _), w in ingredient.item_weights.items()],
+        'INSERT INTO ingredient_item_weight (ingredient_id, size, region, weight_g, source) VALUES (?, ?, ?, ?, ?)',
+        [
+            (ingredient.id, size.value, region, w.weight_g, w.source)
+            for (size, region), w in ingredient.item_weights.items()
+        ],
     )
     # Only recorded values become rows; an unknown flag has no row (rule 7).
     conn.executemany(
@@ -180,7 +177,9 @@ def _load_ingredients(conn: sqlite3.Connection, where: str, params: tuple) -> li
         return []
     ids = [row['id'] for row in rows]
     aliases = _group(conn, 'SELECT ingredient_id, alias FROM ingredient_alias', ids, 'ORDER BY rowid')
-    weights = _group(conn, 'SELECT ingredient_id, size, weight_g, source FROM ingredient_item_weight', ids)
+    weights = _group(
+        conn, 'SELECT ingredient_id, size, region, weight_g, source FROM ingredient_item_weight', ids, 'ORDER BY rowid'
+    )
     flags = _group(conn, 'SELECT ingredient_id, flag, value FROM ingredient_flag', ids)
     return [
         Ingredient(
@@ -191,7 +190,8 @@ def _load_ingredients(conn: sqlite3.Connection, where: str, params: tuple) -> li
             density_source=row['density_source'],
             default_item_size=row['default_item_size'],
             item_weights={
-                ItemSize(w['size']): ItemWeight(w['weight_g'], w['source']) for w in weights.get(row['id'], [])
+                (ItemSize(w['size']), w['region']): ItemWeight(w['weight_g'], w['source'])
+                for w in weights.get(row['id'], [])
             },
             aliases=tuple(a['alias'] for a in aliases.get(row['id'], [])),
             flags={f['flag']: f['value'] == 'yes' for f in flags.get(row['id'], [])},

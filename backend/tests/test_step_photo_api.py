@@ -33,6 +33,8 @@ EDITABLE = (
     'measured_weight_g',
     'source',
     'notes',
+    'region',
+    'region_inferred',
 )
 
 

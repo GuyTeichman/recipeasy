@@ -8,7 +8,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from recipeasy.api.deps import Connection
 from recipeasy.api.errors import CONFLICT, NOT_FOUND
-from recipeasy.domain.catalogue import Ingredient, IngredientCategory, ItemSize, ItemWeight
+from recipeasy.domain.catalogue import Ingredient, IngredientCategory, ItemSize, ItemWeight, Region, RegionKey
 from recipeasy.domain.errors import NotFoundError
 from recipeasy.domain.names import name_key
 from recipeasy.repositories import catalogue as repo
@@ -26,6 +26,13 @@ def _not_blank(value: str) -> str:
 
 Name = Annotated[str, AfterValidator(_not_blank)]
 Id = Annotated[str, Field(description='A lowercase uuid')]
+
+
+ITEM_WEIGHTS = 'Grams per item by size, the same in every region; a size missing here and below has an unknown weight'
+REGIONAL_ITEM_WEIGHTS = (
+    "Grams per item by region ('us', 'eu'), then size: a US large egg is 50 g, an EU one 60 g. A recipe's counted "
+    "items take its region's weight, else the one in `item_weights`; never another region's"
+)
 
 
 class ItemWeightModel(BaseModel):
@@ -48,8 +55,9 @@ class IngredientIn(BaseModel):
     density_g_per_ml: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     density_source: str | None = None
     default_item_size: ItemSize | None = Field(default=None, description='Size a line with no size means')
-    item_weights: dict[ItemSize, ItemWeightModel] = Field(
-        default_factory=dict, description='Grams per item, by size; a missing size has an unknown weight'
+    item_weights: dict[ItemSize, ItemWeightModel] = Field(default_factory=dict, description=ITEM_WEIGHTS)
+    regional_item_weights: dict[RegionKey, dict[ItemSize, ItemWeightModel]] = Field(
+        default_factory=dict, description=REGIONAL_ITEM_WEIGHTS
     )
     flags: dict[str, bool] = Field(
         default_factory=dict, description='Diet/allergen flags recorded as yes (true) or no (false); absent = unknown'
@@ -66,7 +74,12 @@ class IngredientIn(BaseModel):
             density_g_per_ml=self.density_g_per_ml,
             density_source=self.density_source,
             default_item_size=self.default_item_size,
-            item_weights={size: ItemWeight(w.weight_g, w.source) for size, w in self.item_weights.items()},
+            item_weights={(size, None): ItemWeight(w.weight_g, w.source) for size, w in self.item_weights.items()}
+            | {
+                (size, region): ItemWeight(w.weight_g, w.source)
+                for region, sizes in self.regional_item_weights.items()
+                for size, w in sizes.items()
+            },
             flags=self.flags,
             leavening=self.leavening,
         )
@@ -84,7 +97,8 @@ class IngredientReplace(IngredientIn):
     density_g_per_ml: float | None = Field(gt=0, allow_inf_nan=False)
     density_source: str | None
     default_item_size: ItemSize | None
-    item_weights: dict[ItemSize, ItemWeightModel]
+    item_weights: dict[ItemSize, ItemWeightModel] = Field(description=ITEM_WEIGHTS)
+    regional_item_weights: dict[RegionKey, dict[ItemSize, ItemWeightModel]] = Field(description=REGIONAL_ITEM_WEIGHTS)
     flags: dict[str, bool]
     leavening: bool
 
@@ -105,15 +119,24 @@ class IngredientOut(IngredientReplace):
             density_g_per_ml=ingredient.density_g_per_ml,
             density_source=ingredient.density_source,
             default_item_size=ingredient.default_item_size,
-            # Region-free weights only: regional ones (#67) get their own field once they are stored.
-            item_weights={
-                size: ItemWeightModel(weight_g=w.weight_g, source=w.source)
-                for (size, region), w in ingredient.item_weights.items()
-                if region is None
+            item_weights=_weights_of(ingredient, None),
+            regional_item_weights={
+                region: weights
+                for region in sorted({region for _, region in ingredient.item_weights if region is not None})
+                if (weights := _weights_of(ingredient, region))
             },
             flags=dict(ingredient.flags),
             leavening=ingredient.leavening,
         )
+
+
+def _weights_of(ingredient: Ingredient, region: Region | None) -> dict[ItemSize, ItemWeightModel]:
+    """The ingredient's weights recorded for `region` (None: for every region), by size."""
+    return {
+        size: ItemWeightModel(weight_g=w.weight_g, source=w.source)
+        for (size, weight_region), w in ingredient.item_weights.items()
+        if weight_region == region
+    }
 
 
 class CategoryIn(BaseModel):

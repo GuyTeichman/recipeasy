@@ -13,7 +13,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validat
 from recipeasy import photos
 from recipeasy.api.deps import Connection, DataDir
 from recipeasy.api.errors import CONFLICT, NOT_FOUND, TOO_LARGE, UNSUPPORTED
-from recipeasy.domain.catalogue import ItemSize, Tag
+from recipeasy.domain.catalogue import ItemSize, RegionKey, Tag
 from recipeasy.domain.display import whole_servings
 from recipeasy.domain.errors import InvalidFieldError, NotFoundError
 from recipeasy.domain.names import name_key
@@ -55,6 +55,11 @@ Complexity = Annotated[int, Field(ge=1, le=10)]
 # Far past any kitchen, and the same bound a variant's set_meta has; keeps an INTEGER column from overflowing.
 MAX_SERVINGS = 10_000
 Servings = Annotated[int, Field(ge=1, le=MAX_SERVINGS)]
+REGION = (
+    "Where the recipe's text comes from, which says what its item sizes mean (a US large egg is 50 g, an EU one "
+    "60 g): 'us', or 'eu' (EU and UK). Null when unknown: counted items whose weight depends on it then have no grams"
+)
+REGION_INFERRED = 'True when the app inferred `region` from the recipe; false when the cook set it'
 SERVINGS_LOW = 'How many it serves; alone it is one number ("Serves 8"), with `servings_high` a range'
 SERVINGS_HIGH = 'The high end of a range ("Serves 8-10"); needs `servings_low`, and is at least it'
 MEASURED_WEIGHT = (
@@ -327,6 +332,8 @@ class RecipeIn(BaseModel):
     measured_weight_g: Amount | None = Field(default=None, description=MEASURED_WEIGHT)
     source: str | None = None
     notes: str | None = None
+    region: RegionKey | None = Field(default=None, description=REGION)
+    region_inferred: bool = Field(default=False, description=REGION_INFERRED)
     lines: list[LineIn] = Field(default_factory=list)
     steps: list[StepIn] = Field(default_factory=list)
     tags: list[TagIn] = Field(default_factory=list)
@@ -392,6 +399,8 @@ class RecipeIn(BaseModel):
             measured_weight_g=self.measured_weight_g,
             source=self.source,
             notes=self.notes,
+            region=self.region,
+            region_inferred=self.region_inferred,
             lines=lines,
             steps=steps,
             tags=tuple(Tag(str(uuid.uuid4()), tag.name, tag.kind) for tag in self.tags),
@@ -462,6 +471,8 @@ class RecipeReplace(RecipeIn):
     measured_weight_g: Amount | None
     source: str | None
     notes: str | None
+    region: RegionKey | None = Field(description=REGION)
+    region_inferred: bool = Field(description=REGION_INFERRED)
     lines: list[LineReplace]
     steps: list[StepReplace]
     tags: list[TagIn]
@@ -483,6 +494,8 @@ class RecipeSummaryOut(BaseModel):
     servings_low: int | None = Field(description=SERVINGS_LOW)
     servings_high: int | None = Field(description=SERVINGS_HIGH)
     measured_weight_g: float | None = Field(description=MEASURED_WEIGHT)
+    region: RegionKey | None = Field(description=REGION)
+    region_inferred: bool = Field(description=REGION_INFERRED)
     photo_url: str | None = Field(
         description='Where to GET the photo, null when there is none; the query changes with each upload, '
         'so a cached copy is never shown for a new photo'

@@ -52,6 +52,8 @@ function shortbread(): RecipeOut {
     servings_low: 6,
     servings_high: 8,
     measured_weight_g: 450,
+    region: null,
+    region_inferred: false,
     photo_url: null,
     warnings: [],
     tags: [{ id: 't-biscuit', name: 'Biscuit', kind: 'type' }],

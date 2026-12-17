@@ -286,8 +286,10 @@ export interface IngredientIn {
   density_source?: string | null;
   /** Size a line with no size means */
   default_item_size?: ItemSize | null;
-  /** Grams per item, by size; a missing size has an unknown weight */
+  /** Grams per item by size, the same in every region; a size missing here and below has an unknown weight */
   item_weights?: Partial<Record<ItemSize, ItemWeightModel>>;
+  /** Grams per item by region ('us', 'eu'), then size: a US large egg is 50 g, an EU one 60 g. A recipe's counted items take its region's weight, else the one in `item_weights`; never another region's */
+  regional_item_weights?: Partial<Record<'us' | 'eu', Partial<Record<ItemSize, ItemWeightModel>>>>;
   /** Diet/allergen flags recorded as yes (true) or no (false); absent = unknown */
   flags?: IngredientInFlags;
   leavening?: boolean;
@@ -305,7 +307,10 @@ export interface IngredientOut {
   density_g_per_ml: number | null;
   density_source: string | null;
   default_item_size: ItemSize | null;
+  /** Grams per item by size, the same in every region; a size missing here and below has an unknown weight */
   item_weights: Partial<Record<ItemSize, ItemWeightModel>>;
+  /** Grams per item by region ('us', 'eu'), then size: a US large egg is 50 g, an EU one 60 g. A recipe's counted items take its region's weight, else the one in `item_weights`; never another region's */
+  regional_item_weights: Partial<Record<'us' | 'eu', Partial<Record<ItemSize, ItemWeightModel>>>>;
   flags: IngredientOutFlags;
   leavening: boolean;
   /** A lowercase uuid */
@@ -327,7 +332,10 @@ export interface IngredientReplace {
   density_g_per_ml: number | null;
   density_source: string | null;
   default_item_size: ItemSize | null;
+  /** Grams per item by size, the same in every region; a size missing here and below has an unknown weight */
   item_weights: Partial<Record<ItemSize, ItemWeightModel>>;
+  /** Grams per item by region ('us', 'eu'), then size: a US large egg is 50 g, an EU one 60 g. A recipe's counted items take its region's weight, else the one in `item_weights`; never another region's */
+  regional_item_weights: Partial<Record<'us' | 'eu', Partial<Record<ItemSize, ItemWeightModel>>>>;
   flags: IngredientReplaceFlags;
   leavening: boolean;
 }
@@ -636,6 +644,16 @@ export interface QuantityReadingOut {
   problem: string | null;
 }
 
+/**
+ * Where the recipe's text comes from, which says what its item sizes mean (a US large egg is 50 g, an EU one 60 g): 'us', or 'eu' (EU and UK). Null when unknown: counted items whose weight depends on it then have no grams
+ */
+export type RecipeInRegion = (typeof RecipeInRegion)[keyof typeof RecipeInRegion] | null;
+
+export const RecipeInRegion = {
+  us: 'us',
+  eu: 'eu',
+} as const;
+
 export type StepInTemperatureUnit =
   (typeof StepInTemperatureUnit)[keyof typeof StepInTemperatureUnit] | null;
 
@@ -707,10 +725,24 @@ export interface RecipeIn {
   measured_weight_g?: number | null;
   source?: string | null;
   notes?: string | null;
+  /** Where the recipe's text comes from, which says what its item sizes mean (a US large egg is 50 g, an EU one 60 g): 'us', or 'eu' (EU and UK). Null when unknown: counted items whose weight depends on it then have no grams */
+  region?: RecipeInRegion;
+  /** True when the app inferred `region` from the recipe; false when the cook set it */
+  region_inferred?: boolean;
   lines?: LineIn[];
   steps?: StepIn[];
   tags?: TagIn[];
 }
+
+/**
+ * Where the recipe's text comes from, which says what its item sizes mean (a US large egg is 50 g, an EU one 60 g): 'us', or 'eu' (EU and UK). Null when unknown: counted items whose weight depends on it then have no grams
+ */
+export type RecipeOutRegion = (typeof RecipeOutRegion)[keyof typeof RecipeOutRegion] | null;
+
+export const RecipeOutRegion = {
+  us: 'us',
+  eu: 'eu',
+} as const;
 
 export type TagOutKind = (typeof TagOutKind)[keyof typeof TagOutKind];
 
@@ -794,6 +826,10 @@ export interface RecipeOut {
   servings_high: number | null;
   /** What the whole recipe weighs, in grams. A weight of this recipe asked for by another recipe's line is taken against it when the yield is not a weight ("400 g" of a sponge yielding "2 layers") */
   measured_weight_g: number | null;
+  /** Where the recipe's text comes from, which says what its item sizes mean (a US large egg is 50 g, an EU one 60 g): 'us', or 'eu' (EU and UK). Null when unknown: counted items whose weight depends on it then have no grams */
+  region: RecipeOutRegion;
+  /** True when the app inferred `region` from the recipe; false when the cook set it */
+  region_inferred: boolean;
   /** Where to GET the photo, null when there is none; the query changes with each upload, so a cached copy is never shown for a new photo */
   photo_url: string | null;
   tags: TagOut[];
@@ -806,6 +842,17 @@ export interface RecipeOut {
   /** What saving allowed but a cook should check: portion_overused, on a line or a step whose portions in the method add up to more than the whole */
   warnings: ScalingFlagOut[];
 }
+
+/**
+ * Where the recipe's text comes from, which says what its item sizes mean (a US large egg is 50 g, an EU one 60 g): 'us', or 'eu' (EU and UK). Null when unknown: counted items whose weight depends on it then have no grams
+ */
+export type RecipeReplaceRegion =
+  (typeof RecipeReplaceRegion)[keyof typeof RecipeReplaceRegion] | null;
+
+export const RecipeReplaceRegion = {
+  us: 'us',
+  eu: 'eu',
+} as const;
 
 export type StepReplaceTemperatureUnit =
   (typeof StepReplaceTemperatureUnit)[keyof typeof StepReplaceTemperatureUnit] | null;
@@ -861,10 +908,25 @@ export interface RecipeReplace {
   measured_weight_g: number | null;
   source: string | null;
   notes: string | null;
+  /** Where the recipe's text comes from, which says what its item sizes mean (a US large egg is 50 g, an EU one 60 g): 'us', or 'eu' (EU and UK). Null when unknown: counted items whose weight depends on it then have no grams */
+  region: RecipeReplaceRegion;
+  /** True when the app inferred `region` from the recipe; false when the cook set it */
+  region_inferred: boolean;
   lines: LineReplace[];
   steps: StepReplace[];
   tags: TagIn[];
 }
+
+/**
+ * Where the recipe's text comes from, which says what its item sizes mean (a US large egg is 50 g, an EU one 60 g): 'us', or 'eu' (EU and UK). Null when unknown: counted items whose weight depends on it then have no grams
+ */
+export type RecipeSummaryOutRegion =
+  (typeof RecipeSummaryOutRegion)[keyof typeof RecipeSummaryOutRegion] | null;
+
+export const RecipeSummaryOutRegion = {
+  us: 'us',
+  eu: 'eu',
+} as const;
 
 /**
  * A stored recipe without its lines and steps, for lists.
@@ -887,6 +949,10 @@ export interface RecipeSummaryOut {
   servings_high: number | null;
   /** What the whole recipe weighs, in grams. A weight of this recipe asked for by another recipe's line is taken against it when the yield is not a weight ("400 g" of a sponge yielding "2 layers") */
   measured_weight_g: number | null;
+  /** Where the recipe's text comes from, which says what its item sizes mean (a US large egg is 50 g, an EU one 60 g): 'us', or 'eu' (EU and UK). Null when unknown: counted items whose weight depends on it then have no grams */
+  region: RecipeSummaryOutRegion;
+  /** True when the app inferred `region` from the recipe; false when the cook set it */
+  region_inferred: boolean;
   /** Where to GET the photo, null when there is none; the query changes with each upload, so a cached copy is never shown for a new photo */
   photo_url: string | null;
   tags: TagOut[];

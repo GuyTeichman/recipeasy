@@ -171,8 +171,10 @@ class Recipe:
     tin_size: str | None = None
     # Where the recipe's text comes from ('us', 'eu'), which says what "large" means on its lines: its
     # counted items are weighed with that region's weights. None is unknown. A sub-recipe keeps its own;
-    # a variant has its base's, as no patch operation changes it. Not stored yet (#67).
+    # a variant has its base's, as no patch operation changes it.
     region: Region | None = None
+    # Whether the app inferred the region from the recipe's text (an import, #67) rather than the cook setting it.
+    region_inferred: bool = False
     # How many it serves: low alone is one number ("Serves 8"), low and high a range ("Serves 8-10"). Whole
     # numbers as stored; a scaled recipe holds them multiplied by the factor, which display rounds down
     # (``display.display_servings``), so a fraction is never claimed as a whole serving.

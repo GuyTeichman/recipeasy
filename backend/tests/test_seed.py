@@ -107,10 +107,11 @@ def test_recipe_with_step_inputs_groups_optional_and_free_text_unit(client):
     steps = recipe['steps']
 
     assert {line['group_label'] for line in recipe['lines']} == {'Cake', 'Drizzle'}
-    # 3 medium eggs: counted, sized; 3 × 44 g (the seeded USDA medium-egg weight) = 132 g.
+    # 3 medium eggs: counted, sized, in an EU recipe; 3 × 51 g (the seeded EU medium-egg weight) = 153 g.
+    assert recipe['region'] == 'eu'
     eggs = line_for(recipe, 'Egg')
     assert (eggs['quantity'], eggs['unit'], eggs['item_size']) == (3, None, 'm')
-    assert (eggs['normalised_quantity'], eggs['normalised_unit']) == (132, 'g')
+    assert (eggs['normalised_quantity'], eggs['normalised_unit']) == (153, 'g')
     # "3 lemons": a bare count of a new ingredient with no known weight, so its weight stays unknown.
     lemons = line_for(recipe, 'Lemon')
     assert (lemons['quantity_text'], lemons['quantity'], lemons['unit']) == ('3', 3, None)
@@ -149,10 +150,24 @@ def test_ranges_and_large_eggs(client):
     assert (milk['quantity_text'], milk['quantity'], milk['unit']) == ('250-300 ml', 300, 'ml')
     eggs = line_for(recipe, 'Egg')
     assert (eggs['quantity'], eggs['item_size']) == (2, 'l')
-    assert (eggs['normalised_quantity'], eggs['normalised_unit']) == (100, 'g')  # 2 × 50 g large
+    assert recipe['region'] == 'us'
+    assert (eggs['normalised_quantity'], eggs['normalised_unit']) == (100, 'g')  # 2 × 50 g US large
     syrup = line_for(recipe, 'Maple syrup')
     assert (syrup['quantity_text'], syrup['quantity'], syrup['unit']) == ('2-3 tbsp', 3, 'tbsp')
     assert recipe['yield_label'] == 'about 10 pancakes'
+
+
+def test_a_recipe_with_no_region_has_no_grams_for_its_eggs(client):
+    recipe = recipe_by_title(client, 'Lemon curd')
+    assert (recipe['region'], recipe['region_inferred']) == (None, False)
+    eggs = line_for(recipe, 'Egg')
+    # Which medium egg is meant (US 44 g, EU 51 g) depends on the region: unknown, never guessed.
+    assert (eggs['quantity'], eggs['item_size'], eggs['normalised_quantity'], eggs['normalised_unit']) == (
+        3,
+        'm',
+        None,
+        None,
+    )
 
 
 def test_recipe_built_from_sub_recipes(client):

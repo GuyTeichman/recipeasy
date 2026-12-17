@@ -126,14 +126,6 @@ def test_item_weight_per_size_is_stored_with_its_source(conn):
     assert set(repo.get_ingredient(conn, created.id).item_weights) == {(ItemSize.M, None), (ItemSize.L, None)}
 
 
-def test_a_regional_item_weight_is_refused_until_the_schema_stores_regions(conn):
-    # #67 PR 1: there is no region column yet. Storing an EU weight as region-free would claim it
-    # holds for US recipes too, so it is refused, and nothing is written.
-    with pytest.raises(ValueError, match='regional'):
-        add_ingredient(conn, 'Duck egg', item_weights={(ItemSize.L, 'eu'): ItemWeight(70.0)})
-    assert repo.find_ingredient(conn, 'Duck egg') is None
-
-
 def test_name_is_stored_as_typed_with_its_name_key(conn):
     created = add_ingredient(conn, '  Date  Syrup ')
     row = conn.execute('SELECT name, name_key FROM ingredient WHERE id = ?', (created.id,)).fetchone()

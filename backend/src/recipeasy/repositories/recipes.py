@@ -17,7 +17,7 @@ from dataclasses import dataclass, replace
 from typing import NamedTuple
 
 from recipeasy import db
-from recipeasy.domain.catalogue import Tag
+from recipeasy.domain.catalogue import Region, Tag
 from recipeasy.domain.errors import CycleError, InUseError, InvalidFieldError, LimitReachedError, NotFoundError
 from recipeasy.domain.names import name_key
 from recipeasy.domain.patch import Operation, meta_overrides, parse_operations
@@ -51,6 +51,8 @@ _WRITABLE = (
     'measured_weight_g',
     'source',
     'notes',
+    'region',
+    'region_inferred',
 )
 # Without `position`, which is written from the item's place in the recipe's tuple.
 _LINE_COLUMNS = (
@@ -402,20 +404,24 @@ def check_line_references(
         raise InvalidFieldError((*loc, 'ingredient_id'), f'no ingredient with id {line.ingredient_id}')
     if line.sub_recipe_id is not None and not _exists(conn, 'recipe', line.sub_recipe_id):
         raise InvalidFieldError((*loc, 'sub_recipe_id'), f'no recipe with id {line.sub_recipe_id}')
-    _check_line_normalised(conn, line, loc)
+    # A variant's line is weighed in its base's region: no patch operation changes the region.
+    region = conn.execute('SELECT region FROM recipe WHERE id = ?', (recipe_id,)).fetchone()
+    _check_line_normalised(conn, line, loc, region['region'] if region is not None else None)
     _check_cycle(conn, line, recipe_id, recipe_title, variant_id)
     _check_sub_recipe_amount(conn, line, loc)
 
 
 def _check_normalised(conn: sqlite3.Connection, recipe: Recipe) -> None:
     for index, line in enumerate(recipe.lines):
-        _check_line_normalised(conn, line, ('lines', index))
+        _check_line_normalised(conn, line, ('lines', index), recipe.region)
 
 
-def _check_line_normalised(conn: sqlite3.Connection, line: IngredientLine, loc: tuple[str | int, ...]) -> None:
-    """Refuse a quantity too large to express in grams or millilitres: infinity is no amount to store."""
+def _check_line_normalised(
+    conn: sqlite3.Connection, line: IngredientLine, loc: tuple[str | int, ...], region: Region | None
+) -> None:
+    """Refuse a quantity too large to express in grams or millilitres, weighed in `region`: infinity is no amount."""
     ingredient = catalogue.get_ingredient(conn, line.ingredient_id) if line.ingredient_id is not None else None
-    normalised = normalise_line(line, ingredient)
+    normalised = normalise_line(line, ingredient, region=region)
     if normalised is not None and not math.isfinite(normalised.amount):
         amount = f'{line.quantity:g} {line.unit}' if line.unit is not None else f'{line.quantity:g}'
         raise InvalidFieldError((*loc, 'quantity'), f'{amount} is too large to convert to {normalised.unit.name}')
@@ -800,7 +806,7 @@ def _write_contents(conn: sqlite3.Connection, recipe: Recipe) -> None:
         recipe.id,
         'ingredient_line',
         _LINE_COLUMNS,
-        [(line.id, _line_values(conn, line)) for line in recipe.lines],
+        [(line.id, _line_values(conn, line, recipe.region)) for line in recipe.lines],
     )
     _write_rows(conn, recipe.id, 'step', _STEP_COLUMNS, [(step.id, _step_values(step)) for step in recipe.steps])
     for step in recipe.steps:
@@ -849,8 +855,8 @@ def _write_rows(
             )
 
 
-def _line_values(conn: sqlite3.Connection, line: IngredientLine) -> tuple:
-    """A line's columns in `_LINE_COLUMNS` order, with its normalised quantity computed now."""
+def _line_values(conn: sqlite3.Connection, line: IngredientLine, region: Region | None) -> tuple:
+    """A line's columns in `_LINE_COLUMNS` order, with its normalised quantity computed now in its recipe's `region`."""
     # Whatever normalised value the caller sent is ignored: it is derived from quantity and unit only.
     ingredient = catalogue.get_ingredient(conn, line.ingredient_id) if line.ingredient_id is not None else None
     return (
@@ -859,7 +865,7 @@ def _line_values(conn: sqlite3.Connection, line: IngredientLine) -> tuple:
         line.quantity,
         line.unit,
         line.item_size,
-        *normalised_columns(line, ingredient),
+        *normalised_columns(line, ingredient, region),
         line.ingredient_id,
         line.sub_recipe_id,
         line.sub_recipe_variant_id,
@@ -929,7 +935,8 @@ def _load_recipes(conn: sqlite3.Connection, where: str, params: tuple) -> list[R
     return [
         Recipe(
             id=row['id'],
-            **{column: row[column] for column in _WRITABLE},
+            **{column: row[column] for column in _WRITABLE if column != 'region_inferred'},
+            region_inferred=bool(row['region_inferred']),
             photo=row['photo'],
             created_at=row['created_at'],
             updated_at=row['updated_at'],
