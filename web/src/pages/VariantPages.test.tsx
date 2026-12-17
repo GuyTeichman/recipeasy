@@ -151,6 +151,7 @@ function baseView(): RecipeView {
     source: null,
     notes: null,
     tags: [{ id: 't-biscuit', name: 'Biscuit', kind: 'type' }],
+    derived_tags: null,
     flags: [],
     lines: [
       lineView('flour', 'Spelt flour', '200 g'),

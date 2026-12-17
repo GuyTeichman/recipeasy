@@ -104,7 +104,7 @@ def test_0009_upgrades_a_version_8_database_and_keeps_its_data(tmp_path):
 def test_only_one_row_per_base_and_per_variant(conn):
     recipe_id = new_id()
     conn.execute("INSERT INTO recipe (id, title) VALUES (?, 'Scone')", (recipe_id,))
-    insert = 'INSERT INTO resolved_recipe (recipe_id, title, derived_tags_hidden) VALUES (?, ?, 0)'
+    insert = 'INSERT INTO resolved_recipe (recipe_id, title, derived_tags_hidden) VALUES (?, ?, 1)'
     conn.execute(insert, (recipe_id, 'Scone'))
     with pytest.raises(sqlite3.IntegrityError):
         conn.execute(insert, (recipe_id, 'Scone'))

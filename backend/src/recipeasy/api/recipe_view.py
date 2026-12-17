@@ -16,6 +16,7 @@ from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, Field
 
 from recipeasy.api.deps import Connection
+from recipeasy.api.derived_tags import DerivedTagsOut
 from recipeasy.api.errors import CONFLICT, NOT_FOUND
 from recipeasy.api.recipes import Id, PortionKind, StepPhotoOut, TagOut, photo_url_of, step_photos_out
 from recipeasy.domain.catalogue import Ingredient, Region
@@ -36,6 +37,7 @@ from recipeasy.domain.variant import Variant
 from recipeasy.repositories import catalogue as catalogue_repo
 from recipeasy.repositories import recipes as repo
 from recipeasy.repositories import resolution as resolution_repo
+from recipeasy.repositories import resolved as resolved_repo
 
 router = APIRouter(prefix='/api', tags=['recipes'])
 
@@ -149,6 +151,10 @@ class RecipeView(BaseModel):
     source: str | None
     notes: str | None
     tags: list[TagOut]
+    derived_tags: DerivedTagsOut | None = Field(
+        description='Diet and allergen tags of the recipe (or variant) as resolved, unscaled; null when hidden '
+        'because a patch in its tree needs review or the tree cannot be resolved'
+    )
     flags: list[FlagReason] = Field(description="Flags on the recipe itself, such as 'tin_size'")
     lines: list[LineView]
     steps: list[StepView]
@@ -226,6 +232,9 @@ def build_view(
         source=scaled.source,
         notes=scaled.notes,
         tags=[TagOut(id=t.id, name=t.name, kind=t.kind) for t in scaled.tags],
+        derived_tags=DerivedTagsOut.from_domain(
+            resolved_repo.derived_tags(conn, recipe.id, None if variant is None else variant.id)
+        ),
         flags=flags,
         lines=lines,
         steps=steps,

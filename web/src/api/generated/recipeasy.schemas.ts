@@ -166,6 +166,77 @@ export interface CategoryReplace {
 }
 
 /**
+ * A derived tag: its label, the flags it reads, and whether it assumes suitably sourced ingredients.
+ */
+export interface DerivedTagDefinitionOut {
+  key: string;
+  label: string;
+  /** The flags it reads; with the kitniyot setting off, Passover omits kitniyot */
+  reads: string[];
+  /** Show the sourcing note beside it (Kosher, Passover, Halal) */
+  assumes_sourcing: boolean;
+}
+
+/**
+ * A diet/allergen flag an ingredient can record as yes or no.
+ */
+export interface FlagOut {
+  key: string;
+  label: string;
+}
+
+/**
+ * What the derived tags are, the flags they read, and the text to show beside them.
+ */
+export interface DerivedTagGuideOut {
+  tags: DerivedTagDefinitionOut[];
+  flags: FlagOut[];
+  disclaimer: string;
+  sourcing_note: string;
+}
+
+export type DerivedTagOutValue = (typeof DerivedTagOutValue)[keyof typeof DerivedTagOutValue];
+
+export const DerivedTagOutValue = {
+  yes: 'yes',
+  no: 'no',
+  unknown: 'unknown',
+} as const;
+
+/**
+ * One derived tag of a recipe: yes, no or unknown.
+ */
+export interface DerivedTagOut {
+  key: string;
+  value: DerivedTagOutValue;
+  /** No only because of optional ingredients ("contains optional tree nuts") */
+  optional_only: boolean;
+}
+
+/**
+ * Meat, dairy, parve, meat and dairy, or unknown
+ */
+export type DerivedTagsOutKosherLabel =
+  (typeof DerivedTagsOutKosherLabel)[keyof typeof DerivedTagsOutKosherLabel];
+
+export const DerivedTagsOutKosherLabel = {
+  meat: 'meat',
+  dairy: 'dairy',
+  parve: 'parve',
+  meat_and_dairy: 'meat_and_dairy',
+  unknown: 'unknown',
+} as const;
+
+/**
+ * Every derived tag of a recipe or variant, in the guide's order, and its kosher label.
+ */
+export interface DerivedTagsOut {
+  tags: DerivedTagOut[];
+  /** Meat, dairy, parve, meat and dairy, or unknown */
+  kosher_label: DerivedTagsOutKosherLabel;
+}
+
+/**
  * What a unit measures; each has one base unit that normalised quantities use.
  */
 export type Dimension = (typeof Dimension)[keyof typeof Dimension];
@@ -342,6 +413,13 @@ export interface IngredientReplace {
   flags: IngredientReplaceFlags;
   leavening: boolean;
   display_as_count: boolean;
+}
+
+/**
+ * Whether Kosher for Passover also excludes kitniyot: on is the Ashkenazi custom, off the Sephardi.
+ */
+export interface KitniyotSetting {
+  on: boolean;
 }
 
 export type LineBodyItemSize = (typeof LineBodyItemSize)[keyof typeof LineBodyItemSize] | null;
@@ -1001,6 +1079,8 @@ export interface RecipeView {
   source: string | null;
   notes: string | null;
   tags: TagOut[];
+  /** Diet and allergen tags of the recipe (or variant) as resolved, unscaled; null when hidden because a patch in its tree needs review or the tree cannot be resolved */
+  derived_tags: DerivedTagsOut | null;
   /** Flags on the recipe itself, such as 'tin_size' */
   flags: FlagReason[];
   lines: LineView[];
@@ -1411,6 +1491,8 @@ export interface VariantView {
   source: string | null;
   notes: string | null;
   tags: TagOut[];
+  /** Diet and allergen tags of the recipe (or variant) as resolved, unscaled; null when hidden because a patch in its tree needs review or the tree cannot be resolved */
+  derived_tags: DerivedTagsOut | null;
   /** Flags on the recipe itself, such as 'tin_size' */
   flags: FlagReason[];
   lines: LineView[];

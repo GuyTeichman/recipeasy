@@ -128,6 +128,7 @@ function layerCake(): RecipeView {
     source: null,
     notes: null,
     tags: [],
+    derived_tags: null,
     flags: [],
     lines: [
       subLine('cake-sponge', '2×', sponge),

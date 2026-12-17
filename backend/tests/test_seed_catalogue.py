@@ -138,10 +138,12 @@ def test_leavening_is_set_on_leavening_agents_only(conn):
     assert leavening == {'Baking soda', 'Baking powder', 'Active dry yeast'}
 
 
-def test_no_flags_are_seeded_so_every_flag_reads_unknown(conn):
-    # The flag list awaits #11; seeding a 'no' would be a claim the data can't support (rule 7).
-    assert conn.execute('SELECT count(*) FROM ingredient_flag').fetchone()[0] == 0
-    assert conn.execute('SELECT count(*) FROM flag').fetchone()[0] == 0
+def test_only_yes_flags_are_seeded_so_no_tag_reads_yes_from_the_seed_alone(conn):
+    # 0010 seeds a few certain yes values (a yes can only make a tag fail); seeding a 'no' would be a claim the
+    # data can't support (rule 7), so every other flag of a seeded ingredient reads unknown.
+    assert conn.execute("SELECT count(*) FROM ingredient_flag WHERE value <> 'yes'").fetchone()[0] == 0
+    assert dict(seeded(conn, 'Butter').flags) == {'dairy': True, 'animal_derived': True}
+    assert dict(seeded(conn, 'Granulated sugar').flags) == {}
 
 
 def test_value_usda_does_not_give_is_left_unknown(conn):

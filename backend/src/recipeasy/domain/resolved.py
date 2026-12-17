@@ -7,13 +7,20 @@ Manual tags are the top recipe's final set (a variant inherits its base's, then 
 tagged "frosting" is not a frosting. Ingredients are flattened through every sub-recipe, so a
 filter or search on the parent sees what its sub-recipes contain.
 
+Derived diet and allergen tags (#35) are computed over the same flattened ingredients, with each
+ingredient's flags, unless the tree's derived tags are hidden (a stale operation anywhere in it): then
+the row has none, never the base's.
+
 A tree that cannot be resolved still gets a row (``problem_row``), holding only its names, so it
 stays findable by title and is never guessed at; derived tags are hidden for it.
 """
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
 
+from recipeasy.domain.catalogue import Ingredient
+from recipeasy.domain.derived_tags import DerivedTags, FlaggedIngredient, derive
 from recipeasy.domain.resolution import ResolvedTree
 
 __all__ = ['Problem', 'ResolvedIngredient', 'ResolvedRow', 'flattened_ingredients', 'problem_row', 'resolved_row']
@@ -45,11 +52,23 @@ class ResolvedRow:
     problem: Problem | None = None
     tag_ids: frozenset[str] = frozenset()
     ingredients: tuple[ResolvedIngredient, ...] = ()
+    derived: DerivedTags | None = None  # None exactly when derived tags are hidden
 
 
-def resolved_row(tree: ResolvedTree, *, variant_name: str | None) -> ResolvedRow:
-    """The row for a resolved base (`variant_name` None) or named variant."""
+def resolved_row(
+    tree: ResolvedTree,
+    *,
+    variant_name: str | None,
+    ingredient: Callable[[str], Ingredient | None],
+    kitniyot: bool,
+) -> ResolvedRow:
+    """The row for a resolved base (`variant_name` None) or named variant, its derived tags read from `ingredient`."""
     recipe = tree.recipe
+    ingredients = flattened_ingredients(tree)
+    derived = None
+    if not tree.derived_tags_hidden:
+        flagged = [FlaggedIngredient(_flags(ingredient, found.ingredient_id), found.optional) for found in ingredients]
+        derived = derive(flagged, kitniyot=kitniyot, complete=_contents_known(tree))
     return ResolvedRow(
         recipe_id=recipe.id,
         variant_id=tree.variant_id,
@@ -60,8 +79,33 @@ def resolved_row(tree: ResolvedTree, *, variant_name: str | None) -> ResolvedRow
         complexity=recipe.complexity,
         derived_tags_hidden=tree.derived_tags_hidden,
         tag_ids=frozenset(tag.id for tag in recipe.tags),
-        ingredients=flattened_ingredients(tree),
+        ingredients=ingredients,
+        derived=derived,
     )
+
+
+def _flags(ingredient: Callable[[str], Ingredient | None], ingredient_id: str) -> dict[str, bool]:
+    found = ingredient(ingredient_id)
+    return {} if found is None else dict(found.flags)  # an ingredient not found: every flag unknown
+
+
+def _contents_known(tree: ResolvedTree) -> bool:
+    """False if some recipe in the tree has no lines, or a sub-recipe line has no resolved node.
+
+    A sub-recipe with no lines is a recipe not yet written down, not one with nothing in it: what it
+    contains is unknown, so no derived tag of a recipe using it may read yes.
+    """
+    nodes = [tree]
+    while nodes:
+        node = nodes.pop()
+        if not node.recipe.lines:
+            return False
+        # Defensive: `resolve` resolves every sub-recipe line or raises, but a line it skipped must not count as empty.
+        resolved_lines = {sub.line_id for sub in node.sub_recipes}
+        if any(line.sub_recipe_id is not None and line.id not in resolved_lines for line in node.recipe.lines):
+            return False
+        nodes.extend(node.sub_recipes)
+    return True
 
 
 def problem_row(
