@@ -727,7 +727,7 @@ export interface RecipeIn {
   notes?: string | null;
   /** Where the recipe's text comes from, which says what its item sizes mean (a US large egg is 50 g, an EU one 60 g): 'us', or 'eu' (EU and UK). Null when unknown: counted items whose weight depends on it then have no grams */
   region?: RecipeInRegion;
-  /** True when the app inferred `region` from the recipe; false when the cook set it. Sent true with a null `region`, it asks the app to infer it on save from the lines' units and the steps' oven temperatures (cups, sticks, °F: US; grams, millilitres, °C: EU/UK); it stays null, still marked inferred, when they disagree or say nothing. A region sent with it is stored as sent */
+  /** True when the app inferred `region` from the recipe; false when the cook set it. Sent true with a null `region`, it asks the app to infer it on save from the lines' units and the steps' oven temperatures (cups, °F: US; grams, millilitres, °C: EU/UK); it stays null, still marked inferred, when they disagree or say nothing. A region sent with it is stored as sent */
   region_inferred?: boolean;
   lines?: LineIn[];
   steps?: StepIn[];
@@ -828,7 +828,7 @@ export interface RecipeOut {
   measured_weight_g: number | null;
   /** Where the recipe's text comes from, which says what its item sizes mean (a US large egg is 50 g, an EU one 60 g): 'us', or 'eu' (EU and UK). Null when unknown: counted items whose weight depends on it then have no grams */
   region: RecipeOutRegion;
-  /** True when the app inferred `region` from the recipe; false when the cook set it. Sent true with a null `region`, it asks the app to infer it on save from the lines' units and the steps' oven temperatures (cups, sticks, °F: US; grams, millilitres, °C: EU/UK); it stays null, still marked inferred, when they disagree or say nothing. A region sent with it is stored as sent */
+  /** True when the app inferred `region` from the recipe; false when the cook set it. Sent true with a null `region`, it asks the app to infer it on save from the lines' units and the steps' oven temperatures (cups, °F: US; grams, millilitres, °C: EU/UK); it stays null, still marked inferred, when they disagree or say nothing. A region sent with it is stored as sent */
   region_inferred: boolean;
   /** Where to GET the photo, null when there is none; the query changes with each upload, so a cached copy is never shown for a new photo */
   photo_url: string | null;
@@ -910,7 +910,7 @@ export interface RecipeReplace {
   notes: string | null;
   /** Where the recipe's text comes from, which says what its item sizes mean (a US large egg is 50 g, an EU one 60 g): 'us', or 'eu' (EU and UK). Null when unknown: counted items whose weight depends on it then have no grams */
   region: RecipeReplaceRegion;
-  /** True when the app inferred `region` from the recipe; false when the cook set it. Sent true with a null `region`, it asks the app to infer it on save from the lines' units and the steps' oven temperatures (cups, sticks, °F: US; grams, millilitres, °C: EU/UK); it stays null, still marked inferred, when they disagree or say nothing. A region sent with it is stored as sent */
+  /** True when the app inferred `region` from the recipe; false when the cook set it. Sent true with a null `region`, it asks the app to infer it on save from the lines' units and the steps' oven temperatures (cups, °F: US; grams, millilitres, °C: EU/UK); it stays null, still marked inferred, when they disagree or say nothing. A region sent with it is stored as sent */
   region_inferred: boolean;
   lines: LineReplace[];
   steps: StepReplace[];
@@ -951,7 +951,7 @@ export interface RecipeSummaryOut {
   measured_weight_g: number | null;
   /** Where the recipe's text comes from, which says what its item sizes mean (a US large egg is 50 g, an EU one 60 g): 'us', or 'eu' (EU and UK). Null when unknown: counted items whose weight depends on it then have no grams */
   region: RecipeSummaryOutRegion;
-  /** True when the app inferred `region` from the recipe; false when the cook set it. Sent true with a null `region`, it asks the app to infer it on save from the lines' units and the steps' oven temperatures (cups, sticks, °F: US; grams, millilitres, °C: EU/UK); it stays null, still marked inferred, when they disagree or say nothing. A region sent with it is stored as sent */
+  /** True when the app inferred `region` from the recipe; false when the cook set it. Sent true with a null `region`, it asks the app to infer it on save from the lines' units and the steps' oven temperatures (cups, °F: US; grams, millilitres, °C: EU/UK); it stays null, still marked inferred, when they disagree or say nothing. A region sent with it is stored as sent */
   region_inferred: boolean;
   /** Where to GET the photo, null when there is none; the query changes with each upload, so a cached copy is never shown for a new photo */
   photo_url: string | null;

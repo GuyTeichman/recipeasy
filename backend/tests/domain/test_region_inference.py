@@ -2,9 +2,10 @@
 
 The plan's §6 cases and decision B, worked out by hand from the rules, not read from the code:
 
-- Strong clues are the units a line is written in and oven temperatures. US: cups, sticks, quarts,
+- Strong clues are the units a line is written in and oven temperatures. US: cups, quarts,
   gallons, °F. EU/UK: metric weights and volumes, UK (imperial) units, °C, gas mark. Neutral: tsp and
-  tbsp (metric recipes use them too), oz, lb, pint and fl oz (older UK recipes use them as well), counts.
+  tbsp (metric recipes use them too), oz, lb, pint and fl oz (older UK recipes use them as well), counts,
+  sticks included ("2 sticks celery" is a count, not only US butter).
 - A line's unit is the one it was typed in: "1 cup (125 g)" is a cup line, whatever it is stored as.
 - Strong clues decide when they all point one way and no clue points the other.
 - Weak clues are ingredient names ("all-purpose flour", "caster sugar"). They decide only when there are
@@ -42,11 +43,12 @@ def eu(text: str, *, weak: bool = False) -> RegionClue:
 
 
 def test_cups_a_stick_and_fahrenheit_are_us():
-    # "2 cups flour, 1 stick butter, bake at 350 °F": three US clues, nothing against them.
+    # "2 cups flour, 1 stick butter, bake at 350 °F": cups and °F, nothing against them. A stick is any
+    # count ("2 sticks celery"), so it says nothing on its own.
     found = infer_region(
         [line('2 cups', 'cup', 2), line('1 stick', 'stick')], [step('Bake at 350 °F until golden.')], ()
     )
-    assert found == RegionInference('us', (us('cups'), us('sticks'), us('°F')))
+    assert found == RegionInference('us', (us('cups'), us('°F')))
 
 
 def test_grams_and_celsius_are_eu():
@@ -81,7 +83,6 @@ def test_eggs_and_teaspoons_say_nothing():
     [
         ('2 cups', 'cup', us('cups')),
         ('1 c.', 'c', us('cups')),
-        ('1 stick', 'stick', us('sticks')),
         ('1 quart', 'quart', us('quarts')),
         ('1 gallon', 'gallon', us('gallons')),
         ('250 g', 'g', eu('grams')),
@@ -113,6 +114,7 @@ def test_a_line_unit_is_a_strong_clue(quantity_text, unit, clue):
         ('4 fl oz', 'fl oz'),
         ('3', None),
         ('2 cloves', 'clove'),
+        ('2 sticks', 'stick'),  # celery, cinnamon: a count, not only US butter
         ('2 sprigs', 'sprigs'),  # free text
         ('2', 'x'),  # a sub-recipe multiple
         ('a pinch', None),
@@ -131,15 +133,21 @@ def test_a_line_saved_without_typed_text_counts_by_its_unit():
     assert infer_region([line(None, 'g', 200)], [], ()) == RegionInference('eu', (eu('grams'),))
 
 
-def test_a_stick_typed_with_grams_in_brackets_is_a_stick():
-    # "1 stick (113 g)" is stored as 113 g (a dual unit); the cook wrote a stick.
-    assert infer_region([line('1 stick (113 g)', 'g', 113)], [], ()) == RegionInference('us', (us('sticks'),))
+def test_a_count_typed_with_grams_in_brackets_is_no_clue():
+    # "1 stick (113 g)" is stored as 113 g (a dual unit); the cook wrote a stick, and the grams don't count.
+    assert infer_region([line('1 stick (113 g)', 'g', 113)], [], ()) == RegionInference(None, ())
+
+
+def test_both_temperature_scales_in_one_step_are_mixed():
+    # "180 °C (350 °F)" is printed for both kinds of reader: it says nothing about where the recipe is from.
+    found = infer_region([line('3', None, 3)], [step('Bake at 180 °C (350 °F).')], ())
+    assert found == RegionInference(None, (eu('°C'), us('°F')))
 
 
 def test_each_clue_is_given_once_in_the_order_found():
-    lines = [line('2 cups', 'cup'), line('1 stick', 'stick'), line('1 cup', 'cup')]
+    lines = [line('2 cups', 'cup'), line('1 quart', 'quart'), line('1 cup', 'cup')]
     found = infer_region(lines, [step('Heat to 350°F.'), step('Bake at 350 °F.', 350, 'F')], ())
-    assert found == RegionInference('us', (us('cups'), us('sticks'), us('°F')))
+    assert found == RegionInference('us', (us('cups'), us('quarts'), us('°F')))
 
 
 def test_us_and_eu_units_together_are_mixed():
@@ -157,6 +165,8 @@ def test_a_temperature_against_the_units_is_mixed():
     [
         ('Bake at 350°F.', us('°F')),
         ('Bake at 350 ° F.', us('°F')),
+        ('Bake at 350 °f.', us('°F')),
+        ('Bake at 160°c fan.', eu('°C')),
         ('Bake at 350 degrees F.', us('°F')),
         ('Bake at 350 degrees Fahrenheit.', us('°F')),
         ('Heat the oven to 350F.', us('°F')),

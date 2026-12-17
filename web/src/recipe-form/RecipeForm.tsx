@@ -955,10 +955,6 @@ export function RecipeForm({
 }
 
 /**
- * A step's "Uses" disclosure. It opens on its own when the step uses something or has an error, and
- * otherwise stays as the user left it: unticking the last item does not snap it shut.
- */
-/**
  * Where the recipe comes from, which says what its egg sizes weigh. Left unknown, saving infers it
  * from the recipe (the server does); an inferred region shows here as unknown, to be confirmed by
  * picking it.
@@ -1006,6 +1002,10 @@ function RegionPicker({
   );
 }
 
+/**
+ * A step's "Uses" disclosure. It opens on its own when the step uses something or has an error, and
+ * otherwise stays as the user left it: unticking the last item does not snap it shut.
+ */
 function StepInputs({
   count,
   hasError,

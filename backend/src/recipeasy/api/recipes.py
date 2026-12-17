@@ -63,7 +63,7 @@ REGION = (
 REGION_INFERRED = (
     'True when the app inferred `region` from the recipe; false when the cook set it. Sent true with a null '
     "`region`, it asks the app to infer it on save from the lines' units and the steps' oven temperatures "
-    '(cups, sticks, °F: US; grams, millilitres, °C: EU/UK); it stays null, still marked inferred, when they '
+    '(cups, °F: US; grams, millilitres, °C: EU/UK); it stays null, still marked inferred, when they '
     'disagree or say nothing. A region sent with it is stored as sent'
 )
 SERVINGS_LOW = 'How many it serves; alone it is one number ("Serves 8"), with `servings_high` a range'

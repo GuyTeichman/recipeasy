@@ -4,10 +4,11 @@ A recipe's region says what its item sizes mean (a US large egg is 50 g, an EU o
 weighs its eggs wrongly. Inference therefore only decides on clues that agree, and otherwise says unknown:
 it never picks a default (rule 7).
 
-- **Strong clues** are a line's unit as typed and an oven temperature. US: cups, sticks, quarts, gallons,
-  °F. EU/UK: metric weights and volumes, UK (imperial) units, °C, gas mark. Teaspoons and tablespoons are
+- **Strong clues** are a line's unit as typed and an oven temperature. US: cups, quarts, gallons, °F.
+  EU/UK: metric weights and volumes, UK (imperial) units, °C, gas mark. Teaspoons and tablespoons are
   neutral (metric recipes use them too), and so are oz, lb, pint and fl oz, which older UK recipes use as
-  well as US ones. A line's unit is the one typed first: "1 cup (125 g)" is a cup, whatever it is stored as.
+  well as US ones, and sticks: a stick is any count ("2 sticks celery", "1 cinnamon stick"), not only butter.
+  A line's unit is the one typed first: "1 cup (125 g)" is a cup, whatever it is stored as.
 - **Weak clues** are ingredient names only one side uses ("all-purpose flour", "caster sugar").
 - Strong clues decide when they all point one way and no clue, strong or weak, points the other. Weak
   clues decide only when there are no strong ones, at least two different ones agree and none disagree.
@@ -50,7 +51,6 @@ class RegionInference:
 # A unit's canonical name (recipeasy.domain.units) -> the clue it gives. Units not listed are neutral.
 _UNIT_CLUES: dict[str, RegionClue] = {
     'us_cup': RegionClue('us', 'cups'),
-    'stick': RegionClue('us', 'sticks'),
     'us_quart': RegionClue('us', 'quarts'),
     'us_gallon': RegionClue('us', 'gallons'),
     'g': RegionClue('eu', 'grams'),
@@ -75,7 +75,7 @@ _DEGREE = '[°º˚]'
 # A temperature scale in a step's text. A bare letter ("350F") needs a three-digit number, which only an
 # oven temperature has: "2 C" is two cups, never two degrees. Case matters for the letters for the same reason.
 _TEMPERATURE = re.compile(
-    rf'{_DEGREE}\s*(?P<degree>[CF])\b'
+    rf'{_DEGREE}\s*(?P<degree>(?i:[CF]))\b'
     r'|(?P<symbol>[\u2103\u2109])'
     r'|\bdeg(?:ree)?s?\.?\s*(?P<word>[CF])\b'
     r'|(?i:\b(?P<name>fahrenheit|celsius|centigrade)\b)'
@@ -157,7 +157,7 @@ def _step_clues(step: Step) -> list[RegionClue]:
         if match['gas']:
             clues.append(_GAS_MARK)
             continue
-        letter = match['degree'] or match['word'] or match['bare']
+        letter = (match['degree'] or match['word'] or match['bare'] or '').upper() or None
         if letter is None:
             letter = _SCALE_LETTER[(match['symbol'] or match['name']).lower()]
         clues.append(_STEP_UNITS[letter])
