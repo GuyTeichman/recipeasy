@@ -21,6 +21,8 @@ class ItemSize(StrEnum):
 # Where a recipe's text comes from ('us', 'eu'), which says what its sizes mean: a US large egg is
 # 50 g, an EU large one 60 g. None is unknown for a recipe, and "the same everywhere" for a weight.
 Region = str
+# The regions there are weights for. One place, so the region table (#67, PR 2) can supply them later.
+REGIONS: frozenset[Region] = frozenset({'us', 'eu'})
 
 
 class UnknownWeight(StrEnum):
@@ -90,7 +92,13 @@ class Ingredient:
         if self.default_item_size is not None:
             object.__setattr__(self, 'default_item_size', ItemSize(self.default_item_size))
         # Read-only copies: the caller's dicts can change later without changing this frozen value.
-        weights = {_weight_key(key): weight for key, weight in self.item_weights.items()}
+        weights: dict[tuple[ItemSize, Region | None], ItemWeight] = {}
+        for key, weight in self.item_weights.items():
+            normalised = _weight_key(key)
+            # L and (L, None) are one row: which weight held would be up to the dict's order.
+            if normalised in weights:
+                raise ValueError(f'item weight {normalised[0].value!r} for region {normalised[1]!r} is given twice')
+            weights[normalised] = weight
         object.__setattr__(self, 'item_weights', MappingProxyType(weights))
         object.__setattr__(self, 'flags', MappingProxyType(dict(self.flags)))
 
@@ -129,10 +137,10 @@ class Ingredient:
 
 
 def _weight_key(key: object) -> tuple[ItemSize, Region | None]:
-    """An item-weight key as (size, region): a bare size is region-free; ValueError for a bad size or blank region."""
+    """An item-weight key as (size, region): a bare size is region-free; ValueError for a bad size or region."""
     size, region = key if isinstance(key, tuple) else (key, None)
-    if region is not None and not region.strip():
-        raise ValueError("an item weight's region must not be blank; use None for every region")
+    if region is not None and region not in REGIONS:
+        raise ValueError(f'unknown region {region!r} for an item weight: use one of {sorted(REGIONS)}, or None for all')
     # ItemSize(...) raises ValueError on an unknown size, so 'medium' cannot slip through.
     return ItemSize(size), region
 

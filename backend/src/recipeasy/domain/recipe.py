@@ -8,7 +8,7 @@ import math
 from dataclasses import dataclass, field, replace
 from typing import Literal
 
-from recipeasy.domain.catalogue import Ingredient, Region, Tag
+from recipeasy.domain.catalogue import REGIONS, Ingredient, Region, Tag
 from recipeasy.domain.errors import InvalidFieldError
 from recipeasy.domain.names import name_key
 from recipeasy.domain.ranges import (
@@ -197,8 +197,11 @@ class Recipe:
         if (self.yield_quantity is None) != (self.yield_unit is None):
             missing = 'yield_unit' if self.yield_unit is None else 'yield_quantity'
             raise InvalidFieldError((missing,), 'yield_quantity and yield_unit must be given together or not at all')
-        if self.region is not None and not self.region.strip():
-            raise InvalidFieldError(('region',), 'region must not be blank; use None when it is unknown')
+        # 'EU' or 'uk' would find no weights and read as a missing weight, never as a wrong region.
+        if self.region is not None and self.region not in REGIONS:
+            raise InvalidFieldError(
+                ('region',), f'unknown region {self.region!r}: use one of {sorted(REGIONS)}, or None when unknown'
+            )
 
     def input_lines(self, step: Step) -> tuple[IngredientLine, ...]:
         """The step's input lines as this recipe has them (scaled, if it was scaled); KeyError if one is missing."""

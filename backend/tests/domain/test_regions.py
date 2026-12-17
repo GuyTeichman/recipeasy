@@ -13,7 +13,7 @@ from dataclasses import replace
 
 import pytest
 
-from recipeasy.domain.catalogue import Ingredient, ItemSize, ItemWeight, UnknownWeight
+from recipeasy.domain.catalogue import REGIONS, Ingredient, ItemSize, ItemWeight, UnknownWeight
 from recipeasy.domain.display import DisplayNote, DisplayPreference, display_line
 from recipeasy.domain.errors import InvalidFieldError
 from recipeasy.domain.patch import AddLine
@@ -84,10 +84,23 @@ def test_sizes_given_as_text_in_a_regional_key_become_item_sizes():
     assert all(type(size) is ItemSize for size, _ in egg.item_weights)
 
 
-@pytest.mark.parametrize('region', ['', '  '])
-def test_a_blank_region_in_a_key_is_rejected(region):
-    with pytest.raises(ValueError):
+@pytest.mark.parametrize('region', ['', '  ', 'EU', 'uk', 7])
+def test_a_region_in_a_key_that_is_not_a_known_region_is_rejected(region):
+    # ValueError, never AttributeError: a non-string region is a bad value like any other.
+    with pytest.raises(ValueError, match='region'):
         Ingredient(id=uid(9), name='Egg', item_weights={(L, region): ItemWeight(60)})
+
+
+def test_the_known_regions_are_us_and_eu():
+    assert REGIONS == {'us', 'eu'}
+
+
+def test_a_region_free_weight_named_twice_is_rejected():
+    # L and (L, None) are one row: which of the two weights holds would be up to dict order.
+    with pytest.raises(ValueError, match='twice'):
+        Ingredient(id=uid(9), name='Egg', item_weights={L: ItemWeight(50), (L, None): ItemWeight(52)})
+    with pytest.raises(ValueError, match='twice'):
+        Ingredient(id=uid(9), name='Egg', item_weights={'l': ItemWeight(50), (L, None): ItemWeight(52)})
 
 
 def test_an_unknown_size_in_a_regional_key_is_rejected():
@@ -226,8 +239,9 @@ def test_a_recipe_has_no_region_unless_given_one():
     assert Recipe(id=uid(10), title='Omelette', region='eu').region == 'eu'
 
 
-@pytest.mark.parametrize('region', ['', '   '])
-def test_a_blank_recipe_region_is_rejected(region):
+@pytest.mark.parametrize('region', ['', '   ', 'EU', 'uk', 'us '])
+def test_a_recipe_region_that_is_not_a_known_region_is_rejected(region):
+    # 'EU' or 'uk' would silently find no weights and read as a missing weight, so they are refused.
     with pytest.raises(InvalidFieldError) as error:
         Recipe(id=uid(10), title='Omelette', region=region)
     assert error.value.loc == ('region',)
