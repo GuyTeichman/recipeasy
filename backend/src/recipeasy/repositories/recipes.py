@@ -32,7 +32,7 @@ from recipeasy.domain.recipe import (
     validate_recipe,
 )
 from recipeasy.domain.scaling import IncompatibleYieldError, NoYieldError, is_weight_unit, sub_recipe_factor
-from recipeasy.repositories import catalogue, patch_uses, variant_review
+from recipeasy.repositories import catalogue, patch_uses, resolved, variant_review
 from recipeasy.repositories.lines import normalised_columns
 
 # Everything a client writes in a recipe body. `photo` is not among them: `set_photo` sets it, and an update keeps it.
@@ -100,6 +100,7 @@ def create_recipe(conn: sqlite3.Connection, recipe: Recipe, *, minted_ids: Colle
             (recipe.id, *_recipe_values(recipe)),
         )
         _write_contents(conn, recipe)
+        resolved.rebuild_all(conn)
         return get_recipe(conn, recipe.id)
 
 
@@ -140,6 +141,7 @@ def update_recipe(conn: sqlite3.Connection, recipe: Recipe, *, minted_ids: Colle
         _write_contents(conn, recipe)
         # A removed line or step may be one a variant's patch targets: mark those variants in this same save.
         variant_review.recheck_variants(conn, recipe.id)
+        resolved.rebuild_all(conn)  # its parents' rows read it too
         return SavedRecipe(get_recipe(conn, recipe.id), [row['path'] for row in dropped])
 
 
@@ -169,6 +171,7 @@ def delete_recipe(conn: sqlite3.Connection, recipe_id: str) -> list[str]:
             raise InUseError(
                 f'recipe {recipe.title!r} is a sub-recipe of {names}; remove it from {whom} first'
             ) from exc
+        resolved.rebuild_all(conn)
         return paths
 
 
@@ -767,6 +770,12 @@ def _check_tags(conn: sqlite3.Connection, tags: tuple[Tag, ...]) -> None:
             )
         if row is None and not conn.execute('SELECT 1 FROM tag_kind WHERE key = ?', (tag.kind,)).fetchone():
             raise InvalidFieldError(('tags', index, 'kind'), f'no tag kind {tag.kind!r}')
+
+
+def list_tags(conn: sqlite3.Connection) -> list[Tag]:
+    """Every stored manual tag, ordered by the name key of its name."""
+    rows = conn.execute('SELECT id, name, kind FROM tag ORDER BY name_key, id').fetchall()
+    return [Tag(row['id'], row['name'], row['kind']) for row in rows]
 
 
 def ensure_tag(conn: sqlite3.Connection, name: str, kind: str) -> Tag:

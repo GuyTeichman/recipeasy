@@ -1879,6 +1879,157 @@ export function useReadQuantityText<
   return withQueryKey(query, queryOptions.queryKey);
 }
 
+export const getListTagsUrl = () => {
+  return `/api/tags`;
+};
+
+/**
+ * List every stored manual tag, ordered by the name key of its name, for the editors and search filters.
+ * @summary List Tags
+ */
+export const listTags = async (options?: RequestInit): Promise<TagOut[]> => {
+  const res = await fetch(getListTagsUrl(), {
+    ...options,
+    method: 'GET',
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: any; status?: number } = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: TagOut[] = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export const getListTagsQueryKey = () => {
+  const queryKey = [`/api/tags`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listTags>>,
+    globalThis.Error & { info?: unknown; status?: number }
+  >;
+};
+
+export const getListTagsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listTags>>,
+  TError = globalThis.Error & { info?: unknown; status?: number },
+>(options?: {
+  query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listTags>>, TError, TData>>;
+  fetch?: RequestInit;
+}) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListTagsQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listTags>>> = ({ signal }) =>
+    listTags({ signal, ...fetchOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listTags>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTags>>, TError> };
+};
+
+export type ListTagsQueryResult = NonNullable<Awaited<ReturnType<typeof listTags>>>;
+export type ListTagsQueryError = globalThis.Error & { info?: unknown; status?: number };
+
+/**
+ * List every stored manual tag, ordered by the name key of its name, for the editors and search filters.
+ * @summary List Tags
+ */
+export function useListTags<
+  TData = Awaited<ReturnType<typeof listTags>>,
+  TError = globalThis.Error & { info?: unknown; status?: number },
+>(
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof listTags>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listTags>>,
+          TError,
+          Awaited<ReturnType<typeof listTags>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTags>>, TError>;
+};
+/**
+ * List every stored manual tag, ordered by the name key of its name, for the editors and search filters.
+ * @summary List Tags
+ */
+export function useListTags<
+  TData = Awaited<ReturnType<typeof listTags>>,
+  TError = globalThis.Error & { info?: unknown; status?: number },
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listTags>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listTags>>,
+          TError,
+          Awaited<ReturnType<typeof listTags>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTags>>, TError>;
+};
+/**
+ * List every stored manual tag, ordered by the name key of its name, for the editors and search filters.
+ * @summary List Tags
+ */
+export function useListTags<
+  TData = Awaited<ReturnType<typeof listTags>>,
+  TError = globalThis.Error & { info?: unknown; status?: number },
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listTags>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTags>>, TError>;
+};
+/**
+ * List every stored manual tag, ordered by the name key of its name, for the editors and search filters.
+ * @summary List Tags
+ */
+export function useListTags<
+  TData = Awaited<ReturnType<typeof listTags>>,
+  TError = globalThis.Error & { info?: unknown; status?: number },
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listTags>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTags>>, TError>;
+} {
+  const queryOptions = getListTagsQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTags>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
 export const getEnsureTagUrl = () => {
   return `/api/tags`;
 };

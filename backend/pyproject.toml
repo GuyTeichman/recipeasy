@@ -18,6 +18,7 @@ dependencies = [
 [project.scripts]
 recipeasy = "recipeasy.main:run"
 recipeasy-openapi = "recipeasy.openapi:main"
+recipeasy-rebuild = "recipeasy.rebuild:main"
 recipeasy-seed = "recipeasy.seed:main"
 
 [build-system]

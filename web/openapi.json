@@ -649,6 +649,31 @@
       }
     },
     "/api/tags": {
+      "get": {
+        "tags": [
+          "recipes",
+          "tags"
+        ],
+        "summary": "List Tags",
+        "description": "List every stored manual tag, ordered by the name key of its name, for the editors and search filters.",
+        "operationId": "list_tags",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TagOut"
+                  },
+                  "type": "array",
+                  "title": "Response List Tags"
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "tags": [
           "recipes",
