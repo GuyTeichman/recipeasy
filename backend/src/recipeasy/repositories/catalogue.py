@@ -8,10 +8,12 @@ from recipeasy import db
 from recipeasy.domain.catalogue import Ingredient, IngredientCategory, ItemSize, ItemWeight
 from recipeasy.domain.errors import CycleError, InUseError, InvalidFieldError, NameTakenError, NotFoundError
 from recipeasy.domain.names import name_key
-from recipeasy.repositories import patch_uses, variant_review
+from recipeasy.repositories import patch_uses, resolved, variant_review
 from recipeasy.repositories.lines import renormalise_lines
 
-_INGREDIENT_COLUMNS = 'id, name, category_id, density_g_per_ml, density_source, default_item_size, leavening'
+_INGREDIENT_COLUMNS = (
+    'id, name, category_id, density_g_per_ml, density_source, default_item_size, leavening, display_as_count'
+)
 
 # ---- ingredients ----
 
@@ -50,10 +52,11 @@ def create_ingredient(conn: sqlite3.Connection, ingredient: Ingredient) -> Ingre
     with db.transaction(conn):
         _check_ingredient(conn, ingredient)
         conn.execute(
-            f'INSERT INTO ingredient ({_INGREDIENT_COLUMNS}, name_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+            f'INSERT INTO ingredient ({_INGREDIENT_COLUMNS}, name_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
             (*_ingredient_values(ingredient), name_key(ingredient.name)),
         )
         _insert_owned_rows(conn, ingredient)
+        # No rebuild: a new ingredient's id is freshly minted, so no line or patch can use it yet.
     return get_ingredient(conn, ingredient.id)
 
 
@@ -68,7 +71,7 @@ def update_ingredient(conn: sqlite3.Connection, ingredient: Ingredient) -> Ingre
             conn.execute(f'DELETE FROM {table} WHERE ingredient_id = ?', (ingredient.id,))
         conn.execute(
             'UPDATE ingredient SET name = ?, category_id = ?, density_g_per_ml = ?, density_source = ?, '
-            'default_item_size = ?, leavening = ?, name_key = ?, '
+            'default_item_size = ?, leavening = ?, display_as_count = ?, name_key = ?, '
             "updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?",
             (*_ingredient_values(ingredient)[1:], name_key(ingredient.name), ingredient.id),
         )
@@ -78,22 +81,26 @@ def update_ingredient(conn: sqlite3.Connection, ingredient: Ingredient) -> Ingre
         renormalise_lines(conn, stored)
         # Larger grams can make a variant's rescale overflow: re-mark the variants that read them.
         variant_review.recheck_ingredient_users(conn, stored.id)
+        resolved.rebuild_all(conn)
     return stored
 
 
 def delete_ingredient(conn: sqlite3.Connection, ingredient_id: str) -> None:
     """Delete an ingredient and what it owns; refused with InUseError while a recipe line or a patch uses it."""
-    name = get_ingredient(conn, ingredient_id).name
-    if users := patch_uses.variants_using(conn, 'ingredient_id', ingredient_id):
-        raise InUseError(patch_uses.in_use_message(f'ingredient {name!r}', users))
-    try:
-        conn.execute('DELETE FROM ingredient WHERE id = ?', (ingredient_id,))
-    except sqlite3.IntegrityError as exc:
-        # The schema refuses the delete (NO ACTION foreign key); count the users for a useful message.
-        lines = conn.execute('SELECT count(*) FROM ingredient_line WHERE ingredient_id = ?', (ingredient_id,))
-        raise InUseError(
-            f'ingredient {name!r} is used by {lines.fetchone()[0]} recipe line(s); remove it from them first'
-        ) from exc
+    with db.transaction(conn):
+        name = get_ingredient(conn, ingredient_id).name
+        if users := patch_uses.variants_using(conn, 'ingredient_id', ingredient_id):
+            raise InUseError(patch_uses.in_use_message(f'ingredient {name!r}', users))
+        try:
+            with db.transaction(conn):  # a savepoint: the refused delete is undone, the transaction kept
+                conn.execute('DELETE FROM ingredient WHERE id = ?', (ingredient_id,))
+        except sqlite3.IntegrityError as exc:
+            # The schema refuses the delete (NO ACTION foreign key); count the users for a useful message.
+            lines = conn.execute('SELECT count(*) FROM ingredient_line WHERE ingredient_id = ?', (ingredient_id,))
+            raise InUseError(
+                f'ingredient {name!r} is used by {lines.fetchone()[0]} recipe line(s); remove it from them first'
+            ) from exc
+        resolved.rebuild_all(conn)
 
 
 def _ingredient_values(ingredient: Ingredient) -> tuple:
@@ -107,6 +114,7 @@ def _ingredient_values(ingredient: Ingredient) -> tuple:
         ingredient.density_source,
         size.value if size is not None else None,
         int(ingredient.leavening),
+        int(ingredient.display_as_count),
     )
 
 
@@ -196,6 +204,7 @@ def _load_ingredients(conn: sqlite3.Connection, where: str, params: tuple) -> li
             aliases=tuple(a['alias'] for a in aliases.get(row['id'], [])),
             flags={f['flag']: f['value'] == 'yes' for f in flags.get(row['id'], [])},
             leavening=bool(row['leavening']),
+            display_as_count=bool(row['display_as_count']),
         )
         for row in rows
     ]

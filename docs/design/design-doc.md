@@ -55,8 +55,8 @@ Recipes are stored once as a base; variants are stored as patches; a separate re
 | Ingredient category | Name, parent | Small hierarchy, e.g. dairy > butter, nuts > walnut |
 | Step | Action text, inputs (ingredient lines and/or earlier steps, each with an optional portion), duration, temperature, up to 6 photos (each with an optional caption) | Inputs are optional; a plain-text step is valid. A portion says how much of an input the step uses ("½" of the filling, "½ cup" of the milk); none means the whole (#76). Photos belong to the step: they survive edits and reordering, and go when the step goes |
 | Variant | Base recipe, name, patch format version, list of patch operations, status (ok / needs review) | Never a copy of the base; name unique per base |
-| Tag | Name, kind (type, diet, cuisine, occasion) | Manual tags attach to a recipe; a variant can add or remove them |
-| Resolved recipe | One row per base and per named variant: final ingredient list, derived tags, searchable text, times | Rebuilt on change; the only thing search reads |
+| Tag | Name, kind (type, cuisine, occasion, other) | Manual tags attach to a recipe; a variant can add or remove them. Diet and allergen tags are derived, never stored as tags |
+| Resolved recipe | One row per base and per named variant: final ingredient list, derived tags, searchable text, times | Rebuilt on change; the only thing search reads. Derived data: never exported, rebuilt at start-up when built by another version, and by `recipeasy-rebuild` |
 | Import job | Source (URL or file), original artefact, extracted draft, status | Keeps the original for side-by-side review |
 
 **Patch operations**
@@ -82,9 +82,10 @@ Every quantity is stored twice: as entered, and normalised to grams or millilitr
 - Counted items (eggs, cloves) use the ingredient's weight per item for the line's size (or the ingredient's default size).
 - **Regions** (#67). What "large" means depends on where the recipe comes from: a US large egg is 50 g out of the shell, an EU one 60 g. A recipe has a **region**, `us` or `eu` (EU and UK), or none when unknown, marked as inferred by the app or set by the cook. A weight per item is recorded either for every region (a garlic clove, a stick of butter) or for one region. A counted line takes its recipe's region's weight, else the one for every region; never another region's, and never a default region. With neither it has no grams: *region unknown* when the recipe has no region and the size has only regional weights, otherwise a missing weight. A sub-recipe is weighed in its own region; a variant in its base's, as no patch operation changes it. A typed weight ("2 eggs (110 g)", "100 g egg") needs no region. Changing a recipe's region recomputes its lines' grams on save. Saving a recipe whose region the cook has not picked infers it from its **region clues** (the units its lines were typed in and its oven temperatures; CONTEXT.md lists them), and stores the result marked inferred; when the clues disagree or there are none it stays unknown, never a default. The view flags an unknown region only when a line's weight depends on it, shows what the clues suggest, and sets either region in one tap; an inferred region is shown as inferred, to confirm or change.
 - Seeded egg weights (edible part, shell off): US S/M/L/XL 38/44/50/56 g, white L 33 g, yolk L 17 g (USDA FoodData Central SR Legacy); EU M 51 g and L 60 g, each the midpoint of its Regulation (EU) 2023/2465 band in shell (M 53–63 g, L 63–73 g) times 0.88, the edible share after SR Legacy's 12 % shell refuse. EU S and XL bands are open-ended, so they have no weight. EU white and yolk are derived from the EU egg with USDA's large-egg proportions (white 33/50, yolk 17/50): L 40 g and 20 g, M 34 g and 17 g, each `source` saying so. An unsized egg is large in every region.
-- Upgrading to regions (migration 0009) leaves existing recipes' region unknown, never guessed; the seeded egg rows become US where they are still exactly the seed's, and a weight the cook edited stays theirs for every region. Lines that counted an egg size whose weight became regional lose their grams until the recipe is given a region. An export (#49, not built yet) must carry each recipe's region and each weight's region, and an export without them imports as region unknown and weights for every region, the same rule as the upgrade.
+- Upgrading to regions (migration 0011) leaves existing recipes' region unknown, never guessed; the seeded egg rows become US where they are still exactly the seed's, and a weight the cook edited stays theirs for every region. Lines that counted an egg size whose weight became regional lose their grams until the recipe is given a region. An export (#49, not built yet) must carry each recipe's region and each weight's region, and an export without them imports as region unknown and weights for every region, the same rule as the upgrade.
 - US and UK cups, pints, quarts, gallons and fluid ounces are distinct units; an unqualified cup, pint, quart, gallon, fl oz, tsp or tbsp means the US unit, and an import records which one the source meant.
 - Display is a per-user choice (metric weight, metric volume, or as entered), with sensible rounding. The default is metric weight: grams scale and weigh cleanly, and a line that can't be converted falls back to its entered form with a note.
+- An ingredient bought by the piece can be *shown as a count* (eggs are, from the seed): under metric weight its lines entered as a count read count first with their grams after the name, "3 large eggs (150 g)", since grams alone are awkward for eggs. Display only; a line typed in grams shows as typed.
 
 **Scaling**
 
@@ -162,7 +163,7 @@ Search reads only the resolved recipe table, so a base and each of its variants 
 
 **Tags**
 
-- Manual tags (type, cuisine, occasion) are set on the base and inherited; a variant can add or remove them.
+- Manual tags (type, cuisine, occasion) are set on the base and inherited; a variant can add or remove them. A sub-recipe passes none to the recipes using it: a layer cake using a buttercream tagged *frosting* is not a frosting.
 - Diet and allergen tags are derived from the resolved ingredients, including sub-recipes; the list is under [Derived tags](#derived-tags).
 - If any ingredient in a recipe is unclassified, a diet tag can read "no" or "unknown", never "yes".
 - Optional ingredients count towards exclusion, shown as "contains optional nuts".
@@ -239,7 +240,8 @@ Further rules:
 **Freshness**
 
 - A resolved row is rebuilt when its base, its patch, any sub-recipe it uses, or an ingredient's classification changes.
-- At personal scale, rebuilding every row on each save is acceptable and simplest.
+- At personal scale, rebuilding every row on each save is acceptable and simplest. Each row holds its recipe's own times and complexity (after a variant's overrides), never summed from sub-recipes.
+- A variant whose patch this version cannot read, or a tree too deep or too large to resolve, keeps a row holding only its names, with derived tags hidden, so it stays findable by title and is never guessed at.
 
 ## Import pipeline
 

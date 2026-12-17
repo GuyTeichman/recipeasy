@@ -533,6 +533,8 @@ function Line({ line, mark }: { line: LineView; mark?: Mark }) {
       ) : (
         name
       )}
+      {/* Count first ("3 large Egg (150 g)"): the backend sends the count as `text` and its grams here. */}
+      {line.weight_text && <span> ({line.weight_text})</span>}
       {line.prep_note && <span className="muted">, {line.prep_note}</span>}
       {line.optional && <span className="optional"> (optional)</span>}
     </>

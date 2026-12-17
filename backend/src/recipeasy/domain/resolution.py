@@ -13,7 +13,7 @@ The design's resolution steps, and where each happens:
    or chosen by the parent's ``switch_sub_variant``), recursively.
 4. Derived tags, times and search text are computed from the resolved tree by their own code (#33
    and the derived-tags work); the tree carries everything they read.
-5. Saving the result as a resolved-recipe row is #33's.
+5. Saving the result as a resolved-recipe row: `domain.resolved` and `repositories.resolved` (#33).
 
 An operation that cannot apply is stale: ``patch.apply`` reports a target line, step, tag or variant
 that is gone, and resolution adds one more case, a line body naming an ingredient or sub-recipe that

@@ -693,6 +693,12 @@ MIN_SCALE_FACTOR = 0.001
 MAX_SCALE_FACTOR = 1000
 
 
+@router.get('/tags', tags=['tags'])
+def list_tags(conn: Connection) -> list[TagOut]:
+    """List every stored manual tag, ordered by the name key of its name, for the editors and search filters."""
+    return [TagOut(id=tag.id, name=tag.name, kind=tag.kind) for tag in repo.list_tags(conn)]
+
+
 @router.post('/tags', tags=['tags'])
 def ensure_tag(conn: Connection, body: TagIn) -> TagOut:
     """Find a manual tag by name (compared by name key), storing it if new, so a variant's patch can add it by id.

@@ -40,7 +40,7 @@ from recipeasy.domain.patch import (
     prepare_line_body,
 )
 from recipeasy.domain.variant import Variant, VariantStatus, status_for
-from recipeasy.repositories import patch_uses, recipes, variant_review
+from recipeasy.repositories import patch_uses, recipes, resolved, variant_review
 
 _NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
 
@@ -106,6 +106,7 @@ def create_variant(conn: sqlite3.Connection, variant: Variant) -> Variant:
                 status,
             ),
         )
+        resolved.rebuild_all(conn)
         return get_variant(conn, variant.id)
 
 
@@ -136,6 +137,7 @@ def update_variant(conn: sqlite3.Connection, variant: Variant) -> Variant:
                 variant.id,
             ),
         )
+        resolved.rebuild_all(conn)  # its row, and those of recipes whose lines or patches choose it
         return get_variant(conn, variant.id)
 
 
@@ -169,6 +171,7 @@ def delete_variant(conn: sqlite3.Connection, variant_id: str, *, base_recipe_id:
         switcher_ids = patch_uses.variant_ids_switching_to(conn, variant_id)
         conn.execute('DELETE FROM variant WHERE id = ?', (variant_id,))
         variant_review.recheck_variant_ids(conn, switcher_ids)
+        resolved.rebuild_all(conn)
 
 
 def _readable(row: sqlite3.Row) -> bool:
