@@ -296,9 +296,15 @@ def _read_draft(
 
 
 def _unmatch_missing(conn: sqlite3.Connection, draft: dict[str, Any]) -> dict[str, Any]:
-    """The draft with every ingredient or sub-recipe id that no longer exists set to null (unmatched)."""
+    """The draft with every ingredient or sub-recipe id that no longer exists set to null (unmatched).
+
+    An ingredient match lost this way reads as unmatched, low; a candidate since deleted is no longer offered.
+    """
+    lines = draft['lines']
     for column, table in (('ingredient_id', 'ingredient'), ('sub_recipe_id', 'recipe')):
-        ids = {line[column] for line in draft['lines'] if line[column] is not None}
+        ids = {line[column] for line in lines if line[column] is not None}
+        if column == 'ingredient_id':
+            ids |= {c['ingredient_id'] for line in lines for c in line['candidates']}
         if not ids:
             continue
         found = {
@@ -307,7 +313,11 @@ def _unmatch_missing(conn: sqlite3.Connection, draft: dict[str, Any]) -> dict[st
                 f'SELECT id FROM {table} WHERE id IN (SELECT value FROM json_each(?))', (json.dumps(sorted(ids)),)
             )
         }
-        for line in draft['lines']:
+        for line in lines:
             if line[column] is not None and line[column] not in found:
                 line[column] = None
+                if column == 'ingredient_id':
+                    line['confidence']['ingredient'] = 'low'
+            if column == 'ingredient_id':
+                line['candidates'] = [c for c in line['candidates'] if c['ingredient_id'] in found]
     return draft

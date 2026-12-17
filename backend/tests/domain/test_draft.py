@@ -78,6 +78,8 @@ def test_a_line_and_a_step_keep_their_values_and_gain_their_defaults():
             'item_size': None,
             'name': 'flour',
             'ingredient_id': None,
+            'candidates': [],
+            'new_ingredient_name': None,
             'sub_recipe_id': None,
             'optional': False,
             'prep_note': 'sifted',
@@ -119,6 +121,26 @@ def test_a_draft_may_be_looser_than_a_recipe():
         ({'lines': [{}]}, 'lines.0.text: is required'),
         ({'lines': [{'text': 'x', 'status': 'maybe'}]}, 'lines.0.status: must be one of parsed, unparsed'),
         ({'lines': [{'text': 'x', 'ingredient_id': '42'}]}, 'lines.0.ingredient_id: must be an id'),
+        (
+            {'lines': [{'text': 'x', 'candidates': [{'ingredient_id': '42', 'score': 1}]}]},
+            'lines.0.candidates.0.ingredient_id: must be an id',
+        ),
+        (
+            {'lines': [{'text': 'x', 'candidates': [{'ingredient_id': SUGAR, 'score': 1.01}]}]},
+            'lines.0.candidates.0.score: must be at most 1',
+        ),
+        (
+            {'lines': [{'text': 'x', 'candidates': [{'ingredient_id': SUGAR}]}]},
+            'lines.0.candidates.0.score: is required',
+        ),
+        (
+            {'lines': [{'text': 'x', 'candidates': [{'ingredient_id': SUGAR, 'score': 1}] * 6}]},
+            'lines.0.candidates: must hold at most 5 items',
+        ),
+        (
+            {'lines': [{'text': 'x', 'new_ingredient_name': 'x' * 201}]},
+            'lines.0.new_ingredient_name: must be at most 200 characters',
+        ),
         ({'lines': [{'text': 'x', 'item_size': 'huge'}]}, 'lines.0.item_size: must be one of each, s, m, l, xl'),
         ({'lines': [{'text': 'x' * 501}]}, 'lines.0.text: must be at most 500 characters'),
         ({'lines': [{'text': 'x'}] * 501}, 'lines: must hold at most 500 items'),

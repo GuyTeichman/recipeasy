@@ -39,8 +39,9 @@ CONFIDENCE_LEVELS = tuple(level.value for level in Confidence)
 LINE_STATUSES = tuple(status.value for status in ParseStatus)
 ITEM_SIZES = tuple(size.value for size in ItemSize)
 TEMPERATURE_UNITS = ('C', 'F')
-# The ingredient-line parser's parts, which a line's confidence is keyed by.
-LINE_PARTS = ('quantity', 'unit', 'item_size', 'name', 'prep_note', 'optional')
+# The ingredient-line parser's parts, and `ingredient`: how sure the match to the catalogue is (#43).
+LINE_PARTS = ('quantity', 'unit', 'item_size', 'name', 'prep_note', 'optional', 'ingredient')
+MAX_CANDIDATES = 5
 STEP_PARTS = ('text', 'duration_s', 'temperature', 'temperature_unit')
 
 # C0 and C1 controls (and DEL) except tab and newline; the explicit bidi embeddings and overrides (LRE, RLE,
@@ -211,6 +212,22 @@ def _object(fields: dict[str, _Field]) -> Check:
 
 _TEXT, _NAME = _text(MAX_TEXT), _text(MAX_NAME)
 
+
+def _score(value: Any, loc: Loc) -> float | int:
+    value = _number()(value, loc)
+    if value > 1:
+        raise DraftError(loc, 'must be at most 1')
+    return value
+
+
+# An ingredient offered for a line's name that matched none: how alike the names are, 0 to 1 (#43).
+_CANDIDATE = _object(
+    {
+        'ingredient_id': _Field(_id, _REQUIRED, nullable=False),
+        'score': _Field(_score, _REQUIRED, nullable=False),
+    }
+)
+
 _LINE = _object(
     {
         'text': _Field(_text(MAX_LINE_LENGTH), _REQUIRED, nullable=False),
@@ -222,6 +239,8 @@ _LINE = _object(
         'item_size': _Field(_choice(ITEM_SIZES)),
         'name': _Field(_NAME),
         'ingredient_id': _Field(_id),
+        'candidates': _Field(_list(_CANDIDATE, MAX_CANDIDATES), list, nullable=False),
+        'new_ingredient_name': _Field(_NAME),
         'sub_recipe_id': _Field(_id),
         'optional': _Field(_flag, False, nullable=False),
         'prep_note': _Field(_TEXT),
