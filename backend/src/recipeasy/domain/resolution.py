@@ -30,7 +30,7 @@ deeper or larger than the scaling limits raises ScalingError. A resolved tree sc
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 
-from recipeasy.domain.catalogue import Ingredient, Tag
+from recipeasy.domain.catalogue import Ingredient, Region, Tag
 from recipeasy.domain.errors import NotFoundError
 from recipeasy.domain.patch import AddLine, Operation, ReplaceLine, StaleOperation, StaleReason, apply
 from recipeasy.domain.recipe import IngredientLine, Recipe, derive_line
@@ -165,14 +165,15 @@ def _patched(recipe: Recipe, variant: Variant, library: Library) -> tuple[Recipe
         [op for _, op in kept],
         tags=library.tags,
         variant_bases=library.variant_bases,
-        derive=lambda line: _derived(line, library),
+        # A patch cannot change the region: an added line is weighed in its base's region.
+        derive=lambda line: _derived(line, library, recipe.region),
     )
     # apply numbers its stale operations within the list it was given; report them by their place in the patch.
     stale.extend(replace(found, index=kept[found.index][0]) for found in result.stale)
     return result.recipe, tuple(sorted(stale, key=lambda found: found.index))
 
 
-def _derived(line: IngredientLine, library: Library) -> IngredientLine:
+def _derived(line: IngredientLine, library: Library, region: Region | None) -> IngredientLine:
     ingredient = library.ingredient(line.ingredient_id) if line.ingredient_id is not None else None
     sub_yield: tuple[float | None, str | None] = (None, None)
     sub_weight = None
@@ -180,7 +181,9 @@ def _derived(line: IngredientLine, library: Library) -> IngredientLine:
         sub = _recipe(library, line.sub_recipe_id)
         sub_yield = (sub.yield_quantity, sub.yield_unit)
         sub_weight = sub.measured_weight_g
-    return derive_line(line, ingredient=ingredient, sub_recipe_yield=sub_yield, sub_recipe_measured_weight_g=sub_weight)
+    return derive_line(
+        line, ingredient=ingredient, sub_recipe_yield=sub_yield, sub_recipe_measured_weight_g=sub_weight, region=region
+    )
 
 
 def _missing_reference(operation: Operation, library: Library) -> str | None:

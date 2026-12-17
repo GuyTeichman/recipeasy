@@ -18,6 +18,22 @@ class ItemSize(StrEnum):
     XL = 'xl'
 
 
+# Where a recipe's text comes from ('us', 'eu'), which says what its sizes mean: a US large egg is
+# 50 g, an EU large one 60 g. None is unknown for a recipe, and "the same everywhere" for a weight.
+Region = str
+# The regions there are weights for. One place, so the region table (#67, PR 2) can supply them later.
+REGIONS: frozenset[Region] = frozenset({'us', 'eu'})
+
+
+class UnknownWeight(StrEnum):
+    """Why a weight per item is unknown."""
+
+    # The recipe has no region and the size has only regional weights: which egg is meant is unknown.
+    REGION_UNKNOWN = 'region_unknown'
+    # No weight is recorded for the size, in the recipe's region or for every region.
+    MISSING_WEIGHT_PER_ITEM = 'missing_weight_per_item'
+
+
 @dataclass(frozen=True)
 class ItemWeight:
     """The weight of one item of a given size, and where that figure came from."""
@@ -55,8 +71,9 @@ class Ingredient:
     density_source: str | None = None
     # Used when a line names no item size; with no default either, a line means `EACH`.
     default_item_size: ItemSize | None = None
-    # A size with no entry has an unknown weight: conversion must say so, never guess.
-    item_weights: Mapping[ItemSize, ItemWeight] = field(default_factory=dict)
+    # Keyed by (size, region); a None region is a weight that holds everywhere (a garlic clove). A bare
+    # size key means (size, None). A size with no entry has an unknown weight: conversion must say so.
+    item_weights: Mapping[tuple[ItemSize, Region | None], ItemWeight] = field(default_factory=dict)
     aliases: tuple[str, ...] = ()
     # Flag key -> True ('yes') / False ('no'). A flag with no entry is unknown.
     flags: Mapping[str, bool] = field(default_factory=dict)
@@ -75,7 +92,13 @@ class Ingredient:
         if self.default_item_size is not None:
             object.__setattr__(self, 'default_item_size', ItemSize(self.default_item_size))
         # Read-only copies: the caller's dicts can change later without changing this frozen value.
-        weights = {ItemSize(size): weight for size, weight in self.item_weights.items()}
+        weights: dict[tuple[ItemSize, Region | None], ItemWeight] = {}
+        for key, weight in self.item_weights.items():
+            normalised = _weight_key(key)
+            # L and (L, None) are one row: which weight held would be up to the dict's order.
+            if normalised in weights:
+                raise ValueError(f'item weight {normalised[0].value!r} for region {normalised[1]!r} is given twice')
+            weights[normalised] = weight
         object.__setattr__(self, 'item_weights', MappingProxyType(weights))
         object.__setattr__(self, 'flags', MappingProxyType(dict(self.flags)))
 
@@ -84,16 +107,42 @@ class Ingredient:
         """The key this ingredient's name is looked up and de-duplicated by."""
         return name_key(self.name)
 
-    def weight_per_item(self, size: ItemSize | str | None) -> float | None:
-        """Grams per item for a line's size (else the default size, else EACH); None when that weight is unknown."""
-        chosen = ItemSize(size) if size is not None else (self.default_item_size or ItemSize.EACH)
-        # No fallback to another size: a missing weight is reported, never guessed (rule 7).
-        weight = self.item_weights.get(chosen)
+    def weight_per_item(self, size: ItemSize | str | None, region: Region | None = None) -> float | None:
+        """Grams per item for a line's size in its recipe's `region`; None when unknown (see `unknown_weight_reason`).
+
+        The size is the line's, else the default size, else EACH. The weight is the region's row, else the
+        region-free row. Never another size's or another region's: a missing weight is reported, never
+        guessed (rule 7).
+        """
+        chosen = self._size(size)
+        weight = self.item_weights.get((chosen, region)) if region is not None else None
+        weight = weight or self.item_weights.get((chosen, None))
         return weight.weight_g if weight is not None else None
+
+    def unknown_weight_reason(self, size: ItemSize | str | None, region: Region | None = None) -> UnknownWeight | None:
+        """Why `weight_per_item(size, region)` is unknown; None when it is known."""
+        if self.weight_per_item(size, region) is not None:
+            return None
+        chosen = self._size(size)
+        if region is None and any(key_size is chosen for key_size, _ in self.item_weights):
+            return UnknownWeight.REGION_UNKNOWN
+        return UnknownWeight.MISSING_WEIGHT_PER_ITEM
+
+    def _size(self, size: ItemSize | str | None) -> ItemSize:
+        return ItemSize(size) if size is not None else (self.default_item_size or ItemSize.EACH)
 
     def flag(self, key: str) -> bool | None:
         """Whether the ingredient has the flagged property: True, False, or None when unknown."""
         return self.flags.get(key)
+
+
+def _weight_key(key: object) -> tuple[ItemSize, Region | None]:
+    """An item-weight key as (size, region): a bare size is region-free; ValueError for a bad size or region."""
+    size, region = key if isinstance(key, tuple) else (key, None)
+    if region is not None and region not in REGIONS:
+        raise ValueError(f'unknown region {region!r} for an item weight: use one of {sorted(REGIONS)}, or None for all')
+    # ItemSize(...) raises ValueError on an unknown size, so 'medium' cannot slip through.
+    return ItemSize(size), region
 
 
 @dataclass(frozen=True)

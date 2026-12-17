@@ -8,7 +8,7 @@ import math
 from dataclasses import dataclass, field, replace
 from typing import Literal
 
-from recipeasy.domain.catalogue import Ingredient, Tag
+from recipeasy.domain.catalogue import REGIONS, Ingredient, Region, Tag
 from recipeasy.domain.errors import InvalidFieldError
 from recipeasy.domain.names import name_key
 from recipeasy.domain.ranges import (
@@ -169,6 +169,10 @@ class Recipe:
     # The tin or pan the recipe is written for, as free text ("23 cm round"). Its size does not
     # scale with the batch, so scaling flags it rather than changing it.
     tin_size: str | None = None
+    # Where the recipe's text comes from ('us', 'eu'), which says what "large" means on its lines: its
+    # counted items are weighed with that region's weights. None is unknown. A sub-recipe keeps its own;
+    # a variant has its base's, as no patch operation changes it. Not stored yet (#67).
+    region: Region | None = None
     # How many it serves: low alone is one number ("Serves 8"), low and high a range ("Serves 8-10"). Whole
     # numbers as stored; a scaled recipe holds them multiplied by the factor, which display rounds down
     # (``display.display_servings``), so a fraction is never claimed as a whole serving.
@@ -193,6 +197,11 @@ class Recipe:
         if (self.yield_quantity is None) != (self.yield_unit is None):
             missing = 'yield_unit' if self.yield_unit is None else 'yield_quantity'
             raise InvalidFieldError((missing,), 'yield_quantity and yield_unit must be given together or not at all')
+        # 'EU' or 'uk' would find no weights and read as a missing weight, never as a wrong region.
+        if self.region is not None and self.region not in REGIONS:
+            raise InvalidFieldError(
+                ('region',), f'unknown region {self.region!r}: use one of {sorted(REGIONS)}, or None when unknown'
+            )
 
     def input_lines(self, step: Step) -> tuple[IngredientLine, ...]:
         """The step's input lines as this recipe has them (scaled, if it was scaled); KeyError if one is missing."""
@@ -261,11 +270,13 @@ def normalise_multiple(line: IngredientLine) -> IngredientLine:
     return line
 
 
-def normalise_line(line: IngredientLine, ingredient: Ingredient | None) -> Quantity | None:
+def normalise_line(
+    line: IngredientLine, ingredient: Ingredient | None, *, region: Region | None = None
+) -> Quantity | None:
     """The line's quantity in grams or millilitres, or None when it can't be converted without guessing.
 
     `ingredient` is the line's ingredient (None for a sub-recipe line); counted items are weighed with
-    its weight per item for the line's item size.
+    its weight per item for the line's item size in `region`, the line's recipe's region.
     """
     if line.quantity is None:
         return None  # "to taste"
@@ -274,7 +285,7 @@ def normalise_line(line: IngredientLine, ingredient: Ingredient | None) -> Quant
     try:
         # A bare number counts items ("3 lemons"), as in scaling.
         unit = get_unit(line.unit) if line.unit is not None and line.unit.strip() else get_unit('piece')
-        weight = ingredient.weight_per_item(line.item_size) if ingredient is not None else None
+        weight = ingredient.weight_per_item(line.item_size, region) if ingredient is not None else None
         return normalise(Quantity(line.quantity, unit), weight_per_item=weight)
     except UnitError:
         # Unknown unit ('cans', the sub-recipe multiple 'x') or no weight per item: store nothing.
@@ -282,13 +293,13 @@ def normalise_line(line: IngredientLine, ingredient: Ingredient | None) -> Quant
 
 
 def normalised_amount(
-    line: IngredientLine, ingredient: Ingredient | None
+    line: IngredientLine, ingredient: Ingredient | None, *, region: Region | None = None
 ) -> tuple[float | None, Literal['g', 'ml'] | None]:
     """The line's `normalised_quantity` and `normalised_unit`, as saving stores them; both None when unknown.
 
     An amount too large for a float (1e308 lb in grams) is unknown too, never infinity.
     """
-    normalised = normalise_line(line, ingredient)
+    normalised = normalise_line(line, ingredient, region=region)
     if normalised is None or not math.isfinite(normalised.amount):
         return (None, None)
     return (normalised.amount, normalised.unit.name)  # a base unit: 'g' or 'ml'
@@ -300,14 +311,16 @@ def derive_line(
     ingredient: Ingredient | None,
     sub_recipe_yield: tuple[float | None, str | None],
     sub_recipe_measured_weight_g: float | None = None,
+    region: Region | None = None,
 ) -> IngredientLine:
     """The line with its derived values worked out as saving and reading a recipe work them out.
 
     `ingredient` is the line's ingredient (None for a sub-recipe line) and `sub_recipe_yield` its
     sub-recipe's yield quantity and unit ((None, None) for an ingredient line), and
-    `sub_recipe_measured_weight_g` its measured weight. Sets the ingredient name and the sub-recipe's
-    yield and weight, stores a sub-recipe multiple as MULTIPLE_UNIT (``normalise_multiple``) and
-    recomputes the normalised quantity; whatever derived values the line carried are replaced.
+    `sub_recipe_measured_weight_g` its measured weight, and `region` the region of the line's recipe.
+    Sets the ingredient name and the sub-recipe's yield and weight, stores a sub-recipe multiple as
+    MULTIPLE_UNIT (``normalise_multiple``) and recomputes the normalised quantity in `region`;
+    whatever derived values the line carried are replaced.
     """
     is_sub = line.sub_recipe_id is not None
     line = replace(
@@ -318,7 +331,7 @@ def derive_line(
         sub_recipe_measured_weight_g=sub_recipe_measured_weight_g if is_sub else None,
     )
     line = normalise_multiple(line)
-    quantity, unit = normalised_amount(line, ingredient)
+    quantity, unit = normalised_amount(line, ingredient, region=region)
     return replace(line, normalised_quantity=quantity, normalised_unit=unit)
 
 
