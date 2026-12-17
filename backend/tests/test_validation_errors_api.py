@@ -141,3 +141,32 @@ def test_an_ordinary_422_with_non_ascii_text_echoes_it_unchanged(client):
             }
         ]
     }
+
+
+def test_a_deeply_nested_body_is_never_a_500(client):
+    # Python's JSON parser nests deeper (2000 parses) than a recursive walk can follow, and refuses deeper still
+    # (5000) with a RecursionError: neither may turn a request into a 500.
+    headers = {'Content-Type': 'application/json'}
+    for depth in (2000, 5000):
+        body = b'[' * depth + b']' * depth
+        assert client.request('GET', '/api/recipes', content=body, headers=headers).status_code == 200
+
+    response = client.request('POST', '/api/recipes', content=b'[' * 2000 + b']' * 2000, headers=headers)
+    assert response.status_code == 422, response.text
+    # Echoing a body this deep cannot be encoded either, so its `input` is left out; the rest is as FastAPI's.
+    assert response.json() == {
+        'detail': [
+            {
+                'type': 'model_attributes_type',
+                'loc': ['body'],
+                'msg': 'Input should be a valid dictionary or object to extract fields from',
+            }
+        ]
+    }
+
+    deep = b'[' * 2000 + b'"a\\ud800"' + b']' * 2000
+    response = client.request('POST', '/api/recipes', content=deep, headers=headers)
+    assert response.status_code == 422, response.text
+    assert response.json() == {
+        'detail': [{'type': 'string_unicode', 'loc': ['body', *[0] * 2000], 'msg': UNICODE_MSG, 'input': 'a\\ud800'}]
+    }

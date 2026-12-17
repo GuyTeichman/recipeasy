@@ -44,20 +44,27 @@ def _encodable(text: str) -> bool:
     return True
 
 
-def _lone_surrogates(value: Any, loc: tuple[Any, ...]) -> list[dict[str, Any]]:
+def _lone_surrogates(body: Any) -> list[dict[str, Any]]:
     """A `string_unicode` error for every string in a parsed JSON body holding a lone surrogate, in body order."""
-    if isinstance(value, str):
-        return [] if _encodable(value) else [{'type': 'string_unicode', 'loc': loc, 'msg': UNICODE_MSG, 'input': value}]
+    # An explicit stack, not recursion: Python's JSON parser accepts nesting deeper than the recursion limit.
     errors: list[dict[str, Any]] = []
-    if isinstance(value, dict):
-        for key, item in value.items():
-            if not _encodable(key):
-                # Pydantic's convention for an error in a dict key, as in `item_weights.huge.[key]`.
-                errors.append({'type': 'string_unicode', 'loc': (*loc, key, '[key]'), 'msg': UNICODE_MSG, 'input': key})
-            errors.extend(_lone_surrogates(item, (*loc, key)))
-    elif isinstance(value, list):
-        for index, item in enumerate(value):
-            errors.extend(_lone_surrogates(item, (*loc, index)))
+    stack: list[tuple[Any, tuple[Any, ...]]] = [(body, ('body',))]
+    while stack:
+        value, loc = stack.pop()
+        if isinstance(value, str):
+            if not _encodable(value):
+                errors.append({'type': 'string_unicode', 'loc': loc, 'msg': UNICODE_MSG, 'input': value})
+        elif isinstance(value, dict):
+            children = []
+            for key, item in value.items():
+                if not _encodable(key):
+                    # Pydantic's convention for an error in a dict key, as in `item_weights.huge.[key]`.
+                    children.append(((*loc, key, '[key]'), key))
+                children.append(((*loc, key), item))
+            # A key's own error is a plain string, so it is reported before anything under that key.
+            stack.extend((item, child_loc) for child_loc, item in reversed(children))
+        elif isinstance(value, list):
+            stack.extend(((item, (*loc, index)) for index, item in reversed(list(enumerate(value)))))
     return errors
 
 
@@ -83,9 +90,10 @@ async def reject_lone_surrogates(request: Request) -> None:
         return
     try:
         body = await request.json()
-    except ValueError:
-        return  # Not JSON after all: the route's own body handling reports it, or the route reads no body.
-    if errors := _lone_surrogates(body, ('body',)):
+    except (ValueError, RecursionError):
+        # Not JSON, or nested too deep to parse: the route's own body handling reports it, or the route reads no body.
+        return
+    if errors := _lone_surrogates(body):
         raise RequestValidationError(errors, body=body)
 
 
@@ -108,7 +116,14 @@ def install_error_handlers(app: FastAPI) -> None:
         # FastAPI's default handler, except that what it echoes (`input`, and `loc` for a bad key) is made encodable:
         # a lone surrogate there made encoding the 422 fail, so the client got a 500. Text that encodes is unchanged,
         # so `loc` and `msg` stay as they were and the web client still maps each error to its field.
-        return JSONResponse(status_code=422, content={'detail': _safe(jsonable_encoder(exc.errors()))})
+        try:
+            detail = _safe(jsonable_encoder(exc.errors()))
+        except RecursionError:
+            # An echoed input nested too deep to encode (a whole body, say) is left out; loc and msg are shallow.
+            detail = _safe(
+                jsonable_encoder([{k: v for k, v in error.items() if k != 'input'} for error in exc.errors()])
+            )
+        return JSONResponse(status_code=422, content={'detail': detail})
 
     @app.exception_handler(NotFoundError)
     async def _not_found(request: Request, exc: NotFoundError) -> JSONResponse:
