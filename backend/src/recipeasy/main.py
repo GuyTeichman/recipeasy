@@ -1,12 +1,15 @@
+import threading
 from pathlib import Path
 
 from fastapi import FastAPI
 
-from recipeasy import db, photos
+from recipeasy import db, fetcher, imports, photos
 from recipeasy.api import catalogue, derived_tags, recipe_view, recipes, search, units, variants
+from recipeasy.api import imports as imports_api
 from recipeasy.api import settings as settings_api
 from recipeasy.api.errors import install_error_handlers
 from recipeasy.config import Settings
+from recipeasy.repositories import imports as imports_repo
 from recipeasy.repositories import recipes as recipes_repo
 from recipeasy.repositories import resolved
 
@@ -28,12 +31,17 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
         # Files left by a crash mid-upload (written, never committed) or mid-replace (committed, old file
         # not yet deleted): nothing refers to them, so they would otherwise stay on disk for good.
         photos.sweep(data_dir, recipes_repo.photo_paths(conn))
+        imports.sweep(data_dir, imports_repo.original_paths(conn))
         # Resolved rows built by another version (or never, after the migration that added them) are rebuilt
         # before serving, so search never reads rows the current rules did not make.
         resolved.ensure_current(conn)
     finally:
         conn.close()
     app.state.db_path = data_dir / db.DATABASE_FILENAME
+    # The only way a URL is read; tests replace it with the real fetcher over a mock transport.
+    app.state.fetch_page = fetcher.fetch_page
+    # URL imports that may fetch at once; one past it is refused (429) rather than left waiting on a thread.
+    app.state.url_imports = threading.BoundedSemaphore(imports_api.MAX_URL_IMPORTS)
 
     @app.get('/api/health')
     def health() -> dict[str, str]:
@@ -47,6 +55,7 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
     app.include_router(derived_tags.router)
     app.include_router(search.router)
     app.include_router(settings_api.router)
+    app.include_router(imports_api.router)
     install_error_handlers(app)
 
     return app

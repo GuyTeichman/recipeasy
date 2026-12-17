@@ -910,7 +910,7 @@
           "recipes"
         ],
         "summary": "Delete Recipe",
-        "description": "Delete a recipe with its lines, steps, tag links and photos.\n\n409 while it has variants, or another recipe or a variant's patch uses it as a sub-recipe.",
+        "description": "Delete a recipe with its lines, steps, tag links and photos, and the import it was saved from, with its original.\n\n409 while it has variants, or another recipe or a variant's patch uses it as a sub-recipe.",
         "operationId": "delete_recipe",
         "parameters": [
           {
@@ -2700,6 +2700,518 @@
           }
         }
       }
+    },
+    "/api/imports/url": {
+      "post": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Create Import From Url",
+        "description": "Fetch a public web page and store it as a new import's original.\n\nOnly the page itself is fetched (see the fetcher's rules: public addresses, ports 80 and 443, at most 5\nredirects, 5 MiB, 30 s); nothing it links to is. 422 at `url` with the reason if it is refused or fails, with\nno job and no file left behind; 429 while 4 URL imports are already running.",
+        "operationId": "create_import_from_url",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UrlImportIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportJobOut"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "4 URL imports are already running",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/imports/file": {
+      "post": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Create Import From File",
+        "description": "Store an uploaded PDF or photo as a new import's original.\n\nThe type is read from the content, never the file name, which is kept as display text only. A PDF is stored\nas uploaded and never opened; a photo is stored upright, at most 4096 px, with its metadata stripped. 413 if\ntoo large, 415 if not a PDF, JPEG, PNG or WebP file, 422 if empty.",
+        "operationId": "create_import_from_file",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_create_import_from_file"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportJobOut"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "More bytes than the limit for its kind",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Not a PDF, JPEG, PNG or WebP file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/imports/text": {
+      "post": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Create Import From Text",
+        "description": "Store typed or pasted text (at most 100 000 characters) as a new import's original. 422 if blank.",
+        "operationId": "create_import_from_text",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TextImportIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportJobOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/imports": {
+      "get": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "List Imports",
+        "description": "List the imports in review, newest first.",
+        "operationId": "list_imports",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ImportSummaryOut"
+                  },
+                  "type": "array",
+                  "title": "Response List Imports"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/imports/{job_id}": {
+      "get": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Get Import",
+        "description": "Read one import, with its draft and any other imports of the same original or final URL.",
+        "operationId": "get_import",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportJobOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Discard Import",
+        "description": "Discard an import in review: its job and its original are deleted. 409 once saved (it goes with its recipe).",
+        "operationId": "discard_import",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Name taken, entity in use, a cycle, or a stored row this version cannot read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/imports/{job_id}/original": {
+      "get": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Get Import Original",
+        "description": "Download an import's original. A fetched page is sent as plain text, never as HTML; 404 if its file is gone.",
+        "operationId": "get_import_original",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The original: a page or typed text as plain text, a PDF or an image as its own type",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/imports/{job_id}/draft": {
+      "put": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Update Import Draft",
+        "description": "Replace an import's draft with the reviewed one, which also drops any raw extractor output.\n\n409 once the import is saved, or if its stored draft was written by a newer Recipeasy.",
+        "operationId": "update_import_draft",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Draft"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportJobOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Name taken, entity in use, a cycle, or a stored row this version cannot read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/imports/{job_id}/save": {
+      "post": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Save Import",
+        "description": "Save the reviewed import as a new recipe, the body exactly as `POST /api/recipes` takes it.\n\nIn one transaction the recipe is created and the import marked saved, its draft cleared; it and its original\nare kept for as long as the recipe is. 409 if it was saved already; 422 for any recipe rule, the import then\nleft in review.",
+        "operationId": "save_import",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecipeIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipeOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Name taken, entity in use, a cycle, or a stored row this version cannot read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2853,6 +3365,22 @@
           "file"
         ],
         "title": "Body_add_step_photo"
+      },
+      "Body_create_import_from_file": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "description": "A PDF (at most 20 MiB), or a JPEG, PNG or WebP photo (at most 10 MiB); HTML is never uploaded"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_create_import_from_file"
       },
       "Body_put_recipe_photo": {
         "properties": {
@@ -3119,6 +3647,554 @@
         "title": "DisplayPreference",
         "description": "How a user wants quantities shown."
       },
+      "Draft": {
+        "properties": {
+          "title": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 10000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "yield_quantity": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Yield Quantity"
+          },
+          "yield_unit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Yield Unit"
+          },
+          "yield_label": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Yield Label"
+          },
+          "servings_low": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Servings Low"
+          },
+          "servings_high": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Servings High"
+          },
+          "work_time_s": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Work Time S"
+          },
+          "total_time_s": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Time S"
+          },
+          "complexity": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Complexity"
+          },
+          "tin_size": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tin Size"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 10000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 10000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "region": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "us",
+                  "eu"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region"
+          },
+          "region_inferred": {
+            "type": "boolean",
+            "title": "Region Inferred",
+            "description": "Whether `region` was inferred rather than chosen",
+            "default": false
+          },
+          "region_clues": {
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Region Clues",
+            "description": "What the region was inferred from"
+          },
+          "tags": {
+            "items": {
+              "$ref": "#/components/schemas/DraftTag"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "title": "Tags"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/DraftLine"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "title": "Lines"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/DraftStep"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Steps"
+          },
+          "confidence": {
+            "additionalProperties": {
+              "type": "string",
+              "enum": [
+                "high",
+                "medium",
+                "low"
+              ]
+            },
+            "propertyNames": {
+              "enum": [
+                "title",
+                "description",
+                "yield_quantity",
+                "yield_unit",
+                "yield_label",
+                "servings_low",
+                "servings_high",
+                "work_time_s",
+                "total_time_s",
+                "complexity",
+                "tin_size",
+                "source",
+                "notes",
+                "region"
+              ]
+            },
+            "type": "object",
+            "title": "Confidence",
+            "description": "A field with no entry is high"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "Draft",
+        "description": "An import's draft (version 1): a recipe as `RecipeIn` has it, but looser; every field may be empty.\n\nAt most 500 lines, 200 steps and 50 tags; every string is stored cleaned of control characters and bidi\noverrides. Nothing is checked against the catalogue until the reviewed recipe is saved."
+      },
+      "DraftLine": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 500,
+            "title": "Text",
+            "description": "The line as written"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "parsed",
+              "unparsed"
+            ],
+            "title": "Status",
+            "description": "`unparsed`: kept only as its text, to fix by hand",
+            "default": "parsed"
+          },
+          "group_label": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Label"
+          },
+          "quantity_text": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity Text"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
+          "item_size": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ItemSize"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name",
+            "description": "The ingredient as named in the source"
+          },
+          "ingredient_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ingredient Id",
+            "description": "The catalogue ingredient it matched; null if none"
+          },
+          "sub_recipe_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sub Recipe Id"
+          },
+          "optional": {
+            "type": "boolean",
+            "title": "Optional",
+            "default": false
+          },
+          "prep_note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 10000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prep Note"
+          },
+          "confidence": {
+            "additionalProperties": {
+              "type": "string",
+              "enum": [
+                "high",
+                "medium",
+                "low"
+              ]
+            },
+            "propertyNames": {
+              "enum": [
+                "quantity",
+                "unit",
+                "item_size",
+                "name",
+                "prep_note",
+                "optional"
+              ]
+            },
+            "type": "object",
+            "title": "Confidence",
+            "description": "A part with no entry is high"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "DraftLine",
+        "description": "An ingredient line of a draft: the line as written, and what was read from it (any part may be unset)."
+      },
+      "DraftStep": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 10000,
+            "title": "Text"
+          },
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
+          },
+          "temperature": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature"
+          },
+          "temperature_unit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "C",
+                  "F"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature Unit"
+          },
+          "confidence": {
+            "additionalProperties": {
+              "type": "string",
+              "enum": [
+                "high",
+                "medium",
+                "low"
+              ]
+            },
+            "propertyNames": {
+              "enum": [
+                "text",
+                "duration_s",
+                "temperature",
+                "temperature_unit"
+              ]
+            },
+            "type": "object",
+            "title": "Confidence",
+            "description": "A part with no entry is high"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "DraftStep",
+        "description": "A step of a draft."
+      },
+      "DraftTag": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Name"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "type",
+              "cuisine",
+              "occasion",
+              "other"
+            ],
+            "title": "Kind"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "kind"
+        ],
+        "title": "DraftTag",
+        "description": "A manual tag a draft proposes."
+      },
+      "DuplicateOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "review",
+              "saved"
+            ],
+            "title": "Status"
+          },
+          "recipe_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipe Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "recipe_id"
+        ],
+        "title": "DuplicateOut",
+        "description": "Another import of the same original bytes or the same final URL."
+      },
       "ErrorMessage": {
         "properties": {
           "detail": {
@@ -3189,6 +4265,239 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "ImportJobOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "review",
+              "saved"
+            ],
+            "title": "Status"
+          },
+          "source_kind": {
+            "type": "string",
+            "enum": [
+              "url",
+              "file",
+              "text"
+            ],
+            "title": "Source Kind"
+          },
+          "source_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Url",
+            "description": "The URL as the cook entered it"
+          },
+          "final_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Final Url",
+            "description": "The URL the page was fetched from, after redirects"
+          },
+          "original_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Original Name",
+            "description": "The uploaded file's name, as display text only"
+          },
+          "original_url": {
+            "type": "string",
+            "title": "Original Url",
+            "description": "Where to GET the stored original"
+          },
+          "media_type": {
+            "type": "string",
+            "title": "Media Type",
+            "description": "The type of the original, read from its content"
+          },
+          "charset": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Charset",
+            "description": "A fetched page's declared charset"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "title": "Size Bytes",
+            "description": "Of the stored original (a photo is stored re-encoded)"
+          },
+          "sha256": {
+            "type": "string",
+            "title": "Sha256",
+            "description": "Of the original as received"
+          },
+          "draft_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Draft Version"
+          },
+          "draft": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Draft"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when there is none yet, or it is shown as `draft_raw`"
+          },
+          "draft_raw": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Draft Raw",
+            "description": "Extractor output that failed validation, or a draft this version cannot read, to fix by hand"
+          },
+          "draft_problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Draft Problem",
+            "description": "Why `draft_raw` is not a draft, in plain words"
+          },
+          "recipe_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipe Id",
+            "description": "The recipe it was saved as"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "title": "Updated At"
+          },
+          "duplicates": {
+            "items": {
+              "$ref": "#/components/schemas/DuplicateOut"
+            },
+            "type": "array",
+            "title": "Duplicates",
+            "description": "Other imports of the same original or the same final URL"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "source_kind",
+          "source_url",
+          "final_url",
+          "original_name",
+          "original_url",
+          "media_type",
+          "charset",
+          "size_bytes",
+          "sha256",
+          "draft_version",
+          "draft",
+          "draft_raw",
+          "draft_problem",
+          "recipe_id",
+          "created_at",
+          "updated_at",
+          "duplicates"
+        ],
+        "title": "ImportJobOut",
+        "description": "An import job: where it came from, its original, and its draft (or the raw output that failed validation)."
+      },
+      "ImportSummaryOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "source_kind": {
+            "type": "string",
+            "enum": [
+              "url",
+              "file",
+              "text"
+            ],
+            "title": "Source Kind"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title",
+            "description": "The draft's title, else the file name, else the site's host name"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "source_kind",
+          "title",
+          "created_at"
+        ],
+        "title": "ImportSummaryOut",
+        "description": "A job in review, as the list shows it."
       },
       "IngredientIn": {
         "properties": {
@@ -7595,6 +8904,22 @@
         "title": "TagOut",
         "description": "A stored manual tag."
       },
+      "TextImportIn": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 100000,
+            "title": "Text"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "TextImportIn",
+        "description": "Typed or pasted text to import."
+      },
       "TranslationView": {
         "properties": {
           "count": {
@@ -7679,6 +9004,24 @@
         ],
         "title": "UnitOut",
         "description": "A known unit: its canonical name (what a line stores), a display label and its aliases."
+      },
+      "UrlImportIn": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Url",
+            "description": "A public http(s) address"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "url"
+        ],
+        "title": "UrlImportIn",
+        "description": "A web page to import."
       },
       "ValidationError": {
         "properties": {
