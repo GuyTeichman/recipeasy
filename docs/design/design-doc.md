@@ -55,8 +55,8 @@ Recipes are stored once as a base; variants are stored as patches; a separate re
 | Ingredient category | Name, parent | Small hierarchy, e.g. dairy > butter, nuts > walnut |
 | Step | Action text, inputs (ingredient lines and/or earlier steps, each with an optional portion), duration, temperature, up to 6 photos (each with an optional caption) | Inputs are optional; a plain-text step is valid. A portion says how much of an input the step uses ("½" of the filling, "½ cup" of the milk); none means the whole (#76). Photos belong to the step: they survive edits and reordering, and go when the step goes |
 | Variant | Base recipe, name, patch format version, list of patch operations, status (ok / needs review) | Never a copy of the base; name unique per base |
-| Tag | Name, kind (type, diet, cuisine, occasion) | Manual tags attach to a recipe; a variant can add or remove them |
-| Resolved recipe | One row per base and per named variant: final ingredient list, derived tags, searchable text, times | Rebuilt on change; the only thing search reads |
+| Tag | Name, kind (type, cuisine, occasion, other) | Manual tags attach to a recipe; a variant can add or remove them. Diet and allergen tags are derived, never stored as tags |
+| Resolved recipe | One row per base and per named variant: final ingredient list, derived tags, searchable text, times | Rebuilt on change; the only thing search reads. Derived data: never exported, rebuilt at start-up when built by another version, and by `recipeasy-rebuild` |
 | Import job | Source (URL or file), original artefact, extracted draft, status | Keeps the original for side-by-side review |
 
 **Patch operations**
@@ -160,7 +160,7 @@ Search reads only the resolved recipe table, so a base and each of its variants 
 
 **Tags**
 
-- Manual tags (type, cuisine, occasion) are set on the base and inherited; a variant can add or remove them.
+- Manual tags (type, cuisine, occasion) are set on the base and inherited; a variant can add or remove them. A sub-recipe passes none to the recipes using it: a layer cake using a buttercream tagged *frosting* is not a frosting.
 - Diet and allergen tags are derived from the resolved ingredients, including sub-recipes; the list is under [Derived tags](#derived-tags).
 - If any ingredient in a recipe is unclassified, a diet tag can read "no" or "unknown", never "yes".
 - Optional ingredients count towards exclusion, shown as "contains optional nuts".
@@ -237,7 +237,8 @@ Further rules:
 **Freshness**
 
 - A resolved row is rebuilt when its base, its patch, any sub-recipe it uses, or an ingredient's classification changes.
-- At personal scale, rebuilding every row on each save is acceptable and simplest.
+- At personal scale, rebuilding every row on each save is acceptable and simplest. Each row holds its recipe's own times and complexity (after a variant's overrides), never summed from sub-recipes.
+- A variant whose patch this version cannot read, or a tree too deep or too large to resolve, keeps a row holding only its names, with derived tags hidden, so it stays findable by title and is never guessed at.
 
 ## Import pipeline
 

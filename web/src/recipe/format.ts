@@ -57,6 +57,7 @@ export const FLAG_LABELS: Record<FlagReason, string> = {
 export const NOTE_LABELS: Record<DisplayNote, string> = {
   missing_density: 'No density recorded: shown as entered',
   missing_weight_per_item: 'No weight per item recorded: shown as entered',
+  region_unknown: "Weight depends on the recipe's region: shown as entered",
   unreadable_range: 'Range could not be read: showing the most you will need',
 };
 

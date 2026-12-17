@@ -1,7 +1,7 @@
 """Count-first display in the recipe view (#67): "3 large eggs (150 g)" under metric weight.
 
 State is built through the API with an invented recipe, using the seeded Egg, Egg white and Egg yolk
-(shown as counts by migration 0009) and their USDA weights from 0003: large egg 50 g, large white 33 g,
+(shown as counts by migration 0010) and their USDA weights from 0003: large egg 50 g, large white 33 g,
 large yolk 17 g, small egg 38 g. Every expected string is worked out by hand in the comments.
 """
 

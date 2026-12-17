@@ -8,7 +8,7 @@ from recipeasy import db
 from recipeasy.domain.catalogue import Ingredient, IngredientCategory, ItemSize, ItemWeight
 from recipeasy.domain.errors import CycleError, InUseError, InvalidFieldError, NameTakenError, NotFoundError
 from recipeasy.domain.names import name_key
-from recipeasy.repositories import patch_uses, variant_review
+from recipeasy.repositories import patch_uses, resolved, variant_review
 from recipeasy.repositories.lines import renormalise_lines
 
 _INGREDIENT_COLUMNS = (
@@ -56,6 +56,7 @@ def create_ingredient(conn: sqlite3.Connection, ingredient: Ingredient) -> Ingre
             (*_ingredient_values(ingredient), name_key(ingredient.name)),
         )
         _insert_owned_rows(conn, ingredient)
+        # No rebuild: a new ingredient's id is freshly minted, so no line or patch can use it yet.
     return get_ingredient(conn, ingredient.id)
 
 
@@ -80,22 +81,26 @@ def update_ingredient(conn: sqlite3.Connection, ingredient: Ingredient) -> Ingre
         renormalise_lines(conn, stored)
         # Larger grams can make a variant's rescale overflow: re-mark the variants that read them.
         variant_review.recheck_ingredient_users(conn, stored.id)
+        resolved.rebuild_all(conn)
     return stored
 
 
 def delete_ingredient(conn: sqlite3.Connection, ingredient_id: str) -> None:
     """Delete an ingredient and what it owns; refused with InUseError while a recipe line or a patch uses it."""
-    name = get_ingredient(conn, ingredient_id).name
-    if users := patch_uses.variants_using(conn, 'ingredient_id', ingredient_id):
-        raise InUseError(patch_uses.in_use_message(f'ingredient {name!r}', users))
-    try:
-        conn.execute('DELETE FROM ingredient WHERE id = ?', (ingredient_id,))
-    except sqlite3.IntegrityError as exc:
-        # The schema refuses the delete (NO ACTION foreign key); count the users for a useful message.
-        lines = conn.execute('SELECT count(*) FROM ingredient_line WHERE ingredient_id = ?', (ingredient_id,))
-        raise InUseError(
-            f'ingredient {name!r} is used by {lines.fetchone()[0]} recipe line(s); remove it from them first'
-        ) from exc
+    with db.transaction(conn):
+        name = get_ingredient(conn, ingredient_id).name
+        if users := patch_uses.variants_using(conn, 'ingredient_id', ingredient_id):
+            raise InUseError(patch_uses.in_use_message(f'ingredient {name!r}', users))
+        try:
+            with db.transaction(conn):  # a savepoint: the refused delete is undone, the transaction kept
+                conn.execute('DELETE FROM ingredient WHERE id = ?', (ingredient_id,))
+        except sqlite3.IntegrityError as exc:
+            # The schema refuses the delete (NO ACTION foreign key); count the users for a useful message.
+            lines = conn.execute('SELECT count(*) FROM ingredient_line WHERE ingredient_id = ?', (ingredient_id,))
+            raise InUseError(
+                f'ingredient {name!r} is used by {lines.fetchone()[0]} recipe line(s); remove it from them first'
+            ) from exc
+        resolved.rebuild_all(conn)
 
 
 def _ingredient_values(ingredient: Ingredient) -> tuple:
@@ -114,14 +119,20 @@ def _ingredient_values(ingredient: Ingredient) -> tuple:
 
 
 def _insert_owned_rows(conn: sqlite3.Connection, ingredient: Ingredient) -> None:
-    """Insert the aliases, item weights and flags of an ingredient whose own row exists."""
+    """Insert the aliases, item weights and flags of an ingredient whose own row exists.
+
+    ValueError for a regional item weight: the schema has no region column yet (#67), and dropping
+    the weight's region would store it as holding everywhere.
+    """
+    if any(region is not None for _, region in ingredient.item_weights):
+        raise ValueError(f'regional item weights cannot be stored yet ({ingredient.name!r})')
     conn.executemany(
         'INSERT INTO ingredient_alias (alias_key, alias, ingredient_id) VALUES (?, ?, ?)',
         [(name_key(alias), alias, ingredient.id) for alias in ingredient.aliases],
     )
     conn.executemany(
         'INSERT INTO ingredient_item_weight (ingredient_id, size, weight_g, source) VALUES (?, ?, ?, ?)',
-        [(ingredient.id, size.value, w.weight_g, w.source) for size, w in ingredient.item_weights.items()],
+        [(ingredient.id, size.value, w.weight_g, w.source) for (size, _), w in ingredient.item_weights.items()],
     )
     # Only recorded values become rows; an unknown flag has no row (rule 7).
     conn.executemany(

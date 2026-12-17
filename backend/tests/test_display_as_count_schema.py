@@ -1,7 +1,7 @@
-"""Migration 0009 (#67): `ingredient.display_as_count`, seeded on for the seeded eggs, and a version-8 upgrade.
+"""Migration 0010 (#67): `ingredient.display_as_count`, seeded on for the seeded eggs, and a version-8 upgrade.
 
-State is built with plain SQL of invented sample data, as version 8 wrote it, on a database migrated with
-only the migrations shipped by version 8.
+State is built with plain SQL of invented sample data, as version 9 wrote it, on a database migrated with
+only the migrations shipped by version 9.
 """
 
 import shutil
@@ -23,14 +23,14 @@ def new_id() -> str:
     return str(uuid.uuid4())
 
 
-def migrated_to_version_8(tmp_path) -> sqlite3.Connection:
-    """A database migrated with only the migrations that had shipped by version 8."""
-    shipped = tmp_path / 'migrations-v8'
+def migrated_to_version_9(tmp_path) -> sqlite3.Connection:
+    """A database migrated with only the migrations that had shipped by version 9."""
+    shipped = tmp_path / 'migrations-v9'
     shipped.mkdir()
-    for path in sorted(db.MIGRATIONS_DIR.glob('000[12345678]_*.sql')):
+    for path in sorted(db.MIGRATIONS_DIR.glob('000[123456789]_*.sql')):
         shutil.copy(path, shipped / path.name)
-    conn = db.connect(tmp_path / 'v8.db')
-    assert db.migrate(conn, shipped) == [1, 2, 3, 4, 5, 6, 7, 8]
+    conn = db.connect(tmp_path / 'v9.db')
+    assert db.migrate(conn, shipped) == [1, 2, 3, 4, 5, 6, 7, 8, 9]
     return conn
 
 
@@ -53,9 +53,9 @@ def test_the_column_takes_only_0_or_1(conn):
         conn.execute('UPDATE ingredient SET display_as_count = NULL WHERE id = ?', (EGG,))
 
 
-def test_0009_upgrades_a_version_8_database_and_yields_to_the_users_edits(tmp_path):
-    conn = migrated_to_version_8(tmp_path)
-    # Plain SQL, as version 8 wrote it. The user weighed their own eggs (an edited row, still an egg),
+def test_0010_upgrades_a_version_9_database_and_yields_to_the_users_edits(tmp_path):
+    conn = migrated_to_version_9(tmp_path)
+    # Plain SQL, as version 9 wrote it. The user weighed their own eggs (an edited row, still an egg),
     # renamed the seeded egg white to something else, deleted the seeded yolk, and added a quail egg.
     conn.execute('UPDATE ingredient SET density_g_per_ml = 1.03, density_source = ? WHERE id = ?', ('my jug', EGG))
     conn.execute("UPDATE ingredient_item_weight SET weight_g = 52, source = 'my scale' WHERE ingredient_id = ?", (EGG,))
@@ -68,7 +68,7 @@ def test_0009_upgrades_a_version_8_database_and_yields_to_the_users_edits(tmp_pa
         "INSERT INTO ingredient_item_weight (ingredient_id, size, weight_g, source) VALUES (?, 'each', 9, 'mine')",
         (quail,),
     )
-    # A recipe with a counted egg line (3 large x 52 g = 156 g, normalised by version 8) and a grams line.
+    # A recipe with a counted egg line (3 large x 52 g = 156 g, normalised by version 9) and a grams line.
     recipe_id, count_line, grams_line = new_id(), new_id(), new_id()
     conn.execute("INSERT INTO recipe (id, title) VALUES (?, 'Sample custard')", (recipe_id,))
     conn.executemany(
@@ -80,7 +80,7 @@ def test_0009_upgrades_a_version_8_database_and_yields_to_the_users_edits(tmp_pa
         ],
     )
 
-    assert db.migrate(conn)[:1] == [9]
+    assert db.migrate(conn)[:1] == [10]
 
     assert db.schema_version(conn) == len(db.load_migrations())
     assert conn.execute('PRAGMA foreign_key_check').fetchall() == []

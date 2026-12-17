@@ -112,9 +112,11 @@ class IngredientOut(IngredientReplace):
             density_g_per_ml=ingredient.density_g_per_ml,
             density_source=ingredient.density_source,
             default_item_size=ingredient.default_item_size,
+            # Region-free weights only: regional ones (#67) get their own field once they are stored.
             item_weights={
                 size: ItemWeightModel(weight_g=w.weight_g, source=w.source)
-                for size, w in ingredient.item_weights.items()
+                for (size, region), w in ingredient.item_weights.items()
+                if region is None
             },
             flags=dict(ingredient.flags),
             leavening=ingredient.leavening,
