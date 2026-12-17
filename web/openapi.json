@@ -2742,6 +2742,7 @@
         "enum": [
           "missing_density",
           "missing_weight_per_item",
+          "region_unknown",
           "unreadable_range"
         ],
         "title": "DisplayNote",

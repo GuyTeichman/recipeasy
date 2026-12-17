@@ -78,27 +78,27 @@ def test_every_density_and_item_weight_has_a_source(conn):
 def test_egg_uses_usda_us_sizes_for_the_edible_portion(conn):
     egg = seeded(conn, 'Egg')
     assert {size: w.weight_g for size, w in egg.item_weights.items()} == {
-        ItemSize.S: 38.0,
-        ItemSize.M: 44.0,
-        ItemSize.L: 50.0,
-        ItemSize.XL: 56.0,
+        (ItemSize.S, None): 38.0,
+        (ItemSize.M, None): 44.0,
+        (ItemSize.L, None): 50.0,
+        (ItemSize.XL, None): 56.0,
     }
-    assert egg.item_weights[ItemSize.L] == ItemWeight(
+    assert egg.item_weights[ItemSize.L, None] == ItemWeight(
         50.0, 'USDA FoodData Central, SR Legacy FDC ID 171287 (Egg, whole, raw, fresh): 1 large = 50 g'
     )
     assert egg.default_item_size is ItemSize.L
-    assert ItemSize.EACH not in egg.item_weights
+    assert (ItemSize.EACH, None) not in egg.item_weights
 
 
 def test_egg_white_and_yolk_are_separate_ingredients_with_a_large_weight_only(conn):
     white, yolk = seeded(conn, 'Egg white'), seeded(conn, 'Egg yolk')
     assert dict(white.item_weights) == {
-        ItemSize.L: ItemWeight(
+        (ItemSize.L, None): ItemWeight(
             33.0, 'USDA FoodData Central, SR Legacy FDC ID 172183 (Egg, white, raw, fresh): 1 large = 33 g'
         )
     }
     assert dict(yolk.item_weights) == {
-        ItemSize.L: ItemWeight(
+        (ItemSize.L, None): ItemWeight(
             17.0, 'USDA FoodData Central, SR Legacy FDC ID 172184 (Egg, yolk, raw, fresh): 1 large = 17 g'
         )
     }
@@ -302,7 +302,7 @@ def test_added_ingredient_without_usda_volume_data_has_unknown_density(conn, nam
 def test_a_stick_of_butter_is_the_usda_stick_portion(conn, name, fdc_id, description):
     butter = seeded(conn, name)
     assert dict(butter.item_weights) == {
-        ItemSize.EACH: ItemWeight(
+        (ItemSize.EACH, None): ItemWeight(
             113.0, f'USDA FoodData Central, SR Legacy FDC ID {fdc_id} ({description}): 1 stick = 113 g'
         )
     }
@@ -322,7 +322,7 @@ def test_an_envelope_of_gelatin_is_the_usda_envelope_portion(conn):
     assert gelatin.density_g_per_ml is None
     assert gelatin.density_source is None
     assert dict(gelatin.item_weights) == {
-        ItemSize.EACH: ItemWeight(
+        (ItemSize.EACH, None): ItemWeight(
             7.0,
             'USDA FoodData Central, SR Legacy FDC ID 169599 (Gelatins, dry powder, unsweetened): '
             '1 envelope (1 tbsp) = 7 g',
@@ -438,7 +438,7 @@ def test_0004_keeps_the_users_own_entries_made_under_version_3(tmp_path):
     assert len(fruit) == 1
     assert seeded(conn, 'Lemon juice').category_id == fruit[0].id  # filed in the user's own Fruit
     assert repo.find_ingredient(conn, 'Salted butter') is None
-    assert seeded(conn, 'Butter').item_weights == {ItemSize.EACH: ItemWeight(110.0, 'my scale')}
+    assert seeded(conn, 'Butter').item_weights == {(ItemSize.EACH, None): ItemWeight(110.0, 'my scale')}
     conn.close()
 
 

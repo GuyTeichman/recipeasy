@@ -125,14 +125,20 @@ def _ingredient_values(ingredient: Ingredient) -> tuple:
 
 
 def _insert_owned_rows(conn: sqlite3.Connection, ingredient: Ingredient) -> None:
-    """Insert the aliases, item weights and flags of an ingredient whose own row exists."""
+    """Insert the aliases, item weights and flags of an ingredient whose own row exists.
+
+    ValueError for a regional item weight: the schema has no region column yet (#67), and dropping
+    the weight's region would store it as holding everywhere.
+    """
+    if any(region is not None for _, region in ingredient.item_weights):
+        raise ValueError(f'regional item weights cannot be stored yet ({ingredient.name!r})')
     conn.executemany(
         'INSERT INTO ingredient_alias (alias_key, alias, ingredient_id) VALUES (?, ?, ?)',
         [(name_key(alias), alias, ingredient.id) for alias in ingredient.aliases],
     )
     conn.executemany(
         'INSERT INTO ingredient_item_weight (ingredient_id, size, weight_g, source) VALUES (?, ?, ?, ?)',
-        [(ingredient.id, size.value, w.weight_g, w.source) for size, w in ingredient.item_weights.items()],
+        [(ingredient.id, size.value, w.weight_g, w.source) for (size, _), w in ingredient.item_weights.items()],
     )
     # Only recorded values become rows; an unknown flag has no row (rule 7).
     conn.executemany(
