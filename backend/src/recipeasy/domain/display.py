@@ -68,7 +68,8 @@ must be the typed form of `quantity` and `unit` (see `ranges`): its numbers are 
 - Count first (`display_count_first`): an ingredient bought by the piece (eggs) reads better as a count,
   so under metric weight a line of it entered as a count shows the count as entered with its grams beside
   it, "3 large eggs (150 g)". The count is rounded as a count (whole or ½), the grams as any weight, both
-  from the same (scaled) quantity. A line typed in grams or a volume, or whose weight per item is unknown,
+  from the same (scaled) quantity, so a fractional count may read "4" beside the 195 g of 3.9 eggs (scaling
+  flags it). A line typed in grams or a volume, or whose weight per item is unknown,
   is not shown count first: the caller shows it as `display_line` does.
 - Servings are whole people, so each end is rounded *down* (``display_servings``), and shown as
   what follows "Serves": 12.5 servings is "12", never 13, since the batch does not make the
