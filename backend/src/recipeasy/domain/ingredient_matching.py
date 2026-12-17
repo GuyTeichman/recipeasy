@@ -4,13 +4,14 @@ A name is compared with every ingredient's name and aliases in tiers, and the fi
 decides:
 
 1. **Exact**, by name key (case, spacing, invisible characters): *high*.
-2. **Spelling**, the same name once folded: accents and other marks dropped, apostrophes removed, any other
-   punctuation read as a space, and the last word's plural or singular taken as the same word (eggs and egg,
-   tomatoes, raspberries, bay leaves; by English rules, applied to both sides): *high*.
-3. **Harmless modifiers** dropped from the name (never from the catalogue), first the preparation words
-   ("chopped", "softened"), then the quality and size words ("fresh", "large"): *medium*, for the cook to check.
-   A word that can name a different ingredient (unsalted, ground, dried, whole, toasted) is never dropped: the
-   catalogue says, by an alias or a name of its own, whether it matters.
+2. **Spelling**, the same name once folded: apostrophes removed, any other punctuation read as a space, and the
+   last word's plural or singular taken as the same word (eggs and egg, tomatoes, raspberries, bay leaves; by
+   English rules, applied to both sides): *high*.
+3. **Accents**, the same once accents and other marks are dropped too: *medium* ("rose" may not be "Rosé").
+4. **Harmless modifiers** dropped from the name (never from the catalogue), first the preparation words
+   ("chopped", "softened"), then the ripeness and size words ("ripe", "large"): *medium*, for the cook to check.
+   A word that can name a different ingredient (unsalted, ground, minced, dried, whole, toasted, fresh) is never
+   dropped: the catalogue says, by an alias or a name of its own, whether it matters.
 
 A tier that finds two or more ingredients matches none of them: they are offered as candidates instead. Below
 the tiers, ingredients whose names are merely similar (trigram Dice score at least 0.4) are offered as
@@ -26,22 +27,22 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
+from recipeasy.domain.draft import MAX_CANDIDATES, MAX_NAME
 from recipeasy.domain.ingredient_parser import Confidence
 from recipeasy.domain.names import name_key
 
-# As long as a draft's name may be; anything longer is not a name and is not read at all.
-MAX_NAME = 200
-MAX_CANDIDATES = 5
 MIN_SCORE = 0.4
 
-# Words saying how an ingredient was prepared, not which one it is. Dropped first, so "chopped fresh thyme"
-# still finds "Fresh thyme" before "Thyme".
+# Words saying how an ingredient was prepared, not which one it is. Dropped first, so "chopped ripe tomatoes"
+# would still find "Ripe tomatoes" before "Tomato". Not "minced" (British for ground: minced beef), nor
+# "ground", "dried", "crushed" or "toasted", each of which can name another product.
 PREPARATION_WORDS = frozenset(
-    'chopped diced minced sliced grated melted softened sifted beaten cubed halved quartered peeled pitted '
+    'chopped diced sliced grated melted softened sifted beaten cubed halved quartered peeled pitted '
     'cooled finely roughly coarsely thinly lightly firmly loosely packed freshly'.split()
 )
-# Words saying how good or how big it is. Dropped only after the preparation words.
-QUALITY_WORDS = frozenset('fresh ripe large small medium jumbo'.split())
+# Words saying how ripe or how big it is. Dropped only after the preparation words. Not "fresh" (fresh pasta,
+# fresh yeast are other products) nor "medium" (medium-dry sherry).
+QUALITY_WORDS = frozenset('ripe large small jumbo'.split())
 _MODIFIERS = PREPARATION_WORDS | QUALITY_WORDS
 
 # Removed rather than read as a space, so "confectioners' sugar" is "confectioners sugar". Hebrew's geresh and
@@ -85,16 +86,19 @@ class IngredientMatch:
 _NOTHING = IngredientMatch(None, Confidence.LOW, (), None)
 
 
-def fold(name: str) -> str:
-    """A name as spelling-insensitive matching compares it: name key, marks dropped, punctuation as spaces."""
+def fold(name: str, *, marks: bool = False) -> str:
+    """A name as spelling-insensitive matching compares it: name key, punctuation as spaces, marks dropped.
+
+    With `marks`, accents and other marks are kept (composed again), so only case, spacing and punctuation fold.
+    """
     out = []
     for ch in unicodedata.normalize('NFKD', name_key(name)):
         kind = unicodedata.category(ch)[0]
-        if kind in 'LN':
+        if kind in 'LN' or (kind == 'M' and marks):
             out.append(ch)
         elif kind != 'M' and ch not in _APOSTROPHES:
             out.append(' ')
-    return ' '.join(''.join(out).split())
+    return unicodedata.normalize('NFC', ' '.join(''.join(out).split()))
 
 
 def _singulars(word: str) -> list[str]:
@@ -133,7 +137,8 @@ class IngredientIndex:
     def __init__(self, entries: Iterable[CatalogueEntry]) -> None:
         self._sort_key: dict[str, str] = {}
         self._exact: dict[str, str] = {}
-        self._folded: dict[str, set[str]] = {}
+        self._spelled: dict[str, set[str]] = {}  # punctuation and plurals folded, marks kept
+        self._folded: dict[str, set[str]] = {}  # and marks dropped
         # Every name and alias's trigrams, by position: which ingredient, how many trigrams; and for each
         # trigram the positions holding it, so scoring a name only visits the names sharing one with it.
         self._keys: list[tuple[str, int]] = []
@@ -145,6 +150,8 @@ class IngredientIndex:
                 if not key:
                     continue
                 self._exact.setdefault(key, entry.ingredient_id)
+                for form in _forms(fold(name, marks=True)):
+                    self._spelled.setdefault(form, set()).add(entry.ingredient_id)
                 folded = fold(name)
                 for form in _forms(folded):
                     self._folded.setdefault(form, set()).add(entry.ingredient_id)
@@ -159,28 +166,30 @@ class IngredientIndex:
             return _NOTHING
         key = name_key(name)
         folded = fold(name)
-        if not folded:
+        if len(folded) > 2 * MAX_NAME or not folded:  # NFKC can make one character many (U+FDFA: 18)
             return _NOTHING
         if key in self._exact:
             return IngredientMatch(self._exact[key], Confidence.HIGH, (), None)
         words = folded.split()
+        # Accents are kept for a high match: "rose" is not "Rosé" unless the cook says so.
         tries = [
-            (folded, Confidence.HIGH),
-            (' '.join(w for w in words if w not in PREPARATION_WORDS), Confidence.MEDIUM),
-            (' '.join(w for w in words if w not in _MODIFIERS), Confidence.MEDIUM),
+            (fold(name, marks=True), Confidence.HIGH, self._spelled),
+            (folded, Confidence.MEDIUM, self._folded),
+            (' '.join(w for w in words if w not in PREPARATION_WORDS), Confidence.MEDIUM, self._folded),
+            (' '.join(w for w in words if w not in _MODIFIERS), Confidence.MEDIUM, self._folded),
         ]
         tried = set()
-        for attempt, confidence in tries:
-            if not attempt or attempt in tried:
+        for attempt, confidence, forms in tries:
+            if not attempt or (attempt, confidence) in tried:
                 continue
-            tried.add(attempt)
-            found = set().union(*(self._folded.get(form, ()) for form in _forms(attempt)))
+            tried.add((attempt, confidence))
+            found = set().union(*(forms.get(form, ()) for form in _forms(attempt)))
             if len(found) == 1:
                 return IngredientMatch(found.pop(), confidence, (), None)
             if found:
                 tied = tuple(Candidate(i, 1.0) for i in sorted(found, key=self._order))
                 return IngredientMatch(None, Confidence.LOW, tied[:MAX_CANDIDATES], None)
-        plain = tries[2][0] or folded
+        plain = tries[3][0] or folded
         return IngredientMatch(None, Confidence.LOW, self._similar(plain), _proposed_name(name))
 
     def _order(self, ingredient_id: str) -> tuple[str, str]:
@@ -206,9 +215,10 @@ class IngredientIndex:
 def _proposed_name(name: str) -> str | None:
     """The name a new ingredient would get: the name as written, without harmless modifiers, capitalised."""
     words = name.split()
-    kept = [word for word in words if fold(word) not in _MODIFIERS] or words
+    kept = [word for word in words if not set(fold(word).split()) <= _MODIFIERS] or words
     proposal = ' '.join(kept).strip(' ,.;:-')
-    return proposal[:1].upper() + proposal[1:] if proposal else None
+    # A letter can grow when capitalised ("ß" is "SS"): cut back to what a draft's name may hold.
+    return (proposal[:1].upper() + proposal[1:])[:MAX_NAME] if proposal else None
 
 
 def match_draft(draft: dict[str, Any], index: IngredientIndex) -> dict[str, Any]:

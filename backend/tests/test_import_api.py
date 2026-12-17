@@ -734,6 +734,23 @@ def test_a_page_with_recipe_data_gets_its_draft(app, client):
     assert [summary['title'] for summary in client.get('/api/imports').json()] == ['עוגת לימון']
 
 
+def test_a_matched_draft_that_fails_validation_is_kept_unmatched(app, client, monkeypatch):
+    # Matching adds to every line; should that ever break the draft, the cook still gets it, unmatched.
+    def breaks(draft, index):
+        for line in draft['lines']:
+            line['new_ingredient_name'] = 'x' * 201
+        return draft
+
+    monkeypatch.setattr(imports_api.ingredient_matching, 'match_draft', breaks)
+    app.state.fetch_page = fake_fetch(handler=recipe_site)
+    job = client.post('/api/imports/url', json={'url': 'https://example.com/lemon-cake'}).json()
+    assert job['draft_raw'] is None and job['draft_problem'] is None
+    assert [(line['name'], line['ingredient_id'], line['new_ingredient_name']) for line in job['draft']['lines']] == [
+        ('flour', None, None),
+        ('eggs', None, None),
+    ]
+
+
 def test_a_pages_readable_text_is_served_as_plain_text(app, client):
     app.state.fetch_page = fake_fetch(handler=recipe_site)
     job = client.post('/api/imports/url', json={'url': 'https://example.com/lemon-cake'}).json()

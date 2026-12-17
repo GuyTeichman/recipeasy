@@ -7,6 +7,7 @@ database lock is held during a fetch; a failed insert deletes the file again, an
 left by a crash in between.
 """
 
+import copy
 import logging
 import uuid
 from typing import Annotated, Literal
@@ -394,12 +395,20 @@ def _extract_page(conn: Connection, job_id: str, page: FetchedPage) -> None:
 
 
 def _match_ingredients(conn: Connection, job_id: str, draft: dict) -> dict:
-    """The draft with its lines matched to the catalogue as it is now (#43); unmatched if matching fails."""
+    """The draft with its lines matched to the catalogue as it is now (#43); unmatched if matching fails.
+
+    The matched draft must still pass validation (matching adds to every line, and a draft near 1 MiB could go
+    over): one that does not is dropped for the unmatched one, so matching can never cost the cook the draft.
+    """
     try:
-        return ingredient_matching.match_draft(draft, IngredientIndex(catalogue_repo.catalogue_entries(conn)))
+        matched = ingredient_matching.match_draft(
+            copy.deepcopy(draft), IngredientIndex(catalogue_repo.catalogue_entries(conn))
+        )
+        draft_schema.validate_draft(matched)
     except Exception:  # noqa: BLE001 - the draft is still worth reviewing, its names matched by hand
         log.exception('import %s: matching ingredients failed', job_id)
         return draft
+    return matched
 
 
 # ---- review ----

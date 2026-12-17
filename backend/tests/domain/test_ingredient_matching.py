@@ -104,7 +104,6 @@ def test_a_name_or_alias_matches_with_high_confidence(index, name, expected):
         pytest.param('cherry', CHERRIES, id='a singular of a plural name'),
         pytest.param('bay leaves', BAY_LEAF, id='-ves'),
         pytest.param('whole eggs', EGG, id='the plural of an alias'),
-        pytest.param('creme fraiche', CREME_FRAICHE, id='without accents'),
         pytest.param('CRÈME-FRAÎCHE', CREME_FRAICHE, id='a hyphen for a space'),
         pytest.param('confectioners sugar', ICING_SUGAR, id='without the apostrophe'),
         pytest.param('Confectioner’s sugar', ICING_SUGAR, id='a curly apostrophe, elsewhere'),
@@ -118,16 +117,28 @@ def test_plurals_accents_and_punctuation_match_with_high_confidence(index, name,
 @pytest.mark.parametrize(
     ('name', 'expected'),
     [
-        pytest.param('fresh basil', BASIL, id='fresh'),
+        pytest.param('ripe tomatoes', TOMATO, id='ripe'),
         pytest.param('large eggs', EGG, id='a size, and a plural'),
         pytest.param('softened butter', BUTTER, id='a preparation'),
         pytest.param('melted unsalted butter', BUTTER, id='unsalted kept: it is in the alias'),
         pytest.param('melted salted butter', SALTED_BUTTER, id='salted kept: it is in the name'),
-        pytest.param('chopped fresh thyme', FRESH_THYME, id='a preparation dropped before fresh'),
+        pytest.param('chopped fresh thyme', FRESH_THYME, id='a preparation dropped, fresh kept'),
         pytest.param('finely chopped walnuts', WALNUTS, id='two preparation words'),
     ],
 )
 def test_a_name_matching_once_harmless_modifiers_are_dropped_is_medium(index, name, expected):
+    assert index.match(name) == matched(expected, MEDIUM)
+
+
+@pytest.mark.parametrize(
+    ('name', 'expected'),
+    [
+        pytest.param('creme fraiche', CREME_FRAICHE, id='accents dropped from the name'),
+        pytest.param('Creme-Fraiche', CREME_FRAICHE, id='and punctuation'),
+    ],
+)
+def test_a_name_matching_only_without_accents_is_medium(index, name, expected):
+    # "rose" may well not be "Rosé": the cook confirms.
     assert index.match(name) == matched(expected, MEDIUM)
 
 
@@ -156,6 +167,20 @@ def test_suggestions_are_the_best_score_of_each_ingredient_best_first(index):
     )
 
 
+def test_fresh_is_never_dropped(index):
+    # Fresh pasta and fresh yeast are other products than dried: "fresh basil" only suggests Basil. "fresh basil"
+    # 6 + 6 = 12 trigrams: Basil shares its 6, 12 / 18 = 0.67; "fresh thyme" shares "fresh", 12 / 24 = 0.5.
+    assert index.match('fresh basil') == IngredientMatch(
+        None, LOW, (Candidate(BASIL, 0.67), Candidate(FRESH_THYME, 0.5)), 'Fresh basil'
+    )
+
+
+def test_a_proposed_name_is_never_longer_than_a_draft_name(index):
+    # "ß" capitalises to "SS": 200 characters would become 201.
+    name = 'ß' + 'q' * 199
+    assert index.match(name).new_ingredient_name == 'SS' + 'q' * 198
+
+
 def test_a_word_that_changes_the_ingredient_is_not_dropped(index):
     # "ground walnuts" is not walnuts. Its 7 + 8 = 15 trigrams share 8 with "walnuts": 16 / 23 = 0.70 (and 6 of
     # the alias "walnut"'s 7: 12 / 22 = 0.55).
@@ -164,7 +189,7 @@ def test_a_word_that_changes_the_ingredient_is_not_dropped(index):
 
 def test_an_unknown_name_proposes_a_new_ingredient_without_its_modifiers(index):
     assert index.match('dragonfruit') == IngredientMatch(None, LOW, (), 'Dragonfruit')
-    assert index.match('fresh dragonfruit, ') == IngredientMatch(None, LOW, (), 'Dragonfruit')
+    assert index.match('finely-chopped dragonfruit, ') == IngredientMatch(None, LOW, (), 'Dragonfruit')
     assert index.match('chopped') == IngredientMatch(None, LOW, (), 'Chopped')  # nothing but modifiers
 
 
@@ -183,6 +208,11 @@ def test_an_empty_catalogue_matches_nothing():
 def test_a_name_longer_than_a_draft_name_is_not_read():
     long = 'egg ' * 100
     assert IngredientIndex(CATALOGUE).match(long) == IngredientMatch(None, LOW, (), None)
+
+
+def test_a_short_name_that_unfolds_past_twice_a_draft_name_is_not_read():
+    # U+FDFA is one character that NFKC spells as 18: 30 of them fold to 30 * 18 + 29 spaces, past 400.
+    assert IngredientIndex(CATALOGUE).match('\ufdfa' * 30) == IngredientMatch(None, LOW, (), None)
 
 
 def test_controls_and_invisible_characters_do_not_hide_a_match(index):
