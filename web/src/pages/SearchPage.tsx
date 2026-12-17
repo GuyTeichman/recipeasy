@@ -14,6 +14,7 @@ import { SearchFilters } from '../search/SearchFilters';
 import {
   activeFilterCount,
   EMPTY_SEARCH,
+  MAX_QUERY,
   readSearchState,
   toQueryParams,
   writeSearchState,
@@ -37,16 +38,23 @@ export function SearchPage() {
   // elsewhere (back, a link), the box follows it.
   const [text, setText] = useState(state.q);
   const [addressQ, setAddressQ] = useState(state.q);
+  // The words this page last wrote itself: when they reach the address, the box already holds
+  // them (and maybe a keystroke typed since), so it must not be reset to them.
+  const [writtenQ, setWrittenQ] = useState<string | null>(null);
   if (addressQ !== state.q) {
     setAddressQ(state.q);
-    setText(state.q);
+    if (state.q !== writtenQ) setText(state.q);
+    setWrittenQ(null);
   }
 
   useEffect(() => {
     const next = writeSearchState({ ...state, q: text });
     if (next.toString() === writeSearchState(state).toString()) return;
     // Typing replaces the entry rather than adding one per pause, so back leaves the search.
-    const timer = setTimeout(() => setParams(next, { replace: true }), SEARCH_DELAY_MS);
+    const timer = setTimeout(() => {
+      setWrittenQ(readSearchState(next).q);
+      setParams(next, { replace: true });
+    }, SEARCH_DELAY_MS);
     return () => clearTimeout(timer);
   }, [text, state, setParams]);
 
@@ -85,7 +93,7 @@ export function SearchPage() {
           className="search-box"
           placeholder="Search recipes, ingredients, steps…"
           value={text}
-          maxLength={200}
+          maxLength={MAX_QUERY}
           enterKeyHint="search"
           onChange={(event) => setText(event.target.value)}
         />
@@ -174,6 +182,15 @@ function Results({
     );
   }
   const showsDerived = hits.some((hit) => hit.derived_tags !== null);
+  // Derived tags show only beside the disclaimer, so both hang on one condition: a guide that
+  // loaded and is not in error. A failed refetch keeps stale data, which must not show alone.
+  const guideData = guide.isSuccess ? guide.data : undefined;
+  const sourcing = hits.some((hit) =>
+    hit.derived_tags?.tags.some(
+      (tag) =>
+        tag.value === 'yes' && guideData?.tags.find((t) => t.key === tag.key)?.assumes_sourcing,
+    ),
+  );
   return (
     <>
       <p role="status" className="muted search-count">
@@ -184,20 +201,27 @@ function Results({
             : `${hits.length} matches`}
       </p>
       {showsDerived &&
-        (guide.isSuccess ? (
-          <p className="derived-disclaimer">{guide.data.disclaimer}</p>
+        (guideData !== undefined ? (
+          <p className="derived-disclaimer">
+            {guideData.disclaimer}
+            {sourcing && (
+              <>
+                <br />* {guideData.sourcing_note}
+              </>
+            )}
+          </p>
         ) : guide.isError ? (
           <p role="alert" className="error">
             Diet and allergen tags could not be loaded, so they are not shown.
           </p>
         ) : null)}
       {state.group ? (
-        <GroupedResults hits={hits} guide={guide.data} />
+        <GroupedResults hits={hits} guide={guideData} />
       ) : (
         <ul className="result-list">
           {hits.map((hit) => (
             <li key={hit.variant_id ?? hit.recipe_id}>
-              <ResultCard hit={hit} guide={guide.data} />
+              <ResultCard hit={hit} guide={guideData} />
             </li>
           ))}
         </ul>

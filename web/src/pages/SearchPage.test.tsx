@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient } from '@tanstack/react-query';
 import { describe, expect, it } from 'vitest';
 import type {
   DerivedTagGuideOut,
@@ -285,6 +286,44 @@ describe('search page', () => {
         ),
       ).toBeInTheDocument();
       expect(screen.queryByText(/Vegan/)).not.toBeInTheDocument();
+    });
+
+    it('hides the tags again when the guide later fails to refresh, never showing them without the disclaimer', async () => {
+      let guideAnswer: [number, unknown] = [200, GUIDE];
+      stubApi((url) =>
+        url.pathname === '/api/derived-tags'
+          ? guideAnswer
+          : [200, [{ ...POUND, derived_tags: DERIVED }]],
+      );
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      renderApp('/search', queryClient);
+      await screen.findByText(GUIDE.disclaimer);
+      expect(screen.getByText(/✓ Vegan/)).toBeInTheDocument();
+
+      guideAnswer = [500, { detail: 'boom' }];
+      await act(() => queryClient.refetchQueries({ queryKey: ['/api/derived-tags'] }));
+      expect(
+        await screen.findByText(
+          'Diet and allergen tags could not be loaded, so they are not shown.',
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/✓ Vegan/)).not.toBeInTheDocument();
+      expect(screen.queryByText(GUIDE.disclaimer)).not.toBeInTheDocument();
+    });
+
+    it('marks a yes that assumes sourcing on the closed card, with the note above the results', async () => {
+      const kosher: DerivedTagsOut = {
+        tags: [{ key: 'kosher', value: 'yes', optional_only: false }],
+        kosher_label: 'parve',
+      };
+      stubSearch([{ ...POUND, derived_tags: kosher }]);
+      renderApp('/search');
+      const card = (await screen.findByRole('link', { name: 'Pound cake' })).closest('article')!;
+      await screen.findByText(GUIDE.disclaimer, { exact: false });
+      expect(card.querySelector('summary')).toHaveTextContent('✓ Kosher* · 0 no · 0 unknown');
+      expect(
+        card.querySelector('summary')?.closest('.result-list')?.previousElementSibling,
+      ).toHaveTextContent(`${GUIDE.disclaimer}* ${GUIDE.sourcing_note}`);
     });
 
     it('shows the disclaimer and sourcing note with the derived-tag filter', async () => {

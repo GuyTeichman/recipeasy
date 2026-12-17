@@ -47,7 +47,10 @@ export function derivedBadges(
 /** The one line a closed result shows: the yes tags by name, the others counted. */
 export function summarizeBadges(badges: DerivedBadge[]) {
   return {
-    yes: badges.filter((badge) => badge.value === 'yes').map((badge) => badge.label),
+    yes: badges
+      .filter((badge) => badge.value === 'yes')
+      // The sourcing caveat travels with the name, so a closed card makes no plain claim.
+      .map((badge) => (badge.assumesSourcing ? `${badge.label}*` : badge.label)),
     no: badges.filter((badge) => badge.value === 'no').length,
     unknown: badges.filter((badge) => badge.value === 'unknown').length,
   };

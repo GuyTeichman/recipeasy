@@ -42,6 +42,8 @@ export const EMPTY_SEARCH: SearchState = {
   group: false,
 };
 
+/** Longest words the API takes. */
+export const MAX_QUERY = 200;
 /** Most values one filter takes, as the API does. */
 const MAX_VALUES = 50;
 /** The API's longest duration (366 days), in minutes. */
@@ -83,7 +85,8 @@ export function readSearchState(params: URLSearchParams): SearchState {
   const without = (name: string, included: string[]) =>
     ids(params, name).filter((id) => !included.includes(id));
   return {
-    q: params.get('q') ?? '',
+    // Cut to the API's limit, as the box is: longer, the search would fail with no filter to clear.
+    q: (params.get('q') ?? '').slice(0, MAX_QUERY),
     tags,
     excludeTags: without('exclude_tag', tags),
     derived: unique(params.getAll('derived').filter(isDerivedKey)),

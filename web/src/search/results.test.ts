@@ -113,6 +113,14 @@ describe('summarizeBadges', () => {
     )!;
     expect(summarizeBadges(badges)).toEqual({ yes: ['Vegan'], no: 1, unknown: 2 });
   });
+
+  it('marks a yes that assumes suitably sourced ingredients, even closed', () => {
+    const badges = derivedBadges(
+      derived([{ key: 'kosher', value: 'yes', optional_only: false }], 'parve'),
+      GUIDE,
+    )!;
+    expect(summarizeBadges(badges).yes).toEqual(['Kosher*']);
+  });
 });
 
 describe('KOSHER_LABELS', () => {

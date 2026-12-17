@@ -91,6 +91,10 @@ describe('readSearchState', () => {
     }
   });
 
+  it('cuts the words to the 200 characters the API takes, so a long link still searches', () => {
+    expect(read(`q=${'a'.repeat(250)}`).q).toBe('a'.repeat(200));
+  });
+
   it('groups only for group=1', () => {
     expect(read('group=1').group).toBe(true);
     expect(read('group=yes').group).toBe(false);
