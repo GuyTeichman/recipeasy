@@ -3,9 +3,10 @@
 import json
 import sqlite3
 from collections.abc import Iterable
+from dataclasses import replace
 
 from recipeasy import db
-from recipeasy.domain.catalogue import Ingredient, IngredientCategory, ItemSize, ItemWeight
+from recipeasy.domain.catalogue import Ingredient, IngredientCategory, ItemSize, ItemWeight, with_animal_derived
 from recipeasy.domain.errors import CycleError, InUseError, InvalidFieldError, NameTakenError, NotFoundError
 from recipeasy.domain.names import name_key
 from recipeasy.repositories import patch_uses, resolved, variant_review
@@ -46,7 +47,11 @@ def find_ingredient(conn: sqlite3.Connection, name: str) -> Ingredient | None:
 
 
 def create_ingredient(conn: sqlite3.Connection, ingredient: Ingredient) -> Ingredient:
-    """Store a new ingredient with its aliases, item weights and flags; return it as stored."""
+    """Store a new ingredient with its aliases, item weights and flags; return it as stored.
+
+    An animal flag recorded yes fills in an unknown `animal_derived` as yes, and refuses it recorded no.
+    """
+    ingredient = replace(ingredient, flags=with_animal_derived(ingredient.flags))
     with db.transaction(conn):
         _check_ingredient(conn, ingredient)
         conn.execute(
@@ -59,7 +64,11 @@ def create_ingredient(conn: sqlite3.Connection, ingredient: Ingredient) -> Ingre
 
 
 def update_ingredient(conn: sqlite3.Connection, ingredient: Ingredient) -> Ingredient:
-    """Replace every field of a stored ingredient; aliases, weights or flags left out are removed."""
+    """Replace every field of a stored ingredient; aliases, weights or flags left out are removed.
+
+    Flags follow the same `animal_derived` rule as `create_ingredient`.
+    """
+    ingredient = replace(ingredient, flags=with_animal_derived(ingredient.flags))
     with db.transaction(conn):
         _require(conn, 'ingredient', ingredient.id)
         _check_ingredient(conn, ingredient)

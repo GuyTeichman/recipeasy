@@ -46,6 +46,7 @@ function biscuits(): RecipeView {
     source: 'https://example.com/biscuits',
     notes: 'Keeps a week.',
     tags: [{ id: 't1', name: 'Biscuit', kind: 'type' }],
+    derived_tags: null,
     flags: [],
     lines: [
       line({ id: 'flour', name: 'Spelt flour', group_label: 'Dough', text: '250 g' }),

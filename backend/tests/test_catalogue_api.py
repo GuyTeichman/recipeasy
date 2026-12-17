@@ -20,9 +20,9 @@ def client(tmp_path):
 
 
 def add_flag(client, key):
-    # Flags arrive by data migration (#11); the API has no endpoint to define one.
+    # Flags arrive by data migration (0010 defines the design doc's); the API has no endpoint to define one.
     conn = db.connect(client.app.state.db_path)
-    conn.execute('INSERT INTO flag (key, label) VALUES (?, ?)', (key, key))
+    conn.execute('INSERT OR IGNORE INTO flag (key, label) VALUES (?, ?)', (key, key))
     conn.close()
 
 

@@ -2,7 +2,8 @@ import uuid
 
 import pytest
 
-from recipeasy.domain.catalogue import Ingredient, IngredientCategory, ItemSize, ItemWeight, Tag
+from recipeasy.domain.catalogue import Ingredient, IngredientCategory, ItemSize, ItemWeight, Tag, with_animal_derived
+from recipeasy.domain.errors import InvalidFieldError
 
 
 def new_id() -> str:
@@ -151,3 +152,31 @@ def test_weight_per_item_for_a_size_with_no_weight_is_unknown_never_another_size
 def test_weight_per_item_accepts_a_size_given_as_text():
     # Recipe lines (recipe.IngredientLine) carry the size as a plain 'each'/'s'/... string.
     assert _sized_egg().weight_per_item('l') == 12.0
+
+
+# ---- the animal_derived rule (#35) ----
+
+ANIMAL_FLAGS = ('meat', 'fish', 'shellfish', 'slaughter_byproduct', 'dairy', 'egg')
+
+
+@pytest.mark.parametrize('flag', ANIMAL_FLAGS)
+def test_an_animal_flag_fills_in_an_unknown_animal_derived_as_yes(flag):
+    assert with_animal_derived({flag: True, 'gluten': False}) == {flag: True, 'gluten': False, 'animal_derived': True}
+
+
+@pytest.mark.parametrize('flag', ANIMAL_FLAGS)
+def test_an_animal_flag_refuses_animal_derived_recorded_no(flag):
+    with pytest.raises(InvalidFieldError) as info:
+        with_animal_derived({flag: True, 'animal_derived': False})
+    assert info.value.loc == ('flags', 'animal_derived')
+    assert flag in info.value.message
+
+
+def test_flags_without_an_animal_yes_are_left_as_they_are():
+    # Honey: animal_derived yes on its own. Oil: everything no. A blank: nothing recorded, nothing filled in.
+    assert with_animal_derived({'animal_derived': True, 'dairy': False}) == {'animal_derived': True, 'dairy': False}
+    assert with_animal_derived({'dairy': False, 'animal_derived': False}) == {'dairy': False, 'animal_derived': False}
+    assert with_animal_derived({}) == {}
+    # Alcohol and the religious flags do not imply animal_derived.
+    assert with_animal_derived({'not_kosher': True, 'alcohol': True}) == {'not_kosher': True, 'alcohol': True}
+    assert with_animal_derived({'dairy': True, 'animal_derived': True}) == {'dairy': True, 'animal_derived': True}

@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from types import MappingProxyType
 
+from recipeasy.domain.errors import InvalidFieldError
 from recipeasy.domain.names import name_key
 
 
@@ -108,3 +109,25 @@ class Tag:
     def name_key(self) -> str:
         """The key this tag's name is looked up and de-duplicated by."""
         return name_key(self.name)
+
+
+# Flags that each make an ingredient animal-derived (design doc, "Derived tags"). Honey is animal-derived
+# with none of them, so the rule only runs one way.
+_IMPLY_ANIMAL_DERIVED = ('meat', 'fish', 'shellfish', 'slaughter_byproduct', 'dairy', 'egg')
+
+
+def with_animal_derived(flags: Mapping[str, bool]) -> dict[str, bool]:
+    """The flags as saved: `animal_derived` filled in as yes when an animal flag is yes and it is unknown.
+
+    A recorded `animal_derived` = no beside an animal flag recorded yes contradicts it, so it is
+    refused (InvalidFieldError on `flags.animal_derived`) rather than silently overwritten.
+    """
+    implying = [flag for flag in _IMPLY_ANIMAL_DERIVED if flags.get(flag) is True]
+    if not implying:
+        return dict(flags)
+    if flags.get('animal_derived') is False:
+        raise InvalidFieldError(
+            ('flags', 'animal_derived'),
+            f'animal_derived cannot be no while {", ".join(implying)} is yes',
+        )
+    return {**flags, 'animal_derived': True}
