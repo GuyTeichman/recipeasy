@@ -4,7 +4,14 @@ import type {
   DerivedTagsOut,
   SearchHitOut,
 } from '../api/generated/recipeasy.schemas';
-import { categoryPaths, derivedBadges, groupHits, KOSHER_LABELS, summarizeBadges } from './results';
+import {
+  categoryPaths,
+  derivedBadges,
+  groupHits,
+  KOSHER_LABELS,
+  summarizeBadges,
+  valueWords,
+} from './results';
 
 const GUIDE: DerivedTagGuideOut = {
   tags: [
@@ -199,6 +206,29 @@ describe('groupHits', () => {
     const lemon = hit({ recipe_id: 'cake', variant_id: 'v-lemon', variant_name: 'Lemon' });
     expect(groupHits([lemon])).toEqual([
       { recipeId: 'cake', title: 'Pound cake', base: null, variants: [lemon] },
+    ]);
+  });
+});
+
+describe('valueWords', () => {
+  it('says each value in words, the optional-only no in full', () => {
+    const badges = derivedBadges(
+      derived(
+        [
+          { key: 'vegan', value: 'yes', optional_only: false },
+          { key: 'tree_nut_free', value: 'no', optional_only: true },
+          { key: 'gluten_free', value: 'no', optional_only: false },
+          { key: 'kosher', value: 'unknown', optional_only: false },
+        ],
+        'unknown',
+      ),
+      GUIDE,
+    )!;
+    expect(badges.map(valueWords)).toEqual([
+      'yes',
+      'no, optional ingredients only',
+      'no',
+      'unknown',
     ]);
   });
 });

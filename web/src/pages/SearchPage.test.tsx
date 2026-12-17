@@ -169,13 +169,13 @@ describe('search page', () => {
     const { router } = renderApp('/search?q=cake');
     await screen.findByRole('link', { name: 'Pound cake' });
     fireEvent.click(screen.getByRole('button', { name: 'Filters' }));
-    fireEvent.click(await screen.findByRole('checkbox', { name: 'Vegan' }));
+    await pick(await screen.findByRole('combobox', { name: 'Must read yes' }), 'veg', 'Vegan');
     await waitFor(() => expect(router.state.location.search).toBe('?q=cake&derived=vegan'));
-    expect(screen.getByRole('checkbox', { name: 'Vegan' })).toBeChecked();
+    expect(chosen('Must read yes')).toEqual(['Vegan']);
 
     await act(() => router.navigate(-1));
     expect(router.state.location.search).toBe('?q=cake');
-    expect(screen.getByRole('checkbox', { name: 'Vegan' })).not.toBeChecked();
+    expect(chosen('Must read yes')).toEqual([]);
   });
 
   it('puts the words back in the box when the address changes', async () => {
@@ -193,41 +193,36 @@ describe('search page', () => {
     const { router } = renderApp('/search');
     await screen.findByRole('link', { name: 'Pound cake' });
     fireEvent.click(screen.getByRole('button', { name: 'Filters' }));
+    const param = (name: string) => new URLSearchParams(router.state.location.search).getAll(name);
 
-    fireEvent.change(await screen.findByRole('combobox', { name: 'Cake' }), {
-      target: { value: 'without' },
-    });
-    await waitFor(() =>
-      expect(new URLSearchParams(router.state.location.search).getAll('exclude_tag')).toEqual([
-        CAKE_TAG,
-      ]),
-    );
+    const without = await screen.findByRole('combobox', { name: 'Without tags' });
+    await pick(without, 'ca', 'Cake');
+    await waitFor(() => expect(param('exclude_tag')).toEqual([CAKE_TAG]));
+    // Excluded, so not offered for inclusion.
+    const has = screen.getByRole('combobox', { name: 'Has tags' });
+    fireEvent.focus(has);
+    expect(
+      within(has.closest('.combo') as HTMLElement).getByText('Everything is already chosen.'),
+    ).toBeInTheDocument();
+    fireEvent.blur(has);
 
-    // An alias finds the ingredient.
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Find an ingredient' }), {
-      target: { value: 'filb' },
-    });
-    fireEvent.click(await screen.findByRole('button', { name: 'Uses Hazelnut' }));
-    await waitFor(() =>
-      expect(new URLSearchParams(router.state.location.search).getAll('ingredient')).toEqual([
-        HAZELNUT,
-      ]),
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Stop requiring Hazelnut' }));
-    await waitFor(() =>
-      expect(new URLSearchParams(router.state.location.search).getAll('ingredient')).toEqual([]),
-    );
+    // An alias finds the ingredient; the chip shows its name.
+    const uses = screen.getByRole('combobox', { name: 'Uses ingredients' });
+
+    await pick(uses, 'filb', 'Hazelnut');
+    await waitFor(() => expect(param('ingredient')).toEqual([HAZELNUT]));
+    expect(chosen('Uses ingredients')).toEqual(['Hazelnut']);
+    fireEvent.keyDown(uses, { key: 'Backspace' });
+    await waitFor(() => expect(param('ingredient')).toEqual([]));
 
     fireEvent.change(screen.getByRole('combobox', { name: 'Total time' }), {
       target: { value: '90' },
     });
-    await waitFor(() =>
-      expect(new URLSearchParams(router.state.location.search).get('max_total')).toBe('90'),
-    );
+    await waitFor(() => expect(param('max_total')).toEqual(['90']));
   });
 
   describe('derived tags', () => {
-    it('shows each value as the API gives it, the optional-only no marked, and the disclaimer', async () => {
+    it('shows each tag once as a chip, its value in words, the optional-only no marked', async () => {
       stubSearch([{ ...POUND, derived_tags: DERIVED }]);
       renderApp('/search');
       const card = (await screen.findByRole('link', { name: 'Pound cake' })).closest('article')!;
@@ -237,17 +232,31 @@ describe('search page', () => {
       const summary = card.querySelector('summary')!;
       expect(summary).toHaveTextContent('✓ Vegan · 2 no · 1 unknown');
 
-      const badges = within(card).getByRole('list', { name: 'Diet and allergen tags' });
-      expect(
-        within(badges)
-          .getAllByRole('listitem')
-          .map((item) => item.textContent),
-      ).toEqual([
-        '✓ Vegan: yes',
-        '✗ Tree-nut free: no, optional ingredients only',
-        '✗ Gluten free: no',
-        '? Kosher*: unknown',
+      // Open: the line keeps only counts, so each tag appears once, in the chips.
+      fireEvent.click(summary);
+      await waitFor(() =>
+        expect(summary).toHaveTextContent('Diet and allergens · 1 yes · 2 no · 1 unknown'),
+      );
+      expect(within(card).getAllByText(/Vegan/)).toHaveLength(1);
+
+      const items = within(
+        within(card).getByRole('list', { name: 'Diet and allergen tags' }),
+      ).getAllByRole('listitem');
+      // What a screen reader hears: the name and the value in words.
+      expect(items.map(heard)).toEqual([
+        'Vegan: yes',
+        'Tree-nut free: no, optional ingredients only',
+        'Gluten free: no',
+        'Kosher*: unknown',
       ]);
+      // What is seen: symbol and name, an optional-only no saying so; the legend gives the words.
+      expect(items.map(seen)).toEqual([
+        '✓ Vegan',
+        '✗ Tree-nut free (optional only)',
+        '✗ Gluten free',
+        '? Kosher*',
+      ]);
+      expect(within(card).getByText('✓ yes · ✗ no · ? unknown')).toBeInTheDocument();
       expect(within(card).getByText('Meat, dairy or parve: parve')).toBeInTheDocument();
       expect(within(card).getByText('* Assumes suitably sourced ingredients.')).toBeInTheDocument();
     });
@@ -334,7 +343,8 @@ describe('search page', () => {
       const section = (await screen.findByRole('group', { name: 'Diet and allergens' }))!;
       expect(within(section).getByText(GUIDE.disclaimer)).toBeVisible();
       expect(within(section).getByText('* Assumes suitably sourced ingredients.')).toBeVisible();
-      expect(within(section).getByRole('checkbox', { name: 'Kosher*' })).toBeInTheDocument();
+      fireEvent.focus(within(section).getByRole('combobox', { name: 'Must read yes' }));
+      expect(within(section).getByRole('option', { name: 'Kosher*' })).toBeInTheDocument();
     });
   });
 
@@ -406,3 +416,33 @@ describe('search page', () => {
     await waitFor(() => expect(searches(fetchMock)).toHaveLength(2));
   });
 });
+
+/** Type into a combo box and pick the named option, once the list has loaded. */
+async function pick(box: HTMLElement, text: string, option: string) {
+  fireEvent.change(box, { target: { value: text } });
+  fireEvent.click(await screen.findByRole('option', { name: option }));
+}
+
+/** The chips a combo box holds. */
+function chosen(label: string): string[] {
+  const list = screen.queryByRole('list', { name: `${label}, chosen` });
+  return list === null
+    ? []
+    : within(list)
+        .getAllByRole('listitem')
+        .map((item) => item.firstChild?.textContent ?? '');
+}
+
+/** An element's text without what is hidden from assistive technology. */
+function heard(element: HTMLElement): string {
+  const copy = element.cloneNode(true) as HTMLElement;
+  copy.querySelectorAll('[aria-hidden="true"]').forEach((node) => node.remove());
+  return copy.textContent ?? '';
+}
+
+/** An element's text without what only a screen reader gets. */
+function seen(element: HTMLElement): string {
+  const copy = element.cloneNode(true) as HTMLElement;
+  copy.querySelectorAll('.sr-only').forEach((node) => node.remove());
+  return copy.textContent ?? '';
+}

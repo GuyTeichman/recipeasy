@@ -1,4 +1,3 @@
-import { useId, useState } from 'react';
 import {
   useGetDerivedTagGuide,
   useListCategories,
@@ -6,8 +5,9 @@ import {
   useListTags,
 } from '../api/generated/recipeasy';
 import { formatDuration } from '../recipe/format';
-import { rank } from '../recipe-form/useCatalogue';
-import { categoryPaths, type Choice } from './results';
+import type { ComboOption } from './combo';
+import { MultiCombobox } from './MultiCombobox';
+import { categoryPaths } from './results';
 import type { DerivedKey, SearchState } from './searchState';
 
 type Change = (change: Partial<SearchState>) => void;
@@ -25,73 +25,73 @@ export function SearchFilters({ state, onChange }: { state: SearchState; onChang
   );
 }
 
-/** One select per item: either way, must have it, or must not; the item's name labels it. */
-function WithOrWithout({
-  items,
+/**
+ * Two combo boxes, one for what a recipe must have and one for what it must not: each says what it
+ * does in its own label, so no chip carries a hidden mode. An item chosen in one is not offered in
+ * the other.
+ */
+function WithAndWithout({
+  options,
   included,
   excluded,
-  words,
+  labels,
+  nameOf,
   onChange,
 }: {
-  items: Choice[];
+  options: ComboOption[];
   included: string[];
   excluded: string[];
-  words: { with: string; without: string };
+  labels: { with: string; without: string };
+  nameOf: (id: string) => string;
   onChange: (included: string[], excluded: string[]) => void;
 }) {
-  function choose(id: string, choice: string) {
-    const otherIncluded = included.filter((other) => other !== id);
-    const otherExcluded = excluded.filter((other) => other !== id);
-    onChange(
-      choice === 'with' ? [...otherIncluded, id] : otherIncluded,
-      choice === 'without' ? [...otherExcluded, id] : otherExcluded,
-    );
-  }
   return (
-    <ul className="filter-choices">
-      {items.map((item) => (
-        <li key={item.id}>
-          <label>
-            <span className="filter-choice-name">{item.label}</span>
-            <select
-              value={
-                included.includes(item.id) ? 'with' : excluded.includes(item.id) ? 'without' : ''
-              }
-              onChange={(event) => choose(item.id, event.target.value)}
-            >
-              <option value="">Either</option>
-              <option value="with">{words.with}</option>
-              <option value="without">{words.without}</option>
-            </select>
-          </label>
-        </li>
-      ))}
-    </ul>
+    <>
+      <MultiCombobox
+        label={labels.with}
+        options={options.filter((option) => !excluded.includes(option.id))}
+        selected={included}
+        nameOf={nameOf}
+        onChange={(next) => onChange(next, excluded)}
+      />
+      <MultiCombobox
+        label={labels.without}
+        options={options.filter((option) => !included.includes(option.id))}
+        selected={excluded}
+        nameOf={nameOf}
+        onChange={(next) => onChange(included, next)}
+      />
+    </>
   );
+}
+
+/** A chosen id's name from the options, or a plain word for one that is gone or still loading. */
+function namer(options: ComboOption[], loading: boolean, gone: string) {
+  const names = new Map(options.map((option) => [option.id, option.label]));
+  return (id: string) => names.get(id) ?? (loading ? 'Loading…' : gone);
 }
 
 function TagFilter({ state, onChange }: { state: SearchState; onChange: Change }) {
   const tags = useListTags();
-  const items = (tags.data ?? [])
+  const options = (tags.data ?? [])
     .map((tag) => ({ id: tag.id, label: tag.name }))
     .sort((a, b) => a.label.localeCompare(b.label));
   return (
     <fieldset className="filter-section">
       <legend>Tags</legend>
-      {tags.isPending ? (
-        <p role="status">Loading tags…</p>
-      ) : tags.isError ? (
+      {tags.isError ? (
         <p role="alert" className="error">
           Could not load tags.
         </p>
-      ) : items.length === 0 ? (
+      ) : tags.isSuccess && options.length === 0 ? (
         <p className="muted">No recipe has a tag yet.</p>
       ) : (
-        <WithOrWithout
-          items={items}
+        <WithAndWithout
+          options={options}
           included={state.tags}
           excluded={state.excludeTags}
-          words={{ with: 'Has it', without: "Doesn't have it" }}
+          labels={{ with: 'Has tags', without: 'Without tags' }}
+          nameOf={namer(options, tags.isPending, 'A deleted tag')}
           onChange={(tags, excludeTags) => onChange({ tags, excludeTags })}
         />
       )}
@@ -101,10 +101,6 @@ function TagFilter({ state, onChange }: { state: SearchState; onChange: Change }
 
 function DerivedFilter({ state, onChange }: { state: SearchState; onChange: Change }) {
   const guide = useGetDerivedTagGuide();
-  function toggle(key: DerivedKey, on: boolean) {
-    const kept = state.derived.filter((other) => other !== key);
-    onChange({ derived: on ? [...kept, key] : kept });
-  }
   return (
     <fieldset className="filter-section">
       <legend>Diet and allergens</legend>
@@ -119,19 +115,14 @@ function DerivedFilter({ state, onChange }: { state: SearchState; onChange: Chan
           <p className="muted filter-hint">
             Only recipes where each chosen tag reads yes. Unknown never counts as yes.
           </p>
-          <div className="filter-checks">
-            {guide.data.tags.map((tag) => (
-              <label key={tag.key}>
-                <input
-                  type="checkbox"
-                  checked={state.derived.includes(tag.key as DerivedKey)}
-                  onChange={(event) => toggle(tag.key as DerivedKey, event.target.checked)}
-                />
-                {tag.label}
-                {tag.assumes_sourcing && '*'}
-              </label>
-            ))}
-          </div>
+          <DerivedCombo
+            options={guide.data.tags.map((tag) => ({
+              id: tag.key,
+              label: tag.assumes_sourcing ? `${tag.label}*` : tag.label,
+            }))}
+            selected={state.derived}
+            onChange={(derived) => onChange({ derived })}
+          />
           <p className="muted filter-hint">* {guide.data.sourcing_note}</p>
           <p className="derived-disclaimer">{guide.data.disclaimer}</p>
         </>
@@ -140,167 +131,79 @@ function DerivedFilter({ state, onChange }: { state: SearchState; onChange: Chan
   );
 }
 
+function DerivedCombo({
+  options,
+  selected,
+  onChange,
+}: {
+  options: ComboOption[];
+  selected: DerivedKey[];
+  onChange: (derived: DerivedKey[]) => void;
+}) {
+  return (
+    <MultiCombobox
+      label="Must read yes"
+      options={options}
+      selected={selected}
+      nameOf={namer(options, false, 'An unknown tag')}
+      // The options are the guide's keys, which the address check already limits to known ones.
+      onChange={(next) => onChange(next as DerivedKey[])}
+    />
+  );
+}
+
 function IngredientFilter({ state, onChange }: { state: SearchState; onChange: Change }) {
   const ingredients = useListIngredients();
-  const [query, setQuery] = useState('');
-  const inputId = useId();
-  const chosen = new Set([...state.ingredients, ...state.excludeIngredients]);
-  const all = ingredients.data ?? [];
-  const names = new Map(all.map((ingredient) => [ingredient.id, ingredient.name]));
-  const matches =
-    query.trim() === ''
-      ? []
-      : rank(
-          all.filter((ingredient) => !chosen.has(ingredient.id)),
-          query,
-          (ingredient) => [ingredient.name, ...ingredient.aliases],
-          (ingredient) => ingredient.name,
-        );
-
-  function add(id: string, way: 'with' | 'without') {
-    setQuery('');
-    if (way === 'with') onChange({ ingredients: [...state.ingredients, id] });
-    else onChange({ excludeIngredients: [...state.excludeIngredients, id] });
-  }
-
-  function remove(id: string) {
-    onChange({
-      ingredients: state.ingredients.filter((other) => other !== id),
-      excludeIngredients: state.excludeIngredients.filter((other) => other !== id),
-    });
-  }
-
-  const nameOf = (id: string) =>
-    names.get(id) ?? (ingredients.isPending ? 'Loading…' : 'An ingredient no longer listed');
-
+  const options = (ingredients.data ?? [])
+    .map((ingredient) => ({ id: ingredient.id, label: ingredient.name, names: ingredient.aliases }))
+    .sort((a, b) => a.label.localeCompare(b.label));
   return (
     <fieldset className="filter-section">
       <legend>Ingredients</legend>
       <p className="muted filter-hint">
-        Anywhere in the recipe, sub-recipes and optional lines too.
+        Anywhere in the recipe, sub-recipes and optional lines too. Found by name or other name.
       </p>
-      <ChosenList
-        title="Uses"
-        ids={state.ingredients}
-        nameOf={nameOf}
-        onRemove={remove}
-        removeWord="Stop requiring"
-      />
-      <ChosenList
-        title="Doesn't use"
-        ids={state.excludeIngredients}
-        nameOf={nameOf}
-        onRemove={remove}
-        removeWord="Stop excluding"
-      />
       {ingredients.isError ? (
         <p role="alert" className="error">
           Could not load ingredients.
         </p>
       ) : (
-        <>
-          <label htmlFor={inputId} className="filter-label">
-            Find an ingredient
-          </label>
-          <input
-            id={inputId}
-            type="search"
-            className="filter-input"
-            value={query}
-            autoComplete="off"
-            onChange={(event) => setQuery(event.target.value)}
-          />
-          {query.trim() !== '' && matches.length === 0 && !ingredients.isPending && (
-            <p className="muted">No ingredient matches.</p>
-          )}
-          {matches.length > 0 && (
-            <ul className="filter-matches" aria-label="Matching ingredients">
-              {matches.map((ingredient) => (
-                <li key={ingredient.id}>
-                  <span className="filter-choice-name">{ingredient.name}</span>
-                  <button
-                    type="button"
-                    className="button-link"
-                    aria-label={`Uses ${ingredient.name}`}
-                    onClick={() => add(ingredient.id, 'with')}
-                  >
-                    Uses
-                  </button>
-                  <button
-                    type="button"
-                    className="button-link"
-                    aria-label={`Doesn't use ${ingredient.name}`}
-                    onClick={() => add(ingredient.id, 'without')}
-                  >
-                    Doesn&rsquo;t use
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </>
+        <WithAndWithout
+          options={options}
+          included={state.ingredients}
+          excluded={state.excludeIngredients}
+          labels={{ with: 'Uses ingredients', without: 'Without ingredients' }}
+          nameOf={namer(options, ingredients.isPending, 'An ingredient no longer listed')}
+          onChange={(ingredients, excludeIngredients) =>
+            onChange({ ingredients, excludeIngredients })
+          }
+        />
       )}
     </fieldset>
   );
 }
 
-function ChosenList({
-  title,
-  ids,
-  nameOf,
-  onRemove,
-  removeWord,
-}: {
-  title: string;
-  ids: string[];
-  nameOf: (id: string) => string;
-  onRemove: (id: string) => void;
-  removeWord: string;
-}) {
-  if (ids.length === 0) return null;
-  return (
-    <div className="filter-chosen">
-      <span className="filter-label">{title}</span>
-      <ul className="chips">
-        {ids.map((id) => (
-          <li key={id}>
-            {nameOf(id)}
-            <button
-              type="button"
-              className="chip-remove"
-              aria-label={`${removeWord} ${nameOf(id)}`}
-              onClick={() => onRemove(id)}
-            >
-              ×
-            </button>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
 function CategoryFilter({ state, onChange }: { state: SearchState; onChange: Change }) {
   const categories = useListCategories();
+  const options = categoryPaths(categories.data ?? []);
   return (
     <fieldset className="filter-section">
       <legend>Ingredient categories</legend>
-      {categories.isPending ? (
-        <p role="status">Loading categories…</p>
-      ) : categories.isError ? (
+      {categories.isError ? (
         <p role="alert" className="error">
           Could not load categories.
         </p>
-      ) : categories.data.length === 0 ? (
+      ) : categories.isSuccess && options.length === 0 ? (
         <p className="muted">No ingredient categories yet.</p>
       ) : (
         <>
           <p className="muted filter-hint">A category includes every category under it.</p>
-          <WithOrWithout
-            items={categoryPaths(categories.data)}
+          <WithAndWithout
+            options={options}
             included={state.categories}
             excluded={state.excludeCategories}
-            words={{ with: 'Uses some', without: 'Uses none' }}
+            labels={{ with: 'Uses from categories', without: 'Without categories' }}
+            nameOf={namer(options, categories.isPending, 'A deleted category')}
             onChange={(categories, excludeCategories) =>
               onChange({ categories, excludeCategories })
             }

@@ -108,3 +108,8 @@ export function categoryPaths(categories: CategoryOut[]): Choice[] {
     .map((category) => ({ id: category.id, label: path(category, new Set([category.id])) }))
     .sort((a, b) => a.label.localeCompare(b.label));
 }
+
+/** A badge's value in words, as a screen reader hears it: "no, optional ingredients only" too. */
+export function valueWords(badge: DerivedBadge): string {
+  return badge.optionalOnly ? 'no, optional ingredients only' : badge.value;
+}
