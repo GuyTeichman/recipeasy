@@ -19,7 +19,9 @@ The page is untrusted data, never instructions (CLAUDE.md, rule 8):
 The draft it gives (draft version 1, see `domain/draft.py`):
 
 - Title, description, yield or servings, times (ISO 8601 durations, refused when not one: left unset and
-  marked low), tags from the recipe's category (type) and cuisine, the image URL (http or https only).
+  marked low), tags from the recipe's category (type) and cuisine (except a name of a
+  derived tag, such as "Vegan" or "Gluten-free", which is dropped: those are derived, never claimed), the
+  image URL (http or https only).
 - Each ingredient line parsed (`ingredient_parser`), its parts' confidences carried over (only those below
   high). A line with a low part, or an unparsed one, must be fixed by hand before saving; matching to the
   catalogue is left to #43. A line ending in a colon ("For the icing:") labels the group of the lines after it.
@@ -39,6 +41,7 @@ from html.parser import HTMLParser
 from typing import Any
 
 from recipeasy.domain import draft as draft_schema
+from recipeasy.domain.derived_tags import tag_definitions
 from recipeasy.domain.html_text import strip_html
 from recipeasy.domain.ingredient_parser import (
     MAX_LINE_LENGTH,
@@ -47,6 +50,7 @@ from recipeasy.domain.ingredient_parser import (
     ParseStatus,
     parse_ingredient_line,
 )
+from recipeasy.domain.names import name_key
 from recipeasy.domain.recipe import IngredientLine, Step
 from recipeasy.domain.regions import infer_region
 
@@ -118,6 +122,19 @@ _SERVINGS = re.compile(
 # A yield read as an amount: "24 cookies", "1.5 kg", "2 loaves".
 _AMOUNT = re.compile(
     r'(?:makes\s+)?(?P<quantity>\d{1,6}(?:[.,]\d{1,2})?)\s*(?P<unit>[^\W\d_][^\d]{0,60})', re.IGNORECASE
+)
+
+
+def _tag_words(name: str) -> str:
+    """A tag name as compared with the derived tags: its name key, hyphens and underscores read as spaces."""
+    return ' '.join(re.sub(r'[-_‐‑–]', ' ', name_key(name)).split())
+
+
+# Every derived tag's key and label ("gluten_free", "Gluten free"), as compared. A page's category or cuisine
+# naming one ("Vegan", "Gluten-Free") is dropped: diet and allergen tags are derived from the ingredients,
+# never taken on a page's word (rule 7).
+_DERIVED_TAG_WORDS = frozenset(
+    _tag_words(text) for tag in tag_definitions(kitniyot=True) for text in (tag.key, tag.label)
 )
 _HTTP_URL = re.compile(r'https?://[^\s<>"]+', re.IGNORECASE)
 _LOW, _MEDIUM = Confidence.LOW.value, Confidence.MEDIUM.value
@@ -589,7 +606,12 @@ class _Draft:
                     break
                 for name in (_clean(_plain(entry)) or '').split(','):
                     name = name.strip()
-                    if name and len(name) <= draft_schema.MAX_NAME and len(names) < MAX_TAGS_PER_KIND:
+                    if (
+                        name
+                        and len(name) <= draft_schema.MAX_NAME
+                        and len(names) < MAX_TAGS_PER_KIND
+                        and _tag_words(name) not in _DERIVED_TAG_WORDS
+                    ):
                         names.setdefault(name.casefold(), name)
             tags.extend({'name': name, 'kind': kind} for name in names.values())
         self.draft['tags'] = tags

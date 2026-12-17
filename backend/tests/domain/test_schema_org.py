@@ -529,3 +529,23 @@ def test_a_page_is_decoded_by_its_declared_charset_then_meta_then_utf8():
     assert decode_page(b'\xef\xbb\xbf<p>x</p>', 'iso-8859-1') == '<p>x</p>'  # the byte-order mark wins
     assert decode_page(b'<p>caf\xe9</p>', 'base64') == '<p>caf�</p>'  # a codec, not a charset: UTF-8
     assert decode_page(b'<p>x</p>', 'no-such-charset') == '<p>x</p>'
+
+
+def test_categories_naming_a_derived_tag_are_dropped_never_claimed():
+    # A diet or allergen tag is derived from the ingredients (rule 7): a page's say-so is never imported as one.
+    recipe = {
+        '@type': 'Recipe',
+        'recipeCategory': ['Vegan', 'Dessert', 'gluten free', 'Gluten-Free', 'Cake'],
+        'recipeCuisine': 'dairy-free, Italian, KOSHER, Tree-nut free, kosher for passover, Halal, Vegetarian',
+    }
+    tags = draft_of(page(recipe))['tags']
+    assert tags == [
+        {'name': 'Dessert', 'kind': 'type'},
+        {'name': 'Cake', 'kind': 'type'},
+        {'name': 'Italian', 'kind': 'cuisine'},
+    ]
+
+
+def test_a_category_only_resembling_a_derived_tag_is_kept():
+    recipe = {'@type': 'Recipe', 'recipeCategory': ['Vegan baking', 'Free-form tart', 'Egg dishes']}
+    assert [tag['name'] for tag in draft_of(page(recipe))['tags']] == ['Vegan baking', 'Free-form tart', 'Egg dishes']
