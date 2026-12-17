@@ -121,7 +121,7 @@ class Ingredient:
         region-free row. Never another size's or another region's: a missing weight is reported, never
         guessed (rule 7).
         """
-        chosen = self._size(size)
+        chosen = self.size_of(size)
         weight = self.item_weights.get((chosen, region)) if region is not None else None
         weight = weight or self.item_weights.get((chosen, None))
         return weight.weight_g if weight is not None else None
@@ -130,13 +130,21 @@ class Ingredient:
         """Why `weight_per_item(size, region)` is unknown; None when it is known."""
         if self.weight_per_item(size, region) is not None:
             return None
-        chosen = self._size(size)
+        chosen = self.size_of(size)
         if region is None and any(key_size is chosen for key_size, _ in self.item_weights):
             return UnknownWeight.REGION_UNKNOWN
         return UnknownWeight.MISSING_WEIGHT_PER_ITEM
 
-    def _size(self, size: ItemSize | str | None) -> ItemSize:
+    def size_of(self, size: ItemSize | str | None) -> ItemSize:
+        """The size a line of this ingredient means: its own, else the default size, else EACH."""
         return ItemSize(size) if size is not None else (self.default_item_size or ItemSize.EACH)
+
+    def regional_weight(self, size: ItemSize | str | None, region: Region | None) -> float | None:
+        """Grams per item from the row for `region` only, never the region-free row; None if there is none."""
+        if region is None:
+            return None
+        weight = self.item_weights.get((self.size_of(size), region))
+        return weight.weight_g if weight is not None else None
 
     def flag(self, key: str) -> bool | None:
         """Whether the ingredient has the flagged property: True, False, or None when unknown."""

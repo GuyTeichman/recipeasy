@@ -107,6 +107,8 @@ function lineView(id: string, name: string, text: string): LineView {
     optional: false,
     prep_note: null,
     note: null,
+    region_tag: null,
+    translation: null,
     flags: [],
     sub_recipe: null,
   };
@@ -150,6 +152,9 @@ function baseView(): RecipeView {
     photo_url: null,
     source: null,
     notes: null,
+    region: null,
+    region_inferred: false,
+    region_suggestion: { region: null, clues: [] },
     tags: [{ id: 't-biscuit', name: 'Biscuit', kind: 'type' }],
     derived_tags: null,
     flags: [],

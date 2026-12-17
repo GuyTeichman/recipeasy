@@ -416,6 +416,25 @@ export interface IngredientReplace {
 }
 
 /**
+ * 'us' or 'eu' (EU/UK); null for unset. Display only: under metric weight, egg lines show as the kitchen's own eggs when a whole count is within 5 % ('≈ 3 medium')
+ */
+export type KitchenRegionSettingRegion =
+  (typeof KitchenRegionSettingRegion)[keyof typeof KitchenRegionSettingRegion] | null;
+
+export const KitchenRegionSettingRegion = {
+  us: 'us',
+  eu: 'eu',
+} as const;
+
+/**
+ * The region of the eggs the cook buys; null when unset, and then nothing is translated.
+ */
+export interface KitchenRegionSetting {
+  /** 'us' or 'eu' (EU/UK); null for unset. Display only: under metric weight, egg lines show as the kitchen's own eggs when a whole count is within 5 % ('≈ 3 medium') */
+  region: KitchenRegionSettingRegion;
+}
+
+/**
  * Whether Kosher for Passover also excludes kitniyot: on is the Ashkenazi custom, off the Sephardi.
  */
 export interface KitniyotSetting {
@@ -538,6 +557,38 @@ export const LineViewItemSize = {
   xl: 'xl',
 } as const;
 
+/**
+ * The region a count's size means, set only when a kitchen region is set and differs from it: show it after the size ('2 extra large (US) Egg'). Null for grams, the kitchen's own eggs, or no kitchen
+ */
+export type LineViewRegionTag = (typeof LineViewRegionTag)[keyof typeof LineViewRegionTag] | null;
+
+export const LineViewRegionTag = {
+  us: 'us',
+  eu: 'eu',
+} as const;
+
+export type TranslationViewItemSize =
+  (typeof TranslationViewItemSize)[keyof typeof TranslationViewItemSize];
+
+export const TranslationViewItemSize = {
+  each: 'each',
+  s: 's',
+  m: 'm',
+  l: 'l',
+  xl: 'xl',
+} as const;
+
+/**
+ * A line in the cook's own eggs: show '≈ 3 medium Egg (150 g)', the original on hover or tap.
+ */
+export interface TranslationView {
+  /** A whole count of the kitchen region's items, within 5 % of the recipe's grams */
+  count: number;
+  item_size: TranslationViewItemSize;
+  /** The recipe's own grams, to show in brackets ('150 g') */
+  weight_text: string;
+}
+
 export type StepViewTemperatureUnit =
   (typeof StepViewTemperatureUnit)[keyof typeof StepViewTemperatureUnit] | null;
 
@@ -645,6 +696,10 @@ export interface LineView {
   prep_note: string | null;
   /** Why the amount is not in the chosen units, or lost its range */
   note: DisplayNote | null;
+  /** The region a count's size means, set only when a kitchen region is set and differs from it: show it after the size ('2 extra large (US) Egg'). Null for grams, the kitchen's own eggs, or no kitchen */
+  region_tag: LineViewRegionTag;
+  /** Under metric weight with a kitchen region set: the line as the kitchen's own items, to show instead of `text` (the original, then shown on hover or tap). Null when it stays as entered */
+  translation: TranslationView | null;
   flags: FlagReason[];
   /** On a sub-recipe line: that recipe at the share the line asks for; null on any other line */
   sub_recipe: SubRecipeView | null;
@@ -811,7 +866,7 @@ export interface RecipeIn {
   notes?: string | null;
   /** Where the recipe's text comes from, which says what its item sizes mean (a US large egg is 50 g, an EU one 60 g): 'us', or 'eu' (EU and UK). Null when unknown: counted items whose weight depends on it then have no grams */
   region?: RecipeInRegion;
-  /** True when the app inferred `region` from the recipe; false when the cook set it */
+  /** True when the app inferred `region` from the recipe; false when the cook set it. Sent true with a null `region`, it asks the app to infer it on save from the lines' units and the steps' oven temperatures (cups, °F: US; grams, millilitres, °C: EU/UK); it stays null, still marked inferred, when they disagree or say nothing. A region sent with it is stored as sent */
   region_inferred?: boolean;
   lines?: LineIn[];
   steps?: StepIn[];
@@ -912,7 +967,7 @@ export interface RecipeOut {
   measured_weight_g: number | null;
   /** Where the recipe's text comes from, which says what its item sizes mean (a US large egg is 50 g, an EU one 60 g): 'us', or 'eu' (EU and UK). Null when unknown: counted items whose weight depends on it then have no grams */
   region: RecipeOutRegion;
-  /** True when the app inferred `region` from the recipe; false when the cook set it */
+  /** True when the app inferred `region` from the recipe; false when the cook set it. Sent true with a null `region`, it asks the app to infer it on save from the lines' units and the steps' oven temperatures (cups, °F: US; grams, millilitres, °C: EU/UK); it stays null, still marked inferred, when they disagree or say nothing. A region sent with it is stored as sent */
   region_inferred: boolean;
   /** Where to GET the photo, null when there is none; the query changes with each upload, so a cached copy is never shown for a new photo */
   photo_url: string | null;
@@ -994,7 +1049,7 @@ export interface RecipeReplace {
   notes: string | null;
   /** Where the recipe's text comes from, which says what its item sizes mean (a US large egg is 50 g, an EU one 60 g): 'us', or 'eu' (EU and UK). Null when unknown: counted items whose weight depends on it then have no grams */
   region: RecipeReplaceRegion;
-  /** True when the app inferred `region` from the recipe; false when the cook set it */
+  /** True when the app inferred `region` from the recipe; false when the cook set it. Sent true with a null `region`, it asks the app to infer it on save from the lines' units and the steps' oven temperatures (cups, °F: US; grams, millilitres, °C: EU/UK); it stays null, still marked inferred, when they disagree or say nothing. A region sent with it is stored as sent */
   region_inferred: boolean;
   lines: LineReplace[];
   steps: StepReplace[];
@@ -1035,13 +1090,62 @@ export interface RecipeSummaryOut {
   measured_weight_g: number | null;
   /** Where the recipe's text comes from, which says what its item sizes mean (a US large egg is 50 g, an EU one 60 g): 'us', or 'eu' (EU and UK). Null when unknown: counted items whose weight depends on it then have no grams */
   region: RecipeSummaryOutRegion;
-  /** True when the app inferred `region` from the recipe; false when the cook set it */
+  /** True when the app inferred `region` from the recipe; false when the cook set it. Sent true with a null `region`, it asks the app to infer it on save from the lines' units and the steps' oven temperatures (cups, °F: US; grams, millilitres, °C: EU/UK); it stays null, still marked inferred, when they disagree or say nothing. A region sent with it is stored as sent */
   region_inferred: boolean;
   /** Where to GET the photo, null when there is none; the query changes with each upload, so a cached copy is never shown for a new photo */
   photo_url: string | null;
   tags: TagOut[];
   created_at: string;
   updated_at: string;
+}
+
+/**
+ * Where the recipe's text comes from, which says what its item sizes mean (a US large egg is 50 g, an EU one 60 g): 'us', or 'eu' (EU and UK). Null when unknown: counted items whose weight depends on it then have no grams
+ */
+export type RecipeViewRegion = (typeof RecipeViewRegion)[keyof typeof RecipeViewRegion] | null;
+
+export const RecipeViewRegion = {
+  us: 'us',
+  eu: 'eu',
+} as const;
+
+/**
+ * Null when the clues disagree or there are none: never a default
+ */
+export type RegionSuggestionOutRegion =
+  (typeof RegionSuggestionOutRegion)[keyof typeof RegionSuggestionOutRegion] | null;
+
+export const RegionSuggestionOutRegion = {
+  us: 'us',
+  eu: 'eu',
+} as const;
+
+export type RegionClueOutRegion = (typeof RegionClueOutRegion)[keyof typeof RegionClueOutRegion];
+
+export const RegionClueOutRegion = {
+  us: 'us',
+  eu: 'eu',
+} as const;
+
+/**
+ * Something in a recipe's text that points to a region.
+ */
+export interface RegionClueOut {
+  region: RegionClueOutRegion;
+  /** As a cook would say it: 'cups', '°F', 'grams', 'caster sugar' */
+  text: string;
+  /** An ingredient name only one region uses, rather than a unit or a temperature */
+  weak: boolean;
+}
+
+/**
+ * The region a recipe's text points to, worked out now, and why.
+ */
+export interface RegionSuggestionOut {
+  /** Null when the clues disagree or there are none: never a default */
+  region: RegionSuggestionOutRegion;
+  /** With a region, the clues it rests on; without one, every clue found, to say why */
+  clues: RegionClueOut[];
 }
 
 /**
@@ -1078,6 +1182,12 @@ export interface RecipeView {
   photo_url: string | null;
   source: string | null;
   notes: string | null;
+  /** Where the recipe's text comes from, which says what its item sizes mean (a US large egg is 50 g, an EU one 60 g): 'us', or 'eu' (EU and UK). Null when unknown: counted items whose weight depends on it then have no grams */
+  region: RecipeViewRegion;
+  /** True when the app inferred `region`; false when the cook set it */
+  region_inferred: boolean;
+  /** What the recipe's own lines and steps suggest its region is (a variant's: its base's), for a cook to confirm or set it; lines weighed by region have the note 'region_unknown' while it is null */
+  region_suggestion: RegionSuggestionOut;
   tags: TagOut[];
   /** Diet and allergen tags of the recipe (or variant) as resolved, unscaled; null when hidden because a patch in its tree needs review or the tree cannot be resolved */
   derived_tags: DerivedTagsOut | null;
@@ -1085,6 +1195,24 @@ export interface RecipeView {
   flags: FlagReason[];
   lines: LineView[];
   steps: StepView[];
+}
+
+/**
+ * 'us', or 'eu' (EU and UK)
+ */
+export type RegionInRegion = (typeof RegionInRegion)[keyof typeof RegionInRegion];
+
+export const RegionInRegion = {
+  us: 'us',
+  eu: 'eu',
+} as const;
+
+/**
+ * A recipe's region, set by the cook.
+ */
+export interface RegionIn {
+  /** 'us', or 'eu' (EU and UK) */
+  region: RegionInRegion;
 }
 
 /**
@@ -1488,6 +1616,16 @@ export interface VariantSummaryOut {
 }
 
 /**
+ * Where the recipe's text comes from, which says what its item sizes mean (a US large egg is 50 g, an EU one 60 g): 'us', or 'eu' (EU and UK). Null when unknown: counted items whose weight depends on it then have no grams
+ */
+export type VariantViewRegion = (typeof VariantViewRegion)[keyof typeof VariantViewRegion] | null;
+
+export const VariantViewRegion = {
+  us: 'us',
+  eu: 'eu',
+} as const;
+
+/**
  * The variant resolved, shown as the recipe view shows a recipe; `id` and `title` are its base's.
  */
 export interface VariantView {
@@ -1521,6 +1659,12 @@ export interface VariantView {
   photo_url: string | null;
   source: string | null;
   notes: string | null;
+  /** Where the recipe's text comes from, which says what its item sizes mean (a US large egg is 50 g, an EU one 60 g): 'us', or 'eu' (EU and UK). Null when unknown: counted items whose weight depends on it then have no grams */
+  region: VariantViewRegion;
+  /** True when the app inferred `region`; false when the cook set it */
+  region_inferred: boolean;
+  /** What the recipe's own lines and steps suggest its region is (a variant's: its base's), for a cook to confirm or set it; lines weighed by region have the note 'region_unknown' while it is null */
+  region_suggestion: RegionSuggestionOut;
   tags: TagOut[];
   /** Diet and allergen tags of the recipe (or variant) as resolved, unscaled; null when hidden because a patch in its tree needs review or the tree cannot be resolved */
   derived_tags: DerivedTagsOut | null;
