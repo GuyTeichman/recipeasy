@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type KeyboardEvent } from 'react';
-import { matchOptions, type ComboOption } from './combo';
+import { matchedAlias, matchOptions, type ComboOption } from './combo';
 
 interface MultiComboboxProps {
   /** Names the box ("Has tags"); its chosen chips and options are labelled from it. */
@@ -150,7 +150,7 @@ export function MultiCombobox({ label, options, selected, onChange, nameOf }: Mu
               onMouseDown={(event) => event.preventDefault()}
               onClick={() => pick(option)}
             >
-              {option.label}
+              {optionText(option, query)}
             </li>
           ))}
       </ul>
@@ -164,4 +164,10 @@ export function MultiCombobox({ label, options, selected, onChange, nameOf }: Mu
       </p>
     </div>
   );
+}
+
+/** An option's name, with "(wholemeal)" after one found only through another name. */
+function optionText(option: ComboOption, query: string): string {
+  const alias = matchedAlias(option, query);
+  return alias === null ? option.label : `${option.label} (${alias})`;
 }

@@ -209,7 +209,7 @@ describe('search page', () => {
     // An alias finds the ingredient; the chip shows its name.
     const uses = screen.getByRole('combobox', { name: 'Uses ingredients' });
 
-    await pick(uses, 'filb', 'Hazelnut');
+    await pick(uses, 'filb', 'Hazelnut (filbert)');
     await waitFor(() => expect(param('ingredient')).toEqual([HAZELNUT]));
     expect(chosen('Uses ingredients')).toEqual(['Hazelnut']);
     fireEvent.keyDown(uses, { key: 'Backspace' });

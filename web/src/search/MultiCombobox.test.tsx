@@ -66,7 +66,9 @@ describe('MultiCombobox', () => {
     fireEvent.change(box, { target: { value: 'co' } });
     expect(options()).toEqual(['Cookies']);
     fireEvent.change(box, { target: { value: 'pot' } });
-    expect(options()).toEqual(['Soup']);
+    // Found through another name, which the option shows.
+    expect(options()).toEqual(['Soup (potage)']);
+    expect(screen.getByRole('option', { name: 'Soup (potage)' })).toBeInTheDocument();
     fireEvent.change(box, { target: { value: 'zz' } });
     expect(screen.getByText('Nothing matches.')).toBeInTheDocument();
     expect(box).toHaveAttribute('aria-expanded', 'false');

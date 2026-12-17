@@ -1441,6 +1441,15 @@ h3 {
   text-underline-offset: 0.3em;
 }
 
+/* On a phone the four links don't fit beside the name: the sections take a row of their own under
+   the name and Settings, rather than Settings wrapping alone. */
+@media (max-width: 30rem) {
+  .app-nav {
+    order: 1;
+    width: 100%;
+  }
+}
+
 /* ---- ingredient catalogue ---- */
 
 .ingredient-search {
@@ -1726,8 +1735,8 @@ h3 {
 
 /* ---- search: multi-select combo box ---- */
 
-.combo {
-  position: relative;
+.combo .filter-label {
+  margin-bottom: 0.375rem; /* room for the field's focus ring */
 }
 
 /* The chips and the input share one bordered field, as one control. */
@@ -1768,11 +1777,9 @@ h3 {
   outline: none;
 }
 
+/* In the flow, not floating: it pushes the next field down rather than covering it, so a tap
+   meant for that field can never pick an option, and the phone keyboard can't hide it. */
 .combo-list {
-  position: absolute;
-  z-index: 1;
-  right: 0;
-  left: 0;
   max-height: 15rem;
   margin: 0.25rem 0 0;
   padding: 0.25rem 0;

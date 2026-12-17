@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { matchOptions, type ComboOption } from './combo';
+import { matchedAlias, matchOptions, type ComboOption } from './combo';
 
 const OPTIONS: ComboOption[] = [
   { id: 'almond', label: 'Almond' },
@@ -39,5 +39,20 @@ describe('matchOptions', () => {
   it('offers every match, not only the first few', () => {
     const many = Array.from({ length: 30 }, (_, i) => ({ id: `t${i}`, label: `Tag ${i}` }));
     expect(matchOptions(many, 'tag', [])).toHaveLength(30);
+  });
+});
+
+describe('matchedAlias', () => {
+  const hazelnut = OPTIONS[1]!;
+
+  it('names the other name a match came through', () => {
+    expect(matchedAlias(hazelnut, 'filb')).toBe('filbert');
+    expect(matchedAlias(hazelnut, 'COB')).toBe('cobnut');
+  });
+
+  it('is null when the shown name holds the text, or nothing is typed', () => {
+    expect(matchedAlias(hazelnut, 'hazel')).toBeNull();
+    expect(matchedAlias(hazelnut, '')).toBeNull();
+    expect(matchedAlias(OPTIONS[0]!, 'zz')).toBeNull();
   });
 });

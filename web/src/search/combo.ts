@@ -30,3 +30,13 @@ export function matchOptions(
   }
   return [...starts, ...contains];
 }
+
+/**
+ * The other name an option was found by, when its own name does not hold the typed text
+ * ("wholemeal" for "Whole wheat flour" on "lem"), so the match can be shown, not puzzled over.
+ */
+export function matchedAlias(option: ComboOption, query: string): string | null {
+  const key = searchKey(query);
+  if (key === '' || searchKey(option.label).includes(key)) return null;
+  return option.names?.find((name) => searchKey(name).includes(key)) ?? null;
+}
