@@ -10,7 +10,7 @@ from fastapi import APIRouter, File, Form, HTTPException, Query, Response, Uploa
 from fastapi.responses import FileResponse
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
-from recipeasy import photos
+from recipeasy import imports, photos
 from recipeasy.api.deps import Connection, DataDir
 from recipeasy.api.errors import CONFLICT, NOT_FOUND, TOO_LARGE, UNSUPPORTED
 from recipeasy.domain.catalogue import ItemSize, RegionKey, Tag
@@ -789,12 +789,15 @@ def set_recipe_region(conn: Connection, recipe_id: str, body: RegionIn) -> Recip
 
 @router.delete('/recipes/{recipe_id}', status_code=204, responses=NOT_FOUND | CONFLICT)
 def delete_recipe(conn: Connection, data_dir: DataDir, recipe_id: str) -> Response:
-    """Delete a recipe with its lines, steps, tag links and photos.
+    """Delete a recipe with its lines, steps, tag links and photos, and the import it was saved from, with its original.
 
     409 while it has variants, or another recipe or a variant's patch uses it as a sub-recipe.
     """
-    for stored in repo.delete_recipe(conn, recipe_id):
-        photos.remove(data_dir, stored)  # only now that the delete has committed
+    for stored in repo.delete_recipe(conn, recipe_id):  # only now that the delete has committed
+        if imports.is_stored_path(stored):
+            imports.remove(data_dir, stored)
+        else:
+            photos.remove(data_dir, stored)
     return Response(status_code=204)
 
 

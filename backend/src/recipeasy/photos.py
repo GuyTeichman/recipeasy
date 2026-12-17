@@ -76,11 +76,11 @@ class PreparedPhoto:
     media_type: str
 
 
-def prepare(data: bytes) -> PreparedPhoto:
-    """Check an uploaded image and re-encode it upright, at most MAX_EDGE px, with its metadata stripped."""
+def prepare(data: bytes, *, max_edge: int = MAX_EDGE) -> PreparedPhoto:
+    """Check an uploaded image and re-encode it upright, at most `max_edge` px, with its metadata stripped."""
     if len(data) > MAX_PHOTO_BYTES:
         raise ImageTooLargeError(f'the file is larger than {MAX_PHOTO_BYTES // (1024 * 1024)} MiB')
-    fmt = _sniff(data)
+    fmt = sniff(data)
     if fmt is None:
         raise UnsupportedImageError('the file is not a JPEG, PNG or WebP image')
     try:
@@ -92,7 +92,7 @@ def prepare(data: bytes) -> PreparedPhoto:
                 raise ImageTooLargeError(
                     f'the image is {width} × {height} = {width * height:,} pixels; the limit is {limit:,}'
                 )
-            clean = _rebuild(image, keep_alpha=fmt != 'JPEG')
+            clean = _rebuild(image, keep_alpha=fmt != 'JPEG', max_edge=max_edge)
     except Image.DecompressionBombError as exc:  # Pillow's own, far higher limit, hit while opening
         raise ImageTooLargeError(f'the image has more than {MAX_PIXELS[fmt]:,} pixels') from exc
     except (PhotoError, MemoryError):
@@ -107,7 +107,7 @@ def prepare(data: bytes) -> PreparedPhoto:
     return PreparedPhoto(buffer.getvalue(), extension, media_type)
 
 
-def _sniff(data: bytes) -> str | None:
+def sniff(data: bytes) -> str | None:
     """The format the file's signature names, or None."""
     if data.startswith(b'\xff\xd8\xff'):
         return 'JPEG'
@@ -118,15 +118,15 @@ def _sniff(data: bytes) -> str | None:
     return None
 
 
-def _rebuild(image: Image.Image, *, keep_alpha: bool) -> Image.Image:
+def _rebuild(image: Image.Image, *, keep_alpha: bool, max_edge: int) -> Image.Image:
     """Decode, shrink, turn upright, convert to 8-bit sRGB, and copy the pixels into an image with no metadata.
 
-    Shrinking comes first, so every step after decoding works on at most MAX_EDGE × MAX_EDGE pixels.
+    Shrinking comes first, so every step after decoding works on at most `max_edge` × `max_edge` pixels.
     """
     width, height = image.size
-    if image.format == 'JPEG' and max(width, height) > MAX_EDGE:
+    if image.format == 'JPEG' and max(width, height) > max_edge:
         # Ask libjpeg for the smallest 1/2, 1/4 or 1/8 scale that still covers the final size.
-        scale = MAX_EDGE / max(width, height)
+        scale = max_edge / max(width, height)
         image.draft('RGB', (max(1, int(width * scale)), max(1, int(height * scale))))
     image.load()
     icc_profile = image.info.get('icc_profile')
@@ -135,7 +135,7 @@ def _rebuild(image: Image.Image, *, keep_alpha: bool) -> Image.Image:
         image = image.convert(
             'RGBA' if keep_alpha and image.has_transparency_data else 'L' if image.mode == '1' else 'RGB'
         )
-    image.thumbnail((MAX_EDGE, MAX_EDGE), Image.Resampling.LANCZOS)  # only ever shrinks
+    image.thumbnail((max_edge, max_edge), Image.Resampling.LANCZOS)  # only ever shrinks
     # Before EXIF is dropped, or a phone photo stored sideways would stay sideways.
     ImageOps.exif_transpose(image, in_place=True)
     if image.mode in ('I', 'I;16', 'I;16L', 'I;16B', 'I;16N'):

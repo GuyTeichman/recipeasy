@@ -134,6 +134,11 @@ export interface BodyAddStepPhoto {
   caption?: string | null;
 }
 
+export interface BodyCreateImportFromFile {
+  /** A PDF (at most 20 MiB), or a JPEG, PNG or WebP photo (at most 10 MiB); HTML is never uploaded */
+  file: Blob | File;
+}
+
 export interface BodyPutRecipePhoto {
   /** A JPEG, PNG or WebP image: at most 10 MiB, and 120 megapixels (JPEG) or 40 (PNG, WebP) */
   file: Blob | File;
@@ -270,6 +275,182 @@ export const DisplayPreference = {
   metric_volume: 'metric_volume',
 } as const;
 
+export type DraftRegion = (typeof DraftRegion)[keyof typeof DraftRegion] | null;
+
+export const DraftRegion = {
+  us: 'us',
+  eu: 'eu',
+} as const;
+
+export type DraftTagKind = (typeof DraftTagKind)[keyof typeof DraftTagKind];
+
+export const DraftTagKind = {
+  type: 'type',
+  cuisine: 'cuisine',
+  occasion: 'occasion',
+  other: 'other',
+} as const;
+
+/**
+ * A manual tag a draft proposes.
+ */
+export interface DraftTag {
+  /** @maxLength 200 */
+  name: string;
+  kind: DraftTagKind;
+}
+
+/**
+ * `unparsed`: kept only as its text, to fix by hand
+ */
+export type DraftLineStatus = (typeof DraftLineStatus)[keyof typeof DraftLineStatus];
+
+export const DraftLineStatus = {
+  parsed: 'parsed',
+  unparsed: 'unparsed',
+} as const;
+
+/**
+ * Size of a counted item; `EACH` is for unsized items such as a garlic clove.
+ */
+export type ItemSize = (typeof ItemSize)[keyof typeof ItemSize];
+
+export const ItemSize = {
+  each: 'each',
+  s: 's',
+  m: 'm',
+  l: 'l',
+  xl: 'xl',
+} as const;
+
+/**
+ * An ingredient line of a draft: the line as written, and what was read from it (any part may be unset).
+ */
+export interface DraftLine {
+  /**
+   * The line as written
+   * @maxLength 500
+   */
+  text: string;
+  /** `unparsed`: kept only as its text, to fix by hand */
+  status?: DraftLineStatus;
+  group_label?: string | null;
+  quantity_text?: string | null;
+  quantity?: number | null;
+  unit?: string | null;
+  item_size?: ItemSize | null;
+  /** The ingredient as named in the source */
+  name?: string | null;
+  /** The catalogue ingredient it matched; null if none */
+  ingredient_id?: string | null;
+  sub_recipe_id?: string | null;
+  optional?: boolean;
+  prep_note?: string | null;
+  /** A part with no entry is high */
+  confidence?: Partial<
+    Record<
+      'quantity' | 'unit' | 'item_size' | 'name' | 'prep_note' | 'optional',
+      'high' | 'medium' | 'low'
+    >
+  >;
+}
+
+export type DraftStepTemperatureUnit =
+  (typeof DraftStepTemperatureUnit)[keyof typeof DraftStepTemperatureUnit] | null;
+
+export const DraftStepTemperatureUnit = {
+  C: 'C',
+  F: 'F',
+} as const;
+
+/**
+ * A step of a draft.
+ */
+export interface DraftStep {
+  /** @maxLength 10000 */
+  text: string;
+  duration_s?: number | null;
+  temperature?: number | null;
+  temperature_unit?: DraftStepTemperatureUnit;
+  /** A part with no entry is high */
+  confidence?: Partial<
+    Record<'text' | 'duration_s' | 'temperature' | 'temperature_unit', 'high' | 'medium' | 'low'>
+  >;
+}
+
+/**
+ * An import's draft (version 1): a recipe as `RecipeIn` has it, but looser; every field may be empty.
+ *
+ * At most 500 lines, 200 steps and 50 tags; every string is stored cleaned of control characters and bidi
+ * overrides. Nothing is checked against the catalogue until the reviewed recipe is saved.
+ */
+export interface Draft {
+  title?: string | null;
+  description?: string | null;
+  yield_quantity?: number | null;
+  yield_unit?: string | null;
+  yield_label?: string | null;
+  servings_low?: number | null;
+  servings_high?: number | null;
+  work_time_s?: number | null;
+  total_time_s?: number | null;
+  complexity?: number | null;
+  tin_size?: string | null;
+  source?: string | null;
+  notes?: string | null;
+  region?: DraftRegion;
+  /** Whether `region` was inferred rather than chosen */
+  region_inferred?: boolean;
+  /**
+   * What the region was inferred from
+   * @maxItems 50
+   * @items.maxLength 200
+   */
+  region_clues?: string[];
+  /** @maxItems 50 */
+  tags?: DraftTag[];
+  /** @maxItems 500 */
+  lines?: DraftLine[];
+  /** @maxItems 200 */
+  steps?: DraftStep[];
+  /** A field with no entry is high */
+  confidence?: Partial<
+    Record<
+      | 'title'
+      | 'description'
+      | 'yield_quantity'
+      | 'yield_unit'
+      | 'yield_label'
+      | 'servings_low'
+      | 'servings_high'
+      | 'work_time_s'
+      | 'total_time_s'
+      | 'complexity'
+      | 'tin_size'
+      | 'source'
+      | 'notes'
+      | 'region',
+      'high' | 'medium' | 'low'
+    >
+  >;
+}
+
+export type DuplicateOutStatus = (typeof DuplicateOutStatus)[keyof typeof DuplicateOutStatus];
+
+export const DuplicateOutStatus = {
+  review: 'review',
+  saved: 'saved',
+} as const;
+
+/**
+ * Another import of the same original bytes or the same final URL.
+ */
+export interface DuplicateOut {
+  id: string;
+  status: DuplicateOutStatus;
+  recipe_id: string | null;
+}
+
 /**
  * A 404, 409, 413 or 415 response: one human-readable message.
  */
@@ -318,23 +499,84 @@ export interface HTTPValidationError {
   detail?: ValidationError[];
 }
 
+export type ImportJobOutStatus = (typeof ImportJobOutStatus)[keyof typeof ImportJobOutStatus];
+
+export const ImportJobOutStatus = {
+  review: 'review',
+  saved: 'saved',
+} as const;
+
+export type ImportJobOutSourceKind =
+  (typeof ImportJobOutSourceKind)[keyof typeof ImportJobOutSourceKind];
+
+export const ImportJobOutSourceKind = {
+  url: 'url',
+  file: 'file',
+  text: 'text',
+} as const;
+
+/**
+ * An import job: where it came from, its original, and its draft (or the raw output that failed validation).
+ */
+export interface ImportJobOut {
+  id: string;
+  status: ImportJobOutStatus;
+  source_kind: ImportJobOutSourceKind;
+  /** The URL as the cook entered it */
+  source_url: string | null;
+  /** The URL the page was fetched from, after redirects */
+  final_url: string | null;
+  /** The uploaded file's name, as display text only */
+  original_name: string | null;
+  /** Where to GET the stored original */
+  original_url: string;
+  /** The type of the original, read from its content */
+  media_type: string;
+  /** A fetched page's declared charset */
+  charset: string | null;
+  /** Of the stored original (a photo is stored re-encoded) */
+  size_bytes: number;
+  /** Of the original as received */
+  sha256: string;
+  draft_version: number | null;
+  /** Null when there is none yet, or it is shown as `draft_raw` */
+  draft: Draft | null;
+  /** Extractor output that failed validation, or a draft this version cannot read, to fix by hand */
+  draft_raw: string | null;
+  /** Why `draft_raw` is not a draft, in plain words */
+  draft_problem: string | null;
+  /** The recipe it was saved as */
+  recipe_id: string | null;
+  created_at: string;
+  updated_at: string;
+  /** Other imports of the same original or the same final URL */
+  duplicates: DuplicateOut[];
+}
+
+export type ImportSummaryOutSourceKind =
+  (typeof ImportSummaryOutSourceKind)[keyof typeof ImportSummaryOutSourceKind];
+
+export const ImportSummaryOutSourceKind = {
+  url: 'url',
+  file: 'file',
+  text: 'text',
+} as const;
+
+/**
+ * A job in review, as the list shows it.
+ */
+export interface ImportSummaryOut {
+  id: string;
+  source_kind: ImportSummaryOutSourceKind;
+  /** The draft's title, else the file name, else the site's host name */
+  title: string | null;
+  created_at: string;
+}
+
 /**
  * Diet/allergen flags recorded as yes (true) or no (false); absent = unknown
  */
 export type IngredientInFlags = { [key: string]: boolean };
-
-/**
- * Size of a counted item; `EACH` is for unsized items such as a garlic clove.
- */
-export type ItemSize = (typeof ItemSize)[keyof typeof ItemSize];
-
-export const ItemSize = {
-  each: 'each',
-  s: 's',
-  m: 'm',
-  l: 'l',
-  xl: 'xl',
-} as const;
 
 /**
  * The weight of one item of a size, and where the figure came from.
@@ -1469,6 +1711,14 @@ export interface StepPhotoPatch {
 }
 
 /**
+ * Typed or pasted text to import.
+ */
+export interface TextImportIn {
+  /** @maxLength 100000 */
+  text: string;
+}
+
+/**
  * metric (g, kg, mg, ml, l, dl, cl); us or uk for a unit whose size differs between the two (cup, pint, quart, gallon, fl oz, tsp, tbsp); null for a unit both share (lb, oz) and for counted items (egg, stick)
  */
 export type UnitOutSystem = (typeof UnitOutSystem)[keyof typeof UnitOutSystem] | null;
@@ -1492,6 +1742,18 @@ export interface UnitOut {
   dimension: Dimension;
   /** Other names typed text may use; an unqualified "cup" is the US cup */
   aliases: string[];
+}
+
+/**
+ * A web page to import.
+ */
+export interface UrlImportIn {
+  /**
+   * A public http(s) address
+   * @minLength 1
+   * @maxLength 2048
+   */
+  url: string;
 }
 
 /**

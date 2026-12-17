@@ -1,0 +1,658 @@
+"""The import API (#39): capture from a URL, a file or typed text; review a draft; save it as a recipe or discard it.
+
+No test touches the network: the app's fetch is replaced by the real fetcher over an `httpx.MockTransport` and a
+fake resolver. Every recipe and page here is invented.
+"""
+
+import hashlib
+import inspect
+import json
+import os
+import socket
+import sqlite3
+import time
+import uuid
+from functools import partial
+
+import httpx
+import pytest
+from fastapi.routing import APIRoute
+from fastapi.testclient import TestClient
+from images import encode
+from PIL import Image
+
+from recipeasy import db
+from recipeasy.api import imports as imports_api
+from recipeasy.fetcher import fetch_page
+from recipeasy.main import create_app
+from recipeasy.repositories import imports as imports_repo
+
+ABC_SHA256 = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'
+SUGAR = '62172916-e38a-4e56-a9a8-ed8184544131'  # seeded by 0003
+FLOUR = '6739b077-67da-449a-8c97-5a0254029b13'  # seeded by 0003
+# 74 bytes of markup around a 64-byte paragraph minus the 19 bytes counted with it, plus a newline:
+# '<html><body><h1>Lemon drizzle</h1><p>' is 37, the paragraph 64, '</p></body></html>' 18, '\n' 1: 120 bytes.
+PAGE = (
+    b'<html><body><h1>Lemon drizzle</h1><p>Invented for tests. Sugar, butter, eggs, flour and three lemons.'
+    b'</p></body></html>\n'
+)
+PDF = b'%PDF-1.7\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n'
+PUBLIC = '93.184.216.34'
+
+
+@pytest.fixture(autouse=True)
+def no_real_network(monkeypatch):
+    """Fail any test that reaches for a real socket or real DNS, instead of quietly going online."""
+
+    def refuse(*args, **kwargs):
+        raise AssertionError('a test tried to use the real network')
+
+    monkeypatch.setattr(socket, 'create_connection', refuse)
+    monkeypatch.setattr(socket, 'getaddrinfo', refuse)
+
+
+def site(request: httpx.Request) -> httpx.Response:
+    """An invented recipe site: /r redirects once to /recipe, which is the page."""
+    if request.url.path == '/r':
+        return httpx.Response(301, headers={'location': 'https://example.com/recipe'})
+    if request.url.path == '/recipe':
+        return httpx.Response(200, headers={'content-type': 'text/html; charset=utf-8'}, stream=httpx.ByteStream(PAGE))
+    return httpx.Response(404)
+
+
+def fake_fetch(addresses=(PUBLIC,), handler=site):
+    """The real fetcher, over a mock transport and a resolver answering `addresses` for every name."""
+    return partial(fetch_page, resolve=lambda host, port: list(addresses), transport=httpx.MockTransport(handler))
+
+
+@pytest.fixture
+def data_dir(tmp_path):
+    return tmp_path / 'data'
+
+
+@pytest.fixture
+def app(data_dir):
+    application = create_app(data_dir=data_dir)
+    application.state.fetch_page = fake_fetch()
+    return application
+
+
+@pytest.fixture
+def client(app):
+    with TestClient(app) as test_client:
+        yield test_client
+
+
+def rows(data_dir, sql='SELECT * FROM import_job', params=()):
+    conn = db.connect(data_dir / db.DATABASE_FILENAME)
+    try:
+        return [dict(row) for row in conn.execute(sql, params)]
+    finally:
+        conn.close()
+
+
+def stored_files(data_dir):
+    folder = data_dir / 'imports'
+    return sorted(p.name for p in folder.iterdir()) if folder.exists() else []
+
+
+def import_text(client, text='abc'):
+    response = client.post('/api/imports/text', json={'text': text})
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def upload(client, data, filename='card.pdf', content_type='application/pdf'):
+    return client.post('/api/imports/file', files={'file': (filename, data, content_type)})
+
+
+# ---- capture ----
+
+
+def test_a_url_import_follows_the_redirect_and_stores_the_page(client, data_dir):
+    response = client.post('/api/imports/url', json={'url': 'http://example.com/r'})
+    assert response.status_code == 201, response.text
+    job = response.json()
+    assert job['status'] == 'review'
+    assert job['source_kind'] == 'url'
+    assert job['source_url'] == 'http://example.com/r'
+    assert job['final_url'] == 'https://example.com/recipe'
+    assert job['media_type'] == 'text/html'
+    assert job['charset'] == 'utf-8'
+    assert len(PAGE) == 120
+    assert job['size_bytes'] == 120
+    assert job['sha256'] == hashlib.sha256(PAGE).hexdigest()
+    assert job['original_name'] is None
+    assert job['draft'] is None and job['draft_raw'] is None and job['draft_problem'] is None
+    assert job['recipe_id'] is None
+    assert job['duplicates'] == []
+    assert job['original_url'] == f'/api/imports/{job["id"]}/original'
+    assert 'original_path' not in job
+    [row] = rows(data_dir)
+    assert (data_dir / row['original_path']).read_bytes() == PAGE
+    assert row['original_path'].endswith('.html')
+
+
+def test_a_private_address_is_refused_with_no_job_and_no_file(app, client, data_dir):
+    app.state.fetch_page = fake_fetch(addresses=('192.168.1.10',))
+    response = client.post('/api/imports/url', json={'url': 'http://example.com/r'})
+    assert response.status_code == 422
+    [error] = response.json()['detail']
+    assert error['loc'] == ['body', 'url']
+    assert error['msg'] == 'example.com is not a public address, so it is not fetched'
+    assert rows(data_dir) == []
+    assert stored_files(data_dir) == []
+
+
+def test_a_url_that_is_not_http_is_refused(client, data_dir):
+    response = client.post('/api/imports/url', json={'url': 'file:///etc/passwd'})
+    assert response.status_code == 422
+    assert response.json()['detail'][0]['loc'] == ['body', 'url']
+    assert rows(data_dir) == []
+
+
+def test_a_page_that_is_not_html_is_refused(app, client, data_dir):
+    app.state.fetch_page = fake_fetch(
+        handler=lambda request: httpx.Response(
+            200, headers={'content-type': 'application/pdf'}, stream=httpx.ByteStream(PDF)
+        )
+    )
+    response = client.post('/api/imports/url', json={'url': 'https://example.com/recipe'})
+    assert response.status_code == 422
+    assert rows(data_dir) == [] and stored_files(data_dir) == []
+
+
+def test_an_empty_page_is_refused(app, client, data_dir):
+    app.state.fetch_page = fake_fetch(
+        handler=lambda request: httpx.Response(200, headers={'content-type': 'text/html'}, stream=httpx.ByteStream(b''))
+    )
+    response = client.post('/api/imports/url', json={'url': 'https://example.com/recipe'})
+    assert response.status_code == 422
+    assert response.json()['detail'][0]['msg'] == 'the page is empty'
+    assert rows(data_dir) == [] and stored_files(data_dir) == []
+
+
+def test_a_hostile_charset_is_not_stored(app, client, data_dir):
+    app.state.fetch_page = fake_fetch(
+        handler=lambda request: httpx.Response(
+            200, headers={'content-type': 'text/html; charset="x y"'}, stream=httpx.ByteStream(b'<p>Scones</p>')
+        )
+    )
+    job = client.post('/api/imports/url', json={'url': 'https://example.com/recipe'}).json()
+    assert job['charset'] is None
+    served = client.get(job['original_url'])
+    assert served.headers['content-type'] == 'text/plain; charset=utf-8'
+
+
+def test_a_fifth_url_import_at_once_is_refused_with_429(app, client, data_dir):
+    for _ in range(4):
+        assert app.state.url_imports.acquire(blocking=False)
+    try:
+        response = client.post('/api/imports/url', json={'url': 'http://example.com/r'})
+    finally:
+        for _ in range(4):
+            app.state.url_imports.release()
+    assert response.status_code == 429
+    assert rows(data_dir) == []
+    assert client.post('/api/imports/url', json={'url': 'http://example.com/r'}).status_code == 201
+
+
+def test_a_failed_insert_leaves_no_file(app, client, data_dir, monkeypatch):
+    def fail(*args, **kwargs):
+        raise sqlite3.OperationalError('disk I/O error')
+
+    monkeypatch.setattr(imports_repo, 'create_job', fail)
+    with pytest.raises(sqlite3.OperationalError):
+        client.post('/api/imports/text', json={'text': 'abc'})
+    assert stored_files(data_dir) == []
+
+
+def test_typed_text_is_stored_with_its_hash(client, data_dir):
+    job = import_text(client, 'abc')
+    assert (job['source_kind'], job['media_type'], job['size_bytes'], job['sha256']) == (
+        'text',
+        'text/plain',
+        3,
+        ABC_SHA256,
+    )
+    [row] = rows(data_dir)
+    assert (data_dir / row['original_path']).read_bytes() == b'abc'
+
+
+@pytest.mark.parametrize('text', ['', '  \n '])
+def test_blank_text_is_refused(client, data_dir, text):
+    response = client.post('/api/imports/text', json={'text': text})
+    assert response.status_code == 422
+    assert response.json()['detail'][0]['loc'] == ['body', 'text']
+    assert rows(data_dir) == []
+
+
+def test_text_over_100_000_characters_is_refused(client, data_dir):
+    assert client.post('/api/imports/text', json={'text': 'x' * 100_001}).status_code == 422
+    assert rows(data_dir) == [] and stored_files(data_dir) == []
+
+
+def test_an_upload_is_identified_by_its_content(client, data_dir):
+    png = encode(Image.new('RGB', (40, 30), (200, 120, 40)), 'PNG')
+    as_pdf = upload(client, png, filename='recipe.pdf', content_type='application/pdf')
+    assert as_pdf.status_code == 201, as_pdf.text
+    assert as_pdf.json()['media_type'] == 'image/png'
+    assert as_pdf.json()['original_name'] == 'recipe.pdf'
+    as_jpg = upload(client, PDF, filename='photo.jpg', content_type='image/jpeg')
+    assert as_jpg.status_code == 201
+    assert as_jpg.json()['media_type'] == 'application/pdf'
+    assert as_jpg.json()['sha256'] == hashlib.sha256(PDF).hexdigest()
+    assert sorted(name.rsplit('.', 1)[1] for name in stored_files(data_dir)) == ['pdf', 'png']
+
+
+def test_html_cannot_be_uploaded(client, data_dir):
+    response = upload(client, b'<html><script>alert(1)</script></html>', filename='page.html', content_type='text/html')
+    assert response.status_code == 415
+    assert rows(data_dir) == [] and stored_files(data_dir) == []
+
+
+def test_a_pdf_over_20_mib_is_refused(client, data_dir):
+    response = upload(client, b'%PDF-' + b'x' * (20 * 1024 * 1024 - 4))
+    assert response.status_code == 413
+    assert rows(data_dir) == [] and stored_files(data_dir) == []
+
+
+def test_an_empty_upload_is_refused(client, data_dir):
+    response = upload(client, b'')
+    assert response.status_code == 422
+    assert response.json()['detail'][0]['loc'] == ['body', 'file']
+    assert rows(data_dir) == []
+
+
+def test_a_hostile_file_name_is_kept_only_as_display_text(client, data_dir):
+    # A right-to-left override would make 'recipe\u202efdp.exe' read as 'recipeexe.pdf'; it is dropped.
+    job = upload(client, PDF, filename='../../recipeasy\u202e.db.pdf').json()
+    assert job['original_name'] == '../../recipeasy.db.pdf'
+    [row] = rows(data_dir)
+    assert row['original_path'].startswith('imports/') and row['original_path'].endswith('.pdf')
+    assert (data_dir / 'recipeasy.db').stat().st_size > len(PDF)  # the database is untouched
+
+
+# ---- reading ----
+
+
+def test_the_same_original_twice_is_flagged_as_a_duplicate(client):
+    first = import_text(client, 'abc')
+    second = import_text(client, 'abc')
+    assert second['duplicates'] == [{'id': first['id'], 'status': 'review', 'recipe_id': None}]
+    assert client.get(f'/api/imports/{first["id"]}').json()['duplicates'] == [
+        {'id': second['id'], 'status': 'review', 'recipe_id': None}
+    ]
+    assert import_text(client, 'abd')['duplicates'] == []
+
+
+def test_the_same_final_url_is_a_duplicate_even_when_the_page_changed(app, client):
+    first = client.post('/api/imports/url', json={'url': 'http://example.com/r'}).json()
+    app.state.fetch_page = fake_fetch(
+        handler=lambda request: httpx.Response(
+            200, headers={'content-type': 'text/html'}, stream=httpx.ByteStream(b'<p>new</p>')
+        )
+    )
+    second = client.post('/api/imports/url', json={'url': 'https://example.com/recipe'}).json()
+    assert second['duplicates'] == [{'id': first['id'], 'status': 'review', 'recipe_id': None}]
+
+
+def test_the_list_holds_jobs_in_review_newest_first_with_a_title(client):
+    by_url = client.post('/api/imports/url', json={'url': 'http://example.com/r'}).json()
+    by_file = upload(client, PDF, filename='Grandma card.pdf').json()
+    by_text = import_text(client)
+    titled = import_text(client, 'Scones')
+    put_draft(client, titled['id'], {'title': 'Cheese scones'})
+    listed = client.get('/api/imports').json()
+    assert [(job['id'], job['source_kind'], job['title']) for job in listed] == [
+        (titled['id'], 'text', 'Cheese scones'),
+        (by_text['id'], 'text', None),
+        (by_file['id'], 'file', 'Grandma card.pdf'),
+        (by_url['id'], 'url', 'example.com'),
+    ]
+    assert all(job['created_at'] for job in listed)
+
+
+def test_an_unknown_job_is_404(client):
+    missing = str(uuid.uuid4())
+    assert client.get(f'/api/imports/{missing}').status_code == 404
+    assert client.get(f'/api/imports/{missing}/original').status_code == 404
+    assert client.put(f'/api/imports/{missing}/draft', json={}).status_code == 404
+    assert client.delete(f'/api/imports/{missing}').status_code == 404
+    assert client.post(f'/api/imports/{missing}/save', json={'title': 'x'}).status_code == 404
+
+
+def test_a_page_is_served_as_plain_text_never_html(client):
+    job = client.post('/api/imports/url', json={'url': 'http://example.com/r'}).json()
+    served = client.get(job['original_url'])
+    assert served.status_code == 200
+    assert served.headers['content-type'] == 'text/plain; charset=utf-8'
+    assert served.headers['x-content-type-options'] == 'nosniff'
+    assert served.content == PAGE
+
+
+def test_a_pdf_and_an_image_are_served_as_their_type_with_nosniff(client):
+    pdf = upload(client, PDF).json()
+    served = client.get(pdf['original_url'])
+    assert served.headers['content-type'] == 'application/pdf'
+    assert served.headers['x-content-type-options'] == 'nosniff'
+    assert served.content == PDF
+    png = upload(client, encode(Image.new('RGB', (4, 4)), 'PNG'), filename='a.png').json()
+    assert client.get(png['original_url']).headers['content-type'] == 'image/png'
+
+
+def test_an_original_whose_file_is_gone_is_404(client, data_dir):
+    job = import_text(client)
+    [row] = rows(data_dir)
+    (data_dir / row['original_path']).unlink()
+    assert client.get(job['original_url']).status_code == 404
+
+
+def test_a_tampered_path_is_never_served(client, data_dir):
+    job = import_text(client)
+    # The CHECK refuses the traversal itself, so the tamper has to come with the checks switched off.
+    conn = db.connect(data_dir / db.DATABASE_FILENAME)
+    conn.execute('PRAGMA ignore_check_constraints = ON')
+    conn.execute("UPDATE import_job SET original_path = 'imports/../recipeasy.db'")
+    conn.close()
+    assert client.get(job['original_url']).status_code == 404
+    assert client.delete(f'/api/imports/{job["id"]}').status_code == 204
+    assert (data_dir / 'recipeasy.db').exists()
+
+
+# ---- the draft ----
+
+LINE = {
+    'text': '1 ½ cups (180 g) flour, sifted',
+    'quantity_text': '180 g',
+    'quantity': 180,
+    'unit': 'g',
+    'name': 'flour',
+    'prep_note': 'sifted',
+    'confidence': {'unit': 'medium'},
+}
+
+
+def put_draft(client, job_id, draft):
+    response = client.put(f'/api/imports/{job_id}/draft', json=draft)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_a_draft_round_trips_with_exactly_its_values(client):
+    job = import_text(client)
+    put_draft(client, job['id'], {'title': 'Lemon drizzle', 'lines': [LINE]})
+    read = client.get(f'/api/imports/{job["id"]}').json()
+    assert read['draft_version'] == 1
+    assert read['draft']['title'] == 'Lemon drizzle'
+    [line] = read['draft']['lines']
+    assert line == {
+        'text': '1 ½ cups (180 g) flour, sifted',
+        'status': 'parsed',
+        'group_label': None,
+        'quantity_text': '180 g',
+        'quantity': 180,
+        'unit': 'g',
+        'item_size': None,
+        'name': 'flour',
+        'ingredient_id': None,
+        'sub_recipe_id': None,
+        'optional': False,
+        'prep_note': 'sifted',
+        'confidence': {'unit': 'medium'},
+    }
+
+
+@pytest.mark.parametrize(
+    'draft',
+    [
+        pytest.param({'lines': [{'text': 'x'}] * 501}, id='501 lines'),
+        pytest.param({'lines': [{'text': 'x' * 501}]}, id='a 501-character line'),
+        pytest.param({'lines': [LINE | {'confidence': {'unit': 'sure'}}]}, id='confidence sure'),
+        pytest.param({'calories': 300}, id='an unknown field'),
+        pytest.param({'lines': [LINE | {'ingredient_id': '../etc'}]}, id='an id that is not one'),
+    ],
+)
+def test_an_invalid_draft_is_refused_and_the_stored_one_kept(client, draft):
+    job = import_text(client)
+    put_draft(client, job['id'], {'title': 'Lemon drizzle', 'lines': [LINE]})
+    response = client.put(f'/api/imports/{job["id"]}/draft', json=draft)
+    assert response.status_code == 422
+    read = client.get(f'/api/imports/{job["id"]}').json()
+    assert read['draft']['title'] == 'Lemon drizzle'
+    assert read['draft']['lines'][0]['text'] == LINE['text']
+
+
+def test_hostile_text_in_a_draft_is_cleaned(client):
+    job = import_text(client)
+    draft = put_draft(client, job['id'], {'steps': [{'text': 'Bake\u202e at 180'}], 'notes': 'a\x00b\r\nc'})
+    assert draft['draft']['steps'][0]['text'] == 'Bake at 180'
+    assert draft['draft']['notes'] == 'ab\nc'
+    # Markup is not interpreted, only kept as the plain text it is; the review UI shows it as text.
+    draft = put_draft(client, job['id'], {'title': '<img src=x onerror=alert(1)>'})
+    assert draft['draft']['title'] == '<img src=x onerror=alert(1)>'
+
+
+def test_extractor_output_that_fails_validation_is_kept_as_raw_text(client, app):
+    job = import_text(client)
+    conn = db.connect(app.state.db_path)
+    try:
+        imports_repo.attach_extraction(conn, job['id'], {'title': 5})
+    finally:
+        conn.close()
+    read = client.get(f'/api/imports/{job["id"]}').json()
+    assert read['draft'] is None and read['draft_version'] is None
+    assert read['draft_raw'] == '{"title": 5}'
+    assert read['draft_problem'] == 'title: must be text'
+
+    fixed = put_draft(client, job['id'], {'title': 'Lemon drizzle'})
+    assert fixed['draft']['title'] == 'Lemon drizzle'
+    assert fixed['draft_raw'] is None and fixed['draft_problem'] is None
+
+
+def test_extractor_output_that_passes_becomes_the_draft(client, app):
+    job = import_text(client)
+    conn = db.connect(app.state.db_path)
+    try:
+        imports_repo.attach_extraction(
+            conn, job['id'], '{"title": "Lemon\u202e drizzle", "lines": [{"text": "2 eggs"}]}'
+        )
+    finally:
+        conn.close()
+    read = client.get(f'/api/imports/{job["id"]}').json()
+    assert read['draft']['title'] == 'Lemon drizzle'
+    assert read['draft']['lines'][0]['text'] == '2 eggs'
+    assert read['draft_raw'] is None
+
+
+def test_raw_output_over_the_limit_is_cut_to_fit(client, app, data_dir):
+    job = import_text(client)
+    conn = db.connect(app.state.db_path)
+    try:
+        imports_repo.attach_extraction(conn, job['id'], 'x' * 2_000_000)
+    finally:
+        conn.close()
+    [row] = rows(data_dir)
+    assert len(row['draft_raw']) == 1_048_576
+    assert row['draft_problem'].startswith('the draft is not valid JSON')
+
+
+def test_an_ingredient_that_no_longer_exists_reads_as_unmatched(client):
+    job = import_text(client)
+    gone = str(uuid.uuid4())
+    put_draft(
+        client,
+        job['id'],
+        {'lines': [LINE | {'ingredient_id': FLOUR}, LINE | {'ingredient_id': gone}, LINE | {'sub_recipe_id': gone}]},
+    )
+    lines = client.get(f'/api/imports/{job["id"]}').json()['draft']['lines']
+    assert [(line['ingredient_id'], line['sub_recipe_id']) for line in lines] == [
+        (FLOUR, None),
+        (None, None),
+        (None, None),
+    ]
+
+
+def test_a_draft_from_a_newer_version_is_shown_raw_and_never_overwritten(client, data_dir):
+    job = import_text(client)
+    conn = db.connect(data_dir / db.DATABASE_FILENAME)
+    conn.execute('UPDATE import_job SET draft_version = 2, draft = \'{"title": "Scones", "new": 1}\'')
+    conn.close()
+    read = client.get(f'/api/imports/{job["id"]}').json()
+    assert read['draft'] is None
+    assert read['draft_version'] == 2
+    assert read['draft_raw'] == '{"title": "Scones", "new": 1}'
+    assert read['draft_problem'] == 'this draft was written by a newer Recipeasy (draft version 2)'
+    assert client.put(f'/api/imports/{job["id"]}/draft', json={'title': 'x'}).status_code == 409
+    assert rows(data_dir)[0]['draft'] == '{"title": "Scones", "new": 1}'
+
+
+# ---- saving ----
+
+
+def lemon_drizzle(source='https://example.com/recipe'):
+    return {
+        'title': 'Lemon drizzle',
+        'source': source,
+        'region': 'eu',
+        'region_inferred': True,
+        'lines': [
+            {'quantity_text': '225 g', 'unit': 'g', 'ingredient_id': FLOUR},
+            {'quantity_text': '175 g', 'unit': 'g', 'ingredient_id': SUGAR},
+        ],
+        'steps': [{'text': 'Bake for 45 minutes.'}],
+    }
+
+
+def test_saving_creates_the_recipe_and_keeps_the_job_without_its_draft(client, data_dir):
+    job = client.post('/api/imports/url', json={'url': 'http://example.com/r'}).json()
+    put_draft(client, job['id'], {'title': 'Lemon drizzle', 'lines': [LINE]})
+    resolved_before = rows(data_dir, 'SELECT count(*) AS n FROM resolved_recipe')[0]['n']
+
+    response = client.post(f'/api/imports/{job["id"]}/save', json=lemon_drizzle())
+
+    assert response.status_code == 201, response.text
+    recipe = response.json()
+    assert recipe['title'] == 'Lemon drizzle'
+    assert recipe['source'] == 'https://example.com/recipe'
+    assert (recipe['region'], recipe['region_inferred']) == ('eu', True)
+    assert [(line['quantity'], line['ingredient_id']) for line in recipe['lines']] == [(225, FLOUR), (175, SUGAR)]
+    [stored] = rows(data_dir, 'SELECT title, source, region, region_inferred FROM recipe')
+    assert stored == {
+        'title': 'Lemon drizzle',
+        'source': 'https://example.com/recipe',
+        'region': 'eu',
+        'region_inferred': 1,
+    }
+    [row] = rows(data_dir)
+    assert row['status'] == 'saved'
+    assert row['recipe_id'] == recipe['id']
+    assert (row['draft'], row['draft_version'], row['draft_raw'], row['draft_problem']) == (None, None, None, None)
+    assert (data_dir / row['original_path']).read_bytes() == PAGE  # the original is kept as provenance
+    assert rows(data_dir, 'SELECT count(*) AS n FROM resolved_recipe')[0]['n'] == resolved_before + 1
+    hits = client.get('/api/search', params={'q': 'drizzle'}).json()
+    assert [hit['recipe_id'] for hit in hits] == [recipe['id']]
+    # Saved jobs leave the review list, but can still be read.
+    assert client.get('/api/imports').json() == []
+    assert client.get(f'/api/imports/{job["id"]}').json()['status'] == 'saved'
+
+
+def test_a_second_save_is_refused_and_makes_no_second_recipe(client, data_dir):
+    job = import_text(client)
+    assert client.post(f'/api/imports/{job["id"]}/save', json=lemon_drizzle()).status_code == 201
+    assert client.post(f'/api/imports/{job["id"]}/save', json=lemon_drizzle()).status_code == 409
+    assert len(rows(data_dir, 'SELECT id FROM recipe')) == 1
+
+
+def test_a_draft_cannot_be_changed_once_saved(client):
+    job = import_text(client)
+    client.post(f'/api/imports/{job["id"]}/save', json=lemon_drizzle())
+    assert client.put(f'/api/imports/{job["id"]}/draft', json={'title': 'x'}).status_code == 409
+
+
+def test_a_save_breaking_a_recipe_rule_is_422_and_the_job_stays_in_review(client, data_dir):
+    job = import_text(client)
+    put_draft(client, job['id'], {'title': 'Lemon drizzle'})
+    body = lemon_drizzle() | {'lines': [{'quantity_text': '225 g', 'unit': 'g'}]}
+    response = client.post(f'/api/imports/{job["id"]}/save', json=body)
+    assert response.status_code == 422
+    assert response.json()['detail'][0]['loc'][:3] == ['body', 'lines', 0]
+    [row] = rows(data_dir)
+    assert (row['status'], row['recipe_id']) == ('review', None)
+    assert json.loads(row['draft'])['title'] == 'Lemon drizzle'
+    assert rows(data_dir, 'SELECT id FROM recipe') == []
+
+
+def test_a_failed_job_update_rolls_the_recipe_back(client, data_dir, monkeypatch):
+    job = import_text(client)
+    original = imports_repo._mark_saved
+
+    def lose_the_race(conn, job_id, recipe_id):
+        conn.execute("UPDATE import_job SET status = 'saved', recipe_id = ? WHERE id = ?", (recipe_id, job_id))
+        return original(conn, job_id, recipe_id)
+
+    monkeypatch.setattr(imports_repo, '_mark_saved', lose_the_race)
+    assert client.post(f'/api/imports/{job["id"]}/save', json=lemon_drizzle()).status_code == 409
+    assert rows(data_dir, 'SELECT id FROM recipe') == []
+    assert rows(data_dir)[0]['status'] == 'review'
+
+
+# ---- discarding and deleting ----
+
+
+def test_discarding_deletes_the_job_and_its_file(client, data_dir):
+    job = upload(client, PDF).json()
+    assert len(stored_files(data_dir)) == 1
+    response = client.delete(f'/api/imports/{job["id"]}')
+    assert response.status_code == 204
+    assert rows(data_dir) == []
+    assert stored_files(data_dir) == []
+
+
+def test_a_saved_job_cannot_be_discarded(client, data_dir):
+    job = import_text(client)
+    client.post(f'/api/imports/{job["id"]}/save', json=lemon_drizzle())
+    assert client.delete(f'/api/imports/{job["id"]}').status_code == 409
+    assert len(rows(data_dir)) == 1 and len(stored_files(data_dir)) == 1
+
+
+def test_deleting_the_saved_recipe_removes_its_job_and_original(client, data_dir):
+    job = import_text(client)
+    recipe = client.post(f'/api/imports/{job["id"]}/save', json=lemon_drizzle()).json()
+    assert client.delete(f'/api/recipes/{recipe["id"]}').status_code == 204
+    assert rows(data_dir) == []
+    assert stored_files(data_dir) == []
+
+
+def test_start_up_sweeps_orphaned_originals_but_keeps_referenced_ones(data_dir):
+    with TestClient(create_app(data_dir=data_dir)) as client:
+        import_text(client)
+    [row] = rows(data_dir)
+    orphan = data_dir / 'imports' / ('a' * 32 + '.pdf')
+    orphan.write_bytes(PDF)
+    then = time.time() - 2 * 60 * 60
+    for path in (orphan, data_dir / row['original_path']):
+        os.utime(path, (then, then))
+    create_app(data_dir=data_dir)
+    assert stored_files(data_dir) == [row['original_path'].split('/')[1]]
+
+
+# ---- off the event loop ----
+
+
+def test_every_import_route_runs_in_the_threadpool():
+    routes = [route for route in imports_api.router.routes if isinstance(route, APIRoute)]
+    assert len(routes) == 9
+    for route in routes:
+        assert not inspect.iscoroutinefunction(route.endpoint), route.name
+
+
+def test_raw_extractor_output_is_kept_as_clean_text(client, app):
+    job = import_text(client)
+    conn = db.connect(app.state.db_path)
+    try:
+        imports_repo.attach_extraction(conn, job['id'], '{"title": 5, "x": "\u202e\x00\ud800"}')
+    finally:
+        conn.close()
+    read = client.get(f'/api/imports/{job["id"]}').json()
+    assert read['draft_raw'] == '{"title": 5, "x": ""}'

@@ -150,7 +150,8 @@ def update_recipe(conn: sqlite3.Connection, recipe: Recipe, *, minted_ids: Colle
 def delete_recipe(conn: sqlite3.Connection, recipe_id: str) -> list[str]:
     """Delete a recipe and what it owns; refused with InUseError while it has variants, or a recipe or patch uses it.
 
-    Returns the stored paths of its photo and its step photos, for the caller to delete once this has committed.
+    Its import job, if it was imported, goes with it (ON DELETE CASCADE). Returns the stored paths of its photo,
+    its step photos and its import original, for the caller to delete once this has committed.
     """
     with db.transaction(conn):
         recipe = get_recipe(conn, recipe_id)
@@ -159,6 +160,9 @@ def delete_recipe(conn: sqlite3.Connection, recipe_id: str) -> list[str]:
             raise InUseError(patch_uses.in_use_message(f'recipe {recipe.title!r}', users))
         paths = [recipe.photo] if recipe.photo is not None else []
         paths += [photo.path for step in recipe.steps for photo in step.photos]
+        paths += [
+            row[0] for row in conn.execute('SELECT original_path FROM import_job WHERE recipe_id = ?', (recipe_id,))
+        ]
         try:
             conn.execute('DELETE FROM recipe WHERE id = ?', (recipe_id,))
         except sqlite3.IntegrityError as exc:

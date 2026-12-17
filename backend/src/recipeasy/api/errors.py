@@ -1,10 +1,11 @@
-"""Domain errors as HTTP responses: 404 not found, 409 conflict, 413/415 refused photo, 422 invalid field."""
+"""Domain errors as HTTP responses: 404 not found, 409 conflict, 413/415 refused photo or import, 422 invalid field."""
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from recipeasy.domain.errors import ConflictError, InvalidFieldError, NotFoundError
+from recipeasy.imports import OriginalTooLargeError, UnsupportedOriginalError
 from recipeasy.photos import ImageTooLargeError, UnsupportedImageError
 
 
@@ -38,11 +39,13 @@ def install_error_handlers(app: FastAPI) -> None:
         return JSONResponse(status_code=409, content={'detail': str(exc)})
 
     @app.exception_handler(ImageTooLargeError)
-    async def _too_large(request: Request, exc: ImageTooLargeError) -> JSONResponse:
+    @app.exception_handler(OriginalTooLargeError)
+    async def _too_large(request: Request, exc: Exception) -> JSONResponse:
         return JSONResponse(status_code=413, content={'detail': str(exc)})
 
     @app.exception_handler(UnsupportedImageError)
-    async def _unsupported(request: Request, exc: UnsupportedImageError) -> JSONResponse:
+    @app.exception_handler(UnsupportedOriginalError)
+    async def _unsupported(request: Request, exc: Exception) -> JSONResponse:
         return JSONResponse(status_code=415, content={'detail': str(exc)})
 
     @app.exception_handler(InvalidFieldError)

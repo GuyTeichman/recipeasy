@@ -1,0 +1,306 @@
+"""Import jobs: a capture's stored original, its draft, and its review status, until it is saved or discarded.
+
+A job is created in `review`. Saving it creates the recipe and marks the job `saved` in one transaction, clearing
+the draft (the recipe is now the truth) and keeping the row and its original as provenance for as long as the
+recipe lives. Discarding deletes the row; the caller deletes the original's file once that has committed.
+
+The draft is JSON (`domain/draft.py`), not tables, so the ingredient and sub-recipe ids in it are not foreign keys:
+saving re-checks every reference through `recipes.create_recipe`, and a read shows an id that no longer exists as
+unmatched (null).
+"""
+
+import json
+import sqlite3
+import uuid
+from collections.abc import Collection
+from dataclasses import dataclass
+from typing import Any
+from urllib.parse import urlsplit
+
+from recipeasy import db
+from recipeasy.domain.draft import (
+    DRAFT_VERSION,
+    MAX_DRAFT_CHARS,
+    DraftError,
+    clean_text,
+    dump_draft,
+    parse_draft_text,
+    validate_draft,
+)
+from recipeasy.domain.errors import ConflictError, InvalidFieldError, NotFoundError, UnreadableError
+from recipeasy.domain.recipe import Recipe
+from recipeasy.repositories import recipes as recipes_repo
+
+_NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
+MAX_PROBLEM_CHARS = 1000
+
+
+@dataclass(frozen=True)
+class Duplicate:
+    """Another job with the same original bytes or the same final URL."""
+
+    id: str
+    status: str
+    recipe_id: str | None
+
+
+@dataclass(frozen=True)
+class ImportJob:
+    """One import job as stored, its draft read and checked, with the other jobs it duplicates."""
+
+    id: str
+    status: str
+    source_kind: str
+    source_url: str | None
+    final_url: str | None
+    original_name: str | None
+    original_path: str
+    media_type: str
+    charset: str | None
+    size_bytes: int
+    sha256: str
+    draft_version: int | None
+    draft: dict[str, Any] | None
+    draft_raw: str | None
+    draft_problem: str | None
+    recipe_id: str | None
+    created_at: str
+    updated_at: str
+    duplicates: tuple[Duplicate, ...]
+
+
+@dataclass(frozen=True)
+class JobSummary:
+    """A job in review as the list shows it: a title from its draft, else its file name, else its site."""
+
+    id: str
+    source_kind: str
+    title: str | None
+    created_at: str
+
+
+def create_job(
+    conn: sqlite3.Connection,
+    *,
+    source_kind: str,
+    original_path: str,
+    media_type: str,
+    size_bytes: int,
+    sha256: str,
+    charset: str | None = None,
+    source_url: str | None = None,
+    final_url: str | None = None,
+    original_name: str | None = None,
+) -> str:
+    """Store a new job in review, with no draft yet, for an original already written; return its id."""
+    job_id = str(uuid.uuid4())
+    conn.execute(
+        'INSERT INTO import_job (id, source_kind, source_url, final_url, original_name, original_path, media_type, '
+        'charset, size_bytes, sha256) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        (job_id, source_kind, source_url, final_url, original_name, original_path, media_type, charset, size_bytes,
+         sha256),
+    )  # fmt: skip
+    return job_id
+
+
+def get_job(conn: sqlite3.Connection, job_id: str) -> ImportJob:
+    """Read one job; NotFoundError if there is none."""
+    with db.read_snapshot(conn):
+        row = _row(conn, job_id)
+        draft_version, draft, raw, problem = _read_draft(conn, row)
+        duplicates = conn.execute(
+            'SELECT id, status, recipe_id FROM import_job '
+            'WHERE id != ? AND (sha256 = ? OR (final_url IS NOT NULL AND final_url = ?)) ORDER BY created_at, rowid',
+            (job_id, row['sha256'], row['final_url']),
+        ).fetchall()
+    return ImportJob(
+        id=row['id'],
+        status=row['status'],
+        source_kind=row['source_kind'],
+        source_url=row['source_url'],
+        final_url=row['final_url'],
+        original_name=row['original_name'],
+        original_path=row['original_path'],
+        media_type=row['media_type'],
+        charset=row['charset'],
+        size_bytes=row['size_bytes'],
+        sha256=row['sha256'],
+        draft_version=draft_version,
+        draft=draft,
+        draft_raw=raw,
+        draft_problem=problem,
+        recipe_id=row['recipe_id'],
+        created_at=row['created_at'],
+        updated_at=row['updated_at'],
+        duplicates=tuple(Duplicate(d['id'], d['status'], d['recipe_id']) for d in duplicates),
+    )
+
+
+def list_jobs(conn: sqlite3.Connection) -> list[JobSummary]:
+    """The jobs in review, newest first."""
+    rows = conn.execute(
+        'SELECT id, source_kind, original_name, source_url, final_url, created_at, '
+        "CASE WHEN draft_version = ? THEN json_extract(draft, '$.title') END AS draft_title "
+        "FROM import_job WHERE status = 'review' ORDER BY created_at DESC, rowid DESC",
+        (DRAFT_VERSION,),
+    ).fetchall()
+    return [JobSummary(row['id'], row['source_kind'], _title(row), row['created_at']) for row in rows]
+
+
+def _title(row: sqlite3.Row) -> str | None:
+    if isinstance(row['draft_title'], str) and row['draft_title'].strip():
+        return row['draft_title']
+    if row['original_name'] is not None:
+        return row['original_name']
+    url = row['final_url'] or row['source_url']
+    return urlsplit(url).hostname if url else None
+
+
+def original_paths(conn: sqlite3.Connection) -> set[str]:
+    """Every stored original some job refers to."""
+    return {row[0] for row in conn.execute('SELECT original_path FROM import_job')}
+
+
+def update_draft(conn: sqlite3.Connection, job_id: str, document: Any) -> None:
+    """Replace a job's draft with `document`, validated and cleaned; any raw extractor output is dropped.
+
+    InvalidFieldError where the draft breaks the schema; ConflictError once the job is saved; UnreadableError if
+    the stored draft is of a version this Recipeasy does not know, which is never overwritten.
+    """
+    try:
+        draft = validate_draft(document)
+    except DraftError as exc:
+        raise InvalidFieldError(exc.loc, exc.message) from exc
+    with db.transaction(conn):
+        row = _in_review(conn, job_id)
+        if row['draft_version'] is not None and row['draft_version'] != DRAFT_VERSION:
+            raise UnreadableError(
+                f'the draft of import {job_id} was written by a newer Recipeasy (draft version {row["draft_version"]})'
+                '; it is not overwritten'
+            )
+        _set_draft(conn, job_id, dump_draft(draft), DRAFT_VERSION, None, None)
+
+
+def attach_extraction(conn: sqlite3.Connection, job_id: str, output: Any) -> None:
+    """Store an extractor's output as the job's draft if it passes validation, else as raw text with its problem.
+
+    `output` is the extracted document, or JSON text of it (a model's answer). Output that fails is kept, cut to
+    the column's limit, for the cook to fix by hand beside an empty form.
+    """
+    try:
+        draft = parse_draft_text(output) if isinstance(output, str) else validate_draft(output)
+        values = (dump_draft(draft), DRAFT_VERSION, None, None)
+    except DraftError as exc:
+        raw = output if isinstance(output, str) else json.dumps(output, ensure_ascii=False, default=str)
+        # Shown to the cook as text: cleaned like a draft's strings, then cut to the column's limit.
+        values = (None, None, clean_text(raw)[:MAX_DRAFT_CHARS], clean_text(str(exc))[:MAX_PROBLEM_CHARS])
+    with db.transaction(conn):
+        _in_review(conn, job_id)
+        _set_draft(conn, job_id, *values)
+
+
+def check_in_review(conn: sqlite3.Connection, job_id: str) -> None:
+    """NotFoundError if there is no such job, ConflictError if it is already saved."""
+    _in_review(conn, job_id)
+
+
+def save_job(conn: sqlite3.Connection, job_id: str, recipe: Recipe, *, minted_ids: Collection[str]) -> Recipe:
+    """Create the reviewed recipe and mark the job saved, in one transaction; return the recipe as stored.
+
+    Every rule for a recipe applies (`recipes.create_recipe`). ConflictError if the job is saved already,
+    including by a concurrent save; then nothing is written.
+    """
+    with db.transaction(conn):
+        _in_review(conn, job_id)
+        saved = recipes_repo.create_recipe(conn, recipe, minted_ids=minted_ids)
+        _mark_saved(conn, job_id, saved.id)
+        return saved
+
+
+def _mark_saved(conn: sqlite3.Connection, job_id: str, recipe_id: str) -> None:
+    # One statement: the CHECKs hold `saved` and `recipe_id` together and a saved job without a draft.
+    cursor = conn.execute(
+        f"UPDATE import_job SET status = 'saved', recipe_id = ?, draft = NULL, draft_version = NULL, "
+        f"draft_raw = NULL, draft_problem = NULL, updated_at = {_NOW} WHERE id = ? AND status = 'review'",
+        (recipe_id, job_id),
+    )
+    if cursor.rowcount != 1:
+        raise ConflictError(f'import {job_id} has already been saved')
+
+
+def discard_job(conn: sqlite3.Connection, job_id: str) -> str:
+    """Delete a job in review; return its original's stored path, for the caller to delete once this has committed.
+
+    ConflictError for a saved job: its original goes with its recipe.
+    """
+    with db.transaction(conn):
+        row = _in_review(conn, job_id)
+        conn.execute("DELETE FROM import_job WHERE id = ? AND status = 'review'", (job_id,))
+        return row['original_path']
+
+
+def _row(conn: sqlite3.Connection, job_id: str) -> sqlite3.Row:
+    row = conn.execute('SELECT * FROM import_job WHERE id = ?', (job_id,)).fetchone()
+    if row is None:
+        raise NotFoundError(f'no import with id {job_id}')
+    return row
+
+
+def _in_review(conn: sqlite3.Connection, job_id: str) -> sqlite3.Row:
+    row = _row(conn, job_id)
+    if row['status'] != 'review':
+        raise ConflictError(f'import {job_id} has already been saved')
+    return row
+
+
+def _set_draft(
+    conn: sqlite3.Connection,
+    job_id: str,
+    draft: str | None,
+    version: int | None,
+    raw: str | None,
+    problem: str | None,
+) -> None:
+    conn.execute(
+        f'UPDATE import_job SET draft = ?, draft_version = ?, draft_raw = ?, draft_problem = ?, updated_at = {_NOW} '
+        'WHERE id = ?',
+        (draft, version, raw, problem, job_id),
+    )
+
+
+def _read_draft(
+    conn: sqlite3.Connection, row: sqlite3.Row
+) -> tuple[int | None, dict[str, Any] | None, str | None, str | None]:
+    """The job's (draft version, draft, raw text, problem) as a read shows them.
+
+    A draft of an unknown version, or one that no longer passes validation, is shown as raw text with the
+    reason, never guessed at.
+    """
+    version, stored = row['draft_version'], row['draft']
+    if stored is None:
+        return None, None, row['draft_raw'], row['draft_problem']
+    if version != DRAFT_VERSION:
+        return version, None, stored, f'this draft was written by a newer Recipeasy (draft version {version})'
+    try:
+        draft = parse_draft_text(stored)
+    except DraftError as exc:
+        return version, None, stored, str(exc)[:MAX_PROBLEM_CHARS]
+    return version, _unmatch_missing(conn, draft), None, None
+
+
+def _unmatch_missing(conn: sqlite3.Connection, draft: dict[str, Any]) -> dict[str, Any]:
+    """The draft with every ingredient or sub-recipe id that no longer exists set to null (unmatched)."""
+    for column, table in (('ingredient_id', 'ingredient'), ('sub_recipe_id', 'recipe')):
+        ids = {line[column] for line in draft['lines'] if line[column] is not None}
+        if not ids:
+            continue
+        found = {
+            row[0]
+            for row in conn.execute(
+                f'SELECT id FROM {table} WHERE id IN (SELECT value FROM json_each(?))', (json.dumps(sorted(ids)),)
+            )
+        }
+        for line in draft['lines']:
+            if line[column] is not None and line[column] not in found:
+                line[column] = None
+    return draft

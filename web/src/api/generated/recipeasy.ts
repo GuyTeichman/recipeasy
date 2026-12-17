@@ -22,15 +22,19 @@ import type {
 
 import type {
   BodyAddStepPhoto,
+  BodyCreateImportFromFile,
   BodyPutRecipePhoto,
   CategoryIn,
   CategoryOut,
   CategoryReplace,
   DerivedTagGuideOut,
+  Draft,
   ErrorMessage,
   GetScaledRecipeParams,
   HTTPValidationError,
   Health200,
+  ImportJobOut,
+  ImportSummaryOut,
   IngredientIn,
   IngredientOut,
   IngredientReplace,
@@ -51,7 +55,9 @@ import type {
   StepPhotoPatch,
   TagIn,
   TagOut,
+  TextImportIn,
   UnitOut,
+  UrlImportIn,
   VariantIn,
   VariantOut,
   VariantReplace,
@@ -2685,7 +2691,7 @@ export const getDeleteRecipeUrl = (recipeId: string) => {
 };
 
 /**
- * Delete a recipe with its lines, steps, tag links and photos.
+ * Delete a recipe with its lines, steps, tag links and photos, and the import it was saved from, with its original.
  *
  * 409 while it has variants, or another recipe or a variant's patch uses it as a sub-recipe.
  * @summary Delete Recipe
@@ -2758,7 +2764,7 @@ export type DeleteRecipeMutationError = globalThis.Error & {
 export type DeleteRecipeMutationVariables = { recipeId: string };
 
 /**
- * Delete a recipe with its lines, steps, tag links and photos.
+ * Delete a recipe with its lines, steps, tag links and photos, and the import it was saved from, with its original.
  *
  * 409 while it has variants, or another recipe or a variant's patch uses it as a sub-recipe.
  * @summary Delete Recipe
@@ -6384,4 +6390,1168 @@ export const usePutKitchenRegionSetting = <
   TContext
 > => {
   return useMutation(getPutKitchenRegionSettingMutationOptions(options), queryClient);
+};
+
+export const getCreateImportFromUrlUrl = () => {
+  return `/api/imports/url`;
+};
+
+/**
+ * Fetch a public web page and store it as a new import's original.
+ *
+ * Only the page itself is fetched (see the fetcher's rules: public addresses, ports 80 and 443, at most 5
+ * redirects, 5 MiB, 30 s); nothing it links to is. 422 at `url` with the reason if it is refused or fails, with
+ * no job and no file left behind; 429 while 4 URL imports are already running.
+ * @summary Create Import From Url
+ */
+export const createImportFromUrl = async (
+  urlImportIn: UrlImportIn,
+  options?: RequestInit,
+): Promise<ImportJobOut> => {
+  const res = await fetch(getCreateImportFromUrlUrl(), {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(urlImportIn),
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: ImportJobOut; status?: number } = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: ImportJobOut = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export const getCreateImportFromUrlMutationKey = () => ['createImportFromUrl'] as const;
+
+export const getCreateImportFromUrlMutationOptions = <
+  TError = globalThis.Error & { info?: HTTPValidationError | ErrorMessage; status?: number },
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createImportFromUrl>>,
+    TError,
+    CreateImportFromUrlMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createImportFromUrl>>,
+  TError,
+  CreateImportFromUrlMutationVariables,
+  TContext
+> => {
+  const mutationKey = getCreateImportFromUrlMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createImportFromUrl>>,
+    CreateImportFromUrlMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return createImportFromUrl(data, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreateImportFromUrlMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createImportFromUrl>>
+>;
+export type CreateImportFromUrlMutationBody = UrlImportIn;
+export type CreateImportFromUrlMutationError = globalThis.Error & {
+  info?: HTTPValidationError | ErrorMessage;
+  status?: number;
+};
+export type CreateImportFromUrlMutationVariables = { data: UrlImportIn };
+
+/**
+ * Fetch a public web page and store it as a new import's original.
+ *
+ * Only the page itself is fetched (see the fetcher's rules: public addresses, ports 80 and 443, at most 5
+ * redirects, 5 MiB, 30 s); nothing it links to is. 422 at `url` with the reason if it is refused or fails, with
+ * no job and no file left behind; 429 while 4 URL imports are already running.
+ * @summary Create Import From Url
+ */
+export const useCreateImportFromUrl = <
+  TError = globalThis.Error & { info?: HTTPValidationError | ErrorMessage; status?: number },
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof createImportFromUrl>>,
+      TError,
+      CreateImportFromUrlMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof createImportFromUrl>>,
+  TError,
+  CreateImportFromUrlMutationVariables,
+  TContext
+> => {
+  return useMutation(getCreateImportFromUrlMutationOptions(options), queryClient);
+};
+
+export const getCreateImportFromFileUrl = () => {
+  return `/api/imports/file`;
+};
+
+/**
+ * Store an uploaded PDF or photo as a new import's original.
+ *
+ * The type is read from the content, never the file name, which is kept as display text only. A PDF is stored
+ * as uploaded and never opened; a photo is stored upright, at most 4096 px, with its metadata stripped. 413 if
+ * too large, 415 if not a PDF, JPEG, PNG or WebP file, 422 if empty.
+ * @summary Create Import From File
+ */
+export const createImportFromFile = async (
+  bodyCreateImportFromFile: BodyCreateImportFromFile,
+  options?: RequestInit,
+): Promise<ImportJobOut> => {
+  const formData = new FormData();
+  formData.append(`file`, bodyCreateImportFromFile.file);
+
+  const res = await fetch(getCreateImportFromFileUrl(), {
+    ...options,
+    method: 'POST',
+    body: formData,
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: ImportJobOut; status?: number } = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: ImportJobOut = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export const getCreateImportFromFileMutationKey = () => ['createImportFromFile'] as const;
+
+export const getCreateImportFromFileMutationOptions = <
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createImportFromFile>>,
+    TError,
+    CreateImportFromFileMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createImportFromFile>>,
+  TError,
+  CreateImportFromFileMutationVariables,
+  TContext
+> => {
+  const mutationKey = getCreateImportFromFileMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createImportFromFile>>,
+    CreateImportFromFileMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return createImportFromFile(data, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreateImportFromFileMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createImportFromFile>>
+>;
+export type CreateImportFromFileMutationBody = BodyCreateImportFromFile;
+export type CreateImportFromFileMutationError = globalThis.Error & {
+  info?: ErrorMessage | HTTPValidationError;
+  status?: number;
+};
+export type CreateImportFromFileMutationVariables = { data: BodyCreateImportFromFile };
+
+/**
+ * Store an uploaded PDF or photo as a new import's original.
+ *
+ * The type is read from the content, never the file name, which is kept as display text only. A PDF is stored
+ * as uploaded and never opened; a photo is stored upright, at most 4096 px, with its metadata stripped. 413 if
+ * too large, 415 if not a PDF, JPEG, PNG or WebP file, 422 if empty.
+ * @summary Create Import From File
+ */
+export const useCreateImportFromFile = <
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof createImportFromFile>>,
+      TError,
+      CreateImportFromFileMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof createImportFromFile>>,
+  TError,
+  CreateImportFromFileMutationVariables,
+  TContext
+> => {
+  return useMutation(getCreateImportFromFileMutationOptions(options), queryClient);
+};
+
+export const getCreateImportFromTextUrl = () => {
+  return `/api/imports/text`;
+};
+
+/**
+ * Store typed or pasted text (at most 100 000 characters) as a new import's original. 422 if blank.
+ * @summary Create Import From Text
+ */
+export const createImportFromText = async (
+  textImportIn: TextImportIn,
+  options?: RequestInit,
+): Promise<ImportJobOut> => {
+  const res = await fetch(getCreateImportFromTextUrl(), {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(textImportIn),
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: ImportJobOut; status?: number } = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: ImportJobOut = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export const getCreateImportFromTextMutationKey = () => ['createImportFromText'] as const;
+
+export const getCreateImportFromTextMutationOptions = <
+  TError = globalThis.Error & { info?: HTTPValidationError; status?: number },
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof createImportFromText>>,
+    TError,
+    CreateImportFromTextMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof createImportFromText>>,
+  TError,
+  CreateImportFromTextMutationVariables,
+  TContext
+> => {
+  const mutationKey = getCreateImportFromTextMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof createImportFromText>>,
+    CreateImportFromTextMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return createImportFromText(data, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CreateImportFromTextMutationResult = NonNullable<
+  Awaited<ReturnType<typeof createImportFromText>>
+>;
+export type CreateImportFromTextMutationBody = TextImportIn;
+export type CreateImportFromTextMutationError = globalThis.Error & {
+  info?: HTTPValidationError;
+  status?: number;
+};
+export type CreateImportFromTextMutationVariables = { data: TextImportIn };
+
+/**
+ * Store typed or pasted text (at most 100 000 characters) as a new import's original. 422 if blank.
+ * @summary Create Import From Text
+ */
+export const useCreateImportFromText = <
+  TError = globalThis.Error & { info?: HTTPValidationError; status?: number },
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof createImportFromText>>,
+      TError,
+      CreateImportFromTextMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof createImportFromText>>,
+  TError,
+  CreateImportFromTextMutationVariables,
+  TContext
+> => {
+  return useMutation(getCreateImportFromTextMutationOptions(options), queryClient);
+};
+
+export const getListImportsUrl = () => {
+  return `/api/imports`;
+};
+
+/**
+ * List the imports in review, newest first.
+ * @summary List Imports
+ */
+export const listImports = async (options?: RequestInit): Promise<ImportSummaryOut[]> => {
+  const res = await fetch(getListImportsUrl(), {
+    ...options,
+    method: 'GET',
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: any; status?: number } = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: ImportSummaryOut[] = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export const getListImportsQueryKey = () => {
+  const queryKey = [`/api/imports`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listImports>>,
+    globalThis.Error & { info?: unknown; status?: number }
+  >;
+};
+
+export const getListImportsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listImports>>,
+  TError = globalThis.Error & { info?: unknown; status?: number },
+>(options?: {
+  query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listImports>>, TError, TData>>;
+  fetch?: RequestInit;
+}) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListImportsQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listImports>>> = ({ signal }) =>
+    listImports({ signal, ...fetchOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listImports>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listImports>>, TError> };
+};
+
+export type ListImportsQueryResult = NonNullable<Awaited<ReturnType<typeof listImports>>>;
+export type ListImportsQueryError = globalThis.Error & { info?: unknown; status?: number };
+
+/**
+ * List the imports in review, newest first.
+ * @summary List Imports
+ */
+export function useListImports<
+  TData = Awaited<ReturnType<typeof listImports>>,
+  TError = globalThis.Error & { info?: unknown; status?: number },
+>(
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof listImports>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listImports>>,
+          TError,
+          Awaited<ReturnType<typeof listImports>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listImports>>, TError>;
+};
+/**
+ * List the imports in review, newest first.
+ * @summary List Imports
+ */
+export function useListImports<
+  TData = Awaited<ReturnType<typeof listImports>>,
+  TError = globalThis.Error & { info?: unknown; status?: number },
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listImports>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listImports>>,
+          TError,
+          Awaited<ReturnType<typeof listImports>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listImports>>, TError>;
+};
+/**
+ * List the imports in review, newest first.
+ * @summary List Imports
+ */
+export function useListImports<
+  TData = Awaited<ReturnType<typeof listImports>>,
+  TError = globalThis.Error & { info?: unknown; status?: number },
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listImports>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listImports>>, TError>;
+};
+/**
+ * List the imports in review, newest first.
+ * @summary List Imports
+ */
+export function useListImports<
+  TData = Awaited<ReturnType<typeof listImports>>,
+  TError = globalThis.Error & { info?: unknown; status?: number },
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listImports>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listImports>>, TError>;
+} {
+  const queryOptions = getListImportsQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listImports>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getGetImportUrl = (jobId: string) => {
+  return `/api/imports/${jobId}`;
+};
+
+/**
+ * Read one import, with its draft and any other imports of the same original or final URL.
+ * @summary Get Import
+ */
+export const getImport = async (jobId: string, options?: RequestInit): Promise<ImportJobOut> => {
+  const res = await fetch(getGetImportUrl(jobId), {
+    ...options,
+    method: 'GET',
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: ImportJobOut; status?: number } = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: ImportJobOut = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export const getGetImportQueryKey = (jobId: string) => {
+  const queryKey = [`/api/imports/${jobId}`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getImport>>,
+    globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number }
+  >;
+};
+
+export const getGetImportQueryOptions = <
+  TData = Awaited<ReturnType<typeof getImport>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  jobId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getImport>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetImportQueryKey(jobId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getImport>>> = ({ signal }) =>
+    getImport(jobId, { signal, ...fetchOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: jobId !== null && jobId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof getImport>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImport>>, TError>;
+  };
+};
+
+export type GetImportQueryResult = NonNullable<Awaited<ReturnType<typeof getImport>>>;
+export type GetImportQueryError = globalThis.Error & {
+  info?: ErrorMessage | HTTPValidationError;
+  status?: number;
+};
+
+/**
+ * Read one import, with its draft and any other imports of the same original or final URL.
+ * @summary Get Import
+ */
+export function useGetImport<
+  TData = Awaited<ReturnType<typeof getImport>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  jobId: string,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof getImport>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getImport>>,
+          TError,
+          Awaited<ReturnType<typeof getImport>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImport>>, TError>;
+};
+/**
+ * Read one import, with its draft and any other imports of the same original or final URL.
+ * @summary Get Import
+ */
+export function useGetImport<
+  TData = Awaited<ReturnType<typeof getImport>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  jobId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getImport>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getImport>>,
+          TError,
+          Awaited<ReturnType<typeof getImport>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImport>>, TError>;
+};
+/**
+ * Read one import, with its draft and any other imports of the same original or final URL.
+ * @summary Get Import
+ */
+export function useGetImport<
+  TData = Awaited<ReturnType<typeof getImport>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  jobId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getImport>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImport>>, TError>;
+};
+/**
+ * Read one import, with its draft and any other imports of the same original or final URL.
+ * @summary Get Import
+ */
+export function useGetImport<
+  TData = Awaited<ReturnType<typeof getImport>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  jobId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getImport>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImport>>, TError>;
+} {
+  const queryOptions = getGetImportQueryOptions(jobId, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImport>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getDiscardImportUrl = (jobId: string) => {
+  return `/api/imports/${jobId}`;
+};
+
+/**
+ * Discard an import in review: its job and its original are deleted. 409 once saved (it goes with its recipe).
+ * @summary Discard Import
+ */
+export const discardImport = async (jobId: string, options?: RequestInit): Promise<void> => {
+  const res = await fetch(getDiscardImportUrl(jobId), {
+    ...options,
+    method: 'DELETE',
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: void; status?: number } = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: void = body ? JSON.parse(body) : undefined;
+  return data;
+};
+
+export const getDiscardImportMutationKey = () => ['discardImport'] as const;
+
+export const getDiscardImportMutationOptions = <
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof discardImport>>,
+    TError,
+    DiscardImportMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof discardImport>>,
+  TError,
+  DiscardImportMutationVariables,
+  TContext
+> => {
+  const mutationKey = getDiscardImportMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof discardImport>>,
+    DiscardImportMutationVariables
+  > = (props) => {
+    const { jobId } = props ?? {};
+
+    return discardImport(jobId, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DiscardImportMutationResult = NonNullable<Awaited<ReturnType<typeof discardImport>>>;
+
+export type DiscardImportMutationError = globalThis.Error & {
+  info?: ErrorMessage | HTTPValidationError;
+  status?: number;
+};
+export type DiscardImportMutationVariables = { jobId: string };
+
+/**
+ * Discard an import in review: its job and its original are deleted. 409 once saved (it goes with its recipe).
+ * @summary Discard Import
+ */
+export const useDiscardImport = <
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof discardImport>>,
+      TError,
+      DiscardImportMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof discardImport>>,
+  TError,
+  DiscardImportMutationVariables,
+  TContext
+> => {
+  return useMutation(getDiscardImportMutationOptions(options), queryClient);
+};
+
+export const getGetImportOriginalUrl = (jobId: string) => {
+  return `/api/imports/${jobId}/original`;
+};
+
+/**
+ * Download an import's original. A fetched page is sent as plain text, never as HTML; 404 if its file is gone.
+ * @summary Get Import Original
+ */
+export const getImportOriginal = async (
+  jobId: string,
+  options?: RequestInit,
+): Promise<string | Blob> => {
+  const res = await fetch(getGetImportOriginalUrl(jobId), {
+    ...options,
+    method: 'GET',
+  });
+
+  if (!res.ok) {
+    const errorBody = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+    const err: globalThis.Error & { info?: string | Blob; status?: number } =
+      new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = errorBody ? JSON.parse(errorBody) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const body = [204, 205, 304].includes(res.status) ? null : await res.blob();
+  const data: string | Blob = body as string | Blob;
+  return data;
+};
+
+export const getGetImportOriginalQueryKey = (jobId: string) => {
+  const queryKey = [`/api/imports/${jobId}/original`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getImportOriginal>>,
+    globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number }
+  >;
+};
+
+export const getGetImportOriginalQueryOptions = <
+  TData = Awaited<ReturnType<typeof getImportOriginal>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  jobId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getImportOriginal>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetImportOriginalQueryKey(jobId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getImportOriginal>>> = ({ signal }) =>
+    getImportOriginal(jobId, { signal, ...fetchOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: jobId !== null && jobId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof getImportOriginal>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImportOriginal>>, TError>;
+  };
+};
+
+export type GetImportOriginalQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getImportOriginal>>
+>;
+export type GetImportOriginalQueryError = globalThis.Error & {
+  info?: ErrorMessage | HTTPValidationError;
+  status?: number;
+};
+
+/**
+ * Download an import's original. A fetched page is sent as plain text, never as HTML; 404 if its file is gone.
+ * @summary Get Import Original
+ */
+export function useGetImportOriginal<
+  TData = Awaited<ReturnType<typeof getImportOriginal>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  jobId: string,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof getImportOriginal>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getImportOriginal>>,
+          TError,
+          Awaited<ReturnType<typeof getImportOriginal>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImportOriginal>>, TError>;
+};
+/**
+ * Download an import's original. A fetched page is sent as plain text, never as HTML; 404 if its file is gone.
+ * @summary Get Import Original
+ */
+export function useGetImportOriginal<
+  TData = Awaited<ReturnType<typeof getImportOriginal>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  jobId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getImportOriginal>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getImportOriginal>>,
+          TError,
+          Awaited<ReturnType<typeof getImportOriginal>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImportOriginal>>, TError>;
+};
+/**
+ * Download an import's original. A fetched page is sent as plain text, never as HTML; 404 if its file is gone.
+ * @summary Get Import Original
+ */
+export function useGetImportOriginal<
+  TData = Awaited<ReturnType<typeof getImportOriginal>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  jobId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getImportOriginal>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImportOriginal>>, TError>;
+};
+/**
+ * Download an import's original. A fetched page is sent as plain text, never as HTML; 404 if its file is gone.
+ * @summary Get Import Original
+ */
+export function useGetImportOriginal<
+  TData = Awaited<ReturnType<typeof getImportOriginal>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  jobId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getImportOriginal>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImportOriginal>>, TError>;
+} {
+  const queryOptions = getGetImportOriginalQueryOptions(jobId, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImportOriginal>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getUpdateImportDraftUrl = (jobId: string) => {
+  return `/api/imports/${jobId}/draft`;
+};
+
+/**
+ * Replace an import's draft with the reviewed one, which also drops any raw extractor output.
+ *
+ * 409 once the import is saved, or if its stored draft was written by a newer Recipeasy.
+ * @summary Update Import Draft
+ */
+export const updateImportDraft = async (
+  jobId: string,
+  draft: Draft,
+  options?: RequestInit,
+): Promise<ImportJobOut> => {
+  const res = await fetch(getUpdateImportDraftUrl(jobId), {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(draft),
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: ImportJobOut; status?: number } = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: ImportJobOut = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export const getUpdateImportDraftMutationKey = () => ['updateImportDraft'] as const;
+
+export const getUpdateImportDraftMutationOptions = <
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateImportDraft>>,
+    TError,
+    UpdateImportDraftMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateImportDraft>>,
+  TError,
+  UpdateImportDraftMutationVariables,
+  TContext
+> => {
+  const mutationKey = getUpdateImportDraftMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateImportDraft>>,
+    UpdateImportDraftMutationVariables
+  > = (props) => {
+    const { jobId, data } = props ?? {};
+
+    return updateImportDraft(jobId, data, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateImportDraftMutationResult = NonNullable<
+  Awaited<ReturnType<typeof updateImportDraft>>
+>;
+export type UpdateImportDraftMutationBody = Draft;
+export type UpdateImportDraftMutationError = globalThis.Error & {
+  info?: ErrorMessage | HTTPValidationError;
+  status?: number;
+};
+export type UpdateImportDraftMutationVariables = { jobId: string; data: Draft };
+
+/**
+ * Replace an import's draft with the reviewed one, which also drops any raw extractor output.
+ *
+ * 409 once the import is saved, or if its stored draft was written by a newer Recipeasy.
+ * @summary Update Import Draft
+ */
+export const useUpdateImportDraft = <
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof updateImportDraft>>,
+      TError,
+      UpdateImportDraftMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof updateImportDraft>>,
+  TError,
+  UpdateImportDraftMutationVariables,
+  TContext
+> => {
+  return useMutation(getUpdateImportDraftMutationOptions(options), queryClient);
+};
+
+export const getSaveImportUrl = (jobId: string) => {
+  return `/api/imports/${jobId}/save`;
+};
+
+/**
+ * Save the reviewed import as a new recipe, the body exactly as `POST /api/recipes` takes it.
+ *
+ * In one transaction the recipe is created and the import marked saved, its draft cleared; it and its original
+ * are kept for as long as the recipe is. 409 if it was saved already; 422 for any recipe rule, the import then
+ * left in review.
+ * @summary Save Import
+ */
+export const saveImport = async (
+  jobId: string,
+  recipeIn: RecipeIn,
+  options?: RequestInit,
+): Promise<RecipeOut> => {
+  const res = await fetch(getSaveImportUrl(jobId), {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(recipeIn),
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: RecipeOut; status?: number } = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: RecipeOut = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export const getSaveImportMutationKey = () => ['saveImport'] as const;
+
+export const getSaveImportMutationOptions = <
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof saveImport>>,
+    TError,
+    SaveImportMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof saveImport>>,
+  TError,
+  SaveImportMutationVariables,
+  TContext
+> => {
+  const mutationKey = getSaveImportMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof saveImport>>,
+    SaveImportMutationVariables
+  > = (props) => {
+    const { jobId, data } = props ?? {};
+
+    return saveImport(jobId, data, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SaveImportMutationResult = NonNullable<Awaited<ReturnType<typeof saveImport>>>;
+export type SaveImportMutationBody = RecipeIn;
+export type SaveImportMutationError = globalThis.Error & {
+  info?: ErrorMessage | HTTPValidationError;
+  status?: number;
+};
+export type SaveImportMutationVariables = { jobId: string; data: RecipeIn };
+
+/**
+ * Save the reviewed import as a new recipe, the body exactly as `POST /api/recipes` takes it.
+ *
+ * In one transaction the recipe is created and the import marked saved, its draft cleared; it and its original
+ * are kept for as long as the recipe is. 409 if it was saved already; 422 for any recipe rule, the import then
+ * left in review.
+ * @summary Save Import
+ */
+export const useSaveImport = <
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof saveImport>>,
+      TError,
+      SaveImportMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof saveImport>>,
+  TError,
+  SaveImportMutationVariables,
+  TContext
+> => {
+  return useMutation(getSaveImportMutationOptions(options), queryClient);
 };
