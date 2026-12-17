@@ -1,6 +1,6 @@
-"""Migration 0010 (#35): flag keys, seeded flag values, the setting table and the derived-tag columns.
+"""Migration 0011 (#35): flag keys, seeded flag values, the setting table and the derived-tag columns.
 
-Version 9's data is written in plain SQL, as version 9 stored it, with invented sample recipes.
+Version 10's data is written in plain SQL, as version 10 stored it, with invented sample recipes.
 """
 
 import shutil
@@ -33,14 +33,14 @@ def flags_of(conn, ingredient_id) -> dict[str, str]:
     return {row['flag']: row['value'] for row in rows}
 
 
-def migrated_to_version_9(path) -> sqlite3.Connection:
-    """A database at `path`/recipeasy.db migrated with only the migrations that had shipped by version 9."""
-    shipped = path / 'migrations-v9'
+def migrated_to_version_10(path) -> sqlite3.Connection:
+    """A database at `path`/recipeasy.db migrated with only the migrations that had shipped by version 10."""
+    shipped = path / 'migrations-v10'
     shipped.mkdir(parents=True)
-    for path_ in sorted(db.MIGRATIONS_DIR.glob('000[1-9]_*.sql')):
+    for path_ in sorted(p for p in db.MIGRATIONS_DIR.glob('*.sql') if int(p.name[:4]) <= 10):
         shutil.copy(path_, shipped / path_.name)
     conn = db.connect(path / db.DATABASE_FILENAME)
-    assert db.migrate(conn, shipped) == [1, 2, 3, 4, 5, 6, 7, 8, 9]
+    assert db.migrate(conn, shipped) == [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     return conn
 
 
@@ -110,11 +110,11 @@ def test_a_kosher_label_is_stored_exactly_when_derived_tags_show(conn, hidden, l
         )
 
 
-# ---- an upgrade from version 9 ----
+# ---- an upgrade from version 10 ----
 
 
-def insert_version_9_data(conn) -> dict[str, str]:
-    """A shortbread of butter and flour, a seeded butter the cook renamed, and a version 9 resolved row."""
+def insert_version_10_data(conn) -> dict[str, str]:
+    """A shortbread of butter and flour, a seeded butter the cook renamed, and a version 10 resolved row."""
     ids = {name: new_id() for name in ('shortbread', 'l1', 'l2')}
     conn.execute('INSERT INTO recipe (id, title) VALUES (?, ?)', (ids['shortbread'], 'Shortbread'))
     conn.executemany(
@@ -129,7 +129,7 @@ def insert_version_9_data(conn) -> dict[str, str]:
     conn.execute("UPDATE ingredient SET name = 'Margarine', name_key = 'margarine' WHERE id = ?", (SALTED_BUTTER,))
     # The cook deleted the seeded egg.
     conn.execute('DELETE FROM ingredient WHERE id = ?', (EGG,))
-    # A row as version 9's start-up built it: no kosher label, derived tags shown, with its ingredients and tags.
+    # A row as version 10's start-up built it: no kosher label, derived tags shown, with its ingredients and tags.
     resolved_id = conn.execute(
         "INSERT INTO resolved_recipe (recipe_id, title, derived_tags_hidden) VALUES (?, 'Shortbread', 0)",
         (ids['shortbread'],),
@@ -146,11 +146,11 @@ def insert_version_9_data(conn) -> dict[str, str]:
     return ids
 
 
-def test_0010_upgrades_a_version_9_database_and_keeps_its_data(tmp_path):
-    conn = migrated_to_version_9(tmp_path)
-    ids = insert_version_9_data(conn)
+def test_0011_upgrades_a_version_10_database_and_keeps_its_data(tmp_path):
+    conn = migrated_to_version_10(tmp_path)
+    ids = insert_version_10_data(conn)
 
-    assert db.migrate(conn)[0] == 10  # later migrations may follow
+    assert db.migrate(conn)[0] == 11  # later migrations may follow
     assert conn.execute('PRAGMA foreign_key_check').fetchall() == []
     assert conn.execute('SELECT count(*) FROM recipe').fetchone()[0] == 1
     assert conn.execute('SELECT count(*) FROM ingredient_line').fetchone()[0] == 2

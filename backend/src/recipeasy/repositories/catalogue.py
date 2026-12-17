@@ -12,7 +12,9 @@ from recipeasy.domain.names import name_key
 from recipeasy.repositories import patch_uses, resolved, variant_review
 from recipeasy.repositories.lines import renormalise_lines
 
-_INGREDIENT_COLUMNS = 'id, name, category_id, density_g_per_ml, density_source, default_item_size, leavening'
+_INGREDIENT_COLUMNS = (
+    'id, name, category_id, density_g_per_ml, density_source, default_item_size, leavening, display_as_count'
+)
 
 # ---- ingredients ----
 
@@ -55,7 +57,7 @@ def create_ingredient(conn: sqlite3.Connection, ingredient: Ingredient) -> Ingre
     with db.transaction(conn):
         _check_ingredient(conn, ingredient)
         conn.execute(
-            f'INSERT INTO ingredient ({_INGREDIENT_COLUMNS}, name_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+            f'INSERT INTO ingredient ({_INGREDIENT_COLUMNS}, name_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
             (*_ingredient_values(ingredient), name_key(ingredient.name)),
         )
         _insert_owned_rows(conn, ingredient)
@@ -78,7 +80,7 @@ def update_ingredient(conn: sqlite3.Connection, ingredient: Ingredient) -> Ingre
             conn.execute(f'DELETE FROM {table} WHERE ingredient_id = ?', (ingredient.id,))
         conn.execute(
             'UPDATE ingredient SET name = ?, category_id = ?, density_g_per_ml = ?, density_source = ?, '
-            'default_item_size = ?, leavening = ?, name_key = ?, '
+            'default_item_size = ?, leavening = ?, display_as_count = ?, name_key = ?, '
             "updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?",
             (*_ingredient_values(ingredient)[1:], name_key(ingredient.name), ingredient.id),
         )
@@ -121,18 +123,25 @@ def _ingredient_values(ingredient: Ingredient) -> tuple:
         ingredient.density_source,
         size.value if size is not None else None,
         int(ingredient.leavening),
+        int(ingredient.display_as_count),
     )
 
 
 def _insert_owned_rows(conn: sqlite3.Connection, ingredient: Ingredient) -> None:
-    """Insert the aliases, item weights and flags of an ingredient whose own row exists."""
+    """Insert the aliases, item weights and flags of an ingredient whose own row exists.
+
+    ValueError for a regional item weight: the schema has no region column yet (#67), and dropping
+    the weight's region would store it as holding everywhere.
+    """
+    if any(region is not None for _, region in ingredient.item_weights):
+        raise ValueError(f'regional item weights cannot be stored yet ({ingredient.name!r})')
     conn.executemany(
         'INSERT INTO ingredient_alias (alias_key, alias, ingredient_id) VALUES (?, ?, ?)',
         [(name_key(alias), alias, ingredient.id) for alias in ingredient.aliases],
     )
     conn.executemany(
         'INSERT INTO ingredient_item_weight (ingredient_id, size, weight_g, source) VALUES (?, ?, ?, ?)',
-        [(ingredient.id, size.value, w.weight_g, w.source) for size, w in ingredient.item_weights.items()],
+        [(ingredient.id, size.value, w.weight_g, w.source) for (size, _), w in ingredient.item_weights.items()],
     )
     # Only recorded values become rows; an unknown flag has no row (rule 7).
     conn.executemany(
@@ -204,6 +213,7 @@ def _load_ingredients(conn: sqlite3.Connection, where: str, params: tuple) -> li
             aliases=tuple(a['alias'] for a in aliases.get(row['id'], [])),
             flags={f['flag']: f['value'] == 'yes' for f in flags.get(row['id'], [])},
             leavening=bool(row['leavening']),
+            display_as_count=bool(row['display_as_count']),
         )
         for row in rows
     ]

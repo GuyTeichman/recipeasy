@@ -65,6 +65,12 @@ must be the typed form of `quantity` and `unit` (see `ranges`): its numbers are 
   for a sub-recipe line in its sub-recipe's own yield unit ("6 cookies" of 24 cookies, x 1.5 ->
   "9 cookies"): the number is rounded as a count (whole or ½) and the unit kept as typed. Unscaled,
   such a line raises UnknownUnitError: its typed text is still current, so show that.
+- Count first (`display_count_first`): an ingredient bought by the piece (eggs) reads better as a count,
+  so under metric weight a line of it entered as a count shows the count as entered with its grams beside
+  it, "3 large eggs (150 g)". The count is rounded as a count (whole or ½), the grams as any weight, both
+  from the same (scaled) quantity, so a fractional count may read "4" beside the 195 g of 3.9 eggs (scaling
+  flags it). A line typed in grams or a volume, or whose weight per item is unknown,
+  is not shown count first: the caller shows it as `display_line` does.
 - Servings are whole people, so each end is rounded *down* (``display_servings``), and shown as
   what follows "Serves": 12.5 servings is "12", never 13, since the batch does not make the
   thirteenth. A value within float error of a whole number is that number (6 x 5/6 is 5, not 4).
@@ -79,6 +85,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
 from fractions import Fraction
 
+from recipeasy.domain.catalogue import UnknownWeight
 from recipeasy.domain.ranges import scaled_low_end
 from recipeasy.domain.recipe import IngredientLine, asks_for_multiple
 from recipeasy.domain.units import (
@@ -95,10 +102,12 @@ from recipeasy.domain.units import (
 )
 
 __all__ = [
+    'CountFirst',
     'DisplayNote',
     'DisplayPreference',
     'DisplayQuantity',
     'DisplayRange',
+    'display_count_first',
     'display_line',
     'display_multiple',
     'display_quantity',
@@ -120,6 +129,7 @@ class DisplayNote(StrEnum):
 
     MISSING_DENSITY = 'missing_density'
     MISSING_WEIGHT_PER_ITEM = 'missing_weight_per_item'
+    REGION_UNKNOWN = 'region_unknown'  # the weight per item depends on the recipe's region, which is unknown
     UNREADABLE_RANGE = 'unreadable_range'  # only the high end is shown: the low end is unreadable or above it
 
 
@@ -142,6 +152,14 @@ class DisplayRange:
     high: DisplayQuantity
     text: str  # "4–6 eggs"; one amount when both ends round the same
     note: DisplayNote | None = None  # set when the preference could not be honoured (for both ends)
+
+
+@dataclass(frozen=True)
+class CountFirst:
+    """A counted line shown count first: the count as entered and what it weighs, for "3 large eggs (150 g)"."""
+
+    count: DisplayQuantity | DisplayRange  # as entered: "3", "4½ eggs", "2–3 eggs"
+    weight: DisplayQuantity | DisplayRange  # in grams, rounded as any weight: "150 g", "100–150 g"
 
 
 _KILOGRAM = get_unit('kg')
@@ -217,13 +235,16 @@ def display_quantity(
     *,
     density: float | None = None,
     weight_per_item: float | None = None,
+    weight_unknown: UnknownWeight | None = None,
 ) -> DisplayQuantity:
     """Convert `quantity` to the preferred units where possible, then round and format it.
 
     `density` and `weight_per_item` must be positive when given: invalid values raise ValueError,
     they are not treated as missing, so bad stored data fails loudly instead of showing a note.
+    `weight_unknown` says why `weight_per_item` is missing (``Ingredient.unknown_weight_reason``): it
+    picks the note when a conversion needs the weight, REGION_UNKNOWN or MISSING_WEIGHT_PER_ITEM.
     """
-    return _format(*_convert(quantity, preference, density, weight_per_item))
+    return _format(*_convert(quantity, preference, density, weight_per_item, weight_unknown))
 
 
 def display_line(
@@ -232,13 +253,15 @@ def display_line(
     *,
     density: float | None = None,
     weight_per_item: float | None = None,
+    weight_unknown: UnknownWeight | None = None,
 ) -> DisplayQuantity | DisplayRange | None:
     """Show a line's current amount, scaled ranges included; None for an unmeasured line ("to taste").
 
-    A line that is not a range is shown exactly as `display_quantity` shows its quantity. A sub-recipe
-    multiple is shown as "3×". A unit the unit table does not know ("cans") raises UnknownUnitError
-    while the line is unscaled (its typed text is still current); once scaled, which happens only to a
-    sub-recipe line in its sub-recipe's yield unit, it is shown as a count in that unit ("9 cookies").
+    A line that is not a range is shown exactly as `display_quantity` shows its quantity, with the same
+    conversion arguments. A sub-recipe multiple is shown as "3×". A unit the unit table does not know
+    ("cans") raises UnknownUnitError while the line is unscaled (its typed text is still current); once
+    scaled, which happens only to a sub-recipe line in its sub-recipe's yield unit, it is shown as a
+    count in that unit ("9 cookies").
     """
     if line.quantity is None:
         return None
@@ -251,13 +274,13 @@ def display_line(
         if line.scaled_by == 1:
             raise
         return _free_text_range(line) or _format_free_text(line.quantity, line.unit.strip())
-    high = _format(*_convert(Quantity(line.quantity, unit), preference, density, weight_per_item))
+    high = _format(*_convert(Quantity(line.quantity, unit), preference, density, weight_per_item, weight_unknown))
     low_end = scaled_low_end(line.quantity_text, line.quantity, line.scaled_by)
     if low_end is not None and math.isnan(low_end):
         high = replace(high, note=DisplayNote.UNREADABLE_RANGE)
     if low_end is None or math.isnan(low_end):
         return _unlabelled(high) if bare else high
-    low_quantity, note = _convert(Quantity(low_end, unit), preference, density, weight_per_item)
+    low_quantity, note = _convert(Quantity(low_end, unit), preference, density, weight_per_item, weight_unknown)
     low = _format(low_quantity, note, force_large=high.unit in (_KILOGRAM, _LITRE))
     if bare:
         low, high = _unlabelled(low), _unlabelled(high)
@@ -269,6 +292,28 @@ def display_line(
     same = low_number == high_number or (low.less_than and low.amount == high.amount)
     text = high.text if same else f'{low_number}\u2013{high.text}'
     return DisplayRange(low=low, high=high, text=text, note=high.note)
+
+
+def display_count_first(line: IngredientLine, *, weight_per_item: float | None) -> CountFirst | None:
+    """A line entered as a count, shown count first with its grams; None when it is no such line.
+
+    None for a line in grams or a volume (shown as entered under metric weight anyway), an unmeasured
+    line, a multiple, a free-text unit, or a count whose weight per item is unknown: the caller then
+    shows it as `display_line` does, with its note.
+    """
+    if line.quantity is None or weight_per_item is None or asks_for_multiple(line):
+        return None
+    bare = line.unit is None or not line.unit.strip()
+    try:
+        unit = _PIECE if bare else get_unit(line.unit)
+    except UnknownUnitError:
+        return None
+    if unit.dimension is not Dimension.COUNT:
+        return None
+    weight = display_line(line, DisplayPreference.METRIC_WEIGHT, weight_per_item=weight_per_item)
+    count = display_line(line, DisplayPreference.AS_ENTERED)
+    assert weight is not None and count is not None  # measured, known count unit: never None
+    return CountFirst(count=count, weight=weight)
 
 
 def display_servings(low: float | None, high: float | None) -> str | None:
@@ -347,7 +392,11 @@ def _unlabelled(shown: DisplayQuantity) -> DisplayQuantity:
 
 
 def _convert(
-    quantity: Quantity, preference: DisplayPreference, density: float | None, weight_per_item: float | None
+    quantity: Quantity,
+    preference: DisplayPreference,
+    density: float | None,
+    weight_per_item: float | None,
+    weight_unknown: UnknownWeight | None = None,
 ) -> tuple[Quantity, DisplayNote | None]:
     """The quantity in the preferred unit, or as entered with a note saying why it could not be."""
     _require_amount(quantity.amount)
@@ -359,6 +408,8 @@ def _convert(
     except MissingDensityError:
         return quantity, DisplayNote.MISSING_DENSITY
     except MissingWeightPerItemError:
+        if weight_unknown is UnknownWeight.REGION_UNKNOWN:
+            return quantity, DisplayNote.REGION_UNKNOWN
         return quantity, DisplayNote.MISSING_WEIGHT_PER_ITEM
 
 

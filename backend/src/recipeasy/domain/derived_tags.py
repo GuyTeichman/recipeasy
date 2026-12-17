@@ -51,7 +51,7 @@ FLAG_KEYS = (
     'chametz',
     'kitniyot',
 )
-"""Every diet/allergen flag an ingredient can record, in the design doc's order (seeded by migration 0010)."""
+"""Every diet/allergen flag an ingredient can record, in the design doc's order (seeded by migration 0011)."""
 
 Value = Literal['yes', 'no', 'unknown']
 KosherLabel = Literal['meat', 'dairy', 'parve', 'meat_and_dairy', 'unknown']

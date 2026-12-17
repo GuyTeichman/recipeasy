@@ -42,9 +42,9 @@ def test_ingredient_keeps_weight_per_item_size():
         default_item_size=ItemSize.M,
         item_weights={ItemSize.M: ItemWeight(53.0, 'invented'), ItemSize.L: ItemWeight(63.0)},
     )
-    assert egg.item_weights[ItemSize.M].weight_g == 53.0
-    assert egg.item_weights[ItemSize.M].source == 'invented'
-    assert egg.item_weights[ItemSize.L].source is None
+    assert egg.item_weights[ItemSize.M, None].weight_g == 53.0
+    assert egg.item_weights[ItemSize.M, None].source == 'invented'
+    assert egg.item_weights[ItemSize.L, None].source is None
 
 
 def test_ingredient_name_key_follows_name():
@@ -75,7 +75,7 @@ def test_ingredient_does_not_change_when_the_callers_dicts_do():
     egg = Ingredient(id=new_id(), name='Egg', item_weights=weights, flags=flags)
     weights[ItemSize.L] = ItemWeight(63.0)
     flags['contains_gluten'] = True
-    assert dict(egg.item_weights) == {ItemSize.M: ItemWeight(53.0)}
+    assert dict(egg.item_weights) == {(ItemSize.M, None): ItemWeight(53.0)}
     assert egg.flag('contains_gluten') is False
 
 
@@ -105,8 +105,8 @@ def test_categories_and_tags_are_hashable():
 def test_item_sizes_given_as_text_become_item_sizes():
     egg = Ingredient(id=new_id(), name='Egg', default_item_size='m', item_weights={'l': ItemWeight(63.0)})
     assert egg.default_item_size is ItemSize.M
-    assert list(egg.item_weights) == [ItemSize.L]
-    assert all(type(size) is ItemSize for size in egg.item_weights)
+    assert list(egg.item_weights) == [(ItemSize.L, None)]
+    assert all(type(size) is ItemSize for size, _ in egg.item_weights)
 
 
 def test_unknown_default_item_size_is_rejected():

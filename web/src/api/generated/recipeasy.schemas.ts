@@ -255,6 +255,7 @@ export type DisplayNote = (typeof DisplayNote)[keyof typeof DisplayNote];
 export const DisplayNote = {
   missing_density: 'missing_density',
   missing_weight_per_item: 'missing_weight_per_item',
+  region_unknown: 'region_unknown',
   unreadable_range: 'unreadable_range',
 } as const;
 
@@ -361,6 +362,8 @@ export interface IngredientIn {
   /** Diet/allergen flags recorded as yes (true) or no (false); absent = unknown */
   flags?: IngredientInFlags;
   leavening?: boolean;
+  /** Bought by the piece (eggs): in metric weight a line entered as a count is shown count first, with its grams after the name ('3 large eggs (150 g)') */
+  display_as_count?: boolean;
 }
 
 export type IngredientOutFlags = { [key: string]: boolean };
@@ -378,6 +381,7 @@ export interface IngredientOut {
   item_weights: Partial<Record<ItemSize, ItemWeightModel>>;
   flags: IngredientOutFlags;
   leavening: boolean;
+  display_as_count: boolean;
   /** A lowercase uuid */
   id: string;
 }
@@ -400,6 +404,7 @@ export interface IngredientReplace {
   item_weights: Partial<Record<ItemSize, ItemWeightModel>>;
   flags: IngredientReplaceFlags;
   leavening: boolean;
+  display_as_count: boolean;
 }
 
 /**
@@ -619,6 +624,8 @@ export interface LineView {
   group_label: string | null;
   /** The amount and unit to show ('1½ cups', '3–4½ tbsp'); null if unmeasured */
   text: string | null;
+  /** For a line shown count first (an ingredient shown as a count, entered as a count, in metric weight): its grams, to show in brackets after the name ('3 large Egg (150 g)'), `text` then holding the count. Null for any other line */
+  weight_text: string | null;
   /** As typed; shown for an unmeasured line ('a pinch') */
   quantity_text: string | null;
   /** The ingredient, or the sub-recipe title */

@@ -1,6 +1,6 @@
-"""Migration 0011 (#36): the search columns of a resolved recipe, and the FTS5 index over them.
+"""Migration 0012 (#36): the search columns of a resolved recipe, and the FTS5 index over them.
 
-Version 10's data is written in plain SQL, as version 10 stored it, with invented sample recipes.
+Version 11's data is written in plain SQL, as version 11 stored it, with invented sample recipes.
 """
 
 import shutil
@@ -21,20 +21,20 @@ def new_id() -> str:
 SUGAR = '62172916-e38a-4e56-a9a8-ed8184544131'  # seeded by 0003
 
 
-def migrated_to_version_10(path) -> sqlite3.Connection:
-    """A database at `path`/recipeasy.db migrated with only the migrations that had shipped by version 10."""
-    shipped = path / 'migrations-v10'
+def migrated_to_version_11(path) -> sqlite3.Connection:
+    """A database at `path`/recipeasy.db migrated with only the migrations that had shipped by version 11."""
+    shipped = path / 'migrations-v11'
     shipped.mkdir(parents=True)
     for path_ in sorted(db.MIGRATIONS_DIR.glob('*.sql')):
-        if int(path_.name[:4]) <= 10:
+        if int(path_.name[:4]) <= 11:
             shutil.copy(path_, shipped / path_.name)
     conn = db.connect(path / db.DATABASE_FILENAME)
-    assert db.migrate(conn, shipped) == list(range(1, 11))
+    assert db.migrate(conn, shipped) == list(range(1, 12))
     return conn
 
 
-def insert_version_10_data(conn) -> dict[str, str]:
-    """A meringue with a variant, as version 10 stored them, and the resolved rows its start-up built."""
+def insert_version_11_data(conn) -> dict[str, str]:
+    """A meringue with a variant, as version 11 stored them, and the resolved rows its start-up built."""
     ids = {name: new_id() for name in ('meringue', 'line', 'step', 'variant', 'tag')}
     conn.execute(
         "INSERT INTO recipe (id, title, notes) VALUES (?, 'Crème meringue', 'Dry overnight.')", (ids['meringue'],)
@@ -55,7 +55,7 @@ def insert_version_10_data(conn) -> dict[str, str]:
     )
     conn.execute("INSERT INTO tag (id, name, name_key, kind) VALUES (?, 'Dessert', 'dessert', 'type')", (ids['tag'],))
     conn.execute('INSERT INTO recipe_tag (recipe_id, tag_id) VALUES (?, ?)', (ids['meringue'], ids['tag']))
-    # The rows version 10's start-up built: a base and a variant, each with its ingredient, tag and derived tags.
+    # The rows version 11's start-up built: a base and a variant, each with its ingredient, tag and derived tags.
     for variant_id, name in ((None, None), (ids['variant'], 'Brown')):
         resolved_id = conn.execute(
             'INSERT INTO resolved_recipe (recipe_id, variant_id, title, variant_name, derived_tags_hidden, '
@@ -76,11 +76,11 @@ def insert_version_10_data(conn) -> dict[str, str]:
     return ids
 
 
-def test_0011_upgrades_a_version_10_database_and_keeps_its_data(tmp_path):
-    conn = migrated_to_version_10(tmp_path)
-    ids = insert_version_10_data(conn)
+def test_0012_upgrades_a_version_11_database_and_keeps_its_data(tmp_path):
+    conn = migrated_to_version_11(tmp_path)
+    ids = insert_version_11_data(conn)
 
-    assert db.migrate(conn)[0] == 11  # later migrations may follow
+    assert db.migrate(conn)[0] == 12  # later migrations may follow
     assert conn.execute('PRAGMA foreign_key_check').fetchall() == []
     # The cook's data is unchanged.
     for table, count in (('recipe', 1), ('ingredient_line', 1), ('step', 1), ('variant', 1), ('recipe_tag', 1)):

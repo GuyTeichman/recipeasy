@@ -27,8 +27,8 @@ def new_id() -> str:
 
 
 def add_flag(conn: sqlite3.Connection, key: str) -> None:
-    # Flags arrive by data migration (0010 defines the design doc's); the repository has no operation to define one.
-    # A test's own invented flag is added here; one 0010 already defines is left as it is.
+    # Flags arrive by data migration (0011 defines the design doc's); the repository has no operation to define one.
+    # A test's own invented flag is added here; one 0011 already defines is left as it is.
     conn.execute('INSERT OR IGNORE INTO flag (key, label) VALUES (?, ?)', (key, key.replace('_', ' ')))
 
 
@@ -78,7 +78,7 @@ def test_created_ingredient_reads_back_with_every_field(conn):
     assert stored.density_g_per_ml == 0.95
     assert stored.density_source == 'invented for the test'
     assert stored.default_item_size is ItemSize.EACH
-    assert dict(stored.item_weights) == {ItemSize.EACH: ItemWeight(15.0, 'one invented spoonful')}
+    assert dict(stored.item_weights) == {(ItemSize.EACH, None): ItemWeight(15.0, 'one invented spoonful')}
     assert dict(stored.flags) == {'contains_sesame': True, 'animal_derived': False}
     assert stored.leavening is False
 
@@ -124,7 +124,15 @@ def test_item_weight_per_size_is_stored_with_its_source(conn):
     ).fetchall()
     assert [tuple(r) for r in rows] == [('l', 70.0, None), ('m', 60.0, 'invented a')]
     # No row for s/xl/each: those weights stay unknown.
-    assert set(repo.get_ingredient(conn, created.id).item_weights) == {ItemSize.M, ItemSize.L}
+    assert set(repo.get_ingredient(conn, created.id).item_weights) == {(ItemSize.M, None), (ItemSize.L, None)}
+
+
+def test_a_regional_item_weight_is_refused_until_the_schema_stores_regions(conn):
+    # #67 PR 1: there is no region column yet. Storing an EU weight as region-free would claim it
+    # holds for US recipes too, so it is refused, and nothing is written.
+    with pytest.raises(ValueError, match='regional'):
+        add_ingredient(conn, 'Duck egg', item_weights={(ItemSize.L, 'eu'): ItemWeight(70.0)})
+    assert repo.find_ingredient(conn, 'Duck egg') is None
 
 
 def test_name_is_stored_as_typed_with_its_name_key(conn):
@@ -279,7 +287,7 @@ def test_update_replaces_every_field(conn):
     assert stored.density_g_per_ml == 0.55
     assert stored.density_source == 'new'
     assert stored.default_item_size is None
-    assert dict(stored.item_weights) == {ItemSize.L: ItemWeight(1.0, 'new')}
+    assert dict(stored.item_weights) == {(ItemSize.L, None): ItemWeight(1.0, 'new')}
     # contains_sesame was dropped from the update: it is unknown again, not 'no'.
     assert dict(stored.flags) == {'contains_nuts': True}
     assert repo.find_ingredient(conn, 'Pistachios') is None
