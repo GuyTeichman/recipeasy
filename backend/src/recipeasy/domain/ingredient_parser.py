@@ -1,0 +1,622 @@
+"""Splitting one free-text ingredient line into its parts, for import (#42).
+
+"2 1/2 cups (300 g) all-purpose flour, sifted" becomes the quantity text "2 1/2 cups (300 g)", the
+quantity 300 in g (a dual unit's metric amount is preferred, the cups kept as the alternate), the
+name "all-purpose flour" and the prep note "sifted". The parts are the fields of an ingredient line,
+so a draft line saves as it was read: the quantity text gives the quantity through the reader saving
+uses (``ranges.quantity_from_text``), with its rules for numbers (fractions, mixed numbers, decimal
+commas, a possible thousands separator never guessed).
+
+Design choices (see docs/design/design-doc.md, "Import pipeline" and "Units and scaling"):
+
+- Own rules over the unit table, not an ingredient-parser library. ingredient-parser-nlp, the
+  maintained one, is an English-only statistical model pulling in nltk, numpy and pint, whose unit
+  model the unit table was chosen over; the others are unmaintained. Every imported line is reviewed
+  beside its original anyway.
+- Never a guess. A part that could be read two ways is left unset with low confidence, and a line
+  with nothing certain to read (two amounts added, an unreadable range, no ingredient) comes back
+  unparsed with its text kept, never as an exception. Matching the name to the catalogue is #43's.
+- The text is untrusted data: read, never run or rendered here. Lines past MAX_LINE_LENGTH are not
+  read at all, and every pattern is anchored and linear, so a hostile line cannot stall a parse.
+  Non-Latin text passes through as typed: no part is case-folded or normalised.
+- An unqualified cup, pint, quart, gallon or fl oz is the US unit, unless the caller says the source
+  is UK, or a comparable metric amount beside it agrees with only the UK one.
+"""
+
+import math
+import re
+from dataclasses import dataclass, field
+from enum import StrEnum
+from typing import Literal
+
+from recipeasy.domain.catalogue import ItemSize
+from recipeasy.domain.ranges import QuantityTextError, leading_amount, quantity_from_text, range_low_end
+from recipeasy.domain.units import UNITS, Dimension, Quantity, Unit, UnitError, convert, get_unit
+
+__all__ = [
+    'MAX_LINE_LENGTH',
+    'Confidence',
+    'Customary',
+    'ParseStatus',
+    'ParsedAmount',
+    'ParsedLine',
+    'parse_ingredient_line',
+]
+
+MAX_LINE_LENGTH = 500
+"""Longer than any ingredient line: such text comes back unparsed without being read."""
+
+Customary = Literal['us', 'uk']
+"""Which cup, pint, quart, gallon and fl oz a source means when it names no system."""
+
+
+class ParseStatus(StrEnum):
+    """Whether a line was split into parts, or is kept only as its text, to fix by hand."""
+
+    PARSED = 'parsed'
+    UNPARSED = 'unparsed'
+
+
+class Confidence(StrEnum):
+    """How sure a part is; a review highlights anything below HIGH.
+
+    Levels, not a number: the rules know only "read as written", "read with an assumption" and
+    "written but not read", and a finer score would claim more than they know.
+    """
+
+    HIGH = 'high'  # read as written, or nothing there to read
+    MEDIUM = 'medium'  # read with an assumption the text does not state (US cups, a bare count, "T")
+    LOW = 'low'  # written but not read: the part is left unset
+
+
+@dataclass(frozen=True)
+class ParsedAmount:
+    """An amount read beside the line's own: a dual unit's other amount, or the size of each package."""
+
+    text: str  # as typed: "300 g", "2 1/2 cups"
+    quantity: float | None  # a range's high end; None when the number cannot be read
+    unit: str  # a canonical unit name from the unit table
+
+
+_PARTS = ('quantity', 'unit', 'item_size', 'name', 'prep_note', 'optional')
+
+
+@dataclass(frozen=True, kw_only=True)
+class ParsedLine:
+    """One ingredient line split into the fields of an ingredient line, with a confidence for each part.
+
+    `quantity_text`, `quantity` and `unit` are what a line saves: the amount as the cook would type it
+    ("2 1/2 cups (300 g)"), the number it gives (a range's high end), and a canonical unit name
+    ("us_cup") or a package word as typed ("cans"); no unit is a bare count. A part left unset was not
+    in the text or could not be read; `confidence` says which.
+    """
+
+    text: str  # the line exactly as given
+    status: ParseStatus
+    quantity_text: str | None = None
+    quantity: float | None = None
+    range_low: float | None = None
+    unit: str | None = None
+    item_size: ItemSize | None = None
+    name: str | None = None
+    prep_note: str | None = None
+    optional: bool = False
+    alternate: ParsedAmount | None = None  # a dual unit's other amount: the "2 1/2 cups" of "(300 g)"
+    package_size: ParsedAmount | None = None  # of each package or item: the "14 oz" of "1 (14 oz) can"
+    # One entry per part in _PARTS; empty for an unparsed line, where nothing was read.
+    confidence: dict[str, Confidence] = field(default_factory=dict)
+
+
+def parse_ingredient_line(text: str, *, customary: Customary | None = None) -> ParsedLine:
+    """Split one ingredient line into its parts; text that cannot be read comes back unparsed, never raised.
+
+    `customary` is which cup, pint, quart, gallon and fl oz the source means, from the source or the
+    cook; None leaves an unqualified one US, at medium confidence.
+    """
+    if len(text) > MAX_LINE_LENGTH or not text.strip():
+        return ParsedLine(text=text, status=ParseStatus.UNPARSED)
+    try:
+        parts = _Parser(text.strip(), customary).parse()
+    except (ValueError, ArithmeticError):  # a safety net for untrusted text: no input is known to get here
+        parts = None
+    if parts is None:
+        return ParsedLine(text=text, status=ParseStatus.UNPARSED)
+    return ParsedLine(text=text, status=ParseStatus.PARSED, **parts)
+
+
+# ---- vocabulary ----
+
+# Words that hold or bundle an ingredient, read as a free-text unit ("2 cans", "1 bunch"), which the
+# line model allows; they convert to grams only through the ingredient's weight per item.
+_PACKAGE_WORDS = frozenset(
+    {
+        *('can', 'cans', 'tin', 'tins', 'jar', 'jars', 'bottle', 'bottles', 'carton', 'cartons'),
+        *('packet', 'packets', 'package', 'packages', 'pack', 'packs', 'bag', 'bags', 'box', 'boxes'),
+        *('bunch', 'bunches', 'sprig', 'sprigs', 'head', 'heads', 'stalk', 'stalks', 'slice', 'slices'),
+    }
+)
+# Unit table aliases that are no unit at the start of a line: "1 egg" and "3 egg yolks" are a bare
+# count of the ingredient, and "6 whole cloves" the spice.
+_NOT_UNITS = frozenset({'egg', 'eggs', 'whole', 'item', 'items'})
+# A one-letter T or t is the cook's shorthand for a tablespoon or a teaspoon, told apart only by case,
+# so it is matched by case and read at medium confidence: the two differ threefold.
+_SHORTHAND = {'T': 'us_tbsp', 't': 'us_tsp'}
+# Common spellings the unit table does not list.
+_EXTRA_ALIASES = {'tbs': 'us_tbsp', 'tbsps': 'us_tbsp', 'tbl': 'us_tbsp', 'tsps': 'us_tsp'}
+_QUALIFIERS = frozenset({'us', 'uk', 'imperial'})
+
+_SIZE = re.compile(r'\s*(extra[- ]large|x-large|xl|small|medium|large)(?![\w-])', re.IGNORECASE)
+_SIZES = {'small': ItemSize.S, 'medium': ItemSize.M, 'large': ItemSize.L}  # any other size word is XL
+
+# One word of a unit name ("fl.", "oz"); a unit name is at most three ("us fl oz").
+_WORD = re.compile(r'\s*([^\W\d_]+\.?)')
+_MAX_UNIT_WORDS = 3
+
+# An amount that is no number: "a pinch of", "pinch of", "a handful".
+_FREE_AMOUNT = re.compile(
+    r'(?P<amount>(?:an?\s+)?(?:pinch|dash|handful|splash|knob|drizzle))(?:\s+of\b|(?=\s))', re.IGNORECASE
+)
+# Said in place of an amount: "salt, to taste", "oil, as needed".
+_UNMEASURED = ('to taste', 'as needed')
+# Right after an amount, another is added or offered: "1 cup plus 2 tbsp", "2 or 3", "2 to about 3".
+_COMPOUND = re.compile(r'\s*(?:[-–—+&]|(?:to|or|and|plus)\b)', re.IGNORECASE)
+# After the leading number: a space, a glued unit ("200g"), a bracket, a times sign or the end. "2% milk",
+# "1, 2 eggs" and "2-inch" start with no amount this parser can read.
+_AFTER_NUMBER = re.compile(r'$|[\s(×]|[^\W\d_]')
+_PACKAGE_TIMES = re.compile(r'\s*[x×]\s*', re.IGNORECASE)
+_OPENING = re.compile(r'\s*\(')
+_OF = re.compile(r'of\s+', re.IGNORECASE)
+
+# A printed conversion is rounded (1 US cup is 236.6 ml, printed 240 or 250): the tolerance saving uses.
+_CONVERSION_TOLERANCE = 0.1
+
+
+@dataclass(frozen=True)
+class _UnitRead:
+    """A unit word read from the line."""
+
+    stored: str  # what the line stores: a canonical unit name, or a package word as typed
+    unit: Unit | None  # None for a package word
+    end: int
+    assumed: bool = False  # US by rule, or a one-letter T/t: read at medium confidence
+    uk_twin: Unit | None = None  # the UK unit an unqualified US one may be, when no one said which
+
+
+@dataclass(frozen=True)
+class _Amount:
+    """An amount with a table unit read from the line."""
+
+    text: str
+    unit: _UnitRead
+    quantity: float | None
+    is_range: bool
+
+
+@dataclass
+class _Lead:
+    """What the start of a line holds: the amount, then an item size; `end` is where the name starts."""
+
+    quantity_text: str | None = None
+    has_number: bool = False
+    unit: _UnitRead | None = None
+    size: ItemSize | None = None
+    package: ParsedAmount | None = None
+    first: _Amount | None = None
+    dual: _Amount | None = None
+    dual_in_brackets: bool = False
+    end: int = 0
+
+
+class _Parser:
+    """One parse of one stripped line, left to right: amount, item size, name, note."""
+
+    def __init__(self, line: str, customary: Customary | None) -> None:
+        self.line = line
+        self.customary = customary
+
+    def parse(self) -> dict | None:
+        """The parts of the line, or None when it cannot be read without a guess."""
+        lead = self._lead()
+        if lead is None:
+            return None
+        rest, optional, notes = _take_optional(self.line[lead.end :])
+        name, note = _split_top_level_comma(rest)
+        note, note_optional = _drop_optional_pieces(note)
+        name = name.strip()
+
+        # A bracket closing the name: an amount restated ("1 cup buttermilk (240 ml)"), or a note ("(softened)").
+        if (trailing := _trailing_bracket(name)) is not None:
+            start, inner = trailing
+            restated = self._restated(lead, inner)
+            if restated is not None:
+                lead.dual, lead.dual_in_brackets = restated, True
+                lead.quantity_text = f'{lead.quantity_text} ({restated.text})'
+            else:
+                notes.insert(0, inner.strip())
+            name = name[:start].rstrip()
+        if note is not None and note.strip():
+            notes.append(note.strip())
+        if lead.quantity_text is not None and (of := _OF.match(name)) is not None:
+            name = name[of.end() :]
+        if lead.quantity_text is None:
+            name, notes, lead.quantity_text = _unmeasured(name, notes)
+        if not name or name.endswith(':'):
+            return None  # no ingredient, or a heading ("For the frosting:")
+        return self._parts(lead, name, notes, optional or note_optional)
+
+    def _lead(self) -> _Lead | None:
+        """The amount and item size the line starts with; None when it starts with an amount it can't read."""
+        line = self.line
+        if (free := _FREE_AMOUNT.match(line)) is not None:
+            return _Lead(quantity_text=free.group('amount'), end=free.end())
+        number = leading_amount(line)
+        if number is None:
+            return _Lead()
+        pos = number.end
+        if not _AFTER_NUMBER.match(line, pos) or _COMPOUND.match(line, pos):
+            return None
+        lead = _Lead(has_number=True)
+        lead.package, pos = self._package(pos)
+        if lead.package is not None:
+            lead.unit = self._unit(pos, packages_only=True)
+        elif self._size_at(pos) is None:
+            lead.unit = self._unit(pos)
+        if lead.unit is not None and not _has_name(line, lead.unit.end):
+            if lead.unit.unit is None or lead.unit.unit.dimension is not Dimension.COUNT:
+                return None  # "2 cups": no ingredient
+            lead.unit = None  # "3 cloves" is the spice, counted
+        if lead.unit is not None:
+            pos = lead.unit.end
+        if number.low_unit is not None and not self._same_unit(number.low_unit, lead.unit):
+            return None  # "1 cup to 2 tbsp": the ends are in different units
+        if lead.unit is not None and lead.unit.unit is not None:
+            text = line[:pos]
+            lead.first = self._amount_of(text, lead.unit, is_range=range_low_end(text) is not None)
+            lead.dual, dual_end, lead.dual_in_brackets = self._dual(pos)
+            pos = dual_end
+        if _COMPOUND.match(line, pos):
+            return None  # "1 cup plus 2 tbsp": neither amount alone is the quantity
+        lead.quantity_text = line[:pos].strip()
+        if lead.unit is None and lead.package is None and (size := self._size_at(pos)) is not None:
+            lead.size = _SIZES.get(size.group(1).lower(), ItemSize.XL)
+            pos = size.end()
+        lead.end = pos
+        return lead
+
+    def _size_at(self, pos: int) -> re.Match[str] | None:
+        """The item size word at `pos`, if it sizes the food: a size before a unit sizes the can, so is none."""
+        size = _SIZE.match(self.line, pos)
+        return size if size is not None and self._unit(size.end()) is None else None
+
+    def _parts(self, lead: _Lead, name: str, notes: list[str], optional: bool) -> dict:
+        """The parsed line's fields, with each part's confidence."""
+        confidence = dict.fromkeys(_PARTS, Confidence.HIGH)
+        chosen, alternate, agree = _choose(lead.first, lead.dual, lead.dual_in_brackets)
+        unit: str | None = None
+        if not agree:
+            confidence['unit'] = Confidence.LOW
+        elif chosen is not None:
+            unit = chosen.unit.stored
+            if chosen.unit.assumed:
+                confidence['unit'] = Confidence.MEDIUM
+        elif lead.unit is not None:
+            unit = lead.unit.stored  # a package word
+        if lead.has_number and lead.unit is None and lead.size is None:
+            # A bare count, assumed: the name's first word may be a unit this parser does not know.
+            confidence['unit'] = confidence['name'] = Confidence.MEDIUM
+        if any(char.isdigit() for char in name):
+            confidence['name'] = Confidence.MEDIUM  # an amount may be left in the name
+
+        quantity = range_low = None
+        if lead.has_number and agree:
+            quantity = _quantity(lead.quantity_text, unit)
+            low = range_low_end(lead.quantity_text)
+            range_low = None if low is None or math.isnan(low) else low
+        if lead.has_number and quantity is None:
+            confidence['quantity'] = Confidence.LOW
+        elif lead.quantity_text is None:
+            confidence['quantity'] = Confidence.MEDIUM  # no amount at all: perhaps a dropped number
+
+        return {
+            'quantity_text': lead.quantity_text,
+            'quantity': quantity,
+            'range_low': range_low,
+            'unit': unit,
+            'item_size': lead.size,
+            'name': name,
+            'prep_note': ', '.join(notes) or None,
+            'optional': optional,
+            'alternate': alternate,
+            'package_size': lead.package,
+            'confidence': confidence,
+        }
+
+    # ---- units and amounts ----
+
+    def _unit(self, pos: int, *, packages_only: bool = False) -> _UnitRead | None:
+        """The unit word(s) at `pos`, longest first ("fl oz" before "fl"); None if there are none."""
+        words: list[str] = []
+        ends: list[int] = []
+        for _ in range(_MAX_UNIT_WORDS):
+            match = _WORD.match(self.line, ends[-1] if ends else pos)
+            if match is None:
+                break
+            words.append(match.group(1))
+            ends.append(match.end())
+        for count in range(len(words), 0, -1):
+            typed, end = ' '.join(words[:count]), ends[count - 1]
+            read = None if packages_only else self._table_unit(typed, end)
+            if read is None and typed.lower() in _PACKAGE_WORDS:
+                read = _UnitRead(typed, None, end)
+            if read is not None:
+                return read
+        return None
+
+    def _table_unit(self, typed: str, end: int) -> _UnitRead | None:
+        """The unit table's unit for `typed`, US or UK as the source says; None if it names none."""
+        if typed in _SHORTHAND:
+            return _UnitRead(_SHORTHAND[typed], UNITS[_SHORTHAND[typed]], end, assumed=True)
+        key = ' '.join(typed.lower().replace('.', ' ').split())
+        if key in _NOT_UNITS:
+            return None
+        try:
+            unit = UNITS[_EXTRA_ALIASES[key]] if key in _EXTRA_ALIASES else get_unit(typed)
+        except UnitError:
+            return None
+        twin = UNITS.get('uk_' + unit.name.removeprefix('us_')) if unit.name.startswith('us_') else None
+        if twin is None or key.split()[0] in _QUALIFIERS or self.customary == 'us':
+            return _UnitRead(unit.name, unit, end)
+        if self.customary == 'uk':
+            return _UnitRead(twin.name, twin, end)
+        return _UnitRead(unit.name, unit, end, assumed=True, uk_twin=twin)
+
+    def _same_unit(self, typed: str, unit: _UnitRead | None) -> bool:
+        """Whether a range's low-end unit word ("250g-300g") names the unit read after its high end."""
+        low = self._table_unit(typed, 0)
+        if low is None and typed.lower() in _PACKAGE_WORDS:
+            low = _UnitRead(typed, None, 0)
+        return low is not None and unit is not None and low.stored.lower() == unit.stored.lower()
+
+    def _amount_at(self, pos: int) -> tuple[_Amount, int] | None:
+        """A number or range with a table unit at `pos` ("400g", "250-375 g"), and where it ends."""
+        text = self.line[pos:]
+        start = pos + len(text) - len(text.lstrip())
+        number = leading_amount(self.line[start:])
+        if number is None:
+            return None
+        unit = self._unit(start + number.end)
+        if unit is None or unit.unit is None:
+            return None
+        if number.low_unit is not None and not self._same_unit(number.low_unit, unit):
+            return None
+        amount_text = self.line[start : unit.end]
+        return self._amount_of(amount_text, unit, is_range=range_low_end(amount_text) is not None), unit.end
+
+    def _amount_of(self, text: str, unit: _UnitRead, *, is_range: bool) -> _Amount:
+        return _Amount(text.strip(), unit, _quantity(text.strip(), unit.stored), is_range)
+
+    def _whole_amount(self, text: str) -> _Amount | None:
+        """The amount `text` consists of, and nothing else ("300 g", not "about 300 g"); None otherwise."""
+        inner = _Parser(text.strip(), self.customary)
+        read = inner._amount_at(0)
+        if read is None or inner.line[read[1] :].strip():
+            return None
+        return read[0]
+
+    def _bracketed_amount(self, pos: int) -> tuple[_Amount, int] | None:
+        """The amount filling a bracket opening at or after spaces from `pos`, and the index past its ")"."""
+        if (opening := _OPENING.match(self.line, pos)) is None:
+            return None
+        open_at = opening.end() - 1
+        close = _closing_bracket(self.line, open_at)
+        if close is None:
+            return None
+        amount = self._whole_amount(self.line[open_at + 1 : close])
+        return None if amount is None else (amount, close + 1)
+
+    def _package(self, pos: int) -> tuple[ParsedAmount | None, int]:
+        """The size of each package or item right after the count: "1 (14 oz) can", "2 x 400g tins"."""
+        read = self._bracketed_amount(pos)
+        if read is None and (times := _PACKAGE_TIMES.match(self.line, pos)) is not None:
+            read = self._amount_at(times.end())
+        if read is None:
+            return None, pos
+        amount, end = read
+        return ParsedAmount(amount.text, amount.quantity, amount.unit.stored), end
+
+    def _dual(self, pos: int) -> tuple[_Amount | None, int, bool]:
+        """A dual unit's second amount right after the first, "(300 g)" or "/7oz"; where it ends; if bracketed."""
+        if (read := self._bracketed_amount(pos)) is not None:
+            return read[0], read[1], True
+        if self.line.startswith('/', pos) and (read := self._amount_at(pos + 1)) is not None:
+            return read[0], read[1], False
+        return None, pos, False
+
+    def _restated(self, lead: _Lead, inner: str) -> _Amount | None:
+        """A bracketed amount after the name restating a weighed or measured amount; None otherwise.
+
+        After a count it may be each item or all of them ("4 fillets (6 oz)"), so it is not read.
+        """
+        if lead.first is None or lead.dual is not None or lead.first.unit.unit is None:
+            return None
+        if lead.first.unit.unit.dimension is Dimension.COUNT:
+            return None
+        return self._whole_amount(inner)
+
+
+# ---- choosing between a dual unit's amounts ----
+
+
+def _choose(
+    first: _Amount | None, dual: _Amount | None, in_brackets: bool
+) -> tuple[_Amount | None, ParsedAmount | None, bool]:
+    """Which of a dual unit's amounts the line stores, the other one, and whether the two agree.
+
+    The metric one is preferred when it is a single number in brackets, where saving reads it; a
+    range or a slash keeps the first. Two comparable amounts more than 10 % apart are a misprint or
+    the other system's cup: neither is claimed.
+    """
+    if first is None or dual is None:
+        return first, None, True
+    first, dual, agree = _reconcile(first, dual)
+    if not agree:
+        return None, None, False
+    prefer_dual = (
+        in_brackets
+        and _is_metric(dual)
+        and not _is_metric(first)
+        and not first.is_range
+        and not dual.is_range
+        and dual.quantity is not None
+    )
+    chosen, other = (dual, first) if prefer_dual else (first, dual)
+    return chosen, ParsedAmount(other.text, other.quantity, other.unit.stored), True
+
+
+def _reconcile(first: _Amount, second: _Amount) -> tuple[_Amount, _Amount, bool]:
+    """A dual unit's amounts, an assumed US unit settled where only its US or only its UK reading agrees.
+
+    Also whether they agree; amounts that cannot be compared (cups and grams) are taken to agree.
+    """
+    checked = [(a, b, _agrees(a, b)) for a in _readings(first) for b in _readings(second)]
+    if all(result is None for *_, result in checked):
+        return first, second, True
+    agreeing = [(a, b) for a, b, result in checked if result]
+    if not agreeing:
+        return first, second, False
+    if len(agreeing) == 1:
+        return agreeing[0][0], agreeing[0][1], True
+    return first, second, True  # more than one reading agrees: nothing is settled
+
+
+def _readings(amount: _Amount) -> list[_Amount]:
+    """The amount as read; for a US unit that was only assumed, as US and as UK, neither assumed."""
+    twin = amount.unit.uk_twin
+    if twin is None or amount.unit.unit is None:
+        return [amount]
+    return [
+        _Amount(amount.text, _UnitRead(unit.name, unit, amount.unit.end), amount.quantity, amount.is_range)
+        for unit in (amount.unit.unit, twin)
+    ]
+
+
+def _agrees(a: _Amount, b: _Amount) -> bool | None:
+    """Whether two amounts are equal within a printed conversion's rounding; None if they can't be compared."""
+    unit_a, unit_b = a.unit.unit, b.unit.unit
+    if unit_a is None or unit_b is None or unit_a.dimension is not unit_b.dimension:
+        return None
+    if unit_a.dimension is Dimension.COUNT and unit_a != unit_b:
+        return None
+    if a.is_range or b.is_range or a.quantity is None or b.quantity is None:
+        return None
+    converted = convert(Quantity(a.quantity, unit_a), unit_b).amount
+    return math.isclose(converted, b.quantity, rel_tol=_CONVERSION_TOLERANCE)
+
+
+def _is_metric(amount: _Amount) -> bool:
+    return amount.unit.unit is not None and amount.unit.unit.system == 'metric'
+
+
+# ---- text helpers ----
+
+
+def _quantity(quantity_text: str | None, unit: str | None) -> float | None:
+    """The quantity the text gives, read as saving reads it; None when it gives none or can't decide."""
+    try:
+        return quantity_from_text(quantity_text, unit=unit)
+    except QuantityTextError:
+        return None
+
+
+def _has_name(line: str, pos: int) -> bool:
+    """Whether something other than a note follows `pos`: a name for the amount to measure."""
+    rest = line[pos:].lstrip()
+    return bool(rest) and rest[0] != ','
+
+
+def _closing_bracket(text: str, open_at: int) -> int | None:
+    """The ")" closing the bracket at `open_at`, if it closes before another one opens."""
+    close = text.find(')', open_at + 1)
+    if close == -1 or '(' in text[open_at + 1 : close]:
+        return None
+    return close
+
+
+def _top_level_brackets(text: str) -> list[tuple[int, int]]:
+    """Each (start, end) of a bracket pair outside any other, `end` past its ")"; unbalanced ones left out."""
+    pairs = []
+    depth = start = 0
+    for index, char in enumerate(text):
+        if char == '(':
+            if depth == 0:
+                start = index
+            depth += 1
+        elif char == ')' and depth > 0:
+            depth -= 1
+            if depth == 0:
+                pairs.append((start, index + 1))
+    return pairs
+
+
+def _take_optional(text: str) -> tuple[str, bool, list[str]]:
+    """The text without its "(optional)" brackets, whether it had one, and what else they said."""
+    optional = False
+    notes: list[str] = []
+    kept: list[str] = []
+    last = 0
+    for start, end in _top_level_brackets(text):
+        pieces = [piece.strip() for piece in text[start + 1 : end - 1].split(',')]
+        if any(piece.lower() == 'optional' for piece in pieces):
+            optional = True
+            notes.extend(piece for piece in pieces if piece and piece.lower() != 'optional')
+            kept.append(text[last:start])
+            last = end
+    kept.append(text[last:])
+    return ''.join(kept), optional, notes
+
+
+def _split_top_level_comma(text: str) -> tuple[str, str | None]:
+    """The text before and after its first comma outside brackets; the second is None without one."""
+    depth = 0
+    for index, char in enumerate(text):
+        if char == '(':
+            depth += 1
+        elif char == ')' and depth > 0:
+            depth -= 1
+        elif char == ',' and depth == 0:
+            return text[:index], text[index + 1 :]
+    return text, None
+
+
+def _drop_optional_pieces(note: str | None) -> tuple[str | None, bool]:
+    """The note without its "optional" pieces ("chopped, optional" -> "chopped"), and whether it had one."""
+    if note is None:
+        return None, False
+    pieces = note.split(',')
+    kept = [piece for piece in pieces if piece.strip().lower() != 'optional']
+    if len(kept) == len(pieces):
+        return note, False
+    return ','.join(kept).strip() or None, True
+
+
+def _trailing_bracket(name: str) -> tuple[int, str] | None:
+    """Where a bracket closing the name starts, and what it holds; None when the name ends otherwise."""
+    if not name.endswith(')'):
+        return None
+    pairs = _top_level_brackets(name)
+    if not pairs or pairs[-1][1] != len(name):
+        return None
+    start, end = pairs[-1]
+    return start, name[start + 1 : end - 1]
+
+
+def _unmeasured(name: str, notes: list[str]) -> tuple[str, list[str], str | None]:
+    """A line with no amount may say "to taste" or "as needed" in its place: that is its quantity text."""
+    for phrase in _UNMEASURED:
+        if notes and notes[-1].lower() == phrase:
+            return name, notes[:-1], notes[-1]
+        if name.lower() == phrase:
+            return '', notes, name
+        if name.lower().endswith(' ' + phrase):
+            return name[: -len(phrase)].rstrip(), notes, name[-len(phrase) :]
+    return name, notes, None
