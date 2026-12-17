@@ -11,8 +11,12 @@ Derived diet and allergen tags (#35) are computed over the same flattened ingred
 ingredient's flags, unless the tree's derived tags are hidden (a stale operation anywhere in it): then
 the row has none, never the base's.
 
+Each row also holds its search text (#36, ``domain.search``): its own title, variant name, tags,
+notes and steps, and the whole tree's ingredients (sub-recipe titles, ingredient names and aliases).
+
 A tree that cannot be resolved still gets a row (``problem_row``), holding only its names, so it
-stays findable by title and is never guessed at; derived tags are hidden for it.
+stays findable by title and is never guessed at; derived tags are hidden for it, and it indexes only
+its names.
 """
 
 from collections.abc import Callable
@@ -22,6 +26,7 @@ from typing import Literal
 from recipeasy.domain.catalogue import Ingredient
 from recipeasy.domain.derived_tags import DerivedTags, FlaggedIngredient, derive
 from recipeasy.domain.resolution import ResolvedTree
+from recipeasy.domain.search import SearchText, joined
 
 __all__ = ['Problem', 'ResolvedIngredient', 'ResolvedRow', 'flattened_ingredients', 'problem_row', 'resolved_row']
 
@@ -53,6 +58,7 @@ class ResolvedRow:
     tag_ids: frozenset[str] = frozenset()
     ingredients: tuple[ResolvedIngredient, ...] = ()
     derived: DerivedTags | None = None  # None exactly when derived tags are hidden
+    search: SearchText  # what the full-text index holds for it (#36)
 
 
 def resolved_row(
@@ -81,6 +87,42 @@ def resolved_row(
         tag_ids=frozenset(tag.id for tag in recipe.tags),
         ingredients=ingredients,
         derived=derived,
+        search=_search_text(tree, variant_name, ingredients, ingredient),
+    )
+
+
+def _search_text(
+    tree: ResolvedTree,
+    variant_name: str | None,
+    ingredients: tuple['ResolvedIngredient', ...],
+    ingredient: Callable[[str], Ingredient | None],
+) -> SearchText:
+    """The row's indexed text (``domain.search``): its own title, tags, notes and steps; the whole tree's ingredients.
+
+    Ingredients are every sub-recipe's title, at any depth, then each flattened ingredient's catalogue name
+    and aliases; an ingredient not in the catalogue has no name to find it by. A sub-recipe's own steps,
+    notes and tags stay with its own row.
+    """
+    recipe = tree.recipe
+    words: dict[str, None] = {}  # each once, in tree order
+
+    def walk(node: ResolvedTree) -> None:
+        for sub in node.sub_recipes:
+            words.setdefault(sub.recipe.title)
+            walk(sub)
+
+    walk(tree)
+    for found in ingredients:
+        known = ingredient(found.ingredient_id)
+        if known is not None:
+            for name in (known.name, *known.aliases):
+                words.setdefault(name)
+    return SearchText(
+        title=joined([recipe.title, variant_name]),
+        tags=joined(tag.name for tag in recipe.tags),
+        ingredients=joined(words),
+        notes=joined([recipe.description, recipe.notes]),
+        steps=joined(step.text for step in sorted(recipe.steps, key=lambda s: s.position)),
     )
 
 
@@ -119,6 +161,7 @@ def problem_row(
         variant_name=variant_name,
         derived_tags_hidden=True,
         problem=problem,
+        search=SearchText(title=joined([title, variant_name]), tags='', ingredients='', notes='', steps=''),
     )
 
 

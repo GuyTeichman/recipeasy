@@ -44,6 +44,8 @@ import type {
   RecipeSummaryOut,
   RecipeView,
   ScaledRecipeOut,
+  SearchHitOut,
+  SearchRecipesParams,
   StepPhotoPatch,
   TagIn,
   TagOut,
@@ -5776,3 +5778,188 @@ export const usePutKitniyotSetting = <
 > => {
   return useMutation(getPutKitniyotSettingMutationOptions(options), queryClient);
 };
+
+export const getSearchRecipesUrl = (params?: SearchRecipesParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/search?${stringifiedParams}` : `/api/search`;
+};
+
+/**
+ * Search every base recipe and variant by title, tags, ingredients (through sub-recipes), notes and steps.
+ *
+ * Best matches first, weighted towards title matches, then tags, ingredients, and notes or steps.
+ * @summary Search Recipes
+ */
+export const searchRecipes = async (
+  params?: SearchRecipesParams,
+  options?: RequestInit,
+): Promise<SearchHitOut[]> => {
+  const res = await fetch(getSearchRecipesUrl(params), {
+    ...options,
+    method: 'GET',
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: SearchHitOut[]; status?: number } =
+      new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: SearchHitOut[] = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export const getSearchRecipesQueryKey = (params?: SearchRecipesParams) => {
+  const queryKey = [`/api/search`, ...(params ? [params] : [])] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof searchRecipes>>,
+    globalThis.Error & { info?: HTTPValidationError; status?: number }
+  >;
+};
+
+export const getSearchRecipesQueryOptions = <
+  TData = Awaited<ReturnType<typeof searchRecipes>>,
+  TError = globalThis.Error & { info?: HTTPValidationError; status?: number },
+>(
+  params?: SearchRecipesParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof searchRecipes>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getSearchRecipesQueryKey(params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof searchRecipes>>> = ({ signal }) =>
+    searchRecipes(params, { signal, ...fetchOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof searchRecipes>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof searchRecipes>>, TError> };
+};
+
+export type SearchRecipesQueryResult = NonNullable<Awaited<ReturnType<typeof searchRecipes>>>;
+export type SearchRecipesQueryError = globalThis.Error & {
+  info?: HTTPValidationError;
+  status?: number;
+};
+
+/**
+ * Search every base recipe and variant by title, tags, ingredients (through sub-recipes), notes and steps.
+ *
+ * Best matches first, weighted towards title matches, then tags, ingredients, and notes or steps.
+ * @summary Search Recipes
+ */
+export function useSearchRecipes<
+  TData = Awaited<ReturnType<typeof searchRecipes>>,
+  TError = globalThis.Error & { info?: HTTPValidationError; status?: number },
+>(
+  params: undefined | SearchRecipesParams,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof searchRecipes>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof searchRecipes>>,
+          TError,
+          Awaited<ReturnType<typeof searchRecipes>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof searchRecipes>>, TError>;
+};
+/**
+ * Search every base recipe and variant by title, tags, ingredients (through sub-recipes), notes and steps.
+ *
+ * Best matches first, weighted towards title matches, then tags, ingredients, and notes or steps.
+ * @summary Search Recipes
+ */
+export function useSearchRecipes<
+  TData = Awaited<ReturnType<typeof searchRecipes>>,
+  TError = globalThis.Error & { info?: HTTPValidationError; status?: number },
+>(
+  params?: SearchRecipesParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof searchRecipes>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof searchRecipes>>,
+          TError,
+          Awaited<ReturnType<typeof searchRecipes>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof searchRecipes>>, TError>;
+};
+/**
+ * Search every base recipe and variant by title, tags, ingredients (through sub-recipes), notes and steps.
+ *
+ * Best matches first, weighted towards title matches, then tags, ingredients, and notes or steps.
+ * @summary Search Recipes
+ */
+export function useSearchRecipes<
+  TData = Awaited<ReturnType<typeof searchRecipes>>,
+  TError = globalThis.Error & { info?: HTTPValidationError; status?: number },
+>(
+  params?: SearchRecipesParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof searchRecipes>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof searchRecipes>>, TError>;
+};
+/**
+ * Search every base recipe and variant by title, tags, ingredients (through sub-recipes), notes and steps.
+ *
+ * Best matches first, weighted towards title matches, then tags, ingredients, and notes or steps.
+ * @summary Search Recipes
+ */
+export function useSearchRecipes<
+  TData = Awaited<ReturnType<typeof searchRecipes>>,
+  TError = globalThis.Error & { info?: HTTPValidationError; status?: number },
+>(
+  params?: SearchRecipesParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof searchRecipes>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof searchRecipes>>, TError>;
+} {
+  const queryOptions = getSearchRecipesQueryOptions(params, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof searchRecipes>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}

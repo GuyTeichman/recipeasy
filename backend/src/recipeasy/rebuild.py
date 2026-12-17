@@ -1,7 +1,8 @@
 """`recipeasy-rebuild [--data-dir <dir>]`: rebuild every resolved recipe (#33) on demand.
 
 Every save already rebuilds them, and start-up rebuilds rows built by another version, so this is for
-maintenance: after editing the database by hand, or to check the rows are what the code makes. It
+maintenance: after editing the database by hand, or to check the rows are what the code makes. It also
+rebuilds the full-text index (#36), which triggers otherwise keep in step with the rows. It
 never creates a database: a dir with none is refused, so a typo cannot leave an empty one behind.
 """
 
@@ -12,7 +13,7 @@ from pathlib import Path
 
 from recipeasy import db
 from recipeasy.config import Settings
-from recipeasy.repositories import resolved
+from recipeasy.repositories import resolved, search
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -27,6 +28,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         conn = db.open_database(data_dir)
         try:
+            # The full-text index first, from the rows as stored: deleting a row removes its words from the index,
+            # which must hold them for that to work, so an index out of step is put right before the rows go.
+            search.rebuild_index(conn)
             count = resolved.rebuild_all(conn)
         finally:
             conn.close()

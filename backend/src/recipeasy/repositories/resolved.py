@@ -22,10 +22,11 @@ existing database are first filled.
 """
 
 import sqlite3
+from collections.abc import Iterable
 
 from recipeasy import db
 from recipeasy.domain.catalogue import Tag
-from recipeasy.domain.derived_tags import TAG_KEYS, DerivedTags, TagValue
+from recipeasy.domain.derived_tags import TAG_KEYS, DerivedTags, KosherLabel, TagValue
 from recipeasy.domain.errors import UnreadableError
 from recipeasy.domain.recipe import Recipe
 from recipeasy.domain.resolution import Library, resolve
@@ -34,9 +35,16 @@ from recipeasy.domain.scaling import ScalingError
 from recipeasy.domain.variant import Variant
 from recipeasy.repositories import catalogue, recipes, settings, variants
 
-__all__ = ['BUILD_VERSION', 'derived_tags', 'ensure_current', 'rebuild_all', 'stored_build_version']
+__all__ = [
+    'BUILD_VERSION',
+    'derived_tags',
+    'ensure_current',
+    'rebuild_all',
+    'stored_build_version',
+    'stored_derived_tags',
+]
 
-BUILD_VERSION = 2  # 2: derived diet and allergen tags (#35)
+BUILD_VERSION = 3  # 2: derived diet and allergen tags (#35); 3: full-text search text (#36)
 """The build of the resolved rows this code writes; a stored one that differs is rebuilt at start-up."""
 
 
@@ -72,14 +80,17 @@ def derived_tags(conn: sqlite3.Connection, recipe_id: str, variant_id: str | Non
     ).fetchone()
     if row is None or row['kosher_label'] is None:  # the label is stored exactly when derived tags show
         return None
-    stored = {
-        found['tag']: TagValue(found['value'], bool(found['optional_only']))
-        for found in conn.execute(
-            'SELECT tag, value, optional_only FROM resolved_derived_tag WHERE resolved_id = ?', (row['id'],)
-        )
-    }
+    stored = conn.execute(
+        'SELECT tag, value, optional_only FROM resolved_derived_tag WHERE resolved_id = ?', (row['id'],)
+    ).fetchall()
+    return stored_derived_tags(row['kosher_label'], stored)
+
+
+def stored_derived_tags(kosher_label: KosherLabel, stored: Iterable[sqlite3.Row]) -> DerivedTags:
+    """Derived tags from a row's kosher label and its `resolved_derived_tag` rows (tag, value, optional_only)."""
+    values = {found['tag']: TagValue(found['value'], bool(found['optional_only'])) for found in stored}
     # In the definitions' order; a tag with no stored row (one added since the build) reads unknown.
-    return DerivedTags({key: stored.get(key, TagValue('unknown')) for key in TAG_KEYS}, row['kosher_label'])
+    return DerivedTags({key: values.get(key, TagValue('unknown')) for key in TAG_KEYS}, kosher_label)
 
 
 def _build(conn: sqlite3.Connection) -> list[ResolvedRow]:
@@ -136,7 +147,8 @@ def _row(
 def _insert(conn: sqlite3.Connection, row: ResolvedRow) -> None:
     resolved_id = conn.execute(
         'INSERT INTO resolved_recipe (recipe_id, variant_id, title, variant_name, work_time_s, total_time_s, '
-        'complexity, derived_tags_hidden, problem, kosher_label) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        'complexity, derived_tags_hidden, problem, kosher_label, search_title, search_tags, search_ingredients, '
+        'search_notes, search_steps) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         (
             row.recipe_id,
             row.variant_id,
@@ -148,6 +160,11 @@ def _insert(conn: sqlite3.Connection, row: ResolvedRow) -> None:
             int(row.derived_tags_hidden),
             row.problem,
             None if row.derived is None else row.derived.kosher_label,
+            row.search.title,
+            row.search.tags,
+            row.search.ingredients,
+            row.search.notes,
+            row.search.steps,
         ),
     ).lastrowid
     conn.executemany(

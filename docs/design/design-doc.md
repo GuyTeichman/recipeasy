@@ -231,10 +231,28 @@ Further rules:
 
 **Queries**
 
-- Free text over title, ingredient names, step text, and notes, using a full-text index.
+- Free text over title, ingredient names, step text, and notes, using a full-text index (below).
 - Include tags (all must match) and exclude tags (none may match).
 - Include or exclude specific ingredients or whole ingredient categories.
 - Limit by work time, total time, and complexity.
+
+**Full-text search**
+
+Built in #36, on SQLite FTS5 (`resolved_fts`, an external-content index over five columns of `resolved_recipe`, kept in step by triggers on every insert, delete and update). `GET /api/search?q=…` returns ranked hits, each with its ids, title, variant name, times, complexity, manual tags and derived tags (null when hidden); with no words in `q`, every row by title.
+
+| Column | Holds | Ranking weight |
+|---|---|---|
+| title | Title and variant name | 10 |
+| tags | Manual tag names (derived tags are not text: they are filters, #37) | 5 |
+| ingredients | Through every sub-recipe: each sub-recipe's title, and each ingredient's catalogue name and aliases | 3 |
+| notes | Description and notes | 1 |
+| steps | The recipe's own resolved steps; a sub-recipe's are found through its own row | 1 |
+
+- **Normalisation**, in Python and the same for indexed text and queries: casefold, NFKD, drop every mark (Unicode category M: accents, Hebrew niqqud and cantillation) and invisible format character, NFKC. "creme" finds "Crème", and a vowel-pointed Hebrew word finds the plain spelling. FTS5's `unicode61` tokenizer then splits words (letters and digits of any script); it would treat a mark as a word break, which is why marks go first. Marks are dropped in every script, so in scripts whose vowel signs are marks a query matches loosely rather than not at all.
+- **Queries.** The typed text is cut into words where the tokenizer cuts them, and each word is quoted with a `*` (a prefix match; "choc" finds "Chocolate"); every word must match. Raw input never reaches FTS5's query syntax, so quotes, `NEAR(`, `-` or `col:` are searched as plain words, never an error or an operator. A query is at most 200 characters.
+- **Ranking:** bm25 with the weights above, which tilt the order rather than fix it (a word repeated in many steps can outrank a single mention in a long title); ties by title, each base before its variants.
+- **Hebrew prefixes** joined to a word (ו, ה, ב, ל) are not split off, so "קמח" does not find "והקמח". Switch to the `trigram` tokenizer (substring matching, at least three characters, weaker ranking) only if that becomes a real problem.
+- **Maintenance:** `recipeasy-rebuild` also rebuilds the index, before the rows, so an index out of step is put right.
 
 **Results**
 
