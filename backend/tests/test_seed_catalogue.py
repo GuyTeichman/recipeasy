@@ -11,7 +11,7 @@ import uuid
 import pytest
 
 from recipeasy import db
-from recipeasy.domain.catalogue import IngredientCategory, ItemSize, ItemWeight
+from recipeasy.domain.catalogue import ItemSize, ItemWeight
 from recipeasy.domain.names import name_key
 from recipeasy.domain.recipe import IngredientLine
 from recipeasy.domain.units import GRAM, Quantity, get_unit, normalise
@@ -223,10 +223,36 @@ def migrated_to_version_3(tmp_path):
 
 
 def migrate_to_version_4(conn, tmp_path):
-    """Apply 0004 alone to the database `migrated_to_version_3` made; return the versions applied."""
+    """Apply 0004 alone to the database `migrated_to_version_3` made; return the versions applied.
+
+    The later migrations then run too, so today's repository can read the result (it reads columns
+    added since, such as 0010's display_as_count); none of them touches what 0004 seeds.
+    """
     shipped = tmp_path / 'migrations-v3'
     shutil.copy(next(db.MIGRATIONS_DIR.glob('0004_*.sql')), shipped)
-    return db.migrate(conn, shipped)
+    applied = db.migrate(conn, shipped)
+    db.migrate(conn)
+    return applied
+
+
+def id_of(conn, name):
+    """The id of the ingredient with this name, read in plain SQL (version 3 lacks today's columns)."""
+    row = conn.execute('SELECT id FROM ingredient WHERE name_key = ?', (name_key(name),)).fetchone()
+    return row[0] if row else None
+
+
+def insert_ingredient(conn, name, *, density=None, source=None, aliases=()):
+    """An ingredient added in plain SQL, as version 3 wrote it; returns its id."""
+    ingredient_id = str(uuid.uuid4())
+    conn.execute(
+        'INSERT INTO ingredient (id, name, name_key, density_g_per_ml, density_source) VALUES (?, ?, ?, ?, ?)',
+        (ingredient_id, name, name_key(name), density, source),
+    )
+    conn.executemany(
+        'INSERT INTO ingredient_alias (alias_key, alias, ingredient_id) VALUES (?, ?, ?)',
+        [(name_key(alias), alias, ingredient_id) for alias in aliases],
+    )
+    return ingredient_id
 
 
 @pytest.mark.parametrize(
@@ -389,11 +415,14 @@ def test_added_ids_are_fixed(conn):
 
 def test_0004_applies_on_top_of_a_version_3_database(tmp_path):
     conn = migrated_to_version_3(tmp_path)
-    assert repo.find_ingredient(conn, 'Pecans') is None
-    assert repo.find_ingredient(conn, 'Butter').item_weights == {}
+    assert id_of(conn, 'Pecans') is None
+    butter = id_of(conn, 'Butter')
+    assert (
+        conn.execute('SELECT count(*) FROM ingredient_item_weight WHERE ingredient_id = ?', (butter,)).fetchone()[0]
+        == 0
+    )
 
     assert migrate_to_version_4(conn, tmp_path) == [4]
-    assert db.schema_version(conn) == 4
     assert conn.execute('PRAGMA foreign_key_check').fetchall() == []
     assert seeded(conn, 'Pecans').density_g_per_ml == 0.461  # 109 g / 236.588 ml = 0.46072
     assert seeded(conn, 'Butter').weight_per_item(None) == 113.0
@@ -404,33 +433,30 @@ def test_0004_keeps_the_users_own_entries_made_under_version_3(tmp_path):
     # Under version 3 the user could already have catalogued some of these themselves, or deleted a
     # seeded one. 0004 must still apply, and must not overwrite, duplicate or re-create anything.
     conn = migrated_to_version_3(tmp_path)
-    # Writes in plain SQL, as version 3 made them: today's repository also reads and writes the variant
-    # and resolved-recipe tables, which v3 lacks.
-    mine_id = str(uuid.uuid4())
-    conn.execute(
-        'INSERT INTO ingredient (id, name, name_key, density_g_per_ml, density_source) '
-        "VALUES (?, 'Pecans', 'pecans', 0.5, 'mine')",
-        (mine_id,),
-    )
-    canola = seeded(conn, 'Canola oil')
+    mine = insert_ingredient(conn, 'Pecans', density=0.5, source='mine')
+    canola = id_of(conn, 'Canola oil')
+    # Edits and deletes in plain SQL, as version 3 made them: today's repository also reads and writes
+    # the variant table, which v3 lacks.
     conn.execute(
         "INSERT INTO ingredient_alias (alias_key, alias, ingredient_id) VALUES ('vegetable oil', 'vegetable oil', ?)",
-        (canola.id,),
+        (canola,),
     )
-    repo.create_category(conn, IngredientCategory(id=str(uuid.uuid4()), name='Fruit'))
-    conn.execute('DELETE FROM ingredient WHERE id = ?', (seeded(conn, 'Salted butter').id,))
-    butter = seeded(conn, 'Butter')
-    conn.execute('DELETE FROM ingredient_item_weight WHERE ingredient_id = ?', (butter.id,))
+    conn.execute(
+        "INSERT INTO ingredient_category (id, name, name_key) VALUES (?, 'Fruit', 'fruit')", (str(uuid.uuid4()),)
+    )
+    conn.execute('DELETE FROM ingredient WHERE id = ?', (id_of(conn, 'Salted butter'),))
+    butter = id_of(conn, 'Butter')
+    conn.execute('DELETE FROM ingredient_item_weight WHERE ingredient_id = ?', (butter,))
     conn.execute(
         "INSERT INTO ingredient_item_weight (ingredient_id, size, weight_g, source) VALUES (?, 'each', 110.0, ?)",
-        (butter.id, 'my scale'),
+        (butter, 'my scale'),
     )
 
     assert migrate_to_version_4(conn, tmp_path) == [4]
     assert conn.execute('PRAGMA foreign_key_check').fetchall() == []
     pecans = seeded(conn, 'Pecans')
-    assert (pecans.id, pecans.density_g_per_ml, pecans.aliases) == (mine_id, 0.5, ())
-    assert seeded(conn, 'vegetable oil').id == canola.id  # the user's alias wins over the seeded name
+    assert (pecans.id, pecans.density_g_per_ml, pecans.aliases) == (mine, 0.5, ())
+    assert seeded(conn, 'vegetable oil').id == canola  # the user's alias wins over the seeded name
     assert conn.execute("SELECT count(*) FROM ingredient WHERE name_key = 'vegetable oil'").fetchone()[0] == 0
     fruit = [c for c in repo.list_categories(conn) if c.name == 'Fruit']
     assert len(fruit) == 1
@@ -444,23 +470,16 @@ def test_0004_skips_a_seeded_ingredient_whose_alias_the_user_already_has(tmp_pat
     # A v3 user with their own "Walnut", or a "Gelatin" alias, must not get a near-duplicate
     # seeded "Walnuts" or "Gelatin powder", nor that ingredient's other aliases and weights.
     conn = migrated_to_version_3(tmp_path)
-    # Plain SQL, as version 3 wrote them (today's repository also writes tables v3 lacks).
-    walnut_id, leaf_id = str(uuid.uuid4()), str(uuid.uuid4())
-    conn.execute("INSERT INTO ingredient (id, name, name_key) VALUES (?, 'Walnut', 'walnut')", (walnut_id,))
-    conn.execute(
-        "INSERT INTO ingredient (id, name, name_key) VALUES (?, 'Gelatine leaves', 'gelatine leaves')", (leaf_id,)
-    )
-    conn.execute(
-        "INSERT INTO ingredient_alias (alias_key, alias, ingredient_id) VALUES ('gelatin', 'Gelatin', ?)", (leaf_id,)
-    )
+    walnut = insert_ingredient(conn, 'Walnut')
+    leaf = insert_ingredient(conn, 'Gelatine leaves', aliases=('Gelatin',))
 
     assert migrate_to_version_4(conn, tmp_path) == [4]
     assert conn.execute('PRAGMA foreign_key_check').fetchall() == []
     assert repo.find_ingredient(conn, 'Walnuts') is None
-    assert seeded(conn, 'walnut').id == walnut_id
+    assert seeded(conn, 'walnut').id == walnut
     assert repo.find_ingredient(conn, 'Gelatin powder') is None
     assert repo.find_ingredient(conn, 'unflavored gelatin') is None
-    assert seeded(conn, 'gelatin').id == leaf_id
+    assert seeded(conn, 'gelatin').id == leaf
     for seeded_id in ('fd25fab1-6671-481d-b14c-6d033075afe1', 'e3c330f1-3b13-4155-9d71-6cf8d48ec4f1'):
         assert conn.execute('SELECT count(*) FROM ingredient WHERE id = ?', (seeded_id,)).fetchone()[0] == 0
     assert seeded(conn, 'Pecans').id == '0d8ac26c-e7b8-4f9b-8b24-21f4ebdb2e61'  # the rest still seeds
@@ -471,7 +490,7 @@ def test_0004_gives_no_stick_weight_to_a_seeded_butter_the_user_renamed(tmp_path
     # The stick weight is for butter: a seeded row renamed to something else ("Ghee") keeps no 113 g.
     conn = migrated_to_version_3(tmp_path)
     # Plain SQL, as version 3 renamed it (today's repository also writes the variant table, which v3 lacks).
-    conn.execute("UPDATE ingredient SET name = 'Ghee', name_key = 'ghee' WHERE id = ?", (seeded(conn, 'Butter').id,))
+    conn.execute("UPDATE ingredient SET name = 'Ghee', name_key = 'ghee' WHERE id = ?", (id_of(conn, 'Butter'),))
 
     assert migrate_to_version_4(conn, tmp_path) == [4]
     assert seeded(conn, 'Ghee').item_weights == {}
