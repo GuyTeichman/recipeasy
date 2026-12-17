@@ -184,6 +184,7 @@ export type DisplayNote = (typeof DisplayNote)[keyof typeof DisplayNote];
 export const DisplayNote = {
   missing_density: 'missing_density',
   missing_weight_per_item: 'missing_weight_per_item',
+  region_unknown: 'region_unknown',
   unreadable_range: 'unreadable_range',
 } as const;
 

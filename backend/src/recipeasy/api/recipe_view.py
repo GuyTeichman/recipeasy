@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 from recipeasy.api.deps import Connection
 from recipeasy.api.errors import CONFLICT, NOT_FOUND
 from recipeasy.api.recipes import Id, PortionKind, StepPhotoOut, TagOut, photo_url_of, step_photos_out
-from recipeasy.domain.catalogue import Ingredient
+from recipeasy.domain.catalogue import Ingredient, Region
 from recipeasy.domain.display import (
     DisplayNote,
     DisplayPreference,
@@ -239,6 +239,7 @@ def _contents(
             line,
             units,
             ingredient(line.ingredient_id),
+            tree.recipe.region,
             subs.get(line.id),
             reasons.get((FlagTarget.LINE, line.id), []),
         )
@@ -255,7 +256,7 @@ def _contents(
             input_line_ids=list(step.input_line_ids),
             input_step_ids=list(step.input_step_ids),
             portions={
-                input_id: _portion_view(portion, by_id.get(input_id), units, ingredient)
+                input_id: _portion_view(portion, by_id.get(input_id), units, ingredient, tree.recipe.region)
                 for input_id, portion in step.portions
             },
             photos=step_photos_out(tree.recipe.id, step),
@@ -313,11 +314,15 @@ def _factor(
 
 
 def _portion_view(
-    portion: Portion, line: IngredientLine | None, units: DisplayPreference, ingredient: IngredientOf
+    portion: Portion,
+    line: IngredientLine | None,
+    units: DisplayPreference,
+    ingredient: IngredientOf,
+    region: Region | None,
 ) -> PortionView:
     """A portion of `line` (as scaled), or of an earlier step's output when `line` is None, as shown."""
     share = None if line is None else portion_share(line, portion)
-    amount = None if share is None else _amount(share, units, ingredient(share.ingredient_id))[0]
+    amount = None if share is None else _amount(share, units, ingredient(share.ingredient_id), region)[0]
     if portion.kind == 'amount':
         return PortionView(kind='amount', value=portion.value, text=amount or '', amount_text=None)
     # "½ of the filling (≈ 1×)" says nothing a cook can measure, so a multiple's share gets no amount.
@@ -328,13 +333,17 @@ def _portion_view(
 
 
 def _amount(
-    line: IngredientLine, units: DisplayPreference, ingredient: Ingredient | None
+    line: IngredientLine, units: DisplayPreference, ingredient: Ingredient | None, region: Region | None
 ) -> tuple[str | None, DisplayNote | None]:
-    """The line's amount as shown in `units`, and why it is not in them if it is not; None if unmeasured."""
+    """The line's amount as shown in `units`, and why it is not in them if it is not; None if unmeasured.
+
+    `region` is the region of the recipe the line is in: a sub-recipe's lines are weighed in its own.
+    """
     density = ingredient.density_g_per_ml if ingredient is not None else None
-    weight = ingredient.weight_per_item(line.item_size) if ingredient is not None else None
+    weight = ingredient.weight_per_item(line.item_size, region) if ingredient is not None else None
+    unknown = ingredient.unknown_weight_reason(line.item_size, region) if ingredient is not None else None
     try:
-        shown = display_line(line, units, density=density, weight_per_item=weight)
+        shown = display_line(line, units, density=density, weight_per_item=weight, weight_unknown=unknown)
     except UnknownUnitError:
         # A free-text unit ("sprigs") is never scaled, so the line still reads as typed.
         return f'{line.quantity_text or _number(line.quantity)} {line.unit}', None
@@ -345,10 +354,11 @@ def _line_view(
     line: IngredientLine,
     units: DisplayPreference,
     ingredient: Ingredient | None,
+    region: Region | None,
     sub_recipe: SubRecipeView | None,
     flags: list[FlagReason],
 ) -> LineView:
-    text, note = _amount(line, units, ingredient)
+    text, note = _amount(line, units, ingredient, region)
     return LineView(
         id=line.id,
         group_label=line.group_label,
