@@ -5455,7 +5455,7 @@
                 "type": "null"
               }
             ],
-            "description": "Diet and allergen tags of the recipe (or variant) as resolved, unscaled; null when hidden because a patch in its tree needs review"
+            "description": "Diet and allergen tags of the recipe (or variant) as resolved, unscaled; null when hidden because a patch in its tree needs review or the tree cannot be resolved"
           },
           "flags": {
             "items": {
@@ -7441,7 +7441,7 @@
                 "type": "null"
               }
             ],
-            "description": "Diet and allergen tags of the recipe (or variant) as resolved, unscaled; null when hidden because a patch in its tree needs review"
+            "description": "Diet and allergen tags of the recipe (or variant) as resolved, unscaled; null when hidden because a patch in its tree needs review or the tree cannot be resolved"
           },
           "flags": {
             "items": {

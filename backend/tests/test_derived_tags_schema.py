@@ -129,11 +129,19 @@ def insert_version_9_data(conn) -> dict[str, str]:
     conn.execute("UPDATE ingredient SET name = 'Margarine', name_key = 'margarine' WHERE id = ?", (SALTED_BUTTER,))
     # The cook deleted the seeded egg.
     conn.execute('DELETE FROM ingredient WHERE id = ?', (EGG,))
-    # A row as version 9's start-up built it: no kosher label, derived tags shown.
-    conn.execute(
+    # A row as version 9's start-up built it: no kosher label, derived tags shown, with its ingredients and tags.
+    resolved_id = conn.execute(
         "INSERT INTO resolved_recipe (recipe_id, title, derived_tags_hidden) VALUES (?, 'Shortbread', 0)",
         (ids['shortbread'],),
+    ).lastrowid
+    conn.executemany(
+        'INSERT INTO resolved_ingredient (resolved_id, ingredient_id, optional) VALUES (?, ?, 0)',
+        [(resolved_id, BUTTER), (resolved_id, FLOUR)],
     )
+    ids['tag'] = new_id()
+    conn.execute("INSERT INTO tag (id, name, name_key, kind) VALUES (?, 'Biscuit', 'biscuit', 'type')", (ids['tag'],))
+    conn.execute('INSERT INTO recipe_tag (recipe_id, tag_id) VALUES (?, ?)', (ids['shortbread'], ids['tag']))
+    conn.execute('INSERT INTO resolved_tag (resolved_id, tag_id) VALUES (?, ?)', (resolved_id, ids['tag']))
     conn.execute('UPDATE resolved_meta SET build_version = 1')
     return ids
 
@@ -153,7 +161,9 @@ def test_0010_upgrades_a_version_9_database_and_keeps_its_data(tmp_path):
     assert conn.execute('SELECT count(*) FROM ingredient WHERE id = ?', (EGG,)).fetchone()[0] == 0
     assert [tuple(row) for row in conn.execute('SELECT key, value FROM setting')] == [('kitniyot', 'on')]
     # The derived rows are cleared for the start-up to build again (the kosher label is new).
-    assert conn.execute('SELECT count(*) FROM resolved_recipe').fetchone()[0] == 0
+    for table in ('resolved_recipe', 'resolved_ingredient', 'resolved_tag'):
+        assert conn.execute(f'SELECT count(*) FROM {table}').fetchone()[0] == 0, table
+    assert conn.execute('SELECT count(*) FROM recipe_tag').fetchone()[0] == 1  # the cook's own tag stays
     assert resolved.stored_build_version(conn) == 0
     conn.close()
 
@@ -187,4 +197,8 @@ def test_0010_upgrades_a_version_9_database_and_keeps_its_data(tmp_path):
         'halal': ('unknown', 0),
     }
     assert row['kosher_label'] == 'unknown'  # dairy, but the meat of neither is recorded no
+    ingredients = conn.execute('SELECT ingredient_id FROM resolved_ingredient WHERE resolved_id = ?', (row['id'],))
+    assert {r[0] for r in ingredients} == {BUTTER, FLOUR}
+    tags = conn.execute('SELECT tag_id FROM resolved_tag WHERE resolved_id = ?', (row['id'],))
+    assert [r[0] for r in tags] == [ids['tag']]
     conn.close()

@@ -100,6 +100,7 @@ def _contents_known(tree: ResolvedTree) -> bool:
         node = nodes.pop()
         if not node.recipe.lines:
             return False
+        # Defensive: `resolve` resolves every sub-recipe line or raises, but a line it skipped must not count as empty.
         resolved_lines = {sub.line_id for sub in node.sub_recipes}
         if any(line.sub_recipe_id is not None and line.id not in resolved_lines for line in node.recipe.lines):
             return False

@@ -110,7 +110,10 @@ CREATE TABLE setting (
 -- On: Kosher for Passover also excludes kitniyot (the Ashkenazi custom). 'off' is the Sephardi custom.
 INSERT INTO setting (key, value) VALUES ('kitniyot', 'on');
 
--- Derived data: cleared, then rebuilt by the first start-up (see the top of this file).
+-- Derived data: cleared, then rebuilt by the first start-up (see the top of this file). Children first:
+-- the runner turns foreign keys off while migrating, so ON DELETE CASCADE does not fire here.
+DELETE FROM resolved_tag;
+DELETE FROM resolved_ingredient;
 DELETE FROM resolved_recipe;
 UPDATE resolved_meta SET build_version = 0;
 

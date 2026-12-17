@@ -147,7 +147,7 @@ class RecipeView(BaseModel):
     tags: list[TagOut]
     derived_tags: DerivedTagsOut | None = Field(
         description='Diet and allergen tags of the recipe (or variant) as resolved, unscaled; null when hidden '
-        'because a patch in its tree needs review'
+        'because a patch in its tree needs review or the tree cannot be resolved'
     )
     flags: list[FlagReason] = Field(description="Flags on the recipe itself, such as 'tin_size'")
     lines: list[LineView]

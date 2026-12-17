@@ -1006,7 +1006,7 @@ export interface RecipeView {
   source: string | null;
   notes: string | null;
   tags: TagOut[];
-  /** Diet and allergen tags of the recipe (or variant) as resolved, unscaled; null when hidden because a patch in its tree needs review */
+  /** Diet and allergen tags of the recipe (or variant) as resolved, unscaled; null when hidden because a patch in its tree needs review or the tree cannot be resolved */
   derived_tags: DerivedTagsOut | null;
   /** Flags on the recipe itself, such as 'tin_size' */
   flags: FlagReason[];
@@ -1418,7 +1418,7 @@ export interface VariantView {
   source: string | null;
   notes: string | null;
   tags: TagOut[];
-  /** Diet and allergen tags of the recipe (or variant) as resolved, unscaled; null when hidden because a patch in its tree needs review */
+  /** Diet and allergen tags of the recipe (or variant) as resolved, unscaled; null when hidden because a patch in its tree needs review or the tree cannot be resolved */
   derived_tags: DerivedTagsOut | null;
   /** Flags on the recipe itself, such as 'tin_size' */
   flags: FlagReason[];

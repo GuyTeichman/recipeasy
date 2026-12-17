@@ -310,3 +310,14 @@ def test_an_animal_flag_with_animal_derived_no_is_refused_and_nothing_is_saved(c
         catalogue.update_ingredient(conn, replace(honey, flags={'egg': True, 'animal_derived': False}))
     assert info.value.loc == ('flags', 'animal_derived')
     assert dict(catalogue.get_ingredient(conn, honey.id).flags) == {'animal_derived': True}
+
+
+def test_a_failed_rebuild_leaves_the_kitniyot_setting_as_it_was(conn, monkeypatch):
+    def broken(conn):
+        raise RuntimeError('rebuild failed')
+
+    monkeypatch.setattr(resolved, 'rebuild_all', broken)
+    with pytest.raises(RuntimeError):
+        settings.set_kitniyot(conn, False)
+    assert conn.execute("SELECT value FROM setting WHERE key = 'kitniyot'").fetchone()[0] == 'on'
+    assert settings.kitniyot(conn) is True

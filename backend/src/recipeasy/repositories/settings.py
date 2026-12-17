@@ -3,6 +3,9 @@
 import sqlite3
 
 from recipeasy import db
+
+# A cycle, as with `catalogue`: `resolved` reads the setting, and changing it rebuilds `resolved`. Both use
+# the other's functions only at call time, so either may be imported first.
 from recipeasy.repositories import resolved
 
 __all__ = ['kitniyot', 'set_kitniyot']
