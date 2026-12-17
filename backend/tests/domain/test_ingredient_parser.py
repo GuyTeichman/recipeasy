@@ -70,6 +70,8 @@ CASES = [
     ('2 fl. oz. heavy cream', _expected('2 fl. oz.', 2.0, 'us_fl_oz', 'heavy cream')),
     ('1 T olive oil', _expected('1 T', 1.0, 'us_tbsp', 'olive oil')),  # capital T: tablespoon
     ('1 t kosher salt', _expected('1 t', 1.0, 'us_tsp', 'kosher salt')),  # small t: teaspoon
+    ('1 T. sugar', _expected('1 T.', 1.0, 'us_tbsp', 'sugar')),
+    ('1 pinch salt', _expected('1 pinch', 1.0, 'pinch', 'salt')),  # a free-text unit, as "1 can"
     ('2 Tbsp unsalted butter', _expected('2 Tbsp', 2.0, 'us_tbsp', 'unsalted butter')),
     ('3 cups of flour', _expected('3 cups', 3.0, 'us_cup', 'flour')),  # "of" is no part of the name
     ('2 sticks butter', _expected('2 sticks', 2.0, 'stick', 'butter')),
@@ -305,6 +307,7 @@ def test_a_parsed_amount_saves_as_it_is_read(text, expected):
         ', chopped',
         'to taste',
         'For the frosting:',  # a heading, not an ingredient
+        '1 / 2 cup sugar',  # a spaced fraction: reading "1" would be a wrong number
         'Topping (optional):',
     ],
 )
@@ -333,6 +336,28 @@ def test_a_number_that_gives_no_quantity_is_kept_as_text_with_low_confidence(tex
     assert parsed.status is ParseStatus.PARSED
     assert (parsed.quantity_text, parsed.quantity, parsed.unit, parsed.name) == (quantity_text, None, unit, name)
     assert parsed.confidence['quantity'] is Confidence.LOW
+
+
+@pytest.mark.parametrize(
+    'text',
+    [
+        # Saving checks a bracket against a range's high end: 2 US cups = 473 ml is not 250 ml.
+        '1-2 cups (250 ml) milk',
+        '2-3 tbsp (15 ml) oil',  # 3 tbsp = 44 ml
+        '1-2 cups (2 l) milk',
+    ],
+)
+def test_a_range_whose_bracket_disagrees_with_its_high_end_claims_neither(text):
+    parsed = parse_ingredient_line(text)
+    assert (parsed.quantity, parsed.unit) == (None, None)
+    assert parsed.confidence['quantity'] is Confidence.LOW
+
+
+def test_a_range_whose_bracket_agrees_with_its_high_end_is_read():
+    # 2 US cups = 473.2 ml, within 10 % of 475 ml.
+    parsed = parse_ingredient_line('1-2 cups (475 ml) milk')
+    assert (parsed.quantity, parsed.range_low, parsed.unit) == (2.0, 1.0, 'us_cup')
+    assert quantity_text_problem(parsed.quantity_text, parsed.quantity, parsed.unit) is None
 
 
 def test_a_dual_unit_whose_amounts_disagree_claims_neither():
@@ -420,6 +445,13 @@ def test_confidence_covers_every_part():
         ('1 T sugar', 'unit', Confidence.MEDIUM),
         ('1 t sugar', 'unit', Confidence.MEDIUM),
         ('1 tbsp sugar', 'unit', Confidence.HIGH),
+        # A size word written but not read (it sized the can) is low, not "nothing there".
+        ('1 large can tomatoes', 'item_size', Confidence.LOW),
+        ('3 large cloves garlic', 'item_size', Confidence.LOW),
+        # A bare "oz" before a liquid may mean fluid ounces; "cl" may be a clove.
+        ('8 oz milk', 'unit', Confidence.MEDIUM),
+        ('2 cl garlic', 'unit', Confidence.MEDIUM),
+        ('1 T. sugar', 'unit', Confidence.MEDIUM),
         # No amount at all may be a dropped number; "to taste" or "a pinch" is an amount, just no number.
         ('olive oil', 'quantity', Confidence.MEDIUM),
         ('salt, to taste', 'quantity', Confidence.HIGH),

@@ -65,7 +65,8 @@ _LEADING_NUMBER = re.compile(rf'\s*({_NUMBER})')
 # reported as unreadable rather than passed as no range. A hyphen inside a word ("extra-large") is
 # not next to a number, and the hyphen of a mixed number ("1-1/2") is not a separator.
 _RANGE_LIKE = re.compile(rf'[\d{_FRACTIONS}]\s*{_SEPARATOR}|{_SEPARATOR}\s*[\d{_FRACTIONS}]')
-_MIXED_HYPHEN_RE = re.compile(_MIXED_HYPHEN)
+# Not starting inside a number: a search restarting at every digit of a long run is quadratic.
+_MIXED_HYPHEN_RE = re.compile(rf'(?<!\d){_MIXED_HYPHEN}')
 # A bracketed amount with a unit word: "(113 g)", "(113g)", "(4 fl. oz)". The unit is checked against
 # the unit table separately, so anything up to the closing bracket is taken as its name. The name ends
 # on a non-space, so it and the spaces before the bracket can never both take a run of spaces: an

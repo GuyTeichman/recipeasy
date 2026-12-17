@@ -189,6 +189,13 @@ def test_leading_amount_says_where_the_typed_amount_ends(text, expected):
     assert leading_amount(text) == expected
 
 
+def test_a_long_run_of_digits_is_read_in_linear_time():
+    # An unanchored "digits-digits/digits" search restarted inside every run of digits: quadratic.
+    started = time.perf_counter()
+    assert range_low_end('1' * 50_000) is None
+    assert time.perf_counter() - started < 0.5  # a few ms when linear; quadratic took seconds
+
+
 def test_words_after_the_leading_number():
     assert words_after_number('3 pieces') == 'pieces'
     assert words_after_number(' \u00bd ') == ''

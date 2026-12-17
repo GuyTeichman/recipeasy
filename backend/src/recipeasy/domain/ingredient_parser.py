@@ -17,7 +17,8 @@ Design choices (see docs/design/design-doc.md, "Import pipeline" and "Units and 
   with nothing certain to read (two amounts added, an unreadable range, no ingredient) comes back
   unparsed with its text kept, never as an exception. Matching the name to the catalogue is #43's.
 - The text is untrusted data: read, never run or rendered here. Lines past MAX_LINE_LENGTH are not
-  read at all, and every pattern is anchored and linear, so a hostile line cannot stall a parse.
+  read at all; that cap is what bounds a parse's time, since the readers it shares with saving are
+  not all linear in every shape of input. The patterns here are anchored or linear.
   Non-Latin text passes through as typed: no part is case-folded or normalised.
 - An unqualified cup, pint, quart, gallon or fl oz is the US unit, unless the caller says the source
   is UK, or a comparable metric amount beside it agrees with only the UK one.
@@ -30,7 +31,13 @@ from enum import StrEnum
 from typing import Literal
 
 from recipeasy.domain.catalogue import ItemSize
-from recipeasy.domain.ranges import QuantityTextError, leading_amount, quantity_from_text, range_low_end
+from recipeasy.domain.ranges import (
+    QuantityTextError,
+    leading_amount,
+    quantity_from_text,
+    quantity_text_problem,
+    range_low_end,
+)
 from recipeasy.domain.units import UNITS, Dimension, Quantity, Unit, UnitError, convert, get_unit
 
 __all__ = [
@@ -88,7 +95,8 @@ class ParsedLine:
     `quantity_text`, `quantity` and `unit` are what a line saves: the amount as the cook would type it
     ("2 1/2 cups (300 g)"), the number it gives (a range's high end), and a canonical unit name
     ("us_cup") or a package word as typed ("cans"); no unit is a bare count. A part left unset was not
-    in the text or could not be read; `confidence` says which.
+    in the text or could not be read; `confidence` says which. A unit left unset with low confidence
+    is not a bare count: a draft with any low part must be fixed by hand before it is saved.
     """
 
     text: str  # the line exactly as given
@@ -133,6 +141,7 @@ _PACKAGE_WORDS = frozenset(
         *('can', 'cans', 'tin', 'tins', 'jar', 'jars', 'bottle', 'bottles', 'carton', 'cartons'),
         *('packet', 'packets', 'package', 'packages', 'pack', 'packs', 'bag', 'bags', 'box', 'boxes'),
         *('bunch', 'bunches', 'sprig', 'sprigs', 'head', 'heads', 'stalk', 'stalks', 'slice', 'slices'),
+        *('pinch', 'pinches', 'dash', 'dashes'),
     }
 )
 # Unit table aliases that are no unit at the start of a line: "1 egg" and "3 egg yolks" are a bare
@@ -141,6 +150,9 @@ _NOT_UNITS = frozenset({'egg', 'eggs', 'whole', 'item', 'items'})
 # A one-letter T or t is the cook's shorthand for a tablespoon or a teaspoon, told apart only by case,
 # so it is matched by case and read at medium confidence: the two differ threefold.
 _SHORTHAND = {'T': 'us_tbsp', 't': 'us_tsp'}
+# Table units a recipe may mean something else by: a bare "oz" before a liquid is often fluid ounces,
+# and "cl" is shorthand for a clove as well as a centilitre. Read, but at medium confidence.
+_AMBIGUOUS_ALIASES = frozenset({'oz', 'ounce', 'ounces', 'cl'})
 # Common spellings the unit table does not list.
 _EXTRA_ALIASES = {'tbs': 'us_tbsp', 'tbsps': 'us_tbsp', 'tbl': 'us_tbsp', 'tsps': 'us_tsp'}
 _QUALIFIERS = frozenset({'us', 'uk', 'imperial'})
@@ -165,6 +177,8 @@ _COMPOUND = re.compile(r'\s*(?:[-–—+&]|(?:to|or|and|plus)\b)', re.IGNORECASE
 _AFTER_NUMBER = re.compile(r'$|[\s(×]|[^\W\d_]')
 _PACKAGE_TIMES = re.compile(r'\s*[x×]\s*', re.IGNORECASE)
 _OPENING = re.compile(r'\s*\(')
+# A slash after the number with a space before it: "1 / 2 cup" is a spaced fraction, not 1.
+_SPACED_SLASH = re.compile(r'\s*/')
 _OF = re.compile(r'of\s+', re.IGNORECASE)
 
 # A printed conversion is rounded (1 US cup is 236.6 ml, printed 240 or 250): the tolerance saving uses.
@@ -204,6 +218,7 @@ class _Lead:
     first: _Amount | None = None
     dual: _Amount | None = None
     dual_in_brackets: bool = False
+    size_unread: bool = False
     end: int = 0
 
 
@@ -253,10 +268,11 @@ class _Parser:
         if number is None:
             return _Lead()
         pos = number.end
-        if not _AFTER_NUMBER.match(line, pos) or _COMPOUND.match(line, pos):
+        if not _AFTER_NUMBER.match(line, pos) or _COMPOUND.match(line, pos) or _SPACED_SLASH.match(line, pos):
             return None
         lead = _Lead(has_number=True)
         lead.package, pos = self._package(pos)
+        size_written = _SIZE.match(line, pos) is not None
         if lead.package is not None:
             lead.unit = self._unit(pos, packages_only=True)
         elif self._size_at(pos) is None:
@@ -280,6 +296,8 @@ class _Parser:
         if lead.unit is None and lead.package is None and (size := self._size_at(pos)) is not None:
             lead.size = _SIZES.get(size.group(1).lower(), ItemSize.XL)
             pos = size.end()
+        # A size word left unread ("1 large can": it sizes the can) is written but not read.
+        lead.size_unread = size_written and lead.size is None
         lead.end = pos
         return lead
 
@@ -307,9 +325,16 @@ class _Parser:
         if any(char.isdigit() for char in name):
             confidence['name'] = Confidence.MEDIUM  # an amount may be left in the name
 
+        if lead.size_unread:
+            confidence['item_size'] = Confidence.LOW
         quantity = range_low = None
         if lead.has_number and agree:
             quantity = _quantity(lead.quantity_text, unit)
+            if quantity is not None and quantity_text_problem(lead.quantity_text, quantity, unit) is not None:
+                # What saving would refuse, such as a range's bracket disagreeing with its high end
+                # ("1-2 cups (250 ml)"): the amounts disagree, so neither is claimed.
+                agree, quantity, unit, alternate = False, None, None, None
+                confidence['unit'] = Confidence.LOW
             low = range_low_end(lead.quantity_text)
             range_low = None if low is None or math.isnan(low) else low
         if lead.has_number and quantity is None:
@@ -354,8 +379,8 @@ class _Parser:
 
     def _table_unit(self, typed: str, end: int) -> _UnitRead | None:
         """The unit table's unit for `typed`, US or UK as the source says; None if it names none."""
-        if typed in _SHORTHAND:
-            return _UnitRead(_SHORTHAND[typed], UNITS[_SHORTHAND[typed]], end, assumed=True)
+        if (shorthand := typed.removesuffix('.')) in _SHORTHAND:
+            return _UnitRead(_SHORTHAND[shorthand], UNITS[_SHORTHAND[shorthand]], end, assumed=True)
         key = ' '.join(typed.lower().replace('.', ' ').split())
         if key in _NOT_UNITS:
             return None
@@ -365,7 +390,7 @@ class _Parser:
             return None
         twin = UNITS.get('uk_' + unit.name.removeprefix('us_')) if unit.name.startswith('us_') else None
         if twin is None or key.split()[0] in _QUALIFIERS or self.customary == 'us':
-            return _UnitRead(unit.name, unit, end)
+            return _UnitRead(unit.name, unit, end, assumed=key in _AMBIGUOUS_ALIASES)
         if self.customary == 'uk':
             return _UnitRead(twin.name, twin, end)
         return _UnitRead(unit.name, unit, end, assumed=True, uk_twin=twin)
