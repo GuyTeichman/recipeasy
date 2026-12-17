@@ -2339,6 +2339,57 @@
           }
         }
       }
+    },
+    "/api/search": {
+      "get": {
+        "tags": [
+          "search"
+        ],
+        "summary": "Search Recipes",
+        "description": "Search every base recipe and variant by title, tags, ingredients (through sub-recipes), notes and steps.\n\nBest matches first: a title match ranks above a tag, an ingredient, then a note or step match.",
+        "operationId": "search_recipes",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "description": "Words to find, each as the start of a word, all of them; accents, case and Hebrew vowel points are ignored. Empty, or with no letters or digits: every recipe and variant, by title",
+              "default": "",
+              "title": "Q"
+            },
+            "description": "Words to find, each as the start of a word, all of them; accents, case and Hebrew vowel points are ignored. Empty, or with no letters or digits: every recipe and variant, by title"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SearchHitOut"
+                  },
+                  "title": "Response Search Recipes"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -5767,6 +5818,124 @@
         ],
         "title": "ScalingFlagOut",
         "description": "One scaled value a cook should review; `target_id` is the id of the line, step or recipe it is on."
+      },
+      "SearchHitOut": {
+        "properties": {
+          "recipe_id": {
+            "type": "string",
+            "title": "Recipe Id"
+          },
+          "variant_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Variant Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "description": "The base recipe's title; a variant's own name is `variant_name`"
+          },
+          "variant_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Variant Name"
+          },
+          "work_time_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Work Time S"
+          },
+          "total_time_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Time S"
+          },
+          "complexity": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Complexity"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "unreadable",
+                  "unresolvable"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem",
+            "description": "Set when it could not be resolved (an unreadable variant, a tree too deep or too large): found by its names only"
+          },
+          "tags": {
+            "items": {
+              "$ref": "#/components/schemas/TagOut"
+            },
+            "type": "array",
+            "title": "Tags",
+            "description": "Its manual tags after the variant adds or removes any"
+          },
+          "derived_tags": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DerivedTagsOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Derived diet and allergen tags; null when hidden (a patch in its tree needs review, or a problem)"
+          }
+        },
+        "type": "object",
+        "required": [
+          "recipe_id",
+          "variant_id",
+          "title",
+          "variant_name",
+          "work_time_s",
+          "total_time_s",
+          "complexity",
+          "problem",
+          "tags",
+          "derived_tags"
+        ],
+        "title": "SearchHitOut",
+        "description": "A base recipe (`variant_id` null) or one of its named variants that a search found."
       },
       "SetMeta": {
         "properties": {

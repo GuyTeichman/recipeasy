@@ -1162,6 +1162,37 @@ export interface ScaledRecipeOut {
 }
 
 /**
+ * Set when it could not be resolved (an unreadable variant, a tree too deep or too large): found by its names only
+ */
+export type SearchHitOutProblem =
+  (typeof SearchHitOutProblem)[keyof typeof SearchHitOutProblem] | null;
+
+export const SearchHitOutProblem = {
+  unreadable: 'unreadable',
+  unresolvable: 'unresolvable',
+} as const;
+
+/**
+ * A base recipe (`variant_id` null) or one of its named variants that a search found.
+ */
+export interface SearchHitOut {
+  recipe_id: string;
+  variant_id: string | null;
+  /** The base recipe's title; a variant's own name is `variant_name` */
+  title: string;
+  variant_name: string | null;
+  work_time_s: number | null;
+  total_time_s: number | null;
+  complexity: number | null;
+  /** Set when it could not be resolved (an unreadable variant, a tree too deep or too large): found by its names only */
+  problem: SearchHitOutProblem;
+  /** Its manual tags after the variant adds or removes any */
+  tags: TagOut[];
+  /** Derived diet and allergen tags; null when hidden (a patch in its tree needs review, or a problem) */
+  derived_tags: DerivedTagsOut | null;
+}
+
+/**
  * Override the given metadata fields; one given as null clears it. Fields left out keep the base's value.
  *
  * Servings are set as a pair: `servings_low` and `servings_high` both given (high null for one
@@ -1469,4 +1500,12 @@ export type ViewVariantParams = {
   /** Default: the recipe's own yield unit */
   yield_unit?: string | null;
   units?: DisplayPreference;
+};
+
+export type SearchRecipesParams = {
+  /**
+   * Words to find, each as the start of a word, all of them; accents, case and Hebrew vowel points are ignored. Empty, or with no letters or digits: every recipe and variant, by title
+   * @maxLength 200
+   */
+  q?: string;
 };
