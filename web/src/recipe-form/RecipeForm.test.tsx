@@ -500,6 +500,76 @@ describe('RecipeForm', () => {
   });
 });
 
+describe('RecipeForm: region', () => {
+  const regionPicker = () => screen.getByRole('group', { name: /Region/ });
+
+  it('leaves a new recipe’s region to the app, and says how it is worked out', async () => {
+    const onSubmit = renderForm(flapjack());
+
+    expect(within(regionPicker()).getByRole('radio', { name: 'Unknown' })).toBeChecked();
+    expect(regionPicker()).toHaveAccessibleDescription(
+      'Saving works it out from the units and oven temperatures (cups or °F: US; grams or °C: EU/UK), and leaves it unknown when they disagree.',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+    expect([saved(onSubmit).region, saved(onSubmit).region_inferred]).toEqual([null, true]);
+  });
+
+  it('saves a region picked by hand as the cook’s', async () => {
+    const onSubmit = renderForm(flapjack());
+
+    fireEvent.click(within(regionPicker()).getByRole('radio', { name: 'EU/UK' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+    expect([saved(onSubmit).region, saved(onSubmit).region_inferred]).toEqual(['eu', false]);
+  });
+
+  it('keeps an inferred region through an edit, saying it was inferred', async () => {
+    const onSubmit = renderForm({ ...flapjack(), region: 'us', regionInferred: true });
+
+    expect(within(regionPicker()).getByRole('radio', { name: 'US' })).toBeChecked();
+    expect(regionPicker()).toHaveAccessibleDescription(
+      'Inferred from the recipe; saving keeps it. Pick a region to set it yourself, or Unknown to have it worked out again.',
+    );
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Renamed flapjack' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+    expect([saved(onSubmit).region, saved(onSubmit).region_inferred]).toEqual(['us', true]);
+  });
+
+  it('sets an inferred region by hand when another is picked', async () => {
+    const picked = renderForm({ ...flapjack(), region: 'us', regionInferred: true });
+    fireEvent.click(within(regionPicker()).getByRole('radio', { name: 'EU/UK' }));
+    expect(regionPicker()).toHaveAccessibleDescription(
+      'Egg sizes weigh differently in US and EU/UK recipes.',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(picked).toHaveBeenCalledOnce());
+    expect([saved(picked).region, saved(picked).region_inferred]).toEqual(['eu', false]);
+  });
+
+  it('asks for the region to be worked out again when Unknown is picked', async () => {
+    const onSubmit = renderForm({ ...flapjack(), region: 'us', regionInferred: true });
+    fireEvent.click(within(regionPicker()).getByRole('radio', { name: 'Unknown' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+    expect([saved(onSubmit).region, saved(onSubmit).region_inferred]).toEqual([null, true]);
+  });
+
+  it('cannot be changed where it is read-only, as in a variant', () => {
+    renderForm({ ...flapjack(), region: 'eu' }, undefined, {
+      readOnlyFields: new Set(['region']),
+    });
+    for (const radio of within(regionPicker()).getAllByRole('radio')) {
+      expect(radio).toBeDisabled();
+    }
+    expect(within(regionPicker()).getByRole('radio', { name: 'EU/UK' })).toBeChecked();
+  });
+});
+
 describe('RecipeForm: sub-recipe lines', () => {
   const recipes: Catalogue = {
     search: async () => [{ kind: 'recipe', id: 'r-sponge', name: 'Hazelnut sponge' }],

@@ -53,6 +53,12 @@ export const FLAG_LABELS: Record<FlagReason, string> = {
   portion_overused: 'The method uses more than all of this',
 };
 
+/** A recipe's region as a cook reads it: `eu` covers UK recipes too. */
+export const REGION_LABELS: Record<'us' | 'eu', string> = {
+  us: 'US',
+  eu: 'EU/UK',
+};
+
 /** Why a line is not in the chosen units. */
 export const NOTE_LABELS: Record<DisplayNote, string> = {
   missing_density: 'No density recorded: shown as entered',

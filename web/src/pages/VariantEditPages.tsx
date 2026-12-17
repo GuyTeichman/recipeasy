@@ -56,6 +56,7 @@ const BASE_FIELDS: ReadonlySet<string> = new Set([
   'yield_unit',
   'yield_label',
   'tin_size',
+  'region',
   'source',
   'notes',
 ]);
@@ -394,8 +395,8 @@ function VariantEditor({
         sectionNotes={{
           details: (
             <p className="field-hint">
-              The title, description, yield and tin size are the base recipe’s. A variant can change
-              its times and complexity.
+              The title, description, yield, tin size and region are the base recipe’s. A variant
+              can change its times and complexity.
             </p>
           ),
           lines: (

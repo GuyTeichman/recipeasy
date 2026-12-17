@@ -681,6 +681,23 @@ h3 {
   font-weight: 600;
 }
 
+.region-picker {
+  min-width: 0;
+  margin: 0 0 0.75rem;
+  padding: 0;
+  border: 0;
+}
+
+.region-picker legend {
+  padding: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.region-picker .segmented {
+  margin-bottom: 0;
+}
+
 .field-row {
   display: flex;
   flex-wrap: wrap;
@@ -1379,4 +1396,54 @@ h3 {
   border-radius: 0.5rem;
   font: inherit;
   background: #fff;
+}
+
+/* ---- region (#67) ---- */
+
+.region-flag {
+  margin: 0 0 1rem;
+  padding: 0.5rem 1rem 0.75rem;
+  border-left: 4px solid var(--flag-border);
+  border-radius: 0.25rem;
+  color: var(--flag-ink);
+  background: var(--flag-bg);
+}
+
+.region-flag h2 {
+  margin: 0.25rem 0;
+  font-size: 1.125rem;
+}
+
+.region-flag p {
+  margin: 0.25rem 0;
+}
+
+.region-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+}
+
+.region-actions button {
+  min-height: 2.75rem; /* a comfortable touch target */
+  padding: 0.25rem 1rem;
+  border: 1px solid var(--muted);
+  border-radius: 0.5rem;
+  font: inherit;
+  color: var(--ink);
+  background: #fff;
+  cursor: pointer;
+}
+
+.region-actions button.primary {
+  border-color: var(--accent);
+  font-weight: 600;
+  color: #fff;
+  background: var(--accent);
+}
+
+.region-actions button:disabled {
+  cursor: default;
+  opacity: 0.45;
 }

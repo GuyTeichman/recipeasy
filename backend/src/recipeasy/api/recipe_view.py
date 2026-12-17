@@ -18,8 +18,8 @@ from pydantic import BaseModel, Field
 from recipeasy.api.deps import Connection
 from recipeasy.api.derived_tags import DerivedTagsOut
 from recipeasy.api.errors import CONFLICT, NOT_FOUND
-from recipeasy.api.recipes import Id, PortionKind, StepPhotoOut, TagOut, photo_url_of, step_photos_out
-from recipeasy.domain.catalogue import Ingredient, Region
+from recipeasy.api.recipes import REGION, Id, PortionKind, StepPhotoOut, TagOut, photo_url_of, step_photos_out
+from recipeasy.domain.catalogue import Ingredient, Region, RegionKey
 from recipeasy.domain.display import (
     DisplayNote,
     DisplayPreference,
@@ -31,6 +31,7 @@ from recipeasy.domain.display import (
 )
 from recipeasy.domain.portions import fraction_text, portion_share
 from recipeasy.domain.recipe import IngredientLine, Portion, Recipe, asks_for_multiple
+from recipeasy.domain.regions import infer_region
 from recipeasy.domain.scaling import FlagReason, FlagTarget, ScaledTree, ScalingError, scale_to_yield
 from recipeasy.domain.units import Quantity, UnknownUnitError, get_unit
 from recipeasy.domain.variant import Variant
@@ -123,6 +124,23 @@ class SubRecipeView(BaseModel):
 LineView.model_rebuild()  # its sub-recipe holds lines in turn
 
 
+class RegionClueOut(BaseModel):
+    """Something in a recipe's text that points to a region."""
+
+    region: RegionKey
+    text: str = Field(description="As a cook would say it: 'cups', '°F', 'grams', 'caster sugar'")
+    weak: bool = Field(description='An ingredient name only one region uses, rather than a unit or a temperature')
+
+
+class RegionSuggestionOut(BaseModel):
+    """The region a recipe's text points to, worked out now, and why."""
+
+    region: RegionKey | None = Field(description='Null when the clues disagree or there are none: never a default')
+    clues: list[RegionClueOut] = Field(
+        description='With a region, the clues it rests on; without one, every clue found, to say why'
+    )
+
+
 class RecipeView(BaseModel):
     """A recipe scaled by `factor`, its lines shown in `units`, every scaling flag beside what it is about."""
 
@@ -150,6 +168,12 @@ class RecipeView(BaseModel):
     photo_url: str | None = Field(description='Where to GET the photo, as on the recipe; null when there is none')
     source: str | None
     notes: str | None
+    region: RegionKey | None = Field(description=REGION)
+    region_inferred: bool = Field(description='True when the app inferred `region`; false when the cook set it')
+    region_suggestion: RegionSuggestionOut = Field(
+        description="What the recipe's own lines and steps suggest its region is (a variant's: its base's), for "
+        "a cook to confirm or set it; lines weighed by region have the note 'region_unknown' while it is null"
+    )
     tags: list[TagOut]
     derived_tags: DerivedTagsOut | None = Field(
         description='Diet and allergen tags of the recipe (or variant) as resolved, unscaled; null when hidden '
@@ -231,6 +255,10 @@ def build_view(
         photo_url=photo_url_of(scaled),
         source=scaled.source,
         notes=scaled.notes,
+        # A variant has its base's region, and no patch changes it: the base's own text is what it comes from.
+        region=recipe.region,
+        region_inferred=recipe.region_inferred,
+        region_suggestion=_region_suggestion(recipe),
         tags=[TagOut(id=t.id, name=t.name, kind=t.kind) for t in scaled.tags],
         derived_tags=DerivedTagsOut.from_domain(
             resolved_repo.derived_tags(conn, recipe.id, None if variant is None else variant.id)
@@ -238,6 +266,14 @@ def build_view(
         flags=flags,
         lines=lines,
         steps=steps,
+    )
+
+
+def _region_suggestion(recipe: Recipe) -> RegionSuggestionOut:
+    found = infer_region(recipe.lines, recipe.steps, ())
+    return RegionSuggestionOut(
+        region=found.region,
+        clues=[RegionClueOut(region=clue.region, text=clue.text, weak=clue.weak) for clue in found.clues],
     )
 
 

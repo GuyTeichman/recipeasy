@@ -20,6 +20,7 @@ from recipeasy.domain.names import name_key
 from recipeasy.domain.portions import portion_text, read_portion
 from recipeasy.domain.ranges import QuantityTextError, quantity_from_text
 from recipeasy.domain.recipe import IngredientLine, Portion, Recipe, Step, StepPhoto, quantity_given_by_text
+from recipeasy.domain.regions import infer_region
 from recipeasy.domain.scaling import (
     FlagReason,
     FlagTarget,
@@ -59,7 +60,12 @@ REGION = (
     "Where the recipe's text comes from, which says what its item sizes mean (a US large egg is 50 g, an EU one "
     "60 g): 'us', or 'eu' (EU and UK). Null when unknown: counted items whose weight depends on it then have no grams"
 )
-REGION_INFERRED = 'True when the app inferred `region` from the recipe; false when the cook set it'
+REGION_INFERRED = (
+    'True when the app inferred `region` from the recipe; false when the cook set it. Sent true with a null '
+    "`region`, it asks the app to infer it on save from the lines' units and the steps' oven temperatures "
+    '(cups, °F: US; grams, millilitres, °C: EU/UK); it stays null, still marked inferred, when they '
+    'disagree or say nothing. A region sent with it is stored as sent'
+)
 SERVINGS_LOW = 'How many it serves; alone it is one number ("Serves 8"), with `servings_high` a range'
 SERVINGS_HIGH = 'The high end of a range ("Serves 8-10"); needs `servings_low`, and is at least it'
 MEASURED_WEIGHT = (
@@ -405,6 +411,9 @@ class RecipeIn(BaseModel):
             steps=steps,
             tags=tuple(Tag(str(uuid.uuid4()), tag.name, tag.kind) for tag in self.tags),
         )
+        if recipe.region is None and recipe.region_inferred:
+            # Typed in the app, its lines name catalogue ingredients: their names say nothing of where it is from.
+            recipe = replace(recipe, region=infer_region(recipe.lines, recipe.steps, ()).region)
         return recipe, minted
 
 
@@ -757,6 +766,25 @@ def update_recipe(conn: Connection, data_dir: DataDir, recipe_id: str, body: Rec
     for stored in saved.removed_photos:  # the photos of steps left out, only now that the edit has committed
         photos.remove(data_dir, stored)
     return RecipeOut.from_domain(saved.recipe)
+
+
+class RegionIn(BaseModel):
+    """A recipe's region, set by the cook."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    region: RegionKey = Field(description="'us', or 'eu' (EU and UK)")
+
+
+@router.put('/recipes/{recipe_id}/region', responses=NOT_FOUND | CONFLICT)
+def set_recipe_region(conn: Connection, recipe_id: str, body: RegionIn) -> RecipeOut:
+    """Set a recipe's region by hand (`region_inferred` false), and weigh its counted items in it again.
+
+    Everything else is kept as stored. Confirming an inferred region is setting it to the same one.
+    """
+    stored = repo.get_recipe(conn, recipe_id)
+    recipe = replace(stored, region=body.region, region_inferred=False)
+    return RecipeOut.from_domain(repo.update_recipe(conn, recipe, minted_ids=()).recipe)
 
 
 @router.delete('/recipes/{recipe_id}', status_code=204, responses=NOT_FOUND | CONFLICT)
