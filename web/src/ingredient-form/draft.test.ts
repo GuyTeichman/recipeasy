@@ -307,6 +307,10 @@ describe('recipeEffects', () => {
   it('is empty when nothing a recipe shows has changed', () => {
     expect(recipeEffects(initial, initial)).toEqual([]);
     expect(recipeEffects(initial, { ...initial, leavening: false, categoryId: null })).toEqual([]);
+    // A flag set to unknown and back is no change, whatever order its key comes back in.
+    const roundAbout = withFlag(withFlag(initial.flags, 'egg', 'unknown'), 'egg', 'yes');
+    expect(JSON.stringify(roundAbout)).toBe(JSON.stringify(initial.flags));
+    expect(recipeEffects(initial, { ...initial, flags: roundAbout })).toEqual([]);
   });
 
   it('names what saving redoes in the recipes that use the ingredient', () => {

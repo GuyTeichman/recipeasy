@@ -119,6 +119,8 @@ export function IngredientForm({
     update(
       { ...draft, weights: draft.weights.map((w) => (w.key === key ? { ...w, ...patch } : w)) },
       ...fields.map((f) => `weights.${key}.${f}`),
+      // A duplicate is reported on the later row only; changing either row may settle it.
+      ...(fields.includes('size') ? draft.weights.map((w) => `weights.${w.key}.size`) : []),
     );
 
   const submit = async (event: FormEvent) => {
@@ -475,7 +477,7 @@ function WeightRow({
   const name = `${SIZE_LABELS[weight.size]}, ${REGION_LABELS[weight.region]}`;
   return (
     <li className="edit-item">
-      <div className="weight-row">
+      <div className="weight-row" role="group" aria-label={`Weight: ${name}`}>
         <div className="field">
           <label htmlFor={inputId(`${path}.region`)}>Region</label>
           <select

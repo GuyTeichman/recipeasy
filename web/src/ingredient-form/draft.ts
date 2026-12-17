@@ -128,7 +128,7 @@ export function draftFromIngredient(ingredient: IngredientOut): IngredientDraft 
       ...weightsOf('all', ingredient.item_weights),
       ...REGIONS.flatMap((region) => weightsOf(region, ingredient.regional_item_weights[region])),
     ],
-    flags: { ...ingredient.flags },
+    flags: sortedFlags(ingredient.flags),
     leavening: ingredient.leavening,
     displayAsCount: ingredient.display_as_count,
   };
@@ -148,7 +148,15 @@ export function withFlag(
   const next = { ...flags };
   if (value === 'unknown') delete next[key];
   else next[key] = value === 'yes';
-  return next;
+  return sortedFlags(next);
+}
+
+/**
+ * The flags with their keys in one order, so the same flags always compare equal as JSON (the
+ * dirty check, `recipeEffects`) however they were set: unknown, then yes again, is no change.
+ */
+function sortedFlags(flags: Record<string, boolean>): Record<string, boolean> {
+  return Object.fromEntries(Object.entries(flags).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 }
 
 /**

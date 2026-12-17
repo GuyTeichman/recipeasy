@@ -297,6 +297,12 @@ describe('edit ingredient page', () => {
     renderApp('/ingredients/i-quail');
     await screen.findAllByLabelText('Grams');
 
+    // Each row is a group named by its size and region, so its inputs say which row they are in.
+    expect(
+      within(screen.getByRole('group', { name: 'Weight: Medium, EU and UK' })).getByLabelText(
+        'Grams',
+      ),
+    ).toHaveValue('11.5');
     fireEvent.click(screen.getByRole('button', { name: 'Remove weight: Medium, US' }));
     fireEvent.click(screen.getByRole('button', { name: 'Add a weight' }));
     const region = screen.getAllByLabelText('Region').at(-1)!;
@@ -336,6 +342,9 @@ describe('edit ingredient page', () => {
       'Medium is already listed for the US.',
     );
     expect(calls.some((c) => c.method === 'PUT')).toBe(false);
+    // Moving the other row out of the way settles it.
+    fireEvent.change(screen.getAllByLabelText('Region')[1]!, { target: { value: 'all' } });
+    expect(screen.getAllByLabelText('Size')[2]).not.toHaveAttribute('aria-invalid');
   });
 
   it('shows why the server refuses to delete an ingredient in use', async () => {
