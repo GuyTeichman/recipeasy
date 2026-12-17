@@ -7,6 +7,7 @@ from recipeasy.api import catalogue, recipe_view, recipes, units, variants
 from recipeasy.api.errors import install_error_handlers
 from recipeasy.config import Settings
 from recipeasy.repositories import recipes as recipes_repo
+from recipeasy.repositories import resolved
 
 
 def create_app(data_dir: Path | None = None) -> FastAPI:
@@ -26,6 +27,9 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
         # Files left by a crash mid-upload (written, never committed) or mid-replace (committed, old file
         # not yet deleted): nothing refers to them, so they would otherwise stay on disk for good.
         photos.sweep(data_dir, recipes_repo.photo_paths(conn))
+        # Resolved rows built by another version (or never, after the migration that added them) are rebuilt
+        # before serving, so search never reads rows the current rules did not make.
+        resolved.ensure_current(conn)
     finally:
         conn.close()
     app.state.db_path = data_dir / db.DATABASE_FILENAME
