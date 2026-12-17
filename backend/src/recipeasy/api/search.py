@@ -67,6 +67,6 @@ def search_recipes(
 ) -> list[SearchHitOut]:
     """Search every base recipe and variant by title, tags, ingredients (through sub-recipes), notes and steps.
 
-    Best matches first: a title match ranks above a tag, an ingredient, then a note or step match.
+    Best matches first, weighted towards title matches, then tags, ingredients, and notes or steps.
     """
     return [SearchHitOut.from_domain(hit) for hit in repo.search(conn, q)]

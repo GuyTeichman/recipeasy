@@ -5796,7 +5796,7 @@ export const getSearchRecipesUrl = (params?: SearchRecipesParams) => {
 /**
  * Search every base recipe and variant by title, tags, ingredients (through sub-recipes), notes and steps.
  *
- * Best matches first: a title match ranks above a tag, an ingredient, then a note or step match.
+ * Best matches first, weighted towards title matches, then tags, ingredients, and notes or steps.
  * @summary Search Recipes
  */
 export const searchRecipes = async (
@@ -5866,7 +5866,7 @@ export type SearchRecipesQueryError = globalThis.Error & {
 /**
  * Search every base recipe and variant by title, tags, ingredients (through sub-recipes), notes and steps.
  *
- * Best matches first: a title match ranks above a tag, an ingredient, then a note or step match.
+ * Best matches first, weighted towards title matches, then tags, ingredients, and notes or steps.
  * @summary Search Recipes
  */
 export function useSearchRecipes<
@@ -5893,7 +5893,7 @@ export function useSearchRecipes<
 /**
  * Search every base recipe and variant by title, tags, ingredients (through sub-recipes), notes and steps.
  *
- * Best matches first: a title match ranks above a tag, an ingredient, then a note or step match.
+ * Best matches first, weighted towards title matches, then tags, ingredients, and notes or steps.
  * @summary Search Recipes
  */
 export function useSearchRecipes<
@@ -5920,7 +5920,7 @@ export function useSearchRecipes<
 /**
  * Search every base recipe and variant by title, tags, ingredients (through sub-recipes), notes and steps.
  *
- * Best matches first: a title match ranks above a tag, an ingredient, then a note or step match.
+ * Best matches first, weighted towards title matches, then tags, ingredients, and notes or steps.
  * @summary Search Recipes
  */
 export function useSearchRecipes<
@@ -5939,7 +5939,7 @@ export function useSearchRecipes<
 /**
  * Search every base recipe and variant by title, tags, ingredients (through sub-recipes), notes and steps.
  *
- * Best matches first: a title match ranks above a tag, an ingredient, then a note or step match.
+ * Best matches first, weighted towards title matches, then tags, ingredients, and notes or steps.
  * @summary Search Recipes
  */
 export function useSearchRecipes<

@@ -2346,7 +2346,7 @@
           "search"
         ],
         "summary": "Search Recipes",
-        "description": "Search every base recipe and variant by title, tags, ingredients (through sub-recipes), notes and steps.\n\nBest matches first: a title match ranks above a tag, an ingredient, then a note or step match.",
+        "description": "Search every base recipe and variant by title, tags, ingredients (through sub-recipes), notes and steps.\n\nBest matches first, weighted towards title matches, then tags, ingredients, and notes or steps.",
         "operationId": "search_recipes",
         "parameters": [
           {

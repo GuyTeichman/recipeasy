@@ -27,7 +27,7 @@ from dataclasses import dataclass
 __all__ = ['COLUMN_WEIGHTS', 'SearchText', 'joined', 'match_expression', 'normalise', 'terms']
 
 COLUMN_WEIGHTS = (10.0, 5.0, 3.0, 1.0, 1.0)
-"""bm25 weights of the indexed columns, in `SearchText`'s order: a title hit ranks above a step hit."""
+"""bm25 weights of the indexed columns, in `SearchText`'s order: they tilt ranking towards the title."""
 
 
 @dataclass(frozen=True)

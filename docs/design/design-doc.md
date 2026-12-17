@@ -246,7 +246,7 @@ Built in #36, on SQLite FTS5 (`resolved_fts`, an external-content index over fiv
 
 - **Normalisation**, in Python and the same for indexed text and queries: casefold, NFKD, drop every mark (Unicode category M: accents, Hebrew niqqud and cantillation) and invisible format character, NFKC. "creme" finds "Crème", and a vowel-pointed Hebrew word finds the plain spelling. FTS5's `unicode61` tokenizer then splits words (letters and digits of any script); it would treat a mark as a word break, which is why marks go first. Marks are dropped in every script, so in scripts whose vowel signs are marks a query matches loosely rather than not at all.
 - **Queries.** The typed text is cut into words where the tokenizer cuts them, and each word is quoted with a `*` (a prefix match; "choc" finds "Chocolate"); every word must match. Raw input never reaches FTS5's query syntax, so quotes, `NEAR(`, `-` or `col:` are searched as plain words, never an error or an operator. A query is at most 200 characters.
-- **Ranking:** bm25 with the weights above; ties by title, each base before its variants.
+- **Ranking:** bm25 with the weights above, which tilt the order rather than fix it (a word repeated in many steps can outrank a single mention in a long title); ties by title, each base before its variants.
 - **Hebrew prefixes** joined to a word (ו, ה, ב, ל) are not split off, so "קמח" does not find "והקמח". Switch to the `trigram` tokenizer (substring matching, at least three characters, weaker ranking) only if that becomes a real problem.
 - **Maintenance:** `recipeasy-rebuild` also rebuilds the index, before the rows, so an index out of step is put right.
 

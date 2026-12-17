@@ -5,8 +5,8 @@ triggers keep in step with every row written, so a search always sees the last s
 types becomes a query of quoted prefix words (`domain.search.match_expression`); raw input never
 reaches FTS5's syntax, so no input can raise a syntax error.
 
-Hits are ranked by bm25 with the columns weighted (`domain.search.COLUMN_WEIGHTS`): a title hit
-ranks above a tag hit, above an ingredient hit, above a notes or step hit. Ties, and every row when
+Hits are ranked by bm25 with the columns weighted (`domain.search.COLUMN_WEIGHTS`), towards the
+title, then tags, ingredients, notes and steps: a weighting, not a strict order. Ties, and every row when
 nothing searchable was typed, go by title (normalised), each base before its variants, variants by name.
 """
 
