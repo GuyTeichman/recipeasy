@@ -18,6 +18,8 @@ function summary(fields: Partial<RecipeSummaryOut>): RecipeSummaryOut {
     servings_low: null,
     servings_high: null,
     measured_weight_g: null,
+    region: null,
+    region_inferred: false,
     photo_url: null,
     tags: [],
     created_at: '2026-01-01T00:00:00Z',

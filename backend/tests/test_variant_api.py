@@ -130,6 +130,8 @@ def replace_body(recipe, **changes):
         'tin_size',
         'source',
         'notes',
+        'region',
+        'region_inferred',
         'servings_low',
         'servings_high',
         'measured_weight_g',

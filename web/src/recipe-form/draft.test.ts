@@ -71,6 +71,8 @@ function shortbread(): RecipeOut {
     servings_low: 12,
     servings_high: 16,
     measured_weight_g: 480,
+    region: 'eu',
+    region_inferred: true,
     photo_url: null,
     tags: [{ id: 't1', name: 'Biscuit', kind: 'type' }],
     created_at: '2026-01-01T00:00:00Z',
@@ -230,6 +232,19 @@ describe('step inputs as request indexes', () => {
 });
 
 describe('toRequest', () => {
+  it('sends the stored region back as it was, inferred or not: the form has no region input yet', () => {
+    const body = toRequest(draftFromRecipe(shortbread()));
+    expect([body.region, body.region_inferred]).toEqual(['eu', true]);
+
+    const edited = toRequest({ ...draftFromRecipe(shortbread()), title: 'Renamed shortbread' });
+    expect([edited.region, edited.region_inferred]).toEqual(['eu', true]);
+  });
+
+  it('sends a new recipe with its region unknown and not inferred', () => {
+    const body = toRequest({ ...emptyDraft(), title: 'New biscuits' });
+    expect([body.region, body.region_inferred]).toEqual([null, false]);
+  });
+
   it('builds the full PUT body from the draft', () => {
     const body = toRequest(draftFromRecipe(shortbread()));
 

@@ -2664,7 +2664,27 @@
             },
             "type": "object",
             "title": "Item Weights",
-            "description": "Grams per item, by size; a missing size has an unknown weight"
+            "description": "Grams per item by size, the same in every region; a size missing here and below has an unknown weight"
+          },
+          "regional_item_weights": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/ItemWeightModel"
+              },
+              "propertyNames": {
+                "$ref": "#/components/schemas/ItemSize"
+              },
+              "type": "object"
+            },
+            "propertyNames": {
+              "enum": [
+                "us",
+                "eu"
+              ]
+            },
+            "type": "object",
+            "title": "Regional Item Weights",
+            "description": "Grams per item by region ('us', 'eu'), then size: a US large egg is 50 g, an EU one 60 g. A recipe's counted items take its region's weight, else the one in `item_weights`; never another region's"
           },
           "flags": {
             "additionalProperties": {
@@ -2760,7 +2780,28 @@
               "$ref": "#/components/schemas/ItemSize"
             },
             "type": "object",
-            "title": "Item Weights"
+            "title": "Item Weights",
+            "description": "Grams per item by size, the same in every region; a size missing here and below has an unknown weight"
+          },
+          "regional_item_weights": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/ItemWeightModel"
+              },
+              "propertyNames": {
+                "$ref": "#/components/schemas/ItemSize"
+              },
+              "type": "object"
+            },
+            "propertyNames": {
+              "enum": [
+                "us",
+                "eu"
+              ]
+            },
+            "type": "object",
+            "title": "Regional Item Weights",
+            "description": "Grams per item by region ('us', 'eu'), then size: a US large egg is 50 g, an EU one 60 g. A recipe's counted items take its region's weight, else the one in `item_weights`; never another region's"
           },
           "flags": {
             "additionalProperties": {
@@ -2793,6 +2834,7 @@
           "density_source",
           "default_item_size",
           "item_weights",
+          "regional_item_weights",
           "flags",
           "leavening",
           "display_as_count",
@@ -2867,7 +2909,28 @@
               "$ref": "#/components/schemas/ItemSize"
             },
             "type": "object",
-            "title": "Item Weights"
+            "title": "Item Weights",
+            "description": "Grams per item by size, the same in every region; a size missing here and below has an unknown weight"
+          },
+          "regional_item_weights": {
+            "additionalProperties": {
+              "additionalProperties": {
+                "$ref": "#/components/schemas/ItemWeightModel"
+              },
+              "propertyNames": {
+                "$ref": "#/components/schemas/ItemSize"
+              },
+              "type": "object"
+            },
+            "propertyNames": {
+              "enum": [
+                "us",
+                "eu"
+              ]
+            },
+            "type": "object",
+            "title": "Regional Item Weights",
+            "description": "Grams per item by region ('us', 'eu'), then size: a US large egg is 50 g, an EU one 60 g. A recipe's counted items take its region's weight, else the one in `item_weights`; never another region's"
           },
           "flags": {
             "additionalProperties": {
@@ -2895,6 +2958,7 @@
           "density_source",
           "default_item_size",
           "item_weights",
+          "regional_item_weights",
           "flags",
           "leavening",
           "display_as_count"
@@ -4349,6 +4413,28 @@
             ],
             "title": "Notes"
           },
+          "region": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "us",
+                  "eu"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region",
+            "description": "Where the recipe's text comes from, which says what its item sizes mean (a US large egg is 50 g, an EU one 60 g): 'us', or 'eu' (EU and UK). Null when unknown: counted items whose weight depends on it then have no grams"
+          },
+          "region_inferred": {
+            "type": "boolean",
+            "title": "Region Inferred",
+            "description": "True when the app inferred `region` from the recipe; false when the cook set it",
+            "default": false
+          },
           "lines": {
             "items": {
               "$ref": "#/components/schemas/LineIn"
@@ -4514,6 +4600,27 @@
             "title": "Measured Weight G",
             "description": "What the whole recipe weighs, in grams. A weight of this recipe asked for by another recipe's line is taken against it when the yield is not a weight (\"400 g\" of a sponge yielding \"2 layers\")"
           },
+          "region": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "us",
+                  "eu"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region",
+            "description": "Where the recipe's text comes from, which says what its item sizes mean (a US large egg is 50 g, an EU one 60 g): 'us', or 'eu' (EU and UK). Null when unknown: counted items whose weight depends on it then have no grams"
+          },
+          "region_inferred": {
+            "type": "boolean",
+            "title": "Region Inferred",
+            "description": "True when the app inferred `region` from the recipe; false when the cook set it"
+          },
           "photo_url": {
             "anyOf": [
               {
@@ -4601,6 +4708,8 @@
           "servings_low",
           "servings_high",
           "measured_weight_g",
+          "region",
+          "region_inferred",
           "photo_url",
           "tags",
           "created_at",
@@ -4775,6 +4884,27 @@
             ],
             "title": "Notes"
           },
+          "region": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "us",
+                  "eu"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region",
+            "description": "Where the recipe's text comes from, which says what its item sizes mean (a US large egg is 50 g, an EU one 60 g): 'us', or 'eu' (EU and UK). Null when unknown: counted items whose weight depends on it then have no grams"
+          },
+          "region_inferred": {
+            "type": "boolean",
+            "title": "Region Inferred",
+            "description": "True when the app inferred `region` from the recipe; false when the cook set it"
+          },
           "lines": {
             "items": {
               "$ref": "#/components/schemas/LineReplace"
@@ -4814,6 +4944,8 @@
           "measured_weight_g",
           "source",
           "notes",
+          "region",
+          "region_inferred",
           "lines",
           "steps",
           "tags"
@@ -4956,6 +5088,27 @@
             "title": "Measured Weight G",
             "description": "What the whole recipe weighs, in grams. A weight of this recipe asked for by another recipe's line is taken against it when the yield is not a weight (\"400 g\" of a sponge yielding \"2 layers\")"
           },
+          "region": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "us",
+                  "eu"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region",
+            "description": "Where the recipe's text comes from, which says what its item sizes mean (a US large egg is 50 g, an EU one 60 g): 'us', or 'eu' (EU and UK). Null when unknown: counted items whose weight depends on it then have no grams"
+          },
+          "region_inferred": {
+            "type": "boolean",
+            "title": "Region Inferred",
+            "description": "True when the app inferred `region` from the recipe; false when the cook set it"
+          },
           "photo_url": {
             "anyOf": [
               {
@@ -4999,6 +5152,8 @@
           "servings_low",
           "servings_high",
           "measured_weight_g",
+          "region",
+          "region_inferred",
           "photo_url",
           "tags",
           "created_at",

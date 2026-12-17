@@ -1,7 +1,8 @@
 """Count-first display in the recipe view (#67): "3 large eggs (150 g)" under metric weight.
 
 State is built through the API with an invented recipe, using the seeded Egg, Egg white and Egg yolk
-(shown as counts by migration 0010) and their USDA weights from 0003: large egg 50 g, large white 33 g,
+(shown as counts by migration 0010) and their US weights from 0003
+(the recipes are US ones, #67): large egg 50 g, large white 33 g,
 large yolk 17 g, small egg 38 g. Every expected string is worked out by hand in the comments.
 """
 
@@ -39,6 +40,7 @@ def custard(client):
         '/api/recipes',
         {
             'title': 'Sample vanilla custard',
+            'region': 'us',
             'lines': [
                 {'ingredient_id': egg['id'], 'quantity_text': '3', 'quantity': 3, 'item_size': 'l'},
                 {'ingredient_id': yolk['id'], 'quantity': 2, 'unit': 'egg'},
@@ -109,6 +111,7 @@ def test_egg_lines_inside_a_sub_recipe_are_shown_count_first_at_its_share(client
         '/api/recipes',
         {
             'title': 'Sample sponge',
+            'region': 'us',
             'yield_quantity': 1,
             'yield_unit': 'layer',
             'lines': [{'ingredient_id': egg['id'], 'quantity': 4, 'item_size': 's'}],

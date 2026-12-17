@@ -288,6 +288,8 @@ def test_editing_a_recipe_keeps_its_photo(client):
             'measured_weight_g',
             'source',
             'notes',
+            'region',
+            'region_inferred',
         )
     } | {'title': 'Renamed tart', 'lines': [], 'steps': [], 'tags': []}
 

@@ -11,7 +11,7 @@ import uuid
 import pytest
 
 from recipeasy import db
-from recipeasy.domain.catalogue import ItemSize, ItemWeight
+from recipeasy.domain.catalogue import Ingredient, ItemSize, ItemWeight
 from recipeasy.domain.names import name_key
 from recipeasy.domain.recipe import IngredientLine
 from recipeasy.domain.units import GRAM, Quantity, get_unit, normalise
@@ -75,52 +75,60 @@ def test_every_density_and_item_weight_has_a_source(conn):
             assert weight.source and 'USDA FoodData Central' in weight.source, (ingredient.name, size)
 
 
+def us_only(ingredient: Ingredient) -> dict:
+    """The ingredient's US weights; 0011 added EU ones beside them (tests/test_region_schema.py)."""
+    return {key: weight for key, weight in ingredient.item_weights.items() if key[1] == 'us'}
+
+
 def test_egg_uses_usda_us_sizes_for_the_edible_portion(conn):
     egg = seeded(conn, 'Egg')
-    assert {size: w.weight_g for size, w in egg.item_weights.items()} == {
-        (ItemSize.S, None): 38.0,
-        (ItemSize.M, None): 44.0,
-        (ItemSize.L, None): 50.0,
-        (ItemSize.XL, None): 56.0,
+    assert {size: w.weight_g for size, w in us_only(egg).items()} == {
+        (ItemSize.S, 'us'): 38.0,
+        (ItemSize.M, 'us'): 44.0,
+        (ItemSize.L, 'us'): 50.0,
+        (ItemSize.XL, 'us'): 56.0,
     }
-    assert egg.item_weights[ItemSize.L, None] == ItemWeight(
+    assert egg.item_weights[ItemSize.L, 'us'] == ItemWeight(
         50.0, 'USDA FoodData Central, SR Legacy FDC ID 171287 (Egg, whole, raw, fresh): 1 large = 50 g'
     )
     assert egg.default_item_size is ItemSize.L
-    assert (ItemSize.EACH, None) not in egg.item_weights
+    assert not any(size is ItemSize.EACH for size, _ in egg.item_weights)
 
 
-def test_egg_white_and_yolk_are_separate_ingredients_with_a_large_weight_only(conn):
+def test_egg_white_and_yolk_are_separate_ingredients_with_a_us_large_weight_only(conn):
     white, yolk = seeded(conn, 'Egg white'), seeded(conn, 'Egg yolk')
-    assert dict(white.item_weights) == {
-        (ItemSize.L, None): ItemWeight(
+    assert us_only(white) == {
+        (ItemSize.L, 'us'): ItemWeight(
             33.0, 'USDA FoodData Central, SR Legacy FDC ID 172183 (Egg, white, raw, fresh): 1 large = 33 g'
         )
     }
-    assert dict(yolk.item_weights) == {
-        (ItemSize.L, None): ItemWeight(
+    assert us_only(yolk) == {
+        (ItemSize.L, 'us'): ItemWeight(
             17.0, 'USDA FoodData Central, SR Legacy FDC ID 172184 (Egg, yolk, raw, fresh): 1 large = 17 g'
         )
     }
     assert len({white.id, yolk.id, seeded(conn, 'Egg').id}) == 3
-    # Large is their only weight, so it is also their default: an unsized "4 egg whites" must use it.
+    # Large is their only US weight, so it is also their default: an unsized "4 egg whites" must use it.
     assert white.default_item_size is ItemSize.L
     assert yolk.default_item_size is ItemSize.L
 
 
 @pytest.mark.parametrize(
-    ('name', 'count', 'grams'),
+    ('name', 'region', 'count', 'grams'),
     [
-        ('Egg white', 4, 4 * 33),  # USDA: 1 large egg white = 33 g
-        ('Egg yolk', 3, 3 * 17),  # USDA: 1 large egg yolk = 17 g
-        ('Egg', 2, 2 * 50),  # USDA: 1 large egg = 50 g
+        ('Egg white', 'us', 4, 4 * 33),  # USDA: 1 large egg white = 33 g
+        ('Egg yolk', 'us', 3, 3 * 17),  # USDA: 1 large egg yolk = 17 g
+        ('Egg', 'us', 2, 2 * 50),  # USDA: 1 large egg = 50 g
+        ('Egg white', 'eu', 4, 4 * 40),  # EU large egg 60 g x 33/50 = 39.6 -> 40 g
+        ('Egg yolk', 'eu', 3, 3 * 20),  # 60 g x 17/50 = 20.4 -> 20 g
+        ('Egg', 'eu', 2, 2 * 60),  # EU large: band midpoint 68 g x 0.88 = 59.84 -> 60 g
     ],
 )
-def test_unsized_count_line_converts_to_grams_through_the_default_size(conn, name, count, grams):
+def test_unsized_count_line_converts_to_grams_through_the_default_size(conn, name, region, count, grams):
     ingredient = seeded(conn, name)
     line = IngredientLine(id='line-1', position=1, quantity=count, unit='piece', ingredient_id=ingredient.id)
     assert line.item_size is None  # the recipe names no size
-    weight = ingredient.weight_per_item(line.item_size)
+    weight = ingredient.weight_per_item(line.item_size, region)
     normalised = normalise(Quantity(line.quantity, get_unit(line.unit)), weight_per_item=weight)
     assert normalised == Quantity(grams, GRAM)
 
@@ -223,30 +231,24 @@ def migrated_to_version_3(tmp_path):
 
 
 def migrate_to_version_4(conn, tmp_path):
-    """Apply 0004 alone to the database `migrated_to_version_3` made; return the versions applied.
-
-    The later migrations then run too, so today's repository can read the result (it reads columns
-    added since, such as 0010's display_as_count); none of them touches what 0004 seeds.
-    """
+    """Apply 0004 alone to the database `migrated_to_version_3` made; return the versions applied."""
     shipped = tmp_path / 'migrations-v3'
     shutil.copy(next(db.MIGRATIONS_DIR.glob('0004_*.sql')), shipped)
-    applied = db.migrate(conn, shipped)
-    db.migrate(conn)
-    return applied
+    return db.migrate(conn, shipped)
 
 
-def id_of(conn, name):
-    """The id of the ingredient with this name, read in plain SQL (version 3 lacks today's columns)."""
-    row = conn.execute('SELECT id FROM ingredient WHERE name_key = ?', (name_key(name),)).fetchone()
+def id_of(conn, key: str) -> str | None:
+    """The id of the ingredient with this name key, read in plain SQL: today's repository reads columns v3 lacks."""
+    row = conn.execute('SELECT id FROM ingredient WHERE name_key = ?', (key,)).fetchone()
     return row[0] if row else None
 
 
-def insert_ingredient(conn, name, *, density=None, source=None, aliases=()):
-    """An ingredient added in plain SQL, as version 3 wrote it; returns its id."""
+def insert_ingredient(conn, name: str, *, aliases=(), density=None, density_source=None) -> str:
+    """An ingredient added in plain SQL, as version 3 stored it."""
     ingredient_id = str(uuid.uuid4())
     conn.execute(
         'INSERT INTO ingredient (id, name, name_key, density_g_per_ml, density_source) VALUES (?, ?, ?, ?, ?)',
-        (ingredient_id, name, name_key(name), density, source),
+        (ingredient_id, name, name_key(name), density, density_source),
     )
     conn.executemany(
         'INSERT INTO ingredient_alias (alias_key, alias, ingredient_id) VALUES (?, ?, ?)',
@@ -415,15 +417,17 @@ def test_added_ids_are_fixed(conn):
 
 def test_0004_applies_on_top_of_a_version_3_database(tmp_path):
     conn = migrated_to_version_3(tmp_path)
-    assert id_of(conn, 'Pecans') is None
-    butter = id_of(conn, 'Butter')
+    assert id_of(conn, 'pecans') is None
+    butter = id_of(conn, 'butter')
     assert (
         conn.execute('SELECT count(*) FROM ingredient_item_weight WHERE ingredient_id = ?', (butter,)).fetchone()[0]
         == 0
     )
 
     assert migrate_to_version_4(conn, tmp_path) == [4]
+    assert db.schema_version(conn) == 4
     assert conn.execute('PRAGMA foreign_key_check').fetchall() == []
+    db.migrate(conn)  # the later migrations, so today's repository can read it
     assert seeded(conn, 'Pecans').density_g_per_ml == 0.461  # 109 g / 236.588 ml = 0.46072
     assert seeded(conn, 'Butter').weight_per_item(None) == 113.0
     conn.close()
@@ -433,10 +437,10 @@ def test_0004_keeps_the_users_own_entries_made_under_version_3(tmp_path):
     # Under version 3 the user could already have catalogued some of these themselves, or deleted a
     # seeded one. 0004 must still apply, and must not overwrite, duplicate or re-create anything.
     conn = migrated_to_version_3(tmp_path)
-    mine = insert_ingredient(conn, 'Pecans', density=0.5, source='mine')
-    canola = id_of(conn, 'Canola oil')
-    # Edits and deletes in plain SQL, as version 3 made them: today's repository also reads and writes
-    # the variant table, which v3 lacks.
+    # Plain SQL, as version 3 made these: today's repository also reads and writes tables and columns
+    # (variants, regions) that v3 lacks.
+    mine = insert_ingredient(conn, 'Pecans', density=0.5, density_source='mine')
+    canola = id_of(conn, 'canola oil')
     conn.execute(
         "INSERT INTO ingredient_alias (alias_key, alias, ingredient_id) VALUES ('vegetable oil', 'vegetable oil', ?)",
         (canola,),
@@ -444,8 +448,8 @@ def test_0004_keeps_the_users_own_entries_made_under_version_3(tmp_path):
     conn.execute(
         "INSERT INTO ingredient_category (id, name, name_key) VALUES (?, 'Fruit', 'fruit')", (str(uuid.uuid4()),)
     )
-    conn.execute('DELETE FROM ingredient WHERE id = ?', (id_of(conn, 'Salted butter'),))
-    butter = id_of(conn, 'Butter')
+    conn.execute('DELETE FROM ingredient WHERE id = ?', (id_of(conn, 'salted butter'),))
+    butter = id_of(conn, 'butter')
     conn.execute('DELETE FROM ingredient_item_weight WHERE ingredient_id = ?', (butter,))
     conn.execute(
         "INSERT INTO ingredient_item_weight (ingredient_id, size, weight_g, source) VALUES (?, 'each', 110.0, ?)",
@@ -454,6 +458,7 @@ def test_0004_keeps_the_users_own_entries_made_under_version_3(tmp_path):
 
     assert migrate_to_version_4(conn, tmp_path) == [4]
     assert conn.execute('PRAGMA foreign_key_check').fetchall() == []
+    db.migrate(conn)  # the later migrations, so today's repository can read it
     pecans = seeded(conn, 'Pecans')
     assert (pecans.id, pecans.density_g_per_ml, pecans.aliases) == (mine, 0.5, ())
     assert seeded(conn, 'vegetable oil').id == canola  # the user's alias wins over the seeded name
@@ -475,6 +480,7 @@ def test_0004_skips_a_seeded_ingredient_whose_alias_the_user_already_has(tmp_pat
 
     assert migrate_to_version_4(conn, tmp_path) == [4]
     assert conn.execute('PRAGMA foreign_key_check').fetchall() == []
+    db.migrate(conn)  # the later migrations, so today's repository can read it
     assert repo.find_ingredient(conn, 'Walnuts') is None
     assert seeded(conn, 'walnut').id == walnut
     assert repo.find_ingredient(conn, 'Gelatin powder') is None
@@ -490,9 +496,10 @@ def test_0004_gives_no_stick_weight_to_a_seeded_butter_the_user_renamed(tmp_path
     # The stick weight is for butter: a seeded row renamed to something else ("Ghee") keeps no 113 g.
     conn = migrated_to_version_3(tmp_path)
     # Plain SQL, as version 3 renamed it (today's repository also writes the variant table, which v3 lacks).
-    conn.execute("UPDATE ingredient SET name = 'Ghee', name_key = 'ghee' WHERE id = ?", (id_of(conn, 'Butter'),))
+    conn.execute("UPDATE ingredient SET name = 'Ghee', name_key = 'ghee' WHERE id = ?", (id_of(conn, 'butter'),))
 
     assert migrate_to_version_4(conn, tmp_path) == [4]
+    db.migrate(conn)  # the later migrations, so today's repository can read it
     assert seeded(conn, 'Ghee').item_weights == {}
     assert seeded(conn, 'Salted butter').weight_per_item(None) == 113.0
     conn.close()
