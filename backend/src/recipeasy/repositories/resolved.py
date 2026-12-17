@@ -12,26 +12,39 @@ names only (`unreadable`); a tree resolution refuses (too deep, too large, a cyc
 unreadable variant) keeps one with its title only (`unresolvable`). Either way it stays findable by name
 and its derived tags are hidden, never guessed.
 
+Each row whose derived tags show also stores them (#35): every derived tag's value and its kosher label,
+computed with the kitniyot setting as stored. A row whose derived tags are hidden stores none, so search
+can never fall back to the base's.
+
 `BUILD_VERSION` names what the rows hold. Bump it whenever the rules or the stored columns change: at
 start-up `ensure_current` rebuilds a database built by another version, which is also how the rows of an
 existing database are first filled.
 """
 
 import sqlite3
+from collections.abc import Iterable
 
 from recipeasy import db
 from recipeasy.domain.catalogue import Tag
+from recipeasy.domain.derived_tags import TAG_KEYS, DerivedTags, KosherLabel, TagValue
 from recipeasy.domain.errors import UnreadableError
 from recipeasy.domain.recipe import Recipe
 from recipeasy.domain.resolution import Library, resolve
 from recipeasy.domain.resolved import ResolvedRow, problem_row, resolved_row
 from recipeasy.domain.scaling import ScalingError
 from recipeasy.domain.variant import Variant
-from recipeasy.repositories import catalogue, recipes, variants
+from recipeasy.repositories import catalogue, recipes, settings, variants
 
-__all__ = ['BUILD_VERSION', 'ensure_current', 'rebuild_all', 'stored_build_version']
+__all__ = [
+    'BUILD_VERSION',
+    'derived_tags',
+    'ensure_current',
+    'rebuild_all',
+    'stored_build_version',
+    'stored_derived_tags',
+]
 
-BUILD_VERSION = 1
+BUILD_VERSION = 3  # 2: derived diet and allergen tags (#35); 3: full-text search text (#36)
 """The build of the resolved rows this code writes; a stored one that differs is rebuilt at start-up."""
 
 
@@ -60,10 +73,31 @@ def ensure_current(conn: sqlite3.Connection) -> bool:
     return True
 
 
+def derived_tags(conn: sqlite3.Connection, recipe_id: str, variant_id: str | None) -> DerivedTags | None:
+    """The stored derived tags of a base (`variant_id` None) or variant; None when hidden or there is no row."""
+    row = conn.execute(
+        'SELECT id, kosher_label FROM resolved_recipe WHERE recipe_id = ? AND variant_id IS ?', (recipe_id, variant_id)
+    ).fetchone()
+    if row is None or row['kosher_label'] is None:  # the label is stored exactly when derived tags show
+        return None
+    stored = conn.execute(
+        'SELECT tag, value, optional_only FROM resolved_derived_tag WHERE resolved_id = ?', (row['id'],)
+    ).fetchall()
+    return stored_derived_tags(row['kosher_label'], stored)
+
+
+def stored_derived_tags(kosher_label: KosherLabel, stored: Iterable[sqlite3.Row]) -> DerivedTags:
+    """Derived tags from a row's kosher label and its `resolved_derived_tag` rows (tag, value, optional_only)."""
+    values = {found['tag']: TagValue(found['value'], bool(found['optional_only'])) for found in stored}
+    # In the definitions' order; a tag with no stored row (one added since the build) reads unknown.
+    return DerivedTags({key: values.get(key, TagValue('unknown')) for key in TAG_KEYS}, kosher_label)
+
+
 def _build(conn: sqlite3.Connection) -> list[ResolvedRow]:
     every_recipe = {recipe.id: recipe for recipe in recipes.list_recipes(conn)}
     ingredients = {ingredient.id: ingredient for ingredient in catalogue.list_ingredients(conn)}
     tags = {row['id']: Tag(row['id'], row['name'], row['kind']) for row in conn.execute('SELECT * FROM tag')}
+    kitniyot = settings.kitniyot(conn)
     variant_rows = conn.execute('SELECT * FROM variant').fetchall()
     readable: dict[str, Variant | UnreadableError] = {}
     for row in variant_rows:
@@ -85,7 +119,7 @@ def _build(conn: sqlite3.Connection) -> list[ResolvedRow]:
         tags=tags,
         variant_bases={row['id']: row['base_recipe_id'] for row in variant_rows},
     )
-    built = [_row(every_recipe[recipe_id], None, None, library) for recipe_id in every_recipe]
+    built = [_row(every_recipe[recipe_id], None, None, library, kitniyot) for recipe_id in every_recipe]
     for row in variant_rows:
         base = every_recipe[row['base_recipe_id']]
         found = readable[row['id']]
@@ -94,13 +128,16 @@ def _build(conn: sqlite3.Connection) -> list[ResolvedRow]:
                 problem_row(base.id, row['id'], title=base.title, variant_name=row['name'], problem='unreadable')
             )
         else:
-            built.append(_row(base, found, row['name'], library))
+            built.append(_row(base, found, row['name'], library, kitniyot))
     return built
 
 
-def _row(recipe: Recipe, variant: Variant | None, variant_name: str | None, library: Library) -> ResolvedRow:
+def _row(
+    recipe: Recipe, variant: Variant | None, variant_name: str | None, library: Library, kitniyot: bool
+) -> ResolvedRow:
     try:
-        return resolved_row(resolve(recipe, variant, library), variant_name=variant_name)
+        tree = resolve(recipe, variant, library)
+        return resolved_row(tree, variant_name=variant_name, ingredient=library.ingredient, kitniyot=kitniyot)
     except (ScalingError, UnreadableError):
         # Too deep or too large to follow (saving allows it), or a line using a variant this version cannot read.
         variant_id = None if variant is None else variant.id
@@ -110,7 +147,8 @@ def _row(recipe: Recipe, variant: Variant | None, variant_name: str | None, libr
 def _insert(conn: sqlite3.Connection, row: ResolvedRow) -> None:
     resolved_id = conn.execute(
         'INSERT INTO resolved_recipe (recipe_id, variant_id, title, variant_name, work_time_s, total_time_s, '
-        'complexity, derived_tags_hidden, problem) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        'complexity, derived_tags_hidden, problem, kosher_label, search_title, search_tags, search_ingredients, '
+        'search_notes, search_steps) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         (
             row.recipe_id,
             row.variant_id,
@@ -121,6 +159,12 @@ def _insert(conn: sqlite3.Connection, row: ResolvedRow) -> None:
             row.complexity,
             int(row.derived_tags_hidden),
             row.problem,
+            None if row.derived is None else row.derived.kosher_label,
+            row.search.title,
+            row.search.tags,
+            row.search.ingredients,
+            row.search.notes,
+            row.search.steps,
         ),
     ).lastrowid
     conn.executemany(
@@ -131,3 +175,8 @@ def _insert(conn: sqlite3.Connection, row: ResolvedRow) -> None:
         'INSERT INTO resolved_tag (resolved_id, tag_id) VALUES (?, ?)',
         [(resolved_id, tag_id) for tag_id in sorted(row.tag_ids)],
     )
+    if row.derived is not None:
+        conn.executemany(
+            'INSERT INTO resolved_derived_tag (resolved_id, tag, value, optional_only) VALUES (?, ?, ?, ?)',
+            [(resolved_id, key, found.value, int(found.optional_only)) for key, found in row.derived.tags.items()],
+        )

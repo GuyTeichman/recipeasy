@@ -82,7 +82,7 @@ Every quantity is stored twice: as entered, and normalised to grams or millilitr
 - Counted items (eggs, cloves) use the ingredient's weight per item for the line's size (or the ingredient's default size).
 - **Regions** (#67). What "large" means depends on where the recipe comes from: a US large egg is 50 g out of the shell, an EU one 60 g. A recipe has a **region**, `us` or `eu` (EU and UK), or none when unknown, marked as inferred by the app or set by the cook. A weight per item is recorded either for every region (a garlic clove, a stick of butter) or for one region. A counted line takes its recipe's region's weight, else the one for every region; never another region's, and never a default region. With neither it has no grams: *region unknown* when the recipe has no region and the size has only regional weights, otherwise a missing weight. A sub-recipe is weighed in its own region; a variant in its base's, as no patch operation changes it. A typed weight ("2 eggs (110 g)", "100 g egg") needs no region. Changing a recipe's region recomputes its lines' grams on save. Saving a recipe that has no region infers it from its **region clues** (the units its lines were typed in and its oven temperatures; CONTEXT.md lists them), and stores the result marked inferred; when the clues disagree or there are none it stays unknown, never a default. The view flags an unknown region only when a line's weight depends on it, shows what the clues suggest, and sets either region in one tap; an inferred region is shown as inferred, to confirm or change.
 - Seeded egg weights (edible part, shell off): US S/M/L/XL 38/44/50/56 g, white L 33 g, yolk L 17 g (USDA FoodData Central SR Legacy); EU M 51 g and L 60 g, each the midpoint of its Regulation (EU) 2023/2465 band in shell (M 53–63 g, L 63–73 g) times 0.88, the edible share after SR Legacy's 12 % shell refuse. EU S and XL bands are open-ended, so they have no weight. EU white and yolk are derived from the EU egg with USDA's large-egg proportions (white 33/50, yolk 17/50): L 40 g and 20 g, M 34 g and 17 g, each `source` saying so. An unsized egg is large in every region.
-- Upgrading to regions (migration 0011) leaves existing recipes' region unknown, never guessed; the seeded egg rows become US where they are still exactly the seed's, and a weight the cook edited stays theirs for every region. Lines that counted an egg size whose weight became regional lose their grams until the recipe is given a region. An export (#49, not built yet) must carry each recipe's region and each weight's region, and an export without them imports as region unknown and weights for every region, the same rule as the upgrade.
+- Upgrading to regions (migration 0013) leaves existing recipes' region unknown, never guessed; the seeded egg rows become US where they are still exactly the seed's, and a weight the cook edited stays theirs for every region. Lines that counted an egg size whose weight became regional lose their grams until the recipe is given a region. An export (#49, not built yet) must carry each recipe's region and each weight's region, and an export without them imports as region unknown and weights for every region, the same rule as the upgrade.
 - US and UK cups, pints, quarts, gallons and fluid ounces are distinct units; an unqualified cup, pint, quart, gallon, fl oz, tsp or tbsp means the US unit, and an import records which one the source meant.
 - Display is a per-user choice (metric weight, metric volume, or as entered), with sensible rounding. The default is metric weight: grams scale and weigh cleanly, and a line that can't be converted falls back to its entered form with a note.
 - An ingredient bought by the piece can be *shown as a count* (eggs are, from the seed): under metric weight its lines entered as a count read count first with their grams after the name, "3 large eggs (150 g)", since grams alone are awkward for eggs. Display only; a line typed in grams shows as typed.
@@ -218,7 +218,11 @@ How a tag's value is decided, over the resolved ingredients (sub-recipes flatten
 Further rules:
 - **Sourcing.** Kosher, Kosher for Passover and Halal are judged on ingredients alone. They assume the cook sources each ingredient to that standard (certified cheese, halal meat). The recipe page says "assumes suitably sourced ingredients" beside them.
 - **Method is not checked.** Steps are free text, so the app can't check a rule about method, such as matzah baked within 18 minutes. Flour from the five grains is therefore always chametz. Home-made matzah reads as not Kosher for Passover: wrong, but in the safe direction.
-- **Kitniyot** is an app setting: on (Ashkenazi custom) by default, off (Sephardi custom). It is stored in the database and included in export. Changing it rebuilds every resolved recipe.
+- **Kitniyot** is an app setting: on (Ashkenazi custom) by default, off (Sephardi custom). It is stored in the database (the `setting` table, one row per key, which later settings share) and included in export. Changing it rebuilds every resolved recipe.
+- **Contents not written down.** A sub-recipe with no ingredient lines has unknown contents, not none: no tag of a recipe using it can read *yes* (a recorded *yes* elsewhere can still make it *no*).
+- **Optional only.** A tag that fails only because of optional lines is stored as *no* with *optional only*, so the page can say "contains optional tree nuts". The meat/dairy/parve label counts optional lines with no such mark.
+- **Seeded values.** The seed catalogue records only *yes* values certain from the ingredient's name (dairy for butters, milks and creams; egg; gluten and chametz for wheat and rye flours and oats; tree nuts; peanut; kitniyot for cornstarch, corn syrup and peanut butter; slaughter by-product for gelatin; alcohol for vanilla extract), each animal flag with `animal_derived`. A *yes* can only make a tag fail, so no tag reads *yes* until the cook records the *no* values.
+- **Stored and served.** Each resolved recipe whose derived tags show stores every tag's value and its kosher label; one whose tags are hidden (a patch in its tree needs review, or a tree that cannot be resolved) stores none. The recipe and variant views return them (`derived_tags`, null when hidden), and `GET /api/derived-tags` lists the tags, the flags they read, the disclaimer and the sourcing note.
 - **Flags are classified directly.** Apart from the `animal_derived` rule above, no flag is filled in from another; for example, `soy` = *yes* does not set `kitniyot`. A missing value reads unknown, so nothing unsafe follows.
 - **Pescatarian fails on fish gelatin and isinglass** because they sit under `slaughter_byproduct`. That is wrong in the safe direction, and accepted.
 - **Gebrochts** is not tracked.
@@ -227,10 +231,28 @@ Further rules:
 
 **Queries**
 
-- Free text over title, ingredient names, step text, and notes, using a full-text index.
+- Free text over title, ingredient names, step text, and notes, using a full-text index (below).
 - Include tags (all must match) and exclude tags (none may match).
 - Include or exclude specific ingredients or whole ingredient categories.
 - Limit by work time, total time, and complexity.
+
+**Full-text search**
+
+Built in #36, on SQLite FTS5 (`resolved_fts`, an external-content index over five columns of `resolved_recipe`, kept in step by triggers on every insert, delete and update). `GET /api/search?q=…` returns ranked hits, each with its ids, title, variant name, times, complexity, manual tags and derived tags (null when hidden); with no words in `q`, every row by title.
+
+| Column | Holds | Ranking weight |
+|---|---|---|
+| title | Title and variant name | 10 |
+| tags | Manual tag names (derived tags are not text: they are filters, #37) | 5 |
+| ingredients | Through every sub-recipe: each sub-recipe's title, and each ingredient's catalogue name and aliases | 3 |
+| notes | Description and notes | 1 |
+| steps | The recipe's own resolved steps; a sub-recipe's are found through its own row | 1 |
+
+- **Normalisation**, in Python and the same for indexed text and queries: casefold, NFKD, drop every mark (Unicode category M: accents, Hebrew niqqud and cantillation) and invisible format character, NFKC. "creme" finds "Crème", and a vowel-pointed Hebrew word finds the plain spelling. FTS5's `unicode61` tokenizer then splits words (letters and digits of any script); it would treat a mark as a word break, which is why marks go first. Marks are dropped in every script, so in scripts whose vowel signs are marks a query matches loosely rather than not at all.
+- **Queries.** The typed text is cut into words where the tokenizer cuts them, and each word is quoted with a `*` (a prefix match; "choc" finds "Chocolate"); every word must match. Raw input never reaches FTS5's query syntax, so quotes, `NEAR(`, `-` or `col:` are searched as plain words, never an error or an operator. A query is at most 200 characters.
+- **Ranking:** bm25 with the weights above, which tilt the order rather than fix it (a word repeated in many steps can outrank a single mention in a long title); ties by title, each base before its variants.
+- **Hebrew prefixes** joined to a word (ו, ה, ב, ל) are not split off, so "קמח" does not find "והקמח". Switch to the `trigram` tokenizer (substring matching, at least three characters, weaker ranking) only if that becomes a real problem.
+- **Maintenance:** `recipeasy-rebuild` also rebuilds the index, before the rows, so an index out of step is put right.
 
 **Results**
 

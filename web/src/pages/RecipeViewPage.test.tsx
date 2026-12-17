@@ -51,6 +51,7 @@ function biscuits(): RecipeView {
     region_inferred: false,
     region_suggestion: { region: 'eu', clues: [{ region: 'eu', text: 'grams', weak: false }] },
     tags: [{ id: 't1', name: 'Biscuit', kind: 'type' }],
+    derived_tags: null,
     flags: [],
     lines: [
       line({ id: 'flour', name: 'Spelt flour', group_label: 'Dough', text: '250 g' }),

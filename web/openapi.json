@@ -2326,6 +2326,143 @@
           }
         }
       }
+    },
+    "/api/derived-tags": {
+      "get": {
+        "tags": [
+          "derived tags"
+        ],
+        "summary": "Get Derived Tag Guide",
+        "description": "List the derived tags (with the kitniyot setting applied) and the flags, with the disclaimer to show.",
+        "operationId": "get_derived_tag_guide",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DerivedTagGuideOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/settings/kitniyot": {
+      "get": {
+        "tags": [
+          "derived tags",
+          "settings"
+        ],
+        "summary": "Get Kitniyot Setting",
+        "description": "Read the kitniyot setting.",
+        "operationId": "get_kitniyot_setting",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KitniyotSetting"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "derived tags",
+          "settings"
+        ],
+        "summary": "Put Kitniyot Setting",
+        "description": "Change the kitniyot setting; every recipe's derived tags are rebuilt with it in the same save.",
+        "operationId": "put_kitniyot_setting",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KitniyotSetting"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KitniyotSetting"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/search": {
+      "get": {
+        "tags": [
+          "search"
+        ],
+        "summary": "Search Recipes",
+        "description": "Search every base recipe and variant by title, tags, ingredients (through sub-recipes), notes and steps.\n\nBest matches first, weighted towards title matches, then tags, ingredients, and notes or steps.",
+        "operationId": "search_recipes",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200,
+              "description": "Words to find, each as the start of a word, all of them; accents, case and Hebrew vowel points are ignored. Empty, or with no letters or digits: every recipe and variant, by title",
+              "default": "",
+              "title": "Q"
+            },
+            "description": "Words to find, each as the start of a word, all of them; accents, case and Hebrew vowel points are ignored. Empty, or with no letters or digits: every recipe and variant, by title"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SearchHitOut"
+                  },
+                  "title": "Response Search Recipes"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2585,6 +2722,135 @@
         "title": "CategoryReplace",
         "description": "The full replacement for a stored category (PUT): `parent_id` is required, null for a top-level category."
       },
+      "DerivedTagDefinitionOut": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "reads": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Reads",
+            "description": "The flags it reads; with the kitniyot setting off, Passover omits kitniyot"
+          },
+          "assumes_sourcing": {
+            "type": "boolean",
+            "title": "Assumes Sourcing",
+            "description": "Show the sourcing note beside it (Kosher, Passover, Halal)"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "reads",
+          "assumes_sourcing"
+        ],
+        "title": "DerivedTagDefinitionOut",
+        "description": "A derived tag: its label, the flags it reads, and whether it assumes suitably sourced ingredients."
+      },
+      "DerivedTagGuideOut": {
+        "properties": {
+          "tags": {
+            "items": {
+              "$ref": "#/components/schemas/DerivedTagDefinitionOut"
+            },
+            "type": "array",
+            "title": "Tags"
+          },
+          "flags": {
+            "items": {
+              "$ref": "#/components/schemas/FlagOut"
+            },
+            "type": "array",
+            "title": "Flags"
+          },
+          "disclaimer": {
+            "type": "string",
+            "title": "Disclaimer"
+          },
+          "sourcing_note": {
+            "type": "string",
+            "title": "Sourcing Note"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tags",
+          "flags",
+          "disclaimer",
+          "sourcing_note"
+        ],
+        "title": "DerivedTagGuideOut",
+        "description": "What the derived tags are, the flags they read, and the text to show beside them."
+      },
+      "DerivedTagOut": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "value": {
+            "type": "string",
+            "enum": [
+              "yes",
+              "no",
+              "unknown"
+            ],
+            "title": "Value"
+          },
+          "optional_only": {
+            "type": "boolean",
+            "title": "Optional Only",
+            "description": "No only because of optional ingredients (\"contains optional tree nuts\")"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "value",
+          "optional_only"
+        ],
+        "title": "DerivedTagOut",
+        "description": "One derived tag of a recipe: yes, no or unknown."
+      },
+      "DerivedTagsOut": {
+        "properties": {
+          "tags": {
+            "items": {
+              "$ref": "#/components/schemas/DerivedTagOut"
+            },
+            "type": "array",
+            "title": "Tags"
+          },
+          "kosher_label": {
+            "type": "string",
+            "enum": [
+              "meat",
+              "dairy",
+              "parve",
+              "meat_and_dairy",
+              "unknown"
+            ],
+            "title": "Kosher Label",
+            "description": "Meat, dairy, parve, meat and dairy, or unknown"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tags",
+          "kosher_label"
+        ],
+        "title": "DerivedTagsOut",
+        "description": "Every derived tag of a recipe or variant, in the guide's order, and its kosher label."
+      },
       "Dimension": {
         "type": "string",
         "enum": [
@@ -2629,6 +2895,25 @@
         ],
         "title": "ErrorMessage",
         "description": "A 404, 409, 413 or 415 response: one human-readable message."
+      },
+      "FlagOut": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "title": "Key"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          }
+        },
+        "type": "object",
+        "required": [
+          "key",
+          "label"
+        ],
+        "title": "FlagOut",
+        "description": "A diet/allergen flag an ingredient can record as yes or no."
       },
       "FlagReason": {
         "type": "string",
@@ -3077,6 +3362,21 @@
         ],
         "title": "ItemWeightModel",
         "description": "The weight of one item of a size, and where the figure came from."
+      },
+      "KitniyotSetting": {
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "title": "On"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "on"
+        ],
+        "title": "KitniyotSetting",
+        "description": "Whether Kosher for Passover also excludes kitniyot: on is the Ashkenazi custom, off the Sephardi."
       },
       "LineBody": {
         "properties": {
@@ -5480,6 +5780,17 @@
             "type": "array",
             "title": "Tags"
           },
+          "derived_tags": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DerivedTagsOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Diet and allergen tags of the recipe (or variant) as resolved, unscaled; null when hidden because a patch in its tree needs review or the tree cannot be resolved"
+          },
           "flags": {
             "items": {
               "$ref": "#/components/schemas/FlagReason"
@@ -5530,6 +5841,7 @@
           "region_inferred",
           "region_suggestion",
           "tags",
+          "derived_tags",
           "flags",
           "lines",
           "steps"
@@ -5877,6 +6189,124 @@
         ],
         "title": "ScalingFlagOut",
         "description": "One scaled value a cook should review; `target_id` is the id of the line, step or recipe it is on."
+      },
+      "SearchHitOut": {
+        "properties": {
+          "recipe_id": {
+            "type": "string",
+            "title": "Recipe Id"
+          },
+          "variant_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Variant Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "description": "The base recipe's title; a variant's own name is `variant_name`"
+          },
+          "variant_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Variant Name"
+          },
+          "work_time_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Work Time S"
+          },
+          "total_time_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Time S"
+          },
+          "complexity": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Complexity"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "unreadable",
+                  "unresolvable"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem",
+            "description": "Set when it could not be resolved (an unreadable variant, a tree too deep or too large): found by its names only"
+          },
+          "tags": {
+            "items": {
+              "$ref": "#/components/schemas/TagOut"
+            },
+            "type": "array",
+            "title": "Tags",
+            "description": "Its manual tags after the variant adds or removes any"
+          },
+          "derived_tags": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DerivedTagsOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Derived diet and allergen tags; null when hidden (a patch in its tree needs review, or a problem)"
+          }
+        },
+        "type": "object",
+        "required": [
+          "recipe_id",
+          "variant_id",
+          "title",
+          "variant_name",
+          "work_time_s",
+          "total_time_s",
+          "complexity",
+          "problem",
+          "tags",
+          "derived_tags"
+        ],
+        "title": "SearchHitOut",
+        "description": "A base recipe (`variant_id` null) or one of its named variants that a search found."
       },
       "SetMeta": {
         "properties": {
@@ -7567,6 +7997,17 @@
             "type": "array",
             "title": "Tags"
           },
+          "derived_tags": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DerivedTagsOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Diet and allergen tags of the recipe (or variant) as resolved, unscaled; null when hidden because a patch in its tree needs review or the tree cannot be resolved"
+          },
           "flags": {
             "items": {
               "$ref": "#/components/schemas/FlagReason"
@@ -7628,6 +8069,7 @@
           "region_inferred",
           "region_suggestion",
           "tags",
+          "derived_tags",
           "flags",
           "lines",
           "steps",

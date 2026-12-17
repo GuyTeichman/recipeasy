@@ -26,6 +26,7 @@ import type {
   CategoryIn,
   CategoryOut,
   CategoryReplace,
+  DerivedTagGuideOut,
   ErrorMessage,
   GetScaledRecipeParams,
   HTTPValidationError,
@@ -33,6 +34,7 @@ import type {
   IngredientIn,
   IngredientOut,
   IngredientReplace,
+  KitniyotSetting,
   LookupIngredientParams,
   QuantityReadingOut,
   ReadQuantityTextParams,
@@ -43,6 +45,8 @@ import type {
   RecipeView,
   RegionIn,
   ScaledRecipeOut,
+  SearchHitOut,
+  SearchRecipesParams,
   StepPhotoPatch,
   TagIn,
   TagOut,
@@ -5465,6 +5469,611 @@ export function useGetResolvedVariant<
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getResolvedVariant>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getGetDerivedTagGuideUrl = () => {
+  return `/api/derived-tags`;
+};
+
+/**
+ * List the derived tags (with the kitniyot setting applied) and the flags, with the disclaimer to show.
+ * @summary Get Derived Tag Guide
+ */
+export const getDerivedTagGuide = async (options?: RequestInit): Promise<DerivedTagGuideOut> => {
+  const res = await fetch(getGetDerivedTagGuideUrl(), {
+    ...options,
+    method: 'GET',
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: any; status?: number } = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: DerivedTagGuideOut = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export const getGetDerivedTagGuideQueryKey = () => {
+  const queryKey = [`/api/derived-tags`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getDerivedTagGuide>>,
+    globalThis.Error & { info?: unknown; status?: number }
+  >;
+};
+
+export const getGetDerivedTagGuideQueryOptions = <
+  TData = Awaited<ReturnType<typeof getDerivedTagGuide>>,
+  TError = globalThis.Error & { info?: unknown; status?: number },
+>(options?: {
+  query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getDerivedTagGuide>>, TError, TData>>;
+  fetch?: RequestInit;
+}) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetDerivedTagGuideQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getDerivedTagGuide>>> = ({ signal }) =>
+    getDerivedTagGuide({ signal, ...fetchOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getDerivedTagGuide>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getDerivedTagGuide>>, TError> };
+};
+
+export type GetDerivedTagGuideQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getDerivedTagGuide>>
+>;
+export type GetDerivedTagGuideQueryError = globalThis.Error & { info?: unknown; status?: number };
+
+/**
+ * List the derived tags (with the kitniyot setting applied) and the flags, with the disclaimer to show.
+ * @summary Get Derived Tag Guide
+ */
+export function useGetDerivedTagGuide<
+  TData = Awaited<ReturnType<typeof getDerivedTagGuide>>,
+  TError = globalThis.Error & { info?: unknown; status?: number },
+>(
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof getDerivedTagGuide>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getDerivedTagGuide>>,
+          TError,
+          Awaited<ReturnType<typeof getDerivedTagGuide>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getDerivedTagGuide>>, TError>;
+};
+/**
+ * List the derived tags (with the kitniyot setting applied) and the flags, with the disclaimer to show.
+ * @summary Get Derived Tag Guide
+ */
+export function useGetDerivedTagGuide<
+  TData = Awaited<ReturnType<typeof getDerivedTagGuide>>,
+  TError = globalThis.Error & { info?: unknown; status?: number },
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getDerivedTagGuide>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getDerivedTagGuide>>,
+          TError,
+          Awaited<ReturnType<typeof getDerivedTagGuide>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getDerivedTagGuide>>, TError>;
+};
+/**
+ * List the derived tags (with the kitniyot setting applied) and the flags, with the disclaimer to show.
+ * @summary Get Derived Tag Guide
+ */
+export function useGetDerivedTagGuide<
+  TData = Awaited<ReturnType<typeof getDerivedTagGuide>>,
+  TError = globalThis.Error & { info?: unknown; status?: number },
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getDerivedTagGuide>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getDerivedTagGuide>>, TError>;
+};
+/**
+ * List the derived tags (with the kitniyot setting applied) and the flags, with the disclaimer to show.
+ * @summary Get Derived Tag Guide
+ */
+export function useGetDerivedTagGuide<
+  TData = Awaited<ReturnType<typeof getDerivedTagGuide>>,
+  TError = globalThis.Error & { info?: unknown; status?: number },
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getDerivedTagGuide>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getDerivedTagGuide>>, TError>;
+} {
+  const queryOptions = getGetDerivedTagGuideQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getDerivedTagGuide>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getGetKitniyotSettingUrl = () => {
+  return `/api/settings/kitniyot`;
+};
+
+/**
+ * Read the kitniyot setting.
+ * @summary Get Kitniyot Setting
+ */
+export const getKitniyotSetting = async (options?: RequestInit): Promise<KitniyotSetting> => {
+  const res = await fetch(getGetKitniyotSettingUrl(), {
+    ...options,
+    method: 'GET',
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: any; status?: number } = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: KitniyotSetting = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export const getGetKitniyotSettingQueryKey = () => {
+  const queryKey = [`/api/settings/kitniyot`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getKitniyotSetting>>,
+    globalThis.Error & { info?: unknown; status?: number }
+  >;
+};
+
+export const getGetKitniyotSettingQueryOptions = <
+  TData = Awaited<ReturnType<typeof getKitniyotSetting>>,
+  TError = globalThis.Error & { info?: unknown; status?: number },
+>(options?: {
+  query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getKitniyotSetting>>, TError, TData>>;
+  fetch?: RequestInit;
+}) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetKitniyotSettingQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getKitniyotSetting>>> = ({ signal }) =>
+    getKitniyotSetting({ signal, ...fetchOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getKitniyotSetting>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getKitniyotSetting>>, TError> };
+};
+
+export type GetKitniyotSettingQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getKitniyotSetting>>
+>;
+export type GetKitniyotSettingQueryError = globalThis.Error & { info?: unknown; status?: number };
+
+/**
+ * Read the kitniyot setting.
+ * @summary Get Kitniyot Setting
+ */
+export function useGetKitniyotSetting<
+  TData = Awaited<ReturnType<typeof getKitniyotSetting>>,
+  TError = globalThis.Error & { info?: unknown; status?: number },
+>(
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof getKitniyotSetting>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getKitniyotSetting>>,
+          TError,
+          Awaited<ReturnType<typeof getKitniyotSetting>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getKitniyotSetting>>, TError>;
+};
+/**
+ * Read the kitniyot setting.
+ * @summary Get Kitniyot Setting
+ */
+export function useGetKitniyotSetting<
+  TData = Awaited<ReturnType<typeof getKitniyotSetting>>,
+  TError = globalThis.Error & { info?: unknown; status?: number },
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getKitniyotSetting>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getKitniyotSetting>>,
+          TError,
+          Awaited<ReturnType<typeof getKitniyotSetting>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getKitniyotSetting>>, TError>;
+};
+/**
+ * Read the kitniyot setting.
+ * @summary Get Kitniyot Setting
+ */
+export function useGetKitniyotSetting<
+  TData = Awaited<ReturnType<typeof getKitniyotSetting>>,
+  TError = globalThis.Error & { info?: unknown; status?: number },
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getKitniyotSetting>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getKitniyotSetting>>, TError>;
+};
+/**
+ * Read the kitniyot setting.
+ * @summary Get Kitniyot Setting
+ */
+export function useGetKitniyotSetting<
+  TData = Awaited<ReturnType<typeof getKitniyotSetting>>,
+  TError = globalThis.Error & { info?: unknown; status?: number },
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getKitniyotSetting>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getKitniyotSetting>>, TError>;
+} {
+  const queryOptions = getGetKitniyotSettingQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getKitniyotSetting>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getPutKitniyotSettingUrl = () => {
+  return `/api/settings/kitniyot`;
+};
+
+/**
+ * Change the kitniyot setting; every recipe's derived tags are rebuilt with it in the same save.
+ * @summary Put Kitniyot Setting
+ */
+export const putKitniyotSetting = async (
+  kitniyotSetting: KitniyotSetting,
+  options?: RequestInit,
+): Promise<KitniyotSetting> => {
+  const res = await fetch(getPutKitniyotSettingUrl(), {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(kitniyotSetting),
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: KitniyotSetting; status?: number } =
+      new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: KitniyotSetting = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export const getPutKitniyotSettingMutationKey = () => ['putKitniyotSetting'] as const;
+
+export const getPutKitniyotSettingMutationOptions = <
+  TError = globalThis.Error & { info?: HTTPValidationError; status?: number },
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof putKitniyotSetting>>,
+    TError,
+    PutKitniyotSettingMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof putKitniyotSetting>>,
+  TError,
+  PutKitniyotSettingMutationVariables,
+  TContext
+> => {
+  const mutationKey = getPutKitniyotSettingMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof putKitniyotSetting>>,
+    PutKitniyotSettingMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return putKitniyotSetting(data, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type PutKitniyotSettingMutationResult = NonNullable<
+  Awaited<ReturnType<typeof putKitniyotSetting>>
+>;
+export type PutKitniyotSettingMutationBody = KitniyotSetting;
+export type PutKitniyotSettingMutationError = globalThis.Error & {
+  info?: HTTPValidationError;
+  status?: number;
+};
+export type PutKitniyotSettingMutationVariables = { data: KitniyotSetting };
+
+/**
+ * Change the kitniyot setting; every recipe's derived tags are rebuilt with it in the same save.
+ * @summary Put Kitniyot Setting
+ */
+export const usePutKitniyotSetting = <
+  TError = globalThis.Error & { info?: HTTPValidationError; status?: number },
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof putKitniyotSetting>>,
+      TError,
+      PutKitniyotSettingMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof putKitniyotSetting>>,
+  TError,
+  PutKitniyotSettingMutationVariables,
+  TContext
+> => {
+  return useMutation(getPutKitniyotSettingMutationOptions(options), queryClient);
+};
+
+export const getSearchRecipesUrl = (params?: SearchRecipesParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/search?${stringifiedParams}` : `/api/search`;
+};
+
+/**
+ * Search every base recipe and variant by title, tags, ingredients (through sub-recipes), notes and steps.
+ *
+ * Best matches first, weighted towards title matches, then tags, ingredients, and notes or steps.
+ * @summary Search Recipes
+ */
+export const searchRecipes = async (
+  params?: SearchRecipesParams,
+  options?: RequestInit,
+): Promise<SearchHitOut[]> => {
+  const res = await fetch(getSearchRecipesUrl(params), {
+    ...options,
+    method: 'GET',
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: SearchHitOut[]; status?: number } =
+      new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: SearchHitOut[] = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export const getSearchRecipesQueryKey = (params?: SearchRecipesParams) => {
+  const queryKey = [`/api/search`, ...(params ? [params] : [])] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof searchRecipes>>,
+    globalThis.Error & { info?: HTTPValidationError; status?: number }
+  >;
+};
+
+export const getSearchRecipesQueryOptions = <
+  TData = Awaited<ReturnType<typeof searchRecipes>>,
+  TError = globalThis.Error & { info?: HTTPValidationError; status?: number },
+>(
+  params?: SearchRecipesParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof searchRecipes>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getSearchRecipesQueryKey(params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof searchRecipes>>> = ({ signal }) =>
+    searchRecipes(params, { signal, ...fetchOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof searchRecipes>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof searchRecipes>>, TError> };
+};
+
+export type SearchRecipesQueryResult = NonNullable<Awaited<ReturnType<typeof searchRecipes>>>;
+export type SearchRecipesQueryError = globalThis.Error & {
+  info?: HTTPValidationError;
+  status?: number;
+};
+
+/**
+ * Search every base recipe and variant by title, tags, ingredients (through sub-recipes), notes and steps.
+ *
+ * Best matches first, weighted towards title matches, then tags, ingredients, and notes or steps.
+ * @summary Search Recipes
+ */
+export function useSearchRecipes<
+  TData = Awaited<ReturnType<typeof searchRecipes>>,
+  TError = globalThis.Error & { info?: HTTPValidationError; status?: number },
+>(
+  params: undefined | SearchRecipesParams,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof searchRecipes>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof searchRecipes>>,
+          TError,
+          Awaited<ReturnType<typeof searchRecipes>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof searchRecipes>>, TError>;
+};
+/**
+ * Search every base recipe and variant by title, tags, ingredients (through sub-recipes), notes and steps.
+ *
+ * Best matches first, weighted towards title matches, then tags, ingredients, and notes or steps.
+ * @summary Search Recipes
+ */
+export function useSearchRecipes<
+  TData = Awaited<ReturnType<typeof searchRecipes>>,
+  TError = globalThis.Error & { info?: HTTPValidationError; status?: number },
+>(
+  params?: SearchRecipesParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof searchRecipes>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof searchRecipes>>,
+          TError,
+          Awaited<ReturnType<typeof searchRecipes>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof searchRecipes>>, TError>;
+};
+/**
+ * Search every base recipe and variant by title, tags, ingredients (through sub-recipes), notes and steps.
+ *
+ * Best matches first, weighted towards title matches, then tags, ingredients, and notes or steps.
+ * @summary Search Recipes
+ */
+export function useSearchRecipes<
+  TData = Awaited<ReturnType<typeof searchRecipes>>,
+  TError = globalThis.Error & { info?: HTTPValidationError; status?: number },
+>(
+  params?: SearchRecipesParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof searchRecipes>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof searchRecipes>>, TError>;
+};
+/**
+ * Search every base recipe and variant by title, tags, ingredients (through sub-recipes), notes and steps.
+ *
+ * Best matches first, weighted towards title matches, then tags, ingredients, and notes or steps.
+ * @summary Search Recipes
+ */
+export function useSearchRecipes<
+  TData = Awaited<ReturnType<typeof searchRecipes>>,
+  TError = globalThis.Error & { info?: HTTPValidationError; status?: number },
+>(
+  params?: SearchRecipesParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof searchRecipes>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof searchRecipes>>, TError>;
+} {
+  const queryOptions = getSearchRecipesQueryOptions(params, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof searchRecipes>>, TError>;
   };
 
   return withQueryKey(query, queryOptions.queryKey);

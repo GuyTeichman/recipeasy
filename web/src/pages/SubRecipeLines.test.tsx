@@ -131,6 +131,7 @@ function layerCake(): RecipeView {
     region_inferred: false,
     region_suggestion: { region: null, clues: [] },
     tags: [],
+    derived_tags: null,
     flags: [],
     lines: [
       subLine('cake-sponge', '2×', sponge),

@@ -6,6 +6,7 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import Literal, get_args
 
+from recipeasy.domain.errors import InvalidFieldError
 from recipeasy.domain.names import name_key
 
 
@@ -22,7 +23,7 @@ class ItemSize(StrEnum):
 # Where a recipe's text comes from ('us', 'eu'), which says what its sizes mean: a US large egg is
 # 50 g, an EU large one 60 g. None is unknown for a recipe, and "the same everywhere" for a weight.
 Region = str
-# The known regions: the rows of the `region` table (migration 0011), which tests/test_region_schema.py
+# The known regions: the rows of the `region` table (migration 0013), which tests/test_region_schema.py
 # checks this against. Adding a region is a migration inserting its row, plus a key here.
 RegionKey = Literal['us', 'eu']
 REGIONS: frozenset[Region] = frozenset(get_args(RegionKey))
@@ -163,3 +164,25 @@ class Tag:
     def name_key(self) -> str:
         """The key this tag's name is looked up and de-duplicated by."""
         return name_key(self.name)
+
+
+# Flags that each make an ingredient animal-derived (design doc, "Derived tags"). Honey is animal-derived
+# with none of them, so the rule only runs one way.
+_IMPLY_ANIMAL_DERIVED = ('meat', 'fish', 'shellfish', 'slaughter_byproduct', 'dairy', 'egg')
+
+
+def with_animal_derived(flags: Mapping[str, bool]) -> dict[str, bool]:
+    """The flags as saved: `animal_derived` filled in as yes when an animal flag is yes and it is unknown.
+
+    A recorded `animal_derived` = no beside an animal flag recorded yes contradicts it, so it is
+    refused (InvalidFieldError on `flags.animal_derived`) rather than silently overwritten.
+    """
+    implying = [flag for flag in _IMPLY_ANIMAL_DERIVED if flags.get(flag) is True]
+    if not implying:
+        return dict(flags)
+    if flags.get('animal_derived') is False:
+        raise InvalidFieldError(
+            ('flags', 'animal_derived'),
+            f'animal_derived cannot be no while {", ".join(implying)} is yes',
+        )
+    return {**flags, 'animal_derived': True}
