@@ -12,6 +12,7 @@ from recipeasy.domain.display import (
     DisplayPreference,
     DisplayQuantity,
     DisplayRange,
+    display_count_first,
     display_line,
     display_multiple,
     display_quantity,
@@ -799,3 +800,58 @@ def test_servings_display_as_whole_numbers_rounded_down(low, high, expected):
 )
 def test_whole_servings_round_each_end_down_and_collapse_equal_ends(low, high, expected):
     assert whole_servings(low, high) == expected
+
+
+# ---- count first (#67): "3 large eggs (150 g)" for an ingredient shown as a count ----
+#
+# Grams are worked out by hand from the weight per item passed in (50 g, the US large egg).
+
+EGG_G = 50.0
+
+
+def test_a_bare_count_is_shown_count_first_with_its_grams():
+    # 3 x 50 g = 150 g; a bare count keeps no unit label, the name supplies the noun.
+    shown = display_count_first(ingredient(3, None, '3'), weight_per_item=EGG_G)
+    assert shown is not None
+    assert shown.count.text == '3'
+    assert shown.weight.text == '150 g'
+    assert shown.count.note is None and shown.weight.note is None
+
+
+def test_a_count_in_eggs_keeps_its_unit_label():
+    shown = display_count_first(ingredient(2, 'eggs', '2'), weight_per_item=EGG_G)
+    assert (shown.count.text, shown.weight.text) == ('2 eggs', '100 g')
+
+
+def test_a_scaled_count_is_rounded_as_a_count_and_its_grams_follow_the_scaled_amount():
+    # 3 eggs x 1.5 = 4.5 eggs -> "4½ eggs"; 4.5 x 50 g = 225 g.
+    shown = display_count_first(scaled(ingredient(3, 'egg', '3'), 1.5), weight_per_item=EGG_G)
+    assert (shown.count.text, shown.weight.text) == ('4\u00bd eggs', '225 g')
+
+
+def test_a_count_range_shows_both_ends_in_each_form():
+    # 2-3 eggs: 2 x 50 = 100 g, 3 x 50 = 150 g.
+    shown = display_count_first(ingredient(3, 'egg', '2-3'), weight_per_item=EGG_G)
+    assert isinstance(shown.count, DisplayRange) and isinstance(shown.weight, DisplayRange)
+    assert (shown.count.text, shown.weight.text) == ('2\u20133 eggs', '100\u2013150 g')
+
+
+def test_a_line_typed_in_grams_is_not_shown_count_first():
+    assert display_count_first(ingredient(150, 'g', '150'), weight_per_item=EGG_G) is None
+
+
+def test_a_line_typed_in_a_volume_is_not_shown_count_first():
+    assert display_count_first(ingredient(0.5, 'cup', '1/2'), weight_per_item=EGG_G) is None
+
+
+def test_a_count_whose_weight_is_unknown_is_not_shown_count_first():
+    # No weight per item: the caller shows it as today, as entered with its note.
+    assert display_count_first(ingredient(3, None, '3'), weight_per_item=None) is None
+
+
+def test_an_unmeasured_line_is_not_shown_count_first():
+    assert display_count_first(ingredient(None, None, 'to taste'), weight_per_item=EGG_G) is None
+
+
+def test_a_free_text_unit_is_not_shown_count_first():
+    assert display_count_first(ingredient(2, 'handfuls', '2'), weight_per_item=EGG_G) is None

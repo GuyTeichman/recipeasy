@@ -22,7 +22,7 @@ class ItemSize(StrEnum):
 # Where a recipe's text comes from ('us', 'eu'), which says what its sizes mean: a US large egg is
 # 50 g, an EU large one 60 g. None is unknown for a recipe, and "the same everywhere" for a weight.
 Region = str
-# The known regions: the rows of the `region` table (migration 0010), which tests/test_region_schema.py
+# The known regions: the rows of the `region` table (migration 0011), which tests/test_region_schema.py
 # checks this against. Adding a region is a migration inserting its row, plus a key here.
 RegionKey = Literal['us', 'eu']
 REGIONS: frozenset[Region] = frozenset(get_args(RegionKey))
@@ -83,6 +83,9 @@ class Ingredient:
     # Baking soda, baking powder, ...: scaling flags these because they don't scale linearly.
     # A plain boolean, unlike flags, because "not a leavening" is a safe default.
     leavening: bool = False
+    # Bought by the piece (eggs): under metric weight a line entered as a count is shown count first,
+    # "3 large eggs (150 g)". Display only; grams, scaling and totals do not change.
+    display_as_count: bool = False
 
     # Equal by value, but deliberately unhashable: the read-only mappings below are not hashable,
     # and an ingredient is identified by `id` wherever a key is needed.

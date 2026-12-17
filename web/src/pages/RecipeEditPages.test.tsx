@@ -254,6 +254,7 @@ function viewLine(id: string, name: string): RecipeView['lines'][number] {
     id,
     group_label: null,
     text: '100 g',
+    weight_text: null,
     quantity_text: '100 g',
     name,
     ingredient_id: null,

@@ -158,7 +158,8 @@ def test_scaling_weighs_each_sub_recipe_in_its_own_region_and_a_variant_in_its_b
     assert resolved['region'] == 'eu'
     assert resolved['lines'][0]['normalised_quantity'] == 180  # 3 x 60 g, the base's EU eggs
     view = client.get(f'/api/recipes/{cake["id"]}/view', params={'units': 'metric_weight'}).json()
-    assert view['lines'][0]['text'] == '180 g'
+    # Eggs are shown count first (#121): the count as typed, then the EU grams.
+    assert (view['lines'][0]['text'], view['lines'][0]['weight_text']) == ('3 eggs', '180 g')
 
 
 # ---- ingredients ----

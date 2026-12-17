@@ -15,6 +15,7 @@ function line(fields: Partial<LineView> & Pick<LineView, 'id' | 'name'>): LineVi
   return {
     group_label: null,
     text: null,
+    weight_text: null,
     quantity_text: null,
     ingredient_id: 'i-' + fields.id,
     sub_recipe_id: null,
