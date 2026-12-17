@@ -138,10 +138,30 @@ def test_a_count_typed_with_grams_in_brackets_is_no_clue():
     assert infer_region([line('1 stick (113 g)', 'g', 113)], [], ()) == RegionInference(None, ())
 
 
-def test_both_temperature_scales_in_one_step_are_mixed():
-    # "180 °C (350 °F)" is printed for both kinds of reader: it says nothing about where the recipe is from.
-    found = infer_region([line('3', None, 3)], [step('Bake at 180 °C (350 °F).')], ())
-    assert found == RegionInference(None, (eu('°C'), us('°F')))
+@pytest.mark.parametrize(
+    ('text', 'clue'),
+    [
+        ('Preheat to 350°F (175°C).', us('°F')),  # the bracketed figure is a conversion for other readers
+        ('Bake at 180 °C (350 °F).', eu('°C')),
+        ('Heat the oven to 180C (160C fan).', eu('°C')),
+    ],
+)
+def test_a_temperature_in_brackets_does_not_count(text, clue):
+    assert infer_region([], [step(text)], ()) == RegionInference(clue.region, (clue,))
+
+
+def test_a_count_with_a_bracketed_weight_and_no_unit_outside_is_no_clue():
+    # "2 large eggs (100 g)" is stored as 100 g when the line's unit is g (a dual unit), as 2 when it is
+    # eggs (quantity_from_text reads 100.0 and 2.0). Either way the cook wrote eggs: the grams don't count.
+    for quantity, unit in [(100, 'g'), (2, 'egg'), (2, None)]:
+        found = infer_region([line('2 large eggs (100 g)', unit, quantity)], [], ())
+        assert found == RegionInference(None, ()), unit
+
+
+def test_cups_with_eggs_baked_at_180c_are_mixed_so_the_eggs_get_no_us_grams():
+    # "2 cups flour, 2 large eggs, bake at 180c": cups (US) and °C (EU) disagree: unknown, never US (rule 7).
+    found = infer_region([line('2 cups', 'cup', 2), line('2 large', 'egg', 2)], [step('Bake at 180c until risen.')], ())
+    assert found == RegionInference(None, (us('cups'), eu('°C')))
 
 
 def test_each_clue_is_given_once_in_the_order_found():
@@ -167,6 +187,13 @@ def test_a_temperature_against_the_units_is_mixed():
         ('Bake at 350 ° F.', us('°F')),
         ('Bake at 350 °f.', us('°F')),
         ('Bake at 160°c fan.', eu('°C')),
+        ('Bake at 180c.', eu('°C')),
+        ('Bake at 350f.', us('°F')),
+        ('Bake at 350 degrees f.', us('°F')),
+        ('Bake at 180 Degrees c.', eu('°C')),
+        ('Bake at gas 4.', eu('gas mark')),
+        ('Bake at gas mark ½ overnight.', eu('gas mark')),
+        ('Bake at GAS MARK 4.', eu('gas mark')),
         ('Bake at 350 degrees F.', us('°F')),
         ('Bake at 350 degrees Fahrenheit.', us('°F')),
         ('Heat the oven to 350F.', us('°F')),
@@ -195,6 +222,8 @@ def test_a_temperature_in_a_step_is_a_strong_clue(text, clue):
         'Chill for 30 minutes at 4 degrees.',  # no scale named
         'Heat to 350 for 20 minutes.',
         'Add vitamin C powder.',
+        'Stir in 2 c of the milk.',
+        'Turn off the gas and rest.',
     ],
 )
 def test_text_that_names_no_temperature_scale_is_no_clue(text):

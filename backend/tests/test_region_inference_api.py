@@ -141,6 +141,19 @@ def test_saving_again_infers_again_from_the_recipe_as_edited(client):
     assert grams(edited) == [(250, 'g'), (180, 'g')]  # 3 EU large eggs: 3 x 60
 
 
+def test_eggs_typed_with_their_grams_in_brackets_are_stored_as_grams_and_give_no_clue(client):
+    # A dual unit: "2 large eggs (100 g)" with the unit g is stored as 100 g, so it needs no region.
+    egg_line = {'ingredient_id': EGG, 'quantity_text': '2 large eggs (100 g)', 'unit': 'g'}
+    created = post(client, {'title': 'Omelette', 'region': None, 'region_inferred': True, 'lines': [egg_line]})
+
+    assert (created['lines'][0]['quantity'], created['lines'][0]['unit']) == (100, 'g')
+    assert grams(created) == [(100, 'g')]
+    # The cook wrote eggs: the bracketed grams are no EU clue, so nothing is inferred.
+    assert (created['region'], created['region_inferred']) == (None, True)
+    view = client.get(f'/api/recipes/{created["id"]}/view').json()
+    assert view['region_suggestion'] == {'region': None, 'clues': []}
+
+
 # ---- setting the region by hand ----
 
 

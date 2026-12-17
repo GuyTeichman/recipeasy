@@ -8,7 +8,8 @@ it never picks a default (rule 7).
   EU/UK: metric weights and volumes, UK (imperial) units, °C, gas mark. Teaspoons and tablespoons are
   neutral (metric recipes use them too), and so are oz, lb, pint and fl oz, which older UK recipes use as
   well as US ones, and sticks: a stick is any count ("2 sticks celery", "1 cinnamon stick"), not only butter.
-  A line's unit is the one typed first: "1 cup (125 g)" is a cup, whatever it is stored as.
+  A line's unit is the one typed first: "1 cup (125 g)" is a cup, whatever it is stored as, and
+  "2 large eggs (100 g)" gives no clue. A step's bracketed temperature ("350°F (175°C)") is a conversion.
 - **Weak clues** are ingredient names only one side uses ("all-purpose flour", "caster sugar").
 - Strong clues decide when they all point one way and no clue, strong or weak, points the other. Weak
   clues decide only when there are no strong ones, at least two different ones agree and none disagree.
@@ -72,16 +73,17 @@ _GAS_MARK = RegionClue('eu', 'gas mark')
 _STEP_UNITS = {'F': _FAHRENHEIT, 'C': _CELSIUS}
 
 _DEGREE = '[°º˚]'
-# A temperature scale in a step's text. A bare letter ("350F") needs a three-digit number, which only an
-# oven temperature has: "2 C" is two cups, never two degrees. Case matters for the letters for the same reason.
+# A temperature scale in a step's text, in any case. A bare letter ("350F", "180c") needs a three-digit
+# number, which only an oven temperature has: "2 c" is two cups, never two degrees. A gas mark needs its number.
 _TEMPERATURE = re.compile(
-    rf'{_DEGREE}\s*(?P<degree>(?i:[CF]))\b'
+    rf'(?i:{_DEGREE}\s*(?P<degree>[CF])\b'
     r'|(?P<symbol>[\u2103\u2109])'
     r'|\bdeg(?:ree)?s?\.?\s*(?P<word>[CF])\b'
-    r'|(?i:\b(?P<name>fahrenheit|celsius|centigrade)\b)'
+    r'|\b(?P<name>fahrenheit|celsius|centigrade)\b'
     r'|\b\d{3}\s?(?P<bare>[CF])\b'
-    r'|(?i:\b(?P<gas>gas\s+mark)\s*\d)'
+    r'|\b(?P<gas>gas(?:\s+mark)?)\s*(?:\d|[\u00bc\u00bd\u00be]))'
 )
+_BRACKETED = re.compile(r'\([^)]*\)')
 _SCALE_LETTER = {'\u2103': 'C', '\u2109': 'F', 'fahrenheit': 'F', 'celsius': 'C', 'centigrade': 'C'}
 
 # Ingredient names only one side uses, as a cook writes them. Matched as whole words of the name's
@@ -129,7 +131,10 @@ def _unique(clues: Iterable[RegionClue | None]) -> tuple[RegionClue, ...]:
 
 def _line_clue(line: IngredientLine) -> RegionClue | None:
     """The clue the unit a line was typed in gives, if any."""
-    unit = _typed_unit(line.quantity_text) or line.unit
+    typed = line.quantity_text
+    # With a bracketed amount, only what was typed outside the brackets counts: "2 large eggs (100 g)" is
+    # stored as 100 g when its unit is g, but the cook wrote eggs, and the grams are a conversion.
+    unit = _typed_unit(typed) if typed is not None and '(' in typed else _typed_unit(typed) or line.unit
     if unit is None or not unit.strip():
         return None
     try:
@@ -140,7 +145,7 @@ def _line_clue(line: IngredientLine) -> RegionClue | None:
 
 def _typed_unit(quantity_text: str | None) -> str | None:
     """The words after the typed text's number, with anything in brackets left out: "1 cup (125 g)" -> "cup"."""
-    words = words_after_number(re.sub(r'\([^)]*\)', ' ', quantity_text)) if quantity_text is not None else None
+    words = words_after_number(_BRACKETED.sub(' ', quantity_text)) if quantity_text is not None else None
     if not words:
         return None
     try:
@@ -153,7 +158,8 @@ def _typed_unit(quantity_text: str | None) -> str | None:
 def _step_clues(step: Step) -> list[RegionClue]:
     """The temperature scales a step names, in its temperature field and its text."""
     clues = [_STEP_UNITS[step.temperature_unit]] if step.temperature_unit in _STEP_UNITS else []
-    for match in _TEMPERATURE.finditer(step.text):
+    # A bracketed temperature is a conversion for other readers ("350°F (175°C)", "180C (160C fan)").
+    for match in _TEMPERATURE.finditer(_BRACKETED.sub(' ', step.text)):
         if match['gas']:
             clues.append(_GAS_MARK)
             continue

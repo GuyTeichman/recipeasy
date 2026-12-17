@@ -956,8 +956,7 @@ export function RecipeForm({
 
 /**
  * Where the recipe comes from, which says what its egg sizes weigh. Left unknown, saving infers it
- * from the recipe (the server does); an inferred region shows here as unknown, to be confirmed by
- * picking it.
+ * from the recipe (the server does); an inferred region is kept as it is, and says so.
  */
 function RegionPicker({
   draft,
@@ -968,15 +967,14 @@ function RegionPicker({
   disabled: boolean;
   onChange: (choice: RegionChoice) => void;
 }) {
-  // Read-only (a variant's, which is its base's), it shows the region as stored, inferred or not.
-  const choice = disabled ? (draft.region ?? 'unknown') : regionChoice(draft);
+  const choice = regionChoice(draft);
   const hint = disabled
     ? 'The base recipe’s region: set it there.'
-    : choice !== 'unknown'
-      ? 'Egg sizes weigh differently in US and EU/UK recipes.'
-      : draft.region !== null
-        ? `Inferred as ${REGION_LABELS[draft.region]} from the recipe; saving works it out again. Pick one to set it yourself.`
-        : 'Saving works it out from the units and oven temperatures (cups or °F: US; grams or °C: EU/UK), and leaves it unknown when they disagree.';
+    : draft.region === null
+      ? 'Saving works it out from the units and oven temperatures (cups or °F: US; grams or °C: EU/UK), and leaves it unknown when they disagree.'
+      : draft.regionInferred
+        ? 'Inferred from the recipe; saving keeps it. Pick a region to set it yourself, or Unknown to have it worked out again.'
+        : 'Egg sizes weigh differently in US and EU/UK recipes.';
   return (
     <fieldset className="region-picker" aria-describedby="region-hint">
       <legend>Region (what egg sizes mean)</legend>
