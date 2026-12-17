@@ -1011,6 +1011,79 @@
         }
       }
     },
+    "/api/recipes/{recipe_id}/region": {
+      "put": {
+        "tags": [
+          "recipes"
+        ],
+        "summary": "Set Recipe Region",
+        "description": "Set a recipe's region by hand (`region_inferred` false), and weigh its counted items in it again.\n\nEverything else is kept as stored. Confirming an inferred region is setting it to the same one.",
+        "operationId": "set_recipe_region",
+        "parameters": [
+          {
+            "name": "recipe_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Recipe Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegionIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipeOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Name taken, entity in use, a cycle, or a stored row this version cannot read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/recipes/{recipe_id}/photo": {
       "put": {
         "tags": [
@@ -4378,7 +4451,7 @@
           "region_inferred": {
             "type": "boolean",
             "title": "Region Inferred",
-            "description": "True when the app inferred `region` from the recipe; false when the cook set it",
+            "description": "True when the app inferred `region` from the recipe; false when the cook set it. Sent true with a null `region`, it asks the app to infer it on save from the lines' units and the steps' oven temperatures (cups, sticks, °F: US; grams, millilitres, °C: EU/UK); it stays null, still marked inferred, when they disagree or say nothing. A region sent with it is stored as sent",
             "default": false
           },
           "lines": {
@@ -4565,7 +4638,7 @@
           "region_inferred": {
             "type": "boolean",
             "title": "Region Inferred",
-            "description": "True when the app inferred `region` from the recipe; false when the cook set it"
+            "description": "True when the app inferred `region` from the recipe; false when the cook set it. Sent true with a null `region`, it asks the app to infer it on save from the lines' units and the steps' oven temperatures (cups, sticks, °F: US; grams, millilitres, °C: EU/UK); it stays null, still marked inferred, when they disagree or say nothing. A region sent with it is stored as sent"
           },
           "photo_url": {
             "anyOf": [
@@ -4849,7 +4922,7 @@
           "region_inferred": {
             "type": "boolean",
             "title": "Region Inferred",
-            "description": "True when the app inferred `region` from the recipe; false when the cook set it"
+            "description": "True when the app inferred `region` from the recipe; false when the cook set it. Sent true with a null `region`, it asks the app to infer it on save from the lines' units and the steps' oven temperatures (cups, sticks, °F: US; grams, millilitres, °C: EU/UK); it stays null, still marked inferred, when they disagree or say nothing. A region sent with it is stored as sent"
           },
           "lines": {
             "items": {
@@ -5053,7 +5126,7 @@
           "region_inferred": {
             "type": "boolean",
             "title": "Region Inferred",
-            "description": "True when the app inferred `region` from the recipe; false when the cook set it"
+            "description": "True when the app inferred `region` from the recipe; false when the cook set it. Sent true with a null `region`, it asks the app to infer it on save from the lines' units and the steps' oven temperatures (cups, sticks, °F: US; grams, millilitres, °C: EU/UK); it stays null, still marked inferred, when they disagree or say nothing. A region sent with it is stored as sent"
           },
           "photo_url": {
             "anyOf": [
@@ -5321,6 +5394,31 @@
             ],
             "title": "Notes"
           },
+          "region": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "us",
+                  "eu"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region",
+            "description": "Where the recipe's text comes from, which says what its item sizes mean (a US large egg is 50 g, an EU one 60 g): 'us', or 'eu' (EU and UK). Null when unknown: counted items whose weight depends on it then have no grams"
+          },
+          "region_inferred": {
+            "type": "boolean",
+            "title": "Region Inferred",
+            "description": "True when the app inferred `region`; false when the cook set it"
+          },
+          "region_suggestion": {
+            "$ref": "#/components/schemas/RegionSuggestionOut",
+            "description": "What the recipe's own lines and steps suggest its region is (a variant's: its base's), for a cook to confirm or set it; lines weighed by region have the note 'region_unknown' while it is null"
+          },
           "tags": {
             "items": {
               "$ref": "#/components/schemas/TagOut"
@@ -5374,6 +5472,9 @@
           "photo_url",
           "source",
           "notes",
+          "region",
+          "region_inferred",
+          "region_suggestion",
           "tags",
           "flags",
           "lines",
@@ -5381,6 +5482,91 @@
         ],
         "title": "RecipeView",
         "description": "A recipe scaled by `factor`, its lines shown in `units`, every scaling flag beside what it is about."
+      },
+      "RegionClueOut": {
+        "properties": {
+          "region": {
+            "type": "string",
+            "enum": [
+              "us",
+              "eu"
+            ],
+            "title": "Region"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text",
+            "description": "As a cook would say it: 'cups', '°F', 'grams', 'caster sugar'"
+          },
+          "weak": {
+            "type": "boolean",
+            "title": "Weak",
+            "description": "An ingredient name only one region uses, rather than a unit or a temperature"
+          }
+        },
+        "type": "object",
+        "required": [
+          "region",
+          "text",
+          "weak"
+        ],
+        "title": "RegionClueOut",
+        "description": "Something in a recipe's text that points to a region."
+      },
+      "RegionIn": {
+        "properties": {
+          "region": {
+            "type": "string",
+            "enum": [
+              "us",
+              "eu"
+            ],
+            "title": "Region",
+            "description": "'us', or 'eu' (EU and UK)"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "region"
+        ],
+        "title": "RegionIn",
+        "description": "A recipe's region, set by the cook."
+      },
+      "RegionSuggestionOut": {
+        "properties": {
+          "region": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "us",
+                  "eu"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region",
+            "description": "Null when the clues disagree or there are none: never a default"
+          },
+          "clues": {
+            "items": {
+              "$ref": "#/components/schemas/RegionClueOut"
+            },
+            "type": "array",
+            "title": "Clues",
+            "description": "With a region, the clues it rests on; without one, every clue found, to say why"
+          }
+        },
+        "type": "object",
+        "required": [
+          "region",
+          "clues"
+        ],
+        "title": "RegionSuggestionOut",
+        "description": "The region a recipe's text points to, worked out now, and why."
       },
       "RemoveLine": {
         "properties": {
@@ -7295,6 +7481,31 @@
             ],
             "title": "Notes"
           },
+          "region": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "us",
+                  "eu"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region",
+            "description": "Where the recipe's text comes from, which says what its item sizes mean (a US large egg is 50 g, an EU one 60 g): 'us', or 'eu' (EU and UK). Null when unknown: counted items whose weight depends on it then have no grams"
+          },
+          "region_inferred": {
+            "type": "boolean",
+            "title": "Region Inferred",
+            "description": "True when the app inferred `region`; false when the cook set it"
+          },
+          "region_suggestion": {
+            "$ref": "#/components/schemas/RegionSuggestionOut",
+            "description": "What the recipe's own lines and steps suggest its region is (a variant's: its base's), for a cook to confirm or set it; lines weighed by region have the note 'region_unknown' while it is null"
+          },
           "tags": {
             "items": {
               "$ref": "#/components/schemas/TagOut"
@@ -7359,6 +7570,9 @@
           "photo_url",
           "source",
           "notes",
+          "region",
+          "region_inferred",
+          "region_suggestion",
           "tags",
           "flags",
           "lines",

@@ -41,6 +41,7 @@ import type {
   RecipeReplace,
   RecipeSummaryOut,
   RecipeView,
+  RegionIn,
   ScaledRecipeOut,
   StepPhotoPatch,
   TagIn,
@@ -2829,6 +2830,120 @@ export function useGetScaledRecipe<
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+export const getSetRecipeRegionUrl = (recipeId: string) => {
+  return `/api/recipes/${recipeId}/region`;
+};
+
+/**
+ * Set a recipe's region by hand (`region_inferred` false), and weigh its counted items in it again.
+ *
+ * Everything else is kept as stored. Confirming an inferred region is setting it to the same one.
+ * @summary Set Recipe Region
+ */
+export const setRecipeRegion = async (
+  recipeId: string,
+  regionIn: RegionIn,
+  options?: RequestInit,
+): Promise<RecipeOut> => {
+  const res = await fetch(getSetRecipeRegionUrl(recipeId), {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(regionIn),
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: RecipeOut; status?: number } = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: RecipeOut = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export const getSetRecipeRegionMutationKey = () => ['setRecipeRegion'] as const;
+
+export const getSetRecipeRegionMutationOptions = <
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof setRecipeRegion>>,
+    TError,
+    SetRecipeRegionMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof setRecipeRegion>>,
+  TError,
+  SetRecipeRegionMutationVariables,
+  TContext
+> => {
+  const mutationKey = getSetRecipeRegionMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof setRecipeRegion>>,
+    SetRecipeRegionMutationVariables
+  > = (props) => {
+    const { recipeId, data } = props ?? {};
+
+    return setRecipeRegion(recipeId, data, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SetRecipeRegionMutationResult = NonNullable<
+  Awaited<ReturnType<typeof setRecipeRegion>>
+>;
+export type SetRecipeRegionMutationBody = RegionIn;
+export type SetRecipeRegionMutationError = globalThis.Error & {
+  info?: ErrorMessage | HTTPValidationError;
+  status?: number;
+};
+export type SetRecipeRegionMutationVariables = { recipeId: string; data: RegionIn };
+
+/**
+ * Set a recipe's region by hand (`region_inferred` false), and weigh its counted items in it again.
+ *
+ * Everything else is kept as stored. Confirming an inferred region is setting it to the same one.
+ * @summary Set Recipe Region
+ */
+export const useSetRecipeRegion = <
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof setRecipeRegion>>,
+      TError,
+      SetRecipeRegionMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof setRecipeRegion>>,
+  TError,
+  SetRecipeRegionMutationVariables,
+  TContext
+> => {
+  return useMutation(getSetRecipeRegionMutationOptions(options), queryClient);
+};
 
 export const getPutRecipePhotoUrl = (recipeId: string) => {
   return `/api/recipes/${recipeId}/photo`;

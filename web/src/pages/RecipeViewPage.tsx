@@ -1,11 +1,18 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
-import { useGetVariant, useViewRecipe, useViewVariant } from '../api/generated/recipeasy';
+import { useQueryClient } from '@tanstack/react-query';
+import {
+  useGetVariant,
+  useSetRecipeRegion,
+  useViewRecipe,
+  useViewVariant,
+} from '../api/generated/recipeasy';
 import {
   DisplayPreference,
   type FlagReason,
   type LineView,
   type RecipeView,
+  type RegionClueOut,
   type ScalingFlagOut,
   type StepView,
   type SubRecipeView,
@@ -31,6 +38,7 @@ import {
   groupLines,
   itemSizeLabel,
   NOTE_LABELS,
+  REGION_LABELS,
   sourceUrl,
   UNIT_LABELS,
 } from '../recipe/format';
@@ -185,6 +193,7 @@ export function RecipeViewPage() {
         addedTags={changes?.tagsAdded}
         removedTags={removedTags}
       />
+      <RegionUnknown recipe={recipe} />
       <section className="controls" aria-label="Scale and units">
         <ScaleControl
           // A new recipe starts its own control state.
@@ -335,6 +344,15 @@ function Metadata({
             <Flags flags={recipe.flags} />
           </Fact>
         )}
+        {recipe.region !== null && (
+          <Fact term="Region">
+            {recipe.region_inferred ? (
+              <InferredRegion recipe={recipe} region={recipe.region} />
+            ) : (
+              REGION_LABELS[recipe.region]
+            )}
+          </Fact>
+        )}
         {recipe.source && (
           <Fact term="Source">
             {url ? (
@@ -363,6 +381,92 @@ function Metadata({
           ))}
         </ul>
       )}
+    </>
+  );
+}
+
+type Region = keyof typeof REGION_LABELS;
+const REGIONS = Object.keys(REGION_LABELS) as Region[];
+
+/** "cups, °F" */
+const clueList = (clues: RegionClueOut[]) => clues.map((clue) => clue.text).join(', ');
+
+/** Sets the recipe's region by hand, then reloads everything: its lines' grams change with it. */
+function useSetRegion(recipeId: string) {
+  const queryClient = useQueryClient();
+  const mutation = useSetRecipeRegion({
+    mutation: { onSuccess: () => queryClient.invalidateQueries() },
+  });
+  const error = mutation.isError ? (
+    <p role="alert" className="inline-error">
+      Could not set the region. Check that the server is running, then try again.
+    </p>
+  ) : null;
+  const set = (region: Region) => mutation.mutate({ recipeId, data: { region } });
+  return { set, pending: mutation.isPending, error };
+}
+
+/**
+ * Shown while the region is unknown and a line's weight depends on it (a counted egg): what the
+ * recipe's text suggests, and both regions to set in one tap, the suggested one first. A variant
+ * has its base's region, so this sets the base's.
+ */
+function RegionUnknown({ recipe }: { recipe: RecipeView }) {
+  const { set, pending, error } = useSetRegion(recipe.id);
+  const waiting = recipe.lines.filter((line) => line.note === 'region_unknown').length;
+  if (recipe.region !== null || waiting === 0) return null;
+  const { region: suggested, clues } = recipe.region_suggestion;
+  const why =
+    suggested !== null
+      ? `Looks ${REGION_LABELS[suggested]}: ${clueList(clues)}.`
+      : clues.length > 0
+        ? `Its clues disagree: ${clues.map((c) => `${c.text} (${REGION_LABELS[c.region]})`).join(', ')}.`
+        : 'Nothing in it says where it is from.';
+  const order =
+    suggested === null ? REGIONS : [suggested, ...REGIONS.filter((r) => r !== suggested)];
+  return (
+    <section className="region-flag" aria-labelledby="region-flag-heading">
+      <h2 id="region-flag-heading">Region unknown</h2>
+      <p>
+        Egg sizes weigh differently in US and EU/UK recipes, so {waiting}{' '}
+        {waiting === 1 ? 'line is' : 'lines are'} shown as typed. {why}
+      </p>
+      <p className="region-actions">
+        {order.map((region) => (
+          <button
+            key={region}
+            type="button"
+            className={region === suggested ? 'primary' : undefined}
+            disabled={pending}
+            onClick={() => set(region)}
+          >
+            Set {REGION_LABELS[region]}
+          </button>
+        ))}
+      </p>
+      {error}
+    </section>
+  );
+}
+
+/** A region the app inferred, said as such, to confirm or change in one tap. */
+function InferredRegion({ recipe, region }: { recipe: RecipeView; region: Region }) {
+  const { set, pending, error } = useSetRegion(recipe.id);
+  const { region: suggested, clues } = recipe.region_suggestion;
+  const other = REGIONS.find((r) => r !== region)!;
+  return (
+    <>
+      {REGION_LABELS[region]}, inferred
+      {suggested === region && clues.length > 0 && ` from ${clueList(clues)}`}{' '}
+      <span className="region-actions">
+        <button type="button" disabled={pending} onClick={() => set(region)}>
+          Confirm {REGION_LABELS[region]}
+        </button>
+        <button type="button" disabled={pending} onClick={() => set(other)}>
+          Change to {REGION_LABELS[other]}
+        </button>
+      </span>
+      {error}
     </>
   );
 }

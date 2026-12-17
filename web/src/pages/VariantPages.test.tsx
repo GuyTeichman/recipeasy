@@ -149,6 +149,9 @@ function baseView(): RecipeView {
     photo_url: null,
     source: null,
     notes: null,
+    region: null,
+    region_inferred: false,
+    region_suggestion: { region: null, clues: [] },
     tags: [{ id: 't-biscuit', name: 'Biscuit', kind: 'type' }],
     flags: [],
     lines: [

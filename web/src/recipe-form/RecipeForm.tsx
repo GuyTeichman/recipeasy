@@ -6,7 +6,9 @@ import {
   type UnitOut,
   type ValidationError,
 } from '../api/generated/recipeasy.schemas';
+import { REGION_LABELS } from '../recipe/format';
 import {
+  chooseRegion,
   emptyLine,
   emptyStep,
   emptyTag,
@@ -18,6 +20,8 @@ import {
   moveItem,
   pickedItem,
   type RecipeDraft,
+  type RegionChoice,
+  regionChoice,
   removeLine,
   removeStep,
   type StepDraft,
@@ -84,6 +88,12 @@ const SIZE_LABELS: Record<ItemSize, string> = {
   l: 'large',
   xl: 'extra large',
 };
+const REGION_CHOICES: [RegionChoice, string][] = [
+  ['unknown', 'Unknown'],
+  ['us', REGION_LABELS.us],
+  ['eu', REGION_LABELS.eu],
+];
+
 const TAG_KIND_LABELS: Record<TagInKind, string> = {
   type: 'Type',
   cuisine: 'Cuisine',
@@ -457,6 +467,11 @@ export function RecipeForm({
             {errorFor('measured_weight_g')}
           </div>
         </div>
+        <RegionPicker
+          draft={draft}
+          disabled={readOnlyFields?.has('region') ?? false}
+          onChange={(choice) => update(chooseRegion(draft, initial, choice), 'region')}
+        />
         {weighNudge && (
           // A weight lets other recipes take this one by amount ("400 g"), which a counted yield cannot give.
           <p id="weigh-nudge" className="field-hint">
@@ -943,6 +958,54 @@ export function RecipeForm({
  * A step's "Uses" disclosure. It opens on its own when the step uses something or has an error, and
  * otherwise stays as the user left it: unticking the last item does not snap it shut.
  */
+/**
+ * Where the recipe comes from, which says what its egg sizes weigh. Left unknown, saving infers it
+ * from the recipe (the server does); an inferred region shows here as unknown, to be confirmed by
+ * picking it.
+ */
+function RegionPicker({
+  draft,
+  disabled,
+  onChange,
+}: {
+  draft: RecipeDraft;
+  disabled: boolean;
+  onChange: (choice: RegionChoice) => void;
+}) {
+  // Read-only (a variant's, which is its base's), it shows the region as stored, inferred or not.
+  const choice = disabled ? (draft.region ?? 'unknown') : regionChoice(draft);
+  const hint = disabled
+    ? 'The base recipe’s region: set it there.'
+    : choice !== 'unknown'
+      ? 'Egg sizes weigh differently in US and EU/UK recipes.'
+      : draft.region !== null
+        ? `Inferred as ${REGION_LABELS[draft.region]} from the recipe; saving works it out again. Pick one to set it yourself.`
+        : 'Saving works it out from the units and oven temperatures (cups or °F: US; grams or °C: EU/UK), and leaves it unknown when they disagree.';
+  return (
+    <fieldset className="region-picker" aria-describedby="region-hint">
+      <legend>Region (what egg sizes mean)</legend>
+      <div className="segmented">
+        {REGION_CHOICES.map(([value, label]) => (
+          <label key={value}>
+            <input
+              type="radio"
+              name="region"
+              value={value}
+              checked={choice === value}
+              disabled={disabled}
+              onChange={() => onChange(value)}
+            />
+            {label}
+          </label>
+        ))}
+      </div>
+      <p id="region-hint" className="field-hint">
+        {hint}
+      </p>
+    </fieldset>
+  );
+}
+
 function StepInputs({
   count,
   hasError,

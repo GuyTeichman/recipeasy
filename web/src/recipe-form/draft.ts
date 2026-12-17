@@ -93,8 +93,8 @@ export interface RecipeDraft {
   notes: string;
   /**
    * Where the recipe's text comes from (what its egg sizes mean), and whether the app inferred it.
-   * The form has no input for them yet: they are sent back as they were read, so a save never
-   * clears them.
+   * Only a region the cook picked is sent as it is; otherwise saving asks the server to infer it
+   * again from the recipe as saved (`toRequest`).
    */
   region: RecipeOutRegion;
   regionInferred: boolean;
@@ -463,6 +463,28 @@ export function validateDraft(draft: RecipeDraft): FieldErrors {
   };
 }
 
+/** What the form's region picker shows: a region the cook picked, else unknown (left to the app). */
+export type RegionChoice = 'unknown' | NonNullable<RecipeOutRegion>;
+
+export function regionChoice(draft: RecipeDraft): RegionChoice {
+  return draft.region !== null && !draft.regionInferred ? draft.region : 'unknown';
+}
+
+/**
+ * The draft with the region picker set to `choice`. Unknown leaves it to the app: back to what was
+ * stored when the app had inferred it (or it was never set), so picking and un-picking changes nothing.
+ */
+export function chooseRegion(
+  draft: RecipeDraft,
+  initial: RecipeDraft,
+  choice: RegionChoice,
+): RecipeDraft {
+  if (choice !== 'unknown') return { ...draft, region: choice, regionInferred: false };
+  return regionChoice(initial) === 'unknown'
+    ? { ...draft, region: initial.region, regionInferred: initial.regionInferred }
+    : { ...draft, region: null, regionInferred: true };
+}
+
 /**
  * The request body for a draft that passed `validateDraft`: a full PUT body, which is also a valid
  * POST body for a draft with no stored ids. Lines and steps keep their stored id (wherever they were
@@ -489,8 +511,10 @@ export function toRequest(draft: RecipeDraft): RecipeReplace {
     measured_weight_g: parseNumber(draft.measuredWeight),
     source: orNull(draft.source),
     notes: orNull(draft.notes),
-    region: draft.region,
-    region_inferred: draft.regionInferred,
+    // A region the cook picked is kept; any other is the app's to work out again from this text.
+    ...(draft.region !== null && !draft.regionInferred
+      ? { region: draft.region, region_inferred: false }
+      : { region: null, region_inferred: true }),
     lines: draft.lines.map((line) => ({
       ...(line.id !== undefined && { id: line.id }),
       group_label: orNull(line.groupLabel),

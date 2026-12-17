@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { LineOut, RecipeOut, StepOut } from '../api/generated/recipeasy.schemas';
 import {
+  chooseRegion,
   draftFromRecipe,
   emptyDraft,
   emptyLine,
@@ -9,6 +10,7 @@ import {
   mapServerErrors,
   moveItem,
   pickedItem,
+  regionChoice,
   removeLine,
   removeStep,
   toRequest,
@@ -231,18 +233,49 @@ describe('step inputs as request indexes', () => {
   });
 });
 
-describe('toRequest', () => {
-  it('sends the stored region back as it was, inferred or not: the form has no region input yet', () => {
-    const body = toRequest(draftFromRecipe(shortbread()));
-    expect([body.region, body.region_inferred]).toEqual(['eu', true]);
+describe('region choice', () => {
+  const stored = (region: RecipeOut['region'], inferred: boolean) =>
+    draftFromRecipe({ ...shortbread(), region, region_inferred: inferred });
 
-    const edited = toRequest({ ...draftFromRecipe(shortbread()), title: 'Renamed shortbread' });
-    expect([edited.region, edited.region_inferred]).toEqual(['eu', true]);
+  it('shows a region the cook set, and unknown for one inferred or not set', () => {
+    expect(regionChoice(stored('us', false))).toBe('us');
+    expect(regionChoice(stored('eu', true))).toBe('unknown');
+    expect(regionChoice(stored(null, true))).toBe('unknown');
+    expect(regionChoice(stored(null, false))).toBe('unknown');
   });
 
-  it('sends a new recipe with its region unknown and not inferred', () => {
-    const body = toRequest({ ...emptyDraft(), title: 'New biscuits' });
-    expect([body.region, body.region_inferred]).toEqual([null, false]);
+  it('marks a picked region as the cook’s', () => {
+    const initial = stored('eu', true);
+    const picked = chooseRegion(initial, initial, 'eu');
+    expect([picked.region, picked.regionInferred]).toEqual(['eu', false]);
+    expect(regionChoice(picked)).toBe('eu');
+  });
+
+  it('goes back to the stored inferred region when unknown is chosen again', () => {
+    const initial = stored('eu', true);
+    const back = chooseRegion(chooseRegion(initial, initial, 'us'), initial, 'unknown');
+    expect(back).toEqual(initial);
+  });
+
+  it('clears a region the cook had set when unknown is chosen', () => {
+    const initial = stored('us', false);
+    const cleared = chooseRegion(initial, initial, 'unknown');
+    expect([cleared.region, cleared.regionInferred]).toEqual([null, true]);
+    expect(regionChoice(cleared)).toBe('unknown');
+  });
+});
+
+describe('toRequest', () => {
+  it('asks the server to infer the region unless the cook picked one', () => {
+    // An inferred region is worked out again from the recipe as saved, so it follows an edit.
+    const inferred = toRequest(draftFromRecipe(shortbread()));
+    expect([inferred.region, inferred.region_inferred]).toEqual([null, true]);
+
+    const fresh = toRequest({ ...emptyDraft(), title: 'New biscuits' });
+    expect([fresh.region, fresh.region_inferred]).toEqual([null, true]);
+
+    const picked = toRequest({ ...emptyDraft(), title: 'US biscuits', region: 'us' });
+    expect([picked.region, picked.region_inferred]).toEqual(['us', false]);
   });
 
   it('builds the full PUT body from the draft', () => {
