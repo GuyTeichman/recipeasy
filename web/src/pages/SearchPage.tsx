@@ -284,7 +284,9 @@ function ResultCard({ hit, guide }: { hit: SearchHitOut; guide?: DerivedTagGuide
           Variant of <Link to={`/recipes/${hit.recipe_id}`}>{hit.title}</Link>
         </p>
       )}
-      {hit.problem !== null && <p className="field-note">{PROBLEMS[hit.problem]}</p>}
+      {hit.problem !== null && PROBLEMS[hit.problem] !== undefined && (
+        <p className="field-note">{PROBLEMS[hit.problem]}</p>
+      )}
       {facts.length > 0 && <p className="muted result-facts">{facts.join(' · ')}</p>}
       {hit.tags.length > 0 && (
         <ul className="tags result-tags" aria-label="Tags">

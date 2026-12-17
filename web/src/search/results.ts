@@ -33,7 +33,10 @@ export function derivedBadges(
   const definitions = new Map(guide.tags.map((tag) => [tag.key, tag]));
   return derived.tags.map((tag) => {
     const definition = definitions.get(tag.key);
-    const value: BadgeValue = VALUES.has(tag.value) ? tag.value : 'unknown';
+    // A tag the guide doesn't describe (a stale guide) can't show its sourcing caveat, so it
+    // claims nothing: unknown, as an unrecognised value is.
+    const value: BadgeValue =
+      definition !== undefined && VALUES.has(tag.value) ? tag.value : 'unknown';
     return {
       key: tag.key,
       label: definition?.label ?? tag.key,

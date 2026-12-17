@@ -8,7 +8,7 @@ import { formatDuration } from '../recipe/format';
 import type { ComboOption } from './combo';
 import { MultiCombobox } from './MultiCombobox';
 import { categoryPaths } from './results';
-import type { DerivedKey, SearchState } from './searchState';
+import { isDerivedKey, MAX_VALUES, type DerivedKey, type SearchState } from './searchState';
 
 type Change = (change: Partial<SearchState>) => void;
 
@@ -36,6 +36,7 @@ function WithAndWithout({
   excluded,
   labels,
   nameOf,
+  loading,
   onChange,
 }: {
   options: ComboOption[];
@@ -43,6 +44,7 @@ function WithAndWithout({
   excluded: string[];
   labels: { with: string; without: string };
   nameOf: (id: string) => string;
+  loading: boolean;
   onChange: (included: string[], excluded: string[]) => void;
 }) {
   return (
@@ -52,6 +54,8 @@ function WithAndWithout({
         options={options.filter((option) => !excluded.includes(option.id))}
         selected={included}
         nameOf={nameOf}
+        loading={loading}
+        max={MAX_VALUES}
         onChange={(next) => onChange(next, excluded)}
       />
       <MultiCombobox
@@ -59,6 +63,8 @@ function WithAndWithout({
         options={options.filter((option) => !included.includes(option.id))}
         selected={excluded}
         nameOf={nameOf}
+        loading={loading}
+        max={MAX_VALUES}
         onChange={(next) => onChange(included, next)}
       />
     </>
@@ -92,6 +98,7 @@ function TagFilter({ state, onChange }: { state: SearchState; onChange: Change }
           excluded={state.excludeTags}
           labels={{ with: 'Has tags', without: 'Without tags' }}
           nameOf={namer(options, tags.isPending, 'A deleted tag')}
+          loading={tags.isPending}
           onChange={(tags, excludeTags) => onChange({ tags, excludeTags })}
         />
       )}
@@ -116,10 +123,13 @@ function DerivedFilter({ state, onChange }: { state: SearchState; onChange: Chan
             Only recipes where each chosen tag reads yes. Unknown never counts as yes.
           </p>
           <DerivedCombo
-            options={guide.data.tags.map((tag) => ({
-              id: tag.key,
-              label: tag.assumes_sourcing ? `${tag.label}*` : tag.label,
-            }))}
+            // Only keys the search takes: one it doesn't would make the whole search fail.
+            options={guide.data.tags
+              .filter((tag) => isDerivedKey(tag.key))
+              .map((tag) => ({
+                id: tag.key,
+                label: tag.assumes_sourcing ? `${tag.label}*` : tag.label,
+              }))}
             selected={state.derived}
             onChange={(derived) => onChange({ derived })}
           />
@@ -146,8 +156,8 @@ function DerivedCombo({
       options={options}
       selected={selected}
       nameOf={namer(options, false, 'An unknown tag')}
-      // The options are the guide's keys, which the address check already limits to known ones.
-      onChange={(next) => onChange(next as DerivedKey[])}
+      max={MAX_VALUES}
+      onChange={(next) => onChange(next.filter(isDerivedKey))}
     />
   );
 }
@@ -167,6 +177,8 @@ function IngredientFilter({ state, onChange }: { state: SearchState; onChange: C
         <p role="alert" className="error">
           Could not load ingredients.
         </p>
+      ) : ingredients.isSuccess && options.length === 0 ? (
+        <p className="muted">No ingredients yet.</p>
       ) : (
         <WithAndWithout
           options={options}
@@ -174,6 +186,7 @@ function IngredientFilter({ state, onChange }: { state: SearchState; onChange: C
           excluded={state.excludeIngredients}
           labels={{ with: 'Uses ingredients', without: 'Without ingredients' }}
           nameOf={namer(options, ingredients.isPending, 'An ingredient no longer listed')}
+          loading={ingredients.isPending}
           onChange={(ingredients, excludeIngredients) =>
             onChange({ ingredients, excludeIngredients })
           }
@@ -204,6 +217,7 @@ function CategoryFilter({ state, onChange }: { state: SearchState; onChange: Cha
             excluded={state.excludeCategories}
             labels={{ with: 'Uses from categories', without: 'Without categories' }}
             nameOf={namer(options, categories.isPending, 'A deleted category')}
+            loading={categories.isPending}
             onChange={(categories, excludeCategories) =>
               onChange({ categories, excludeCategories })
             }

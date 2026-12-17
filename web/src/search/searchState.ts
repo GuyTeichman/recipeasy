@@ -45,7 +45,7 @@ export const EMPTY_SEARCH: SearchState = {
 /** Longest words the API takes. */
 export const MAX_QUERY = 200;
 /** Most values one filter takes, as the API does. */
-const MAX_VALUES = 50;
+export const MAX_VALUES = 50;
 /** The API's longest duration (366 days), in minutes. */
 const MAX_MINUTES = 31_622_400 / 60;
 
@@ -53,7 +53,7 @@ const MAX_MINUTES = 31_622_400 / 60;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const DERIVED_KEYS = new Set<string>(Object.values(SearchRecipesDerivedItem));
 
-function isDerivedKey(value: string): value is DerivedKey {
+export function isDerivedKey(value: string): value is DerivedKey {
   return DERIVED_KEYS.has(value);
 }
 

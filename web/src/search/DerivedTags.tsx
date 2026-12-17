@@ -55,7 +55,9 @@ export function DerivedTags({
       <p className="muted derived-legend" aria-hidden="true">
         ✓ yes · ✗ no · ? unknown
       </p>
-      <p className="derived-label">Meat, dairy or parve: {KOSHER_LABELS[derived.kosher_label]}</p>
+      <p className="derived-label">
+        Meat, dairy or parve: {KOSHER_LABELS[derived.kosher_label] ?? 'unknown'}
+      </p>
       {badges.some((badge) => badge.assumesSourcing) && (
         <p className="muted derived-note">* {guide.sourcing_note}</p>
       )}

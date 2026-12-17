@@ -202,7 +202,7 @@ describe('search page', () => {
     const has = screen.getByRole('combobox', { name: 'Has tags' });
     fireEvent.focus(has);
     expect(
-      within(has.closest('.combo') as HTMLElement).getByText('Everything is already chosen.'),
+      within(has.closest('.combo') as HTMLElement).getByText('Nothing left to choose.'),
     ).toBeInTheDocument();
     fireEvent.blur(has);
 

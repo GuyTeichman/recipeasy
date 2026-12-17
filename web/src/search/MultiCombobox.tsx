@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { matchedAlias, matchOptions, type ComboOption } from './combo';
 
 interface MultiComboboxProps {
@@ -10,6 +10,10 @@ interface MultiComboboxProps {
   onChange: (selected: string[]) => void;
   /** A chosen id's name, including one no longer among the options (deleted). */
   nameOf: (id: string) => string;
+  /** The options are still loading, so an empty list means nothing yet. */
+  loading?: boolean;
+  /** Most that can be chosen (the API's limit); none is offered past it. */
+  max?: number;
 }
 
 /**
@@ -18,21 +22,51 @@ interface MultiComboboxProps {
  * options (opening them), Enter picks, Escape closes (then clears the text), Backspace in an empty
  * box removes the last chip. Picking or removing is announced, since the list changes silently.
  */
-export function MultiCombobox({ label, options, selected, onChange, nameOf }: MultiComboboxProps) {
+export function MultiCombobox({
+  label,
+  options,
+  selected,
+  onChange,
+  nameOf,
+  loading = false,
+  max = Infinity,
+}: MultiComboboxProps) {
   const id = useId();
   const inputId = `${id}-input`;
   const listId = `${id}-list`;
   const labelId = `${id}-label`;
   const input = useRef<HTMLInputElement>(null);
+  const chipList = useRef<HTMLUListElement>(null);
+  // After a chip's own button removes it, the chip to focus next (by position), once it re-renders.
+  const focusChipAt = useRef<number | null>(null);
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const [announcement, setAnnouncement] = useState('');
 
-  const matches = matchOptions(options, query, selected);
+  const full = selected.length >= max;
+  const matches = full ? [] : matchOptions(options, query, selected);
   const activeIndex = matches.length === 0 ? -1 : Math.min(active, matches.length - 1);
   const shown = open && matches.length > 0;
   const optionId = (index: number) => `${id}-option-${index}`;
+
+  // aria-activedescendant moves the highlight but never scrolls: keep the active option in view.
+  useEffect(() => {
+    if (shown)
+      document.getElementById(optionId(activeIndex))?.scrollIntoView?.({ block: 'nearest' });
+  });
+
+  // A chip removed by its own button hands focus to the next chip's button (or the last one), so
+  // removing several in a row stays put; only with no chips left does focus go to the input.
+  useEffect(() => {
+    const at = focusChipAt.current;
+    if (at === null) return;
+    focusChipAt.current = null;
+    const buttons = chipList.current?.querySelectorAll<HTMLButtonElement>('button') ?? [];
+    const next = buttons[Math.min(at, buttons.length - 1)];
+    if (next !== undefined) next.focus();
+    else input.current?.focus();
+  }, [selected]);
 
   function pick(option: ComboOption) {
     onChange([...selected, option.id]);
@@ -45,7 +79,6 @@ export function MultiCombobox({ label, options, selected, onChange, nameOf }: Mu
   function remove(removed: string) {
     onChange(selected.filter((other) => other !== removed));
     setAnnouncement(`${nameOf(removed)} removed from ${label}.`);
-    input.current?.focus();
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
@@ -85,6 +118,15 @@ export function MultiCombobox({ label, options, selected, onChange, nameOf }: Mu
     }
   }
 
+  // Why the list is empty, said aloud as well as shown.
+  const emptyReason = loading
+    ? 'Loading…'
+    : full
+      ? `At most ${max} can be chosen.`
+      : query.trim() !== ''
+        ? 'Nothing matches.'
+        : 'Nothing left to choose.';
+
   return (
     <div className="combo">
       <label id={labelId} htmlFor={inputId} className="filter-label">
@@ -92,15 +134,18 @@ export function MultiCombobox({ label, options, selected, onChange, nameOf }: Mu
       </label>
       <div className="combo-field">
         {selected.length > 0 && (
-          <ul className="chips" aria-label={`${label}, chosen`}>
-            {selected.map((chosen) => (
+          <ul ref={chipList} className="chips" aria-label={`${label}, chosen`}>
+            {selected.map((chosen, index) => (
               <li key={chosen}>
                 {nameOf(chosen)}
                 <button
                   type="button"
                   className="chip-remove"
                   aria-label={`Remove ${nameOf(chosen)} from ${label}`}
-                  onClick={() => remove(chosen)}
+                  onClick={() => {
+                    focusChipAt.current = index;
+                    remove(chosen);
+                  }}
                 >
                   ×
                 </button>
@@ -128,6 +173,8 @@ export function MultiCombobox({ label, options, selected, onChange, nameOf }: Mu
             setOpen(true);
           }}
           onFocus={() => setOpen(true)}
+          // A tap reopens it after Escape; a phone has no arrow keys.
+          onClick={() => setOpen(true)}
           onBlur={() => setOpen(false)}
           onKeyDown={onKeyDown}
         />
@@ -138,6 +185,8 @@ export function MultiCombobox({ label, options, selected, onChange, nameOf }: Mu
         aria-labelledby={labelId}
         className="combo-list"
         hidden={!shown}
+        // Keep focus in the input, so the list stays open: for a pick, and for its scrollbar too.
+        onMouseDown={(event) => event.preventDefault()}
       >
         {shown &&
           matches.map((option, index) => (
@@ -146,8 +195,6 @@ export function MultiCombobox({ label, options, selected, onChange, nameOf }: Mu
               id={optionId(index)}
               role="option"
               aria-selected={index === activeIndex}
-              // Keep focus in the input, so the list stays open for the next pick.
-              onMouseDown={(event) => event.preventDefault()}
               onClick={() => pick(option)}
             >
               {optionText(option, query)}
@@ -155,8 +202,8 @@ export function MultiCombobox({ label, options, selected, onChange, nameOf }: Mu
           ))}
       </ul>
       {open && matches.length === 0 && (
-        <p className="muted combo-empty">
-          {query.trim() === '' ? 'Everything is already chosen.' : 'Nothing matches.'}
+        <p role="status" className="muted combo-empty">
+          {emptyReason}
         </p>
       )}
       <p className="sr-only" aria-live="polite">

@@ -12,14 +12,19 @@ const TAGS: ComboOption[] = [
 ];
 
 /** The box with real state, as a filter holds it; `picked` reads what it was told. */
-function renderCombo(initial: string[] = []) {
+function renderCombo(
+  initial: string[] = [],
+  extra: { options?: ComboOption[]; loading?: boolean; max?: number } = {},
+) {
   const picked: { current: string[] } = { current: initial };
   function Harness() {
     const [selected, setSelected] = useState(initial);
     return (
       <MultiCombobox
         label="Has tags"
-        options={TAGS}
+        options={extra.options ?? TAGS}
+        loading={extra.loading}
+        max={extra.max}
         selected={selected}
         nameOf={(id) => TAGS.find((tag) => tag.id === id)?.label ?? 'A deleted tag'}
         onChange={(next) => {
@@ -120,8 +125,12 @@ describe('MultiCombobox', () => {
     expect(picked.current).toEqual(['bread', 'cake']);
     expect(screen.getByText('Soup removed from Has tags.')).toBeInTheDocument();
 
+    // A chip's own button hands focus to the next chip, so removing several stays put.
     fireEvent.click(screen.getByRole('button', { name: 'Remove Bread from Has tags' }));
     expect(chips()).toEqual(['Cake']);
+    expect(screen.getByRole('button', { name: 'Remove Cake from Has tags' })).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Cake from Has tags' }));
+    expect(chips()).toEqual([]);
     expect(box).toHaveFocus();
   });
 
@@ -139,6 +148,58 @@ describe('MultiCombobox', () => {
     const { box, picked } = renderCombo();
     fireEvent.keyDown(box, { key: 'Enter' });
     expect(picked.current).toEqual([]);
+  });
+
+  it('keeps the list open when its own background or scrollbar is pressed', () => {
+    const { box } = renderCombo();
+    fireEvent.focus(box);
+    // A prevented mousedown leaves focus in the input, so the list doesn't blur shut.
+    expect(fireEvent.mouseDown(screen.getByRole('listbox'))).toBe(false);
+  });
+
+  it('scrolls the active option into view as the arrows move it', () => {
+    const scrolled: string[] = [];
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this.textContent ?? '');
+    };
+    try {
+      const { box } = renderCombo();
+      fireEvent.keyDown(box, { key: 'ArrowUp' });
+      expect(scrolled.at(-1)).toBe('Soup');
+      fireEvent.keyDown(box, { key: 'ArrowDown' });
+      expect(scrolled.at(-1)).toBe('Bread');
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
+  it('reopens on a tap after Escape closed it', () => {
+    const { box } = renderCombo();
+    fireEvent.focus(box);
+    fireEvent.keyDown(box, { key: 'Escape' });
+    expect(box).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(box);
+    expect(box).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('says why the list is empty, as a status a screen reader hears', () => {
+    renderCombo([], { options: [], loading: true });
+    fireEvent.focus(screen.getByRole('combobox'));
+    expect(screen.getByRole('status')).toHaveTextContent('Loading…');
+  });
+
+  it('says when nothing is left to choose', () => {
+    renderCombo([], { options: [] });
+    fireEvent.focus(screen.getByRole('combobox'));
+    expect(screen.getByRole('status')).toHaveTextContent('Nothing left to choose.');
+  });
+
+  it('offers nothing more once the most allowed are chosen, and says so', () => {
+    const { box } = renderCombo(['bread', 'cake'], { max: 2 });
+    fireEvent.focus(box);
+    expect(box).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('status')).toHaveTextContent('At most 2 can be chosen.');
   });
 
   it('names a chosen id that is no longer an option', () => {

@@ -95,9 +95,10 @@ describe('derivedBadges', () => {
     expect(badges[0]!.value).toBe('unknown');
   });
 
-  it('labels a tag the guide lacks by its key rather than dropping it', () => {
+  it('shows a tag the guide lacks as unknown, by its key, since its caveat is not known', () => {
+    // A guide older than the result can't say whether a yes needs the sourcing caveat.
     const badges = derivedBadges(
-      derived([{ key: 'halal', value: 'unknown', optional_only: false }], 'unknown'),
+      derived([{ key: 'halal', value: 'yes', optional_only: false }], 'unknown'),
       GUIDE,
     )!;
     expect(badges[0]).toMatchObject({ label: 'halal', value: 'unknown', assumesSourcing: false });
