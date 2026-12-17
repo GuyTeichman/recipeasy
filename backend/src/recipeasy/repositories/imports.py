@@ -22,6 +22,7 @@ from recipeasy.domain.draft import (
     DRAFT_VERSION,
     MAX_DRAFT_CHARS,
     DraftError,
+    clean_text,
     dump_draft,
     parse_draft_text,
     validate_draft,
@@ -191,7 +192,8 @@ def attach_extraction(conn: sqlite3.Connection, job_id: str, output: Any) -> Non
         values = (dump_draft(draft), DRAFT_VERSION, None, None)
     except DraftError as exc:
         raw = output if isinstance(output, str) else json.dumps(output, ensure_ascii=False, default=str)
-        values = (None, None, raw[:MAX_DRAFT_CHARS], str(exc)[:MAX_PROBLEM_CHARS])
+        # Shown to the cook as text: cleaned like a draft's strings, then cut to the column's limit.
+        values = (None, None, clean_text(raw)[:MAX_DRAFT_CHARS], clean_text(str(exc))[:MAX_PROBLEM_CHARS])
     with db.transaction(conn):
         _in_review(conn, job_id)
         _set_draft(conn, job_id, *values)

@@ -44,8 +44,9 @@ STEP_PARTS = ('text', 'duration_s', 'temperature', 'temperature_unit')
 
 # C0 and C1 controls (and DEL) except tab and newline; the explicit bidi embeddings and overrides (LRE, RLE,
 # PDF, LRO, RLO), which let text visually reorder what follows it. LRM, RLM and the isolates are kept: Hebrew
-# text uses them legitimately, and an isolate cannot leak past its own run.
-_UNWANTED = re.compile('[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e]')
+# text uses them legitimately, and an isolate cannot leak past its own run. Lone surrogates, which JSON can
+# carry but UTF-8 (and so the database) cannot.
+_UNWANTED = re.compile('[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\ud800-\udfff]')
 _UUID = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')
 
 Loc = tuple[str | int, ...]
@@ -85,13 +86,24 @@ def _text(limit: int) -> Check:
 
 def _number(*, negative: bool = False) -> Check:
     def check(value: Any, loc: Loc) -> float | int:
-        if isinstance(value, bool) or not isinstance(value, int | float) or not math.isfinite(value):
+        if isinstance(value, bool) or not isinstance(value, int | float) or not _finite(value):
             raise DraftError(loc, 'must be a number')
         if value < 0 and not negative:
             raise DraftError(loc, 'must not be negative')
         return value
 
     return check
+
+
+def _finite(value: int | float) -> bool:
+    try:
+        return math.isfinite(value)
+    except OverflowError:  # an int past the largest float
+        return False
+
+
+# The largest whole number a JSON reader is sure to hold exactly (2^53 - 1); far past any time or count.
+MAX_WHOLE = 2**53 - 1
 
 
 def _whole(value: Any, loc: Loc) -> int:
@@ -101,6 +113,8 @@ def _whole(value: Any, loc: Loc) -> int:
         raise DraftError(loc, 'must be a whole number')
     if value < 0:
         raise DraftError(loc, 'must not be negative')
+    if value > MAX_WHOLE:
+        raise DraftError(loc, f'must be a whole number of at most {MAX_WHOLE}')
     return value
 
 

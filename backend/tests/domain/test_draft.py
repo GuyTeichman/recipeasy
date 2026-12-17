@@ -186,3 +186,14 @@ def test_parse_draft_text_reads_json_and_refuses_what_is_not():
         parse_draft_text('{"title": ')
     with pytest.raises(DraftError, match='^yield_quantity: must be a number$'):
         parse_draft_text('{"yield_quantity": NaN}')
+
+
+@pytest.mark.parametrize('field', ['yield_quantity', 'work_time_s'])
+def test_a_number_too_large_for_a_float_is_a_problem_not_a_crash(field):
+    with pytest.raises(DraftError, match=f'^{field}: must be a'):
+        parse_draft_text('{"' + field + '": 1' + '0' * 400 + '}')
+
+
+def test_a_lone_surrogate_is_removed_from_draft_text():
+    assert clean_text('a\ud800b\udfffc') == 'abc'
+    assert validate_draft({'title': 'Scones\ud83d'})['title'] == 'Scones'

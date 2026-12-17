@@ -205,3 +205,11 @@ def test_an_upload_name_is_kept_only_as_clean_display_text(name, shown):
 )
 def test_a_page_is_only_ever_served_as_plain_text(media_type, charset, served):
     assert imports.served_media_type(media_type, charset) == served
+
+
+def test_a_photo_that_re_encodes_past_20_mib_is_refused(monkeypatch):
+    # A palette PNG of noise can be small uploaded and huge once rebuilt as RGB; the stored size is capped too.
+    big = photos.PreparedPhoto(b'\x89PNG' + b'\0' * (20 * 1024 * 1024), 'png', 'image/png')
+    monkeypatch.setattr(photos, 'prepare', lambda data, max_edge: big)
+    with pytest.raises(imports.OriginalTooLargeError, match='re-encoded'):
+        imports.prepare_upload(PNG)

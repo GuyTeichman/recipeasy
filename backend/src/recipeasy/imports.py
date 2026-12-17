@@ -92,6 +92,9 @@ def prepare_upload(data: bytes) -> PreparedOriginal:
     if photos.sniff(data) is not None:
         # photos.prepare refuses more than 10 MiB (413) and an unreadable image (415) itself.
         photo = photos.prepare(data, max_edge=IMAGE_MAX_EDGE)
+        if len(photo.data) > MAX_PDF_BYTES:
+            # A small palette PNG of noise can grow many times over once rebuilt as RGB at 4096 px.
+            raise OriginalTooLargeError(f'the image is larger than {MAX_PDF_BYTES // (1024 * 1024)} MiB re-encoded')
         return PreparedOriginal(photo.data, photo.extension, photo.media_type, digest)
     if len(data) > MAX_UPLOAD_BYTES:
         raise OriginalTooLargeError(f'the file is larger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MiB')

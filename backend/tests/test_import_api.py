@@ -645,3 +645,14 @@ def test_every_import_route_runs_in_the_threadpool():
     assert len(routes) == 9
     for route in routes:
         assert not inspect.iscoroutinefunction(route.endpoint), route.name
+
+
+def test_raw_extractor_output_is_kept_as_clean_text(client, app):
+    job = import_text(client)
+    conn = db.connect(app.state.db_path)
+    try:
+        imports_repo.attach_extraction(conn, job['id'], '{"title": 5, "x": "\u202e\x00\ud800"}')
+    finally:
+        conn.close()
+    read = client.get(f'/api/imports/{job["id"]}').json()
+    assert read['draft_raw'] == '{"title": 5, "x": ""}'

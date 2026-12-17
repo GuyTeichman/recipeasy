@@ -381,7 +381,7 @@ def save_import(conn: Connection, job_id: str, body: RecipeIn) -> RecipeOut:
     are kept for as long as the recipe is. 409 if it was saved already; 422 for any recipe rule, the import then
     left in review.
     """
-    imports_repo.check_in_review(conn, job_id)  # an unknown or saved import is refused before the body is read
+    imports_repo.check_in_review(conn, job_id)  # 404 or 409 before the recipe is built (save_job checks again)
     recipe, minted = body.to_domain(str(uuid.uuid4()))
     return RecipeOut.from_domain(imports_repo.save_job(conn, job_id, recipe, minted_ids=minted))
 
