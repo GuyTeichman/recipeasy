@@ -91,14 +91,15 @@ WHERE EXISTS (SELECT 1 FROM ingredient i WHERE i.id = seed.ingredient_id AND i.n
 
 -- Grams that rested on a weight that is now regional. A line counts when its unit is empty (a bare
 -- number) or a count unit, spelled as recipeasy.domain.units looks units up: case, dots and
--- underscores ignored (tests/test_region_schema.py checks every count spelling). Its size is its
--- own, else its ingredient's default, else `each`, as in Ingredient.weight_per_item.
+-- underscores ignored, and whitespace at the ends (tab, newline, no-break space) trimmed;
+-- tests/test_region_schema.py checks every count spelling. Its size is its own, else its
+-- ingredient's default, else `each`, as in Ingredient.weight_per_item.
 UPDATE ingredient_line SET normalised_quantity = NULL, normalised_unit = NULL
 WHERE normalised_quantity IS NOT NULL
   AND ingredient_id IS NOT NULL
   AND (
     unit IS NULL
-    OR trim(lower(replace(replace(unit, '.', ' '), '_', ' ')), ' ' || char(9, 10, 13)) IN (
+    OR trim(lower(replace(replace(unit, '.', ' '), '_', ' ')), ' ' || char(9, 10, 11, 12, 13, 160)) IN (
       '', 'piece', 'pieces', 'pc', 'pcs', 'item', 'items', 'whole', 'clove', 'cloves', 'egg', 'eggs', 'stick', 'sticks'
     )
   )

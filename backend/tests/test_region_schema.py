@@ -274,10 +274,15 @@ def test_0009_keeps_the_users_own_weights_region_free_and_adds_no_eu_row_for_the
 def test_0009_treats_every_count_unit_spelling_as_a_count_and_no_other_unit(tmp_path):
     conn = migrated_to_version_8(tmp_path)
     recipe_id = insert_recipe(conn, 'Unit spellings')
-    count_spellings = [a for u in UNITS.values() if u.dimension is Dimension.COUNT for a in (u.name, *u.aliases)]
+    # The count spellings version 8 knew, pinned: the migration is frozen, while the unit table may grow.
+    count_spellings = ['piece', 'pieces', 'pc', 'pcs', 'item', 'items', 'whole', 'clove', 'cloves', 'egg', 'eggs']
+    count_spellings += ['stick', 'sticks']
+    assert set(count_spellings) <= {
+        a for u in UNITS.values() if u.dimension is Dimension.COUNT for a in (u.name, *u.aliases)
+    }
     other_spellings = [a for u in UNITS.values() if u.dimension is not Dimension.COUNT for a in (u.name, *u.aliases)]
     # Spelled as typed: case, dots, underscores and spaces are ignored by unit lookup, so here too.
-    count_spellings += ['', '  ', 'Eggs', 'PCS.', ' egg ', 'Sticks']
+    count_spellings += ['', '  ', 'Eggs', 'PCS.', ' egg ', 'Sticks', 'eggs\xa0', '\tpiece\n']
     counted = [
         insert_line(conn, recipe_id, i, EGG, 1, spelling, None, 50.0) for i, spelling in enumerate(count_spellings)
     ]
