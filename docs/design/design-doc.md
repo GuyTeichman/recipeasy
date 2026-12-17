@@ -236,6 +236,24 @@ Further rules:
 - Include or exclude specific ingredients or whole ingredient categories.
 - Limit by work time, total time, and complexity.
 
+**Filters**
+
+Built in #37, as query parameters of `GET /api/search`; they combine with each other and with the words (all must hold). Each filter that takes several values repeats its parameter (`tag=…&tag=…`), at most 50 of each.
+
+| Parameter | A hit must |
+|---|---|
+| `tag`, `exclude_tag` | Have every included manual tag (its final set, after a variant's add or remove), and none of the excluded |
+| `derived` | Read *yes* for each derived tag named. Unknown never matches, nor does *no*, optional only included; a row whose derived tags are hidden has none, so never matches (CLAUDE.md rule 7) |
+| `ingredient`, `exclude_ingredient` | Use every included ingredient, and none of the excluded, anywhere in its resolved tree (through every sub-recipe) |
+| `category`, `exclude_category` | For each included category, use an ingredient in it or in a category under it; use none in or under an excluded one. The hierarchy is walked when searching, so moving a category needs no rebuild |
+| `max_work_time_s`, `max_total_time_s`, `max_complexity` | Have that value recorded and at most the limit (inclusive); a row without the value never passes |
+
+- **Optional lines count, both ways.** A recipe that offers hazelnuts as an optional garnish uses them: "with hazelnuts" finds it and "without hazelnuts" drops it. This matches how derived tags count optional lines, and it is the safe direction for an allergy: the cook can still find the recipe by leaving the filter off.
+- **Uncertain contents never pass an exclusion.** A row whose derived tags are hidden (a patch somewhere in its tree needs review) holds a best-effort ingredient list, so it never passes `exclude_ingredient` or `exclude_category`: an exclusion claims something is absent. What it does list still counts towards an inclusion.
+- **A row that could not be resolved** (unreadable variant, tree too large) holds only its names: it matches words in them, and no filter at all.
+- **Ingredient exclusions are over what is written down.** A sub-recipe with no lines adds no ingredients, so it cannot make a parent fail an exclusion; derived tags, which treat such a sub-recipe as unknown, are the filter to use for a diet or allergy.
+- **Validation.** An id that names no tag, ingredient or category, a malformed id, an unknown derived tag, a negative or out-of-range limit, or too many values is a 422 naming the parameter and position, never an empty result.
+
 **Full-text search**
 
 Built in #36, on SQLite FTS5 (`resolved_fts`, an external-content index over five columns of `resolved_recipe`, kept in step by triggers on every insert, delete and update). `GET /api/search?q=…` returns ranked hits, each with its ids, title, variant name, times, complexity, manual tags and derived tags (null when hidden); with no words in `q`, every row by title.

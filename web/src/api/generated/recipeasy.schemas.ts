@@ -1581,4 +1581,73 @@ export type SearchRecipesParams = {
    * @maxLength 200
    */
   q?: string;
+  /**
+   * Manual tag ids it must have, every one
+   * @maxItems 50
+   * @items.pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+   */
+  tag?: string[];
+  /**
+   * Manual tag ids it must not have, any of them
+   * @maxItems 50
+   * @items.pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+   */
+  exclude_tag?: string[];
+  /**
+   * Derived tags that must each read yes; unknown never matches, nor does a recipe whose derived tags are hidden
+   * @maxItems 50
+   */
+  derived?: SearchRecipesDerivedItem[];
+  /**
+   * Ingredient ids it must use, every one, anywhere in its tree (optional lines count)
+   * @maxItems 50
+   * @items.pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+   */
+  ingredient?: string[];
+  /**
+   * Ingredient ids it must not use anywhere in its tree, optional lines included. A recipe whose derived tags are hidden (a patch in its tree needs review) never passes: its contents are uncertain
+   * @maxItems 50
+   * @items.pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+   */
+  exclude_ingredient?: string[];
+  /**
+   * Ingredient category ids: for each, it uses an ingredient in it or in a category under it
+   * @maxItems 50
+   * @items.pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+   */
+  category?: string[];
+  /**
+   * Ingredient category ids: it uses no ingredient in any of them or under them, as for exclusions
+   * @maxItems 50
+   * @items.pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+   */
+  exclude_category?: string[];
+  /** Work time at most this; none recorded never passes */
+  max_work_time_s?: number | null;
+  /** Total time at most this; none recorded never passes */
+  max_total_time_s?: number | null;
+  /** Complexity at most this; none recorded never passes */
+  max_complexity?: number | null;
 };
+
+export type SearchRecipesDerivedItem =
+  (typeof SearchRecipesDerivedItem)[keyof typeof SearchRecipesDerivedItem];
+
+export const SearchRecipesDerivedItem = {
+  vegetarian: 'vegetarian',
+  pescatarian: 'pescatarian',
+  vegan: 'vegan',
+  gluten_free: 'gluten_free',
+  dairy_free: 'dairy_free',
+  egg_free: 'egg_free',
+  peanut_free: 'peanut_free',
+  tree_nut_free: 'tree_nut_free',
+  soy_free: 'soy_free',
+  sesame_free: 'sesame_free',
+  fish_free: 'fish_free',
+  shellfish_free: 'shellfish_free',
+  alcohol_free: 'alcohol_free',
+  kosher: 'kosher',
+  kosher_for_passover: 'kosher_for_passover',
+  halal: 'halal',
+} as const;

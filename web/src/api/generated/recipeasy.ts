@@ -5783,6 +5783,23 @@ export const getSearchRecipesUrl = (params?: SearchRecipesParams) => {
   const normalizedParams = new URLSearchParams();
 
   Object.entries(params || {}).forEach(([key, value]) => {
+    const explodeParameters = [
+      'tag',
+      'exclude_tag',
+      'derived',
+      'ingredient',
+      'exclude_ingredient',
+      'category',
+      'exclude_category',
+    ];
+
+    if (Array.isArray(value) && explodeParameters.includes(key)) {
+      value.forEach((v) => {
+        normalizedParams.append(key, v === null ? 'null' : String(v));
+      });
+      return;
+    }
+
     if (value !== undefined) {
       normalizedParams.append(key, value === null ? 'null' : String(value));
     }
@@ -5796,7 +5813,9 @@ export const getSearchRecipesUrl = (params?: SearchRecipesParams) => {
 /**
  * Search every base recipe and variant by title, tags, ingredients (through sub-recipes), notes and steps.
  *
- * Best matches first, weighted towards title matches, then tags, ingredients, and notes or steps.
+ * Best matches first, weighted towards title matches, then tags, ingredients, and notes or steps. The filters
+ * narrow the hits, with or without words; a recipe that could not be resolved matches none of them. 422 for an
+ * id that names nothing.
  * @summary Search Recipes
  */
 export const searchRecipes = async (
@@ -5866,7 +5885,9 @@ export type SearchRecipesQueryError = globalThis.Error & {
 /**
  * Search every base recipe and variant by title, tags, ingredients (through sub-recipes), notes and steps.
  *
- * Best matches first, weighted towards title matches, then tags, ingredients, and notes or steps.
+ * Best matches first, weighted towards title matches, then tags, ingredients, and notes or steps. The filters
+ * narrow the hits, with or without words; a recipe that could not be resolved matches none of them. 422 for an
+ * id that names nothing.
  * @summary Search Recipes
  */
 export function useSearchRecipes<
@@ -5893,7 +5914,9 @@ export function useSearchRecipes<
 /**
  * Search every base recipe and variant by title, tags, ingredients (through sub-recipes), notes and steps.
  *
- * Best matches first, weighted towards title matches, then tags, ingredients, and notes or steps.
+ * Best matches first, weighted towards title matches, then tags, ingredients, and notes or steps. The filters
+ * narrow the hits, with or without words; a recipe that could not be resolved matches none of them. 422 for an
+ * id that names nothing.
  * @summary Search Recipes
  */
 export function useSearchRecipes<
@@ -5920,7 +5943,9 @@ export function useSearchRecipes<
 /**
  * Search every base recipe and variant by title, tags, ingredients (through sub-recipes), notes and steps.
  *
- * Best matches first, weighted towards title matches, then tags, ingredients, and notes or steps.
+ * Best matches first, weighted towards title matches, then tags, ingredients, and notes or steps. The filters
+ * narrow the hits, with or without words; a recipe that could not be resolved matches none of them. 422 for an
+ * id that names nothing.
  * @summary Search Recipes
  */
 export function useSearchRecipes<
@@ -5939,7 +5964,9 @@ export function useSearchRecipes<
 /**
  * Search every base recipe and variant by title, tags, ingredients (through sub-recipes), notes and steps.
  *
- * Best matches first, weighted towards title matches, then tags, ingredients, and notes or steps.
+ * Best matches first, weighted towards title matches, then tags, ingredients, and notes or steps. The filters
+ * narrow the hits, with or without words; a recipe that could not be resolved matches none of them. 422 for an
+ * id that names nothing.
  * @summary Search Recipes
  */
 export function useSearchRecipes<
