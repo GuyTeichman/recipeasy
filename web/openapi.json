@@ -2463,6 +2463,68 @@
           }
         }
       }
+    },
+    "/api/settings/kitchen-region": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Get Kitchen Region Setting",
+        "description": "Read the kitchen region.",
+        "operationId": "get_kitchen_region_setting",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KitchenRegionSetting"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Put Kitchen Region Setting",
+        "description": "Set or clear the kitchen region; it changes only how recipes are shown, never what is stored.",
+        "operationId": "put_kitchen_region_setting",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KitchenRegionSetting"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KitchenRegionSetting"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -3363,6 +3425,33 @@
         "title": "ItemWeightModel",
         "description": "The weight of one item of a size, and where the figure came from."
       },
+      "KitchenRegionSetting": {
+        "properties": {
+          "region": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "us",
+                  "eu"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region",
+            "description": "'us' or 'eu' (EU/UK); null for unset. Display only: under metric weight, egg lines show as the kitchen's own eggs when a whole count is within 5 % ('≈ 3 medium')"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "region"
+        ],
+        "title": "KitchenRegionSetting",
+        "description": "The region of the eggs the cook buys; null when unset, and then nothing is translated."
+      },
       "KitniyotSetting": {
         "properties": {
           "on": {
@@ -4078,6 +4167,33 @@
             ],
             "description": "Why the amount is not in the chosen units, or lost its range"
           },
+          "region_tag": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "us",
+                  "eu"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region Tag",
+            "description": "The region a count's size means, set only when a kitchen region is set and differs from it: show it after the size ('2 extra large (US) Egg'). Null for grams, the kitchen's own eggs, or no kitchen"
+          },
+          "translation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TranslationView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Under metric weight with a kitchen region set: the line as the kitchen's own items, to show instead of `text` (the original, then shown on hover or tap). Null when it stays as entered"
+          },
           "flags": {
             "items": {
               "$ref": "#/components/schemas/FlagReason"
@@ -4111,6 +4227,8 @@
           "optional",
           "prep_note",
           "note",
+          "region_tag",
+          "translation",
           "flags",
           "sub_recipe"
         ],
@@ -7301,6 +7419,39 @@
         ],
         "title": "TagOut",
         "description": "A stored manual tag."
+      },
+      "TranslationView": {
+        "properties": {
+          "count": {
+            "type": "integer",
+            "title": "Count",
+            "description": "A whole count of the kitchen region's items, within 5 % of the recipe's grams"
+          },
+          "item_size": {
+            "type": "string",
+            "enum": [
+              "each",
+              "s",
+              "m",
+              "l",
+              "xl"
+            ],
+            "title": "Item Size"
+          },
+          "weight_text": {
+            "type": "string",
+            "title": "Weight Text",
+            "description": "The recipe's own grams, to show in brackets ('150 g')"
+          }
+        },
+        "type": "object",
+        "required": [
+          "count",
+          "item_size",
+          "weight_text"
+        ],
+        "title": "TranslationView",
+        "description": "A line in the cook's own eggs: show '≈ 3 medium Egg (150 g)', the original on hover or tap."
       },
       "UnitOut": {
         "properties": {

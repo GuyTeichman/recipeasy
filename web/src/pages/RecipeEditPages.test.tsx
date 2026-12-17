@@ -263,6 +263,8 @@ function viewLine(id: string, name: string): RecipeView['lines'][number] {
     optional: false,
     prep_note: null,
     note: null,
+    region_tag: null,
+    translation: null,
     flags: ['portion_overused'],
     sub_recipe: null,
   };

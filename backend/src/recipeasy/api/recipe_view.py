@@ -33,18 +33,28 @@ from recipeasy.domain.portions import fraction_text, portion_share
 from recipeasy.domain.recipe import IngredientLine, Portion, Recipe, asks_for_multiple
 from recipeasy.domain.regions import infer_region
 from recipeasy.domain.scaling import FlagReason, FlagTarget, ScaledTree, ScalingError, scale_to_yield
+from recipeasy.domain.translation import region_tag, translate_line
 from recipeasy.domain.units import Quantity, UnknownUnitError, get_unit
 from recipeasy.domain.variant import Variant
 from recipeasy.repositories import catalogue as catalogue_repo
 from recipeasy.repositories import recipes as repo
 from recipeasy.repositories import resolution as resolution_repo
 from recipeasy.repositories import resolved as resolved_repo
+from recipeasy.repositories import settings as settings_repo
 
 router = APIRouter(prefix='/api', tags=['recipes'])
 
 # Far beyond any real kitchen batch; the bound keeps scaled amounts finite (1e308 x 10 is inf).
 MAX_FACTOR = 1000.0
 MIN_FACTOR = 1 / MAX_FACTOR
+
+
+class TranslationView(BaseModel):
+    """A line in the cook's own eggs: show '≈ 3 medium Egg (150 g)', the original on hover or tap."""
+
+    count: int = Field(description="A whole count of the kitchen region's items, within 5 % of the recipe's grams")
+    item_size: Literal['each', 's', 'm', 'l', 'xl']
+    weight_text: str = Field(description="The recipe's own grams, to show in brackets ('150 g')")
 
 
 class LineView(BaseModel):
@@ -66,6 +76,14 @@ class LineView(BaseModel):
     optional: bool
     prep_note: str | None
     note: DisplayNote | None = Field(description='Why the amount is not in the chosen units, or lost its range')
+    region_tag: RegionKey | None = Field(
+        description="The region a count's size means, set only when a kitchen region is set and differs from it: "
+        "show it after the size ('2 extra large (US) Egg'). Null for grams, the kitchen's own eggs, or no kitchen"
+    )
+    translation: TranslationView | None = Field(
+        description="Under metric weight with a kitchen region set: the line as the kitchen's own items, to show "
+        'instead of `text` (the original, then shown on hover or tap). Null when it stays as entered'
+    )
     flags: list[FlagReason]
     sub_recipe: 'SubRecipeView | None' = Field(
         description='On a sub-recipe line: that recipe at the share the line asks for; null on any other line'
@@ -232,7 +250,7 @@ def build_view(
     except ScalingError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
     scaled = tree.recipe
-    lines, steps, flags = _contents(tree, units, ingredient)
+    lines, steps, flags = _contents(tree, units, ingredient, settings_repo.kitchen_region(conn))
     return RecipeView(
         id=scaled.id,
         title=scaled.title,
@@ -278,19 +296,23 @@ def _region_suggestion(recipe: Recipe) -> RegionSuggestionOut:
 
 
 def _contents(
-    tree: ScaledTree, units: DisplayPreference, ingredient: IngredientOf
+    tree: ScaledTree, units: DisplayPreference, ingredient: IngredientOf, kitchen: Region | None
 ) -> tuple[list[LineView], list[StepView], list[FlagReason]]:
-    """One level of a scaled tree as shown: its lines (each sub-recipe in turn), its steps, its own flags."""
+    """One level of a scaled tree as shown: its lines (each sub-recipe in turn), its steps, its own flags.
+
+    `kitchen` is the kitchen region, which counted eggs are translated into (each level in its own region).
+    """
     reasons: dict[tuple[FlagTarget, str], list[FlagReason]] = {}
     for flag in tree.flags:
         reasons.setdefault((flag.target, flag.target_id), []).append(flag.reason)
-    subs = {node.line_id: _sub_recipe_view(node, units, ingredient) for node in tree.sub_recipes}
+    subs = {node.line_id: _sub_recipe_view(node, units, ingredient, kitchen) for node in tree.sub_recipes}
     lines = [
         _line_view(
             line,
             units,
             ingredient(line.ingredient_id),
             tree.recipe.region,
+            kitchen,
             subs.get(line.id),
             reasons.get((FlagTarget.LINE, line.id), []),
         )
@@ -318,8 +340,10 @@ def _contents(
     return lines, steps, reasons.get((FlagTarget.RECIPE, tree.recipe.id), [])
 
 
-def _sub_recipe_view(node: ScaledTree, units: DisplayPreference, ingredient: IngredientOf) -> SubRecipeView:
-    lines, steps, flags = _contents(node, units, ingredient)
+def _sub_recipe_view(
+    node: ScaledTree, units: DisplayPreference, ingredient: IngredientOf, kitchen: Region | None
+) -> SubRecipeView:
+    lines, steps, flags = _contents(node, units, ingredient, kitchen)
     flagged = (
         bool(flags)
         or any(line.flags or (line.sub_recipe is not None and line.sub_recipe.has_flags) for line in lines)
@@ -417,10 +441,12 @@ def _line_view(
     units: DisplayPreference,
     ingredient: Ingredient | None,
     region: Region | None,
+    kitchen: Region | None,
     sub_recipe: SubRecipeView | None,
     flags: list[FlagReason],
 ) -> LineView:
     text, note, weight_text = _line_amount(line, units, ingredient, region)
+    tag = None if ingredient is None else region_tag(line, ingredient, region, kitchen)
     return LineView(
         id=line.id,
         group_label=line.group_label,
@@ -434,9 +460,31 @@ def _line_view(
         optional=line.optional,
         prep_note=line.prep_note,
         note=note,
+        region_tag=tag,
+        translation=_translation(line, units, ingredient, region, kitchen, text, weight_text),
         flags=flags,
         sub_recipe=sub_recipe,
     )
+
+
+def _translation(
+    line: IngredientLine,
+    units: DisplayPreference,
+    ingredient: Ingredient | None,
+    region: Region | None,
+    kitchen: Region | None,
+    text: str | None,
+    weight_text: str | None,
+) -> TranslationView | None:
+    """The line in the kitchen's own eggs, under metric weight only; its grams are those already shown."""
+    if units is not DisplayPreference.METRIC_WEIGHT or ingredient is None:
+        return None
+    found = translate_line(line, ingredient, region, kitchen)
+    # The recipe's grams: beside the count of a counted line, or the amount itself of a line in grams.
+    grams = weight_text or text
+    if found is None or grams is None:
+        return None
+    return TranslationView(count=found.count, item_size=found.size.value, weight_text=grams)
 
 
 def _yield_text(recipe: Recipe) -> str | None:

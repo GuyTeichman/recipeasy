@@ -17,6 +17,8 @@ function line(fields: Partial<LineView> & Pick<LineView, 'id' | 'name'>): LineVi
     optional: false,
     prep_note: null,
     note: null,
+    region_tag: null,
+    translation: null,
     flags: [],
     sub_recipe: null,
     ...fields,
@@ -293,6 +295,61 @@ describe('recipe view', () => {
       '2 Egg yolk (34 g), beaten',
       '150 g Egg white', // typed in grams: no brackets
     ]);
+  });
+
+  it("shows a translated line as the kitchen's own eggs, the original on tap", async () => {
+    stubView(() => ({
+      ...biscuits(),
+      lines: [
+        line({
+          id: 'egg',
+          name: 'Egg',
+          text: '3',
+          weight_text: '150 g',
+          item_size: 'l',
+          region_tag: 'us',
+          translation: { count: 3, item_size: 'm', weight_text: '150 g' },
+        }),
+        line({
+          id: 'grams',
+          name: 'Egg',
+          text: '300 g',
+          translation: { count: 5, item_size: 'l', weight_text: '300 g' },
+        }),
+        line({
+          id: 'xl',
+          name: 'Egg',
+          text: '2',
+          weight_text: '112 g',
+          item_size: 'xl',
+          region_tag: 'us',
+        }),
+      ],
+    }));
+    renderApp('/recipes/r1');
+
+    const ingredients = await screen.findByRole('region', { name: 'Ingredients' });
+    const lines = within(ingredients).getAllByRole('listitem');
+    const [first, second] = [lines[0]!, lines[1]!];
+    expect(lines.map((li) => li.textContent)).toEqual([
+      '≈ 3 medium Egg (150 g)',
+      '≈ 5 large Egg (300 g)',
+      // No whole count fits: as entered, saying whose eggs these are.
+      '2 extra large (US) Egg (112 g)',
+    ]);
+
+    // Hover shows the original; a tap (or Enter) shows it in the line, for touch and keyboard.
+    const translated = within(first).getByRole('button', { name: /3 medium/ });
+    expect(translated).toHaveAttribute('title', 'Recipe says: 3 large (US) Egg');
+    expect(translated).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(translated);
+    expect(translated).toHaveAttribute('aria-expanded', 'true');
+    expect(first).toHaveTextContent('Recipe says: 3 large (US) Egg');
+    fireEvent.click(translated);
+    expect(first).not.toHaveTextContent('Recipe says');
+
+    fireEvent.click(within(second).getByRole('button', { name: /5 large/ }));
+    expect(lines[1]).toHaveTextContent('Recipe says: 300 g Egg');
   });
 
   it('shows the steps in order with their time and heat, and the metadata', async () => {

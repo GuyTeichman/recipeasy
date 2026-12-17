@@ -23,6 +23,8 @@ function line(fields: Partial<LineView> & Pick<LineView, 'id' | 'name'>): LineVi
     optional: false,
     prep_note: null,
     note: null,
+    region_tag: null,
+    translation: null,
     flags: [],
     sub_recipe: null,
     ...fields,

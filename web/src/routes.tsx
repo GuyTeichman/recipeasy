@@ -5,6 +5,7 @@ import { EditRecipePage, NewRecipePage } from './pages/RecipeEditPages';
 import { RecipeListPage } from './pages/RecipeListPage';
 import { RecipeMatrixPage } from './pages/RecipeMatrixPage';
 import { RecipeViewPage } from './pages/RecipeViewPage';
+import { SettingsPage } from './pages/SettingsPage';
 import { EditVariantPage, NewVariantPage } from './pages/VariantEditPages';
 
 /** Every page of the app. Shared by the browser router (main.tsx) and the tests' memory router. */
@@ -15,6 +16,7 @@ export const routes: RouteObject[] = [
     children: [
       { index: true, element: <RecipeListPage /> },
       { path: 'matrix', element: <RecipeMatrixPage /> },
+      { path: 'settings', element: <SettingsPage /> },
       { path: 'recipes/new', element: <NewRecipePage /> },
       { path: 'recipes/:recipeId', element: <RecipeViewPage /> },
       { path: 'recipes/:recipeId/edit', element: <EditRecipePage /> },

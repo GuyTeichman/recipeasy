@@ -107,6 +107,8 @@ function lineView(id: string, name: string, text: string): LineView {
     optional: false,
     prep_note: null,
     note: null,
+    region_tag: null,
+    translation: null,
     flags: [],
     sub_recipe: null,
   };
