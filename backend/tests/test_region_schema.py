@@ -314,3 +314,69 @@ def test_0009_leaves_ingredients_without_regional_weights_alone(tmp_path):
     assert dict(catalogue.get_ingredient(conn, quail).item_weights) == {(ItemSize.EACH, None): ItemWeight(9.0, 'mine')}
     assert stored_line(conn, line) == ('12', 12.0, None, None, 108.0, 'g', quail)
     conn.close()
+
+
+def test_0009_keeps_every_child_row_of_a_populated_version_8_database(tmp_path):
+    # The runner migrates with foreign keys off: the weight table rebuild and the recipe columns must neither
+    # lose nor orphan a child row, and the runner's foreign_key_check must pass at the end.
+    conn = migrated_to_version_8(tmp_path)
+    duck = new_id()
+    conn.execute("INSERT INTO ingredient (id, name, name_key) VALUES (?, 'Duck egg', 'duck egg')", (duck,))
+    conn.execute("INSERT INTO ingredient_alias (alias_key, alias, ingredient_id) VALUES ('duck', 'duck', ?)", (duck,))
+    conn.execute(
+        "INSERT INTO ingredient_item_weight (ingredient_id, size, weight_g, source) VALUES (?, 'l', 70, 'mine')",
+        (duck,),
+    )
+    conn.execute("INSERT INTO flag (key, label) VALUES ('egg', 'Egg')")
+    conn.execute("INSERT INTO ingredient_flag (ingredient_id, flag, value) VALUES (?, 'egg', 'yes')", (EGG,))
+    cake = insert_recipe(conn, 'Sponge')
+    custard = insert_recipe(conn, 'Custard')
+    eggs = insert_line(conn, cake, 0, EGG, 3, None, 'l', 150.0)
+    insert_line(conn, cake, 1, duck, 2, None, 'l', 140.0)
+    conn.execute(
+        'INSERT INTO ingredient_line (id, recipe_id, position, quantity, unit, sub_recipe_id) '
+        "VALUES (?, ?, 2, 1, 'x', ?)",
+        (new_id(), cake, custard),
+    )
+    insert_line(conn, custard, 0, YOLK, 4, None, None, 68.0)
+    step = new_id()
+    conn.execute("INSERT INTO step (id, recipe_id, position, text) VALUES (?, ?, 0, 'Whisk.')", (step, cake))
+    conn.execute(
+        'INSERT INTO step_input (recipe_id, step_id, line_id, portion_kind, portion_value) VALUES (?, ?, ?, ?, ?)',
+        (cake, step, eggs, 'fraction', 0.5),
+    )
+    conn.execute(
+        "INSERT INTO step_photo (id, step_id, position, path) VALUES (?, ?, 0, 'photos/whisk.jpg')", (new_id(), step)
+    )
+    tag = new_id()
+    conn.execute("INSERT INTO tag (id, name, name_key, kind) VALUES (?, 'Cake', 'cake', 'type')", (tag,))
+    conn.execute('INSERT INTO recipe_tag (recipe_id, tag_id) VALUES (?, ?)', (cake, tag))
+    conn.execute(
+        'INSERT INTO variant (id, base_recipe_id, name, name_key, format_version, operations) '
+        "VALUES (?, ?, 'Rich', 'rich', 1, '[]')",
+        (new_id(), cake),
+    )
+    tables = [
+        'recipe', 'ingredient', 'ingredient_alias', 'ingredient_flag', 'ingredient_line', 'step', 'step_input',
+        'step_photo', 'tag', 'recipe_tag', 'variant', 'ingredient_category',
+    ]  # fmt: skip
+    before = {table: conn.execute(f'SELECT count(*) FROM {table}').fetchone()[0] for table in tables}
+    weights_before = conn.execute('SELECT count(*) FROM ingredient_item_weight').fetchone()[0]
+    assert conn.execute('PRAGMA foreign_key_check').fetchall() == []
+
+    assert db.migrate(conn)[:1] == [9]
+
+    assert conn.execute('PRAGMA foreign_key_check').fetchall() == []
+    assert {table: conn.execute(f'SELECT count(*) FROM {table}').fetchone()[0] for table in tables} == before
+    # Every old weight row is kept, plus the six EU rows (egg M and L, white and yolk M and L).
+    assert conn.execute('SELECT count(*) FROM ingredient_item_weight').fetchone()[0] == weights_before + 6
+    assert dict(catalogue.get_ingredient(conn, duck).item_weights) == {(L, None): ItemWeight(70.0, 'mine')}
+    # Deleting an ingredient still cascades to its weights in the rebuilt table.
+    conn.execute('DELETE FROM ingredient_line WHERE ingredient_id = ?', (duck,))
+    conn.execute('DELETE FROM ingredient WHERE id = ?', (duck,))
+    left = conn.execute('SELECT count(*) FROM ingredient_item_weight WHERE ingredient_id = ?', (duck,)).fetchone()
+    assert left[0] == 0
+    loaded = recipe_repo.get_recipe(conn, cake)
+    assert [line.ingredient_id for line in loaded.lines] == [EGG, None]
+    assert (loaded.region, loaded.region_inferred) == (None, False)
+    conn.close()
