@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LineView, RecipeView, StepView } from '../api/generated/recipeasy.schemas';
 import { UNIT_PREFERENCE_KEY } from '../recipe/useUnitPreference';
+import { fakeApi } from '../test/fakeApi';
 import { renderApp, requestedUrls, stubApi, withoutVariants } from '../test/render';
 
 function line(fields: Partial<LineView> & Pick<LineView, 'id' | 'name'>): LineView {
@@ -16,6 +17,8 @@ function line(fields: Partial<LineView> & Pick<LineView, 'id' | 'name'>): LineVi
     optional: false,
     prep_note: null,
     note: null,
+    region_tag: null,
+    translation: null,
     flags: [],
     sub_recipe: null,
     ...fields,
@@ -46,6 +49,9 @@ function biscuits(): RecipeView {
     photo_url: null,
     source: 'https://example.com/biscuits',
     notes: 'Keeps a week.',
+    region: 'eu',
+    region_inferred: false,
+    region_suggestion: { region: 'eu', clues: [{ region: 'eu', text: 'grams', weak: false }] },
     tags: [{ id: 't1', name: 'Biscuit', kind: 'type' }],
     derived_tags: null,
     flags: [],
@@ -289,6 +295,61 @@ describe('recipe view', () => {
       '2 Egg yolk (34 g), beaten',
       '150 g Egg white', // typed in grams: no brackets
     ]);
+  });
+
+  it("shows a translated line as the kitchen's own eggs, the original on tap", async () => {
+    stubView(() => ({
+      ...biscuits(),
+      lines: [
+        line({
+          id: 'egg',
+          name: 'Egg',
+          text: '3',
+          weight_text: '150 g',
+          item_size: 'l',
+          region_tag: 'us',
+          translation: { count: 3, item_size: 'm', weight_text: '150 g' },
+        }),
+        line({
+          id: 'grams',
+          name: 'Egg',
+          text: '300 g',
+          translation: { count: 5, item_size: 'l', weight_text: '300 g' },
+        }),
+        line({
+          id: 'xl',
+          name: 'Egg',
+          text: '2',
+          weight_text: '112 g',
+          item_size: 'xl',
+          region_tag: 'us',
+        }),
+      ],
+    }));
+    renderApp('/recipes/r1');
+
+    const ingredients = await screen.findByRole('region', { name: 'Ingredients' });
+    const lines = within(ingredients).getAllByRole('listitem');
+    const [first, second] = [lines[0]!, lines[1]!];
+    expect(lines.map((li) => li.textContent)).toEqual([
+      '≈ 3 medium Egg (150 g)',
+      '≈ 5 large Egg (300 g)',
+      // No whole count fits: as entered, saying whose eggs these are.
+      '2 extra large (US) Egg (112 g)',
+    ]);
+
+    // Hover shows the original; a tap (or Enter) shows it in the line, for touch and keyboard.
+    const translated = within(first).getByRole('button', { name: /3 medium/ });
+    expect(translated).toHaveAttribute('title', 'Recipe says: 3 large (US) Egg');
+    expect(translated).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(translated);
+    expect(translated).toHaveAttribute('aria-expanded', 'true');
+    expect(first).toHaveTextContent('Recipe says: 3 large (US) Egg');
+    fireEvent.click(translated);
+    expect(first).not.toHaveTextContent('Recipe says');
+
+    fireEvent.click(within(second).getByRole('button', { name: /5 large/ }));
+    expect(lines[1]).toHaveTextContent('Recipe says: 300 g Egg');
   });
 
   it('shows the steps in order with their time and heat, and the metadata', async () => {
@@ -613,5 +674,161 @@ describe('recipe view', () => {
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Thyme cream' }),
     ).toBeInTheDocument();
+  });
+});
+
+describe('recipe view: region', () => {
+  const cups = { region: 'us', text: 'cups', weak: false } as const;
+  const fahrenheit = { region: 'us', text: '°F', weak: false } as const;
+  const grams = { region: 'eu', text: 'grams', weak: false } as const;
+
+  /** The biscuits with their region unknown, their eggs weighed by region, and what the text suggests. */
+  function unknownRegion(suggestion: RecipeView['region_suggestion']): RecipeView {
+    const base = biscuits();
+    return {
+      ...base,
+      region: null,
+      region_inferred: false,
+      region_suggestion: suggestion,
+      lines: base.lines.map((l) =>
+        l.id === 'egg' ? { ...l, text: '2', note: 'region_unknown' } : l,
+      ),
+    };
+  }
+
+  /** A fake API showing `view` until the region is set, then the view the PUT made. */
+  function serve(view: RecipeView, after: RecipeView = view) {
+    let current = view;
+    return fakeApi({
+      'GET /api/recipes/r1/view': () => [200, current],
+      'GET /api/recipes/r1/variants': () => [200, []],
+      'PUT /api/recipes/r1/region': () => {
+        current = after;
+        return [200, { id: 'r1' }];
+      },
+    });
+  }
+
+  it('flags an unknown region when a line’s weight depends on it, and sets the suggested one in one tap', async () => {
+    const set = {
+      ...biscuits(),
+      region: 'us' as const,
+      region_suggestion: { region: 'us' as const, clues: [cups] },
+    };
+    const calls = serve(unknownRegion({ region: 'us', clues: [cups, fahrenheit] }), set);
+    renderApp('/recipes/r1');
+
+    const flag = await screen.findByRole('region', { name: 'Region unknown' });
+    expect(flag).toHaveTextContent(
+      'Egg sizes weigh differently in US and EU/UK recipes, so 1 line is shown as typed.',
+    );
+    expect(flag).toHaveTextContent('Looks US: cups, °F.');
+    const egg = within(screen.getByRole('region', { name: 'Ingredients' }))
+      .getByText('Duck egg')
+      .closest('li')!;
+    expect(egg).toHaveTextContent("Weight depends on the recipe's region: shown as entered");
+
+    fireEvent.click(within(flag).getByRole('button', { name: 'Set US' }));
+
+    await waitFor(() =>
+      expect(calls).toContainEqual({
+        method: 'PUT',
+        path: '/api/recipes/r1/region',
+        body: { region: 'us' },
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole('region', { name: 'Region unknown' })).not.toBeInTheDocument(),
+    );
+  });
+
+  it('offers both regions, the suggested one first', async () => {
+    serve(unknownRegion({ region: 'us', clues: [cups] }));
+    renderApp('/recipes/r1');
+    const flag = await screen.findByRole('region', { name: 'Region unknown' });
+    expect(
+      within(flag)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['Set US', 'Set EU/UK']);
+  });
+
+  it('says why there is no suggestion when the clues disagree', async () => {
+    serve(unknownRegion({ region: null, clues: [cups, grams] }));
+    renderApp('/recipes/r1');
+    const flag = await screen.findByRole('region', { name: 'Region unknown' });
+    expect(flag).toHaveTextContent('Its clues disagree: cups (US), grams (EU/UK).');
+    expect(
+      within(flag)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['Set US', 'Set EU/UK']);
+  });
+
+  it('says when the recipe gives no clue', async () => {
+    serve(unknownRegion({ region: null, clues: [] }));
+    renderApp('/recipes/r1');
+    const flag = await screen.findByRole('region', { name: 'Region unknown' });
+    expect(flag).toHaveTextContent('Nothing in it says where it is from.');
+  });
+
+  it('does not nag about a region no line depends on', async () => {
+    serve({ ...biscuits(), region: null, region_suggestion: { region: null, clues: [] } });
+    renderApp('/recipes/r1');
+    await screen.findByRole('heading', { name: 'Lemon-thyme biscuits' });
+    expect(screen.queryByRole('region', { name: 'Region unknown' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Region')).not.toBeInTheDocument();
+  });
+
+  it('shows an inferred region as inferred, to confirm or change in one tap', async () => {
+    const inferred = {
+      ...biscuits(),
+      region: 'us' as const,
+      region_inferred: true,
+      region_suggestion: { region: 'us' as const, clues: [cups, fahrenheit] },
+    };
+    const calls = serve(inferred, { ...inferred, region_inferred: false });
+    renderApp('/recipes/r1');
+
+    const region = (await screen.findByText('Region')).closest('div')!;
+    expect(region).toHaveTextContent('US, inferred from cups, °F');
+    expect(
+      within(region)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['Confirm US', 'Change to EU/UK']);
+    fireEvent.click(within(region).getByRole('button', { name: 'Change to EU/UK' }));
+
+    await waitFor(() =>
+      expect(calls).toContainEqual({
+        method: 'PUT',
+        path: '/api/recipes/r1/region',
+        body: { region: 'eu' },
+      }),
+    );
+  });
+
+  it('shows a region the cook set plainly', async () => {
+    serve(biscuits());
+    renderApp('/recipes/r1');
+    const region = (await screen.findByText('Region')).closest('div')!;
+    expect(region).toHaveTextContent('EU/UK');
+    expect(within(region).queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('says so when setting the region fails, and keeps the flag', async () => {
+    fakeApi({
+      'GET /api/recipes/r1/view': () => [200, unknownRegion({ region: 'us', clues: [cups] })],
+      'GET /api/recipes/r1/variants': () => [200, []],
+      'PUT /api/recipes/r1/region': () => [500, { detail: 'boom' }],
+    });
+    renderApp('/recipes/r1');
+    const flag = await screen.findByRole('region', { name: 'Region unknown' });
+
+    fireEvent.click(within(flag).getByRole('button', { name: 'Set EU/UK' }));
+
+    expect(await within(flag).findByRole('alert')).toHaveTextContent(
+      'Could not set the region. Check that the server is running, then try again.',
+    );
   });
 });

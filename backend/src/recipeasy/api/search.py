@@ -1,13 +1,16 @@
-"""Full-text search (#36): `GET /api/search`, ranked hits over every resolved base recipe and variant."""
+"""Search (#36, #37): `GET /api/search`, ranked hits over every resolved base recipe and variant, filtered."""
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query
+from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, Field
 
 from recipeasy.api.deps import Connection
 from recipeasy.api.derived_tags import DerivedTagsOut
-from recipeasy.api.recipes import TagOut
+from recipeasy.api.recipes import MAX_DURATION_S, TagOut
+from recipeasy.domain.derived_tags import TAG_KEYS
+from recipeasy.domain.errors import InvalidFieldError
 from recipeasy.domain.resolved import Problem
 from recipeasy.repositories import search as repo
 
@@ -15,6 +18,19 @@ router = APIRouter(prefix='/api', tags=['search'])
 
 MAX_QUERY = 200
 """Longest query accepted; far more than anyone types into a search box, and it bounds the work."""
+
+MAX_VALUES = 50
+"""Most values one filter takes; more than anyone picks, and it bounds the work."""
+
+DerivedTagKey = Literal[TAG_KEYS]  # type: ignore[valid-type]  # the keys are fixed at import
+
+# Ids are lowercase uuids, as the app mints them; anything else names nothing.
+_UUID = r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+Ids = list[Annotated[str, Field(pattern=_UUID)]]
+
+
+def _ids(description: str) -> object:
+    return Query(max_length=MAX_VALUES, description=description)
 
 
 class SearchHitOut(BaseModel):
@@ -64,9 +80,79 @@ def search_recipes(
             'points are ignored. Empty, or with no letters or digits: every recipe and variant, by title',
         ),
     ] = '',
+    tag: Annotated[Ids, _ids('Manual tag ids it must have, every one')] = [],  # noqa: B006 - FastAPI copies it
+    exclude_tag: Annotated[Ids, _ids('Manual tag ids it must not have, any of them')] = [],  # noqa: B006
+    derived: Annotated[
+        list[DerivedTagKey],
+        Query(
+            max_length=MAX_VALUES,
+            description='Derived tags that must each read yes; unknown never matches, nor does a recipe whose '
+            'derived tags are hidden',
+        ),
+    ] = [],  # noqa: B006
+    ingredient: Annotated[
+        Ids, _ids('Ingredient ids it must use, every one, anywhere in its tree (optional lines count)')
+    ] = [],  # noqa: B006
+    exclude_ingredient: Annotated[
+        Ids,
+        _ids(
+            'Ingredient ids it must not use anywhere in its tree, optional lines included. A recipe whose derived '
+            'tags are hidden (a patch in its tree needs review) never passes: its contents are uncertain'
+        ),
+    ] = [],  # noqa: B006
+    category: Annotated[
+        Ids, _ids('Ingredient category ids: for each, it uses an ingredient in it or in a category under it')
+    ] = [],  # noqa: B006
+    exclude_category: Annotated[
+        Ids, _ids('Ingredient category ids: it uses no ingredient in any of them or under them, as for exclusions')
+    ] = [],  # noqa: B006
+    # The limits are typed int, not int | None, so the schema offers no null: a client omits one for no limit.
+    max_work_time_s: Annotated[
+        int, Query(ge=0, le=MAX_DURATION_S, description='Work time at most this; none recorded never passes')
+    ] = None,
+    max_total_time_s: Annotated[
+        int, Query(ge=0, le=MAX_DURATION_S, description='Total time at most this; none recorded never passes')
+    ] = None,
+    max_complexity: Annotated[
+        int, Query(ge=1, le=10, description='Complexity at most this; none recorded never passes')
+    ] = None,  # type: ignore[assignment]
 ) -> list[SearchHitOut]:
     """Search every base recipe and variant by title, tags, ingredients (through sub-recipes), notes and steps.
 
-    Best matches first, weighted towards title matches, then tags, ingredients, and notes or steps.
+    Best matches first, weighted towards title matches, then tags, ingredients, and notes or steps. The filters
+    narrow the hits, with or without words; a recipe that could not be resolved matches none of them. 422 for an
+    id that names nothing.
     """
-    return [SearchHitOut.from_domain(hit) for hit in repo.search(conn, q)]
+    filters = repo.Filters(
+        tags=tuple(tag),
+        exclude_tags=tuple(exclude_tag),
+        derived=tuple(derived),
+        ingredients=tuple(ingredient),
+        exclude_ingredients=tuple(exclude_ingredient),
+        categories=tuple(category),
+        exclude_categories=tuple(exclude_category),
+        max_work_time_s=max_work_time_s,
+        max_total_time_s=max_total_time_s,
+        max_complexity=max_complexity,
+    )
+    try:
+        hits = repo.search(conn, q, filters)
+    except InvalidFieldError as exc:
+        # A query parameter, not a body field: the same shape as FastAPI's own errors, located in the query.
+        name, *rest = exc.loc
+        raise RequestValidationError(
+            [{'type': 'value_error', 'loc': ('query', _PARAMETERS[name], *rest), 'msg': exc.message, 'input': None}]
+        ) from exc
+    return [SearchHitOut.from_domain(hit) for hit in hits]
+
+
+# The query parameter each `Filters` field comes from.
+_PARAMETERS = {
+    'tags': 'tag',
+    'exclude_tags': 'exclude_tag',
+    'derived': 'derived',
+    'ingredients': 'ingredient',
+    'exclude_ingredients': 'exclude_ingredient',
+    'categories': 'category',
+    'exclude_categories': 'exclude_category',
+}

@@ -4,6 +4,7 @@ from fastapi import FastAPI
 
 from recipeasy import db, photos
 from recipeasy.api import catalogue, derived_tags, recipe_view, recipes, search, units, variants
+from recipeasy.api import settings as settings_api
 from recipeasy.api.errors import install_error_handlers
 from recipeasy.config import Settings
 from recipeasy.repositories import recipes as recipes_repo
@@ -45,6 +46,7 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
     app.include_router(variants.router)
     app.include_router(derived_tags.router)
     app.include_router(search.router)
+    app.include_router(settings_api.router)
     install_error_handlers(app)
 
     return app

@@ -1,6 +1,6 @@
 import { Link, NavLink, Outlet } from 'react-router';
 
-/** The frame around every page: the app name and the main sections, then the page. */
+/** The frame around every page: the app name, the main sections and the settings link, then the page. */
 export function Layout() {
   return (
     <>
@@ -15,6 +15,9 @@ export function Layout() {
           </NavLink>
           <NavLink to="/ingredients">Ingredients</NavLink>
         </nav>
+        <Link to="/settings" className="app-settings">
+          Settings
+        </Link>
       </header>
       <main className="page">
         <Outlet />

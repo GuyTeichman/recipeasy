@@ -28,11 +28,14 @@ import math
 import re
 import unicodedata
 from decimal import Decimal
+from typing import NamedTuple
 
 from recipeasy.domain.units import Dimension, Quantity, Unit, UnitError, convert, get_unit
 
 __all__ = [
+    'LeadingAmount',
     'QuantityTextError',
+    'leading_amount',
     'quantity_from_text',
     'quantity_text_problem',
     'range_low_end',
@@ -62,7 +65,8 @@ _LEADING_NUMBER = re.compile(rf'\s*({_NUMBER})')
 # reported as unreadable rather than passed as no range. A hyphen inside a word ("extra-large") is
 # not next to a number, and the hyphen of a mixed number ("1-1/2") is not a separator.
 _RANGE_LIKE = re.compile(rf'[\d{_FRACTIONS}]\s*{_SEPARATOR}|{_SEPARATOR}\s*[\d{_FRACTIONS}]')
-_MIXED_HYPHEN_RE = re.compile(_MIXED_HYPHEN)
+# Not starting inside a number: a search restarting at every digit of a long run is quadratic.
+_MIXED_HYPHEN_RE = re.compile(rf'(?<!\d){_MIXED_HYPHEN}')
 # A bracketed amount with a unit word: "(113 g)", "(113g)", "(4 fl. oz)". The unit is checked against
 # the unit table separately, so anything up to the closing bracket is taken as its name. The name ends
 # on a non-space, so it and the spaces before the bracket can never both take a run of spaces: an
@@ -138,6 +142,35 @@ def range_low_end(quantity_text: str | None) -> float | None:
         except (ValueError, ArithmeticError):
             return math.nan
     return math.nan if _RANGE_LIKE.search(_MIXED_HYPHEN_RE.sub(' ', quantity_text)) else None
+
+
+class LeadingAmount(NamedTuple):
+    """Where a text's leading number or range ends, and the unit word typed after a range's low end."""
+
+    end: int  # index just past the number, or the range's high end; trailing spaces not included
+    low_unit: str | None  # "g" in "250g-300g"; None for a single number or a range with no word there
+
+
+def leading_amount(text: str) -> LeadingAmount | None:
+    """The number or readable range the text starts with, as the save-time readers see it; None without one.
+
+    An import splits "2-3 cups flour" after "2-3" with it, so a line's quantity text is cut where
+    `quantity_from_text` stops reading. Whether the numbers themselves can be read is not checked.
+    """
+    if (match := _RANGE.match(text)) is not None:
+        # Between the two numbers: the low end's unit word, if any, then the separator, which ends it.
+        between = text[match.end(1) : match.start(2)].strip()
+        word = (between[:-2] if between.endswith('to') else between[:-1]).strip()
+        return LeadingAmount(_end_of(match, 2), word or None)
+    if (match := _LEADING_NUMBER.match(text)) is not None:
+        return LeadingAmount(_end_of(match, 1), None)
+    return None
+
+
+def _end_of(match: re.Match[str], group: int) -> int:
+    """Where a _NUMBER group ends without the spaces it may have taken after the number."""
+    number = match.group(group)
+    return match.end(group) - (len(number) - len(number.rstrip()))
 
 
 def scaled_low_end(quantity_text: str | None, quantity: float, scaled_by: float) -> float | None:

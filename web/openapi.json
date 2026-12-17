@@ -1036,6 +1036,79 @@
         }
       }
     },
+    "/api/recipes/{recipe_id}/region": {
+      "put": {
+        "tags": [
+          "recipes"
+        ],
+        "summary": "Set Recipe Region",
+        "description": "Set a recipe's region by hand (`region_inferred` false), and weigh its counted items in it again.\n\nEverything else is kept as stored. Confirming an inferred region is setting it to the same one.",
+        "operationId": "set_recipe_region",
+        "parameters": [
+          {
+            "name": "recipe_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Recipe Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegionIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecipeOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Name taken, entity in use, a cycle, or a stored row this version cannot read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/recipes/{recipe_id}/photo": {
       "put": {
         "tags": [
@@ -2346,7 +2419,7 @@
           "search"
         ],
         "summary": "Search Recipes",
-        "description": "Search every base recipe and variant by title, tags, ingredients (through sub-recipes), notes and steps.\n\nBest matches first, weighted towards title matches, then tags, ingredients, and notes or steps.",
+        "description": "Search every base recipe and variant by title, tags, ingredients (through sub-recipes), notes and steps.\n\nBest matches first, weighted towards title matches, then tags, ingredients, and notes or steps. The filters\nnarrow the hits, with or without words; a recipe that could not be resolved matches none of them. 422 for an\nid that names nothing.",
         "operationId": "search_recipes",
         "parameters": [
           {
@@ -2361,6 +2434,181 @@
               "title": "Q"
             },
             "description": "Words to find, each as the start of a word, all of them; accents, case and Hebrew vowel points are ignored. Empty, or with no letters or digits: every recipe and variant, by title"
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "maxItems": 50,
+              "description": "Manual tag ids it must have, every one",
+              "default": [],
+              "title": "Tag"
+            },
+            "description": "Manual tag ids it must have, every one"
+          },
+          {
+            "name": "exclude_tag",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "maxItems": 50,
+              "description": "Manual tag ids it must not have, any of them",
+              "default": [],
+              "title": "Exclude Tag"
+            },
+            "description": "Manual tag ids it must not have, any of them"
+          },
+          {
+            "name": "derived",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "vegetarian",
+                  "pescatarian",
+                  "vegan",
+                  "gluten_free",
+                  "dairy_free",
+                  "egg_free",
+                  "peanut_free",
+                  "tree_nut_free",
+                  "soy_free",
+                  "sesame_free",
+                  "fish_free",
+                  "shellfish_free",
+                  "alcohol_free",
+                  "kosher",
+                  "kosher_for_passover",
+                  "halal"
+                ],
+                "type": "string"
+              },
+              "maxItems": 50,
+              "description": "Derived tags that must each read yes; unknown never matches, nor does a recipe whose derived tags are hidden",
+              "default": [],
+              "title": "Derived"
+            },
+            "description": "Derived tags that must each read yes; unknown never matches, nor does a recipe whose derived tags are hidden"
+          },
+          {
+            "name": "ingredient",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "maxItems": 50,
+              "description": "Ingredient ids it must use, every one, anywhere in its tree (optional lines count)",
+              "default": [],
+              "title": "Ingredient"
+            },
+            "description": "Ingredient ids it must use, every one, anywhere in its tree (optional lines count)"
+          },
+          {
+            "name": "exclude_ingredient",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "maxItems": 50,
+              "description": "Ingredient ids it must not use anywhere in its tree, optional lines included. A recipe whose derived tags are hidden (a patch in its tree needs review) never passes: its contents are uncertain",
+              "default": [],
+              "title": "Exclude Ingredient"
+            },
+            "description": "Ingredient ids it must not use anywhere in its tree, optional lines included. A recipe whose derived tags are hidden (a patch in its tree needs review) never passes: its contents are uncertain"
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "maxItems": 50,
+              "description": "Ingredient category ids: for each, it uses an ingredient in it or in a category under it",
+              "default": [],
+              "title": "Category"
+            },
+            "description": "Ingredient category ids: for each, it uses an ingredient in it or in a category under it"
+          },
+          {
+            "name": "exclude_category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "maxItems": 50,
+              "description": "Ingredient category ids: it uses no ingredient in any of them or under them, as for exclusions",
+              "default": [],
+              "title": "Exclude Category"
+            },
+            "description": "Ingredient category ids: it uses no ingredient in any of them or under them, as for exclusions"
+          },
+          {
+            "name": "max_work_time_s",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 31622400,
+              "minimum": 0,
+              "description": "Work time at most this; none recorded never passes",
+              "title": "Max Work Time S"
+            },
+            "description": "Work time at most this; none recorded never passes"
+          },
+          {
+            "name": "max_total_time_s",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 31622400,
+              "minimum": 0,
+              "description": "Total time at most this; none recorded never passes",
+              "title": "Max Total Time S"
+            },
+            "description": "Total time at most this; none recorded never passes"
+          },
+          {
+            "name": "max_complexity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 10,
+              "minimum": 1,
+              "description": "Complexity at most this; none recorded never passes",
+              "title": "Max Complexity"
+            },
+            "description": "Complexity at most this; none recorded never passes"
           }
         ],
         "responses": {
@@ -2374,6 +2622,68 @@
                     "$ref": "#/components/schemas/SearchHitOut"
                   },
                   "title": "Response Search Recipes"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/settings/kitchen-region": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Get Kitchen Region Setting",
+        "description": "Read the kitchen region.",
+        "operationId": "get_kitchen_region_setting",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KitchenRegionSetting"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Put Kitchen Region Setting",
+        "description": "Set or clear the kitchen region; it changes only how recipes are shown, never what is stored.",
+        "operationId": "put_kitchen_region_setting",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KitchenRegionSetting"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KitchenRegionSetting"
                 }
               }
             }
@@ -3290,6 +3600,33 @@
         "title": "ItemWeightModel",
         "description": "The weight of one item of a size, and where the figure came from."
       },
+      "KitchenRegionSetting": {
+        "properties": {
+          "region": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "us",
+                  "eu"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region",
+            "description": "'us' or 'eu' (EU/UK); null for unset. Display only: under metric weight, egg lines show as the kitchen's own eggs when a whole count is within 5 % ('≈ 3 medium')"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "region"
+        ],
+        "title": "KitchenRegionSetting",
+        "description": "The region of the eggs the cook buys; null when unset, and then nothing is translated."
+      },
       "KitniyotSetting": {
         "properties": {
           "on": {
@@ -4005,6 +4342,33 @@
             ],
             "description": "Why the amount is not in the chosen units, or lost its range"
           },
+          "region_tag": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "us",
+                  "eu"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region Tag",
+            "description": "The region a count's size means, set only when a kitchen region is set and differs from it: show it after the size ('2 extra large (US) Egg'). Null for grams, the kitchen's own eggs, or no kitchen"
+          },
+          "translation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TranslationView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Under metric weight with a kitchen region set: the line as the kitchen's own items, to show instead of `text` (the original, then shown on hover or tap). Null when it stays as entered"
+          },
           "flags": {
             "items": {
               "$ref": "#/components/schemas/FlagReason"
@@ -4038,6 +4402,8 @@
           "optional",
           "prep_note",
           "note",
+          "region_tag",
+          "translation",
           "flags",
           "sub_recipe"
         ],
@@ -4732,7 +5098,7 @@
           "region_inferred": {
             "type": "boolean",
             "title": "Region Inferred",
-            "description": "True when the app inferred `region` from the recipe; false when the cook set it",
+            "description": "True when the app inferred `region` from the recipe; false when the cook set it. Sent true with a null `region`, it asks the app to infer it on save from the lines' units and the steps' oven temperatures (cups, °F: US; grams, millilitres, °C: EU/UK); it stays null, still marked inferred, when they disagree or say nothing. A region sent with it is stored as sent",
             "default": false
           },
           "lines": {
@@ -4919,7 +5285,7 @@
           "region_inferred": {
             "type": "boolean",
             "title": "Region Inferred",
-            "description": "True when the app inferred `region` from the recipe; false when the cook set it"
+            "description": "True when the app inferred `region` from the recipe; false when the cook set it. Sent true with a null `region`, it asks the app to infer it on save from the lines' units and the steps' oven temperatures (cups, °F: US; grams, millilitres, °C: EU/UK); it stays null, still marked inferred, when they disagree or say nothing. A region sent with it is stored as sent"
           },
           "photo_url": {
             "anyOf": [
@@ -5203,7 +5569,7 @@
           "region_inferred": {
             "type": "boolean",
             "title": "Region Inferred",
-            "description": "True when the app inferred `region` from the recipe; false when the cook set it"
+            "description": "True when the app inferred `region` from the recipe; false when the cook set it. Sent true with a null `region`, it asks the app to infer it on save from the lines' units and the steps' oven temperatures (cups, °F: US; grams, millilitres, °C: EU/UK); it stays null, still marked inferred, when they disagree or say nothing. A region sent with it is stored as sent"
           },
           "lines": {
             "items": {
@@ -5407,7 +5773,7 @@
           "region_inferred": {
             "type": "boolean",
             "title": "Region Inferred",
-            "description": "True when the app inferred `region` from the recipe; false when the cook set it"
+            "description": "True when the app inferred `region` from the recipe; false when the cook set it. Sent true with a null `region`, it asks the app to infer it on save from the lines' units and the steps' oven temperatures (cups, °F: US; grams, millilitres, °C: EU/UK); it stays null, still marked inferred, when they disagree or say nothing. A region sent with it is stored as sent"
           },
           "photo_url": {
             "anyOf": [
@@ -5675,6 +6041,31 @@
             ],
             "title": "Notes"
           },
+          "region": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "us",
+                  "eu"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region",
+            "description": "Where the recipe's text comes from, which says what its item sizes mean (a US large egg is 50 g, an EU one 60 g): 'us', or 'eu' (EU and UK). Null when unknown: counted items whose weight depends on it then have no grams"
+          },
+          "region_inferred": {
+            "type": "boolean",
+            "title": "Region Inferred",
+            "description": "True when the app inferred `region`; false when the cook set it"
+          },
+          "region_suggestion": {
+            "$ref": "#/components/schemas/RegionSuggestionOut",
+            "description": "What the recipe's own lines and steps suggest its region is (a variant's: its base's), for a cook to confirm or set it; lines weighed by region have the note 'region_unknown' while it is null"
+          },
           "tags": {
             "items": {
               "$ref": "#/components/schemas/TagOut"
@@ -5739,6 +6130,9 @@
           "photo_url",
           "source",
           "notes",
+          "region",
+          "region_inferred",
+          "region_suggestion",
           "tags",
           "derived_tags",
           "flags",
@@ -5747,6 +6141,91 @@
         ],
         "title": "RecipeView",
         "description": "A recipe scaled by `factor`, its lines shown in `units`, every scaling flag beside what it is about."
+      },
+      "RegionClueOut": {
+        "properties": {
+          "region": {
+            "type": "string",
+            "enum": [
+              "us",
+              "eu"
+            ],
+            "title": "Region"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text",
+            "description": "As a cook would say it: 'cups', '°F', 'grams', 'caster sugar'"
+          },
+          "weak": {
+            "type": "boolean",
+            "title": "Weak",
+            "description": "An ingredient name only one region uses, rather than a unit or a temperature"
+          }
+        },
+        "type": "object",
+        "required": [
+          "region",
+          "text",
+          "weak"
+        ],
+        "title": "RegionClueOut",
+        "description": "Something in a recipe's text that points to a region."
+      },
+      "RegionIn": {
+        "properties": {
+          "region": {
+            "type": "string",
+            "enum": [
+              "us",
+              "eu"
+            ],
+            "title": "Region",
+            "description": "'us', or 'eu' (EU and UK)"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "region"
+        ],
+        "title": "RegionIn",
+        "description": "A recipe's region, set by the cook."
+      },
+      "RegionSuggestionOut": {
+        "properties": {
+          "region": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "us",
+                  "eu"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region",
+            "description": "Null when the clues disagree or there are none: never a default"
+          },
+          "clues": {
+            "items": {
+              "$ref": "#/components/schemas/RegionClueOut"
+            },
+            "type": "array",
+            "title": "Clues",
+            "description": "With a region, the clues it rests on; without one, every clue found, to say why"
+          }
+        },
+        "type": "object",
+        "required": [
+          "region",
+          "clues"
+        ],
+        "title": "RegionSuggestionOut",
+        "description": "The region a recipe's text points to, worked out now, and why."
       },
       "RemoveLine": {
         "properties": {
@@ -7116,6 +7595,39 @@
         "title": "TagOut",
         "description": "A stored manual tag."
       },
+      "TranslationView": {
+        "properties": {
+          "count": {
+            "type": "integer",
+            "title": "Count",
+            "description": "A whole count of the kitchen region's items, within 5 % of the recipe's grams"
+          },
+          "item_size": {
+            "type": "string",
+            "enum": [
+              "each",
+              "s",
+              "m",
+              "l",
+              "xl"
+            ],
+            "title": "Item Size"
+          },
+          "weight_text": {
+            "type": "string",
+            "title": "Weight Text",
+            "description": "The recipe's own grams, to show in brackets ('150 g')"
+          }
+        },
+        "type": "object",
+        "required": [
+          "count",
+          "item_size",
+          "weight_text"
+        ],
+        "title": "TranslationView",
+        "description": "A line in the cook's own eggs: show '≈ 3 medium Egg (150 g)', the original on hover or tap."
+      },
       "UnitOut": {
         "properties": {
           "name": {
@@ -7779,6 +8291,31 @@
             ],
             "title": "Notes"
           },
+          "region": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "us",
+                  "eu"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region",
+            "description": "Where the recipe's text comes from, which says what its item sizes mean (a US large egg is 50 g, an EU one 60 g): 'us', or 'eu' (EU and UK). Null when unknown: counted items whose weight depends on it then have no grams"
+          },
+          "region_inferred": {
+            "type": "boolean",
+            "title": "Region Inferred",
+            "description": "True when the app inferred `region`; false when the cook set it"
+          },
+          "region_suggestion": {
+            "$ref": "#/components/schemas/RegionSuggestionOut",
+            "description": "What the recipe's own lines and steps suggest its region is (a variant's: its base's), for a cook to confirm or set it; lines weighed by region have the note 'region_unknown' while it is null"
+          },
           "tags": {
             "items": {
               "$ref": "#/components/schemas/TagOut"
@@ -7854,6 +8391,9 @@
           "photo_url",
           "source",
           "notes",
+          "region",
+          "region_inferred",
+          "region_suggestion",
           "tags",
           "derived_tags",
           "flags",
