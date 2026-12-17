@@ -251,7 +251,8 @@ Built in #37, as query parameters of `GET /api/search`; they combine with each o
 - **Optional lines count, both ways.** A recipe that offers hazelnuts as an optional garnish uses them: "with hazelnuts" finds it and "without hazelnuts" drops it. This matches how derived tags count optional lines, and it is the safe direction for an allergy: the cook can still find the recipe by leaving the filter off.
 - **Uncertain contents never pass an exclusion.** A row whose derived tags are hidden (a patch somewhere in its tree needs review) holds a best-effort ingredient list, so it never passes `exclude_ingredient` or `exclude_category`: an exclusion claims something is absent. What it does list still counts towards an inclusion.
 - **A row that could not be resolved** (unreadable variant, tree too large) holds only its names: it matches words in them, and no filter at all.
-- **Ingredient exclusions are over what is written down.** A sub-recipe with no lines adds no ingredients, so it cannot make a parent fail an exclusion; derived tags, which treat such a sub-recipe as unknown, are the filter to use for a diet or allergy.
+- **A row with no ingredient never passes an exclusion either.** A recipe with no lines yet, or whose only lines are empty sub-recipes, has unknown contents, not none.
+- **Known gap: a partly written tree.** An empty sub-recipe beside real lines adds no ingredients, so it cannot make its parent fail an exclusion. Derived tags treat such a sub-recipe as unknown and are the filter to use for a diet or allergy. Closing the gap would need the resolved row to store whether its contents are complete (a schema change, not made in #37).
 - **Validation.** An id that names no tag, ingredient or category, a malformed id, an unknown derived tag, a negative or out-of-range limit, or too many values is a 422 naming the parameter and position, never an empty result.
 
 **Full-text search**

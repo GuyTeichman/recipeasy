@@ -1622,12 +1622,24 @@ export type SearchRecipesParams = {
    * @items.pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
    */
   exclude_category?: string[];
-  /** Work time at most this; none recorded never passes */
-  max_work_time_s?: number | null;
-  /** Total time at most this; none recorded never passes */
-  max_total_time_s?: number | null;
-  /** Complexity at most this; none recorded never passes */
-  max_complexity?: number | null;
+  /**
+   * Work time at most this; none recorded never passes
+   * @minimum 0
+   * @maximum 31622400
+   */
+  max_work_time_s?: number;
+  /**
+   * Total time at most this; none recorded never passes
+   * @minimum 0
+   * @maximum 31622400
+   */
+  max_total_time_s?: number;
+  /**
+   * Complexity at most this; none recorded never passes
+   * @minimum 1
+   * @maximum 10
+   */
+  max_complexity?: number;
 };
 
 export type SearchRecipesDerivedItem =

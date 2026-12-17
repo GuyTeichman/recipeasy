@@ -106,15 +106,16 @@ def search_recipes(
     exclude_category: Annotated[
         Ids, _ids('Ingredient category ids: it uses no ingredient in any of them or under them, as for exclusions')
     ] = [],  # noqa: B006
+    # The limits are typed int, not int | None, so the schema offers no null: a client omits one for no limit.
     max_work_time_s: Annotated[
-        int | None, Query(ge=0, le=MAX_DURATION_S, description='Work time at most this; none recorded never passes')
+        int, Query(ge=0, le=MAX_DURATION_S, description='Work time at most this; none recorded never passes')
     ] = None,
     max_total_time_s: Annotated[
-        int | None, Query(ge=0, le=MAX_DURATION_S, description='Total time at most this; none recorded never passes')
+        int, Query(ge=0, le=MAX_DURATION_S, description='Total time at most this; none recorded never passes')
     ] = None,
     max_complexity: Annotated[
-        int | None, Query(ge=1, le=10, description='Complexity at most this; none recorded never passes')
-    ] = None,
+        int, Query(ge=1, le=10, description='Complexity at most this; none recorded never passes')
+    ] = None,  # type: ignore[assignment]
 ) -> list[SearchHitOut]:
     """Search every base recipe and variant by title, tags, ingredients (through sub-recipes), notes and steps.
 

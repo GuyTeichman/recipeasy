@@ -1,4 +1,4 @@
-"""Full-text search over the resolved recipes (#36).
+"""Full-text search over the resolved recipes (#36), with filters (#37).
 
 Reads only the resolved rows (`repositories.resolved`) and their FTS5 index `resolved_fts`, which
 triggers keep in step with every row written, so a search always sees the last save. What the cook
@@ -8,6 +8,22 @@ reaches FTS5's syntax, so no input can raise a syntax error.
 Hits are ranked by bm25 with the columns weighted (`domain.search.COLUMN_WEIGHTS`), towards the
 title, then tags, ingredients, notes and steps: a weighting, not a strict order. Ties, and every row when
 nothing searchable was typed, go by title (normalised), each base before its variants, variants by name.
+
+Filters (``Filters``) narrow the hits, with or without words. Every value is a bound parameter (lists
+travel as JSON through ``json_each``), so nothing a client sends becomes SQL text:
+
+- Manual tags: every included tag, none of the excluded ones, by the row's final tag set.
+- Derived tags: each must read *yes*. Unknown and no (optional only included) never match, and a row
+  whose derived tags are hidden stores none, so it never matches (CLAUDE.md rule 7).
+- Ingredients and categories: through every sub-recipe, optional lines included, so a recipe that only
+  offers hazelnuts as optional is found by "hazelnuts" and dropped by "without hazelnuts". A category
+  takes in every category under it, walked when searching, so moving a category needs no rebuild. An
+  exclusion claims something is absent, so it never matches a row whose contents are uncertain: one
+  whose derived tags are hidden (a patch in its tree needs review), or one with no ingredient at all (a
+  recipe with no lines, or only empty sub-recipes: its contents are unknown, not none).
+- Limits: work time, total time and complexity at most the value given; a row without the value never
+  matches.
+- A row that could not be resolved holds only its names, so it matches no filter at all.
 """
 
 import json
@@ -76,18 +92,24 @@ _CATEGORY_TREE = (
     'WITH RECURSIVE sub(root, id) AS (SELECT value, value FROM json_each(?) '
     'UNION SELECT sub.root, ic.id FROM ingredient_category ic JOIN sub ON ic.parent_id = sub.id) SELECT * FROM sub'
 )
+# An exclusion claims something is absent, so it needs the row's contents known: derived tags showing (no patch in
+# its tree needs review) and at least one ingredient (a recipe with no lines, or only empty sub-recipes, holds
+# unknown contents, not none).
+_CONTENTS_KNOWN = (
+    'r.derived_tags_hidden = 0 AND EXISTS (SELECT 1 FROM resolved_ingredient WHERE resolved_id = r.id) AND '
+)
 _CONDITIONS = {
     'tags': _ALL_OF.format(column='tag_id', table='resolved_tag'),
     'exclude_tags': _NONE_OF.format(column='tag_id', table='resolved_tag'),
     'derived': 'r.derived_tags_hidden = 0 AND NOT EXISTS (SELECT 1 FROM json_each(?) j WHERE j.value NOT IN '
     "(SELECT tag FROM resolved_derived_tag WHERE resolved_id = r.id AND value = 'yes'))",
     'ingredients': _ALL_OF.format(column='ingredient_id', table='resolved_ingredient'),
-    'exclude_ingredients': 'r.derived_tags_hidden = 0 AND '
-    + _NONE_OF.format(column='ingredient_id', table='resolved_ingredient'),
+    'exclude_ingredients': _CONTENTS_KNOWN + _NONE_OF.format(column='ingredient_id', table='resolved_ingredient'),
     'categories': 'NOT EXISTS (SELECT 1 FROM json_each(?) j WHERE j.value NOT IN (SELECT root FROM ('
     + _IN_CATEGORY.format(tree=_CATEGORY_TREE)
     + ') WHERE resolved_id = r.id))',
-    'exclude_categories': 'r.derived_tags_hidden = 0 AND NOT EXISTS (SELECT 1 FROM ('
+    'exclude_categories': _CONTENTS_KNOWN
+    + 'NOT EXISTS (SELECT 1 FROM ('
     + _IN_CATEGORY.format(tree=_CATEGORY_TREE)
     + ') WHERE resolved_id = r.id)',
     'max_work_time_s': 'r.work_time_s <= ?',

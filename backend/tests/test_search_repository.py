@@ -387,3 +387,15 @@ def test_an_unreadable_variant_matches_only_by_its_names_and_no_filter(conn):
     ):
         assert ('Porridge', 'Overnight') not in filtered(conn, 'porridge', **filters), filters
     assert filtered(conn, 'porridge', exclude_categories=(other.id,)) == [('Porridge', None)]
+
+
+def test_a_recipe_with_nothing_written_down_passes_no_exclusion(conn):
+    # Its contents are unknown, not empty: no exclusion may claim it is free of anything.
+    nuts = classified(conn, 'Test cobnuts', 'tree_nut')
+    category = catalogue.create_category(conn, IngredientCategory(new_id(), 'Test seeds'))
+    empty = create(conn, 'Birthday cake')
+    create(conn, 'Cake stand', [batches(empty)])  # only an empty sub-recipe: nothing known either
+    create(conn, 'Shortbread', [grams(classified(conn, 'Test rice flour'))])
+    assert filtered(conn) == [('Birthday cake', None), ('Cake stand', None), ('Shortbread', None)]
+    assert filtered(conn, exclude_ingredients=(nuts.id,)) == [('Shortbread', None)]
+    assert filtered(conn, exclude_categories=(category.id,)) == [('Shortbread', None)]

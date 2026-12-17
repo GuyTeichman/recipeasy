@@ -2503,16 +2503,9 @@
             "in": "query",
             "required": false,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "integer",
-                  "maximum": 31622400,
-                  "minimum": 0
-                },
-                {
-                  "type": "null"
-                }
-              ],
+              "type": "integer",
+              "maximum": 31622400,
+              "minimum": 0,
               "description": "Work time at most this; none recorded never passes",
               "title": "Max Work Time S"
             },
@@ -2523,16 +2516,9 @@
             "in": "query",
             "required": false,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "integer",
-                  "maximum": 31622400,
-                  "minimum": 0
-                },
-                {
-                  "type": "null"
-                }
-              ],
+              "type": "integer",
+              "maximum": 31622400,
+              "minimum": 0,
               "description": "Total time at most this; none recorded never passes",
               "title": "Max Total Time S"
             },
@@ -2543,16 +2529,9 @@
             "in": "query",
             "required": false,
             "schema": {
-              "anyOf": [
-                {
-                  "type": "integer",
-                  "maximum": 10,
-                  "minimum": 1
-                },
-                {
-                  "type": "null"
-                }
-              ],
+              "type": "integer",
+              "maximum": 10,
+              "minimum": 1,
               "description": "Complexity at most this; none recorded never passes",
               "title": "Max Complexity"
             },

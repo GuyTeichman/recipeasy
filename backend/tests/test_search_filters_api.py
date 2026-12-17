@@ -325,3 +325,16 @@ def test_an_unknown_id_names_the_parameter_and_position(client, lib):
     [error] = response.json()['detail']
     assert error['loc'] == ['query', 'exclude_ingredient', 1]
     assert missing in error['msg']
+
+
+def test_the_limits_are_plain_integers_in_the_schema(client):
+    # A client must omit a limit, never send null: the schema offers no null for one to send.
+    [operation] = [
+        path['get'] for name, path in client.get('/openapi.json').json()['paths'].items() if name == '/api/search'
+    ]
+    limits = {p['name']: p['schema'] for p in operation['parameters'] if p['name'].startswith('max_')}
+    assert {name: schema['type'] for name, schema in limits.items()} == {
+        'max_work_time_s': 'integer',
+        'max_total_time_s': 'integer',
+        'max_complexity': 'integer',
+    }
