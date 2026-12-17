@@ -54,7 +54,7 @@ def create_ingredient(conn: sqlite3.Connection, ingredient: Ingredient) -> Ingre
             (*_ingredient_values(ingredient), name_key(ingredient.name)),
         )
         _insert_owned_rows(conn, ingredient)
-        resolved.rebuild_all(conn)
+        # No rebuild: a new ingredient's id is freshly minted, so no line or patch can use it yet.
     return get_ingredient(conn, ingredient.id)
 
 

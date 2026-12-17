@@ -270,12 +270,10 @@ def test_rebuilding_twice_gives_the_same_rows(conn, bakery):
     assert conn.execute('SELECT build_version FROM resolved_meta').fetchone()[0] == resolved.BUILD_VERSION
 
 
-@pytest.mark.parametrize('action', ['create', 'update', 'delete'])
+@pytest.mark.parametrize('action', ['update', 'delete'])
 def test_every_ingredient_save_rebuilds_the_rows(conn, bakery, action):
     conn.execute('DELETE FROM resolved_recipe')
-    if action == 'create':
-        catalogue.create_ingredient(conn, Ingredient(new_id(), 'Damson'))
-    elif action == 'update':
+    if action == 'update':
         catalogue.update_ingredient(conn, replace(bakery.icing, aliases=('Confectioners sugar dust',)))
     else:
         quince = catalogue.create_ingredient(conn, Ingredient(new_id(), 'Quince'))
