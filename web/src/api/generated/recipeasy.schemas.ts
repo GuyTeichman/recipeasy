@@ -399,6 +399,8 @@ export interface Draft {
   source?: string | null;
   notes?: string | null;
   region?: DraftRegion;
+  /** The source's picture, an http(s) address kept as text; never fetched */
+  image_url?: string | null;
   /** Whether `region` was inferred rather than chosen */
   region_inferred?: boolean;
   /**
@@ -543,7 +545,7 @@ export interface ImportJobOut {
   draft: Draft | null;
   /** Extractor output that failed validation, or a draft this version cannot read, to fix by hand */
   draft_raw: string | null;
-  /** Why `draft_raw` is not a draft, in plain words */
+  /** Why there is no draft, in plain words: `draft_raw` failed validation, or the original held nothing to read (a page without schema.org Recipe data) */
   draft_problem: string | null;
   /** The recipe it was saved as */
   recipe_id: string | null;

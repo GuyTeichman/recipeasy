@@ -12,7 +12,7 @@ import uuid
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, File, HTTPException, Request, Response, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from recipeasy import imports
@@ -20,9 +20,11 @@ from recipeasy.api.deps import Connection, DataDir
 from recipeasy.api.errors import CONFLICT, NOT_FOUND, ErrorMessage
 from recipeasy.api.recipes import RecipeIn, RecipeOut, TagKind
 from recipeasy.domain import draft as draft_schema
+from recipeasy.domain import schema_org
 from recipeasy.domain.catalogue import ItemSize, RegionKey
 from recipeasy.domain.errors import InvalidFieldError, NotFoundError
-from recipeasy.fetcher import FetchError
+from recipeasy.domain.html_text import page_text
+from recipeasy.fetcher import FetchedPage, FetchError
 from recipeasy.repositories import imports as imports_repo
 from recipeasy.repositories.imports import ImportJob
 
@@ -30,6 +32,12 @@ router = APIRouter(prefix='/api/imports', tags=['imports'])
 log = logging.getLogger(__name__)
 
 MAX_URL_IMPORTS = 4
+NO_RECIPE_DATA = 'the page has no schema.org Recipe data to read; fill the recipe in by hand beside the original'
+NO_RECIPE_DATA_READ = (
+    "the page's schema.org Recipe data could not be read; fill the recipe in by hand beside the original"
+)
+# The readable text of a page, as the review shows it beside the form; past this it is cut.
+MAX_TEXT_SHOWN = 500_000
 MAX_URL_CHARS = 2048
 # Room for the multipart boundaries and part headers around the file itself.
 _MULTIPART_OVERHEAD = 64 * 1024
@@ -139,6 +147,9 @@ class Draft(BaseModel):
     source: _Text = None
     notes: _Text = None
     region: RegionKey | None = None
+    image_url: Annotated[
+        str | None, Field(max_length=draft_schema.MAX_URL, pattern=r'^[Hh][Tt][Tt][Pp][Ss]?://[^\s<>"]+$')
+    ] = Field(default=None, description="The source's picture, an http(s) address kept as text; never fetched")
     region_inferred: bool = Field(default=False, description='Whether `region` was inferred rather than chosen')
     region_clues: list[Annotated[str, Field(max_length=draft_schema.MAX_NAME)]] = Field(
         default_factory=list, max_length=draft_schema.MAX_CLUES, description='What the region was inferred from'
@@ -178,7 +189,10 @@ class ImportJobOut(BaseModel):
     draft: Draft | None = Field(description='Null when there is none yet, or it is shown as `draft_raw`')
     draft_raw: str | None = Field(description='Extractor output that failed validation, or a draft this version '
                                   'cannot read, to fix by hand')  # fmt: skip
-    draft_problem: str | None = Field(description='Why `draft_raw` is not a draft, in plain words')
+    draft_problem: str | None = Field(
+        description='Why there is no draft, in plain words: `draft_raw` failed validation, or the original held '
+        'nothing to read (a page without schema.org Recipe data)'
+    )
     recipe_id: str | None = Field(description='The recipe it was saved as')
     created_at: str
     updated_at: str
@@ -270,7 +284,9 @@ def create_import_from_url(request: Request, conn: Connection, data_dir: DataDir
         original = imports.prepare_page(page.body, page.media_type, page.charset)
     except imports.OriginalError as exc:
         raise InvalidFieldError(('url',), str(exc)) from exc
-    return _store(conn, data_dir, original, source_kind='url', source_url=body.url, final_url=page.url)
+    job_id = _store(conn, data_dir, original, source_kind='url', source_url=body.url, final_url=page.url)
+    _extract_page(conn, job_id, page)
+    return ImportJobOut.from_domain(imports_repo.get_job(conn, job_id))
 
 
 @router.post(
@@ -293,7 +309,8 @@ def create_import_from_file(conn: Connection, data_dir: DataDir, file: ImportFil
     except imports.EmptyOriginalError as exc:
         raise InvalidFieldError(('file',), str(exc)) from exc
     name = imports.display_name(file.filename)
-    return _store(conn, data_dir, original, source_kind='file', original_name=name)
+    job_id = _store(conn, data_dir, original, source_kind='file', original_name=name)
+    return ImportJobOut.from_domain(imports_repo.get_job(conn, job_id))
 
 
 @router.post('/text', status_code=201, max_body_size=_MAX_TEXT_BODY)
@@ -303,13 +320,12 @@ def create_import_from_text(conn: Connection, data_dir: DataDir, body: TextImpor
         original = imports.prepare_text(body.text)
     except imports.OriginalError as exc:
         raise InvalidFieldError(('text',), str(exc)) from exc
-    return _store(conn, data_dir, original, source_kind='text')
+    job_id = _store(conn, data_dir, original, source_kind='text')
+    return ImportJobOut.from_domain(imports_repo.get_job(conn, job_id))
 
 
-def _store(
-    conn: Connection, data_dir: DataDir, original: imports.PreparedOriginal, **source: str | None
-) -> ImportJobOut:
-    """Write the original, then insert its job; the file is deleted again if the insert fails."""
+def _store(conn: Connection, data_dir: DataDir, original: imports.PreparedOriginal, **source: str | None) -> str:
+    """Write the original, then insert its job and return its id; the file is deleted again if the insert fails."""
     stored = imports.save(data_dir, original)
     try:
         job_id = imports_repo.create_job(
@@ -326,8 +342,27 @@ def _store(
         raise
     # Never the content, the file name or the URL (whose query may carry a token): only what identifies the job.
     log.info('import %s: %s, %d bytes, %s', job_id, source['source_kind'], len(original.data), original.media_type)
-    # No extractor yet (#41, #45): the draft starts empty, as manual entry does.
-    return ImportJobOut.from_domain(imports_repo.get_job(conn, job_id))
+    return job_id
+
+
+def _extract_page(conn: Connection, job_id: str, page: FetchedPage) -> None:
+    """Draft the page's schema.org Recipe data into the job; without any, record why for the cook (#41).
+
+    A page with no Recipe data keeps no draft, for model extraction (#45) or the cook to fill in by hand. The
+    extractor is pure and bounded; should it still fail, the job keeps no draft rather than the capture failing.
+    """
+    try:
+        draft = schema_org.page_draft(page.body, page.charset, page.url)
+    except Exception:  # noqa: BLE001 - untrusted input; the stored original is still worth reviewing by hand
+        log.exception('import %s: reading the schema.org data failed', job_id)
+        imports_repo.attach_problem(conn, job_id, NO_RECIPE_DATA_READ)
+        return
+    if draft is None:
+        log.info('import %s: no schema.org Recipe data', job_id)
+        imports_repo.attach_problem(conn, job_id, NO_RECIPE_DATA)
+        return
+    log.info('import %s: schema.org Recipe with %d lines, %d steps', job_id, len(draft['lines']), len(draft['steps']))
+    imports_repo.attach_extraction(conn, job_id, draft)
 
 
 # ---- review ----
@@ -361,6 +396,32 @@ def get_import_original(conn: Connection, data_dir: DataDir, job_id: str) -> Fil
         # Defence in depth: even opened directly, nothing in an original may run or load anything.
         headers['Content-Security-Policy'] = "default-src 'none'; sandbox"
     return FileResponse(path, media_type=imports.served_media_type(job.media_type, job.charset), headers=headers)
+
+
+@router.get(
+    '/{job_id}/text',
+    response_class=PlainTextResponse,
+    responses={200: {'content': {'text/plain': {'schema': {'type': 'string'}}}}} | NOT_FOUND,
+)
+def get_import_text(conn: Connection, data_dir: DataDir, job_id: str) -> PlainTextResponse:
+    """Read an import's original as plain text, for the review: a page's readable text, or the typed text.
+
+    A page's text is its title and body with every tag, script and style removed, never its markup; at most
+    500 000 characters. 404 for a PDF or a photo, which have no text to read, or if the original is gone.
+    """
+    job = imports_repo.get_job(conn, job_id)
+    if job.media_type not in (*imports.PAGE_MEDIA_TYPES, 'text/plain'):
+        raise NotFoundError(f'the original of import {job_id} is not text')
+    path = imports.locate(data_dir, job.original_path)
+    if path is None:
+        raise NotFoundError(f'the original of import {job_id} is missing')
+    data = path.read_bytes()
+    if job.media_type == 'text/plain':
+        text = data.decode('utf-8', errors='replace')
+    else:
+        text = page_text(schema_org.decode_page(data, job.charset))
+    headers = {'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox"}
+    return PlainTextResponse(text[:MAX_TEXT_SHOWN], headers=headers)
 
 
 @router.put('/{job_id}/draft', responses=NOT_FOUND | CONFLICT, max_body_size=_MAX_DRAFT_BODY)

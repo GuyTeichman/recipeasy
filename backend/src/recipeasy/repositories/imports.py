@@ -199,6 +199,13 @@ def attach_extraction(conn: sqlite3.Connection, job_id: str, output: Any) -> Non
         _set_draft(conn, job_id, *values)
 
 
+def attach_problem(conn: sqlite3.Connection, job_id: str, problem: str) -> None:
+    """Record that an extractor found nothing to draft, and why: the job keeps no draft, for the cook to fill in."""
+    with db.transaction(conn):
+        _in_review(conn, job_id)
+        _set_draft(conn, job_id, None, None, None, clean_text(problem)[:MAX_PROBLEM_CHARS])
+
+
 def check_in_review(conn: sqlite3.Connection, job_id: str) -> None:
     """NotFoundError if there is no such job, ConflictError if it is already saved."""
     _in_review(conn, job_id)

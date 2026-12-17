@@ -7326,6 +7326,192 @@ export function useGetImportOriginal<
   return withQueryKey(query, queryOptions.queryKey);
 }
 
+export const getGetImportTextUrl = (jobId: string) => {
+  return `/api/imports/${jobId}/text`;
+};
+
+/**
+ * Read an import's original as plain text, for the review: a page's readable text, or the typed text.
+ *
+ * A page's text is its title and body with every tag, script and style removed, never its markup; at most
+ * 500 000 characters. 404 for a PDF or a photo, which have no text to read, or if the original is gone.
+ * @summary Get Import Text
+ */
+export const getImportText = async (jobId: string, options?: RequestInit): Promise<string> => {
+  const res = await fetch(getGetImportTextUrl(jobId), {
+    ...options,
+    method: 'GET',
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const errorContentType = (res.headers.get('content-type') ?? '').toLowerCase();
+    const err: globalThis.Error & { info?: string; status?: number } = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body
+        ? errorContentType.includes('json')
+          ? JSON.parse(body)
+          : body
+        : errorContentType && !errorContentType.includes('json')
+          ? ''
+          : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: string = body !== null ? body : '';
+  return data;
+};
+
+export const getGetImportTextQueryKey = (jobId: string) => {
+  const queryKey = [`/api/imports/${jobId}/text`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getImportText>>,
+    globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number }
+  >;
+};
+
+export const getGetImportTextQueryOptions = <
+  TData = Awaited<ReturnType<typeof getImportText>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  jobId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getImportText>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetImportTextQueryKey(jobId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getImportText>>> = ({ signal }) =>
+    getImportText(jobId, { signal, ...fetchOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: jobId !== null && jobId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof getImportText>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImportText>>, TError>;
+  };
+};
+
+export type GetImportTextQueryResult = NonNullable<Awaited<ReturnType<typeof getImportText>>>;
+export type GetImportTextQueryError = globalThis.Error & {
+  info?: ErrorMessage | HTTPValidationError;
+  status?: number;
+};
+
+/**
+ * Read an import's original as plain text, for the review: a page's readable text, or the typed text.
+ *
+ * A page's text is its title and body with every tag, script and style removed, never its markup; at most
+ * 500 000 characters. 404 for a PDF or a photo, which have no text to read, or if the original is gone.
+ * @summary Get Import Text
+ */
+export function useGetImportText<
+  TData = Awaited<ReturnType<typeof getImportText>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  jobId: string,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof getImportText>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getImportText>>,
+          TError,
+          Awaited<ReturnType<typeof getImportText>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImportText>>, TError>;
+};
+/**
+ * Read an import's original as plain text, for the review: a page's readable text, or the typed text.
+ *
+ * A page's text is its title and body with every tag, script and style removed, never its markup; at most
+ * 500 000 characters. 404 for a PDF or a photo, which have no text to read, or if the original is gone.
+ * @summary Get Import Text
+ */
+export function useGetImportText<
+  TData = Awaited<ReturnType<typeof getImportText>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  jobId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getImportText>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getImportText>>,
+          TError,
+          Awaited<ReturnType<typeof getImportText>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImportText>>, TError>;
+};
+/**
+ * Read an import's original as plain text, for the review: a page's readable text, or the typed text.
+ *
+ * A page's text is its title and body with every tag, script and style removed, never its markup; at most
+ * 500 000 characters. 404 for a PDF or a photo, which have no text to read, or if the original is gone.
+ * @summary Get Import Text
+ */
+export function useGetImportText<
+  TData = Awaited<ReturnType<typeof getImportText>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  jobId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getImportText>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImportText>>, TError>;
+};
+/**
+ * Read an import's original as plain text, for the review: a page's readable text, or the typed text.
+ *
+ * A page's text is its title and body with every tag, script and style removed, never its markup; at most
+ * 500 000 characters. 404 for a PDF or a photo, which have no text to read, or if the original is gone.
+ * @summary Get Import Text
+ */
+export function useGetImportText<
+  TData = Awaited<ReturnType<typeof getImportText>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  jobId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getImportText>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImportText>>, TError>;
+} {
+  const queryOptions = getGetImportTextQueryOptions(jobId, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImportText>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
 export const getUpdateImportDraftUrl = (jobId: string) => {
   return `/api/imports/${jobId}/draft`;
 };

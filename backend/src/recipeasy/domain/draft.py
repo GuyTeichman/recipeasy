@@ -30,6 +30,7 @@ MAX_TAGS = 50
 MAX_CLUES = 50
 MAX_TEXT = 10_000
 MAX_NAME = 200
+MAX_URL = 2048
 # As the draft column's CHECK has it: characters of the stored JSON.
 MAX_DRAFT_CHARS = 1_048_576
 
@@ -47,6 +48,7 @@ STEP_PARTS = ('text', 'duration_s', 'temperature', 'temperature_unit')
 # text uses them legitimately, and an isolate cannot leak past its own run. Lone surrogates, which JSON can
 # carry but UTF-8 (and so the database) cannot.
 _UNWANTED = re.compile('[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\ud800-\udfff]')
+_HTTP_URL = re.compile(r'https?://[^\s<>"]+', re.IGNORECASE)
 _UUID = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')
 
 Loc = tuple[str | int, ...]
@@ -136,6 +138,13 @@ def _choice(options: tuple[str, ...]) -> Check:
 def _id(value: Any, loc: Loc) -> str:
     if not isinstance(value, str) or not _UUID.fullmatch(value):
         raise DraftError(loc, 'must be an id')
+    return value
+
+
+def _http_url(value: Any, loc: Loc) -> str:
+    value = _text(MAX_URL)(value, loc)
+    if not _HTTP_URL.fullmatch(value):
+        raise DraftError(loc, 'must be an http or https address')
     return value
 
 
@@ -259,6 +268,8 @@ RECIPE_PARTS = tuple(_RECIPE_FIELDS)
 _DRAFT = _object(
     _RECIPE_FIELDS
     | {
+        # The source's picture, as an address only: never fetched by the import (#41).
+        'image_url': _Field(_http_url),
         'region_inferred': _Field(_flag, False, nullable=False),
         'region_clues': _Field(_list(_NAME, MAX_CLUES), list, nullable=False),
         'tags': _Field(_list(_TAG, MAX_TAGS), list, nullable=False),

@@ -3067,6 +3067,59 @@
         }
       }
     },
+    "/api/imports/{job_id}/text": {
+      "get": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Get Import Text",
+        "description": "Read an import's original as plain text, for the review: a page's readable text, or the typed text.\n\nA page's text is its title and body with every tag, script and style removed, never its markup; at most\n500 000 characters. 404 for a PDF or a photo, which have no text to read, or if the original is gone.",
+        "operationId": "get_import_text",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/imports/{job_id}/draft": {
       "put": {
         "tags": [
@@ -3820,6 +3873,20 @@
             ],
             "title": "Region"
           },
+          "image_url": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 2048,
+                "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://[^\\s<>\"]+$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image Url",
+            "description": "The source's picture, an http(s) address kept as text; never fetched"
+          },
           "region_inferred": {
             "type": "boolean",
             "title": "Region Inferred",
@@ -4401,7 +4468,7 @@
               }
             ],
             "title": "Draft Problem",
-            "description": "Why `draft_raw` is not a draft, in plain words"
+            "description": "Why there is no draft, in plain words: `draft_raw` failed validation, or the original held nothing to read (a page without schema.org Recipe data)"
           },
           "recipe_id": {
             "anyOf": [
