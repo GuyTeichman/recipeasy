@@ -416,6 +416,25 @@ export interface IngredientReplace {
 }
 
 /**
+ * 'us' or 'eu' (EU/UK); null for unset. Display only: under metric weight, egg lines show as the kitchen's own eggs when a whole count is within 5 % ('≈ 3 medium')
+ */
+export type KitchenRegionSettingRegion =
+  (typeof KitchenRegionSettingRegion)[keyof typeof KitchenRegionSettingRegion] | null;
+
+export const KitchenRegionSettingRegion = {
+  us: 'us',
+  eu: 'eu',
+} as const;
+
+/**
+ * The region of the eggs the cook buys; null when unset, and then nothing is translated.
+ */
+export interface KitchenRegionSetting {
+  /** 'us' or 'eu' (EU/UK); null for unset. Display only: under metric weight, egg lines show as the kitchen's own eggs when a whole count is within 5 % ('≈ 3 medium') */
+  region: KitchenRegionSettingRegion;
+}
+
+/**
  * Whether Kosher for Passover also excludes kitniyot: on is the Ashkenazi custom, off the Sephardi.
  */
 export interface KitniyotSetting {
@@ -538,6 +557,38 @@ export const LineViewItemSize = {
   xl: 'xl',
 } as const;
 
+/**
+ * The region a count's size means, set only when a kitchen region is set and differs from it: show it after the size ('2 extra large (US) Egg'). Null for grams, the kitchen's own eggs, or no kitchen
+ */
+export type LineViewRegionTag = (typeof LineViewRegionTag)[keyof typeof LineViewRegionTag] | null;
+
+export const LineViewRegionTag = {
+  us: 'us',
+  eu: 'eu',
+} as const;
+
+export type TranslationViewItemSize =
+  (typeof TranslationViewItemSize)[keyof typeof TranslationViewItemSize];
+
+export const TranslationViewItemSize = {
+  each: 'each',
+  s: 's',
+  m: 'm',
+  l: 'l',
+  xl: 'xl',
+} as const;
+
+/**
+ * A line in the cook's own eggs: show '≈ 3 medium Egg (150 g)', the original on hover or tap.
+ */
+export interface TranslationView {
+  /** A whole count of the kitchen region's items, within 5 % of the recipe's grams */
+  count: number;
+  item_size: TranslationViewItemSize;
+  /** The recipe's own grams, to show in brackets ('150 g') */
+  weight_text: string;
+}
+
 export type StepViewTemperatureUnit =
   (typeof StepViewTemperatureUnit)[keyof typeof StepViewTemperatureUnit] | null;
 
@@ -645,6 +696,10 @@ export interface LineView {
   prep_note: string | null;
   /** Why the amount is not in the chosen units, or lost its range */
   note: DisplayNote | null;
+  /** The region a count's size means, set only when a kitchen region is set and differs from it: show it after the size ('2 extra large (US) Egg'). Null for grams, the kitchen's own eggs, or no kitchen */
+  region_tag: LineViewRegionTag;
+  /** Under metric weight with a kitchen region set: the line as the kitchen's own items, to show instead of `text` (the original, then shown on hover or tap). Null when it stays as entered */
+  translation: TranslationView | null;
   flags: FlagReason[];
   /** On a sub-recipe line: that recipe at the share the line asks for; null on any other line */
   sub_recipe: SubRecipeView | null;

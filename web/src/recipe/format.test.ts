@@ -70,6 +70,8 @@ function line(id: string, group_label: string | null): LineView {
     optional: false,
     prep_note: null,
     note: null,
+    region_tag: null,
+    translation: null,
     flags: [],
     sub_recipe: null,
   };

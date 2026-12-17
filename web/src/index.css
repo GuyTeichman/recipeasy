@@ -34,6 +34,9 @@ a {
 }
 
 .app-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
   padding: 0.75rem 1rem;
   padding-top: max(0.75rem, env(safe-area-inset-top));
   background: var(--accent);
@@ -44,6 +47,10 @@ a {
   font-weight: 700;
   font-size: 1.125rem;
   text-decoration: none;
+}
+
+.app-settings {
+  color: var(--paper);
 }
 
 .page {
@@ -1446,4 +1453,28 @@ h3 {
 .region-actions button:disabled {
   cursor: default;
   opacity: 0.45;
+}
+
+/* A line shown as the kitchen's own eggs ("≈ 3 medium"): dotted, as an abbreviation is, so it reads
+   as something to tap for the recipe's own amount. A button, so touch and keyboard reach it. */
+.translation {
+  padding: 0;
+  border: none;
+  border-bottom: 1px dotted currentColor;
+  font: inherit;
+  color: inherit;
+  background: none;
+  cursor: help;
+}
+
+.settings-section fieldset {
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.settings-choice {
+  display: block;
+  padding: 0.5rem 0;
+  min-height: 2.75rem; /* a comfortable touch target */
 }
