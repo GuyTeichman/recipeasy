@@ -49,3 +49,6 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 - The recipe view shows quantities in metric weight until you choose other units; a line that cannot be converted still shows as entered with a note, and a choice you made before is kept. `GET /api/recipes/{id}/view` likewise defaults `units` to `metric_weight`.
+
+### Fixed
+- A request whose JSON holds a lone surrogate (an escape such as `"\ud800"` with no partner) is refused with a 422 on the field that holds it, on every route, instead of failing with a 500. Validation errors that echo such text back now escape it rather than fail.

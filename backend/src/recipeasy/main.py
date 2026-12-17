@@ -1,13 +1,13 @@
 import threading
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 
 from recipeasy import db, fetcher, imports, photos
 from recipeasy.api import catalogue, derived_tags, recipe_view, recipes, search, units, variants
 from recipeasy.api import imports as imports_api
 from recipeasy.api import settings as settings_api
-from recipeasy.api.errors import install_error_handlers
+from recipeasy.api.errors import install_error_handlers, reject_lone_surrogates
 from recipeasy.config import Settings
 from recipeasy.repositories import imports as imports_repo
 from recipeasy.repositories import recipes as recipes_repo
@@ -22,7 +22,12 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
 
     # Operation ids are the route function names (not FastAPI's `health_api_health_get`), so the generated web
     # client reads naturally: `listIngredients`, `useListIngredients`. Route function names must stay unique.
-    app = FastAPI(title='Recipeasy', generate_unique_id_function=lambda route: route.name)
+    # Every route refuses a JSON body holding a lone surrogate (#137): Pydantic lets one through in a string value.
+    app = FastAPI(
+        title='Recipeasy',
+        generate_unique_id_function=lambda route: route.name,
+        dependencies=[Depends(reject_lone_surrogates)],
+    )
     app.state.data_dir = data_dir
     # Migrate before serving: a failed migration or a database from a newer version stops start-up
     # here instead of surfacing later as a confusing query error.
