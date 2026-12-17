@@ -582,7 +582,7 @@ export function mapServerErrors(detail: ValidationError[], submitted: RecipeDraf
 }
 
 /** A server message as a sentence: capitalised, with a full stop. */
-function sentence(message: string): string {
+export function sentence(message: string): string {
   const trimmed = message.replace(/^Value error, /, '').trim();
   const capital = trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
   return /[.!?]$/.test(capital) ? capital : `${capital}.`;
