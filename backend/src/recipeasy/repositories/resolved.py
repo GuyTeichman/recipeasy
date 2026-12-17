@@ -1,0 +1,133 @@
+"""Resolved-recipe rows (#33): stored, rebuilt whole on every save that can change one.
+
+Every save of a recipe, a variant or an ingredient calls `rebuild_all` inside its own transaction, so
+the rows can never disagree with what was saved: a refused save rolls them back with it. Rebuilding
+everything (decision 1 of the search plan) covers the transitive cases without dependency tracking:
+a parent using an edited sub-recipe, a line or patch switching to an edited variant, an ingredient
+edit that makes a variant's rescale stale.
+
+The library is read once per rebuild (every recipe, variant and ingredient in a few queries), and each
+base and each variant is resolved against it. A variant whose patch cannot be read keeps a row with its
+names only (`unreadable`); a tree resolution refuses (too deep, too large, a cycle, or a line using an
+unreadable variant) keeps one with its title only (`unresolvable`). Either way it stays findable by name
+and its derived tags are hidden, never guessed.
+
+`BUILD_VERSION` names what the rows hold. Bump it whenever the rules or the stored columns change: at
+start-up `ensure_current` rebuilds a database built by another version, which is also how the rows of an
+existing database are first filled.
+"""
+
+import sqlite3
+
+from recipeasy import db
+from recipeasy.domain.catalogue import Tag
+from recipeasy.domain.errors import UnreadableError
+from recipeasy.domain.recipe import Recipe
+from recipeasy.domain.resolution import Library, resolve
+from recipeasy.domain.resolved import ResolvedRow, problem_row, resolved_row
+from recipeasy.domain.scaling import ScalingError
+from recipeasy.domain.variant import Variant
+from recipeasy.repositories import catalogue, recipes, variants
+
+__all__ = ['BUILD_VERSION', 'ensure_current', 'rebuild_all', 'stored_build_version']
+
+BUILD_VERSION = 1
+"""The build of the resolved rows this code writes; a stored one that differs is rebuilt at start-up."""
+
+
+def rebuild_all(conn: sqlite3.Connection) -> int:
+    """Delete every resolved row and build them all again, in one transaction; return how many were written."""
+    with db.transaction(conn):
+        built = _build(conn)
+        conn.execute('DELETE FROM resolved_recipe')  # its ingredients and tags go with it (ON DELETE CASCADE)
+        for row in built:
+            _insert(conn, row)
+        conn.execute('UPDATE resolved_meta SET build_version = ?', (BUILD_VERSION,))
+    return len(built)
+
+
+def stored_build_version(conn: sqlite3.Connection) -> int:
+    """The build of the stored rows; 0 when they were never built."""
+    return conn.execute('SELECT build_version FROM resolved_meta').fetchone()[0]
+
+
+def ensure_current(conn: sqlite3.Connection) -> bool:
+    """Rebuild every row if they were built by another version (or never); return whether it rebuilt."""
+    with db.transaction(conn):  # checked under the write lock, so two starting processes rebuild once
+        if stored_build_version(conn) == BUILD_VERSION:
+            return False
+        rebuild_all(conn)
+    return True
+
+
+def _build(conn: sqlite3.Connection) -> list[ResolvedRow]:
+    every_recipe = {recipe.id: recipe for recipe in recipes.list_recipes(conn)}
+    ingredients = {ingredient.id: ingredient for ingredient in catalogue.list_ingredients(conn)}
+    tags = {row['id']: Tag(row['id'], row['name'], row['kind']) for row in conn.execute('SELECT * FROM tag')}
+    variant_rows = conn.execute('SELECT * FROM variant').fetchall()
+    readable: dict[str, Variant | UnreadableError] = {}
+    for row in variant_rows:
+        try:
+            readable[row['id']] = variants.variant_from_row(row)
+        except UnreadableError as error:
+            readable[row['id']] = error
+
+    def variant(variant_id: str) -> Variant:
+        found = readable[variant_id]
+        if isinstance(found, UnreadableError):
+            raise found
+        return found
+
+    library = Library(
+        recipe=every_recipe.get,
+        variant=variant,
+        ingredient=ingredients.get,
+        tags=tags,
+        variant_bases={row['id']: row['base_recipe_id'] for row in variant_rows},
+    )
+    built = [_row(every_recipe[recipe_id], None, None, library) for recipe_id in every_recipe]
+    for row in variant_rows:
+        base = every_recipe[row['base_recipe_id']]
+        found = readable[row['id']]
+        if isinstance(found, UnreadableError):
+            built.append(
+                problem_row(base.id, row['id'], title=base.title, variant_name=row['name'], problem='unreadable')
+            )
+        else:
+            built.append(_row(base, found, row['name'], library))
+    return built
+
+
+def _row(recipe: Recipe, variant: Variant | None, variant_name: str | None, library: Library) -> ResolvedRow:
+    try:
+        return resolved_row(resolve(recipe, variant, library), variant_name=variant_name)
+    except (ScalingError, UnreadableError):
+        # Too deep or too large to follow (saving allows it), or a line using a variant this version cannot read.
+        variant_id = None if variant is None else variant.id
+        return problem_row(recipe.id, variant_id, title=recipe.title, variant_name=variant_name, problem='unresolvable')
+
+
+def _insert(conn: sqlite3.Connection, row: ResolvedRow) -> None:
+    resolved_id = conn.execute(
+        'INSERT INTO resolved_recipe (recipe_id, variant_id, title, variant_name, work_time_s, total_time_s, '
+        'complexity, derived_tags_hidden, problem) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        (
+            row.recipe_id,
+            row.variant_id,
+            row.title,
+            row.variant_name,
+            row.work_time_s,
+            row.total_time_s,
+            row.complexity,
+            int(row.derived_tags_hidden),
+            row.problem,
+        ),
+    ).lastrowid
+    conn.executemany(
+        'INSERT INTO resolved_ingredient (resolved_id, ingredient_id, optional) VALUES (?, ?, ?)',
+        [(resolved_id, found.ingredient_id, int(found.optional)) for found in row.ingredients],
+    )
+    conn.executemany(
+        'INSERT INTO resolved_tag (resolved_id, tag_id) VALUES (?, ?)',
+        [(resolved_id, tag_id) for tag_id in sorted(row.tag_ids)],
+    )

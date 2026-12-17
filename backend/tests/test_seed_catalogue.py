@@ -11,7 +11,7 @@ import uuid
 import pytest
 
 from recipeasy import db
-from recipeasy.domain.catalogue import Ingredient, IngredientCategory, ItemSize, ItemWeight
+from recipeasy.domain.catalogue import IngredientCategory, ItemSize, ItemWeight
 from recipeasy.domain.names import name_key
 from recipeasy.domain.recipe import IngredientLine
 from recipeasy.domain.units import GRAM, Quantity, get_unit, normalise
@@ -404,12 +404,15 @@ def test_0004_keeps_the_users_own_entries_made_under_version_3(tmp_path):
     # Under version 3 the user could already have catalogued some of these themselves, or deleted a
     # seeded one. 0004 must still apply, and must not overwrite, duplicate or re-create anything.
     conn = migrated_to_version_3(tmp_path)
-    mine = repo.create_ingredient(
-        conn, Ingredient(id=str(uuid.uuid4()), name='Pecans', density_g_per_ml=0.5, density_source='mine')
+    # Writes in plain SQL, as version 3 made them: today's repository also reads and writes the variant
+    # and resolved-recipe tables, which v3 lacks.
+    mine_id = str(uuid.uuid4())
+    conn.execute(
+        'INSERT INTO ingredient (id, name, name_key, density_g_per_ml, density_source) '
+        "VALUES (?, 'Pecans', 'pecans', 0.5, 'mine')",
+        (mine_id,),
     )
     canola = seeded(conn, 'Canola oil')
-    # Edits and deletes in plain SQL, as version 3 made them: today's repository also reads and writes
-    # the variant table, which v3 lacks.
     conn.execute(
         "INSERT INTO ingredient_alias (alias_key, alias, ingredient_id) VALUES ('vegetable oil', 'vegetable oil', ?)",
         (canola.id,),
@@ -426,7 +429,7 @@ def test_0004_keeps_the_users_own_entries_made_under_version_3(tmp_path):
     assert migrate_to_version_4(conn, tmp_path) == [4]
     assert conn.execute('PRAGMA foreign_key_check').fetchall() == []
     pecans = seeded(conn, 'Pecans')
-    assert (pecans.id, pecans.density_g_per_ml, pecans.aliases) == (mine.id, 0.5, ())
+    assert (pecans.id, pecans.density_g_per_ml, pecans.aliases) == (mine_id, 0.5, ())
     assert seeded(conn, 'vegetable oil').id == canola.id  # the user's alias wins over the seeded name
     assert conn.execute("SELECT count(*) FROM ingredient WHERE name_key = 'vegetable oil'").fetchone()[0] == 0
     fruit = [c for c in repo.list_categories(conn) if c.name == 'Fruit']
@@ -441,16 +444,23 @@ def test_0004_skips_a_seeded_ingredient_whose_alias_the_user_already_has(tmp_pat
     # A v3 user with their own "Walnut", or a "Gelatin" alias, must not get a near-duplicate
     # seeded "Walnuts" or "Gelatin powder", nor that ingredient's other aliases and weights.
     conn = migrated_to_version_3(tmp_path)
-    walnut = repo.create_ingredient(conn, Ingredient(id=str(uuid.uuid4()), name='Walnut'))
-    leaf = repo.create_ingredient(conn, Ingredient(id=str(uuid.uuid4()), name='Gelatine leaves', aliases=('Gelatin',)))
+    # Plain SQL, as version 3 wrote them (today's repository also writes tables v3 lacks).
+    walnut_id, leaf_id = str(uuid.uuid4()), str(uuid.uuid4())
+    conn.execute("INSERT INTO ingredient (id, name, name_key) VALUES (?, 'Walnut', 'walnut')", (walnut_id,))
+    conn.execute(
+        "INSERT INTO ingredient (id, name, name_key) VALUES (?, 'Gelatine leaves', 'gelatine leaves')", (leaf_id,)
+    )
+    conn.execute(
+        "INSERT INTO ingredient_alias (alias_key, alias, ingredient_id) VALUES ('gelatin', 'Gelatin', ?)", (leaf_id,)
+    )
 
     assert migrate_to_version_4(conn, tmp_path) == [4]
     assert conn.execute('PRAGMA foreign_key_check').fetchall() == []
     assert repo.find_ingredient(conn, 'Walnuts') is None
-    assert seeded(conn, 'walnut').id == walnut.id
+    assert seeded(conn, 'walnut').id == walnut_id
     assert repo.find_ingredient(conn, 'Gelatin powder') is None
     assert repo.find_ingredient(conn, 'unflavored gelatin') is None
-    assert seeded(conn, 'gelatin').id == leaf.id
+    assert seeded(conn, 'gelatin').id == leaf_id
     for seeded_id in ('fd25fab1-6671-481d-b14c-6d033075afe1', 'e3c330f1-3b13-4155-9d71-6cf8d48ec4f1'):
         assert conn.execute('SELECT count(*) FROM ingredient WHERE id = ?', (seeded_id,)).fetchone()[0] == 0
     assert seeded(conn, 'Pecans').id == '0d8ac26c-e7b8-4f9b-8b24-21f4ebdb2e61'  # the rest still seeds

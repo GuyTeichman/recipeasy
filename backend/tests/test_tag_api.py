@@ -51,3 +51,18 @@ def test_a_tag_named_with_another_kind_is_a_422_at_kind(client):
 def test_a_blank_name_or_unknown_kind_is_a_422(client):
     assert client.post('/api/tags', json={'name': '  ', 'kind': 'type'}).status_code == 422
     assert client.post('/api/tags', json={'name': 'Picnic', 'kind': 'mood'}).status_code == 422
+
+
+def test_list_tags_returns_every_stored_tag_by_name_key(client):
+    assert client.get('/api/tags').json() == []
+    client.post('/api/recipes', json={'title': 'Fig tart', 'tags': [{'name': 'tart', 'kind': 'type'}]})
+    picnic = client.post('/api/tags', json={'name': 'Picnic', 'kind': 'occasion'}).json()
+    apple = client.post('/api/tags', json={'name': 'apple', 'kind': 'type'}).json()
+
+    response = client.get('/api/tags')
+
+    assert response.status_code == 200
+    tart = client.post('/api/tags', json={'name': 'Tart', 'kind': 'type'}).json()
+    # By name key, so case does not count: "apple" before "Picnic" (plain byte order would put "P" first).
+    assert response.json() == [apple, picnic, tart]
+    assert tart['name'] == 'tart'  # as first stored
