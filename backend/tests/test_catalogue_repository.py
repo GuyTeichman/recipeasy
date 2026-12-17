@@ -27,8 +27,8 @@ def new_id() -> str:
 
 
 def add_flag(conn: sqlite3.Connection, key: str) -> None:
-    # Flags arrive by data migration (0010 defines the design doc's); the repository has no operation to define one.
-    # A test's own invented flag is added here; one 0010 already defines is left as it is.
+    # Flags arrive by data migration (0011 defines the design doc's); the repository has no operation to define one.
+    # A test's own invented flag is added here; one 0011 already defines is left as it is.
     conn.execute('INSERT OR IGNORE INTO flag (key, label) VALUES (?, ?)', (key, key.replace('_', ' ')))
 
 

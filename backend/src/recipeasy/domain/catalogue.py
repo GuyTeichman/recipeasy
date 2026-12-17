@@ -81,6 +81,9 @@ class Ingredient:
     # Baking soda, baking powder, ...: scaling flags these because they don't scale linearly.
     # A plain boolean, unlike flags, because "not a leavening" is a safe default.
     leavening: bool = False
+    # Bought by the piece (eggs): under metric weight a line entered as a count is shown count first,
+    # "3 large eggs (150 g)". Display only; grams, scaling and totals do not change.
+    display_as_count: bool = False
 
     # Equal by value, but deliberately unhashable: the read-only mappings below are not hashable,
     # and an ingredient is identified by `id` wherever a key is needed.

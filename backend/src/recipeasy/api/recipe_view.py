@@ -23,6 +23,7 @@ from recipeasy.domain.catalogue import Ingredient, Region
 from recipeasy.domain.display import (
     DisplayNote,
     DisplayPreference,
+    display_count_first,
     display_line,
     display_multiple,
     display_quantity,
@@ -51,6 +52,11 @@ class LineView(BaseModel):
     id: Id
     group_label: str | None
     text: str | None = Field(description="The amount and unit to show ('1½ cups', '3–4½ tbsp'); null if unmeasured")
+    weight_text: str | None = Field(
+        description='For a line shown count first (an ingredient shown as a count, entered as a count, in metric '
+        "weight): its grams, to show in brackets after the name ('3 large Egg (150 g)'), `text` then holding the "
+        'count. Null for any other line'
+    )
     quantity_text: str | None = Field(description="As typed; shown for an unmeasured line ('a pinch')")
     name: str | None = Field(description='The ingredient, or the sub-recipe title')
     ingredient_id: Id | None
@@ -359,6 +365,17 @@ def _amount(
     return (None, None) if shown is None else (shown.text, shown.note)
 
 
+def _line_amount(
+    line: IngredientLine, units: DisplayPreference, ingredient: Ingredient | None, region: Region | None
+) -> tuple[str | None, DisplayNote | None, str | None]:
+    """A line's amount and note as `_amount` gives them, plus its grams when it is shown count first."""
+    if units is DisplayPreference.METRIC_WEIGHT and ingredient is not None and ingredient.display_as_count:
+        count_first = display_count_first(line, weight_per_item=ingredient.weight_per_item(line.item_size, region))
+        if count_first is not None:
+            return count_first.count.text, count_first.count.note, count_first.weight.text
+    return (*_amount(line, units, ingredient, region), None)
+
+
 def _line_view(
     line: IngredientLine,
     units: DisplayPreference,
@@ -367,11 +384,12 @@ def _line_view(
     sub_recipe: SubRecipeView | None,
     flags: list[FlagReason],
 ) -> LineView:
-    text, note = _amount(line, units, ingredient, region)
+    text, note, weight_text = _line_amount(line, units, ingredient, region)
     return LineView(
         id=line.id,
         group_label=line.group_label,
         text=text,
+        weight_text=weight_text,
         quantity_text=line.quantity_text,
         name=line.ingredient_name if line.ingredient_id is not None else (sub_recipe and sub_recipe.title),
         ingredient_id=line.ingredient_id,

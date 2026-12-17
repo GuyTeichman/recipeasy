@@ -55,6 +55,11 @@ class IngredientIn(BaseModel):
         default_factory=dict, description='Diet/allergen flags recorded as yes (true) or no (false); absent = unknown'
     )
     leavening: bool = False
+    display_as_count: bool = Field(
+        default=False,
+        description='Bought by the piece (eggs): in metric weight a line entered as a count is shown count first, '
+        "with its grams after the name ('3 large eggs (150 g)')",
+    )
 
     def to_domain(self, ingredient_id: str) -> Ingredient:
         """Build the domain ingredient this body describes."""
@@ -69,6 +74,7 @@ class IngredientIn(BaseModel):
             item_weights={size: ItemWeight(w.weight_g, w.source) for size, w in self.item_weights.items()},
             flags=self.flags,
             leavening=self.leavening,
+            display_as_count=self.display_as_count,
         )
 
 
@@ -87,6 +93,7 @@ class IngredientReplace(IngredientIn):
     item_weights: dict[ItemSize, ItemWeightModel]
     flags: dict[str, bool]
     leavening: bool
+    display_as_count: bool
 
 
 class IngredientOut(IngredientReplace):
@@ -113,6 +120,7 @@ class IngredientOut(IngredientReplace):
             },
             flags=dict(ingredient.flags),
             leavening=ingredient.leavening,
+            display_as_count=ingredient.display_as_count,
         )
 
 

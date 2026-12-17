@@ -20,7 +20,7 @@ def client(tmp_path):
 
 
 def add_flag(client, key):
-    # Flags arrive by data migration (0010 defines the design doc's); the API has no endpoint to define one.
+    # Flags arrive by data migration (0011 defines the design doc's); the API has no endpoint to define one.
     conn = db.connect(client.app.state.db_path)
     conn.execute('INSERT OR IGNORE INTO flag (key, label) VALUES (?, ?)', (key, key))
     conn.close()
@@ -54,6 +54,7 @@ def test_create_ingredient_returns_it_with_a_new_id(client):
         'item_weights': {'each': {'weight_g': 15.0, 'source': 'one invented spoonful'}},
         'flags': {'contains_sesame': True},
         'leavening': False,
+        'display_as_count': True,
     }
     response = client.post('/api/ingredients', json=body)
 
@@ -77,6 +78,7 @@ def test_minimal_ingredient_defaults_to_unknown(client):
         'item_weights': {},
         'flags': {},
         'leavening': False,
+        'display_as_count': False,  # shown in the chosen units unless switched on
     }
 
 
@@ -108,6 +110,7 @@ FULL_PUT = {
     'item_weights': {},
     'flags': {},
     'leavening': False,
+    'display_as_count': False,
 }
 
 
@@ -126,11 +129,23 @@ def test_update_replaces_the_ingredient_with_the_full_body(client):
         'item_weights': {'l': {'weight_g': 1.0, 'source': 'invented'}},
         'flags': {},
         'leavening': True,
+        'display_as_count': True,
     }
     response = client.put(f'/api/ingredients/{created["id"]}', json=body)
     assert response.status_code == 200
     assert response.json() == {'id': created['id'], **body}
     assert client.get(f'/api/ingredients/{created["id"]}').json() == {'id': created['id'], **body}
+
+
+def test_display_as_count_can_be_switched_off_and_on_again(client):
+    created = post_ingredient(client, name='Duck egg', display_as_count=True)
+    assert created['display_as_count'] is True
+    off = client.put(f'/api/ingredients/{created["id"]}', json=FULL_PUT | {'name': 'Duck egg'})
+    assert off.status_code == 200
+    assert off.json() == {'id': created['id'], **FULL_PUT, 'name': 'Duck egg'}
+    on = client.put(f'/api/ingredients/{created["id"]}', json=FULL_PUT | {'name': 'Duck egg', 'display_as_count': True})
+    assert on.json() == {'id': created['id'], **FULL_PUT, 'name': 'Duck egg', 'display_as_count': True}
+    assert client.get(f'/api/ingredients/{created["id"]}').json() == on.json()
 
 
 def test_update_clears_only_with_explicit_empty_values(client):
@@ -152,6 +167,7 @@ def test_name_only_put_is_422_and_changes_nothing(client):
         density_source='invented',
         item_weights={'each': {'weight_g': 0.7, 'source': 'invented'}},
         leavening=True,
+        display_as_count=True,
     )
     response = client.put(f'/api/ingredients/{created["id"]}', json={'name': 'Pistachio kernel'})
     assert response.status_code == 422
@@ -167,6 +183,7 @@ def test_name_only_put_is_422_and_changes_nothing(client):
             'item_weights',
             'flags',
             'leavening',
+            'display_as_count',
         )
     }
     assert client.get(f'/api/ingredients/{created["id"]}').json() == created

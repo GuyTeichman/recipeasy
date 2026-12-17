@@ -2912,6 +2912,12 @@
             "type": "boolean",
             "title": "Leavening",
             "default": false
+          },
+          "display_as_count": {
+            "type": "boolean",
+            "title": "Display As Count",
+            "description": "Bought by the piece (eggs): in metric weight a line entered as a count is shown count first, with its grams after the name ('3 large eggs (150 g)')",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -3001,6 +3007,10 @@
             "type": "boolean",
             "title": "Leavening"
           },
+          "display_as_count": {
+            "type": "boolean",
+            "title": "Display As Count"
+          },
           "id": {
             "type": "string",
             "title": "Id",
@@ -3019,6 +3029,7 @@
           "item_weights",
           "flags",
           "leavening",
+          "display_as_count",
           "id"
         ],
         "title": "IngredientOut",
@@ -3102,6 +3113,10 @@
           "leavening": {
             "type": "boolean",
             "title": "Leavening"
+          },
+          "display_as_count": {
+            "type": "boolean",
+            "title": "Display As Count"
           }
         },
         "additionalProperties": false,
@@ -3115,7 +3130,8 @@
           "default_item_size",
           "item_weights",
           "flags",
-          "leavening"
+          "leavening",
+          "display_as_count"
         ],
         "title": "IngredientReplace",
         "description": "The full replacement for a stored ingredient (PUT): every field is required.\n\nPUT replaces the whole ingredient, so a field left out would silently erase what is stored\n(its density, aliases, weights...). Requiring each field makes clearing one explicit: [], {} or null."
@@ -3770,6 +3786,18 @@
             "title": "Text",
             "description": "The amount and unit to show ('1½ cups', '3–4½ tbsp'); null if unmeasured"
           },
+          "weight_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weight Text",
+            "description": "For a line shown count first (an ingredient shown as a count, entered as a count, in metric weight): its grams, to show in brackets after the name ('3 large Egg (150 g)'), `text` then holding the count. Null for any other line"
+          },
           "quantity_text": {
             "anyOf": [
               {
@@ -3886,6 +3914,7 @@
           "id",
           "group_label",
           "text",
+          "weight_text",
           "quantity_text",
           "name",
           "ingredient_id",
