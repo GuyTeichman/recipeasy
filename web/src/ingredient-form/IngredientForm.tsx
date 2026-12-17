@@ -164,298 +164,304 @@ export function IngredientForm({
         </div>
       )}
 
-      <section className="form-section" aria-labelledby="names-heading">
-        <h2 id="names-heading">Names</h2>
-        <div className="field">
-          <label htmlFor={inputId('name')}>Name</label>
-          <input
-            type="text"
-            {...field('name')}
-            required
-            className="title-input"
-            value={draft.name}
-            onChange={(event) => update({ ...draft, name: event.target.value }, 'name')}
-          />
-          {errorFor('name')}
-        </div>
-        <fieldset className="plain-fieldset">
-          <legend className="field-label">Other names</legend>
-          <p id="aliases-hint" className="field-hint">
-            Found by any of them when you add it to a recipe.
+      {/* Locked while saving: the form restarts from what the server stored, so anything typed
+          meanwhile would be lost. */}
+      <fieldset className="form-body" disabled={saving}>
+        <section className="form-section" aria-labelledby="names-heading">
+          <h2 id="names-heading">Names</h2>
+          <div className="field">
+            <label htmlFor={inputId('name')}>Name</label>
+            <input
+              type="text"
+              {...field('name')}
+              required
+              className="title-input"
+              value={draft.name}
+              onChange={(event) => update({ ...draft, name: event.target.value }, 'name')}
+            />
+            {errorFor('name')}
+          </div>
+          <fieldset className="plain-fieldset">
+            <legend className="field-label">Other names</legend>
+            <p id="aliases-hint" className="field-hint">
+              Found by any of them when you add it to a recipe.
+            </p>
+            <ul className="tag-edit-list">
+              {draft.aliases.map((alias, index) => (
+                <li key={alias.key} className="field">
+                  <div className="inline-inputs">
+                    <label htmlFor={inputId(`aliases.${alias.key}`)} className="sr-only">
+                      Other name {index + 1}
+                    </label>
+                    <input
+                      type="text"
+                      {...field(`aliases.${alias.key}`, 'aliases-hint')}
+                      value={alias.text}
+                      onChange={(event) =>
+                        update(
+                          {
+                            ...draft,
+                            aliases: draft.aliases.map((a) =>
+                              a.key === alias.key ? { ...a, text: event.target.value } : a,
+                            ),
+                          },
+                          `aliases.${alias.key}`,
+                        )
+                      }
+                    />
+                    <button
+                      type="button"
+                      className="icon-button remove"
+                      aria-label={`Remove other name ${index + 1}`}
+                      onClick={() => {
+                        update(
+                          { ...draft, aliases: draft.aliases.filter((a) => a.key !== alias.key) },
+                          `aliases.${alias.key}`,
+                        );
+                        focusTarget.current = 'add-alias';
+                      }}
+                    >
+                      ✕
+                    </button>
+                  </div>
+                  {errorFor(`aliases.${alias.key}`)}
+                </li>
+              ))}
+            </ul>
+            <button
+              type="button"
+              id="add-alias"
+              onClick={() => {
+                const key = newKey();
+                update({ ...draft, aliases: [...draft.aliases, { key, text: '' }] });
+                focusTarget.current = inputId(`aliases.${key}`);
+              }}
+            >
+              Add another name
+            </button>
+          </fieldset>
+          <div className="field">
+            <label htmlFor={inputId('category_id')}>Category</label>
+            <select
+              {...field('category_id')}
+              value={draft.categoryId ?? ''}
+              onChange={(event) =>
+                update({ ...draft, categoryId: event.target.value || null }, 'category_id')
+              }
+            >
+              <option value="">No category</option>
+              {/* A category the list doesn't have (it failed to load) stays chosen rather than lost. */}
+              {!categoryKnown && <option value={draft.categoryId ?? ''}>Current category</option>}
+              {(categories ?? []).map((category) => (
+                <option key={category.id} value={category.id}>
+                  {category.name}
+                </option>
+              ))}
+            </select>
+            {errorFor('category_id')}
+          </div>
+        </section>
+
+        <section className="form-section" aria-labelledby="weights-heading">
+          <h2 id="weights-heading">Weights and density</h2>
+          <div className="field-row">
+            <div className="field">
+              <label htmlFor={inputId('density_g_per_ml')}>Density (g/ml)</label>
+              <input
+                type="text"
+                {...field('density_g_per_ml', 'density-hint')}
+                inputMode="decimal"
+                className="narrow"
+                value={draft.density}
+                onChange={(event) =>
+                  update({ ...draft, density: event.target.value }, 'density_g_per_ml')
+                }
+              />
+              {errorFor('density_g_per_ml')}
+            </div>
+            <div className="field">
+              <label htmlFor={inputId('density_source')}>Density source</label>
+              <input
+                type="text"
+                {...field('density_source')}
+                value={draft.densitySource ?? ''}
+                onChange={(event) =>
+                  update({ ...draft, densitySource: event.target.value || null }, 'density_source')
+                }
+              />
+              {errorFor('density_source')}
+            </div>
+          </div>
+          <p id="density-hint" className="field-hint">
+            Converts cups and spoons to grams. Blank is unknown: those lines then have no grams.
           </p>
-          <ul className="tag-edit-list">
-            {draft.aliases.map((alias, index) => (
-              <li key={alias.key} className="field">
-                <div className="inline-inputs">
-                  <label htmlFor={inputId(`aliases.${alias.key}`)} className="sr-only">
-                    Other name {index + 1}
-                  </label>
-                  <input
-                    type="text"
-                    {...field(`aliases.${alias.key}`, 'aliases-hint')}
-                    value={alias.text}
-                    onChange={(event) =>
-                      update(
-                        {
-                          ...draft,
-                          aliases: draft.aliases.map((a) =>
-                            a.key === alias.key ? { ...a, text: event.target.value } : a,
-                          ),
-                        },
-                        `aliases.${alias.key}`,
-                      )
-                    }
-                  />
-                  <button
-                    type="button"
-                    className="icon-button remove"
-                    aria-label={`Remove other name ${index + 1}`}
-                    onClick={() => {
-                      update(
-                        { ...draft, aliases: draft.aliases.filter((a) => a.key !== alias.key) },
-                        `aliases.${alias.key}`,
-                      );
-                      focusTarget.current = 'add-alias';
-                    }}
-                  >
-                    ✕
-                  </button>
-                </div>
-                {errorFor(`aliases.${alias.key}`)}
-              </li>
+
+          <h3 id="item-weights-heading">Weight per item</h3>
+          <p id="item-weights-hint" className="field-hint">
+            Grams for one item, for lines that count (“3 eggs”). A recipe uses its region’s weight,
+            else the one for every region; a size with neither has no grams.
+          </p>
+          <ul className="edit-list" aria-labelledby="item-weights-heading">
+            {draft.weights.map((weight) => (
+              <WeightRow
+                key={weight.key}
+                weight={weight}
+                field={field}
+                errorFor={errorFor}
+                onChange={(patch, ...fields) => updateWeight(weight.key, patch, ...fields)}
+                onRemove={() => {
+                  update(
+                    { ...draft, weights: draft.weights.filter((w) => w.key !== weight.key) },
+                    `weights.${weight.key}`,
+                  );
+                  focusTarget.current = 'add-weight';
+                }}
+              />
             ))}
           </ul>
-          <button
-            type="button"
-            id="add-alias"
-            onClick={() => {
-              const key = newKey();
-              update({ ...draft, aliases: [...draft.aliases, { key, text: '' }] });
-              focusTarget.current = inputId(`aliases.${key}`);
-            }}
-          >
-            Add another name
-          </button>
-        </fieldset>
-        <div className="field">
-          <label htmlFor={inputId('category_id')}>Category</label>
-          <select
-            {...field('category_id')}
-            value={draft.categoryId ?? ''}
-            onChange={(event) =>
-              update({ ...draft, categoryId: event.target.value || null }, 'category_id')
-            }
-          >
-            <option value="">No category</option>
-            {/* A category the list doesn't have (it failed to load) stays chosen rather than lost. */}
-            {!categoryKnown && <option value={draft.categoryId ?? ''}>Current category</option>}
-            {(categories ?? []).map((category) => (
-              <option key={category.id} value={category.id}>
-                {category.name}
-              </option>
-            ))}
-          </select>
-          {errorFor('category_id')}
-        </div>
-      </section>
-
-      <section className="form-section" aria-labelledby="weights-heading">
-        <h2 id="weights-heading">Weights and density</h2>
-        <div className="field-row">
-          <div className="field">
-            <label htmlFor={inputId('density_g_per_ml')}>Density (g/ml)</label>
-            <input
-              type="text"
-              {...field('density_g_per_ml', 'density-hint')}
-              inputMode="decimal"
-              className="narrow"
-              value={draft.density}
-              onChange={(event) =>
-                update({ ...draft, density: event.target.value }, 'density_g_per_ml')
-              }
-            />
-            {errorFor('density_g_per_ml')}
-          </div>
-          <div className="field">
-            <label htmlFor={inputId('density_source')}>Density source</label>
-            <input
-              type="text"
-              {...field('density_source')}
-              value={draft.densitySource ?? ''}
-              onChange={(event) =>
-                update({ ...draft, densitySource: event.target.value || null }, 'density_source')
-              }
-            />
-            {errorFor('density_source')}
-          </div>
-        </div>
-        <p id="density-hint" className="field-hint">
-          Converts cups and spoons to grams. Blank is unknown: those lines then have no grams.
-        </p>
-
-        <h3 id="item-weights-heading">Weight per item</h3>
-        <p id="item-weights-hint" className="field-hint">
-          Grams for one item, for lines that count (“3 eggs”). A recipe uses its region’s weight,
-          else the one for every region; a size with neither has no grams.
-        </p>
-        <ul className="edit-list" aria-labelledby="item-weights-heading">
-          {draft.weights.map((weight) => (
-            <WeightRow
-              key={weight.key}
-              weight={weight}
-              field={field}
-              errorFor={errorFor}
-              onChange={(patch, ...fields) => updateWeight(weight.key, patch, ...fields)}
-              onRemove={() => {
-                update(
-                  { ...draft, weights: draft.weights.filter((w) => w.key !== weight.key) },
-                  `weights.${weight.key}`,
-                );
-                focusTarget.current = 'add-weight';
+          <p>
+            <button
+              type="button"
+              id="add-weight"
+              onClick={() => {
+                const added = emptyWeight();
+                update({ ...draft, weights: [...draft.weights, added] });
+                focusTarget.current = inputId(`weights.${added.key}.region`);
               }}
+            >
+              Add a weight
+            </button>
+          </p>
+          <div className="field">
+            <label htmlFor={inputId('default_item_size')}>Size a line with no size means</label>
+            <select
+              {...field('default_item_size')}
+              className="narrow-select"
+              value={draft.defaultItemSize ?? ''}
+              onChange={(event) =>
+                update(
+                  { ...draft, defaultItemSize: (event.target.value || null) as ItemSize | null },
+                  'default_item_size',
+                )
+              }
+            >
+              <option value="">Not set (each)</option>
+              {ITEM_SIZES.map((size) => (
+                <option key={size} value={size}>
+                  {SIZE_LABELS[size]}
+                </option>
+              ))}
+            </select>
+            {errorFor('default_item_size')}
+          </div>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={draft.displayAsCount}
+              onChange={(event) => update({ ...draft, displayAsCount: event.target.checked })}
             />
-          ))}
-        </ul>
-        <p>
-          <button
-            type="button"
-            id="add-weight"
-            onClick={() => {
-              const added = emptyWeight();
-              update({ ...draft, weights: [...draft.weights, added] });
-              focusTarget.current = inputId(`weights.${added.key}.region`);
-            }}
-          >
-            Add a weight
-          </button>
-        </p>
-        <div className="field">
-          <label htmlFor={inputId('default_item_size')}>Size a line with no size means</label>
-          <select
-            {...field('default_item_size')}
-            className="narrow-select"
-            value={draft.defaultItemSize ?? ''}
-            onChange={(event) =>
-              update(
-                { ...draft, defaultItemSize: (event.target.value || null) as ItemSize | null },
-                'default_item_size',
-              )
-            }
-          >
-            <option value="">Not set (each)</option>
-            {ITEM_SIZES.map((size) => (
-              <option key={size} value={size}>
-                {SIZE_LABELS[size]}
-              </option>
+            Bought by the piece: show counted lines count first (“3 large eggs (150 g)”)
+          </label>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={draft.leavening}
+              onChange={(event) => update({ ...draft, leavening: event.target.checked })}
+            />
+            Leavening: flag it when a recipe is scaled
+          </label>
+        </section>
+
+        <section className="form-section" aria-labelledby="flags-heading">
+          <h2 id="flags-heading">Diet and allergen flags</h2>
+          <p className="field-hint">
+            Unknown until you record it. A recipe’s diet tags read unknown while any of its
+            ingredients has an unknown flag they need, so record no only when you are sure.
+          </p>
+          {flags === undefined &&
+            (flagsFailed ? (
+              <p role="alert" className="inline-error">
+                Could not load the list of flags; the recorded ones are kept as they are. Reload to
+                try again.
+              </p>
+            ) : (
+              <p role="status">Loading flags…</p>
             ))}
-          </select>
-          {errorFor('default_item_size')}
-        </div>
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={draft.displayAsCount}
-            onChange={(event) => update({ ...draft, displayAsCount: event.target.checked })}
-          />
-          Bought by the piece: show counted lines count first (“3 large eggs (150 g)”)
-        </label>
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={draft.leavening}
-            onChange={(event) => update({ ...draft, leavening: event.target.checked })}
-          />
-          Leavening: flag it when a recipe is scaled
-        </label>
-      </section>
+          <div className="flag-edit-list">
+            {flagRows.map((flag) => {
+              const path = `flags.${flag.key}`;
+              const value = flagValue(draft.flags, flag.key);
+              const note =
+                flag.key === 'animal_derived' && animal !== null
+                  ? animal.outcome === 'filled'
+                    ? `Saved as yes, because ${listed(animal.because.map(flagLabel))} is yes.`
+                    : `Saving will be refused: it cannot be no while ${listed(animal.because.map(flagLabel))} is yes.`
+                  : null;
+              const hintId = note === null ? undefined : `${inputId(path)}-hint`;
+              const described = [hintId, path in errors && `${inputId(path)}-error`].filter(
+                Boolean,
+              );
+              return (
+                <fieldset
+                  key={flag.key}
+                  className="flag-choice"
+                  aria-invalid={path in errors || undefined}
+                  aria-describedby={described.length > 0 ? described.join(' ') : undefined}
+                >
+                  <legend>{flag.label}</legend>
+                  <div className="segmented">
+                    {FLAG_CHOICES.map((choice) => (
+                      <label key={choice.value}>
+                        <input
+                          type="radio"
+                          name={inputId(path)}
+                          value={choice.value}
+                          checked={value === choice.value}
+                          onChange={() =>
+                            update(
+                              { ...draft, flags: withFlag(draft.flags, flag.key, choice.value) },
+                              path,
+                              // The animal flags decide whether animal_derived's error still holds.
+                              'flags.animal_derived',
+                            )
+                          }
+                        />
+                        {choice.label}
+                      </label>
+                    ))}
+                  </div>
+                  {note !== null && (
+                    <p
+                      id={hintId}
+                      className={animal?.outcome === 'refused' ? 'field-note' : 'field-hint'}
+                    >
+                      {note}
+                    </p>
+                  )}
+                  {errorFor(path)}
+                </fieldset>
+              );
+            })}
+          </div>
+        </section>
 
-      <section className="form-section" aria-labelledby="flags-heading">
-        <h2 id="flags-heading">Diet and allergen flags</h2>
-        <p className="field-hint">
-          Unknown until you record it. A recipe’s diet tags read unknown while any of its
-          ingredients has an unknown flag they need, so record no only when you are sure.
-        </p>
-        {flags === undefined &&
-          (flagsFailed ? (
-            <p role="alert" className="inline-error">
-              Could not load the list of flags; the recorded ones are kept as they are. Reload to
-              try again.
-            </p>
-          ) : (
-            <p role="status">Loading flags…</p>
-          ))}
-        <div className="flag-edit-list">
-          {flagRows.map((flag) => {
-            const path = `flags.${flag.key}`;
-            const value = flagValue(draft.flags, flag.key);
-            const note =
-              flag.key === 'animal_derived' && animal !== null
-                ? animal.outcome === 'filled'
-                  ? `Saved as yes, because ${listed(animal.because.map(flagLabel))} is yes.`
-                  : `Saving will be refused: it cannot be no while ${listed(animal.because.map(flagLabel))} is yes.`
-                : null;
-            const hintId = note === null ? undefined : `${inputId(path)}-hint`;
-            const described = [hintId, path in errors && `${inputId(path)}-error`].filter(Boolean);
-            return (
-              <fieldset
-                key={flag.key}
-                className="flag-choice"
-                aria-invalid={path in errors || undefined}
-                aria-describedby={described.length > 0 ? described.join(' ') : undefined}
-              >
-                <legend>{flag.label}</legend>
-                <div className="segmented">
-                  {FLAG_CHOICES.map((choice) => (
-                    <label key={choice.value}>
-                      <input
-                        type="radio"
-                        name={inputId(path)}
-                        value={choice.value}
-                        checked={value === choice.value}
-                        onChange={() =>
-                          update(
-                            { ...draft, flags: withFlag(draft.flags, flag.key, choice.value) },
-                            path,
-                            // The animal flags decide whether animal_derived's error still holds.
-                            'flags.animal_derived',
-                          )
-                        }
-                      />
-                      {choice.label}
-                    </label>
-                  ))}
-                </div>
-                {note !== null && (
-                  <p
-                    id={hintId}
-                    className={animal?.outcome === 'refused' ? 'field-note' : 'field-hint'}
-                  >
-                    {note}
-                  </p>
-                )}
-                {errorFor(path)}
-              </fieldset>
-            );
-          })}
+        {effects.length > 0 && (
+          <p className="field-hint" id="recipe-effects">
+            Saving also updates every recipe that uses this ingredient: {listed(effects)}.
+          </p>
+        )}
+        <div className="form-actions">
+          <button
+            type="submit"
+            className="primary"
+            disabled={saving}
+            aria-describedby={effects.length > 0 ? 'recipe-effects' : undefined}
+          >
+            {saving ? 'Saving…' : submitLabel}
+          </button>
+          {cancel}
         </div>
-      </section>
-
-      {effects.length > 0 && (
-        <p className="field-hint" id="recipe-effects">
-          Saving also updates every recipe that uses this ingredient: {listed(effects)}.
-        </p>
-      )}
-      <div className="form-actions">
-        <button
-          type="submit"
-          className="primary"
-          disabled={saving}
-          aria-describedby={effects.length > 0 ? 'recipe-effects' : undefined}
-        >
-          {saving ? 'Saving…' : submitLabel}
-        </button>
-        {cancel}
-      </div>
+      </fieldset>
     </form>
   );
 }

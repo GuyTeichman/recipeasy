@@ -51,7 +51,7 @@ export function NewIngredientPage() {
   const save = async (body: IngredientReplace) => {
     const created = await createIngredient(body);
     queryClient.setQueryData(getGetIngredientQueryKey(created.id), created);
-    await queryClient.invalidateQueries({ queryKey: getListIngredientsQueryKey() });
+    void queryClient.invalidateQueries({ queryKey: getListIngredientsQueryKey() });
     allowLeaving();
     const state: CreatedState = { created: true };
     void navigate(`/ingredients/${created.id}`, { state });
@@ -83,6 +83,10 @@ export function EditIngredientPage() {
   const { ingredientId = '' } = useParams();
   const ingredient = useGetIngredient(ingredientId);
 
+  // Opening another ingredient starts a fresh editor. Once loaded it stays, even if a later
+  // background reload fails: swapping it for an error would throw away what is being typed.
+  if (ingredient.data !== undefined)
+    return <IngredientEditor key={ingredientId} stored={ingredient.data} />;
   if (ingredient.isError) {
     return ingredient.error.status === 404 ? (
       <>
@@ -97,9 +101,7 @@ export function EditIngredientPage() {
       </p>
     );
   }
-  if (ingredient.data === undefined) return <p role="status">Loading ingredient…</p>;
-  // Opening another ingredient starts a fresh editor.
-  return <IngredientEditor key={ingredientId} stored={ingredient.data} />;
+  return <p role="status">Loading ingredient…</p>;
 }
 
 function IngredientEditor({ stored }: { stored: IngredientOut }) {
@@ -129,7 +131,8 @@ function IngredientEditor({ stored }: { stored: IngredientOut }) {
     const result = await updateIngredient(id, body);
     queryClient.setQueryData(getGetIngredientQueryKey(id), result);
     // Recipes using it now have new grams, tags or search rows: every cached view may be stale.
-    await queryClient.invalidateQueries();
+    // They reload in the background; the save is done once the server has answered.
+    void queryClient.invalidateQueries();
     const filledIn =
       body.flags.animal_derived === undefined && result.flags.animal_derived === true;
     setSaved((current) => ({ ingredient: result, version: current.version + 1 }));

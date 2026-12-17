@@ -1,4 +1,5 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type {
   CategoryOut,
@@ -6,6 +7,7 @@ import type {
   IngredientOut,
   IngredientReplace,
 } from '../api/generated/recipeasy.schemas';
+import { getGetIngredientQueryKey } from '../api/generated/recipeasy';
 import { type Call, fakeApi, type Routes } from '../test/fakeApi';
 import { renderApp } from '../test/render';
 
@@ -377,6 +379,46 @@ describe('edit ingredient page', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/ingredients'));
     expect(confirm).toHaveBeenCalledWith('Delete Test quail egg? This cannot be undone.');
     expect(calls.some((c) => c.method === 'DELETE')).toBe(true);
+  });
+
+  it('keeps the form and what was typed when a background reload of the ingredient fails', async () => {
+    let fail = false;
+    const stored = quailEgg();
+    editApi(stored, {
+      'GET /api/ingredients/i-quail': () => (fail ? [500, { detail: 'down' }] : [200, stored]),
+    });
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    renderApp('/ingredients/i-quail', queryClient);
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Half-typed' } });
+
+    fail = true;
+    await queryClient.refetchQueries({ queryKey: getGetIngredientQueryKey('i-quail') });
+
+    await waitFor(() =>
+      expect(queryClient.getQueryState(getGetIngredientQueryKey('i-quail'))?.status).toBe('error'),
+    );
+    expect(screen.getByLabelText('Name')).toHaveValue('Half-typed');
+    expect(screen.queryByText(/Could not load the ingredient/)).toBeNull();
+  });
+
+  it('locks the form while a save is in flight, so nothing typed then is lost', async () => {
+    const stored = quailEgg();
+    let answer: (value: [number, unknown]) => void = () => {};
+    editApi(stored, {
+      'PUT /api/ingredients/i-quail': () => new Promise((resolve) => (answer = resolve)),
+    });
+    renderApp('/ingredients/i-quail');
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Quail egg' } });
+
+    fireEvent.click(saveButton());
+
+    await waitFor(() => expect(screen.getByLabelText('Name')).toBeDisabled());
+    expect(screen.getAllByLabelText('Grams')[0]).toBeDisabled();
+    expect(within(flagGroup('Soy')).getByRole('radio', { name: 'No' })).toBeDisabled();
+    answer([200, { ...stored, name: 'Quail egg' }]);
+    expect(await screen.findByText('Saved.')).toBeVisible();
+    expect(screen.getByLabelText('Name')).toBeEnabled();
+    expect(screen.getByLabelText('Name')).toHaveValue('Quail egg');
   });
 
   it('shows a not-found page for an unknown id', async () => {

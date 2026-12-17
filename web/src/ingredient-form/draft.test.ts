@@ -199,6 +199,36 @@ describe('validateIngredient', () => {
     });
   });
 
+  it('refuses a separator that could mean a thousand or a decimal, as the recipe form does', () => {
+    const draft: IngredientDraft = {
+      ...emptyIngredientDraft(),
+      name: 'Pumpkin',
+      density: '1.000',
+      weights: [
+        { key: 'w1', region: 'all', size: 'l', grams: '1,000', source: null },
+        // A zero whole part is clear: 0,125 is a decimal.
+        { key: 'w2', region: 'all', size: 's', grams: '0,125', source: null },
+      ],
+    };
+    expect(validateIngredient(draft)).toEqual({
+      density_g_per_ml: 'Could mean 1000 or 1: write it without the separator, as one of those.',
+      'weights.w1.weight_g':
+        'Could mean 1000 or 1: write it without the separator, as one of those.',
+    });
+  });
+
+  it('sends a stored figure with three decimals as is, but reads the same text typed anew', () => {
+    // 1.035 g/ml came from the server as a number: it is not the ambiguous "1.035" a cook types.
+    const loaded = draftFromIngredient(duckEgg());
+    expect(validateIngredient(loaded)).toEqual({});
+    expect(ingredientRequest(loaded).density_g_per_ml).toBe(1.035);
+    const typed = { ...loaded, density: '1.035', densityKnown: undefined };
+    expect(validateIngredient(typed)).toEqual({
+      density_g_per_ml:
+        'Could mean 1035 or 1.035: write it without the separator, as one of those.',
+    });
+  });
+
   it('refuses the same size twice for one region, but not for two', () => {
     const draft: IngredientDraft = {
       ...emptyIngredientDraft(),

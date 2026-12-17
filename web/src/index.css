@@ -1526,3 +1526,8 @@ h3 {
   max-width: 48rem;
   margin-top: 1.5rem;
 }
+
+/* The ingredient form's inputs, in one fieldset only so they can be locked together while saving. */
+.form-body {
+  display: contents;
+}

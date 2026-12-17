@@ -13,7 +13,14 @@ import type {
   ItemWeightModel,
   ValidationError,
 } from '../api/generated/recipeasy.schemas';
-import { FORM_ERROR, newKey, sentence, type FieldErrors } from '../recipe-form/draft';
+import {
+  ambiguousSeparator,
+  FORM_ERROR,
+  newKey,
+  parseNumber,
+  sentence,
+  type FieldErrors,
+} from '../recipe-form/draft';
 
 export { FORM_ERROR, type FieldErrors };
 
@@ -50,12 +57,20 @@ export interface AliasDraft {
   text: string;
 }
 
+/** A stored number and the text the form showed it as. */
+export interface Known {
+  text: string;
+  value: number;
+}
+
 /** One weight per item: grams as typed. A source left untouched stays exactly as stored. */
 export interface WeightDraft {
   key: string;
   region: WeightRegion;
   size: ItemSize;
   grams: string;
+  /** The stored figure and the text it was shown as: while the text is unchanged, it is sent as is. */
+  known?: Known;
   source: string | null;
 }
 
@@ -66,6 +81,7 @@ export interface IngredientDraft {
   categoryId: string | null;
   /** g/ml, as typed. */
   density: string;
+  densityKnown?: Known;
   densitySource: string | null;
   defaultItemSize: ItemSize | null;
   weights: WeightDraft[];
@@ -113,6 +129,7 @@ export function draftFromIngredient(ingredient: IngredientOut): IngredientDraft 
               region,
               size,
               grams: String(weight.weight_g),
+              known: { text: String(weight.weight_g), value: weight.weight_g },
               source: weight.source ?? null,
             },
           ];
@@ -122,6 +139,12 @@ export function draftFromIngredient(ingredient: IngredientOut): IngredientDraft 
     aliases: ingredient.aliases.map((text) => ({ key: newKey(), text })),
     categoryId: ingredient.category_id,
     density: ingredient.density_g_per_ml === null ? '' : String(ingredient.density_g_per_ml),
+    ...(ingredient.density_g_per_ml !== null && {
+      densityKnown: {
+        text: String(ingredient.density_g_per_ml),
+        value: ingredient.density_g_per_ml,
+      },
+    }),
     densitySource: ingredient.density_source,
     defaultItemSize: ingredient.default_item_size,
     weights: [
@@ -180,12 +203,21 @@ export function animalDerivedOnSave(
   return { outcome: stored === false ? 'refused' : 'filled', because };
 }
 
-/** A positive number as typed ("0,5" reads as 0.5); null when blank, NaN when not one. */
+/**
+ * A positive number as typed, read as the recipe form reads one ("0,5" is 0.5); null when blank,
+ * NaN when not one, or when its separator could mean a thousand or a decimal ("1,000").
+ */
 function readPositive(text: string): number | null {
-  const trimmed = text.trim();
-  if (trimmed === '') return null;
-  const value = Number(trimmed.replace(',', '.'));
-  return Number.isFinite(value) && value > 0 ? value : Number.NaN;
+  const value = parseNumber(text);
+  return value === null || value > 0 ? value : Number.NaN;
+}
+
+/**
+ * A number field: the stored figure while its text is as loaded (a stored 1.027 g/ml is not the
+ * ambiguous "1.027" a cook might type), else the typed text read by `readPositive`.
+ */
+function readField(text: string, known: Known | undefined): number | null {
+  return known !== undefined && text === known.text ? known.value : readPositive(text);
 }
 
 /** A weight row with nothing typed in it is left out, as if never added. */
@@ -201,14 +233,16 @@ const sentWeights = (draft: IngredientDraft) => draft.weights.filter((w) => !isB
 export function validateIngredient(draft: IngredientDraft): FieldErrors {
   const errors: FieldErrors = {};
   if (draft.name.trim() === '') errors.name = 'Give the ingredient a name.';
-  if (Number.isNaN(readPositive(draft.density)))
-    errors.density_g_per_ml = 'Density must be a number above 0, in grams per ml.';
+  if (Number.isNaN(readField(draft.density, draft.densityKnown)))
+    errors.density_g_per_ml =
+      ambiguousSeparator(draft.density) ?? 'Density must be a number above 0, in grams per ml.';
   const seen = new Set<string>();
   for (const weight of sentWeights(draft)) {
-    const grams = readPositive(weight.grams);
+    const grams = readField(weight.grams, weight.known);
     if (grams === null) errors[`weights.${weight.key}.weight_g`] = 'Give the weight in grams.';
     else if (Number.isNaN(grams))
-      errors[`weights.${weight.key}.weight_g`] = 'The weight must be a number of grams above 0.';
+      errors[`weights.${weight.key}.weight_g`] =
+        ambiguousSeparator(weight.grams) ?? 'The weight must be a number of grams above 0.';
     const slot = `${weight.region}/${weight.size}`;
     if (seen.has(slot))
       errors[`weights.${weight.key}.size`] =
@@ -227,7 +261,7 @@ export function ingredientRequest(draft: IngredientDraft): IngredientReplace {
   const regional: IngredientReplace['regional_item_weights'] = {};
   for (const weight of sentWeights(draft)) {
     const model: ItemWeightModel = {
-      weight_g: readPositive(weight.grams) ?? Number.NaN,
+      weight_g: readField(weight.grams, weight.known) ?? Number.NaN,
       source: weight.source,
     };
     if (weight.region === 'all') itemWeights[weight.size] = model;
@@ -237,7 +271,7 @@ export function ingredientRequest(draft: IngredientDraft): IngredientReplace {
     name: draft.name,
     aliases: sentAliases(draft).map((alias) => alias.text),
     category_id: draft.categoryId,
-    density_g_per_ml: readPositive(draft.density),
+    density_g_per_ml: readField(draft.density, draft.densityKnown),
     density_source: draft.densitySource,
     default_item_size: draft.defaultItemSize,
     item_weights: itemWeights,
