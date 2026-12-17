@@ -123,7 +123,11 @@ def test_a_url_import_follows_the_redirect_and_stores_the_page(client, data_dir)
     assert job['size_bytes'] == 120
     assert job['sha256'] == hashlib.sha256(PAGE).hexdigest()
     assert job['original_name'] is None
-    assert job['draft'] is None and job['draft_raw'] is None and job['draft_problem'] is None
+    # The page has no schema.org Recipe data (#41): no draft, and why, for the cook to fill it in by hand.
+    assert job['draft'] is None and job['draft_raw'] is None
+    assert job['draft_problem'] == (
+        'the page has no schema.org Recipe data to read; fill the recipe in by hand beside the original'
+    )
     assert job['recipe_id'] is None
     assert job['duplicates'] == []
     assert job['original_url'] == f'/api/imports/{job["id"]}/original'
@@ -637,12 +641,150 @@ def test_start_up_sweeps_orphaned_originals_but_keeps_referenced_ones(data_dir):
     assert stored_files(data_dir) == [row['original_path'].split('/')[1]]
 
 
+# ---- extraction from a page's schema.org data (#41) ----
+
+# An invented recipe page: JSON-LD in a Yoast-style graph, in windows-1255 (as the header says), so the page is
+# decoded by its charset before it is read. Every value below is worked out by hand from it.
+RECIPE_PAGE = (
+    '<html><head><title>עוגת לימון | Example</title>'
+    '<script type="application/ld+json">{"@context":"https://schema.org","@graph":['
+    '{"@type":"WebSite","name":"Example"},'
+    '{"@type":"Recipe","name":"עוגת לימון","recipeYield":"8 servings","totalTime":"PT1H",'
+    '"recipeIngredient":["200 g flour","3 large eggs"],'
+    '"recipeInstructions":[{"@type":"HowToStep","text":"Bake at 180°C for 40 minutes."}]}]}</script>'
+    '</head><body><h1>עוגת לימון</h1><p>Invented for tests.</p><script>var x = 1;</script></body></html>'
+).encode('cp1255')
+
+
+def recipe_site(request: httpx.Request) -> httpx.Response:
+    return httpx.Response(
+        200, headers={'content-type': 'text/html; charset=windows-1255'}, stream=httpx.ByteStream(RECIPE_PAGE)
+    )
+
+
+def test_a_page_with_recipe_data_gets_its_draft(app, client):
+    app.state.fetch_page = fake_fetch(handler=recipe_site)
+    response = client.post('/api/imports/url', json={'url': 'https://example.com/lemon-cake?ref=feed'})
+    assert response.status_code == 201, response.text
+    job = response.json()
+    assert (job['draft_version'], job['draft_raw'], job['draft_problem']) == (1, None, None)
+    no_line_part = {'item_size': None, 'ingredient_id': None, 'sub_recipe_id': None, 'optional': False}
+    no_line_part |= {'prep_note': None, 'group_label': None, 'status': 'parsed'}
+    no_step_part = {'duration_s': None, 'temperature': None, 'temperature_unit': None, 'confidence': {}}
+    assert job['draft'] == {
+        'title': 'עוגת לימון',
+        'description': None,
+        'yield_quantity': None,
+        'yield_unit': None,
+        'yield_label': None,
+        'servings_low': 8,
+        'servings_high': None,
+        'work_time_s': None,
+        'total_time_s': 3600,
+        'complexity': None,
+        'tin_size': None,
+        'source': 'https://example.com/lemon-cake?ref=feed',  # the final URL: here, as entered
+        'notes': None,
+        'region': 'eu',  # grams and °C, and nothing against them
+        'image_url': None,
+        'region_inferred': True,
+        'region_clues': ['grams', '°C'],
+        'tags': [],
+        'lines': [
+            no_line_part
+            | {'text': '200 g flour', 'quantity_text': '200 g', 'quantity': 200, 'unit': 'g', 'name': 'flour'}
+            | {'confidence': {}},
+            no_line_part
+            | {'text': '3 large eggs', 'quantity_text': '3', 'quantity': 3, 'unit': None, 'name': 'eggs'}
+            | {'item_size': 'l', 'confidence': {}},
+        ],
+        'steps': [no_step_part | {'text': 'Bake at 180°C for 40 minutes.'}],
+        'confidence': {},
+    }
+    # The list shows the draft's title.
+    assert [summary['title'] for summary in client.get('/api/imports').json()] == ['עוגת לימון']
+
+
+def test_a_pages_readable_text_is_served_as_plain_text(app, client):
+    app.state.fetch_page = fake_fetch(handler=recipe_site)
+    job = client.post('/api/imports/url', json={'url': 'https://example.com/lemon-cake'}).json()
+    served = client.get(f'/api/imports/{job["id"]}/text')
+    assert served.status_code == 200
+    assert served.headers['content-type'] == 'text/plain; charset=utf-8'
+    assert served.headers['x-content-type-options'] == 'nosniff'
+    assert served.text == 'עוגת לימון | Example\nעוגת לימון\nInvented for tests.'  # no JSON-LD, no script
+
+
+def test_a_pages_text_is_served_without_controls_or_bidi_overrides(app, client):
+    body = '<html><body><p>Bake\u202e at 180\x07</p></body></html>'.encode()
+
+    def handler(request):
+        return httpx.Response(200, headers={'content-type': 'text/html'}, stream=httpx.ByteStream(body))
+
+    app.state.fetch_page = fake_fetch(handler=handler)
+    job = client.post('/api/imports/url', json={'url': 'https://example.com/odd'}).json()
+    assert client.get(f'/api/imports/{job["id"]}/text').text == 'Bake at 180'
+
+
+def test_typed_text_is_its_own_text_and_a_pdf_has_none(client, data_dir):
+    job = import_text(client, 'Lemon drizzle\n<b>not markup</b>')
+    assert client.get(f'/api/imports/{job["id"]}/text').text == 'Lemon drizzle\n<b>not markup</b>'
+    pdf = upload(client, PDF).json()
+    assert client.get(f'/api/imports/{pdf["id"]}/text').status_code == 404
+    assert client.get(f'/api/imports/{uuid.uuid4()}/text').status_code == 404
+    row = rows(data_dir, 'SELECT original_path FROM import_job WHERE id = ?', (job['id'],))[0]
+    (data_dir / row['original_path']).unlink()
+    assert client.get(f'/api/imports/{job["id"]}/text').status_code == 404
+
+
+def test_an_extractor_failure_keeps_the_job_with_the_reason(app, client, monkeypatch):
+    def broken(*args, **kwargs):
+        raise RuntimeError('a bug, not the page')
+
+    monkeypatch.setattr(imports_api.schema_org, 'page_draft', broken)
+    response = client.post('/api/imports/url', json={'url': 'http://example.com/r'})
+    assert response.status_code == 201
+    job = response.json()
+    assert job['draft'] is None
+    assert job['draft_problem'] == (
+        "the page's schema.org Recipe data could not be read; fill the recipe in by hand beside the original"
+    )
+
+
+def test_a_page_whose_draft_is_too_large_keeps_it_as_raw_text(app, client):
+    steps = [{'@type': 'HowToStep', 'text': f'{i} ' + 'stir ' * 1999} for i in range(150)]  # 150 x ~10 000
+    body = (
+        '<script type="application/ld+json">'
+        + json.dumps({'@type': 'Recipe', 'name': 'Endless', 'recipeInstructions': steps})
+        + '</script>'
+    ).encode()
+
+    def handler(request):
+        return httpx.Response(200, headers={'content-type': 'text/html'}, stream=httpx.ByteStream(body))
+
+    app.state.fetch_page = fake_fetch(handler=handler)
+    job = client.post('/api/imports/url', json={'url': 'https://example.com/endless'}).json()
+    assert job['draft'] is None
+    assert job['draft_problem'] == 'the draft is larger than 1 MiB'
+    assert 0 < len(job['draft_raw']) <= 1_048_576
+
+
+def test_a_draft_put_keeps_an_image_url_and_clears_the_problem(app, client):
+    job = client.post('/api/imports/url', json={'url': 'http://example.com/r'}).json()
+    assert job['draft_problem'] is not None
+    updated = put_draft(client, job['id'], {'title': 'Lemon drizzle', 'image_url': 'https://example.com/a.jpg'})
+    assert updated['draft']['image_url'] == 'https://example.com/a.jpg'
+    assert updated['draft_problem'] is None
+    refused = client.put(f'/api/imports/{job["id"]}/draft', json={'image_url': 'javascript:alert(1)'})
+    assert refused.status_code == 422
+
+
 # ---- off the event loop ----
 
 
 def test_every_import_route_runs_in_the_threadpool():
     routes = [route for route in imports_api.router.routes if isinstance(route, APIRoute)]
-    assert len(routes) == 9
+    assert len(routes) == 10
     for route in routes:
         assert not inspect.iscoroutinefunction(route.endpoint), route.name
 

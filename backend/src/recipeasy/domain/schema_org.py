@@ -1,0 +1,804 @@
+"""Reading a web page's embedded schema.org Recipe data into a draft (#41).
+
+Recipe sites describe their recipe for search engines as schema.org data: JSON-LD in a
+`<script type="application/ld+json">` (a Recipe object, an array of objects, or an `@graph`), or microdata
+(`itemscope`/`itemtype`/`itemprop` attributes on the page's own elements). JSON-LD is read first; microdata
+only when there is no Recipe in JSON-LD. The first Recipe with ingredients or instructions is used, else the
+first one.
+
+The page is untrusted data, never instructions (CLAUDE.md, rule 8):
+
+- Nothing it names is fetched or followed: `image` and `url` values are kept as text at most.
+- Every string has its markup removed and its entities decoded (`html_text.strip_html`), is cleaned like any
+  draft string (`draft.clean_text`), and is cut to its field's limit; a cut field is marked low.
+- Every walk has a limit: the number and size of JSON-LD blocks, the depth and number of nodes visited in them,
+  the microdata nesting and the number of items and values read, and the characters a value collects. A page
+  that breaks a limit loses only the data past it, and a block that is not valid JSON is skipped: a hostile or
+  broken page gives a partial draft or none, never an exception.
+
+The draft it gives (draft version 1, see `domain/draft.py`):
+
+- Title, description, yield or servings, times (ISO 8601 durations, refused when not one: left unset and
+  marked low), tags from the recipe's category (type) and cuisine (except a name of a
+  derived tag, such as "Vegan" or "Gluten-free", which is dropped: those are derived, never claimed), the
+  image URL (http or https only).
+- Each ingredient line parsed (`ingredient_parser`), its parts' confidences carried over (only those below
+  high). A line with a low part, or an unparsed one, must be fixed by hand before saving; matching to the
+  catalogue is left to #43. A line ending in a colon ("For the icing:") labels the group of the lines after it.
+- Steps from text (one per line) or `HowToStep`s, through `HowToSection`s (whose name heads their first step)
+  and nested lists; `HowToTip`s go to the notes, after the author's name.
+- The source is the page's final URL; the region is inferred from the lines, steps and ingredient names as
+  the page writes them (`regions.infer_region`) and marked inferred.
+"""
+
+import codecs
+import json
+import math
+import re
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from html.parser import HTMLParser
+from typing import Any
+
+from recipeasy.domain import draft as draft_schema
+from recipeasy.domain.derived_tags import tag_definitions
+from recipeasy.domain.html_text import strip_html
+from recipeasy.domain.ingredient_parser import (
+    MAX_LINE_LENGTH,
+    Confidence,
+    ParsedLine,
+    ParseStatus,
+    parse_ingredient_line,
+)
+from recipeasy.domain.names import name_key
+from recipeasy.domain.recipe import IngredientLine, Step
+from recipeasy.domain.regions import infer_region
+
+__all__ = ['FoundRecipe', 'decode_page', 'find_recipe', 'page_draft', 'parse_duration', 'recipe_draft']
+
+# ---- limits: far past any real recipe page, small enough that a hostile one costs little ----
+
+MAX_LD_BLOCKS = 50  # JSON-LD scripts read on one page
+MAX_LD_CHARS = 2 * 1024 * 1024  # characters of all JSON-LD on one page
+MAX_DEPTH = 32  # nesting followed in JSON-LD (a Recipe sits at depth 1-4) and in instructions
+MAX_NODES = 20_000  # JSON values visited looking for a Recipe
+MAX_ELEMENTS_OPEN = 256  # nested elements tracked inside a microdata item
+MAX_COLLECTING = 32  # text-valued microdata properties open inside one another
+MAX_ITEMS = 1_000  # microdata items read on one page
+MAX_VALUES = 2_000  # values one microdata item keeps
+MAX_COLLECTED_CHARS = 500_000  # characters of text microdata properties collect on one page
+MAX_FIELD_INPUT = 100_000  # characters of one string read before its markup is removed
+MAX_LIST = 1_000  # entries read from any one list (ingredients, instructions, names, ...)
+MAX_TAGS_PER_KIND = 10
+MAX_URL = 2048
+# Durations are read up to a year: past any recipe, and far inside a whole number the draft holds.
+MAX_DURATION_S = 366 * 24 * 3600
+
+_LD_TYPES = frozenset({'application/ld+json'})
+_VOID = frozenset({'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source',
+                   'track', 'wbr'})  # fmt: skip
+_BLOCKS = frozenset({'br', 'p', 'div', 'li', 'tr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'section'})
+# A start tag that ends an element the page left open, as HTML's implied end tags do: (the open tags it ends,
+# with everything inside them; the open tags that stop the search).
+_PARAGRAPH_END = (frozenset({'p'}), frozenset({'div', 'li', 'td', 'th', 'section', 'article', 'dd', 'blockquote'}))
+_BLOCK_STARTS = ('p', 'div', 'ul', 'ol', 'dl', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'section', 'table')
+_IMPLIED_END = {
+    'li': (frozenset({'li'}), frozenset({'ul', 'ol', 'menu'})),
+    'dt': (frozenset({'dt', 'dd'}), frozenset({'dl'})),
+    'dd': (frozenset({'dt', 'dd'}), frozenset({'dl'})),
+    **dict.fromkeys(_BLOCK_STARTS, _PARAGRAPH_END),
+}
+# A microdata property's value is this attribute on these elements, else the element's text.
+_VALUE_ATTRIBUTE = {
+    'meta': 'content',
+    'a': 'href',
+    'area': 'href',
+    'link': 'href',
+    'audio': 'src',
+    'embed': 'src',
+    'iframe': 'src',
+    'img': 'src',
+    'source': 'src',
+    'track': 'src',
+    'video': 'src',
+    'object': 'data',
+    'data': 'value',
+    'meter': 'value',
+    'time': 'datetime',
+}
+_META_CHARSET = re.compile(rb'<meta[^>]{0,200}?charset\s*=\s*["\']?\s*([A-Za-z0-9._:-]{1,40})', re.IGNORECASE)
+_DURATION = re.compile(
+    r'P(?:(?P<w>\d{1,6}(?:[.,]\d{1,6})?)W)?(?:(?P<d>\d{1,6}(?:[.,]\d{1,6})?)D)?'
+    r'(?:T(?:(?P<h>\d{1,6}(?:[.,]\d{1,6})?)H)?(?:(?P<m>\d{1,6}(?:[.,]\d{1,6})?)M)?(?:(?P<s>\d{1,6}(?:[.,]\d{1,6})?)S)?)?',
+    re.IGNORECASE,
+)
+_DURATION_SECONDS = {'w': 7 * 24 * 3600, 'd': 24 * 3600, 'h': 3600, 'm': 60, 's': 1}
+# A yield read as servings: "8", "Serves 4-6", "Servings: 6", "6 to 8 servings", "4 portions".
+_SERVINGS = re.compile(
+    r'(?:serves\s+|servings?:?\s*)?(?P<low>\d{1,4})(?:\s*(?:-|–|—|to)\s*(?P<high>\d{1,4}))?'
+    r'(?:\s+(?P<word>servings?|portions?|people|persons))?',
+    re.IGNORECASE,
+)
+# A yield read as an amount: "24 cookies", "1.5 kg", "2 loaves".
+_AMOUNT = re.compile(
+    r'(?:makes\s+)?(?P<quantity>\d{1,6}(?:[.,]\d{1,2})?)\s*(?P<unit>[^\W\d_][^\d]{0,60})', re.IGNORECASE
+)
+
+
+def _tag_words(name: str) -> str:
+    """A tag name as compared with the derived tags: its name key, hyphens and underscores read as spaces."""
+    return ' '.join(re.sub(r'[-_‐‑–]', ' ', name_key(name)).split())
+
+
+# Every derived tag's key and label ("gluten_free", "Gluten free"), as compared. A page's category or cuisine
+# naming one ("Vegan", "Gluten-Free") is dropped: diet and allergen tags are derived from the ingredients,
+# never taken on a page's word (rule 7).
+_DERIVED_TAG_WORDS = frozenset(
+    _tag_words(text) for tag in tag_definitions(kitniyot=True) for text in (tag.key, tag.label)
+)
+_HTTP_URL = re.compile(r'https?://[^\s<>"]+', re.IGNORECASE)
+_LOW, _MEDIUM = Confidence.LOW.value, Confidence.MEDIUM.value
+
+
+# ---- the page ----
+
+
+def decode_page(body: bytes, charset: str | None) -> str:
+    """A fetched page's text: by its byte-order mark, else its declared charset, else a `<meta>` one, else UTF-8.
+
+    Bytes the charset cannot read become U+FFFD; a charset Python does not know as a text encoding is ignored.
+    """
+    for bom, name in ((codecs.BOM_UTF8, 'utf-8-sig'), (codecs.BOM_UTF16_LE, 'utf-16'), (codecs.BOM_UTF16_BE, 'utf-16')):
+        if body.startswith(bom):
+            return _decode(body, name) or ''
+    candidates = [charset]
+    meta = _META_CHARSET.search(body[:4096])
+    if meta is not None:
+        candidates.append(meta.group(1).decode('ascii'))
+    for name in candidates:
+        if name:
+            text = _decode(body, name)
+            if text is not None:
+                return text
+    return body.decode('utf-8', errors='replace')
+
+
+def _decode(body: bytes, name: str) -> str | None:
+    try:
+        if not codecs.lookup(name)._is_text_encoding:  # base64, zlib, rot13: codecs, but not charsets
+            return None
+        return body.decode(name, errors='replace')
+    except (LookupError, UnicodeError, ValueError):
+        return None
+
+
+def page_draft(body: bytes, charset: str | None, url: str) -> dict[str, Any] | None:
+    """The draft a fetched page's schema.org Recipe data gives, or None when it has none."""
+    found = find_recipe(decode_page(body, charset))
+    return None if found is None else recipe_draft(found, url=url)
+
+
+@dataclass(frozen=True)
+class FoundRecipe:
+    """A page's schema.org Recipe, as JSON-LD-shaped data (microdata too), and the page's nodes by `@id`.
+
+    The index lets a reference (`"author": {"@id": "#cook"}`) be read as the node it names.
+    """
+
+    node: dict[str, Any]
+    index: dict[str, Any] = field(default_factory=dict)
+
+
+def find_recipe(document: str) -> FoundRecipe | None:
+    """The page's schema.org Recipe, from JSON-LD first, then microdata; None if it has none."""
+    scanner = _Scanner()
+    try:
+        scanner.feed(document)
+        scanner.close()
+    except (ValueError, AssertionError, IndexError):  # html.parser on hostile input; what was read is kept
+        pass
+    for recipes, index in (_ld_recipes(scanner.ld_blocks), _walk(scanner.items)):
+        if recipes:
+            chosen = next((r for r in recipes if r.get('recipeIngredient') or r.get('recipeInstructions')), recipes[0])
+            return FoundRecipe(chosen, index)
+    return None
+
+
+class _Scanner(HTMLParser):
+    """One pass over a page: the text of its JSON-LD scripts, and its microdata items (as dicts of lists)."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.ld_blocks: list[str] = []
+        self.items: list[dict[str, Any]] = []  # top-level microdata items, in page order
+        self._ld: list[str] | None = None  # the JSON-LD script being read
+        self._ld_chars = 0
+        self._raw: str | None = None  # a script or style being read, whose text is never a property's
+        # Inside a top-level microdata item: the open elements, as [tag, item it opened, collected props,
+        # where its text starts in _chunks, the item its props belong to].
+        self._stack: list[list[Any]] = []
+        self._open: dict[str, int] = {}  # how many of each tag are on the stack
+        self._chunks: list[str] = []
+        self._chunk_chars = 0
+        self._collecting = 0
+        self._item_count = 0
+
+    # -- JSON-LD --
+
+    def _start_script(self, attrs: dict[str, str | None]) -> None:
+        kind = (attrs.get('type') or '').split(';')[0].strip().lower()
+        if kind in _LD_TYPES and len(self.ld_blocks) < MAX_LD_BLOCKS and self._ld_chars < MAX_LD_CHARS:
+            self._ld = []
+
+    def _end_script(self) -> None:
+        if self._ld is not None:
+            self.ld_blocks.append(''.join(self._ld))
+            self._ld = None
+
+    # -- elements --
+
+    def handle_starttag(self, tag: str, attr_list: list[tuple[str, str | None]]) -> None:
+        attrs = dict(attr_list)
+        if tag == 'script':
+            self._start_script(attrs)
+        if tag in ('script', 'style'):
+            self._raw = tag
+        if not self._stack and 'itemscope' not in attrs:
+            return  # outside any item: only an item's start matters
+        if self._collecting and tag in _BLOCKS:
+            self._add_chunk('\n')
+        props = list(dict.fromkeys((attrs.get('itemprop') or '').split()))[:8]  # a repeated name counts once
+        self._close_implied(tag)
+        parent = self._item()
+        tracked = tag not in _VOID and len(self._stack) < MAX_ELEMENTS_OPEN  # past the depth: read as plain
+        entry: list[Any] = [tag, None, None, 0, parent]
+        if 'itemscope' in attrs:
+            entry[1] = self._new_item(attrs, props, parent)
+        elif props and parent is not None:
+            attribute = _VALUE_ATTRIBUTE.get(tag)
+            value = attrs.get(attribute) if attribute else None
+            if value is not None:
+                for prop in props:
+                    _add_value(parent, prop, value[:MAX_FIELD_INPUT])
+            elif tracked and self._collecting < MAX_COLLECTING:
+                entry[2], entry[3] = props, len(self._chunks)
+                self._collecting += 1
+        if tracked:
+            self._stack.append(entry)
+            self._open[tag] = self._open.get(tag, 0) + 1
+
+    def _close_implied(self, tag: str) -> None:
+        """Close an element the page left open that this one ends, as HTML does: `<li>` an open `<li>` of its
+        list, `<dt>`/`<dd>` one of its definition list, `<p>` or any block an open `<p>`. Only the few innermost
+        elements are looked at, so a start tag costs the same however deep the page is."""
+        if tag not in _IMPLIED_END:
+            return
+        ends, stops = _IMPLIED_END[tag]
+        for position in range(len(self._stack) - 1, max(len(self._stack) - 9, -1), -1):
+            open_tag = self._stack[position][0]
+            if open_tag in ends:
+                while len(self._stack) > position:
+                    entry = self._stack.pop()
+                    self._open[entry[0]] -= 1
+                    self._close(entry)
+                return
+            if open_tag in stops:
+                return
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self.handle_starttag(tag, attrs)
+        if tag not in _VOID:
+            self.handle_endtag(tag)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag == 'script':
+            self._end_script()
+        if tag == self._raw:
+            self._raw = None
+        if not self._open.get(tag):
+            return  # not open in an item: a stray end tag, or outside every item
+        while self._stack:
+            entry = self._stack.pop()
+            self._open[entry[0]] -= 1
+            self._close(entry)
+            if entry[0] == tag:
+                break
+        if self._collecting and tag in _BLOCKS:
+            self._add_chunk('\n')
+
+    def handle_data(self, data: str) -> None:
+        if self._ld is not None:
+            if self._ld_chars + len(data) > MAX_LD_CHARS:
+                self._ld = None  # past the page's limit: the block is dropped, not cut into invalid JSON
+                self._ld_chars = MAX_LD_CHARS
+            else:
+                self._ld.append(data)
+                self._ld_chars += len(data)
+        elif self._collecting and self._raw is None:
+            self._add_chunk(data)
+
+    def close(self) -> None:
+        super().close()
+        while self._stack:  # elements the page never closed
+            self._close(self._stack.pop())
+
+    # -- microdata --
+
+    def _item(self) -> dict[str, Any] | None:
+        """The innermost open item: the one the innermost open element opened, else the one it is inside."""
+        if not self._stack:
+            return None
+        _tag, opened, _props, _start, inside = self._stack[-1]
+        return opened if opened is not None else inside
+
+    def _new_item(self, attrs: dict[str, str | None], props: list[str], parent: dict[str, Any] | None) -> dict | None:
+        if self._item_count >= MAX_ITEMS:
+            return None
+        self._item_count += 1
+        item: dict[str, Any] = {'@type': (attrs.get('itemtype') or '').split()[:8]}
+        if props and parent is not None:
+            for prop in props:
+                _add_value(parent, prop, item)
+        else:
+            self.items.append(item)  # a top-level item, or one inside another but none of its properties
+        return item
+
+    def _add_chunk(self, text: str) -> None:
+        if self._chunk_chars < MAX_COLLECTED_CHARS:
+            self._chunks.append(text)
+            self._chunk_chars += len(text)
+
+    def _close(self, entry: list[Any]) -> None:
+        _tag, _item, props, start, parent = entry
+        if props is None:
+            return
+        text = ''.join(self._chunks[start:])[:MAX_FIELD_INPUT]
+        for prop in props:
+            _add_value(parent, prop, text)
+        self._collecting -= 1
+        if not self._collecting:
+            self._chunks.clear()  # the page's allowance (_chunk_chars) is not reset: it is for the whole page
+
+
+def _add_value(item: dict[str, Any], prop: str, value: Any) -> None:
+    """Add a property's value to a microdata item, unless the item already holds its limit of either."""
+    if prop not in item and len(item) > MAX_VALUES:
+        return
+    values = item.setdefault(prop, [])
+    if isinstance(values, list) and len(values) < MAX_VALUES:
+        values.append(value)
+
+
+# ---- finding the Recipe ----
+
+
+def _ld_recipes(blocks: Iterable[str]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """The Recipe objects in the JSON-LD blocks, in page order, and every node with an `@id`, by it."""
+    roots = []
+    for block in blocks:
+        text = block.strip()
+        # Some pages wrap the JSON in an HTML comment or CDATA marker, a leftover from old browsers.
+        for opening, closing in (('<!--', '-->'), ('//<![CDATA[', '//]]>'), ('<![CDATA[', ']]>')):
+            if text.startswith(opening) and text.endswith(closing):
+                text = text[len(opening) : -len(closing)].strip()
+        try:
+            roots.append(json.loads(text, strict=False))  # strict=False: raw newlines in strings, as pages have
+        except (ValueError, RecursionError):  # not JSON, or nested past the parser's own limit
+            continue
+    return _walk(roots)
+
+
+def _walk(roots: list[Any]) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Every Recipe found under `roots`, in document order, and every node with an `@id` by it, within limits."""
+    recipes: list[dict[str, Any]] = []
+    index: dict[str, Any] = {}
+    stack: list[tuple[Any, int]] = [(root, 0) for root in reversed(roots)]
+    visited = 0
+    while stack and visited < MAX_NODES:
+        node, depth = stack.pop()
+        visited += 1
+        if isinstance(node, dict):
+            node_id = node.get('@id')
+            if isinstance(node_id, str) and len(node) > 1:
+                index.setdefault(node_id, node)
+            if _is_type(node, 'Recipe'):
+                recipes.append(node)
+                continue
+            children = list(node.values())
+        elif isinstance(node, list):
+            children = node
+        else:
+            continue
+        if depth < MAX_DEPTH:
+            stack.extend((child, depth + 1) for child in reversed(children[:MAX_LIST]))
+    return recipes, index
+
+
+def _types(node: dict[str, Any]) -> list[str]:
+    """The node's types without their vocabulary: 'Recipe' for 'Recipe', 'schema:Recipe', 'https://schema.org/Recipe'."""
+    raw = node.get('@type')
+    values = raw if isinstance(raw, list) else [raw]
+    return [value.strip().rsplit('/', 1)[-1].rsplit(':', 1)[-1] for value in values[:16] if isinstance(value, str)]
+
+
+def _is_type(node: dict[str, Any], name: str) -> bool:
+    return name in _types(node)
+
+
+# ---- reading values ----
+
+
+def _deref(value: Any, index: dict[str, Any]) -> Any:
+    """A `{"@id": ...}` reference replaced by the node it names, if the page has it."""
+    if isinstance(value, dict) and len(value) == 1 and isinstance(value.get('@id'), str):
+        return index.get(value['@id'], value)
+    return value
+
+
+def _entries(value: Any) -> list[Any]:
+    """A value as a list of its entries, a JSON-LD value being one or many."""
+    if value is None:
+        return []
+    return value[:MAX_LIST] if isinstance(value, list) else [value]
+
+
+def _plain(value: Any, depth: int = 0) -> str | None:
+    """A value as one raw string (markup and all): a string, a number as written, the first of a list, or an
+    object's value, text or name (a microdata item's are lists); None otherwise."""
+    if isinstance(value, str):
+        return value[:MAX_FIELD_INPUT]
+    if isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value):
+        return f'{value:g}' if isinstance(value, float) else str(value)
+    if depth >= 3:
+        return None
+    if isinstance(value, list):
+        return next((text for entry in value[:MAX_LIST] if (text := _plain(entry, depth + 1)) is not None), None)
+    if isinstance(value, dict):
+        for key in ('@value', 'text', 'name'):
+            text = _plain(value.get(key), depth + 1)
+            if text is not None:
+                return text
+    return None
+
+
+def _clean(raw: str | None, *, single_line: bool = True) -> str | None:
+    """Raw text as a draft holds it: markup and entities gone, cleaned, whitespace collapsed; None if empty."""
+    if raw is None:
+        return None
+    text = draft_schema.clean_text(strip_html(raw))
+    if single_line:
+        text = ' '.join(text.split())
+    else:
+        text = '\n'.join(line for line in (' '.join(line.split()) for line in text.split('\n')) if line)
+    return text or None
+
+
+def _first_text(value: Any, index: dict[str, Any], *, single_line: bool = True) -> str | None:
+    for entry in _entries(value):
+        text = _clean(_plain(_deref(entry, index)), single_line=single_line)
+        if text is not None:
+            return text
+    return None
+
+
+def parse_duration(value: Any) -> int | None:
+    """An ISO 8601 duration ("PT1H30M", "P1DT2H", "PT0.5H") in whole seconds; None if it is not one.
+
+    Years and months are refused (their length depends on the date), and so is anything past a year.
+    """
+    if not isinstance(value, str) or len(value) > 64:
+        return None
+    match = _DURATION.fullmatch(value.strip())
+    if match is None or not any(match.groupdict().values()) or value.strip().upper().endswith('T'):
+        return None
+    seconds = sum(float(part.replace(',', '.')) * _DURATION_SECONDS[key] for key, part in match.groupdict().items()
+                  if part is not None)  # fmt: skip
+    seconds = round(seconds)
+    return seconds if seconds <= MAX_DURATION_S else None
+
+
+# ---- the draft ----
+
+
+class _Draft:
+    """A draft being filled from one Recipe node."""
+
+    def __init__(self, node: dict[str, Any], index: dict[str, Any], url: str) -> None:
+        self.node, self.index = node, index
+        self.draft = draft_schema.empty_draft()
+        self.confidence: dict[str, str] = self.draft['confidence']
+        self.notes: list[str] = []
+        self.draft['source'] = self._fit('source', url, draft_schema.MAX_TEXT)
+
+    def _fit(self, field: str, text: str | None, limit: int) -> str | None:
+        """`text` cut to `limit` characters; a cut field is marked low, as something written was not kept."""
+        if text is not None and len(text) > limit:
+            self.confidence[field] = _LOW
+            return text[:limit].rstrip()
+        return text
+
+    def get(self, key: str) -> Any:
+        return self.node.get(key)
+
+    def build(self) -> dict[str, Any]:
+        d = self.draft
+        title = _first_text(self.get('name'), self.index) or _first_text(self.get('headline'), self.index)
+        d['title'] = self._fit('title', title, draft_schema.MAX_NAME)
+        description = _first_text(self.get('description'), self.index, single_line=False)
+        d['description'] = self._fit('description', description, draft_schema.MAX_TEXT)
+        self._yield()
+        self._times()
+        self._tags()
+        self._image()
+        self._lines()
+        self._steps()
+        self._author_and_notes()
+        self._region()
+        return d
+
+    # -- yield and servings --
+
+    def _yield(self) -> None:
+        """Servings and a yield amount from `recipeYield`, one value or several ("4", "4 servings", "1 loaf")."""
+        texts = [_clean(_plain(entry)) for entry in _entries(self.get('recipeYield') or self.get('yield'))]
+        texts = [text for text in texts if text]
+        servings = bare = amount = None
+        for text in texts:
+            if match := _SERVINGS.fullmatch(text):
+                low, high = int(match['low']), int(match['high']) if match['high'] else None
+                if low > 0 and (high is None or high >= low):
+                    said = match['word'] is not None or text.lower().startswith('serv')
+                    if said and servings is None:
+                        servings = (low, high)
+                    elif not said and bare is None:
+                        bare = (low, high)
+                    continue
+            if amount is None and (match := _AMOUNT.fullmatch(text)):
+                quantity = float(match['quantity'].replace(',', '.'))
+                unit = ' '.join(match['unit'].split())
+                if quantity > 0 and len(unit) <= draft_schema.MAX_NAME:
+                    amount = (int(quantity) if quantity.is_integer() else quantity, unit)
+        d = self.draft
+        if servings is None and amount is None and bare is not None:
+            # A bare number alone is servings by convention, but the page does not say so. Beside an amount
+            # ("1" and "1 loaf") it is that amount's count.
+            servings = bare
+            self.confidence['servings_low'] = _MEDIUM
+        if servings is not None:
+            d['servings_low'], d['servings_high'] = servings
+        if amount is not None:
+            d['yield_quantity'], d['yield_unit'] = amount
+        if servings is None and amount is None and texts:
+            d['yield_label'] = self._fit('yield_label', texts[0], draft_schema.MAX_NAME)
+
+    # -- times --
+
+    def _times(self) -> None:
+        durations = {}
+        for key in ('prepTime', 'cookTime', 'totalTime'):
+            raw = _first_text(self.get(key), self.index)
+            durations[key] = (raw, parse_duration(raw) if raw is not None else None)
+        prep, cook, total = (durations[key] for key in ('prepTime', 'cookTime', 'totalTime'))
+        d = self.draft
+        # Prep time is the nearest schema.org has to work time (the cook's hands-on time), but it is not the
+        # same: cooking may need hands too. So it is kept, marked medium.
+        if prep[1]:
+            d['work_time_s'] = prep[1]
+            self.confidence['work_time_s'] = _MEDIUM
+        elif prep[0] is not None and prep[1] is None:
+            self.confidence['work_time_s'] = _LOW
+        if total[1]:
+            d['total_time_s'] = total[1]
+        elif total[0] is not None and total[1] is None:
+            self.confidence['total_time_s'] = _LOW
+        elif prep[1] and cook[1]:
+            d['total_time_s'] = prep[1] + cook[1]  # no total given: prep then cook, which may overlap
+            self.confidence['total_time_s'] = _MEDIUM
+
+    # -- tags and image --
+
+    def _tags(self) -> None:
+        tags = []
+        for key, kind in (('recipeCategory', 'type'), ('recipeCuisine', 'cuisine')):
+            names: dict[str, str] = {}  # by its casefold, so a repeat costs nothing
+            for entry in _entries(self.get(key)):
+                if len(names) >= MAX_TAGS_PER_KIND:
+                    break
+                for name in (_clean(_plain(entry)) or '').split(','):
+                    name = name.strip()
+                    if (
+                        name
+                        and len(name) <= draft_schema.MAX_NAME
+                        and len(names) < MAX_TAGS_PER_KIND
+                        and _tag_words(name) not in _DERIVED_TAG_WORDS
+                    ):
+                        names.setdefault(name.casefold(), name)
+            tags.extend({'name': name, 'kind': kind} for name in names.values())
+        self.draft['tags'] = tags
+
+    def _image(self) -> None:
+        for entry in _entries(self.get('image')):
+            entry = _deref(entry, self.index)
+            raw = entry.get('url') or entry.get('contentUrl') if isinstance(entry, dict) else entry
+            url = raw.strip() if isinstance(raw, str) else None
+            # Kept as text only: never fetched here. Only an http(s) address, so it is never a script or data URL.
+            if url and len(url) <= MAX_URL and _HTTP_URL.fullmatch(url):
+                self.draft['image_url'] = draft_schema.clean_text(url)
+                return
+
+    # -- lines --
+
+    def _lines(self) -> None:
+        raw = self.get('recipeIngredient')
+        if raw is None:
+            raw = self.get('ingredients')  # the older name, still on some pages
+        texts: list[str] = []
+        for entry in _entries(raw):
+            text = _clean(_plain(entry), single_line=False)
+            if text is not None:
+                texts.extend(text.split('\n'))  # one string holding every line, as some pages give
+        lines, group = [], None
+        for text in texts[:MAX_LIST]:
+            if len(lines) >= draft_schema.MAX_LINES:
+                break
+            if text.endswith(':') and len(text) <= draft_schema.MAX_NAME and not any(ch.isdigit() for ch in text):
+                group = text[:-1].strip() or None  # "For the icing:" heads the lines after it
+                continue
+            lines.append(_draft_line(text, group))
+        self.draft['lines'] = lines
+
+    # -- steps and notes --
+
+    def _steps(self) -> None:
+        steps: list[dict[str, Any]] = []
+        self._visits = 0
+        self._path: set[int] = set()
+        self._read_instructions(self.get('recipeInstructions'), steps, None, 0)
+        self.draft['steps'] = steps[: draft_schema.MAX_STEPS]
+
+    def _read_instructions(self, value: Any, steps: list, section: str | None, depth: int) -> None:
+        """Steps from an instructions value: text, HowToSteps, HowToSections, HowToTips, lists of them."""
+        # `@id` references (or a microdata item listed twice) can make the instructions a cycle or a fan-out
+        # that repeats: a node already on the current path is skipped, and the whole walk has one budget.
+        if depth > MAX_DEPTH:
+            return
+        for entry in _entries(value):
+            self._visits += 1
+            if len(steps) >= draft_schema.MAX_STEPS or self._visits > MAX_NODES:
+                return
+            entry = _deref(entry, self.index)
+            if isinstance(entry, list | dict):
+                if id(entry) in self._path:
+                    continue
+                self._path.add(id(entry))
+                try:
+                    section = self._read_entry(entry, steps, section, depth)
+                finally:
+                    self._path.discard(id(entry))
+                continue
+            text = _clean(_plain(entry), single_line=False)
+            for part in (text or '').split('\n'):  # text with a line or block per step
+                self._add_step(steps, part, None, section)
+                section = None if part else section
+
+    def _read_entry(self, entry: list | dict, steps: list, section: str | None, depth: int) -> str | None:
+        """Steps from one list or object of the instructions; returns the heading still waiting for a step."""
+        if isinstance(entry, list):
+            before = len(steps)
+            self._read_instructions(entry, steps, section, depth + 1)
+            return section if len(steps) == before else None
+        types = _types(entry)
+        if 'HowToTip' in types:
+            tip = _first_text(entry.get('text'), self.index) or _first_text(entry.get('name'), self.index)
+            if tip:
+                self.notes.append(tip)
+            return section
+        text = _first_text(entry.get('text'), self.index)
+        children = entry.get('itemListElement')
+        before = len(steps)
+        if 'HowToSection' in types:
+            heading = _first_text(entry.get('name'), self.index)
+            self._add_step(steps, text, None, heading)  # a section's own text, if it has any, comes first
+            self._read_instructions(children, steps, heading if len(steps) == before else None, depth + 1)
+            return section if len(steps) == before else None
+        if text is None and children is not None:  # a step made of directions
+            self._read_instructions(children, steps, section, depth + 1)
+            return section if len(steps) == before else None
+        text = text or _first_text(entry.get('name'), self.index)
+        self._add_step(steps, text, entry.get('totalTime') or entry.get('performTime'), section)
+        return section if len(steps) == before else None
+
+    def _add_step(self, steps: list, text: str | None, duration: Any, section: str | None) -> None:
+        if not text:
+            return
+        if section:
+            text = f'{section}: {text}'
+        step: dict[str, Any] = {'text': text, 'duration_s': None, 'temperature': None, 'temperature_unit': None}
+        confidence = {}
+        if len(text) > draft_schema.MAX_TEXT:
+            step['text'] = text[: draft_schema.MAX_TEXT].rstrip()
+            confidence['text'] = _LOW
+        if duration is not None:
+            seconds = parse_duration(_plain(duration))
+            if seconds:
+                step['duration_s'] = seconds
+            elif seconds is None:
+                confidence['duration_s'] = _LOW
+        step['confidence'] = confidence
+        steps.append(step)
+
+    def _author_and_notes(self) -> None:
+        names = []
+        for entry in _entries(self.get('author')):
+            name = _clean(_plain(_deref(entry, self.index)))
+            if name and name not in names:
+                names.append(name)
+        notes = ([f'By {", ".join(names[:5])}'] if names else []) + self.notes
+        if notes:
+            self.draft['notes'] = self._fit('notes', '\n'.join(notes), draft_schema.MAX_TEXT)
+
+    # -- region --
+
+    def _region(self) -> None:
+        d = self.draft
+        lines = [
+            IngredientLine(
+                id=f'line-{i}', position=i, quantity_text=line['quantity_text'], quantity=line['quantity'],
+                unit=line['unit'],
+            )
+            for i, line in enumerate(d['lines'])
+        ]  # fmt: skip
+        steps = [Step(id=f'step-{i}', position=i, text=step['text']) for i, step in enumerate(d['steps'])]
+        names = [line['name'] for line in d['lines'] if line['name']]
+        inference = infer_region(lines, steps, names)
+        d['region'] = inference.region
+        d['region_inferred'] = inference.region is not None
+        d['region_clues'] = [clue.text for clue in inference.clues][: draft_schema.MAX_CLUES]
+
+
+def _draft_line(text: str, group: str | None) -> dict[str, Any]:
+    """One ingredient line of the draft: the text as written, and the parts the line parser read from it."""
+    kept = text[:MAX_LINE_LENGTH]
+    parsed = parse_ingredient_line(text)
+    line: dict[str, Any] = {
+        'text': kept,
+        'status': parsed.status.value,
+        'group_label': group,
+        **dict.fromkeys(('quantity_text', 'quantity', 'unit', 'item_size', 'name', 'ingredient_id', 'sub_recipe_id')),
+        'optional': False,
+        'prep_note': None,
+        'confidence': {},
+    }
+    if parsed.status is ParseStatus.UNPARSED or len(text) > MAX_LINE_LENGTH:
+        line['status'] = ParseStatus.UNPARSED.value
+        return line
+    confidence = {part: level.value for part, level in parsed.confidence.items() if level is not Confidence.HIGH}
+    line |= {
+        'quantity_text': _part(parsed, 'quantity_text', 'quantity', confidence),
+        'quantity': parsed.quantity if parsed.quantity is None or math.isfinite(parsed.quantity) else None,
+        'unit': _part(parsed, 'unit', 'unit', confidence),
+        'item_size': parsed.item_size.value if parsed.item_size is not None else None,
+        'name': _part(parsed, 'name', 'name', confidence),
+        'optional': parsed.optional,
+        'prep_note': _part(parsed, 'prep_note', 'prep_note', confidence, limit=draft_schema.MAX_TEXT),
+        'confidence': confidence,
+    }
+    if parsed.quantity is not None and not math.isfinite(parsed.quantity):
+        confidence['quantity'] = _LOW
+    return line
+
+
+def _part(
+    parsed: ParsedLine, field: str, part: str, confidence: dict[str, str], *, limit: int = draft_schema.MAX_NAME
+) -> str | None:
+    """A text part of a parsed line, or None and low when it is longer than the draft holds."""
+    value = getattr(parsed, field)
+    if value is not None and len(value) > limit:
+        confidence[part] = _LOW
+        return None
+    return value
+
+
+def recipe_draft(found: FoundRecipe, *, url: str) -> dict[str, Any]:
+    """The draft a page's schema.org Recipe maps to, with `url` (the page's final address) as its source."""
+    return _Draft(found.node, found.index, url).build()

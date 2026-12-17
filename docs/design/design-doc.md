@@ -324,6 +324,22 @@ Every source is turned into the same draft format and nothing is saved until it 
 - **Model extraction (#45)** gets the document only as data, inside clear delimiters, with a fixed system prompt saying it is untrusted; its output is forced into the draft schema and validated like any extractor's; the model has no tools that act (no fetching, no database, no files); and nothing is saved without the cook's review.
 - **Export and backup:** drafts and originals are not exported (a draft is unfinished work, and an original is a copy of someone else's page or book that a shared export would pass on); the recipe's source URL is. Backups copy the whole data dir, so jobs in review and originals are backed up.
 
+**Reading a page's schema.org data** *(decided in #41)*
+
+- **What is read.** A fetched page is decoded by its byte-order mark, its declared charset, a `<meta>` charset, else UTF-8. Its schema.org Recipe is taken from JSON-LD (a single object, an array, or an `@graph`; `@id` references are followed) and, only when JSON-LD holds none, from microdata. The first Recipe with ingredients or instructions wins, else the first one. One pass of the standard library's HTML parser finds both; it builds no tree, so its time follows the page's length.
+- **How it maps** into draft version 1:
+  - name, description and author (into the notes, as "By …", followed by any `HowToTip`);
+  - `recipeYield`: a number with a servings word ("Serves 4–6", "6 servings") is servings; a number with any other word ("24 cookies", "1.5 kg") is the yield; a bare number is servings only when nothing else is given, at medium confidence; anything else is the yield label;
+  - prep time as work time (medium: prep is the nearest schema.org has to hands-on time), total time, or prep + cook (medium) when no total is given. Only ISO 8601 durations of weeks, days, hours, minutes and seconds up to a year are read; anything else (years, months, "30 minutes") is left empty and marked low;
+  - `recipeCategory` as type tags and `recipeCuisine` as cuisine tags (comma-separated values split). A value naming a derived tag (by its key or label, compared as name keys with hyphens and underscores read as spaces: "Vegan", "Gluten-Free", "dairy-free") is dropped, since diet and allergen tags are derived from the ingredients and never taken on a page's word;
+  - `image` as an http(s) address in the draft's optional `image_url`, kept as text and never fetched;
+  - each ingredient through the line parser (#42), its parts' confidences below high carried over. A line with any low part, or an unparsed one, must be fixed by hand before it is saved. A line ending in a colon ("For the icing:") becomes the group label of the lines after it. Matching to the catalogue is #43's;
+  - instructions as text (a line or block per step), `HowToStep`s, nested lists and `HowToSection`s, whose name heads their first step ("Icing: Beat the butter…");
+  - the source is the final URL; the region is inferred from the lines, the steps and the ingredient names as the page writes them, and marked inferred.
+- **Untrusted.** Every string has its markup removed and its entities decoded, is cleaned like any draft string and is cut to its field's limit (a cut field is marked low); nothing a page names is fetched. JSON-LD is read up to 50 blocks and 2 MiB a page (a block past that is dropped, not cut), its walk up to depth 32 and 20 000 values; instructions up to depth 32 and 20 000 entries, a node already on the path (an `@id` cycle) skipped; microdata up to 256 nested elements, 1 000 items and 500 000 collected characters a page, with HTML's implied end tags (an unclosed `<li>` or `<p>`) honoured. Escaped markup (`&lt;p&gt;`) is removed as markup too. A block that is not JSON is skipped. A draft still over the 1 MiB limit is kept as raw text, as any extractor's output that fails validation.
+- **No Recipe data** keeps no draft, with the reason in the job's problem, for the cook to fill in by hand (or, later, model extraction, #45). Should the extractor itself fail, the job is kept the same way, with a different reason.
+- **Readable text.** `GET /api/imports/{id}/text` gives a page's title and body as plain text, without markup, scripts or styles (and typed text as typed), for the review to show beside the form.
+
 ## Stack options
 
 Recommended starting point: SQLite, a Python backend, and a small installable web front end, hosted either at home behind a private network or on a small server. *(Decided: option A — see ADR-0001.)*

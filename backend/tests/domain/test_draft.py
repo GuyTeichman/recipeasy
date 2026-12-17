@@ -24,6 +24,7 @@ def test_an_empty_document_is_the_empty_draft_with_every_field():
         'source': None,
         'notes': None,
         'region': None,
+        'image_url': None,
         'region_inferred': False,
         'region_clues': [],
         'tags': [],
@@ -31,6 +32,19 @@ def test_an_empty_document_is_the_empty_draft_with_every_field():
         'steps': [],
         'confidence': {},
     }
+
+
+@pytest.mark.parametrize('url', ['https://example.com/img/loaf.jpg', 'HTTP://example.com/a.png'])
+def test_an_image_url_is_kept_as_an_http_address(url):
+    assert validate_draft({'image_url': url})['image_url'] == url
+
+
+@pytest.mark.parametrize(
+    'url', ['javascript:alert(1)', 'data:image/png;base64,AAAA', '/img/loaf.jpg', 'https://example.com/a b.jpg']
+)
+def test_an_image_url_that_is_not_an_http_address_is_refused(url):
+    with pytest.raises(DraftError, match=r'^image_url: must be an http or https address$'):
+        validate_draft({'image_url': url})
 
 
 def test_a_line_and_a_step_keep_their_values_and_gain_their_defaults():
