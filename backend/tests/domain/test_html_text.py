@@ -16,7 +16,10 @@ from recipeasy.domain.html_text import page_text, strip_html
         ('<ol><li>Mix</li>\n  <li>Bake   at 180&deg;C</li></ol>', 'Mix\nBake at 180°C'),
         ('Stir<script>alert("hi")</script> well<style>p{color:red}</style>', 'Stir well'),
         ('Sift <template><b>hidden</b></template>the flour', 'Sift the flour'),
-        ('Heat to &lt;b&gt;200&lt;/b&gt;', 'Heat to <b>200</b>'),  # escaped markup is text, shown as such
+        # Markup the page escaped (common in JSON-LD) is markup all the same, and goes.
+        ('Heat to &lt;b&gt;200&lt;/b&gt;', 'Heat to 200'),
+        ('&lt;p&gt;Hello &lt;b&gt;world&lt;/b&gt;&lt;/p&gt;', 'Hello world'),
+        ('&amp;lt;script&amp;gt;alert(1)&amp;lt;/script&amp;gt;Hi', 'Hi'),  # escaped twice
         ('1 < 2 and 3 > 2', '1 < 2 and 3 > 2'),
         ('   \n\t ', ''),
     ],

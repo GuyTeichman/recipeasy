@@ -62,7 +62,7 @@ MAX_ELEMENTS_OPEN = 256  # nested elements tracked inside a microdata item
 MAX_COLLECTING = 32  # text-valued microdata properties open inside one another
 MAX_ITEMS = 1_000  # microdata items read on one page
 MAX_VALUES = 2_000  # values one microdata item keeps
-MAX_COLLECTED_CHARS = 200_000  # characters of text microdata properties collect at once
+MAX_COLLECTED_CHARS = 500_000  # characters of text microdata properties collect on one page
 MAX_FIELD_INPUT = 100_000  # characters of one string read before its markup is removed
 MAX_LIST = 1_000  # entries read from any one list (ingredients, instructions, names, ...)
 MAX_TAGS_PER_KIND = 10
@@ -74,6 +74,16 @@ _LD_TYPES = frozenset({'application/ld+json'})
 _VOID = frozenset({'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source',
                    'track', 'wbr'})  # fmt: skip
 _BLOCKS = frozenset({'br', 'p', 'div', 'li', 'tr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'section'})
+# A start tag that ends an element the page left open, as HTML's implied end tags do: (the open tags it ends,
+# with everything inside them; the open tags that stop the search).
+_PARAGRAPH_END = (frozenset({'p'}), frozenset({'div', 'li', 'td', 'th', 'section', 'article', 'dd', 'blockquote'}))
+_BLOCK_STARTS = ('p', 'div', 'ul', 'ol', 'dl', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'section', 'table')
+_IMPLIED_END = {
+    'li': (frozenset({'li'}), frozenset({'ul', 'ol', 'menu'})),
+    'dt': (frozenset({'dt', 'dd'}), frozenset({'dl'})),
+    'dd': (frozenset({'dt', 'dd'}), frozenset({'dl'})),
+    **dict.fromkeys(_BLOCK_STARTS, _PARAGRAPH_END),
+}
 # A microdata property's value is this attribute on these elements, else the element's text.
 _VALUE_ATTRIBUTE = {
     'meta': 'content',
@@ -107,7 +117,7 @@ _SERVINGS = re.compile(
 )
 # A yield read as an amount: "24 cookies", "1.5 kg", "2 loaves".
 _AMOUNT = re.compile(
-    r'(?:makes\s+)?(?P<quantity>\d{1,6}(?:[.,]\d{1,3})?)\s*(?P<unit>[^\W\d_][^\d]{0,60})', re.IGNORECASE
+    r'(?:makes\s+)?(?P<quantity>\d{1,6}(?:[.,]\d{1,2})?)\s*(?P<unit>[^\W\d_][^\d]{0,60})', re.IGNORECASE
 )
 _HTTP_URL = re.compile(r'https?://[^\s<>"]+', re.IGNORECASE)
 _LOW, _MEDIUM = Confidence.LOW.value, Confidence.MEDIUM.value
@@ -220,7 +230,8 @@ class _Scanner(HTMLParser):
             return  # outside any item: only an item's start matters
         if self._collecting and tag in _BLOCKS:
             self._add_chunk('\n')
-        props = (attrs.get('itemprop') or '').split()[:8]
+        props = list(dict.fromkeys((attrs.get('itemprop') or '').split()))[:8]  # a repeated name counts once
+        self._close_implied(tag)
         parent = self._item()
         tracked = tag not in _VOID and len(self._stack) < MAX_ELEMENTS_OPEN  # past the depth: read as plain
         entry: list[Any] = [tag, None, None, 0, parent]
@@ -238,6 +249,24 @@ class _Scanner(HTMLParser):
         if tracked:
             self._stack.append(entry)
             self._open[tag] = self._open.get(tag, 0) + 1
+
+    def _close_implied(self, tag: str) -> None:
+        """Close an element the page left open that this one ends, as HTML does: `<li>` an open `<li>` of its
+        list, `<dt>`/`<dd>` one of its definition list, `<p>` or any block an open `<p>`. Only the few innermost
+        elements are looked at, so a start tag costs the same however deep the page is."""
+        if tag not in _IMPLIED_END:
+            return
+        ends, stops = _IMPLIED_END[tag]
+        for position in range(len(self._stack) - 1, max(len(self._stack) - 9, -1), -1):
+            open_tag = self._stack[position][0]
+            if open_tag in ends:
+                while len(self._stack) > position:
+                    entry = self._stack.pop()
+                    self._open[entry[0]] -= 1
+                    self._close(entry)
+                return
+            if open_tag in stops:
+                return
 
     def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         self.handle_starttag(tag, attrs)
@@ -311,8 +340,7 @@ class _Scanner(HTMLParser):
             _add_value(parent, prop, text)
         self._collecting -= 1
         if not self._collecting:
-            self._chunks.clear()
-            self._chunk_chars = 0
+            self._chunks.clear()  # the page's allowance (_chunk_chars) is not reset: it is for the whole page
 
 
 def _add_value(item: dict[str, Any], prop: str, value: Any) -> None:
@@ -555,14 +583,15 @@ class _Draft:
     def _tags(self) -> None:
         tags = []
         for key, kind in (('recipeCategory', 'type'), ('recipeCuisine', 'cuisine')):
-            names: list[str] = []
+            names: dict[str, str] = {}  # by its casefold, so a repeat costs nothing
             for entry in _entries(self.get(key)):
-                text = _clean(_plain(entry))
-                for name in (text or '').split(','):
+                if len(names) >= MAX_TAGS_PER_KIND:
+                    break
+                for name in (_clean(_plain(entry)) or '').split(','):
                     name = name.strip()
-                    if name and len(name) <= draft_schema.MAX_NAME and name.casefold() not in map(str.casefold, names):
-                        names.append(name)
-            tags.extend({'name': name, 'kind': kind} for name in names[:MAX_TAGS_PER_KIND])
+                    if name and len(name) <= draft_schema.MAX_NAME and len(names) < MAX_TAGS_PER_KIND:
+                        names.setdefault(name.casefold(), name)
+            tags.extend({'name': name, 'kind': kind} for name in names.values())
         self.draft['tags'] = tags
 
     def _image(self) -> None:
@@ -600,45 +629,62 @@ class _Draft:
 
     def _steps(self) -> None:
         steps: list[dict[str, Any]] = []
+        self._visits = 0
+        self._path: set[int] = set()
         self._read_instructions(self.get('recipeInstructions'), steps, None, 0)
         self.draft['steps'] = steps[: draft_schema.MAX_STEPS]
 
     def _read_instructions(self, value: Any, steps: list, section: str | None, depth: int) -> None:
         """Steps from an instructions value: text, HowToSteps, HowToSections, HowToTips, lists of them."""
+        # `@id` references (or a microdata item listed twice) can make the instructions a cycle or a fan-out
+        # that repeats: a node already on the current path is skipped, and the whole walk has one budget.
         if depth > MAX_DEPTH:
             return
         for entry in _entries(value):
-            if len(steps) >= draft_schema.MAX_STEPS:
+            self._visits += 1
+            if len(steps) >= draft_schema.MAX_STEPS or self._visits > MAX_NODES:
                 return
             entry = _deref(entry, self.index)
-            if isinstance(entry, list):
-                self._read_instructions(entry, steps, section, depth + 1)
+            if isinstance(entry, list | dict):
+                if id(entry) in self._path:
+                    continue
+                self._path.add(id(entry))
+                try:
+                    section = self._read_entry(entry, steps, section, depth)
+                finally:
+                    self._path.discard(id(entry))
                 continue
-            if not isinstance(entry, dict):
-                text = _clean(_plain(entry), single_line=False)
-                for part in (text or '').split('\n'):  # text with a line or block per step
-                    self._add_step(steps, part, None, section)
-                    section = None
-                continue
-            types = _types(entry)
-            if 'HowToTip' in types:
-                tip = _first_text(entry.get('text'), self.index) or _first_text(entry.get('name'), self.index)
-                if tip:
-                    self.notes.append(tip)
-                continue
-            text = _first_text(entry.get('text'), self.index)
-            children = entry.get('itemListElement')
-            if 'HowToSection' in types or (text is None and children is not None):
-                name = _first_text(entry.get('name'), self.index)
-                heading = name if 'HowToSection' in types else section
-                self._read_instructions(children, steps, heading, depth + 1)
-                if 'HowToSection' not in types:
-                    section = None
-                continue
-            text = text or _first_text(entry.get('name'), self.index)
-            duration = entry.get('totalTime') or entry.get('performTime')
-            self._add_step(steps, text, duration, section)
-            section = None
+            text = _clean(_plain(entry), single_line=False)
+            for part in (text or '').split('\n'):  # text with a line or block per step
+                self._add_step(steps, part, None, section)
+                section = None if part else section
+
+    def _read_entry(self, entry: list | dict, steps: list, section: str | None, depth: int) -> str | None:
+        """Steps from one list or object of the instructions; returns the heading still waiting for a step."""
+        if isinstance(entry, list):
+            before = len(steps)
+            self._read_instructions(entry, steps, section, depth + 1)
+            return section if len(steps) == before else None
+        types = _types(entry)
+        if 'HowToTip' in types:
+            tip = _first_text(entry.get('text'), self.index) or _first_text(entry.get('name'), self.index)
+            if tip:
+                self.notes.append(tip)
+            return section
+        text = _first_text(entry.get('text'), self.index)
+        children = entry.get('itemListElement')
+        before = len(steps)
+        if 'HowToSection' in types:
+            heading = _first_text(entry.get('name'), self.index)
+            self._add_step(steps, text, None, heading)  # a section's own text, if it has any, comes first
+            self._read_instructions(children, steps, heading if len(steps) == before else None, depth + 1)
+            return section if len(steps) == before else None
+        if text is None and children is not None:  # a step made of directions
+            self._read_instructions(children, steps, section, depth + 1)
+            return section if len(steps) == before else None
+        text = text or _first_text(entry.get('name'), self.index)
+        self._add_step(steps, text, entry.get('totalTime') or entry.get('performTime'), section)
+        return section if len(steps) == before else None
 
     def _add_step(self, steps: list, text: str | None, duration: Any, section: str | None) -> None:
         if not text:

@@ -26,6 +26,9 @@ _BLOCKS = frozenset(
     }
 )
 # An entity left over after decoding: the source escaped its markup twice ("&amp;amp;", "&amp;#39;").
+# Escaped markup ("&lt;p&gt;") decodes to tags, which a further pass removes, up to this many passes in all.
+_MAX_PASSES = 3
+_TAG = re.compile(r'<[A-Za-z/!]')
 _ENTITY = re.compile(r'&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});')
 
 
@@ -62,15 +65,18 @@ class _TextParser(HTMLParser):
 
 def _lines(markup: str) -> list[str]:
     """The text of `markup`, one entry per line, each with its runs of whitespace made single spaces."""
-    if '<' in markup or '&' in markup:
+    text = markup
+    for _ in range(_MAX_PASSES):
+        if '<' not in text and '&' not in text:
+            break
         parser = _TextParser()
-        parser.feed(markup)
+        parser.feed(text)
         parser.close()
         text = ''.join(parser.parts)
         if _ENTITY.search(text):
             text = html.unescape(text)
-    else:
-        text = markup
+        if not _TAG.search(text):
+            break
     return [line for line in (' '.join(raw.split()) for raw in text.splitlines()) if line]
 
 

@@ -715,6 +715,17 @@ def test_a_pages_readable_text_is_served_as_plain_text(app, client):
     assert served.text == 'עוגת לימון | Example\nעוגת לימון\nInvented for tests.'  # no JSON-LD, no script
 
 
+def test_a_pages_text_is_served_without_controls_or_bidi_overrides(app, client):
+    body = '<html><body><p>Bake\u202e at 180\x07</p></body></html>'.encode()
+
+    def handler(request):
+        return httpx.Response(200, headers={'content-type': 'text/html'}, stream=httpx.ByteStream(body))
+
+    app.state.fetch_page = fake_fetch(handler=handler)
+    job = client.post('/api/imports/url', json={'url': 'https://example.com/odd'}).json()
+    assert client.get(f'/api/imports/{job["id"]}/text').text == 'Bake at 180'
+
+
 def test_typed_text_is_its_own_text_and_a_pdf_has_none(client, data_dir):
     job = import_text(client, 'Lemon drizzle\n<b>not markup</b>')
     assert client.get(f'/api/imports/{job["id"]}/text').text == 'Lemon drizzle\n<b>not markup</b>'

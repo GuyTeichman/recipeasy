@@ -283,6 +283,9 @@ def test_a_yield_reads_as_servings_an_amount_or_a_label():
     assert yield_of('1.5 kg') == ((None, None, 1.5, 'kg', None), {})
     assert yield_of('one 9-inch cake') == ((None, None, None, None, 'one 9-inch cake'), {})
     assert yield_of('8-4 servings') == ((None, None, None, None, '8-4 servings'), {})  # backwards: as written
+    # A thousands separator is never read as a decimal mark: 1,000 ml is no 1 ml. Left as written.
+    assert yield_of('1,000 ml') == ((None, None, None, None, '1,000 ml'), {})
+    assert yield_of('1,5 kg') == ((None, None, 1.5, 'kg', None), {})
 
 
 @pytest.mark.parametrize(
@@ -365,7 +368,81 @@ def test_nested_how_to_steps_and_lists_are_flattened_in_order():
     ]
 
 
+def test_a_section_with_its_own_text_keeps_it_as_its_first_step():
+    instructions = [
+        {'@type': 'HowToSection', 'name': 'Icing', 'text': 'Beat the butter.'},
+        {'@type': 'HowToSection', 'name': 'Empty', 'itemListElement': []},
+        'Serve.',
+    ]
+    d = draft_of(page({'@type': 'Recipe', 'recipeInstructions': instructions}))
+    assert d['steps'] == [step('Icing: Beat the butter.'), step('Serve.')]
+
+
+def test_microdata_list_items_the_page_never_closed_are_each_one_line():
+    body = (
+        '<div itemscope itemtype="https://schema.org/Recipe"><ul>'
+        '<li itemprop="recipeIngredient">200 g flour<li itemprop="recipeIngredient">3 eggs'
+        '<li itemprop="recipeIngredient">1 tsp salt</ul>'
+        '<p itemprop="description">Light.<p>Not the description.</div>'
+    )
+    d = draft_of(page(body=body))
+    assert [entry['text'] for entry in d['lines']] == ['200 g flour', '3 eggs', '1 tsp salt']
+    assert d['description'] == 'Light.'
+
+
 # ---- untrusted content ----
+
+
+def test_instructions_that_refer_to_themselves_end_quickly():
+    graph = {
+        '@graph': [
+            {'@type': 'Recipe', 'name': 'Loop', 'recipeInstructions': [{'@id': '#s'}]},
+            {
+                '@id': '#s',
+                '@type': 'HowToSection',
+                'name': 'Again',
+                'itemListElement': [{'@id': '#s'}, {'@id': '#t'}, {'@id': '#s'}],
+            },
+            {'@id': '#t', '@type': 'HowToStep', 'text': 'Stir.'},
+        ]
+    }
+    started = time.perf_counter()
+    d = draft_of(page(graph))
+    assert time.perf_counter() - started < 5
+    assert d['steps'] == [step('Again: Stir.')]
+
+
+def test_a_fan_out_of_repeated_references_is_walked_within_its_budget():
+    # Each level lists the next one three times: 3^30 paths without a budget, none of them a cycle.
+    nodes = [{'@id': f'#n{i}', '@type': 'HowToSection', 'itemListElement': [{'@id': f'#n{i + 1}'}] * 3}
+             for i in range(30)]  # fmt: skip
+    nodes.append({'@id': '#n30', '@type': 'HowToStep', 'text': 'Stir.'})
+    graph = {'@graph': [{'@type': 'Recipe', 'recipeInstructions': [{'@id': '#n0'}]}, *nodes]}
+    started = time.perf_counter()
+    d = draft_of(page(graph))
+    assert time.perf_counter() - started < 5
+    assert 0 < len(d['steps']) <= MAX_STEPS
+
+
+def test_a_microdata_item_listed_many_times_is_walked_within_its_budget():
+    item = '<span itemprop="text">Stir.</span>'
+    for _ in range(12):
+        repeated = ' '.join(['itemListElement'] * 4)
+        item = f'<div itemprop="{repeated}" itemscope itemtype="https://schema.org/HowToSection">{item}</div>'
+    body = f'<div itemscope itemtype="https://schema.org/Recipe"><div itemprop="recipeInstructions">x</div>{item}</div>'
+    started = time.perf_counter()
+    draft_of(page(body=body))
+    assert time.perf_counter() - started < 5
+
+
+def test_a_flood_of_category_names_is_read_quickly_and_kept_to_ten():
+    names = [
+        ', '.join(f'Name {i}-{j}' for j in range(100)) for i in range(1_000)
+    ]  # 100 000 names, inside the page's JSON-LD allowance
+    started = time.perf_counter()
+    d = draft_of(page({'@type': 'Recipe', 'recipeCategory': names, 'recipeCuisine': 'Thai, thai, THAI'}))
+    assert time.perf_counter() - started < 5
+    assert [tag['name'] for tag in d['tags']] == [f'Name 0-{j}' for j in range(10)] + ['Thai']
 
 
 def test_page_text_is_data_never_markup_or_controls():

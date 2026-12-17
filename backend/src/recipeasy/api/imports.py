@@ -272,12 +272,18 @@ def create_import_from_url(request: Request, conn: Connection, data_dir: DataDir
     slots = request.app.state.url_imports
     if not slots.acquire(blocking=False):
         raise HTTPException(429, f'{MAX_URL_IMPORTS} URL imports are already running; try again when one finishes')
+    # The slot is held through extraction too, which is the costly part after the fetch.
+    try:
+        return _import_url(request, conn, data_dir, body)
+    finally:
+        slots.release()
+
+
+def _import_url(request: Request, conn: Connection, data_dir: DataDir, body: UrlImportIn) -> ImportJobOut:
     try:
         page = request.app.state.fetch_page(body.url)
     except FetchError as exc:
         raise InvalidFieldError(('url',), str(exc)) from exc
-    finally:
-        slots.release()
     if len(page.url) > MAX_URL_CHARS:
         raise InvalidFieldError(('url',), f'the page redirected to an address over {MAX_URL_CHARS} characters long')
     try:
@@ -421,7 +427,8 @@ def get_import_text(conn: Connection, data_dir: DataDir, job_id: str) -> PlainTe
     else:
         text = page_text(schema_org.decode_page(data, job.charset))
     headers = {'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; sandbox"}
-    return PlainTextResponse(text[:MAX_TEXT_SHOWN], headers=headers)
+    # Cleaned like a draft's text: no controls or bidi overrides reach the review screen.
+    return PlainTextResponse(draft_schema.clean_text(text[:MAX_TEXT_SHOWN]), headers=headers)
 
 
 @router.put('/{job_id}/draft', responses=NOT_FOUND | CONFLICT, max_body_size=_MAX_DRAFT_BODY)
