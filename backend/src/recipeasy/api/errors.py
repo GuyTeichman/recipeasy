@@ -1,6 +1,11 @@
 """Domain errors as HTTP responses: 404 not found, 409 conflict, 413/415 refused photo or import, 422 invalid field."""
 
+import email.message
+from typing import Any
+
 from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
@@ -27,8 +32,83 @@ TOO_LARGE = {413: {'model': ErrorMessage, 'description': 'More bytes or pixels t
 UNSUPPORTED = {415: {'model': ErrorMessage, 'description': 'Not a readable JPEG, PNG or WebP image'}}
 
 
+# Pydantic's own message for a string it cannot read as Unicode (it says this of a dict key holding a lone surrogate).
+UNICODE_MSG = 'Input should be a valid string, unable to parse raw data as a unicode string'
+
+
+def _encodable(text: str) -> bool:
+    try:
+        text.encode('utf-8')
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _lone_surrogates(value: Any, loc: tuple[Any, ...]) -> list[dict[str, Any]]:
+    """A `string_unicode` error for every string in a parsed JSON body holding a lone surrogate, in body order."""
+    if isinstance(value, str):
+        return [] if _encodable(value) else [{'type': 'string_unicode', 'loc': loc, 'msg': UNICODE_MSG, 'input': value}]
+    errors: list[dict[str, Any]] = []
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if not _encodable(key):
+                # Pydantic's convention for an error in a dict key, as in `item_weights.huge.[key]`.
+                errors.append({'type': 'string_unicode', 'loc': (*loc, key, '[key]'), 'msg': UNICODE_MSG, 'input': key})
+            errors.extend(_lone_surrogates(item, (*loc, key)))
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            errors.extend(_lone_surrogates(item, (*loc, index)))
+    return errors
+
+
+def _is_json(request: Request) -> bool:
+    # The same test FastAPI applies before it parses a body as JSON (a body with no content type is read as JSON too).
+    content_type = request.headers.get('content-type')
+    if not content_type:
+        return True
+    message = email.message.Message()
+    message['content-type'] = content_type
+    subtype = message.get_content_subtype()
+    return message.get_content_maintype() == 'application' and (subtype == 'json' or subtype.endswith('+json'))
+
+
+async def reject_lone_surrogates(request: Request) -> None:
+    """Refuse a JSON body with a lone surrogate in any string, as a 422 on that string.
+
+    A JSON string may escape one (`"\\ud800"`) and Python's parser accepts it, but it is not text: SQLite and the
+    response encoder both fail on it, so it would be a 500. Pydantic refuses one only in a dict key, so this app-wide
+    dependency checks every key and value of the body FastAPI has already parsed (Starlette caches it).
+    """
+    if not _is_json(request) or not await request.body():
+        return
+    try:
+        body = await request.json()
+    except ValueError:
+        return  # Not JSON after all: the route's own body handling reports it, or the route reads no body.
+    if errors := _lone_surrogates(body, ('body',)):
+        raise RequestValidationError(errors, body=body)
+
+
+def _safe(value: Any) -> Any:
+    """`value` with every string, keys included, made encodable: a lone surrogate becomes the escape `\\ud800`."""
+    if isinstance(value, str):
+        return value if _encodable(value) else value.encode('utf-8', 'backslashreplace').decode('utf-8')
+    if isinstance(value, dict):
+        return {_safe(key): _safe(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_safe(item) for item in value]
+    return value
+
+
 def install_error_handlers(app: FastAPI) -> None:
     """Register the handlers that turn domain errors into responses."""
+
+    @app.exception_handler(RequestValidationError)
+    async def _request_invalid(request: Request, exc: RequestValidationError) -> JSONResponse:
+        # FastAPI's default handler, except that what it echoes (`input`, and `loc` for a bad key) is made encodable:
+        # a lone surrogate there made encoding the 422 fail, so the client got a 500. Text that encodes is unchanged,
+        # so `loc` and `msg` stay as they were and the web client still maps each error to its field.
+        return JSONResponse(status_code=422, content={'detail': _safe(jsonable_encoder(exc.errors()))})
 
     @app.exception_handler(NotFoundError)
     async def _not_found(request: Request, exc: NotFoundError) -> JSONResponse:
