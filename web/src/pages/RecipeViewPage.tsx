@@ -541,7 +541,6 @@ function TranslatedAmount({
         type="button"
         className="translation"
         title={`Recipe says: ${original}`}
-        aria-label={`About ${[translation.count, size].filter(Boolean).join(' ')} of your own: show what the recipe says`}
         aria-expanded={showOriginal}
         aria-controls={showOriginal ? noteId : undefined}
         onClick={onToggle}

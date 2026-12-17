@@ -50,6 +50,9 @@ a {
 }
 
 .app-settings {
+  /* Padding widens the tap target without moving the text. */
+  margin: -0.5rem -0.5rem;
+  padding: 0.5rem 0.5rem;
   color: var(--paper);
 }
 
@@ -1458,9 +1461,13 @@ h3 {
 /* A line shown as the kitchen's own eggs ("≈ 3 medium"): dotted, as an abbreviation is, so it reads
    as something to tap for the recipe's own amount. A button, so touch and keyboard reach it. */
 .translation {
-  padding: 0;
+  /* The only way to the original on a phone: padding gives it a full-size tap target, and the
+     negative margin keeps the line where it was. */
+  margin: -0.75rem 0;
+  padding: 0.75rem 0;
   border: none;
-  border-bottom: 1px dotted currentColor;
+  text-decoration: underline dotted;
+  text-underline-offset: 0.2em;
   font: inherit;
   color: inherit;
   background: none;

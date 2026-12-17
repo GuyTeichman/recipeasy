@@ -13,7 +13,8 @@ Which lines translate (`translate_line`), given a kitchen region:
   already in the cook's eggs.
 
 Never a range (one count cannot stand for both ends), a volume, an unmeasured line, or a free-text
-unit; and only for an ingredient shown as a count (`display_as_count`).
+unit; and only for an ingredient shown as a count (`display_as_count`) with a weight recorded for the
+kitchen's region (eggs), since the kitchen region is about the eggs the cook buys.
 
 How (`translate_count`), from the line's grams (scaled, if the view is):
 
@@ -33,7 +34,7 @@ from dataclasses import dataclass
 
 from recipeasy.domain.catalogue import Ingredient, ItemSize, Region
 from recipeasy.domain.ranges import scaled_low_end
-from recipeasy.domain.recipe import IngredientLine, asks_for_multiple
+from recipeasy.domain.recipe import IngredientLine
 from recipeasy.domain.units import Dimension, Unit, UnknownUnitError, get_unit
 
 __all__ = ['TOLERANCE', 'Translation', 'region_tag', 'translate_count', 'translate_line']
@@ -42,7 +43,8 @@ __all__ = ['TOLERANCE', 'Translation', 'region_tag', 'translate_count', 'transla
 TOLERANCE = 0.05
 # Float slack, so an error of exactly the tolerance (114 g for 120 g: 6/120) counts as within it.
 _EPSILON = 1e-9
-_SIZE_ORDER = tuple(ItemSize)
+# A tie between two sizes goes to the smaller; an unsized weight (each) comes last, as it names no size.
+_SIZE_ORDER = (ItemSize.S, ItemSize.M, ItemSize.L, ItemSize.XL, ItemSize.EACH)
 
 
 @dataclass(frozen=True)
@@ -85,11 +87,13 @@ def translate_line(
     ingredient: Ingredient,
     region: Region | None,
     kitchen: Region | None,
-    *,
-    tolerance: float = TOLERANCE,
 ) -> Translation | None:
     """`line` (of a recipe of `region`) in the eggs of a `kitchen`, as the module describes; None if it stays."""
-    if kitchen is None or not ingredient.display_as_count or line.quantity is None or asks_for_multiple(line):
+    if kitchen is None or not ingredient.display_as_count or line.quantity is None:
+        return None
+    # Only an ingredient weighed by region (eggs) translates: the kitchen region says nothing about a
+    # clove of garlic, whose count must not appear or vanish with it.
+    if not any(key_region == kitchen for _, key_region in ingredient.item_weights):
         return None
     if scaled_low_end(line.quantity_text, line.quantity, line.scaled_by) is not None:
         return None  # a range, readable or not
@@ -105,7 +109,7 @@ def translate_line(
     kitchen_weights = {
         size: weight for size in ItemSize if (weight := ingredient.weight_per_item(size, kitchen)) is not None
     }
-    return translate_count(grams, kitchen_weights, tolerance=tolerance, default_size=ingredient.default_item_size)
+    return translate_count(grams, kitchen_weights, default_size=ingredient.default_item_size)
 
 
 def region_tag(
@@ -116,7 +120,7 @@ def region_tag(
     Only a count weighed with its recipe region's own weight is tagged: grams have no region, a count of
     unknown region has no weight, and a weight that holds everywhere is the same in the cook's kitchen.
     """
-    if kitchen is None or region is None or region == kitchen or line.quantity is None or asks_for_multiple(line):
+    if kitchen is None or region is None or region == kitchen or line.quantity is None:
         return None
     unit = _unit(line)
     if unit is None or unit.dimension is not Dimension.COUNT:

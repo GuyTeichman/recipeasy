@@ -22,7 +22,7 @@ describe('settings', () => {
     });
     renderApp('/settings');
 
-    const group = await screen.findByRole('radiogroup', { name: /kitchen region/i });
+    const group = await screen.findByRole('group', { name: 'Kitchen region' });
     const unset = await screen.findByRole('radio', { name: /not set/i });
     await waitFor(() => expect(unset).toBeChecked());
     expect(group).toHaveTextContent('EU/UK');

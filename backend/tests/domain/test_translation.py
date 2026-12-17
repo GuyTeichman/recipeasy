@@ -217,3 +217,15 @@ def test_lines_without_a_region_tag():
     assert region_tag(line(150, 'g'), EGG, region='us', kitchen='eu') is None  # grams have no region
     # EU has no XL weight: the line is unweighed in an EU recipe, so there is nothing regional to tag.
     assert region_tag(line(1, item_size=XL), EGG, region='eu', kitchen='us') is None
+
+
+def test_an_ingredient_with_no_weight_for_the_kitchens_region_is_not_translated():
+    # Garlic shown as a count, a clove 5 g for every region: "15 g garlic" is 3 cloves, but the kitchen
+    # region is about eggs, and garlic's count must not appear or vanish with it.
+    garlic = Ingredient(id='garlic', name='Sample garlic', display_as_count=True, item_weights=_weights({EACH: 5}))
+    assert translate_line(line(15, 'g'), garlic, region='us', kitchen='eu') is None
+
+
+def test_a_tie_between_two_non_default_sizes_goes_to_the_smaller_and_each_comes_last():
+    # 60 g: S 30 x 2 = 60 and EACH 20 x 3 = 60 are both exact; no L. The sized egg wins.
+    assert translate_count(60, {EACH: 20.0, S: 30.0}, default_size=L) == Translation(2, S, 60)

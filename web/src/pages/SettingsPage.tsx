@@ -52,11 +52,8 @@ function KitchenRegion() {
         </p>
       )}
       {current !== undefined && (
-        <fieldset
-          role="radiogroup"
-          aria-labelledby="kitchen-region-heading"
-          disabled={mutation.isPending}
-        >
+        <fieldset disabled={mutation.isPending}>
+          <legend className="sr-only">Kitchen region</legend>
           {CHOICES.map((choice) => (
             <label key={choice.value} className="settings-choice">
               <input
