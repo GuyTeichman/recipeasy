@@ -74,7 +74,10 @@ def test_the_export_is_a_zip_download_named_by_date(source):
     assert source['headers']['content-disposition'].startswith('attachment; filename="recipeasy-export-')
     doc, archive = read_export(source['export'])
     photo_names = sorted(doc['files'])
-    assert sorted(archive.namelist()) == sorted(['README.txt', 'recipeasy.json', *photo_names])
+    markdown = sorted(name for name in archive.namelist() if name.startswith('markdown/'))
+    assert len(markdown) == 5  # three recipes, one variant, the index
+    assert 'markdown/index.md' in markdown
+    assert sorted(archive.namelist()) == sorted(['README.txt', 'recipeasy.json', *photo_names, *markdown])
     # Written for the download, then deleted once sent.
     assert list((source['data_dir'] / 'exports').iterdir()) == []
 

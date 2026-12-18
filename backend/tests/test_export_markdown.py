@@ -1,0 +1,245 @@
+"""The export's Markdown (#49): one readable file per recipe and named variant, and an index.
+
+The golden files in `fixtures/markdown/` were written by hand from the invented library below, not copied from the
+output; `{…}` in them stands for what each run mints (the first 8 characters of an id, a photo's new name).
+"""
+
+import io
+import json
+import sqlite3
+import uuid
+import zipfile
+from pathlib import Path
+
+import pytest
+from export_library import build_library
+from fastapi.testclient import TestClient
+
+from recipeasy import db
+from recipeasy.domain.export_markdown import file_names
+from recipeasy.main import create_app
+
+GOLDEN = Path(__file__).parent / 'fixtures' / 'markdown'
+LINE = {
+    'group_label': None,
+    'item_size': None,
+    'ingredient_id': None,
+    'sub_recipe_variant_id': None,
+    'optional': False,
+    'prep_note': None,
+}
+NOTES = 'Keep it cool.\n\n# Not a heading\nServe [cold](javascript:alert(1)) <b>chilled</b>'
+
+
+def ok(response, status=200):
+    assert response.status_code == status, response.text
+    return response.json()
+
+
+def entries(client) -> dict[str, str]:
+    response = client.get('/api/export')
+    assert response.status_code == 200, response.text
+    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+        return {name: archive.read(name).decode('utf-8') for name in archive.namelist() if name.startswith('markdown/')}
+
+
+@pytest.fixture
+def library(tmp_path):
+    """The export library, plus a needs-review variant "Party" of the layer cake.
+
+    Party rescales the pound cake 1.5× and sets servings 12–16 (both apply), then replaces the buttercream line and
+    adds a step after the stacking step; an edit of the layer cake then replaces that line and that step with new
+    ones, so those two changes are stale.
+    """
+    with TestClient(create_app(data_dir=tmp_path / 'data')) as client:
+        lib = build_library(client)
+        layer = lib['layer']
+        pound_line, cream_line = (line['id'] for line in layer['lines'])
+        party = ok(
+            client.post(
+                f'/api/recipes/{layer["id"]}/variants',
+                json={
+                    'name': 'Party',
+                    'operations': [
+                        {'op': 'rescale_line', 'line_id': pound_line, 'factor': 1.5},
+                        {'op': 'set_meta', 'servings_low': 12, 'servings_high': 16},
+                        {
+                            'op': 'replace_line',
+                            'line_id': cream_line,
+                            'line': {'sub_recipe_id': lib['cream']['id'], 'quantity': 300, 'unit': 'g'},
+                        },
+                        {
+                            'op': 'add_step',
+                            'after_step_id': layer['steps'][0]['id'],
+                            'step': {'id': str(uuid.uuid4()), 'text': 'Dust with icing sugar.'},
+                        },
+                    ],
+                },
+            ),
+            201,
+        )
+        ok(
+            client.put(
+                f'/api/recipes/{layer["id"]}',
+                json={
+                    'title': 'Layer cake',
+                    'description': 'Two layers, one *filling*.',
+                    'yield_quantity': None,
+                    'yield_unit': None,
+                    'yield_label': '1 cake',
+                    'work_time_s': None,
+                    'total_time_s': None,
+                    'complexity': None,
+                    'tin_size': None,
+                    'servings_low': None,
+                    'servings_high': None,
+                    'measured_weight_g': None,
+                    'source': None,
+                    'notes': NOTES,
+                    'region': None,
+                    'region_inferred': False,
+                    'lines': [
+                        LINE
+                        | {
+                            'id': pound_line,
+                            'sub_recipe_id': lib['pound']['id'],
+                            'quantity_text': '2',
+                            'quantity': 2,
+                            'unit': 'x',
+                        },
+                        LINE
+                        | {'sub_recipe_id': lib['cream']['id'], 'quantity_text': '250', 'quantity': 250, 'unit': 'g'},
+                    ],
+                    'steps': [
+                        {
+                            'text': 'Stack the layers.\nChill them for an hour.',
+                            'duration_s': 5400,
+                            'temperature': None,
+                            'temperature_unit': None,
+                            'input_lines': [0, 1],
+                            'input_steps': [],
+                            'portions': [],
+                        }
+                    ],
+                    'tags': [{'name': 'Cake', 'kind': 'type'}],
+                },
+            )
+        )
+        variant = ok(client.get(f'/api/recipes/{layer["id"]}/variants/{party["id"]}'))
+        assert variant['status'] == 'needs_review'
+        yield client, lib | {'party': party}, tmp_path / 'data'
+
+
+def golden(name: str, **values: str) -> str:
+    text = (GOLDEN / name).read_bytes().decode('utf-8')
+    for key, value in values.items():
+        text = text.replace('{' + key + '}', value)
+    return text
+
+
+def photo_name(data_dir: Path, recipe_id: str) -> str:
+    conn = sqlite3.connect(data_dir / db.DATABASE_FILENAME)
+    try:
+        return conn.execute('SELECT photo FROM recipe WHERE id = ?', (recipe_id,)).fetchone()[0].removeprefix('photos/')
+    finally:
+        conn.close()
+
+
+def test_the_layer_cake_and_its_needs_review_variant_read_as_written_by_hand(library):
+    client, lib, data_dir = library
+    files = entries(client)
+    ids = {key: lib[key]['id'][:8] for key in ('layer', 'pound', 'cream', 'party')}
+    values = ids | {'photo': photo_name(data_dir, lib['layer']['id'])}
+    assert files[f'markdown/layer-cake-{ids["layer"]}.md'] == golden('layer-cake.md', **values)
+    assert files[f'markdown/layer-cake-party-{ids["party"]}.md'] == golden('layer-cake-party.md', **values)
+
+
+def test_the_index_lists_each_recipe_with_its_variants(library):
+    client, lib, _ = library
+    ids = {key: lib[key]['id'][:8] for key in ('layer', 'pound', 'cream', 'party', 'hazelnut')}
+    assert entries(client)['markdown/index.md'] == (
+        '# Recipeasy export\n'
+        '\n'
+        'Every recipe, with its variants under it. These files are for reading; `recipeasy.json` holds the data.\n'
+        '\n'
+        f'- [Buttercream](buttercream-{ids["cream"]}.md)\n'
+        f'  - [Hazelnut](buttercream-hazelnut-{ids["hazelnut"]}.md)\n'
+        f'- [Layer cake](layer-cake-{ids["layer"]}.md)\n'
+        f'  - [Party](layer-cake-party-{ids["party"]}.md) (needs review)\n'
+        f'- [Pound cake](pound-cake-{ids["pound"]}.md)\n'
+    )
+
+
+def test_lines_show_as_typed_with_their_grams(library):
+    client, lib, _ = library
+    files = entries(client)
+    pound = files[f'markdown/pound-cake-{lib["pound"]["id"][:8]}.md']
+    # 1 US cup is 236.588 ml: sugar at 0.845 g/ml is 199.9 g, flour at 0.528 is 249.8 g, butter at 0.95 is 224.8 g;
+    # 4 large US eggs at 50 g are 200 g.
+    assert (
+        '## Ingredients\n\n'
+        '- 1 cup Granulated sugar (200 g)\n'
+        '- 2 cups All-purpose flour (250 g)\n'
+        '- 1 cup Butter (225 g)\n'
+        '- 4 large Egg (200 g)\n'
+    ) in pound
+    assert '- Region: US (inferred)\n' in pound
+    assert '1. Bake for an hour. (350 °F)\n' in pound
+    cream = files[f'markdown/buttercream-{lib["cream"]["id"][:8]}.md']
+    # Grouped lines, a line typed in grams (no brackets), an unmeasured optional line, and a step photo.
+    assert '### Base\n\n- 250 g Butter\n' in cream
+    assert '- a pinch Mystery spice, ground (optional)\n' in cream
+    assert '1. Beat the butter until pale. (5 min)\n   ![Pale and fluffy](../photos/' in cream
+    hazelnut = files[f'markdown/buttercream-hazelnut-{lib["hazelnut"]["id"][:8]}.md']
+    assert '- 200 g Hazelnut paste\n' in hazelnut
+    assert '- Tags: Picnic\n' in hazelnut
+    assert 'Needs review' not in hazelnut
+
+
+def test_no_derived_diet_or_allergen_tag_is_written(library):
+    client, _, _ = library
+    # The hazelnut buttercream contains tree nuts; a file that outlives the app must not claim anything about it.
+    for name, text in entries(client).items():
+        lowered = text.lower()
+        assert not any(word in lowered for word in ('tree nut', 'tree_nut', 'vegan', 'gluten', 'kosher')), name
+
+
+def test_a_variant_that_cannot_be_read_has_no_file_and_is_listed_as_unreadable(library):
+    client, lib, data_dir = library
+    conn = sqlite3.connect(data_dir / db.DATABASE_FILENAME)
+    try:
+        with conn:
+            conn.execute(
+                'UPDATE variant SET format_version = 9, operations = ? WHERE id = ?',
+                (json.dumps([{'op': 'paint_it'}]), lib['hazelnut']['id']),
+            )
+    finally:
+        conn.close()
+    files = entries(client)
+    assert not any('hazelnut' in name for name in files)
+    assert (
+        '  - Hazelnut: unreadable (made by a newer Recipeasy, or damaged), so not shown here\n'
+        in files['markdown/index.md']
+    )
+    # The three recipes and Party.
+    assert len([name for name in files if name != 'markdown/index.md']) == 4
+
+
+def test_file_names_are_readable_never_paths_and_never_clash():
+    one, two = '0123abcd-0000-4000-8000-000000000001', '0123abcd-0000-4000-8000-000000000002'
+    names = file_names(
+        [
+            (one, '  Crème brûlée / "best"  '),
+            (two, '../../etc/passwd'),
+            ('ffffffff-0000-4000-8000-000000000003', 'עוגת שוקולד'),
+            ('eeeeeeee-0000-4000-8000-000000000004', '!!!'),
+        ]
+    )
+    assert names == {
+        one: 'crème-brûlée-best-0123abcd.md',
+        two: 'etc-passwd-0123abcd.md',
+        'ffffffff-0000-4000-8000-000000000003': 'עוגת-שוקולד-ffffffff.md',
+        'eeeeeeee-0000-4000-8000-000000000004': 'recipe-eeeeeeee.md',
+    }
+    clash = file_names([(one, 'Cake'), (two, 'Cake')])
+    assert clash == {one: 'cake-0123abcd.md', two: f'cake-{two}.md'}

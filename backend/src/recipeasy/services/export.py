@@ -1,4 +1,4 @@
-"""Export (#49): the cook's whole library as one zip, `recipeasy.json` plus the photos it refers to.
+"""Export (#49): the cook's whole library as one zip, `recipeasy.json` plus the photos it refers to, and Markdown.
 
 The document is `domain.export_format`'s, and `docs/export-format.md` describes it. Everything is read inside one
 read snapshot, so a save made meanwhile cannot tear it. Its key order is fixed and every list is sorted (top-level
@@ -34,6 +34,7 @@ from typing import Any, BinaryIO
 from recipeasy import db, photos
 from recipeasy.domain import export_format
 from recipeasy.repositories import settings
+from recipeasy.services.export_markdown import markdown_files
 
 EXPORTS_DIR = 'exports'
 # What `write_export` names a temp file while it writes, and what `export_to_data_dir` names the result.
@@ -51,6 +52,7 @@ This is an export of a Recipeasy recipe library.
 recipeasy.json   every recipe, variant, ingredient, category, tag and setting, as stored.
                  Its format is documented in docs/export-format.md in the Recipeasy repository.
 photos/          the photos recipeasy.json refers to, as stored.
+markdown/        every recipe and variant as a page to read; start at markdown/index.md.
 
 Import it into a Recipeasy whose library is still empty (Settings, or `recipeasy-import`).
 It holds your own recipes: keep it private.
@@ -137,26 +139,32 @@ def sweep(data_dir: Path, *, grace_s: float = SWEEP_GRACE_S) -> list[str]:
 def build_document(conn: sqlite3.Connection) -> dict[str, Any]:
     """The library as an export document without its `files` (see `domain.export_format`), read in one snapshot."""
     with db.read_snapshot(conn):
-        return {
-            'format': export_format.FORMAT,
-            'format_version': export_format.FORMAT_VERSION,
-            'schema_version': db.schema_version(conn),
-            'app_version': _app_version(),
-            'exported_at': datetime.now(UTC).strftime('%Y-%m-%dT%H:%M:%S.%f')[:-3] + 'Z',
-            'settings': {
-                'kitniyot': 'on' if settings.kitniyot(conn) else 'off',
-                'kitchen_region': settings.kitchen_region(conn),
-            },
-            'categories': _categories(conn),
-            'ingredients': _ingredients(conn),
-            'tags': [dict(row) for row in conn.execute('SELECT id, name, kind FROM tag ORDER BY id')],
-            'recipes': _recipes(conn),
-            'variants': _variants(conn),
-        }
+        return _document(conn)
+
+
+def _document(conn: sqlite3.Connection) -> dict[str, Any]:
+    return {
+        'format': export_format.FORMAT,
+        'format_version': export_format.FORMAT_VERSION,
+        'schema_version': db.schema_version(conn),
+        'app_version': _app_version(),
+        'exported_at': datetime.now(UTC).strftime('%Y-%m-%dT%H:%M:%S.%f')[:-3] + 'Z',
+        'settings': {
+            'kitniyot': 'on' if settings.kitniyot(conn) else 'off',
+            'kitchen_region': settings.kitchen_region(conn),
+        },
+        'categories': _categories(conn),
+        'ingredients': _ingredients(conn),
+        'tags': [dict(row) for row in conn.execute('SELECT id, name, kind FROM tag ORDER BY id')],
+        'recipes': _recipes(conn),
+        'variants': _variants(conn),
+    }
 
 
 def _write(conn: sqlite3.Connection, data_dir: Path, file: BinaryIO) -> ExportSummary:
-    document = build_document(conn)
+    with db.read_snapshot(conn):  # the data and its Markdown, as of one moment
+        document = _document(conn)
+        markdown = markdown_files(conn)
     paths = sorted(
         {r['photo'] for r in document['recipes'] if r['photo'] is not None}
         | {p['path'] for r in document['recipes'] for s in r['steps'] for p in s['photos']}
@@ -164,6 +172,8 @@ def _write(conn: sqlite3.Connection, data_dir: Path, file: BinaryIO) -> ExportSu
     files: dict[str, dict[str, Any]] = {}
     with zipfile.ZipFile(file, 'w') as archive:
         _write_entry(archive, 'README.txt', README.encode('utf-8'))
+        for name, text in markdown.items():
+            _write_entry(archive, name, text.encode('utf-8'))
         for stored in paths:
             files[stored] = _copy_photo(archive, data_dir, stored)
         document['files'] = files
