@@ -17,10 +17,12 @@ dependencies = [
 
 [project.scripts]
 recipeasy = "recipeasy.main:run"
+recipeasy-backup = "recipeasy.backup:backup_main"
 recipeasy-export = "recipeasy.library_cli:export_main"
 recipeasy-import = "recipeasy.library_cli:import_main"
 recipeasy-openapi = "recipeasy.openapi:main"
 recipeasy-rebuild = "recipeasy.rebuild:main"
+recipeasy-restore = "recipeasy.backup:restore_main"
 recipeasy-seed = "recipeasy.seed:main"
 
 [build-system]

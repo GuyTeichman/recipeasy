@@ -25,6 +25,8 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 
+from recipeasy import locks
+
 try:
     from PIL import ImageCms
 except ImportError:  # Pillow built without LittleCMS: profiles are dropped and pixels kept as they are
@@ -209,9 +211,14 @@ def save(data_dir: Path, photo: PreparedPhoto) -> str:
     return f'{PHOTOS_DIR}/{name}'
 
 
+def is_stored_path(stored: str) -> bool:
+    """Whether `stored` is a name `save` would write."""
+    return _STORED_NAME.fullmatch(stored) is not None
+
+
 def locate(data_dir: Path, stored: str) -> Path | None:
     """The file of a stored photo path, or None if it is not one `save` would write or the file is gone."""
-    if not _STORED_NAME.fullmatch(stored):
+    if not is_stored_path(stored):
         return None
     path = Path(data_dir) / stored
     return path if path.is_file() else None
@@ -223,7 +230,8 @@ def remove(data_dir: Path, stored: str) -> None:
         log.warning('not deleting %r: not a stored photo path', stored)
         return
     try:
-        (Path(data_dir) / stored).unlink(missing_ok=True)
+        # Queued, not done, while a backup copies the files its database copy refers to.
+        locks.remove_file(Path(data_dir) / stored)
     except OSError:
         # Called after the database commit, so the request has succeeded; an undeletable file (open
         # elsewhere on Windows, say) is only an orphan on disk, not a reason to report failure.
@@ -247,19 +255,20 @@ def sweep(data_dir: Path, referenced: Collection[str], *, grace_s: float = SWEEP
         return []
     cutoff = time.time() - grace_s
     removed = []
-    for path in folder.iterdir():
-        stored = f'{PHOTOS_DIR}/{path.name}'
-        orphan = _STORED_NAME.fullmatch(stored) is not None and stored not in referenced
-        if not (orphan or _TEMP_NAME.fullmatch(path.name)):
-            continue
-        try:
-            if not path.is_file() or path.stat().st_mtime > cutoff:
+    with locks.hold():  # never while a backup copies the files
+        for path in folder.iterdir():
+            stored = f'{PHOTOS_DIR}/{path.name}'
+            orphan = _STORED_NAME.fullmatch(stored) is not None and stored not in referenced
+            if not (orphan or _TEMP_NAME.fullmatch(path.name)):
                 continue
-            path.unlink()
-        except OSError:
-            log.warning('could not sweep %s', stored, exc_info=True)
-            continue
-        removed.append(stored)
+            try:
+                if not path.is_file() or path.stat().st_mtime > cutoff:
+                    continue
+                path.unlink()
+            except OSError:
+                log.warning('could not sweep %s', stored, exc_info=True)
+                continue
+            removed.append(stored)
     if removed:
         log.info('swept %d orphaned photo file(s)', len(removed))
     return removed

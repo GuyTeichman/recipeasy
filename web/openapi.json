@@ -3525,6 +3525,60 @@
         }
       }
     },
+    "/api/backup/status": {
+      "get": {
+        "tags": [
+          "backup"
+        ],
+        "summary": "Get Backup Status",
+        "description": "Read the backup status.",
+        "operationId": "get_backup_status",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupStatusOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/backup": {
+      "post": {
+        "tags": [
+          "backup"
+        ],
+        "summary": "Run Backup",
+        "description": "Start a backup now, in the background; a backup already running is not started twice.\n\n409 when no backup folder is set (RECIPEASY_BACKUP_DIR).",
+        "operationId": "run_backup",
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupStatusOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Name taken, entity in use, a cycle, or a stored row this version cannot read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/export": {
       "get": {
         "tags": [
@@ -3743,6 +3797,151 @@
         ],
         "title": "AddTag",
         "description": "Add a manual tag to the variant (a no-op when the base already has it)."
+      },
+      "BackupStatusOut": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "stale",
+              "failing",
+              "not_configured"
+            ],
+            "title": "State",
+            "description": "ok; stale: no success for 48 h (or ever); failing: the last attempt failed; not_configured: RECIPEASY_BACKUP_DIR is not set"
+          },
+          "running": {
+            "type": "boolean",
+            "title": "Running",
+            "description": "Whether a backup is in progress"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target",
+            "description": "The backup folder; null when not configured"
+          },
+          "last_attempt_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Attempt At"
+          },
+          "last_success_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Success At"
+          },
+          "failing_since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failing Since",
+            "description": "The first failed attempt since the last success"
+          },
+          "last_snapshot": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Snapshot",
+            "description": "The newest verified snapshot, e.g. 2026-12-18T030000Z"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error",
+            "description": "Why the last attempt failed, written for the cook"
+          },
+          "files": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Files",
+            "description": "Photo and original files in the last snapshot"
+          },
+          "bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bytes",
+            "description": "Bytes in the last snapshot, the database included"
+          },
+          "snapshots": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snapshots",
+            "description": "Snapshots kept after the last success"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "running",
+          "target",
+          "last_attempt_at",
+          "last_success_at",
+          "failing_since",
+          "last_snapshot",
+          "last_error",
+          "files",
+          "bytes",
+          "snapshots"
+        ],
+        "title": "BackupStatusOut",
+        "description": "How the backups are doing. Any state but `ok` is worth a banner."
       },
       "Body_add_step_photo": {
         "properties": {

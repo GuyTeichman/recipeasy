@@ -127,6 +127,44 @@ export interface AddTag {
   tag_id: string;
 }
 
+/**
+ * ok; stale: no success for 48 h (or ever); failing: the last attempt failed; not_configured: RECIPEASY_BACKUP_DIR is not set
+ */
+export type BackupStatusOutState = (typeof BackupStatusOutState)[keyof typeof BackupStatusOutState];
+
+export const BackupStatusOutState = {
+  ok: 'ok',
+  stale: 'stale',
+  failing: 'failing',
+  not_configured: 'not_configured',
+} as const;
+
+/**
+ * How the backups are doing. Any state but `ok` is worth a banner.
+ */
+export interface BackupStatusOut {
+  /** ok; stale: no success for 48 h (or ever); failing: the last attempt failed; not_configured: RECIPEASY_BACKUP_DIR is not set */
+  state: BackupStatusOutState;
+  /** Whether a backup is in progress */
+  running: boolean;
+  /** The backup folder; null when not configured */
+  target: string | null;
+  last_attempt_at: string | null;
+  last_success_at: string | null;
+  /** The first failed attempt since the last success */
+  failing_since: string | null;
+  /** The newest verified snapshot, e.g. 2026-12-18T030000Z */
+  last_snapshot: string | null;
+  /** Why the last attempt failed, written for the cook */
+  last_error: string | null;
+  /** Photo and original files in the last snapshot */
+  files: number | null;
+  /** Bytes in the last snapshot, the database included */
+  bytes: number | null;
+  /** Snapshots kept after the last success */
+  snapshots: number | null;
+}
+
 export interface BodyAddStepPhoto {
   /** A JPEG, PNG or WebP image: at most 10 MiB, and 120 megapixels (JPEG) or 40 (PNG, WebP) */
   file: Blob | File;

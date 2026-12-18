@@ -407,7 +407,7 @@ Recommended starting point: SQLite, a Python backend, and a small installable we
 
 - Import: a vision-capable model API for PDFs and photos; a schema.org parser for websites.
 - Units: a small own table of fixed factors (`recipeasy.domain.units`) plus the app's own density table; `pint` was evaluated and not needed (see #15).
-- Backup: continuous replication of the SQLite file to object storage with [Litestream](https://litestream.io/how-it-works/), or a nightly copy using SQLite's backup command.
+- Backup: a nightly copy using SQLite's backup command plus the files (chosen in #48 over Litestream, which covers only the database and doesn't support Windows).
 - Photos and original import files: stored on disk beside the database and included in backups.
 
 ## Security, backup, and safety
@@ -428,8 +428,9 @@ The app is private by default, treats everything it imports as untrusted, and ne
 
 **Backup and export**
 
-- Automatic backups of the database, photos, and import originals to a second location (the whole data dir).
-- A restore is tested when the backup is first set up.
+- Automatic backups of the database, photos, and import originals to a second location (the whole data dir). Built in #48: the running app takes a nightly snapshot (SQLite's online backup plus a copy of the files, unchanged files hard-linked from the previous snapshot) into `RECIPEASY_BACKUP_DIR` on a second drive, keeps 7 daily, 4 weekly and 12 monthly, and shows any failure in a banner. Status lives in `backup-status.json` in the data dir, not the database, so it reads even when the database can't. How to set it up and restore: [`docs/backup.md`](../backup.md).
+- A restore is tested when the backup is first set up, and again on every backup: each snapshot is restored into a temp folder and checked (file hashes, integrity, migrations, counts) before it counts. `recipeasy-restore` restores only into a new or empty folder, or moves the current one aside.
+- A photo or original deleted while a backup copies the files is deleted only once the copy is done (the delete itself returns at once), so a snapshot never refers to a file deleted under it.
 - One-click export of all recipes to JSON, plus readable Markdown, so the data outlives the app. Import drafts and originals are not exported; backups cover them.
 - **Export (#49).** `GET /api/export` (and `recipeasy-export`) writes one zip: `recipeasy.json`, every recipe, variant, ingredient, category, manual tag and setting field for field as stored, with their stable ids, and the photos it refers to. Its format has its own version (now 1) and is documented in [`docs/export-format.md`](../export-format.md). Derived data (resolved recipes, derived tags, the search index, name keys) and the reference tables are left out. It also holds every recipe and named variant as Markdown to read (`markdown/`), with no derived diet or allergen tags, which a file could not keep current. Everything is read in one snapshot, and an export whose photo file is missing fails rather than produce one that cannot be restored.
 - **Import of an export (#49).** `POST /api/export/import` (and `recipeasy-import`) restores an export into a library with no recipes, variants, tags or import jobs: a restore, not a merge. The export's catalogue replaces the target's (the cook's edits and deletions of seeded entries survive), with a seed catch-up re-applying any catalogue seeded by a migration newer than the export. The zip is untrusted: only `recipeasy.json` and the photos it lists are read, each with a byte cap; entry names are never paths (photos get new server-chosen names); each photo's size and SHA-256 must match and it must pass the upload's image checks; the document is checked whole (types, ids, references, names, cycles, the save rules) before one transaction writes it. Normalised quantities, variant statuses and the resolved recipes are worked out again, never read from the file. An older format is upgraded one version at a time; a newer one is refused. A migration that changes what stored data means ships an export upgrade step, checked by frozen fixtures imported on every build.
