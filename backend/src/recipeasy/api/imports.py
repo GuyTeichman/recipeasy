@@ -7,6 +7,7 @@ database lock is held during a fetch; a failed insert deletes the file again, an
 left by a crash in between.
 """
 
+import copy
 import logging
 import uuid
 from typing import Annotated, Literal
@@ -20,11 +21,13 @@ from recipeasy.api.deps import Connection, DataDir
 from recipeasy.api.errors import CONFLICT, NOT_FOUND, ErrorMessage
 from recipeasy.api.recipes import RecipeIn, RecipeOut, TagKind
 from recipeasy.domain import draft as draft_schema
-from recipeasy.domain import schema_org
+from recipeasy.domain import ingredient_matching, schema_org
 from recipeasy.domain.catalogue import ItemSize, RegionKey
 from recipeasy.domain.errors import InvalidFieldError, NotFoundError
 from recipeasy.domain.html_text import page_text
+from recipeasy.domain.ingredient_matching import IngredientIndex
 from recipeasy.fetcher import FetchedPage, FetchError
+from recipeasy.repositories import catalogue as catalogue_repo
 from recipeasy.repositories import imports as imports_repo
 from recipeasy.repositories.imports import ImportJob
 
@@ -65,7 +68,7 @@ _SERVED = {
 
 SourceKind = Literal['url', 'file', 'text']
 Level = Literal['high', 'medium', 'low']
-LinePart = Literal['quantity', 'unit', 'item_size', 'name', 'prep_note', 'optional']
+LinePart = Literal['quantity', 'unit', 'item_size', 'name', 'prep_note', 'optional', 'ingredient']
 StepPart = Literal['text', 'duration_s', 'temperature', 'temperature_unit']
 RecipePart = Literal[
     'title', 'description', 'yield_quantity', 'yield_unit', 'yield_label', 'servings_low', 'servings_high',
@@ -79,6 +82,15 @@ _Whole = Annotated[int | None, Field(ge=0)]
 
 
 # ---- the draft, version 1 (domain/draft.py is the authority; these describe it for the API) ----
+
+
+class DraftCandidate(BaseModel):
+    """A catalogue ingredient offered for a line's name that matched none, with how alike the names are."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    ingredient_id: str
+    score: float = Field(ge=0, le=1, allow_inf_nan=False, description='0 to 1; a suggestion, never a match')
 
 
 class DraftLine(BaseModel):
@@ -96,7 +108,18 @@ class DraftLine(BaseModel):
     unit: _Name = None
     item_size: ItemSize | None = None
     name: _Name = Field(default=None, description='The ingredient as named in the source')
-    ingredient_id: str | None = Field(default=None, description='The catalogue ingredient it matched; null if none')
+    ingredient_id: str | None = Field(
+        default=None,
+        description='The catalogue ingredient it matched; null if none. How sure the match is: `confidence.ingredient`',
+    )
+    candidates: list[DraftCandidate] = Field(
+        default_factory=list,
+        max_length=draft_schema.MAX_CANDIDATES,
+        description='Ingredients to offer when the name matched none (several alike, or only similar), best first',
+    )
+    new_ingredient_name: _Name = Field(
+        default=None, description='The name proposed for a new ingredient when none matched; never created by itself'
+    )
     sub_recipe_id: str | None = None
     optional: bool = False
     prep_note: _Text = None
@@ -368,7 +391,24 @@ def _extract_page(conn: Connection, job_id: str, page: FetchedPage) -> None:
         imports_repo.attach_problem(conn, job_id, NO_RECIPE_DATA)
         return
     log.info('import %s: schema.org Recipe with %d lines, %d steps', job_id, len(draft['lines']), len(draft['steps']))
-    imports_repo.attach_extraction(conn, job_id, draft)
+    imports_repo.attach_extraction(conn, job_id, _match_ingredients(conn, job_id, draft))
+
+
+def _match_ingredients(conn: Connection, job_id: str, draft: dict) -> dict:
+    """The draft with its lines matched to the catalogue as it is now (#43); unmatched if matching fails.
+
+    The matched draft must still pass validation (matching adds to every line, and a draft near 1 MiB could go
+    over): one that does not is dropped for the unmatched one, so matching can never cost the cook the draft.
+    """
+    try:
+        matched = ingredient_matching.match_draft(
+            copy.deepcopy(draft), IngredientIndex(catalogue_repo.catalogue_entries(conn))
+        )
+        draft_schema.validate_draft(matched)
+    except Exception:  # noqa: BLE001 - the draft is still worth reviewing, its names matched by hand
+        log.exception('import %s: matching ingredients failed', job_id)
+        return draft
+    return matched
 
 
 # ---- review ----
