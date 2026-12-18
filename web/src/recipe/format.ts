@@ -88,8 +88,10 @@ export const NOTE_LABELS: Record<DisplayNote, string> = {
 
 export const UNIT_LABELS: Record<DisplayPreference, string> = {
   as_entered: 'As entered',
-  metric_weight: 'Metric weight',
+  // Stored and sent as 'metric_weight' (saved choices and links keep working); shown as "Metric" since #169.
+  metric_weight: 'Metric',
   metric_volume: 'Metric volume',
+  imperial: 'Imperial',
 };
 
 export interface LineGroup {

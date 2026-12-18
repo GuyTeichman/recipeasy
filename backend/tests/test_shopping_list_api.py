@@ -791,3 +791,10 @@ def test_a_part_listed_as_written_names_its_free_text_unit_once(client):
     drink = post(client, '/api/recipes', {'title': 'Sample drink', 'lines': [{'sub_recipe_id': syrup['id']}]})
     body = shopping(client, f'/api/recipes/{drink["id"]}')
     assert others(body, 'Sample thyme') == [('2 sprigs', '2 sprigs', 'sub_recipe_amount_unknown', 'Sample syrup')]
+
+
+def test_a_count_with_no_weight_keeps_its_note_in_imperial(client, pantry):
+    # As in Metric: 2 x 1 lemon with no weight per item stays a count, saying why it has no weight (#169).
+    body = shopping(client, f'/api/recipes/{pantry["id"]}', factor=2, units='imperial')
+    (lemon,) = item(body, 'Sample lemon')['required']['totals']
+    assert (lemon['text'], lemon['weight_text'], lemon['note']) == ('2', None, 'missing_weight_per_item')
