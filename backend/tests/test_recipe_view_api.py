@@ -538,3 +538,62 @@ def test_a_sub_recipe_whose_factor_cannot_be_worked_out_is_shown_as_stored(clien
     assert (cream['factor'], cream['factor_text'], cream['yield_text']) == (None, None, None)
     assert [line['text'] for line in cream['lines']] == ['240 g']  # as stored
     assert cream['steps'][0]['flags'] == [] and cream['has_flags'] is False
+
+
+@pytest.fixture
+def herbs(client):
+    """Invented herb salad whose amounts were typed with their free-text units, as the API allows (#148)."""
+    thyme = post(client, '/api/ingredients', {'name': 'Sample thyme'})
+    parsley = post(client, '/api/ingredients', {'name': 'Sample parsley'})
+    sage = post(client, '/api/ingredients', {'name': 'Sample sage'})
+    mint = post(client, '/api/ingredients', {'name': 'Sample mint'})
+    return post(
+        client,
+        '/api/recipes',
+        {
+            'title': 'Sample herb salad',
+            'yield_quantity': 2,
+            'yield_unit': 'bowls',
+            'lines': [
+                {'ingredient_id': thyme['id'], 'quantity_text': '2 sprigs', 'quantity': 2, 'unit': 'sprigs'},
+                {'ingredient_id': parsley['id'], 'quantity_text': '3 handfuls', 'quantity': 3, 'unit': 'handfuls'},
+                {'ingredient_id': sage['id'], 'quantity_text': '1 sprig', 'quantity': 1, 'unit': 'sprigs'},
+                {'ingredient_id': mint['id'], 'quantity_text': '2-3 sprigs', 'quantity': 3, 'unit': 'sprigs'},
+            ],
+            'steps': [
+                {
+                    'text': 'Toss everything together.',
+                    'input_lines': [0, 1, 2, 3],
+                    'portions': [{'line': 0, 'text': '1'}, {'line': 3, 'text': '1'}],
+                },
+            ],
+        },
+    )
+
+
+def test_an_amount_typed_with_its_free_text_unit_names_the_unit_once(client, herbs):
+    body = view(client, herbs['id'], units='as_entered')
+
+    # As typed, never "2 sprigs sprigs" (#148): the typed text already ends in the unit's word, its case and
+    # number folded ("1 sprig" of a "sprigs" line).
+    assert texts(body) == ['2 sprigs', '3 handfuls', '1 sprig', '2-3 sprigs']
+    assert [line['display_name'] for line in body['lines']] == [
+        'sample thyme',
+        'sample parsley',
+        'sample sage',
+        'sample mint',
+    ]
+    # All of a line, the step's share of it, reads the same.
+    portions = body['steps'][0]['portions']
+    assert portions[herbs['lines'][0]['id']]['amount_text'] == '2 sprigs'
+    assert portions[herbs['lines'][3]['id']]['amount_text'] == '2-3 sprigs'
+
+
+def test_a_scaled_amount_typed_with_its_free_text_unit_names_the_unit_once(client, herbs):
+    body = view(client, herbs['id'], factor=1.5, units='as_entered')
+
+    # Rebuilt from the scaled number: 2 x 1.5 = 3 sprigs; 3 x 1.5 = 4.5 handfuls; 1 x 1.5 = 1.5 sprigs; the range
+    # 2-3 x 1.5 = 3 to 4.5 sprigs.
+    assert texts(body) == ['3 sprigs', '4½ handfuls', '1½ sprigs', '3–4½ sprigs']
+    portions = body['steps'][0]['portions']
+    assert portions[herbs['lines'][0]['id']]['amount_text'] == '3 sprigs'

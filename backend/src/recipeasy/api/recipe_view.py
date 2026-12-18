@@ -31,6 +31,7 @@ from recipeasy.domain.display import (
     display_quantity,
     display_servings,
     name_follows_count,
+    typed_amount,
 )
 from recipeasy.domain.inflection import counted_name, line_name
 from recipeasy.domain.portions import fraction_text, portion_share
@@ -505,7 +506,8 @@ def _amount(
             shown = display_line(line, units, density=density, weight_per_item=weight, weight_unknown=unknown)
     except UnknownUnitError:
         # A free-text unit ("sprigs") at scaled_by 1: its quantity is the typed one, so the typed text is current.
-        return LineAmount(f'{line.quantity_text or _number(line.quantity)} {line.unit}')
+        # The text may already name the unit ("2 sprigs"): it is then not named twice (#148).
+        return LineAmount(typed_amount(line.quantity_text or _number(line.quantity), line.unit, line.quantity))
     if shown is None:
         return LineAmount(None)
     weight_text = None if grams is None else grams.text

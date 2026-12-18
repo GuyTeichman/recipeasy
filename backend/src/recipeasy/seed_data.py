@@ -157,7 +157,7 @@ RECIPES: list[RecipeSpec] = [
             },
             {
                 'group_label': 'Drizzle',
-                'quantity_text': '2 sprigs',
+                'quantity_text': '2',
                 'quantity': 2,
                 'unit': 'sprigs',
                 'ingredient': 'Fresh thyme',
@@ -255,7 +255,7 @@ RECIPES: list[RecipeSpec] = [
         'lines': [
             {'quantity_text': '150 g', 'quantity': 150, 'unit': 'g', 'ingredient': 'Granulated sugar'},
             {'quantity_text': '2', 'quantity': 2, 'ingredient': 'Lemon', 'prep_note': 'juice and zest'},
-            {'quantity_text': '4 sprigs', 'quantity': 4, 'unit': 'sprigs', 'ingredient': 'Fresh thyme'},
+            {'quantity_text': '4', 'quantity': 4, 'unit': 'sprigs', 'ingredient': 'Fresh thyme'},
         ],
         'steps': [
             {

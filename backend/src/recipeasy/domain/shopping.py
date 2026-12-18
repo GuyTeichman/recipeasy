@@ -64,7 +64,7 @@ from enum import StrEnum
 from typing import Literal
 
 from recipeasy.domain.catalogue import Ingredient, ItemSize, Region, UnknownWeight
-from recipeasy.domain.inflection import IRREGULAR_PLURALS
+from recipeasy.domain.inflection import IRREGULAR_PLURALS, fold_unit
 from recipeasy.domain.ingredient_parser import amount_word
 from recipeasy.domain.names import name_key
 from recipeasy.domain.ranges import scaled_low_end
@@ -429,7 +429,7 @@ def _amounts(
     free_text: dict[tuple[str, ItemSize | None], list[ShoppingPart]] = {}
     for part in summed:
         if (unit := _free_text_unit(part.line)) is not None:
-            free_text.setdefault((_fold_unit(unit), part.line.item_size), []).append(part)
+            free_text.setdefault((fold_unit(unit), part.line.item_size), []).append(part)
     regional = _regional(ingredient)
     # Counts by unit, size (and region, if regional), in the order first met. A part of a regional ingredient with
     # grams is summed in grams; one of no region is weighed as the kitchen's, where the kitchen has its size.
@@ -569,28 +569,6 @@ def _free_text_unit(line: IngredientLine) -> str | None:
     return line.unit.strip()
 
 
-_IRREGULAR_SINGULARS = {plural: singular for singular, plural in IRREGULAR_PLURALS.items()}
-
-
-def _fold_unit(unit: str) -> str:
-    """A free-text unit as one key for its spellings: lower case, singular ("Cans" and "can" are one unit).
-
-    #124's irregular nouns first ("bay leaves" is "bay leaf"), then a plain English plural ending. A word it misses
-    stays its own unit, apart rather than wrongly joined. Not `inflection.singulars`, which offers several guesses
-    for matching ("boxes": "boxe" or "box"), where a key needs one; nor its `plural`, which leaves a word ending in
-    s alone ("glass"), where a unit says "glasses".
-    """
-    word = ' '.join(unit.lower().split())
-    head, space, last = word.rpartition(' ')
-    if last in _IRREGULAR_SINGULARS:
-        return head + space + _IRREGULAR_SINGULARS[last]
-    if word.endswith(('ches', 'shes', 'sses', 'xes')):
-        return word[:-2]
-    if word.endswith('s') and not word.endswith('ss'):
-        return word[:-1]
-    return word
-
-
 def _free_text_total(parts: list[ShoppingPart], size: ItemSize | None) -> FreeTextTotal:
     amount = sum(part.line.quantity or 0.0 for part in parts)
     # Shown in a part's own spelling, one of the same number where there is one: "1 can", "6 cans".
@@ -604,7 +582,7 @@ def _free_text_total(parts: list[ShoppingPart], size: ItemSize | None) -> FreeTe
 
 
 def _plural(word: str) -> str:
-    """The plain plural of a unit typed in the singular ("can": "cans", "box": "boxes"), as `_fold_unit` reads it."""
+    """The plain plural of a unit typed in the singular ("can": "cans", "box": "boxes"), as `fold_unit` reads it."""
     head, space, last = word.rpartition(' ')
     if last.lower() in IRREGULAR_PLURALS:  # "bay leaf": "bay leaves", its first letter's case kept
         return head + space + last[0] + IRREGULAR_PLURALS[last.lower()][1:]
