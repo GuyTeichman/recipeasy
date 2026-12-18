@@ -16,7 +16,8 @@ from export_library import build_library
 from fastapi.testclient import TestClient
 
 from recipeasy import db
-from recipeasy.domain.export_markdown import file_names
+from recipeasy.domain.export_markdown import RecipeFile, file_names, recipe_markdown
+from recipeasy.domain.recipe import IngredientLine, Recipe
 from recipeasy.main import create_app
 
 GOLDEN = Path(__file__).parent / 'fixtures' / 'markdown'
@@ -243,3 +244,87 @@ def test_file_names_are_readable_never_paths_and_never_clash():
     }
     clash = file_names([(one, 'Cake'), (two, 'Cake')])
     assert clash == {one: 'cake-0123abcd.md', two: f'cake-{two}.md'}
+
+
+def test_a_rescaled_line_shows_its_new_amount_not_the_bases_typed_one(library):
+    client, lib, _ = library
+    pound = lib['pound']
+    sugar, _, _, eggs = (line['id'] for line in pound['lines'])
+    double = ok(
+        client.post(
+            f'/api/recipes/{pound["id"]}/variants',
+            json={
+                'name': 'Bigger',
+                'operations': [
+                    {'op': 'rescale_line', 'line_id': sugar, 'factor': 2},
+                    {'op': 'rescale_line', 'line_id': eggs, 'factor': 1.5},
+                ],
+            },
+        ),
+        201,
+    )
+    page = entries(client)[f'markdown/pound-cake-bigger-{double["id"][:8]}.md']
+    # 2 US cups of sugar at 0.845 g/ml: 399.8 g; 6 large US eggs at 50 g: 300 g. The base's "1" and "4" are stale.
+    assert '- 2 cups Granulated sugar (400 g)\n' in page
+    assert '- 6 large Egg (300 g)\n' in page
+    assert '- 2 cups All-purpose flour (250 g)\n' in page  # untouched: as typed
+
+
+def test_a_line_taking_an_unreadable_variant_does_not_fail_the_export(library):
+    client, lib, data_dir = library
+    tart = ok(
+        client.post(
+            '/api/recipes',
+            json={
+                'title': 'Tart',
+                'lines': [
+                    {
+                        'sub_recipe_id': lib['cream']['id'],
+                        'sub_recipe_variant_id': lib['hazelnut']['id'],
+                        'quantity_text': '100',
+                        'quantity': 100,
+                        'unit': 'g',
+                    }
+                ],
+            },
+        ),
+        201,
+    )
+    conn = sqlite3.connect(data_dir / db.DATABASE_FILENAME)
+    try:
+        with conn:
+            conn.execute('UPDATE variant SET format_version = 9 WHERE id = ?', (lib['hazelnut']['id'],))
+    finally:
+        conn.close()
+    files = entries(client)
+    # The tart's page is its stored recipe; the line names the variant without a link, as it has no page.
+    assert '- 100 g Buttercream: Hazelnut\n' in files[f'markdown/tart-{tart["id"][:8]}.md']
+    assert (
+        '  - Hazelnut: unreadable (made by a newer Recipeasy, or damaged), so not shown here\n'
+        in files['markdown/index.md']
+    )
+
+
+def test_a_name_that_looks_like_markdown_stays_text():
+    recipe = Recipe(
+        id='r',
+        title='Odd names',
+        lines=(
+            IngredientLine(id='a', position=0, ingredient_id='i1', ingredient_name='# Heading'),
+            IngredientLine(id='b', position=1, ingredient_id='i2', ingredient_name='- nested'),
+            IngredientLine(id='c', position=2, ingredient_id='i3', ingredient_name='1. listed'),
+            IngredientLine(id='d', position=3, ingredient_id='i4', ingredient_name='1.5 kg sack'),
+        ),
+    )
+    page = recipe_markdown(
+        RecipeFile(recipe),
+        links={},
+        densities={},
+    )
+    assert '- \\# Heading\n- \\- nested\n- 1\\. listed\n- 1.5 kg sack\n' in page
+
+
+def test_a_slug_keeps_combining_marks():
+    assert file_names([('abcdef12-0000-4000-8000-000000000001', 'हलवा')]) == {
+        'abcdef12-0000-4000-8000-000000000001': 'हलवा-abcdef12.md'
+    }

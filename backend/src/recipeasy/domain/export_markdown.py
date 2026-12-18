@@ -20,14 +20,29 @@ import unicodedata
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from recipeasy.domain.display import DisplayPreference, display_quantity, display_servings
+from recipeasy.domain.display import DisplayPreference, display_line, display_quantity, display_servings
 from recipeasy.domain.patch import StaleOperation, StaleReason
 from recipeasy.domain.recipe import IngredientLine, Recipe, Step, asks_for_multiple
 from recipeasy.domain.units import GRAM, Dimension, Quantity, UnknownUnitError, get_unit
 
-__all__ = ['FOLDER', 'IndexEntry', 'RecipeFile', 'file_names', 'index_markdown', 'recipe_markdown']
+__all__ = [
+    'FOLDER',
+    'NEEDS_REVIEW',
+    'OK',
+    'UNREADABLE',
+    'UNRESOLVABLE',
+    'IndexEntry',
+    'RecipeFile',
+    'file_names',
+    'index_markdown',
+    'recipe_markdown',
+]
 
 FOLDER = 'markdown'
+OK = 'ok'
+NEEDS_REVIEW = 'needs review'
+UNREADABLE = 'unreadable (made by a newer Recipeasy, or damaged)'
+UNRESOLVABLE = 'its changes could not be applied'
 _SLUG_LENGTH = 60
 
 _SIZES = {'each': '', 's': 'small', 'm': 'medium', 'l': 'large', 'xl': 'extra large'}
@@ -65,7 +80,7 @@ _REASONS = {
 # Inline punctuation that makes links, images, emphasis, code or HTML; escaped wherever it appears.
 _INLINE = re.compile(r'([\\`*_\[\]<>])')
 # What starts a heading, quote, list, table or rule at the start of a line.
-_BLOCK_START = re.compile(r'^(\s*)([#>+\-=~]|\d+[.)])')
+_BLOCK_START = re.compile(r'^(\s*)(#{1,6}(?=\s|$)|[-+=~](?=[\s=~-]|$)|\d{1,9}[.)](?=\s|$))')
 
 
 @dataclass(frozen=True)
@@ -80,11 +95,14 @@ class RecipeFile:
 
 @dataclass(frozen=True)
 class IndexEntry:
-    """A base recipe in the index, with its variants: (name, file name, or None when unreadable, needs review)."""
+    """A base recipe in the index, with its variants: (name, file name or None, status).
+
+    A status is OK or NEEDS_REVIEW; for a variant with no file, why it has none.
+    """
 
     title: str
     file: str
-    variants: tuple[tuple[str, str | None, bool], ...] = ()
+    variants: tuple[tuple[str, str | None, str], ...] = ()
 
 
 def file_names(entries: Sequence[tuple[str, str]]) -> dict[str, str]:
@@ -115,13 +133,11 @@ def index_markdown(entries: Sequence[IndexEntry]) -> str:
     ]
     for entry in entries:
         out.append(f'- [{_inline(entry.title)}]({entry.file})')
-        for name, file, needs_review in entry.variants:
+        for name, file, status in entry.variants:
             if file is None:
-                out.append(
-                    f'  - {_inline(name)}: unreadable (made by a newer Recipeasy, or damaged), so not shown here'
-                )
+                out.append(f'  - {_start(_inline(name))}: {status}, so not shown here')
             else:
-                out.append(f'  - [{_inline(name)}]({file})' + (' (needs review)' if needs_review else ''))
+                out.append(f'  - [{_inline(name)}]({file})' + (' (needs review)' if status == NEEDS_REVIEW else ''))
     return '\n'.join(out) + '\n'
 
 
@@ -161,7 +177,7 @@ def recipe_markdown(
                 if group:
                     out += ['', f'### {_inline(group)}']
                 out.append('')
-            out.append(f'- {_line(line, links, densities)}')
+            out.append(f'- {_start(_line(line, links, densities))}')
     if recipe.steps:
         out += ['', '## Steps', '']
         for number, step in enumerate(recipe.steps, start=1):
@@ -227,7 +243,19 @@ def _line(
 
 
 def _amount(line: IngredientLine) -> str:
-    """The amount as typed ("1½ cups", "a pinch"), or from the quantity when no text was kept."""
+    """The amount as typed ("1½ cups", "a pinch"); for a line a patch rescaled, its new amount.
+
+    The typed text is the base's once a line is rescaled (`display`: it is stale), so a rescaled line is shown from
+    its quantity and unit, rounded as the app shows them ("2 cups", "1½–3 eggs").
+    """
+    if line.scaled_by != 1 and line.quantity is not None:
+        try:
+            shown = display_line(line, DisplayPreference.AS_ENTERED)
+        except (UnknownUnitError, ValueError):
+            shown = None
+        if shown is not None:
+            return _inline(shown.text)
+        return _inline(' '.join(part for part in (_number(line.quantity), line.unit) if part and part.strip()))
     typed = line.quantity_text
     if typed is None and line.quantity is not None:
         typed = _number(line.quantity)
@@ -302,7 +330,9 @@ def _number(value: float) -> str:
 
 def _slug(title: str) -> str:
     text = unicodedata.normalize('NFKC', title).casefold()
-    slug = re.sub(r'-+', '-', ''.join(c if c.isalnum() else '-' for c in text)).strip('-')
+    # Combining marks (a Devanagari vowel sign) belong to their letter.
+    kept = (c if c.isalnum() or unicodedata.category(c).startswith('M') else '-' for c in text)
+    slug = re.sub(r'-+', '-', ''.join(kept)).strip('-')
     return slug[:_SLUG_LENGTH].strip('-') or 'recipe'
 
 
@@ -311,10 +341,15 @@ def _inline(text: str) -> str:
     return _INLINE.sub(r'\\\1', ' '.join(text.split()))
 
 
+def _start(text: str) -> str:
+    """Text placed at the start of a line or list item, escaped where it would open a heading or another list."""
+    return _BLOCK_START.sub(lambda m: m.group(1) + m.group(2)[:-1] + '\\' + m.group(2)[-1], text)
+
+
 def _block(text: str) -> str:
     """Paragraphs of text: each line escaped inline and at its start, blank lines kept as paragraph breaks."""
     lines = []
     for raw in text.strip().splitlines():
         line = _INLINE.sub(r'\\\1', raw.rstrip())
-        lines.append(_BLOCK_START.sub(lambda m: m.group(1) + m.group(2)[:-1] + '\\' + m.group(2)[-1], line))
+        lines.append(_start(line))
     return '\n'.join(lines)
