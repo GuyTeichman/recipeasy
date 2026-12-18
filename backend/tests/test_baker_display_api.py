@@ -182,3 +182,79 @@ def test_shares_of_a_total_too_large_for_a_spoon_have_no_spoon_either(client, cu
     # 4 tsp = 19.7 ml: over 15 ml, poured; each share (4.9 ml, under 15 ml alone) reads as the total: 5 ml.
     assert texts(vanilla['required']['totals']) == [('20 ml', None)]
     assert [texts(share['required']) for share in vanilla['by_source']] == [[('5 ml', None)]] * 4
+
+
+# --- Imperial: the same rule in ounces, pounds, US cups and spoons ----------------------------------------------
+#
+# 1 oz = 28.349523125 g; ounces to 0.1, half up. A cup when ¼ ⅓ ½ ⅔ ¾ or whole is within 10 %, else fl oz
+# (29.5735295625 ml). A small amount is the spoon alone.
+
+
+def test_the_recipe_view_in_imperial(client, cake):
+    assert shown(view(client, cake['id'], units='imperial')) == [
+        ('1 tsp', 'vanilla extract', None, None),  # the spoon alone: 0.15 oz would mean nothing
+        ('¾ tsp', 'baking powder', None, None),  # 3.22 ml = 0.65 tsp, as in Metric
+        ('1 cup', 'whole milk', None, None),  # 250 ml = 1.057 cups: 1 cup is 5.4 % off
+        ('3.5 oz', 'honey', None, None),  # 100 / 28.3495 = 3.527
+        ('10.1 oz', 'honey', None, None),  # 286.6 g = 10.110 oz
+        ('1 tsp', 'almond extract', None, 'missing_density'),  # no density: as typed, never guessed
+        ('8.8 oz', 'all-purpose flour', None, None),  # 249.84 g = 8.813 oz
+    ]
+
+
+def test_a_scaled_recipe_in_imperial(client, cake):
+    assert shown(view(client, cake['id'], units='imperial', factor=1.5)) == [
+        ('1½ tsp', 'vanilla extract', None, None),
+        ('1 tsp', 'baking powder', None, None),  # 4.5 g / 0.933 = 4.82 ml = 0.98 tsp
+        ('1⅔ cups', 'whole milk', None, None),  # 375 ml = 1.585 cups: 1⅔ is 0.082 off (5.2 %), 1½ 0.085
+        ('5.3 oz', 'honey', None, None),  # 150 g = 5.291 oz
+        ('15.2 oz', 'honey', None, None),  # 300 ml x 1.433 = 429.9 g = 15.164 oz
+        ('1½ tsp', 'almond extract', None, 'missing_density'),
+        ('13.2 oz', 'all-purpose flour', None, None),  # 3 cups = 374.76 g = 13.219 oz
+    ]
+
+
+def test_step_portions_in_imperial_show_the_spoon_alone(client, cake):
+    step = view(client, cake['id'], units='imperial')['steps'][0]
+    vanilla, powder = cake['lines'][0]['id'], cake['lines'][1]['id']
+    assert (step['portions'][vanilla]['amount_text'], step['portions'][vanilla]['weight_text']) == ('½ tsp', None)
+    assert (step['portions'][powder]['text'], step['portions'][powder]['weight_text']) == ('½ tsp', None)
+
+
+def test_eggs_in_imperial_are_counted_first_with_ounces(client):
+    egg = seeded(client, 'Egg')
+    recipe = post(
+        client,
+        '/api/recipes',
+        {
+            'title': 'Sample omelette',
+            'region': 'us',
+            'lines': [{'ingredient_id': egg, 'quantity_text': '3', 'quantity': 3, 'item_size': 'l'}],
+        },
+    )
+    # 3 large US eggs x 50 g = 150 g = 5.291 oz.
+    assert shown(view(client, recipe['id'], units='imperial')) == [('3', 'eggs', '5.3 oz', None)]
+    assert client.put('/api/settings/kitchen-region', json={'region': 'eu'}).status_code == 200
+    (line,) = view(client, recipe['id'], units='imperial')['lines']
+    assert line['translation']['weight_text'] == '5.3 oz'  # the kitchen's eggs, weighed in the same ounces
+
+
+def test_the_shopping_list_in_imperial(client, cake, custard):
+    response = client.post(
+        '/api/shopping-list',
+        json={'recipes': [{'recipe_id': cake['id']}, {'recipe_id': custard['id']}], 'units': 'imperial'},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    milk = item(body, 'Whole milk')
+    # 346.99 ml = 1.467 cups: 1½ is 2.3 % off. Shares: 250 ml = 1 cup; 96.99 ml = 0.41 cups, ⅓ is 19 % off, so
+    # fl oz: 3.28 -> 3.5 (to 0.5 from 1 to 10).
+    assert texts(milk['required']['totals']) == [('1½ cups', None)]
+    assert [texts(share['required']) for share in milk['by_source']] == [[('1 cup', None)], [('3.5 fl oz', None)]]
+    powder = item(body, 'Baking powder')
+    # 1.65 tsp: 1¾ tsp; shares ¾ tsp and 1 tsp, the spoon alone.
+    assert texts(powder['required']['totals']) == [('1¾ tsp', None)]
+    assert [texts(share['required']) for share in powder['by_source']] == [[('¾ tsp', None)], [('1 tsp', None)]]
+    honey = item(body, 'Honey')
+    # 100 g + 286.6 g = 386.6 g = 13.637 oz.
+    assert texts(honey['required']['totals']) == [('13.6 oz', None)]

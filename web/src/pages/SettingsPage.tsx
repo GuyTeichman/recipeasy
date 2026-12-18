@@ -176,9 +176,9 @@ function KitchenRegion() {
     <section aria-labelledby="kitchen-region-heading" className="settings-section">
       <h2 id="kitchen-region-heading">Kitchen region</h2>
       <p className="muted">
-        The eggs you buy. In metric weight, a recipe's eggs are then shown as your own when a whole
-        number of them is within 5 % of what it needs: “≈ 3 medium Egg (150 g)”. Tap the amount to
-        see what the recipe says. Nothing stored changes.
+        The eggs you buy. In Metric or Imperial, a recipe's eggs are then shown as your own when a
+        whole number of them is within 5 % of what it needs: “≈ 3 medium Egg (150 g)”. Tap the
+        amount to see what the recipe says. Nothing stored changes.
       </p>
       {query.isError && (
         <p role="alert" className="inline-error">
