@@ -157,9 +157,10 @@ class Fetcher {
   /** A kept page's views at its scale; a variant's first, so its base is read at its factor. */
   async keepScaled(key: PageKey, scale: Scale, units: DisplayPreference) {
     const kept = new Set<string>();
-    const read = (url: string) => {
+    // A server error keeps the saved variant view, so its factor still names the base to keep.
+    const read = async (url: string) => {
       kept.add(url);
-      return this.keep<RecipeView>(url);
+      return (await this.keep<RecipeView>(url)) ?? (await savedJson(this.deps.cache, url));
     };
     for (const url of await scaledUrls(key, scale, units, read)) {
       if (!kept.has(url)) await this.keep(url);
@@ -173,6 +174,12 @@ class Fetcher {
       getViewVariantUrl(recipeId, variantId, viewParams(null, this.deps.units)),
     );
   }
+}
+
+/** A saved view, if the copy has it: a variant's gives the factor its base was saved at (#190). */
+async function savedJson(cache: Cache, url: string): Promise<RecipeView | undefined> {
+  const saved = await cache.match(url);
+  return saved ? ((await saved.json()) as RecipeView) : undefined;
 }
 
 /** The saved default view a kept page's photos are read from, if the copy has it. */
@@ -313,14 +320,11 @@ export async function savePage(deps: SyncDeps, key: PageKey): Promise<{ storageF
  */
 export async function pruneExtras(cache: Cache, state: OfflineState, units: DisplayPreference) {
   const wanted = new Set<string>();
-  // A saved variant view gives the factor its base was saved at (#190).
-  const savedAt = async (url: string) => {
-    const response = await cache.match(url);
-    return response ? ((await response.json()) as RecipeView) : undefined;
-  };
   for (const key of keptPages(state)) {
     const scale = state.scales[key];
-    if (scale) for (const url of await scaledUrls(key, scale, units, savedAt)) wanted.add(url);
+    if (scale)
+      for (const url of await scaledUrls(key, scale, units, (url) => savedJson(cache, url)))
+        wanted.add(url);
     const saved = await savedView(cache, key, units);
     if (saved) for (const url of photoUrls(saved)) wanted.add(url);
   }

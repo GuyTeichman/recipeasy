@@ -257,6 +257,21 @@ describe('savePage', () => {
     expect(cache.paths()).toEqual(expect.arrayContaining([variantAt, baseAt]));
   });
 
+  it("keeps a variant's base at its saved factor when the server fails on the scaled variant view", async () => {
+    // A 503 keeps the saved variant view (x1.25); its base at x1.25 must stay wanted, not be pruned.
+    const variantAt =
+      '/api/recipes/r1/variants/v1/view?yield_amount=1.5&yield_unit=kg&units=metric_weight';
+    const baseAt = '/api/recipes/r1/view?factor=1.25&units=metric_weight';
+    const cache = new FakeCache();
+    cache.entries.set(variantAt, new Response(JSON.stringify({ factor: 1.25 })));
+    cache.entries.set(baseAt, new Response('{}'));
+    const scales = { 'r1/v1': { kind: 'weight', value: 1.5, unit: 'kg' } as const };
+    const state = { ...EMPTY_STATE, recent: ['r1/v1'], scales };
+    const { fetch } = server({ [variantAt]: 503 });
+    await syncAll(deps(cache, fetch, state));
+    expect(cache.paths()).toEqual(expect.arrayContaining([variantAt, baseAt]));
+  });
+
   it('drops the photos and scaled views of pages no longer kept, but never a default view', async () => {
     const cache = new FakeCache();
     const evicted = [
