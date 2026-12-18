@@ -1,5 +1,7 @@
 import type { RouteObject } from 'react-router';
 import { Layout } from './Layout';
+import { ImportReviewPage } from './pages/ImportReviewPage';
+import { ImportStartPage } from './pages/ImportStartPage';
 import { EditIngredientPage, NewIngredientPage } from './pages/IngredientEditPages';
 import { IngredientListPage } from './pages/IngredientListPage';
 import { NotFoundPage } from './pages/NotFoundPage';
@@ -28,6 +30,8 @@ export const routes: RouteObject[] = [
       { path: 'ingredients', element: <IngredientListPage /> },
       { path: 'ingredients/new', element: <NewIngredientPage /> },
       { path: 'ingredients/:ingredientId', element: <EditIngredientPage /> },
+      { path: 'imports', element: <ImportStartPage /> },
+      { path: 'imports/:importId', element: <ImportReviewPage /> },
       { path: '*', element: <NotFoundPage /> },
     ],
   },
