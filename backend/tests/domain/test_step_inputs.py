@@ -313,3 +313,11 @@ def test_a_stored_plural_names_its_line_as_an_alias_does():
     catalogue = [*CATALOGUE, CatalogueEntry(loaf, 'Test loaf of bread', plural_name='loaves of test bread')]
     lines = [line('test bread', loaf)]
     assert suggest(lines, 'Slice the loaves of test bread thinly.', catalogue) == [s([0], 'loaves of test bread')]
+
+
+def test_a_hebrew_plural_or_singular_names_the_same_line():
+    # #179: לימונים folds to לימון, as "lemons" to "lemon". An invented line matched nothing. (A joined prefix,
+    # הלימון, is still not split off: that is a separate rule.)
+    lines = [line('לימונים')]
+    assert suggest(lines, 'סוחטים לימון.') == [s([0], 'לימון')]
+    assert suggest([line('לימון')], 'מגרדים קליפת לימונים.') == [s([0], 'לימונים')]

@@ -317,3 +317,58 @@ def test_plurals_are_read_back_by_the_rules_the_view_writes_them_with():
     # inflection's irregulars: "knives" is not "knive" + s, nor read as anything by the suffix rules alone.
     index = IngredientIndex([CatalogueEntry(KNIFE, 'Palette knife')])
     assert index.match('palette knives') == IngredientMatch(KNIFE, HIGH, (), None)
+
+
+# ---- Hebrew plurals folded (#179) ----
+
+APPLE_HE, LEMON_HE, TOMATO_HE, TEA_HE, STRAWBERRY_HE, WATER_HE, OLIVE_HE, OLIVES_PICKLED = (
+    _id(n) for n in range(93, 101)
+)
+
+
+def test_a_hebrew_plural_matches_its_singular_and_the_other_way_round():
+    # Worked by hand: תפוחים less ים is תפוח; לימונים less ים is לימונ, final ן; עגבניות less ות, plus ה.
+    index = IngredientIndex(
+        [
+            CatalogueEntry(APPLE_HE, 'תפוח'),
+            CatalogueEntry(LEMON_HE, 'לימון'),
+            CatalogueEntry(TOMATO_HE, 'עגבניה'),
+            CatalogueEntry(OLIVE_HE, 'זיתים'),  # a catalogue name in the plural folds too
+        ]
+    )
+    assert index.match('תפוחים') == IngredientMatch(APPLE_HE, HIGH, (), None)
+    assert index.match('לימונים') == IngredientMatch(LEMON_HE, HIGH, (), None)
+    assert index.match('עגבניות') == IngredientMatch(TOMATO_HE, HIGH, (), None)
+    assert index.match('זית') == IngredientMatch(OLIVE_HE, HIGH, (), None)
+    # Only the last word folds, as in English: "מיץ לימונים" is "מיץ לימון", not a lemon.
+    assert index.match('מיץ לימונים').ingredient_id is None
+
+
+def test_a_hebrew_false_friend_is_never_folded_into_a_match():
+    # תות (strawberry) ends in ות but is singular: folding it would make it תה (tea). Three letters: not folded.
+    # מים (water) would lose most of itself.
+    index = IngredientIndex(
+        [CatalogueEntry(TEA_HE, 'תה'), CatalogueEntry(STRAWBERRY_HE, 'תות'), CatalogueEntry(WATER_HE, 'מים')]
+    )
+    assert index.match('תות') == IngredientMatch(STRAWBERRY_HE, HIGH, (), None)
+    assert index.match('תותים') == IngredientMatch(STRAWBERRY_HE, HIGH, (), None)
+    assert index.match('מים') == IngredientMatch(WATER_HE, HIGH, (), None)
+    assert index.match('מ').ingredient_id is None
+
+
+def test_a_hebrew_word_whose_folded_and_unfolded_forms_name_two_ingredients_is_not_matched():
+    # The catalogue has זית (olive) and, as an ingredient of its own, זיתים (pickled olives, by its name).
+    # "זיתים" is one by its name and the other once folded: which the page meant is the cook's to say (rule 7).
+    index = IngredientIndex([CatalogueEntry(OLIVE_HE, 'זית'), CatalogueEntry(OLIVES_PICKLED, 'זיתים')])
+    found = index.match('זיתים')
+    assert found.ingredient_id is None
+    assert {c.ingredient_id for c in found.candidates} == {OLIVE_HE, OLIVES_PICKLED}
+    # And the singular, which the plural ingredient's name also folds to.
+    assert index.match('זית').ingredient_id is None
+
+
+def test_a_stored_hebrew_plural_still_matches_as_stored():
+    # A stored plural (#124) covers the irregular ones: ביצה/ביצים folds to ביצ (final ץ), no word, harmless.
+    index = IngredientIndex([CatalogueEntry(EGG_HE, 'ביצה', plural_name='ביצים')])
+    assert index.match('ביצים') == IngredientMatch(EGG_HE, HIGH, (), None)
+    assert index.match('ביצה') == IngredientMatch(EGG_HE, HIGH, (), None)

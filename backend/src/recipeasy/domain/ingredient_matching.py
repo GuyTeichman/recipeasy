@@ -7,7 +7,9 @@ decides:
    (#124): *high*.
 2. **Spelling**, the same name once folded: apostrophes removed, any other punctuation read as a space, and the
    last word's plural or singular taken as the same word (eggs and egg, tomatoes, raspberries, bay leaves; by
-   English rules of `inflection.singulars`, applied to both sides): *high*.
+   English rules of `inflection.singulars`, applied to both sides; a Hebrew word's regular ים and ות endings by
+   `inflection.hebrew_singulars`, #179): *high*. A Hebrew name is matched only if its folded and unfolded forms
+   find one ingredient, even when it is some ingredient's name exactly (rule 7).
 3. **Accents**, the same once accents and other marks are dropped too: *medium* ("rose" may not be "Rosé").
 4. **Harmless modifiers** dropped from the name (never from the catalogue), first the preparation words
    ("chopped", "softened"), then the ripeness and size words ("ripe", "large"): *medium*, for the cook to check.
@@ -29,7 +31,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from recipeasy.domain.draft import MAX_CANDIDATES, MAX_NAME
-from recipeasy.domain.inflection import singulars
+from recipeasy.domain.inflection import hebrew_singulars, singulars
 from recipeasy.domain.ingredient_parser import Confidence
 from recipeasy.domain.names import name_key
 
@@ -105,10 +107,16 @@ def fold(name: str, *, marks: bool = False) -> str:
 
 
 def name_forms(folded: str) -> set[str]:
-    """A folded name and the forms of it with its last word made singular."""
+    """A folded name and the forms of it with its last word made singular (by English or Hebrew rules)."""
     head, _, last = folded.rpartition(' ')
     prefix = f'{head} ' if head else ''
-    return {folded} | {prefix + form for form in singulars(last)}
+    return {folded} | {prefix + form for form in (*singulars(last), *hebrew_singulars(last))}
+
+
+def _hebrew(folded: str) -> bool:
+    """Whether a folded name's last word is Hebrew, so its plural may fold by the Hebrew rules."""
+    last = folded.rpartition(' ')[2]
+    return bool(last) and any('א' <= ch <= 'ת' for ch in last)
 
 
 def _trigrams(folded: str) -> frozenset[str]:
@@ -160,7 +168,15 @@ class IngredientIndex:
         if len(folded) > 2 * MAX_NAME or not folded:  # NFKC can make one character many (U+FDFA: 18)
             return _NOTHING
         if key in self._exact:
-            return IngredientMatch(self._exact[key], Confidence.HIGH, (), None)
+            exact = self._exact[key]
+            # A Hebrew word one ingredient names and another folds to (זיתים, and זית) is neither (#179).
+            spelled = fold(name, marks=True)
+            if _hebrew(spelled):
+                found = {exact}.union(*(self._spelled.get(form, ()) for form in name_forms(spelled)))
+                if len(found) > 1:
+                    tied = tuple(Candidate(i, 1.0) for i in sorted(found, key=self._order))
+                    return IngredientMatch(None, Confidence.LOW, tied[:MAX_CANDIDATES], None)
+            return IngredientMatch(exact, Confidence.HIGH, (), None)
         words = folded.split()
         # Accents are kept for a high match: "rose" is not "Rosé" unless the cook says so.
         tries = [
