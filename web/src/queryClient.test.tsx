@@ -24,11 +24,9 @@ describe('the app query client', () => {
     renderApp('/recipes/missing', createQueryClient());
 
     expect(await screen.findByRole('heading', { name: 'Recipe not found' })).toBeInTheDocument();
-    // The recipe once; the backup banner's status (also a 404 here) is a request of its own.
-    const asked = requestedUrls(fetchMock).map((url) => url.pathname);
-    expect(asked.filter((path) => path !== '/api/backup/status')).toEqual([
+    // The recipe once (requestedUrls leaves out the backup banner's own request).
+    expect(requestedUrls(fetchMock).map((url) => url.pathname)).toEqual([
       '/api/recipes/missing/view',
     ]);
-    expect(asked.filter((path) => path === '/api/backup/status')).toHaveLength(1);
   });
 });

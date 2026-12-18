@@ -53,7 +53,14 @@ export function withoutVariants(answer: (url: URL) => [number, unknown]) {
     /^\/api\/recipes\/[^/]+\/variants$/.test(url.pathname) ? [200, []] : answer(url);
 }
 
-/** The URLs a fetch mock was called with, parsed. */
+/**
+ * The URLs a fetch mock was called with, parsed, leaving out the backup status that the layout's
+ * banner asks for on every page: a page's own requests are what its tests check.
+ */
 export function requestedUrls(fetchMock: ReturnType<typeof stubApi>): URL[] {
-  return fetchMock.mock.calls.map(([input]) => new URL(String(input), 'http://app.test'));
+  return fetchMock.mock.calls
+    .map(([input]) => new URL(String(input), 'http://app.test'))
+    .filter((url) => url.pathname !== BACKUP_STATUS);
 }
+
+const BACKUP_STATUS = '/api/backup/status';

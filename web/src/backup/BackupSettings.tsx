@@ -19,7 +19,11 @@ export function BackupSettings() {
   const query = useBackupStatus();
   const mutation = useRunBackup({
     mutation: {
+      // A status read already on its way would otherwise land after the answer below with the old
+      // `running: false`, and the page would stop following the backup.
+      onMutate: () => queryClient.cancelQueries({ queryKey: getGetBackupStatusQueryKey() }),
       onSuccess: (status) => queryClient.setQueryData(getGetBackupStatusQueryKey(), status),
+      onError: () => queryClient.invalidateQueries({ queryKey: getGetBackupStatusQueryKey() }),
     },
   });
   const status = query.data;
@@ -51,7 +55,12 @@ export function BackupSettings() {
         <>
           <dl className="backup-facts">
             <dt>Status</dt>
-            <dd>{status.running ? 'Backing up now…' : STATE_LABELS[status.state]}</dd>
+            <dd>
+              {/* Announced, so a screen reader hears a backup start and finish. */}
+              <span role="status">
+                {status.running ? 'Backing up now…' : STATE_LABELS[status.state]}
+              </span>
+            </dd>
             <dt>Backup folder</dt>
             <dd>{status.target ?? 'Not set'}</dd>
             <dt>Last backup</dt>

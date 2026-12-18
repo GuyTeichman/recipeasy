@@ -98,8 +98,11 @@ describe('backup settings', () => {
     expect(calls.filter((c) => c.method === 'POST')).toEqual([
       { method: 'POST', path: '/api/backup', body: undefined },
     ]);
+    expect(within(section).getByRole('status')).toHaveTextContent('Backing up now…');
     // It polls while the backup runs, and shows the result when it is done.
-    await within(section).findByText('Working', {}, { timeout: 5000 });
+    await waitFor(() => expect(within(section).getByRole('status')).toHaveTextContent('Working'), {
+      timeout: 5000,
+    });
     expect(within(section).getByRole('button', { name: 'Back up now' })).toBeEnabled();
     expect(within(section).queryByText('Last error')).toBeNull();
   });
