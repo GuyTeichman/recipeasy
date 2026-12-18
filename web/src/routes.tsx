@@ -7,6 +7,7 @@ import { EditRecipePage, NewRecipePage } from './pages/RecipeEditPages';
 import { RecipeListPage } from './pages/RecipeListPage';
 import { RecipeMatrixPage } from './pages/RecipeMatrixPage';
 import { RecipeViewPage } from './pages/RecipeViewPage';
+import { SearchPage } from './pages/SearchPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { EditVariantPage, NewVariantPage } from './pages/VariantEditPages';
 
@@ -18,6 +19,7 @@ export const routes: RouteObject[] = [
     children: [
       { index: true, element: <RecipeListPage /> },
       { path: 'matrix', element: <RecipeMatrixPage /> },
+      { path: 'search', element: <SearchPage /> },
       { path: 'settings', element: <SettingsPage /> },
       { path: 'recipes/new', element: <NewRecipePage /> },
       { path: 'recipes/:recipeId', element: <RecipeViewPage /> },
