@@ -162,14 +162,22 @@ export function RecipeViewPage() {
   const editPath = asVariant
     ? `/recipes/${recipe.id}/variants/${asVariant.variant.id}/edit`
     : `/recipes/${recipe.id}/edit`;
+  const scaleQuery = scaleToParams(scale, new URLSearchParams()).toString();
+  const shoppingPath = `${pagePath(recipe.id, asVariant?.variant.id)}/shopping-list${scaleQuery ? `?${scaleQuery}` : ''}`;
 
   return (
     <article className="recipe">
       <p className="back recipe-nav">
         <Link to="/">All recipes</Link>
-        <Link to={editPath} className="button-link">
-          {asVariant ? 'Edit variant' : 'Edit'}
-        </Link>
+        <span className="recipe-actions">
+          {/* At the scale shown: the list reads the same ?factor or ?yield. */}
+          <Link to={shoppingPath} className="button-link">
+            Shopping list
+          </Link>
+          <Link to={editPath} className="button-link">
+            {asVariant ? 'Edit variant' : 'Edit'}
+          </Link>
+        </span>
       </p>
       <h1>{title}</h1>
       {asVariant && (

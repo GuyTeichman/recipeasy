@@ -8,6 +8,7 @@ from dataclasses import replace
 from recipeasy import db
 from recipeasy.domain.catalogue import Ingredient, IngredientCategory, ItemSize, ItemWeight, with_animal_derived
 from recipeasy.domain.errors import CycleError, InUseError, InvalidFieldError, NameTakenError, NotFoundError
+from recipeasy.domain.ingredient_matching import CatalogueEntry
 from recipeasy.domain.names import name_key
 from recipeasy.repositories import patch_uses, resolved, variant_review
 from recipeasy.repositories.lines import renormalise_lines
@@ -46,6 +47,17 @@ def find_ingredient(conn: sqlite3.Connection, name: str) -> Ingredient | None:
         (key, key),
     ).fetchone()
     return get_ingredient(conn, row[0]) if row else None
+
+
+def catalogue_entries(conn: sqlite3.Connection) -> list[CatalogueEntry]:
+    """Every ingredient's id, name and aliases: what matching an import's names reads (#43)."""
+    aliases: dict[str, list[str]] = {}
+    for row in conn.execute('SELECT ingredient_id, alias FROM ingredient_alias ORDER BY rowid'):
+        aliases.setdefault(row[0], []).append(row[1])
+    return [
+        CatalogueEntry(row[0], row[1], tuple(aliases.get(row[0], ())))
+        for row in conn.execute('SELECT id, name FROM ingredient ORDER BY name_key')
+    ]
 
 
 def create_ingredient(conn: sqlite3.Connection, ingredient: Ingredient) -> Ingredient:
