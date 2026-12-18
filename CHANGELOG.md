@@ -59,4 +59,5 @@ All notable changes to this project are documented here. The format follows
 - Scaling now multiplies a line in a free-text unit like a count (#158): "2 cans" ×2 is "4 cans", "2–3 sprigs" ×1.5 is "3–4½ sprigs", rounded to whole or ½ and flagged when not whole; a step's amount of such a line scales with it. A free-text unit still never converts to grams, so the shopping list lists it beside the totals at its scaled amount, and "a pinch" stays a pinch. The `unknown_unit` scaling flag ("Not scaled: the unit is free text") is gone.
 
 ### Fixed
+- Search: a "without …" ingredient or category filter now also leaves out a recipe whose sub-recipe has nothing written down yet, even beside real lines, since what that recipe holds is not fully known; it was let through before. The search rows are rebuilt once on the first start after upgrading.
 - A request whose JSON holds a lone surrogate (an escape such as `"\ud800"` with no partner) is refused with a 422 on the field that holds it, on every route, instead of failing with a 500. Validation errors that echo such text back now escape it rather than fail.
