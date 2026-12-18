@@ -67,7 +67,9 @@ must be the typed form of `quantity` and `unit` (see `ranges`): its numbers are 
   24 cookies) is shown only once scaling has scaled it: "2 cans" x 2 -> "4 cans", "2-3 sprigs" x 1.5
   -> "3–4½ sprigs". The number is rounded as a count (whole or ½), like any amount a cook counts out,
   never converted, and the unit kept as typed. Unscaled, such a line raises UnknownUnitError: its
-  typed text is still current, so show that.
+  typed text is still current, so show that, followed by its unit (`typed_amount`), unless the text already
+  ends in the unit's word: "2 sprigs" typed with the unit "sprigs" reads "2 sprigs", not "2 sprigs sprigs"
+  (#148), its case and number folded ("1 sprig" of a "sprigs" line).
 - Count first (`display_count_first`): an ingredient bought by the piece (eggs) reads better as a count,
   so under metric weight a line of it entered as a count shows the count as entered with its grams beside
   it, "3 large eggs (150 g)". The count is rounded as a count (whole or ½), the grams as any weight, both
@@ -89,6 +91,7 @@ from enum import StrEnum
 from fractions import Fraction
 
 from recipeasy.domain.catalogue import UnknownWeight
+from recipeasy.domain.inflection import fold_unit
 from recipeasy.domain.ranges import scaled_low_end
 from recipeasy.domain.recipe import IngredientLine, asks_for_multiple
 from recipeasy.domain.units import (
@@ -117,6 +120,7 @@ __all__ = [
     'display_quantity',
     'display_servings',
     'name_follows_count',
+    'typed_amount',
     'whole_servings',
 ]
 
@@ -414,6 +418,22 @@ def display_free_text(amount: float, unit_text: str) -> DisplayQuantity:
     shown = _format_fraction(Quantity(amount, unit), _HALVES, None)
     # Rebuilt from the number so a typed unit is never swapped for a table label.
     return replace(shown, text=f'{shown.text.split(" ", 1)[0]} {unit_text}')
+
+
+def typed_amount(typed: str, unit: str | None) -> str:
+    """The typed amount followed by its unit, unless the text already ends in the unit's word ("2 sprigs", #148).
+
+    The API takes an amount typed with its unit ("2 sprigs", unit "sprigs"), so the unit is added only when the
+    typed text does not end in it, compared as `fold_unit` folds a free-text unit: case and plural ("1 sprig" of a
+    "sprigs" line, "2 bay leaves" of a "bay leaf" one).
+    """
+    if unit is None or not unit.strip():
+        return typed
+    words, unit_words = typed.split(), unit.split()
+    tail = words[-len(unit_words) :]
+    if len(tail) == len(unit_words) and fold_unit(' '.join(tail)) == fold_unit(unit):
+        return typed
+    return f'{typed} {unit.strip()}'
 
 
 def _require_amount(amount: float) -> None:

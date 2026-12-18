@@ -328,3 +328,41 @@ def test_a_slug_keeps_combining_marks():
     assert file_names([('abcdef12-0000-4000-8000-000000000001', 'हलवा')]) == {
         'abcdef12-0000-4000-8000-000000000001': 'हलवा-abcdef12.md'
     }
+
+
+def test_an_amount_typed_with_its_free_text_unit_names_the_unit_once():
+    # #148: typed text that already ends in the line's unit word is not followed by the unit again.
+    def herb(position, text, quantity, unit, name, scaled_by=1.0):
+        return IngredientLine(
+            id=f'l{position}',
+            position=position,
+            ingredient_id=f'i{position}',
+            ingredient_name=name,
+            quantity_text=text,
+            quantity=quantity,
+            unit=unit,
+            scaled_by=scaled_by,
+        )
+
+    recipe = Recipe(
+        id='r',
+        title='Sample herb salad',
+        lines=(
+            herb(0, '2 sprigs', 2.0, 'sprigs', 'Sample thyme'),
+            herb(1, '3 handfuls', 3.0, 'handfuls', 'Sample parsley'),
+            herb(2, '1 sprig', 1.0, 'sprigs', 'Sample sage'),
+            herb(3, '2-3 sprigs', 3.0, 'sprigs', 'Sample mint'),
+            herb(4, '2', 2.0, 'sprigs', 'Sample dill'),
+            # A patch rescaled it 1.5x: the base's typed "2 sprigs" is stale, 2 x 1.5 = 3 sprigs.
+            herb(5, '2 sprigs', 3.0, 'sprigs', 'Sample basil', scaled_by=1.5),
+        ),
+    )
+    page = recipe_markdown(RecipeFile(recipe), links={}, densities={})
+    assert (
+        '- 2 sprigs Sample thyme\n'
+        '- 3 handfuls Sample parsley\n'
+        '- 1 sprig Sample sage\n'
+        '- 2-3 sprigs Sample mint\n'
+        '- 2 sprigs Sample dill\n'
+        '- 3 sprigs Sample basil\n'
+    ) in page

@@ -20,7 +20,7 @@ import unicodedata
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from recipeasy.domain.display import DisplayPreference, display_line, display_quantity, display_servings
+from recipeasy.domain.display import DisplayPreference, display_line, display_quantity, display_servings, typed_amount
 from recipeasy.domain.patch import StaleOperation, StaleReason
 from recipeasy.domain.recipe import IngredientLine, Recipe, Step, asks_for_multiple
 from recipeasy.domain.units import GRAM, Dimension, Quantity, UnknownUnitError, get_unit
@@ -259,7 +259,9 @@ def _amount(line: IngredientLine) -> str:
     typed = line.quantity_text
     if typed is None and line.quantity is not None:
         typed = _number(line.quantity)
-    return _inline(' '.join(part for part in (typed, line.unit) if part and part.strip()))
+    if typed is None or not typed.strip():
+        return _inline(line.unit.strip() if line.unit else '')
+    return _inline(typed_amount(typed, line.unit))  # "2 sprigs" typed with the unit "sprigs" names it once (#148)
 
 
 def _line_grams(line: IngredientLine, densities: Mapping[str, float | None]) -> str | None:

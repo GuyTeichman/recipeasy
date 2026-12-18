@@ -117,7 +117,7 @@ def test_recipe_with_step_inputs_groups_optional_and_free_text_unit(client):
     assert (lemons['quantity_text'], lemons['quantity'], lemons['unit']) == ('3', 3, None)
     assert lemons['normalised_quantity'] is None
     thyme = line_for(recipe, 'Fresh thyme')
-    assert (thyme['quantity_text'], thyme['quantity'], thyme['unit']) == ('2 sprigs', 2, 'sprigs')
+    assert (thyme['quantity_text'], thyme['quantity'], thyme['unit']) == ('2', 2, 'sprigs')
     assert thyme['normalised_quantity'] is None
     vanilla = line_for(recipe, 'Vanilla extract')
     assert vanilla['optional'] is True

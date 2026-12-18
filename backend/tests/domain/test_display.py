@@ -17,6 +17,7 @@ from recipeasy.domain.display import (
     display_multiple,
     display_quantity,
     display_servings,
+    typed_amount,
     whole_servings,
 )
 from recipeasy.domain.recipe import IngredientLine, Recipe
@@ -880,3 +881,40 @@ def test_an_unmeasured_line_is_not_shown_count_first():
 
 def test_a_free_text_unit_is_not_shown_count_first():
     assert display_count_first(ingredient(2, 'handfuls', '2'), weight_per_item=EGG_G) is None
+
+
+# --- a typed amount that already names its free-text unit (#148) --------------------------------
+
+
+@pytest.mark.parametrize(
+    ('typed', 'unit', 'expected'),
+    [
+        ('2', 'sprigs', '2 sprigs'),  # the number alone: the unit follows it
+        ('2 sprigs', 'sprigs', '2 sprigs'),  # already says it: not "2 sprigs sprigs"
+        ('3 handfuls', 'handfuls', '3 handfuls'),
+        ('1 sprig', 'sprigs', '1 sprig'),  # singular typed, plural unit: one word, as typed
+        ('2 sprigs', 'sprig', '2 sprigs'),  # and the other way round
+        ('2-3 sprigs', 'sprigs', '2-3 sprigs'),  # a range, kept as typed
+        ('2 Sprigs', 'sprigs', '2 Sprigs'),  # case folded
+        ('2 bay leaves', 'bay leaf', '2 bay leaves'),  # an irregular plural, a unit of two words
+        ('2 bunches', 'bunch', '2 bunches'),
+        ('2 small', 'sprigs', '2 small sprigs'),  # other words: the unit still follows
+        ('2 sprigs', None, '2 sprigs'),  # no unit
+        ('2', '  ', '2'),  # a blank unit
+    ],
+)
+def test_a_typed_amount_names_its_unit_once(typed, unit, expected):
+    assert typed_amount(typed, unit) == expected
+
+
+@pytest.mark.parametrize(
+    ('line', 'factor', 'expected'),
+    [
+        (ingredient(2, 'sprigs', '2 sprigs'), 1.5, '3 sprigs'),  # 2 x 1.5 = 3, rebuilt from the number
+        (ingredient(3, 'handfuls', '3 handfuls'), 1.5, '4½ handfuls'),  # 3 x 1.5 = 4.5
+        (ingredient(1, 'sprigs', '1 sprig'), 1.5, '1½ sprigs'),  # 1 x 1.5 = 1.5, in the line's unit
+        (ingredient(3, 'sprigs', '2-3 sprigs'), 1.5, '3–4½ sprigs'),  # 2 x 1.5 = 3, 3 x 1.5 = 4.5
+    ],
+)
+def test_a_scaled_amount_typed_with_its_unit_names_it_once(line, factor, expected):
+    assert line_text(scaled(line, factor)) == expected
