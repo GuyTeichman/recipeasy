@@ -66,6 +66,7 @@ def step(text, *, duration_s=None, confidence=None):
         'temperature': None,
         'temperature_unit': None,
         'confidence': confidence or {},
+        'suggested_inputs': [],  # suggested once the lines are matched (#46), not by the page's reader
     }
 
 

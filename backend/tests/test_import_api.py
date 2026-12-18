@@ -714,6 +714,7 @@ def test_a_page_with_recipe_data_gets_its_draft(app, client):
     no_line_part |= {'prep_note': None, 'group_label': None, 'status': 'parsed'}
     no_line_part |= {'candidates': [], 'new_ingredient_name': None}
     no_step_part = {'duration_s': None, 'temperature': None, 'temperature_unit': None, 'confidence': {}}
+    no_step_part |= {'suggested_inputs': []}  # the step names no line (#46)
     assert job['draft'] == {
         'title': 'עוגת לימון',
         'description': None,
@@ -765,6 +766,57 @@ def test_a_matched_draft_that_fails_validation_is_kept_unmatched(app, client, mo
         ('flour', None, None),
         ('eggs', None, None),
     ]
+
+
+# An invented sponge whose steps name its lines (#46): by name, by a shared last word, with a fraction.
+SPONGE_PAGE = (
+    b'<html><head><script type="application/ld+json">{"@context":"https://schema.org","@type":"Recipe",'
+    b'"name":"Invented sponge","recipeIngredient":["200 g butter","3 large eggs","100 g brown sugar",'
+    b'"100 g caster sugar"],"recipeInstructions":["Beat the butter with half the eggs.","Stir in the sugar.",'
+    b'"Bake for 30 minutes."]}</script></head><body></body></html>'
+)
+
+
+def sponge_site(request: httpx.Request) -> httpx.Response:
+    return httpx.Response(200, headers={'content-type': 'text/html'}, stream=httpx.ByteStream(SPONGE_PAGE))
+
+
+def test_a_pages_steps_get_suggested_inputs_for_the_cook_to_confirm(app, client):
+    app.state.fetch_page = fake_fetch(handler=sponge_site)
+    job = client.post('/api/imports/url', json={'url': 'https://example.com/sponge'}).json()
+    assert [step['suggested_inputs'] for step in job['draft']['steps']] == [
+        [
+            {'lines': [0], 'mention': 'butter', 'portion': None, 'confidence': 'high'},
+            {'lines': [1], 'mention': 'eggs', 'portion': '½', 'confidence': 'high'},
+        ],
+        # Two sugars: the cook picks one, or neither.
+        [{'lines': [2, 3], 'mention': 'sugar', 'portion': None, 'confidence': 'low'}],
+        [],
+    ]
+    # Nothing is an input until the cook confirms it: saving the reviewed form takes the inputs it sends.
+    body = {
+        'title': 'Invented sponge',
+        'lines': [
+            {'quantity_text': '3', 'unit': None, 'ingredient_id': job['draft']['lines'][1]['ingredient_id']},
+        ],
+        'steps': [{'text': 'Beat the eggs.', 'input_lines': [0], 'portions': [{'line': 0, 'text': '½'}]}],
+    }
+    recipe = client.post(f'/api/imports/{job["id"]}/save', json=body)
+    assert recipe.status_code == 201, recipe.text
+    step = recipe.json()['steps'][0]
+    assert step['input_line_ids'] == [recipe.json()['lines'][0]['id']]
+    assert step['portions'][step['input_line_ids'][0]]['text'] == '½'
+
+
+def test_a_draft_whose_suggestions_fail_keeps_its_matches(app, client, monkeypatch):
+    def fails(draft, catalogue):
+        raise RuntimeError('boom')
+
+    monkeypatch.setattr(imports_api.step_inputs, 'suggest_step_inputs', fails)
+    app.state.fetch_page = fake_fetch(handler=sponge_site)
+    job = client.post('/api/imports/url', json={'url': 'https://example.com/sponge'}).json()
+    assert job['draft']['lines'][1]['ingredient_id'] == EGG
+    assert all(step['suggested_inputs'] == [] for step in job['draft']['steps'])
 
 
 def test_a_pages_readable_text_is_served_as_plain_text(app, client):

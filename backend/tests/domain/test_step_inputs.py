@@ -1,0 +1,242 @@
+"""Suggesting the lines each imported step uses, from its text (#46), on invented recipes.
+
+Every expected suggestion is worked out by hand from the rules in `step_inputs`: a line is named by its parsed
+name, its matched ingredient's name or an alias (high), or that name without harmless modifiers or by its last word
+alone (medium); the longest name wins at each place; a name two lines share offers both (low); a fraction is a
+portion only when it stands right before the name ("half the butter").
+"""
+
+import time
+
+import pytest
+
+from recipeasy.domain.draft import validate_draft
+from recipeasy.domain.ingredient_matching import CatalogueEntry
+from recipeasy.domain.step_inputs import StepInputSuggester, Suggestion, suggest_step_inputs
+
+
+def _id(n: int) -> str:
+    return f'00000000-0000-4000-8000-{n:012d}'
+
+
+BUTTER, CASTER_SUGAR, EGG, CREAM = _id(1), _id(2), _id(3), _id(4)
+CATALOGUE = [
+    CatalogueEntry(BUTTER, 'Butter', ('unsalted butter',)),
+    CatalogueEntry(CASTER_SUGAR, 'Caster sugar', ('superfine sugar',)),
+    CatalogueEntry(EGG, 'Egg'),
+    CatalogueEntry(CREAM, 'Double cream', ('heavy cream',)),
+]
+
+
+def line(name: str | None, ingredient_id: str | None = None, **rest) -> dict:
+    return {'text': f'1 {name}', 'name': name, 'ingredient_id': ingredient_id} | rest
+
+
+# An invented lemon sponge: what a page's draft would hold once its lines are matched (#43).
+SPONGE = [
+    line('unsalted butter', BUTTER),  # 0: the catalogue's Butter, through its alias
+    line('superfine sugar', CASTER_SUGAR),  # 1: Caster sugar, through its alias
+    line('eggs', EGG),  # 2
+    line('self-raising flour'),  # 3: matched nothing
+    line('lemons'),  # 4
+]
+
+
+def suggest(lines: list[dict], text: str, catalogue=CATALOGUE) -> list[Suggestion]:
+    return StepInputSuggester(lines, catalogue).suggest(text)
+
+
+def s(lines, mention, portion=None, confidence='high') -> Suggestion:
+    return Suggestion(tuple(lines), mention, portion, confidence)
+
+
+def test_a_step_with_no_ingredient_named_gets_no_suggestion():
+    assert suggest(SPONGE, 'Heat the oven to 180 °C and line a 20 cm tin.') == []
+
+
+def test_a_line_is_named_by_its_matched_ingredient_or_by_its_last_word():
+    # "butter" is the catalogue's name for line 0 (high); "sugar" is only the last word of line 1's names (medium).
+    assert suggest(SPONGE, 'Beat the butter and sugar until pale.') == [
+        s([0], 'butter'),
+        s([1], 'sugar', confidence='medium'),
+    ]
+
+
+def test_a_plural_or_singular_names_the_same_line():
+    # Line 2 is "eggs" and matched Egg; "egg" and "Eggs" both name it.
+    assert suggest(SPONGE, 'Beat in one egg at a time.') == [s([2], 'egg')]
+    assert suggest(SPONGE, 'Then the Eggs, one at a time.') == [s([2], 'Eggs')]
+    assert suggest(SPONGE, 'Zest the lemon.') == [s([4], 'lemon')]
+
+
+def test_the_full_name_and_an_alias_are_high_and_case_and_punctuation_do_not_matter():
+    assert suggest(SPONGE, 'Sift the Self Raising Flour.') == [s([3], 'Self Raising Flour')]
+    assert suggest(SPONGE, 'Add the caster sugar.') == [s([1], 'caster sugar')]
+
+
+def test_half_the_line_is_a_portion_of_one_half():
+    assert suggest(SPONGE, 'Fold in half the flour.') == [s([3], 'flour', '½', 'medium')]
+    assert suggest(SPONGE, 'Fold in half of the flour.') == [s([3], 'flour', '½', 'medium')]
+    assert suggest(SPONGE, 'Beat in half of the softened butter.') == [s([0], 'butter', '½')]
+
+
+@pytest.mark.parametrize(
+    ('text', 'portion'),
+    [
+        ('Add a third of the butter.', '⅓'),
+        ('Add one third of the butter.', '⅓'),
+        ('Add two thirds of the butter.', '⅔'),
+        ('Add a quarter of the butter.', '¼'),
+        ('Add three quarters of the butter.', '¾'),
+        ('Add ½ of the butter.', '½'),
+        ('Add 1/3 of the butter.', '⅓'),
+    ],
+)
+def test_a_fraction_said_in_words_or_figures_is_a_portion(text, portion):
+    assert suggest(SPONGE, text) == [s([0], 'butter', portion)]
+
+
+@pytest.mark.parametrize(
+    'text',
+    [
+        'Add the remaining butter.',
+        'Add the rest of the butter.',
+        'Add the other half of the butter.',  # what is left: the input with no portion
+        'Add the second half of the butter.',
+        'Cut the butter in half.',  # a fraction after the name says how it is cut, not how much is used
+        'Add half a cup of the butter.',  # an amount, which a suggestion never reads
+        'Add 2 tbsp of the butter.',
+        'Add half the cream and butter.',  # the fraction is the cream's; this is not the cream line
+    ],
+)
+def test_a_step_that_does_not_clearly_say_a_fraction_suggests_no_portion(text):
+    assert suggest(SPONGE, text) == [s([0], 'butter')]
+
+
+def test_a_line_named_twice_in_a_step_gets_one_suggestion_and_no_portion():
+    # Half now and the rest later: the step uses it all.
+    text = 'Beat half the butter until soft, then add the remaining butter.'
+    assert suggest(SPONGE, text) == [s([0], 'butter')]
+
+
+def test_a_name_two_lines_share_offers_both_to_pick_from():
+    lines = [line('brown sugar'), line('white sugar'), line('eggs', EGG)]
+    assert suggest(lines, 'Whisk the eggs with the sugar.') == [s([2], 'eggs'), s([0, 1], 'sugar', None, 'low')]
+    # The full name wins over the shared last word.
+    assert suggest(lines, 'Whisk the eggs with the brown sugar.') == [s([2], 'eggs'), s([0], 'brown sugar')]
+    assert suggest(lines, 'Add half the sugar.') == [s([0, 1], 'sugar', '½', 'low')]
+
+
+def test_two_lines_of_the_same_name_are_offered_both():
+    # The cake's sugar and the icing's: which one the step means is the cook's to say.
+    lines = [line('sugar', group_label='Cake'), line('sugar', group_label='Icing')]
+    assert suggest(lines, 'Beat in the sugar.') == [s([0, 1], 'sugar', None, 'low')]
+
+
+def test_a_full_name_and_another_lines_last_word_that_collide_are_both_offered():
+    lines = [line('sugar'), line('brown sugar')]
+    assert suggest(lines, 'Add the sugar.') == [s([0, 1], 'sugar', None, 'low')]
+
+
+def test_harmless_modifiers_in_the_parsed_name_are_left_out_at_medium():
+    lines = [line('finely chopped walnuts')]
+    assert suggest(lines, 'Scatter over the walnuts.') == [s([0], 'walnuts', confidence='medium')]
+    assert suggest(lines, 'Scatter over half the chopped walnuts.') == [s([0], 'walnuts', '½', 'medium')]
+
+
+@pytest.mark.parametrize(
+    'text',
+    [
+        'Butter and flour a 20 cm tin.',  # the start of a sentence is its verb
+        'Grease and flour the tin.',  # a name followed by "the" or "a" is a verb
+        'Cream the margarine until light.',
+        'Lightly flour a work surface. Roll out the dough.',
+        'Juice the lemon.',
+    ],
+)
+def test_a_name_used_as_a_verb_is_not_suggested(text):
+    lines = [line('butter', BUTTER), line('plain flour'), line('heavy cream', CREAM), line('lemon juice')]
+    assert suggest(lines, text) == []
+
+
+@pytest.mark.parametrize(
+    'text',
+    [
+        'Fold the flour into the egg mixture.',
+        'Brush with the egg wash.',
+        'Pour over the butter sauce.',
+    ],
+)
+def test_a_name_that_only_describes_something_made_from_it_is_not_that_line(text):
+    lines = [line('eggs', EGG), line('butter', BUTTER)]
+    assert suggest(lines, text) == []
+
+
+def test_a_last_word_that_names_a_made_thing_is_never_a_name_on_its_own():
+    # "the sauce" in a step is the sauce being made, not the line of soy sauce.
+    lines = [line('soy sauce'), line('chicken stock')]
+    assert suggest(lines, 'Pour the sauce over and add the stock.') == [s([1], 'stock', confidence='medium')]
+
+
+def test_a_mention_keeps_the_text_as_written_and_accents_fold():
+    lines = [line('crème fraîche')]
+    assert suggest(lines, 'Stir in the CREME FRAICHE.') == [s([0], 'CREME FRAICHE')]
+
+
+def test_unparsed_lines_and_lines_with_no_name_are_never_suggested():
+    lines = [{'text': '2 eggs', 'status': 'unparsed', 'name': 'eggs'}, {'text': 'a pinch', 'name': None}]
+    assert suggest(lines, 'Beat the eggs with a pinch of salt.') == []
+
+
+def test_suggestions_follow_the_order_of_the_text():
+    assert suggest(SPONGE, 'Grate the lemons, then add the eggs and the butter.') == [
+        s([4], 'lemons'),
+        s([2], 'eggs'),
+        s([0], 'butter'),
+    ]
+
+
+def test_suggest_step_inputs_fills_every_step_of_a_draft_and_keeps_it_valid():
+    draft = validate_draft(
+        {
+            'lines': SPONGE,
+            'steps': [
+                {'text': 'Heat the oven to 180 °C.'},
+                {'text': 'Beat the butter and sugar until pale, then beat in the eggs.'},
+                {'text': 'Fold in half the flour, then the remaining flour and the zest of both lemons.'},
+            ],
+        }
+    )
+    suggested = suggest_step_inputs(draft, CATALOGUE)
+    assert [step['suggested_inputs'] for step in suggested['steps']] == [
+        [],
+        [
+            {'lines': [0], 'mention': 'butter', 'portion': None, 'confidence': 'high'},
+            {'lines': [1], 'mention': 'sugar', 'portion': None, 'confidence': 'medium'},
+            {'lines': [2], 'mention': 'eggs', 'portion': None, 'confidence': 'high'},
+        ],
+        [
+            # Named twice (half, then the rest): no portion.
+            {'lines': [3], 'mention': 'flour', 'portion': None, 'confidence': 'medium'},
+            {'lines': [4], 'mention': 'lemons', 'portion': None, 'confidence': 'high'},
+        ],
+    ]
+    assert validate_draft(suggested) == suggested
+
+
+def test_a_matched_ingredient_missing_from_the_catalogue_falls_back_to_the_parsed_name():
+    lines = [line('unsalted butter', _id(99))]
+    assert suggest(lines, 'Melt the unsalted butter.') == [s([0], 'unsalted butter')]
+    assert suggest(lines, 'Melt the butter.') == [s([0], 'butter', confidence='medium')]
+
+
+def test_hostile_long_steps_are_suggested_in_bounded_time():
+    # 500 lines of long, overlapping names and 80 steps of 10 000 characters each, built from those very names and
+    # fraction words: every place in the text is a candidate.
+    words = [f'w{n}' for n in range(30)]
+    lines = [line(' '.join(words[n % 23 : n % 23 + 7]) + ' sugar') for n in range(500)]
+    text = (' half of the ' + ' '.join(words) + ' sugar,') * 200
+    draft = validate_draft({'lines': lines, 'steps': [{'text': text[:10_000]}] * 80})
+    started = time.perf_counter()
+    suggest_step_inputs(draft, CATALOGUE)
+    assert time.perf_counter() - started < 3

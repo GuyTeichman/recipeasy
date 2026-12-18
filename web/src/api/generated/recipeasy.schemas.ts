@@ -384,6 +384,54 @@ export const DraftStepTemperatureUnit = {
 } as const;
 
 /**
+ * A fraction of the line the text says it uses ("half the butter"); null: the whole
+ */
+export type DraftSuggestedInputPortion =
+  (typeof DraftSuggestedInputPortion)[keyof typeof DraftSuggestedInputPortion] | null;
+
+export const DraftSuggestedInputPortion = {
+  '½': '½',
+  '⅓': '⅓',
+  '⅔': '⅔',
+  '¼': '¼',
+  '¾': '¾',
+} as const;
+
+/**
+ * `low` for a choice between lines
+ */
+export type DraftSuggestedInputConfidence =
+  (typeof DraftSuggestedInputConfidence)[keyof typeof DraftSuggestedInputConfidence];
+
+export const DraftSuggestedInputConfidence = {
+  high: 'high',
+  medium: 'medium',
+  low: 'low',
+} as const;
+
+/**
+ * A line a step's text seems to use (#46): one line, or two or more to choose between, by index in `lines`.
+ */
+export interface DraftSuggestedInput {
+  /**
+   * Indexes into the draft's `lines`; two or more when the text could mean any one of them
+   * @minItems 1
+   * @maxItems 5
+   * @items.minimum 0
+   */
+  lines: number[];
+  /**
+   * The words of the step that named it
+   * @maxLength 200
+   */
+  mention: string;
+  /** A fraction of the line the text says it uses ("half the butter"); null: the whole */
+  portion?: DraftSuggestedInputPortion;
+  /** `low` for a choice between lines */
+  confidence?: DraftSuggestedInputConfidence;
+}
+
+/**
  * A step of a draft.
  */
 export interface DraftStep {
@@ -396,6 +444,11 @@ export interface DraftStep {
   confidence?: Partial<
     Record<'text' | 'duration_s' | 'temperature' | 'temperature_unit', 'high' | 'medium' | 'low'>
   >;
+  /**
+   * Lines the text seems to use, for the cook to confirm; none is an input until confirmed
+   * @maxItems 100
+   */
+  suggested_inputs?: DraftSuggestedInput[];
 }
 
 /**

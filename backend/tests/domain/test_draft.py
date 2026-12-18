@@ -87,7 +87,14 @@ def test_a_line_and_a_step_keep_their_values_and_gain_their_defaults():
         }
     ]
     assert draft['steps'] == [
-        {'text': 'Bake at 180 °C.', 'duration_s': None, 'temperature': 180, 'temperature_unit': 'C', 'confidence': {}}
+        {
+            'text': 'Bake at 180 °C.',
+            'duration_s': None,
+            'temperature': 180,
+            'temperature_unit': 'C',
+            'confidence': {},
+            'suggested_inputs': [],
+        }
     ]
     assert draft['tags'] == [{'name': 'Cake', 'kind': 'type'}]
     assert draft['confidence'] == {'title': 'low'}
@@ -158,6 +165,46 @@ def test_a_draft_may_be_looser_than_a_recipe():
         ({'steps': [{'text': 'x', 'temperature_unit': 'K'}]}, 'steps.0.temperature_unit: must be one of C, F'),
         ({'calories': 300}, 'calories: is not a field'),
         ({'region_clues': ['x' * 201]}, 'region_clues.0: must be at most 200 characters'),
+        (
+            {'lines': [{'text': 'x'}], 'steps': [{'text': 'x', 'suggested_inputs': [{'lines': [], 'mention': 'x'}]}]},
+            'steps.0.suggested_inputs.0.lines: must hold at least 1 item',
+        ),
+        (
+            {'lines': [{'text': 'x'}], 'steps': [{'text': 'x', 'suggested_inputs': [{'lines': [1], 'mention': 'x'}]}]},
+            'steps.0.suggested_inputs.0.lines.0: is not a line of this draft',
+        ),
+        (
+            {
+                'lines': [{'text': 'x'}],
+                'steps': [{'text': 'x', 'suggested_inputs': [{'lines': [0, 0], 'mention': 'x'}]}],
+            },
+            'steps.0.suggested_inputs.0.lines.1: names a line twice',
+        ),
+        (
+            {
+                'lines': [{'text': 'x'}] * 6,
+                'steps': [{'text': 'x', 'suggested_inputs': [{'lines': [0, 1, 2, 3, 4, 5], 'mention': 'x'}]}],
+            },
+            'steps.0.suggested_inputs.0.lines: must hold at most 5 items',
+        ),
+        (
+            {'lines': [{'text': 'x'}], 'steps': [{'text': 'x', 'suggested_inputs': [{'lines': [0]}]}]},
+            'steps.0.suggested_inputs.0.mention: is required',
+        ),
+        (
+            {
+                'lines': [{'text': 'x'}],
+                'steps': [{'text': 'x', 'suggested_inputs': [{'lines': [0], 'mention': 'x', 'portion': '2'}]}],
+            },
+            'steps.0.suggested_inputs.0.portion: must be one of ½, ⅓, ⅔, ¼, ¾',
+        ),
+        (
+            {
+                'lines': [{'text': 'x'}],
+                'steps': [{'text': 'x', 'suggested_inputs': [{'lines': [0], 'mention': 'x', 'confidence': 'sure'}]}],
+            },
+            'steps.0.suggested_inputs.0.confidence: must be one of high, medium, low',
+        ),
         ([], 'the draft must be an object'),
     ],
 )
@@ -165,6 +212,27 @@ def test_a_problem_is_named_by_its_place_in_plain_words(document, problem):
     with pytest.raises(DraftError) as caught:
         validate_draft(document)
     assert str(caught.value) == problem
+
+
+def test_a_step_keeps_its_suggested_inputs_with_their_defaults():
+    draft = validate_draft(
+        {
+            'lines': [{'text': '100 g brown sugar'}, {'text': '50 g white sugar'}, {'text': '2 eggs'}],
+            'steps': [
+                {
+                    'text': 'Beat the eggs with half the sugar.',
+                    'suggested_inputs': [
+                        {'lines': [2], 'mention': 'eggs'},
+                        {'lines': [0, 1], 'mention': 'sugar', 'portion': '½', 'confidence': 'low'},
+                    ],
+                }
+            ],
+        }
+    )
+    assert draft['steps'][0]['suggested_inputs'] == [
+        {'lines': [2], 'mention': 'eggs', 'portion': None, 'confidence': 'high'},
+        {'lines': [0, 1], 'mention': 'sugar', 'portion': '½', 'confidence': 'low'},
+    ]
 
 
 def test_a_draft_over_one_mebibyte_is_refused():

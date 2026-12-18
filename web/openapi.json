@@ -4236,6 +4236,15 @@
             "type": "object",
             "title": "Confidence",
             "description": "A part with no entry is high"
+          },
+          "suggested_inputs": {
+            "items": {
+              "$ref": "#/components/schemas/DraftSuggestedInput"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Suggested Inputs",
+            "description": "Lines the text seems to use, for the cook to confirm; none is an input until confirmed"
           }
         },
         "additionalProperties": false,
@@ -4245,6 +4254,65 @@
         ],
         "title": "DraftStep",
         "description": "A step of a draft."
+      },
+      "DraftSuggestedInput": {
+        "properties": {
+          "lines": {
+            "items": {
+              "type": "integer",
+              "minimum": 0.0
+            },
+            "type": "array",
+            "maxItems": 5,
+            "minItems": 1,
+            "title": "Lines",
+            "description": "Indexes into the draft's `lines`; two or more when the text could mean any one of them"
+          },
+          "mention": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Mention",
+            "description": "The words of the step that named it"
+          },
+          "portion": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "½",
+                  "⅓",
+                  "⅔",
+                  "¼",
+                  "¾"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Portion",
+            "description": "A fraction of the line the text says it uses (\"half the butter\"); null: the whole"
+          },
+          "confidence": {
+            "type": "string",
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ],
+            "title": "Confidence",
+            "description": "`low` for a choice between lines",
+            "default": "high"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "lines",
+          "mention"
+        ],
+        "title": "DraftSuggestedInput",
+        "description": "A line a step's text seems to use (#46): one line, or two or more to choose between, by index in `lines`."
       },
       "DraftTag": {
         "properties": {
