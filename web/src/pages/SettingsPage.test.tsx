@@ -114,6 +114,9 @@ describe('export and import', () => {
     expect((post!.body as FormData).get('file')).toBe(file);
     // Done: the picker is gone, so the same export cannot be sent twice.
     expect(screen.queryByLabelText('Import an export…')).not.toBeInTheDocument();
+    // Said in the live region that was there all along, and focus kept in the section.
+    expect(screen.getByText(/^Imported 3 recipes/)).toHaveAttribute('role', 'status');
+    expect(screen.getByRole('heading', { name: 'Export and import' })).toHaveFocus();
   });
 
   it('sends nothing when the import is not confirmed', async () => {
@@ -136,7 +139,7 @@ describe('export and import', () => {
           detail: [
             {
               type: 'value_error',
-              loc: ['body', 'recipes', 3],
+              loc: ['body', 'recipes', 3, 'lines', 2, 'ingredient_id'],
               msg: 'recipes.3.lines.2.ingredient_id: names no ingredient in the export',
             },
           ],
@@ -166,5 +169,41 @@ describe('export and import', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Could not import: the file is too large.',
     );
+  });
+
+  it('says why when the library is not empty after all', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    fakeApi({
+      ...REGION,
+      'GET /api/recipes': () => [200, []],
+      'POST /api/export/import': () => [
+        409,
+        {
+          detail:
+            'the library already holds 2 tag(s); an export is imported only into an empty library (a fresh install)',
+        },
+      ],
+    });
+    renderApp('/settings');
+    await screen.findByLabelText('Import an export…');
+    pick(zip());
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Could not import: the library already holds 2 tag(s); an export is imported only into an empty library (a fresh install).',
+    );
+  });
+
+  it('refuses a file past the upload limit without sending it', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const calls = fakeApi({ ...REGION, 'GET /api/recipes': () => [200, []] });
+    renderApp('/settings');
+    await screen.findByLabelText('Import an export…');
+    const huge = zip();
+    Object.defineProperty(huge, 'size', { value: 2 * 1024 ** 3 + 1 });
+    pick(huge);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Could not import: the file is too large.',
+    );
+    expect(confirm).not.toHaveBeenCalled();
+    expect(calls.filter((c) => c.method === 'POST')).toEqual([]);
   });
 });

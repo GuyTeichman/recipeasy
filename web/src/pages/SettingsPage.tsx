@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { type ChangeEvent, useId, useState } from 'react';
+import { type ChangeEvent, useId, useRef, useState } from 'react';
 import {
   getExportLibraryUrl,
   getGetKitchenRegionSettingQueryKey,
@@ -33,6 +33,9 @@ export function SettingsPage() {
   );
 }
 
+/** The server's upload limit (`POST /api/export/import`); a larger file is refused before it is sent. */
+const MAX_IMPORT_BYTES = 2 * 1024 ** 3;
+
 const IMPORT_QUESTION =
   "Import this export? Its ingredients, categories and settings replace this app's, " +
   'and its recipes, variants and tags are added. This cannot be undone.';
@@ -45,6 +48,7 @@ function ExportImport() {
   const queryClient = useQueryClient();
   const recipes = useListRecipes();
   const inputId = useId();
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<ImportCountsOut | null>(null);
@@ -53,12 +57,20 @@ function ExportImport() {
     const input = event.currentTarget;
     const file = input.files?.[0];
     input.value = ''; // picking the same file again after a failure tries again
-    if (file === undefined || !window.confirm(IMPORT_QUESTION)) return;
-    setBusy(true);
+    if (file === undefined) return;
     setError(null);
+    if (file.size > MAX_IMPORT_BYTES) {
+      // Past it the server may drop the connection mid-upload, which reads as the server being down.
+      setError('Could not import: the file is too large.');
+      return;
+    }
+    if (!window.confirm(IMPORT_QUESTION)) return;
+    setBusy(true);
     try {
       const counts = await importLibrary({ file });
       setDone(counts);
+      // The picker that had focus is gone; keep focus here, not at the top of the page.
+      headingRef.current?.focus();
       // Every list, recipe and setting changed.
       await queryClient.invalidateQueries();
     } catch (failure) {
@@ -71,7 +83,9 @@ function ExportImport() {
   const empty = recipes.data !== undefined && recipes.data.length === 0;
   return (
     <section aria-labelledby="export-heading" className="settings-section">
-      <h2 id="export-heading">Export and import</h2>
+      <h2 id="export-heading" ref={headingRef} tabIndex={-1}>
+        Export and import
+      </h2>
       <p className="muted">
         Everything in one zip: recipes, variants, ingredients, tags, settings and photos, with a
         page per recipe you can read without the app. It holds your own recipes, so keep it private.
@@ -81,13 +95,6 @@ function ExportImport() {
           Export everything
         </a>
       </p>
-      {done !== null && (
-        <p role="status">
-          Imported {plural(done.recipes, 'recipe')}, {plural(done.variants, 'variant')},{' '}
-          {plural(done.ingredients, 'ingredient')}, {plural(done.tags, 'tag')} and{' '}
-          {plural(done.photos, 'photo')}.
-        </p>
-      )}
       {empty && done === null && (
         <>
           <p className="muted">
@@ -98,7 +105,7 @@ function ExportImport() {
           <input
             id={inputId}
             type="file"
-            className="sr-only"
+            className="sr-only file-input"
             accept=".zip,application/zip"
             disabled={busy}
             onChange={pick}
@@ -108,8 +115,15 @@ function ExportImport() {
           </label>
         </>
       )}
-      <p role="status" className="photo-status">
-        {busy ? 'Importing… a large library takes a while.' : ''}
+      {/* Always mounted: a live region added together with its text is often not announced. */}
+      <p role="status" className="live-status">
+        {busy
+          ? 'Importing… a large library takes a while.'
+          : done !== null
+            ? `Imported ${plural(done.recipes, 'recipe')}, ${plural(done.variants, 'variant')}, ` +
+              `${plural(done.ingredients, 'ingredient')}, ${plural(done.tags, 'tag')} and ` +
+              `${plural(done.photos, 'photo')}.`
+            : ''}
       </p>
       {error !== null && (
         <p role="alert" className="inline-error">
