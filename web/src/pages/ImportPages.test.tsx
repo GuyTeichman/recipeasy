@@ -341,6 +341,105 @@ describe('import review page', () => {
     expect(calls.some((c) => c.path === '/api/ingredients' && c.method === 'POST')).toBe(false);
   });
 
+  it('offers to remember a corrected line as an alias, off by default, saved with the recipe (#177)', async () => {
+    const stored = {
+      id: 'i-sugar',
+      name: 'Caster sugar',
+      aliases: ['superfine sugar'],
+      category_id: null,
+      density_g_per_ml: null,
+      density_source: null,
+      default_item_size: null,
+      item_weights: {},
+      regional_item_weights: {},
+      flags: {},
+      leavening: false,
+      measured_as: 'weigh',
+      display_as_count: false,
+      plural_name: null,
+    };
+    const calls = fakeApi(
+      reviewRoutes({
+        'GET /api/ingredients/i-sugar': () => [200, stored],
+        'PUT /api/ingredients/i-sugar': (body) => [200, { ...stored, ...(body as object) }],
+        'POST /api/imports/j1/save': () => [201, savedRecipe()],
+      }),
+    );
+    const { router } = renderApp('/imports/j1');
+
+    await screen.findByLabelText('Title');
+    fireEvent.click(within(ingredient(2)).getByRole('button', { name: 'Pâte' }));
+    // The import matched "dragonfruit" to nothing; the cook picks Caster sugar for it.
+    fireEvent.click(within(ingredient(3)).getByRole('button', { name: /^Caster sugar/ }));
+    const remember = within(ingredient(3)).getByRole('checkbox', {
+      name: 'Remember “dragonfruit” as Caster sugar',
+    });
+    expect(remember).not.toBeChecked();
+    // A line the import matched, kept as matched, offers nothing.
+    expect(within(ingredient(1)).queryByRole('checkbox', { name: /^Remember/ })).toBeNull();
+    fireEvent.click(remember);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/recipes/r-new'));
+    const put = calls.find((c) => c.method === 'PUT' && c.path === '/api/ingredients/i-sugar');
+    const { id: _id, display_as_count: _count, ...body } = stored;
+    expect(put?.body).toEqual({ ...body, aliases: ['superfine sugar', 'dragonfruit'] });
+    // The alias is saved before the recipe.
+    const order = calls.map((c) => `${c.method} ${c.path}`);
+    expect(order.indexOf('PUT /api/ingredients/i-sugar')).toBeLessThan(
+      order.indexOf('POST /api/imports/j1/save'),
+    );
+  });
+
+  it('never saves an alias left unticked', async () => {
+    const calls = fakeApi(
+      reviewRoutes({ 'POST /api/imports/j1/save': () => [201, savedRecipe()] }),
+    );
+    const { router } = renderApp('/imports/j1');
+    await screen.findByLabelText('Title');
+    fireEvent.click(within(ingredient(2)).getByRole('button', { name: 'Pâte' }));
+    fireEvent.click(within(ingredient(3)).getByRole('button', { name: /^Caster sugar/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/recipes/r-new'));
+    expect(calls.some((c) => c.method === 'PUT' || c.path === '/api/ingredients/i-sugar')).toBe(
+      false,
+    );
+  });
+
+  it("shows the server's reason for refusing an alias, and saves no recipe until it is unticked", async () => {
+    const stored = { id: 'i-sugar', name: 'Caster sugar', aliases: [], measured_as: 'weigh' };
+    const calls = fakeApi(
+      reviewRoutes({
+        'GET /api/ingredients/i-sugar': () => [200, stored],
+        'PUT /api/ingredients/i-sugar': () => [
+          409,
+          { detail: "'dragonfruit' is already an alias of 'Pitaya'" },
+        ],
+        'POST /api/imports/j1/save': () => [201, savedRecipe()],
+      }),
+    );
+    const { router } = renderApp('/imports/j1');
+    await screen.findByLabelText('Title');
+    fireEvent.click(within(ingredient(2)).getByRole('button', { name: 'Pâte' }));
+    fireEvent.click(within(ingredient(3)).getByRole('button', { name: /^Caster sugar/ }));
+    const remember = within(ingredient(3)).getByRole('checkbox', {
+      name: 'Remember “dragonfruit” as Caster sugar',
+    });
+    fireEvent.click(remember);
+    fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
+
+    expect(
+      await within(ingredient(3)).findByText(
+        "Not remembered: 'dragonfruit' is already an alias of 'Pitaya'.",
+      ),
+    ).toBeInTheDocument();
+    expect(calls.some((c) => c.path === '/api/imports/j1/save')).toBe(false);
+
+    fireEvent.click(remember);
+    fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/recipes/r-new'));
+  });
+
   it('creates the proposed ingredient only when asked, then saves the reviewed recipe', async () => {
     const calls = fakeApi(
       reviewRoutes({
