@@ -43,7 +43,11 @@ function listFor(body: CombinedShoppingListIn) {
         title: titles.get(r.recipe_id) ?? '?',
         // The cake weighs 1200 g: a target weight in kg is that many 1.2 kg cakes.
         factor: r.factor ?? (r.yield_unit === 'kg' ? r.yield_amount! / 1.2 : 1),
-        measured_weight_g: r.recipe_id === CAKE ? 1200 * (r.factor ?? 1) : null,
+        measured_weight_g:
+          r.recipe_id === CAKE
+            ? 1200 * (r.factor ?? (r.yield_unit === 'kg' ? r.yield_amount! / 1.2 : 1))
+            : null,
+        targets_measured_weight: r.recipe_id === CAKE,
       }),
     ),
   };

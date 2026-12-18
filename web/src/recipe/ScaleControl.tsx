@@ -23,6 +23,8 @@ interface ScaleControlProps {
   yieldUnit: string | null;
   /** What the shown (scaled) recipe weighs; null when it was never weighed (#175). */
   measuredWeightG: number | null;
+  /** Whether the backend takes a target weight against that measured weight (`targets_measured_weight`). */
+  targetsMeasuredWeight: boolean;
   /** How the page was scaled when it opened (from the URL). */
   initialKind?: Scale['kind'];
   /** The unit of a target weight the page opened with. */
@@ -46,6 +48,7 @@ export function ScaleControl({
   yieldQuantity,
   yieldUnit,
   measuredWeightG,
+  targetsMeasuredWeight,
   initialKind = 'factor',
   initialWeightUnit,
   onChange,
@@ -53,7 +56,7 @@ export function ScaleControl({
   const canTargetYield = yieldQuantity !== null && yieldUnit !== null;
   // The unscaled yield and weight: a target is checked through the factor it implies.
   const baseYield = yieldQuantity !== null ? yieldQuantity / factor : null;
-  const baseWeight = weightBase(measuredWeightG, yieldUnit, factor);
+  const baseWeight = weightBase(measuredWeightG, targetsMeasuredWeight, factor);
   const canTargetWeight = baseWeight !== null;
   // The weight shown now, in grams.
   const shownWeight = baseWeight === null ? null : baseWeight * factor;

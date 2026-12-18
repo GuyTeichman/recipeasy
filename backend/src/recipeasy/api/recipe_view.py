@@ -37,7 +37,14 @@ from recipeasy.domain.inflection import counted_name, line_name
 from recipeasy.domain.portions import fraction_text, portion_share
 from recipeasy.domain.recipe import IngredientLine, Portion, Recipe, asks_for_multiple
 from recipeasy.domain.regions import infer_region
-from recipeasy.domain.scaling import FlagReason, FlagTarget, ScaledTree, ScalingError, scale_to_yield
+from recipeasy.domain.scaling import (
+    FlagReason,
+    FlagTarget,
+    ScaledTree,
+    ScalingError,
+    scale_to_yield,
+    targets_measured_weight,
+)
 from recipeasy.domain.translation import count_text, region_tag, translate_line
 from recipeasy.domain.units import Quantity, UnknownUnitError, get_unit
 from recipeasy.domain.variant import Variant
@@ -190,6 +197,13 @@ class RegionSuggestionOut(BaseModel):
     )
 
 
+TARGETS_MEASURED_WEIGHT = (
+    'Whether a target weight (`yield_amount` in a weight `yield_unit`) is taken against `measured_weight_g`: it '
+    'was weighed and its yield is not a weight, by the unit table with every alias. False when never weighed, '
+    'or when its yield is a weight, which scales by the yield instead'
+)
+
+
 class RecipeView(BaseModel):
     """A recipe scaled by `factor`, its lines shown in `units`, every scaling flag beside what it is about."""
 
@@ -214,6 +228,7 @@ class RecipeView(BaseModel):
     )
     measured_weight_g: float | None = Field(description='What the whole recipe weighs, scaled; null if not weighed')
     measured_weight_text: str | None = Field(description="The measured weight to show ('1.2 kg'); null if none")
+    targets_measured_weight: bool = Field(description=TARGETS_MEASURED_WEIGHT)
     photo_url: str | None = Field(description='Where to GET the photo, as on the recipe; null when there is none')
     source: str | None
     notes: str | None
@@ -301,6 +316,7 @@ def build_view(
         servings_text=display_servings(scaled.servings_low, scaled.servings_high),
         measured_weight_g=scaled.measured_weight_g,
         measured_weight_text=_weight_text(scaled.measured_weight_g),
+        targets_measured_weight=targets_measured_weight(scaled),
         photo_url=photo_url_of(scaled),
         source=scaled.source,
         notes=scaled.notes,

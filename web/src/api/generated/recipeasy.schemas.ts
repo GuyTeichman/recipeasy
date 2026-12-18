@@ -502,6 +502,8 @@ export interface ShoppingSourceView {
   yield_text: string | null;
   /** What the whole recipe weighs, scaled; null if not weighed. With it, a target weight (`yield_amount` in a weight `yield_unit`) scales through it when the yield is not a weight */
   measured_weight_g: number | null;
+  /** Whether a target weight (`yield_amount` in a weight `yield_unit`) is taken against `measured_weight_g`: it was weighed and its yield is not a weight, by the unit table with every alias. False when never weighed, or when its yield is a weight, which scales by the yield instead */
+  targets_measured_weight: boolean;
 }
 
 /**
@@ -1954,6 +1956,8 @@ export interface RecipeView {
   measured_weight_g: number | null;
   /** The measured weight to show ('1.2 kg'); null if none */
   measured_weight_text: string | null;
+  /** Whether a target weight (`yield_amount` in a weight `yield_unit`) is taken against `measured_weight_g`: it was weighed and its yield is not a weight, by the unit table with every alias. False when never weighed, or when its yield is a weight, which scales by the yield instead */
+  targets_measured_weight: boolean;
   /** Where to GET the photo, as on the recipe; null when there is none */
   photo_url: string | null;
   source: string | null;
@@ -2265,6 +2269,8 @@ export interface ShoppingListView {
   yield_text: string | null;
   /** What the whole recipe weighs, scaled; null if not weighed. With it, a target weight (`yield_amount` in a weight `yield_unit`) scales through it when the yield is not a weight */
   measured_weight_g: number | null;
+  /** Whether a target weight (`yield_amount` in a weight `yield_unit`) is taken against `measured_weight_g`: it was weighed and its yield is not a weight, by the unit table with every alias. False when never weighed, or when its yield is a weight, which scales by the yield instead */
+  targets_measured_weight: boolean;
   /** Alphabetical by name */
   items: ShoppingItemView[];
   flagged: FlaggedSubRecipeView[];
@@ -2558,6 +2564,8 @@ export interface VariantView {
   measured_weight_g: number | null;
   /** The measured weight to show ('1.2 kg'); null if none */
   measured_weight_text: string | null;
+  /** Whether a target weight (`yield_amount` in a weight `yield_unit`) is taken against `measured_weight_g`: it was weighed and its yield is not a weight, by the unit table with every alias. False when never weighed, or when its yield is a weight, which scales by the yield instead */
+  targets_measured_weight: boolean;
   /** Where to GET the photo, as on the recipe; null when there is none */
   photo_url: string | null;
   source: string | null;

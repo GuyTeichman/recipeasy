@@ -32,7 +32,10 @@ describe('shopping list', () => {
   });
 
   it('asks for the list at a target weight bookmarked in the URL (#175)', async () => {
-    const fetchMock = stubApi(() => [200, { ...cakeList(), measured_weight_g: 1500 }]);
+    const fetchMock = stubApi(() => [
+      200,
+      { ...cakeList(), measured_weight_g: 1500, targets_measured_weight: true },
+    ]);
     renderApp('/recipes/r1/shopping-list?weight=1.5&weight_unit=kg');
 
     expect(await screen.findByRole('radio', { name: 'To weight' })).toBeChecked();

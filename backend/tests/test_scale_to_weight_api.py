@@ -98,3 +98,34 @@ def test_a_list_across_recipes_scales_one_to_a_weight_and_says_its_measured_weig
 def test_a_recipe_never_weighed_has_no_measured_weight_on_its_shopping_list(client):
     recipe = post(client, '/api/recipes', {'title': 'Sample buns', 'yield_quantity': 12, 'yield_unit': 'buns'})
     assert view(client, f'/api/recipes/{recipe["id"]}/shopping-list')['measured_weight_g'] is None
+
+
+@pytest.mark.parametrize(
+    ('yield_unit', 'measured', 'expected'),
+    [
+        ('layers', 1200, True),
+        ('layers', None, False),  # never weighed
+        ('g', 1200, False),  # a weight yield is scaled by the yield
+        ('grams', 1200, False),  # an alias, as typed or imported
+        ('Kilo', 1200, False),
+        ('ק"ג', 1200, False),  # Hebrew, as #181 imports it
+        ('pounds', 1200, False),
+    ],
+)
+def test_the_views_say_whether_a_target_weight_goes_through_the_measured_weight(client, yield_unit, measured, expected):
+    # The client must not guess which units are weights: the backend's unit table, aliases and all, decides.
+    body = {'title': 'Sample cake', 'yield_quantity': 500, 'yield_unit': yield_unit, 'measured_weight_g': measured}
+    recipe = post(client, '/api/recipes', body)
+    path = f'/api/recipes/{recipe["id"]}'
+    assert view(client, f'{path}/view')['targets_measured_weight'] is expected
+    assert view(client, f'{path}/shopping-list')['targets_measured_weight'] is expected
+    response = client.post('/api/shopping-list', json={'recipes': [{'recipe_id': recipe['id']}]})
+    assert response.json()['sources'][0]['targets_measured_weight'] is expected
+
+
+def test_a_weight_yield_written_as_an_alias_scales_by_the_yield_not_the_measured_weight(client):
+    # 500 grams weighed at 1200 g (say, with its tin): 1 kg is twice the yield, never 1000 / 1200.
+    body = {'title': 'Sample cake', 'yield_quantity': 500, 'yield_unit': 'grams', 'measured_weight_g': 1200}
+    recipe = post(client, '/api/recipes', body)
+    scaled = view(client, f'/api/recipes/{recipe["id"]}/view', yield_amount=1, yield_unit='kg')
+    assert scaled['factor'] == pytest.approx(2)

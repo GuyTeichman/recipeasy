@@ -25,21 +25,18 @@ export type Scale =
 export const isWeightUnit = (text: unknown): text is WeightUnit =>
   typeof text === 'string' && (WEIGHT_UNITS as readonly string[]).includes(text);
 
-// The yield units that are themselves weights: such a recipe is scaled to a weight through its
-// yield, as "To yield" already does, never through its measured weight.
-const MASS_YIELD_UNITS = new Set(['mg', 'g', 'kg', 'oz', 'lb']);
-
 /**
- * What a target weight is measured against, in grams: the unscaled measured weight, when the recipe
- * was weighed and its yield is not itself a weight. Null when it cannot be scaled to a weight.
+ * What a target weight is measured against, in grams: the unscaled measured weight, when the backend
+ * says a target weight goes through it (`targets_measured_weight`: weighed, and its yield is not a
+ * weight by the backend's unit table, aliases and all). Null when it cannot be scaled to a weight.
  */
 export function weightBase(
   measuredWeightG: number | null,
-  yieldUnit: string | null,
+  targetsMeasuredWeight: boolean,
   factor: number,
 ): number | null {
-  if (measuredWeightG === null || !(measuredWeightG > 0) || !(factor > 0)) return null;
-  if (yieldUnit !== null && MASS_YIELD_UNITS.has(yieldUnit.trim().toLowerCase())) return null;
+  if (!targetsMeasuredWeight || measuredWeightG === null) return null;
+  if (!(measuredWeightG > 0) || !(factor > 0)) return null;
   return measuredWeightG / factor;
 }
 

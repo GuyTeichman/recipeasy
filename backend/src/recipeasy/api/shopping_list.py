@@ -31,6 +31,7 @@ from recipeasy.api.recipe_view import (
     BAKER_UNITS,
     MAX_FACTOR,
     MIN_FACTOR,
+    TARGETS_MEASURED_WEIGHT,
     Factor,
     TranslationView,
     YieldAmount,
@@ -45,7 +46,7 @@ from recipeasy.domain.errors import NotFoundError
 from recipeasy.domain.inflection import counted_name
 from recipeasy.domain.recipe import IngredientLine, Recipe
 from recipeasy.domain.resolution import Library, ResolvedTree, resolve
-from recipeasy.domain.scaling import ScaledTree, ScalingError, scale_resolved
+from recipeasy.domain.scaling import ScaledTree, ScalingError, scale_resolved, targets_measured_weight
 from recipeasy.domain.shopping import (
     Amounts,
     CountTotal,
@@ -193,6 +194,7 @@ class ShoppingListView(BaseModel):
     yield_unit: str | None
     yield_text: str | None = Field(description="What the scaled recipe makes ('2 cakes'); null if none")
     measured_weight_g: float | None = Field(description=MEASURED_WEIGHT)
+    targets_measured_weight: bool = Field(description=TARGETS_MEASURED_WEIGHT)
     items: list[ShoppingItemView] = Field(description='Alphabetical by name')
     flagged: list[FlaggedSubRecipeView]
     needs_review: list[NeedsReviewView] = Field(
@@ -281,6 +283,7 @@ class ShoppingSourceView(BaseModel):
     yield_unit: str | None
     yield_text: str | None = Field(description="What the scaled recipe makes ('24 cookies'); null if none")
     measured_weight_g: float | None = Field(description=MEASURED_WEIGHT)
+    targets_measured_weight: bool = Field(description=TARGETS_MEASURED_WEIGHT)
 
 
 class SourcedPartView(ShoppingPartView):
@@ -380,6 +383,7 @@ def get_combined_shopping_list(conn: Connection, body: CombinedShoppingListIn) -
                     yield_unit=scaled.tree.recipe.yield_unit,
                     yield_text=yield_text_of(scaled.tree.recipe),
                     measured_weight_g=scaled.tree.recipe.measured_weight_g,
+                    targets_measured_weight=targets_measured_weight(scaled.tree.recipe),
                 )
             )
         ingredient = _ingredients(conn)
@@ -462,6 +466,7 @@ def _build(
         yield_unit=chosen.tree.recipe.yield_unit,
         yield_text=yield_text_of(chosen.tree.recipe),
         measured_weight_g=chosen.tree.recipe.measured_weight_g,
+        targets_measured_weight=targets_measured_weight(chosen.tree.recipe),
         items=[
             ShoppingItemView(
                 ingredient_id=item.ingredient_id,

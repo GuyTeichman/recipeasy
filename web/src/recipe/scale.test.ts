@@ -125,13 +125,11 @@ describe('a target weight', () => {
 describe('weightBase', () => {
   it('is the unscaled measured weight of a recipe whose yield is not a weight', () => {
     // Shown at x1.25 the sponge weighs 1500 g, so unscaled it is 1200 g.
-    expect(weightBase(1500, 'layers', 1.25)).toBe(1200);
-    expect(weightBase(1200, null, 1)).toBe(1200);
+    expect(weightBase(1500, true, 1.25)).toBe(1200);
   });
 
-  it('is null for a recipe never weighed, or one whose yield is already a weight', () => {
-    expect(weightBase(null, 'layers', 1)).toBeNull();
-    expect(weightBase(900, 'g', 1)).toBeNull(); // scaled to a weight through "To yield"
-    expect(weightBase(900, 'kg', 1)).toBeNull();
+  it('is null when the backend says a target weight does not go through the measured weight', () => {
+    expect(weightBase(null, false, 1)).toBeNull(); // never weighed
+    expect(weightBase(900, false, 1)).toBeNull(); // its yield is a weight: scaled through "To yield"
   });
 });

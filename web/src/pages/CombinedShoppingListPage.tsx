@@ -349,6 +349,7 @@ function ChosenRow({
                 yieldQuantity={source.yield_quantity}
                 yieldUnit={source.yield_unit}
                 measuredWeightG={source.measured_weight_g}
+                targetsMeasuredWeight={source.targets_measured_weight}
                 initialKind={chosen.scale?.kind}
                 initialWeightUnit={chosen.scale?.kind === 'weight' ? chosen.scale.unit : undefined}
                 onChange={(scale) => onChange({ ...chosen, scale })}
