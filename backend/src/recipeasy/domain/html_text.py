@@ -11,7 +11,7 @@ import html
 import re
 from html.parser import HTMLParser
 
-__all__ = ['page_text', 'strip_html']
+__all__ = ['page_heading', 'page_text', 'strip_html']
 
 # Elements whose content is never text a cook reads: code, styling, embedded documents, vector drawings, form
 # options. The head is not among them: it holds the title, and its other children are empty or skipped here.
@@ -88,3 +88,54 @@ def strip_html(fragment: str) -> str:
 def page_text(document: str) -> str:
     """A page's readable text: its title and body as lines, without scripts, styles or any other markup."""
     return '\n'.join(_lines(document))
+
+
+# A main heading longer than this is no title; the search for one stops after this many characters of page.
+_MAX_HEADING = 300
+_MAX_HEADING_SEARCH = 2_000_000
+
+
+class _HeadingParser(HTMLParser):
+    """Collects the text of a page's first <h1> and of its <title>, skipping what `_TextParser` skips."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.title: list[str] = []
+        self.h1: list[str] = []
+        self.done_title = self.done_h1 = False
+        self._inside: str | None = None
+        self._skipping = 0
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag in _SKIPPED:
+            self._skipping += 1
+        elif tag == 'h1' and not self.done_h1 or tag == 'title' and not self.done_title:
+            self._inside = tag
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in _SKIPPED and self._skipping:
+            self._skipping -= 1
+        elif tag == self._inside:
+            setattr(self, f'done_{tag}', True)
+            self._inside = None
+
+    def handle_data(self, data: str) -> None:
+        if self._inside is not None and not self._skipping:
+            parts = self.h1 if self._inside == 'h1' else self.title
+            if sum(map(len, parts)) < _MAX_HEADING:
+                parts.append(data)
+
+
+def page_heading(document: str) -> str | None:
+    """A page's main heading: its first <h1>, else its <title>; None if it has neither, or only blank ones."""
+    parser = _HeadingParser()
+    try:
+        parser.feed(document[:_MAX_HEADING_SEARCH])
+        parser.close()
+    except (ValueError, AssertionError, IndexError):  # html.parser on hostile input; what was read is kept
+        pass
+    for parts in (parser.h1, parser.title):
+        text = ' '.join(''.join(parts).split())[:_MAX_HEADING]
+        if text:
+            return text
+    return None
