@@ -355,6 +355,10 @@ def test_an_amount_typed_with_its_free_text_unit_names_the_unit_once():
             herb(4, '2', 2.0, 'sprigs', 'Sample dill'),
             # A patch rescaled it 1.5x: the base's typed "2 sprigs" is stale, 2 x 1.5 = 3 sprigs.
             herb(5, '2 sprigs', 3.0, 'sprigs', 'Sample basil', scaled_by=1.5),
+            # Known units, stored by their id as the parser stores them: named once, by the typed word or the label.
+            herb(6, '1 cup', 1.0, 'us_cup', 'Sample milk'),
+            herb(7, '2 tablespoons', 2.0, 'us_tbsp', 'Sample oil'),
+            herb(8, '2', 2.0, 'us_cup', 'Sample stock'),
         ),
     )
     page = recipe_markdown(RecipeFile(recipe), links={}, densities={})
@@ -365,4 +369,7 @@ def test_an_amount_typed_with_its_free_text_unit_names_the_unit_once():
         '- 2-3 sprigs Sample mint\n'
         '- 2 sprigs Sample dill\n'
         '- 3 sprigs Sample basil\n'
+        '- 1 cup Sample milk\n'
+        '- 2 tablespoons Sample oil\n'
+        '- 2 cups Sample stock\n'
     ) in page

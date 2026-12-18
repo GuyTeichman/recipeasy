@@ -261,7 +261,8 @@ def _amount(line: IngredientLine) -> str:
         typed = _number(line.quantity)
     if typed is None or not typed.strip():
         return _inline(line.unit.strip() if line.unit else '')
-    return _inline(typed_amount(typed, line.unit))  # "2 sprigs" typed with the unit "sprigs" names it once (#148)
+    # Text that already names its unit ("2 sprigs", "1 cup" of us_cup) is not followed by it again (#148).
+    return _inline(typed_amount(typed, line.unit, line.quantity))
 
 
 def _line_grams(line: IngredientLine, densities: Mapping[str, float | None]) -> str | None:
