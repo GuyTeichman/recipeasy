@@ -5,7 +5,7 @@ import { createBrowserRouter, RouterProvider } from 'react-router';
 import { registerSW } from 'virtual:pwa-register';
 import { getSession } from './api/generated/recipeasy';
 import { handleSessionChanges } from './auth/device';
-import { setSession } from './auth/session';
+import { followOtherTabs, setSession } from './auth/session';
 import './index.css';
 import { observeFetch, watchReachability } from './offline/connection';
 import { noteChanged, refreshOfflineNow, startOffline } from './offline/controller';
@@ -50,6 +50,7 @@ handleSessionChanges({
   refreshOffline: refreshOfflineNow,
 });
 getSession().then(setSession, () => undefined);
+followOtherTabs(() => void getSession().then(setSession, () => undefined));
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

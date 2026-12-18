@@ -65,6 +65,26 @@ describe('the CSRF token', () => {
     expect(calls).toHaveLength(3);
   });
 
+  it('is not retried when the session is now another account (signed in elsewhere)', async () => {
+    signedIn('stale');
+    const calls = fakeApi({
+      'POST /api/recipes': () => [403, { detail: 'Refused', code: 'csrf' }],
+      'GET /api/session': () => [
+        200,
+        {
+          auth_required: true,
+          user: { id: 'u-noa', username: 'Noa', role: 'owner' },
+          csrf_token: 'noas',
+        },
+      ],
+    });
+    await expect(createRecipe({ title: 'Quince tart' })).rejects.toMatchObject({ status: 403 });
+    expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
+      'POST /api/recipes',
+      'GET /api/session',
+    ]);
+  });
+
   it('is not retried for a refusal of the role', async () => {
     signedIn();
     const calls = fakeApi({

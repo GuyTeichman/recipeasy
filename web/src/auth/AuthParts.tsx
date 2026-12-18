@@ -2,13 +2,25 @@ import { type FormEvent, type ReactNode, useId, useState } from 'react';
 import { Link } from 'react-router';
 import { useSignIn } from '../api/generated/recipeasy';
 import { signInErrorText } from './messages';
-import { canWrite, setSession, useSession } from './session';
+import { canWrite, setSession, useKeptFor, useSession } from './session';
 
 /** The sign-in page in place of every page, while sign-in is needed and nobody is signed in (#47). */
 export function AuthGate({ children }: { children: ReactNode }) {
   const session = useSession();
-  if (session.authRequired && session.user === null) return <SignInPage />;
-  return children;
+  const keptFor = useKeptFor();
+  const signedOut = session.authRequired && session.user === null;
+  if (signedOut && keptFor === null) return <SignInPage />;
+  // A session that ended on its own keeps the screens behind the sign-in page, hidden and inert,
+  // for the same account to come back to (a half-typed edit survives); keyed by account, so
+  // another account signing in starts from fresh screens.
+  return (
+    <>
+      {signedOut && <SignInPage />}
+      <div key={keptFor ?? ''} className="kept-screens" hidden={signedOut} inert={signedOut}>
+        {children}
+      </div>
+    </>
+  );
 }
 
 export function SignInPage() {
@@ -74,7 +86,8 @@ export function SignInPage() {
 /** A page that changes the library: a reader is told it is for owners instead. */
 export function OwnerOnly({ children }: { children: ReactNode }) {
   const session = useSession();
-  if (canWrite(session)) return children;
+  // Signed out, the page stays as it was, hidden behind the sign-in page (see AuthGate).
+  if (canWrite(session) || session.user === null) return children;
   return (
     <div className="owner-only">
       <h1>For owners only</h1>

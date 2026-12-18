@@ -28,9 +28,12 @@ export const SIGNED_OUT: Session = { authRequired: true, user: null, csrfToken: 
  * What a change of session means for the data on this device:
  * - `signed_out`: sign-in is needed and nobody is signed in (signed out here, or the session ended
  *   or was revoked on the server). The offline copy must go.
- * - `signed_in`: someone else than before is signed in. The copy starts afresh for them.
+ * - `signed_in`: an account signed in that is not the one whose screens were kept. Everything
+ *   starts afresh for them.
+ * - `returned`: the account whose session ended signed in again, to the screens it left (an editor
+ *   half typed keeps its text). Only the offline copy is filled again.
  */
-export type SessionChange = 'signed_out' | 'signed_in';
+export type SessionChange = 'signed_out' | 'signed_in' | 'returned';
 
 function parse(raw: string | null): Session {
   try {
@@ -59,6 +62,12 @@ function load(): Session {
 }
 
 let current = load();
+/**
+ * The account whose screens stay mounted, hidden behind the sign-in page, when its session ends on
+ * its own: so a 401 in the middle of an edit doesn't throw away what was typed. Null once signed
+ * out here, or before anyone signed in.
+ */
+let keptFor: string | null = current.user?.id ?? null;
 const listeners = new Set<() => void>();
 const changeListeners = new Set<(change: SessionChange) => void>();
 
@@ -75,7 +84,9 @@ export function sessionChange(before: Session, next: Session): SessionChange | n
 }
 
 function apply(next: Session) {
-  const change = sessionChange(current, next);
+  let change = sessionChange(current, next);
+  if (change === 'signed_in' && next.user?.id === keptFor) change = 'returned';
+  if (next.user !== null) keptFor = next.user.id;
   current = next;
   try {
     localStorage.setItem(
@@ -97,6 +108,34 @@ export function setSession(out: SessionOut) {
 /** The server said 401: whatever this device thought, nobody is signed in now. */
 export function sessionEnded() {
   apply(SIGNED_OUT);
+}
+
+/** Signed out on this device, on purpose: nothing of the account's is kept, not even its screens. */
+export function signedOutHere() {
+  keptFor = null;
+  apply(SIGNED_OUT);
+}
+
+/** The account whose screens are kept behind the sign-in page; see `keptFor`. */
+export function useKeptFor(): string | null {
+  return useSyncExternalStore(subscribe, () => keptFor);
+}
+
+/**
+ * Follow sign-ins and sign-outs made in this app's other tabs and windows (an installed app and a
+ * browser tab share the cookie): a sign-out there signs this one out, another account there makes
+ * this one ask the server who it is now (`refresh`).
+ */
+export function followOtherTabs(refresh: () => void): () => void {
+  const changed = (event: StorageEvent) => {
+    if (event.key !== SESSION_KEY && event.key !== null) return;
+    const there = parse(event.newValue);
+    if (there.authRequired && there.user === null) {
+      if (!(current.authRequired && current.user === null)) apply(SIGNED_OUT);
+    } else if (there.user?.id !== current.user?.id) refresh();
+  };
+  window.addEventListener('storage', changed);
+  return () => window.removeEventListener('storage', changed);
 }
 
 /** Be told when a sign-in or sign-out changes whose device this is (main.tsx clears the copy). */
@@ -131,5 +170,6 @@ export function resetSession() {
     // Nothing stored.
   }
   current = NO_ACCOUNTS;
+  keptFor = null;
   for (const listener of listeners) listener();
 }

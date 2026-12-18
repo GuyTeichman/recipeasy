@@ -84,8 +84,10 @@ export const apiFetch = async <T>(url: string, options: RequestInit): Promise<T>
   if (!SAFE.has(method) && (await refusedForToken(res))) {
     // The token this device had is not the session's (signed in again in another tab, or never
     // read): ask for the current one and try once more.
+    const before = getSession().user?.id;
     await refreshSession();
-    res = await fetch(url, withToken(options, method));
+    // Only for the same account: a write typed by one account is never sent as another's.
+    if (getSession().user?.id === before) res = await fetch(url, withToken(options, method));
   }
   // A wrong password is a 401 too, but it ends nothing: nobody was signed in on that request.
   const signingIn = method === 'POST' && new URL(url, location.href).pathname === SESSION_URL;

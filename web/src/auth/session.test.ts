@@ -1,14 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   canWrite,
-  getSession,
   NO_ACCOUNTS,
   onSessionChange,
   resetSession,
   SESSION_KEY,
   sessionChange,
+  followOtherTabs,
+  getSession as current,
   sessionEnded,
   setSession,
+  signedOutHere,
   SIGNED_OUT,
 } from './session';
 
@@ -53,7 +55,7 @@ describe('the session store', () => {
     sessionEnded();
     stop();
     expect(changes.mock.calls).toEqual([['signed_in'], ['signed_out']]);
-    expect(getSession()).toEqual(SIGNED_OUT);
+    expect(current()).toEqual(SIGNED_OUT);
   });
 
   it('lets owners and everyone without accounts write, never readers or nobody', () => {
@@ -61,5 +63,57 @@ describe('the session store', () => {
     expect(canWrite(as(DANA))).toBe(true);
     expect(canWrite(as(EZRA))).toBe(false);
     expect(canWrite(SIGNED_OUT)).toBe(false);
+  });
+});
+
+describe('an account coming back', () => {
+  const changesOf = (steps: () => void) => {
+    const changes = vi.fn<(change: string) => void>();
+    const stop = onSessionChange(changes);
+    steps();
+    stop();
+    return changes.mock.calls.map(([change]) => change);
+  };
+
+  it('to the screens it left, after its session ended on its own', () => {
+    expect(
+      changesOf(() => {
+        setSession({ auth_required: true, user: DANA, csrf_token: 't' });
+        sessionEnded();
+        setSession({ auth_required: true, user: DANA, csrf_token: 'u' });
+      }),
+    ).toEqual(['signed_in', 'signed_out', 'returned']);
+  });
+
+  it('starts afresh after signing out here, or as another account', () => {
+    expect(
+      changesOf(() => {
+        setSession({ auth_required: true, user: DANA, csrf_token: 't' });
+        signedOutHere();
+        setSession({ auth_required: true, user: DANA, csrf_token: 'u' });
+        sessionEnded();
+        setSession({ auth_required: true, user: EZRA, csrf_token: 'v' });
+      }),
+    ).toEqual(['signed_in', 'signed_out', 'signed_in', 'signed_out', 'signed_in']);
+  });
+});
+
+describe('other tabs', () => {
+  const stored = (value: unknown) =>
+    window.dispatchEvent(
+      new StorageEvent('storage', { key: SESSION_KEY, newValue: JSON.stringify(value) }),
+    );
+
+  it('signing out there signs out here; another account there asks the server', () => {
+    const refresh = vi.fn<() => void>();
+    const stop = followOtherTabs(refresh);
+    setSession({ auth_required: true, user: DANA, csrf_token: 't' });
+    stored({ authRequired: true, user: DANA });
+    expect(refresh).not.toHaveBeenCalled();
+    stored({ authRequired: true, user: EZRA });
+    expect(refresh).toHaveBeenCalledTimes(1);
+    stored({ authRequired: true, user: null });
+    expect(current()).toEqual(SIGNED_OUT);
+    stop();
   });
 });

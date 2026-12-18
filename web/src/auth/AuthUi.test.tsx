@@ -1,10 +1,10 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { freshDraft, listDrafts, putDraft } from '../drafts/store';
 import { emptyDraft } from '../recipe-form/draft';
 import { fakeApi } from '../test/fakeApi';
 import { renderApp } from '../test/render';
-import { getSession, resetSession, setSession, SIGNED_OUT } from './session';
+import { getSession, resetSession, sessionEnded, setSession, SIGNED_OUT } from './session';
 
 // Invented accounts.
 const DANA = { id: 'u-dana', username: 'Dana', role: 'owner' as const };
@@ -68,6 +68,39 @@ describe('the sign-in page', () => {
     fakeApi({ 'GET /api/recipes': () => [401, { detail: 'Sign in', code: 'signed_out' }] });
     renderApp('/');
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+  });
+
+  it('keeps a half-typed edit behind it for the same account, not for another', async () => {
+    signedIn(DANA);
+    const answer = (user: typeof DANA | typeof EZRA) => () =>
+      [200, { auth_required: true, user, csrf_token: 'token' }] as [number, unknown];
+    let who: typeof DANA | typeof EZRA = DANA;
+    fakeApi({
+      'GET /api/ingredient-categories': () => [200, []],
+      'POST /api/session': () => answer(who)(),
+    });
+    renderApp('/ingredients/new');
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Test quince' } });
+    act(() => sessionEnded());
+    expect(screen.getByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Name' })).not.toBeInTheDocument();
+
+    const signInAs = async (name: string, password: string) => {
+      fireEvent.change(screen.getByLabelText('Username'), { target: { value: name } });
+      fireEvent.change(screen.getByLabelText('Password'), { target: { value: password } });
+      fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+      await waitFor(() =>
+        expect(screen.queryByRole('heading', { name: 'Sign in' })).not.toBeInTheDocument(),
+      );
+    };
+    await signInAs('Dana', 'dana kitchen password');
+    expect(screen.getByLabelText('Name')).toHaveValue('Test quince');
+
+    act(() => sessionEnded());
+    who = EZRA;
+    await signInAs('Ezra', 'ezra reading password');
+    expect(await screen.findByRole('heading', { name: 'For owners only' })).toBeInTheDocument();
+    expect(screen.queryByDisplayValue('Test quince')).not.toBeInTheDocument();
   });
 
   it('never shows while there are no accounts', async () => {

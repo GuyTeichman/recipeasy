@@ -151,6 +151,14 @@ export async function getDraft(id: string): Promise<LocalDraft | undefined> {
   return draft !== undefined && draftVisible(draft) ? draft : undefined;
 }
 
+/**
+ * A draft by id whoever is signed in: only for a page that opened it through `getDraft` already, to
+ * write its last typing after a session ended meanwhile (it stays the account's, hidden).
+ */
+export async function getOpenedDraft(id: string): Promise<LocalDraft | undefined> {
+  return (await database()).get('drafts', id);
+}
+
 /** Every draft on this device the account signed in may see, the most recently changed first. */
 export async function listDrafts(): Promise<LocalDraft[]> {
   const all = await (await database()).getAll('drafts');

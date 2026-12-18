@@ -2909,3 +2909,8 @@ h3 {
   gap: 0.5rem;
   flex-wrap: wrap;
 }
+
+/* The app's screens, kept mounted behind the sign-in page when a session ends (#47): no box of its own. */
+.kept-screens:not([hidden]) {
+  display: contents;
+}
