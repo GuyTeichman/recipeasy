@@ -18,7 +18,7 @@ only where the data supports a total (CLAUDE.md rule 7):
   such a line as written, so it is counted as written, at any scale.
 - Any other part with no normalised quantity is listed beside the totals with why (``Excluded``), never
   dropped and never converted: an unmeasured line ("to taste", or no amount), or a free-text unit
-  ("2 cans", which scaling leaves as written, so its typed numbers are not summed).
+  ("2 cans", scaled but with no grams).
 - A sub-recipe whose share cannot be worked out, or whose line asks for no amount ("as needed"), is
   shown as stored by scaling; its lines are listed, unsummed, and the sub-recipe is flagged. So is a
   sub-recipe with no lines, whose contents are unknown rather than nothing.
@@ -75,7 +75,7 @@ class Excluded(StrEnum):
     """Why a part is listed beside a total rather than added to it."""
 
     UNMEASURED = 'unmeasured'  # no quantity and no amount word ("to taste"), or one too large to sum
-    UNKNOWN_UNIT = 'unknown_unit'  # a free-text unit ("2 cans"): no grams, and not scaled
+    UNKNOWN_UNIT = 'unknown_unit'  # a free-text unit ("2 cans"): scaled, but has no grams to add up
     SUB_RECIPE_AMOUNT_UNKNOWN = 'sub_recipe_amount_unknown'  # in a sub-recipe shown as stored
 
 

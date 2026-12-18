@@ -115,7 +115,7 @@ function scaledBiscuits(): RecipeView {
       l.id === 'egg'
         ? { ...l, text: '2½ eggs', flags: ['fractional_count'] }
         : l.id === 'thyme'
-          ? { ...l, flags: ['unknown_unit'] }
+          ? { ...l, text: '2½ sprigs', flags: ['fractional_count'] }
           : l,
     ),
     steps: base.steps.map((s) => ({ ...s, flags: ['step_needs_review'] })),
@@ -434,9 +434,8 @@ describe('recipe view', () => {
     expect(egg).toHaveTextContent('Not a whole number');
     const flour = screen.getByText('250 g').closest('li')!;
     expect(within(flour).queryByRole('list')).not.toBeInTheDocument();
-    expect(screen.getByText('2 sprigs').closest('li')).toHaveTextContent(
-      'Not scaled: the unit is free text',
-    );
+    // A free-text unit scales as a count: 2 sprigs x 1.25 = 2½, flagged like the eggs.
+    expect(screen.getByText('2½ sprigs').closest('li')).toHaveTextContent('Not a whole number');
     const steps = [
       screen.getByText('Rub the butter into the flour.'),
       screen.getByText('Bake until golden.'),

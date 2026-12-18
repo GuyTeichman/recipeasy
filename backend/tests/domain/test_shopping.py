@@ -358,7 +358,7 @@ def pantry() -> Recipe:
             line(uid(101), 1, 1, None, LEMON, None),
             line(uid(102), 2, 100, 'ml', MILK, 100, 'ml'),
             line(uid(103), 3, 100, 'g', BUTTER, 100),
-            line(uid(104), 4, 2, 'cans', TOMATOES, None),  # a free-text unit: no grams, never scaled
+            line(uid(104), 4, 2, 'cans', TOMATOES, None),  # a free-text unit: scaled, but no grams
             line(uid(105), 5, 20, 'g', HAZELNUTS, 20),
             line(uid(106), 6, 50, 'g', HAZELNUTS, 50, optional=True),
             sub(uid(107), 7, None, None, as_needed(), optional=True),
@@ -417,9 +417,9 @@ def test_unmeasured_and_free_text_lines_are_listed_not_dropped():
     found = shop_pantry()
     assert item(found, 'vanilla extract').required.totals == ()
     assert excluded(found, 'vanilla extract') == [(Excluded.UNMEASURED, None)]
-    # "2 cans" is never scaled (the unit is free text), so it is listed as written.
+    # "2 cans" x 2 = 4 cans: scaled, but a free-text unit has no grams to add up, so it is listed beside them.
     assert item(found, 'Tinned tomatoes').required.totals == ()
-    assert excluded(found, 'Tinned tomatoes') == [(Excluded.UNKNOWN_UNIT, approx(2))]
+    assert excluded(found, 'Tinned tomatoes') == [(Excluded.UNKNOWN_UNIT, approx(4))]
 
 
 def test_weights_and_volumes_without_a_density_are_two_totals():

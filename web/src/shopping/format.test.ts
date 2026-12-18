@@ -199,7 +199,7 @@ describe('a list across several recipes', () => {
         'Shopping list: Sample cake 1.5×, Sample cookies · Vegan 2×, Sample tart',
         '',
         '- Sample butter: 475 g (Sample cake 375 g, Sample cookies · Vegan 100 g)',
-        '- Sample tomatoes: 400 g + 2 cans (Sample tart: as written: the unit is free text, so it is not scaled) + to taste (Sample cake › Sample sauce: no amount given)',
+        '- Sample tomatoes: 400 g + 2 cans (Sample tart: the unit is free text, so it is not added up) + to taste (Sample cake › Sample sauce: no amount given)',
         '- Sample hazelnuts: optional: 50 g',
         '- Sample lemon: 7½ (Sample cake 3, Sample tart 4½)',
         '- Sample salt: 2 pinches (not scaled) (Sample cake 1 pinch, Sample tart 1 pinch)',

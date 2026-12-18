@@ -2,14 +2,17 @@
 
 Every measured line's quantity is multiplied by the factor, in the unit it was entered in; since
 every unit is a fixed multiple of its base unit, that is the same as scaling the normalised
-quantity. Counted items stay counts (whatever their item size). For a range, ``quantity`` is the
-high end, so that is what scales. The typed ``quantity_text`` is never rewritten: the line's
-``scaled_by`` records how far the quantity has moved from it.
+quantity. Counted items stay counts (whatever their item size). A quantity in a unit the table does
+not know ("2 cans", "3 sprigs") is scaled as a count, in its own unit word: it has no normalised
+quantity and still never converts. A line with no number ("a pinch", "to taste") has no quantity, so
+nothing to scale. For a range, ``quantity`` is the high end, so that is what scales. The typed
+``quantity_text`` is never rewritten: the line's ``scaled_by`` records how far the quantity has moved
+from it.
 
 What does not scale cleanly is scaled but flagged with a reason, never silently changed or
 silently left alone:
 
-- a counted item (eggs, a bare "3 lemons") whose result is not a whole number;
+- a counted item (eggs, a bare "3 lemons", "2 cans") whose result is not a whole number;
 - a yield in a counted or free-text unit ("2 layers", "12 pieces") whose result is not whole
   ("2.5 layers"), flagged on the recipe;
 - a typed range, in any unit, whose low end cannot be read ("about 1-2 cups") or is above its high
@@ -19,15 +22,15 @@ silently left alone:
   so a caller cannot skip the check by omission;
 - the tin size, which stays as written;
 - every step, which stays as written: times, heat and pan sizes may live only in its text (an amount
-  a step takes of a line, "reserve 120 g", scales with the line; a fraction of it stays that fraction);
-- a quantity in a unit the table does not know ("2 cans"), which is left unchanged, since a
-  free-text unit may or may not be proportional.
+  a step takes of a line, "reserve 120 g", scales with the line; a fraction of it stays that fraction).
 
 A sub-recipe line is scaled like any other: a multiple ("2 x sponge", however spelled, or a bare
 number: see ``recipe.takes_multiple``) is multiplied by the factor (it is not a count, so 2.5x is
 not flagged), and an amount ("400 g buttercream") scales as an
-amount. An amount in a free-text unit is proportional when it is the sub-recipe's own yield unit
-("6 cookies" of a batch yielding 24 cookies), so that is scaled too.
+amount. An amount in the sub-recipe's own free-text yield unit ("6 cookies" of a batch yielding 24
+cookies) is a share of that batch, so 7.5 cookies is not flagged on the line: the sub-recipe's own
+lines are, if they need it. Any other free-text amount of a sub-recipe ("2 trays") scales as a count,
+but how much of the sub-recipe it is stays unknown (see below).
 
 A sub-recipe line's factor (how many times it takes its sub-recipe) is ``sub_recipe_factor``.
 ``scale_tree`` passes a factor down through sub-recipes: each sub-recipe is scaled by its parent's
@@ -126,7 +129,6 @@ class FlagReason(StrEnum):
 
     FRACTIONAL_COUNT = 'fractional_count'  # scaled, but e.g. 2.5 eggs, or on the recipe a yield of 2.5 layers
     LEAVENING = 'leavening'  # scaled, but leavening does not scale linearly
-    UNKNOWN_UNIT = 'unknown_unit'  # not scaled: the unit is free text
     UNREADABLE_RANGE = 'unreadable_range'  # scaled, but the typed range's low end is unreadable or above its high end
     TIN_SIZE = 'tin_size'  # unchanged: a bigger batch needs a bigger or another tin
     STEP_NEEDS_REVIEW = 'step_needs_review'  # unchanged: times, heat or text amounts may not fit the new batch
@@ -208,8 +210,7 @@ def _scale_line(
     line: IngredientLine, factor: float, leavening_ids: Collection[str]
 ) -> tuple[IngredientLine, list[ScalingFlag]]:
     if line.quantity is None:
-        return line, []  # "to taste": nothing to scale
-    flag = ScalingFlag(FlagTarget.LINE, line.id, FlagReason.UNKNOWN_UNIT)
+        return line, []  # "to taste", "a pinch": no number, nothing to scale
     if asks_for_multiple(line):
         counted = False  # a multiple of a batch: 2.5x is two and a half batches, not a fractional count
     elif line.unit is None or not line.unit.strip():
@@ -218,9 +219,9 @@ def _scale_line(
         try:
             counted = get_unit(line.unit).dimension is Dimension.COUNT
         except UnknownUnitError:
-            if not _is_share_of_yield(line):
-                return line, [flag]
-            counted = False  # a share of the sub-recipe's batch, which is scaled (and flagged) in its own right
+            # A share of the sub-recipe's batch ("6 cookies" of 24) is scaled (and flagged) in its own right;
+            # any other free-text unit ("2 cans", "3 sprigs") is counted, so half a can is flagged.
+            counted = not _is_share_of_yield(line)
     quantity = _in_range(line.quantity * factor)
     scaled_by = line.scaled_by * factor
     # Grams and millilitres are a fixed multiple of the line's quantity, so they scale with it.
@@ -251,7 +252,7 @@ def scale(recipe: Recipe, factor: float, *, leavening_ingredient_ids: Collection
     if recipe.tin_size is not None:
         flags.append(ScalingFlag(FlagTarget.RECIPE, recipe.id, FlagReason.TIN_SIZE))
     flags.extend(ScalingFlag(FlagTarget.STEP, step.id, FlagReason.STEP_NEEDS_REVIEW) for step in recipe.steps)
-    # Each line's own ratio, not the factor: a line left unscaled (a free-text unit) keeps its amounts too.
+    # Each line's own ratio, not the factor, so a step's amount of a line always moves exactly as the line did.
     ratios = {
         old.id: new.quantity / old.quantity
         for old, new in zip(recipe.lines, lines, strict=True)

@@ -19,7 +19,7 @@ import { variantTitle } from '../variant/changes';
 /** Why a line is listed beside a total instead of added to it, in a few words. */
 export const EXCLUDED_LABELS: Record<Excluded, string> = {
   unmeasured: 'no amount given',
-  unknown_unit: 'as written: the unit is free text, so it is not scaled',
+  unknown_unit: 'the unit is free text, so it is not added up',
   sub_recipe_amount_unknown: 'as written: how much of its recipe is needed is unknown',
 };
 

@@ -424,7 +424,7 @@ def _amount(
     try:
         shown = display_line(line, units, density=density, weight_per_item=weight, weight_unknown=unknown)
     except UnknownUnitError:
-        # A free-text unit ("sprigs") is never scaled, so the line still reads as typed.
+        # A free-text unit ("sprigs") at scaled_by 1: its quantity is the typed one, so the typed text is current.
         return f'{line.quantity_text or _number(line.quantity)} {line.unit}', None
     return (None, None) if shown is None else (shown.text, shown.note)
 
