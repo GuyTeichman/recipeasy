@@ -53,6 +53,7 @@ from enum import StrEnum
 from typing import Literal
 
 from recipeasy.domain.catalogue import Ingredient, ItemSize, Region, UnknownWeight
+from recipeasy.domain.inflection import IRREGULAR_PLURALS
 from recipeasy.domain.ingredient_parser import amount_word
 from recipeasy.domain.names import name_key
 from recipeasy.domain.ranges import scaled_low_end
@@ -422,13 +423,21 @@ def _free_text_unit(line: IngredientLine) -> str | None:
     return line.unit.strip()
 
 
+_IRREGULAR_SINGULARS = {plural: singular for singular, plural in IRREGULAR_PLURALS.items()}
+
+
 def _fold_unit(unit: str) -> str:
     """A free-text unit as one key for its spellings: lower case, singular ("Cans" and "can" are one unit).
 
-    Minimal: a plain English plural ending only. A word it misses ("leaves") stays its own unit, apart rather than
-    wrongly joined; the plural-aware inflection of #124 can replace it.
+    #124's irregular nouns first ("bay leaves" is "bay leaf"), then a plain English plural ending. A word it misses
+    stays its own unit, apart rather than wrongly joined. Not `inflection.singulars`, which offers several guesses
+    for matching ("boxes": "boxe" or "box"), where a key needs one; nor its `plural`, which leaves a word ending in
+    s alone ("glass"), where a unit says "glasses".
     """
     word = ' '.join(unit.lower().split())
+    head, space, last = word.rpartition(' ')
+    if last in _IRREGULAR_SINGULARS:
+        return head + space + _IRREGULAR_SINGULARS[last]
     if word.endswith(('ches', 'shes', 'sses', 'xes')):
         return word[:-2]
     if word.endswith('s') and not word.endswith('ss'):
@@ -450,6 +459,9 @@ def _free_text_total(parts: list[ShoppingPart], size: ItemSize | None) -> FreeTe
 
 def _plural(word: str) -> str:
     """The plain plural of a unit typed in the singular ("can": "cans", "box": "boxes"), as `_fold_unit` reads it."""
+    head, space, last = word.rpartition(' ')
+    if last.lower() in IRREGULAR_PLURALS:  # "bay leaf": "bay leaves", its first letter's case kept
+        return head + space + last[0] + IRREGULAR_PLURALS[last.lower()][1:]
     return f'{word}es' if word.lower().endswith(('ch', 'sh', 's', 'x')) else f'{word}s'
 
 

@@ -969,6 +969,9 @@ def test_free_text_units_of_different_sizes_stay_apart():
         (('can', 'can'), '2 cans'),
         (('box', 'box'), '2 boxes'),
         (('bunch', 'Bunch'), '2 bunches'),
+        # An irregular plural, by the inflection table of #124: never "2 loafs".
+        (('loaf', 'loaf'), '2 loaves'),
+        (('bay leaf', 'bay leaf'), '2 bay leaves'),
         # A plural typed by a part is kept as typed.
         (('can', 'Cans'), '3 Cans'),
     ],
@@ -983,3 +986,14 @@ def test_a_free_text_total_of_more_than_one_reads_in_the_plural(units, expected)
     )
     (total,) = item(shop_more(top), 'Onion').required.totals
     assert f'{total.amount:g} {total.unit}' == expected
+
+
+def test_an_irregular_plural_unit_is_one_unit_with_its_singular():
+    # "1 bay leaf" and "2 bay leaves" are one free-text unit by #124's irregulars (leaf, leaves): 1 + 2 = 3 bay leaves,
+    # spelled as the part typed for more than one.
+    top = Recipe(
+        id=uid(478),
+        title='Stew',
+        lines=(counted(uid(479), 0, 1, 'bay leaf', ONION), counted(uid(480), 1, 2, 'bay leaves', ONION)),
+    )
+    assert item(shop_more(top), 'Onion').required.totals == (FreeTextTotal(approx(3), 'bay leaves', has_range=False),)
