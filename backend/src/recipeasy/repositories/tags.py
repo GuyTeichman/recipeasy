@@ -19,6 +19,7 @@ from recipeasy.domain.catalogue import Tag
 from recipeasy.domain.errors import InvalidFieldError, NameTakenError, NotFoundError, UnreadableError
 from recipeasy.domain.names import name_key
 from recipeasy.domain.patch import FORMAT_VERSION, AddTag, Operation, RemoveTag, dump_operations
+from recipeasy.domain.variant import Variant
 from recipeasy.repositories import resolved
 from recipeasy.repositories.variants import variant_from_row
 
@@ -82,13 +83,19 @@ def merge_tag(conn: sqlite3.Connection, tag_id: str, into_id: str) -> Tag:
         if not conn.execute('SELECT 1 FROM tag WHERE id = ?', (into_id,)).fetchone():
             raise InvalidFieldError(('into',), f'no tag with id {into_id}')
         _refuse_unreadable_users(conn, merged)
+        # Patches first: each is worked out against its base's tags as they are before the merge.
+        for row in _variant_rows(conn, tag_id):
+            variant = variant_from_row(row)  # every one is readable: refused above otherwise
+            base_tags = {
+                r['tag_id']
+                for r in conn.execute('SELECT tag_id FROM recipe_tag WHERE recipe_id = ?', (row['base_recipe_id'],))
+            }
+            _store_operations(conn, variant, _merged_operations(variant.operations, base_tags, tag_id, into_id))
         # A recipe that already has both keeps the one row it has of the kept tag.
         conn.execute(
             'INSERT OR IGNORE INTO recipe_tag (recipe_id, tag_id) SELECT recipe_id, ? FROM recipe_tag WHERE tag_id = ?',
             (into_id, tag_id),
         )
-        # A repeated add or remove of one tag is a no-op, so pointing both at the kept tag keeps each patch's meaning.
-        _rewrite_patches(conn, tag_id, lambda op: op.model_copy(update={'tag_id': into_id}))
         conn.execute('DELETE FROM tag WHERE id = ?', (tag_id,))  # its recipe_tag rows go with it (ON DELETE CASCADE)
         resolved.rebuild_all(conn)
     return get_tag(conn, into_id)
@@ -98,27 +105,67 @@ def delete_tag(conn: sqlite3.Connection, tag_id: str) -> None:
     """Delete a tag: off every recipe, and out of every variant's patch; UnreadableError as `merge_tag` says."""
     with db.transaction(conn):
         _refuse_unreadable_users(conn, get_tag(conn, tag_id))
-        _rewrite_patches(conn, tag_id, lambda op: None)
+        _drop_from_patches(conn, tag_id)
         conn.execute('DELETE FROM tag WHERE id = ?', (tag_id,))
         resolved.rebuild_all(conn)
 
 
-def _rewrite_patches(conn: sqlite3.Connection, tag_id: str, change) -> None:
-    """Replace each add_tag / remove_tag of `tag_id` in every readable patch by `change(op)` (None drops it)."""
+def _drop_from_patches(conn: sqlite3.Connection, tag_id: str) -> None:
+    """Drop every add_tag / remove_tag of `tag_id` from every patch (each is readable: refused before otherwise)."""
     for row in _variant_rows(conn, tag_id):
-        if _unreadable(row):
-            continue  # refused before this is called; never rewrite what cannot be read
         variant = variant_from_row(row)
-        operations: list[Operation] = []
-        for op in variant.operations:
-            if isinstance(op, AddTag | RemoveTag) and op.tag_id == tag_id:
-                op = change(op)
-            if op is not None:
-                operations.append(op)
-        conn.execute(
-            f'UPDATE variant SET format_version = ?, operations = ?, updated_at = {_NOW} WHERE id = ?',
-            (FORMAT_VERSION, json.dumps(dump_operations(operations)), variant.id),
-        )
+        kept = tuple(op for op in variant.operations if not _names_tag(op, tag_id))
+        _store_operations(conn, variant, kept)
+
+
+def _merged_operations(
+    operations: tuple[Operation, ...], base_tags: set[str], merged: str, kept: str
+) -> tuple[Operation, ...]:
+    """A patch with tag `merged` folded into `kept`, so the variant has `kept` exactly when it had either before.
+
+    Pointing each operation at `kept` is enough for most patches. It is not when both tags meet: a base with both
+    and a patch removing only `merged` would lose `kept` too. Then the operations on either tag are replaced by the
+    one, at most, that gives the right result. Only tag operations touch the tag set, so where it goes is free.
+    """
+    had = _final_has(operations, base_tags, {merged, kept})
+    base_has = bool(base_tags & {merged, kept})
+    pointed = tuple(op.model_copy(update={'tag_id': kept}) if _names_tag(op, merged) else op for op in operations)
+    if _final_has(pointed, {kept} if base_has else set(), {kept}) == had:
+        return pointed
+    first = next(i for i, op in enumerate(operations) if _names_tag(op, merged) or _names_tag(op, kept))
+    rest = [op for op in operations if not (_names_tag(op, merged) or _names_tag(op, kept))]
+    needed: list[Operation] = []
+    if had and not base_has:
+        needed = [AddTag(op='add_tag', tag_id=kept)]
+    elif not had and base_has:
+        needed = [RemoveTag(op='remove_tag', tag_id=kept)]
+    at = sum(1 for op in operations[:first] if not (_names_tag(op, merged) or _names_tag(op, kept)))
+    return tuple(rest[:at] + needed + rest[at:])
+
+
+def _final_has(operations: tuple[Operation, ...], start: set[str], tags: set[str]) -> bool:
+    """Whether applying the tag operations to `start` leaves any of `tags` (all of which exist)."""
+    current = set(start)
+    for op in operations:
+        if isinstance(op, AddTag):
+            current.add(op.tag_id)
+        elif isinstance(op, RemoveTag):
+            current.discard(op.tag_id)
+    return bool(current & tags)
+
+
+def _names_tag(op: Operation, tag_id: str) -> bool:
+    return isinstance(op, AddTag | RemoveTag) and op.tag_id == tag_id
+
+
+def _store_operations(conn: sqlite3.Connection, variant: Variant, operations: tuple[Operation, ...]) -> None:
+    """Store a patch's new operations; a patch left as it was is not written (nor its time stamped)."""
+    if operations == variant.operations:
+        return
+    conn.execute(
+        f'UPDATE variant SET format_version = ?, operations = ?, updated_at = {_NOW} WHERE id = ?',
+        (FORMAT_VERSION, json.dumps(dump_operations(operations)), variant.id),
+    )
 
 
 def _refuse_unreadable_users(conn: sqlite3.Connection, tag: Tag) -> None:
