@@ -500,6 +500,8 @@ export interface ShoppingSourceView {
   yield_unit: string | null;
   /** What the scaled recipe makes ('24 cookies'); null if none */
   yield_text: string | null;
+  /** What the whole recipe weighs, scaled; null if not weighed. With it, a target weight (`yield_amount` in a weight `yield_unit`) scales through it when the yield is not a weight */
+  measured_weight_g: number | null;
 }
 
 /**
@@ -2261,6 +2263,8 @@ export interface ShoppingListView {
   yield_unit: string | null;
   /** What the scaled recipe makes ('2 cakes'); null if none */
   yield_text: string | null;
+  /** What the whole recipe weighs, scaled; null if not weighed. With it, a target weight (`yield_amount` in a weight `yield_unit`) scales through it when the yield is not a weight */
+  measured_weight_g: number | null;
   /** Alphabetical by name */
   items: ShoppingItemView[];
   flagged: FlaggedSubRecipeView[];

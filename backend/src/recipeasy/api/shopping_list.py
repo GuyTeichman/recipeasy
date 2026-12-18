@@ -175,6 +175,12 @@ class ShoppingVariantRef(BaseModel):
     status: VariantStatus
 
 
+MEASURED_WEIGHT = (
+    'What the whole recipe weighs, scaled; null if not weighed. With it, a target weight (`yield_amount` in a '
+    'weight `yield_unit`) scales through it when the yield is not a weight'
+)
+
+
 class ShoppingListView(BaseModel):
     """A recipe's (or variant's) shopping list, scaled by `factor`, its amounts in `units`."""
 
@@ -186,6 +192,7 @@ class ShoppingListView(BaseModel):
     yield_quantity: float | None = Field(description='Scaled; with `yield_unit`, what a target yield is scaled from')
     yield_unit: str | None
     yield_text: str | None = Field(description="What the scaled recipe makes ('2 cakes'); null if none")
+    measured_weight_g: float | None = Field(description=MEASURED_WEIGHT)
     items: list[ShoppingItemView] = Field(description='Alphabetical by name')
     flagged: list[FlaggedSubRecipeView]
     needs_review: list[NeedsReviewView] = Field(
@@ -273,6 +280,7 @@ class ShoppingSourceView(BaseModel):
     yield_quantity: float | None = Field(description='Scaled; with `yield_unit`, what a target yield is scaled from')
     yield_unit: str | None
     yield_text: str | None = Field(description="What the scaled recipe makes ('24 cookies'); null if none")
+    measured_weight_g: float | None = Field(description=MEASURED_WEIGHT)
 
 
 class SourcedPartView(ShoppingPartView):
@@ -371,6 +379,7 @@ def get_combined_shopping_list(conn: Connection, body: CombinedShoppingListIn) -
                     yield_quantity=scaled.tree.recipe.yield_quantity,
                     yield_unit=scaled.tree.recipe.yield_unit,
                     yield_text=yield_text_of(scaled.tree.recipe),
+                    measured_weight_g=scaled.tree.recipe.measured_weight_g,
                 )
             )
         ingredient = _ingredients(conn)
@@ -452,6 +461,7 @@ def _build(
         yield_quantity=chosen.tree.recipe.yield_quantity,
         yield_unit=chosen.tree.recipe.yield_unit,
         yield_text=yield_text_of(chosen.tree.recipe),
+        measured_weight_g=chosen.tree.recipe.measured_weight_g,
         items=[
             ShoppingItemView(
                 ingredient_id=item.ingredient_id,

@@ -10304,6 +10304,18 @@
             "title": "Yield Text",
             "description": "What the scaled recipe makes ('2 cakes'); null if none"
           },
+          "measured_weight_g": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measured Weight G",
+            "description": "What the whole recipe weighs, scaled; null if not weighed. With it, a target weight (`yield_amount` in a weight `yield_unit`) scales through it when the yield is not a weight"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/ShoppingItemView"
@@ -10338,6 +10350,7 @@
           "yield_quantity",
           "yield_unit",
           "yield_text",
+          "measured_weight_g",
           "items",
           "flagged",
           "needs_review"
@@ -10495,6 +10508,18 @@
             ],
             "title": "Yield Text",
             "description": "What the scaled recipe makes ('24 cookies'); null if none"
+          },
+          "measured_weight_g": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measured Weight G",
+            "description": "What the whole recipe weighs, scaled; null if not weighed. With it, a target weight (`yield_amount` in a weight `yield_unit`) scales through it when the yield is not a weight"
           }
         },
         "type": "object",
@@ -10505,7 +10530,8 @@
           "factor",
           "yield_quantity",
           "yield_unit",
-          "yield_text"
+          "yield_text",
+          "measured_weight_g"
         ],
         "title": "ShoppingSourceView",
         "description": "A chosen recipe as listed: what it is, and the scale it was listed at."
