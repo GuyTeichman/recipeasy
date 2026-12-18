@@ -90,7 +90,7 @@ export function ConflictView({
         </li>
         <li>
           <strong>Save mine over it</strong> replaces the server’s version with yours, including
-          what the server changed.
+          what the server changed: a step it has and yours does not is deleted, with its photos.
         </li>
         <li>
           <strong>Keep the server’s version</strong> drops your changes.

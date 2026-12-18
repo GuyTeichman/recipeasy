@@ -164,6 +164,14 @@ export function revisionConflict(error: unknown): RecipeOut | null {
   return info.current;
 }
 
+/** How many step photos the server's version has on steps the edit leaves out: saving it deletes them. */
+export function droppedPhotos(mine: RecipeDraft, current: RecipeOut): number {
+  const kept = new Set(mine.steps.flatMap((step) => (step.id === undefined ? [] : [step.id])));
+  return current.steps
+    .filter((step) => !kept.has(step.id))
+    .reduce((count, step) => count + step.photos.length, 0);
+}
+
 /**
  * The PUT that saves the edit over the server's version, chosen by the cook: it expects the
  * server's revision now, so a save made after the conflict was shown is still caught. A line or

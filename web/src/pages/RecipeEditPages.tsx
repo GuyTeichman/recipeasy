@@ -18,6 +18,7 @@ import {
 } from '../recipe-form/draft';
 import {
   changedFields,
+  droppedPhotos,
   type FieldChange,
   overwriteRequest,
   revisionConflict,
@@ -101,7 +102,13 @@ function EditRecipe({ recipeId }: { recipeId: string }) {
 
   // The base is taken once: a later refetch of the recipe must not move it, or a save made
   // elsewhere meanwhile would be taken as the one this edit started from.
-  if (start === null && recipe.data !== undefined && !recipes.isPending) {
+  // Taken once fetched afresh, not from a cached copy that may be older than the server's.
+  if (
+    start === null &&
+    recipe.data !== undefined &&
+    recipe.isFetchedAfterMount &&
+    !recipes.isPending
+  ) {
     setStart({
       base: recipe.data,
       initial: draftFromRecipe(recipe.data, titles),
@@ -110,7 +117,9 @@ function EditRecipe({ recipeId }: { recipeId: string }) {
     });
   }
 
-  if (recipe.isError) {
+  // Only before the form opens: a failed background refetch later must not replace the form, or
+  // the conflict screen, which hold the only copy of the edit.
+  if (recipe.isError && start === null) {
     return recipe.error.status === 404 ? (
       <>
         <h1>Recipe not found</h1>
@@ -200,6 +209,11 @@ function EditRecipe({ recipeId }: { recipeId: string }) {
   );
 }
 
+const dropPhotosQuestion = (photos: number) =>
+  `Your version leaves out steps the server's has, with ${
+    photos === 1 ? 'a photo' : `${photos} photos`
+  }. Saving yours deletes ${photos === 1 ? 'it' : 'them'}. Save anyway?`;
+
 /** Why a save over the server's version failed, for the conflict screen. */
 function overwriteFailure(error: unknown): string {
   const { status, info } = (error ?? {}) as { status?: number; info?: { detail?: unknown } };
@@ -257,6 +271,8 @@ function EditConflict({
       onKeepServer={() => void leave(null)}
       onEditOnTop={() => onEditOnTop(changes.filter((change) => change.mine !== change.base))}
       onUseMine={async () => {
+        const photos = droppedPhotos(conflict.mine, conflict.current);
+        if (photos > 0 && !window.confirm(dropPhotosQuestion(photos))) return;
         setBusy(true);
         setError(null);
         try {
