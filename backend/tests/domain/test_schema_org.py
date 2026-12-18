@@ -48,7 +48,10 @@ def line(text, quantity_text=None, quantity=None, unit=None, name=None, *, group
         'unit': unit,
         'item_size': item_size,
         'name': name,
-        'ingredient_id': None,  # matching to the catalogue is #43's
+        # The extractor leaves lines unmatched: the import matches them to the catalogue next (#43).
+        'ingredient_id': None,
+        'candidates': [],
+        'new_ingredient_name': None,
         'sub_recipe_id': None,
         'optional': optional,
         'prep_note': prep_note,
@@ -63,6 +66,7 @@ def step(text, *, duration_s=None, confidence=None):
         'temperature': None,
         'temperature_unit': None,
         'confidence': confidence or {},
+        'suggested_inputs': [],  # suggested once the lines are matched (#46), not by the page's reader
     }
 
 

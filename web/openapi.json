@@ -4223,6 +4223,29 @@
         "title": "Draft",
         "description": "An import's draft (version 1): a recipe as `RecipeIn` has it, but looser; every field may be empty.\n\nAt most 500 lines, 200 steps and 50 tags; every string is stored cleaned of control characters and bidi\noverrides. Nothing is checked against the catalogue until the reviewed recipe is saved."
       },
+      "DraftCandidate": {
+        "properties": {
+          "ingredient_id": {
+            "type": "string",
+            "title": "Ingredient Id"
+          },
+          "score": {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Score",
+            "description": "0 to 1; a suggestion, never a match"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "ingredient_id",
+          "score"
+        ],
+        "title": "DraftCandidate",
+        "description": "A catalogue ingredient offered for a line's name that matched none, with how alike the names are."
+      },
       "DraftLine": {
         "properties": {
           "text": {
@@ -4322,7 +4345,29 @@
               }
             ],
             "title": "Ingredient Id",
-            "description": "The catalogue ingredient it matched; null if none"
+            "description": "The catalogue ingredient it matched; null if none. How sure the match is: `confidence.ingredient`"
+          },
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/DraftCandidate"
+            },
+            "type": "array",
+            "maxItems": 5,
+            "title": "Candidates",
+            "description": "Ingredients to offer when the name matched none (several alike, or only similar), best first"
+          },
+          "new_ingredient_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Ingredient Name",
+            "description": "The name proposed for a new ingredient when none matched; never created by itself"
           },
           "sub_recipe_id": {
             "anyOf": [
@@ -4368,7 +4413,8 @@
                 "item_size",
                 "name",
                 "prep_note",
-                "optional"
+                "optional",
+                "ingredient"
               ]
             },
             "type": "object",
@@ -4449,6 +4495,15 @@
             "type": "object",
             "title": "Confidence",
             "description": "A part with no entry is high"
+          },
+          "suggested_inputs": {
+            "items": {
+              "$ref": "#/components/schemas/DraftSuggestedInput"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Suggested Inputs",
+            "description": "Lines the text seems to use, for the cook to confirm; none is an input until confirmed"
           }
         },
         "additionalProperties": false,
@@ -4458,6 +4513,65 @@
         ],
         "title": "DraftStep",
         "description": "A step of a draft."
+      },
+      "DraftSuggestedInput": {
+        "properties": {
+          "lines": {
+            "items": {
+              "type": "integer",
+              "minimum": 0.0
+            },
+            "type": "array",
+            "maxItems": 5,
+            "minItems": 1,
+            "title": "Lines",
+            "description": "Indexes into the draft's `lines`; two or more when the text could mean any one of them"
+          },
+          "mention": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Mention",
+            "description": "The words of the step that named it"
+          },
+          "portion": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "½",
+                  "⅓",
+                  "⅔",
+                  "¼",
+                  "¾"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Portion",
+            "description": "A fraction of the line the text says it uses (\"half the butter\"); null: the whole"
+          },
+          "confidence": {
+            "type": "string",
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ],
+            "title": "Confidence",
+            "description": "`low` for a choice between lines",
+            "default": "high"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "lines",
+          "mention"
+        ],
+        "title": "DraftSuggestedInput",
+        "description": "A line a step's text seems to use (#46): one line, or two or more to choose between, by index in `lines`."
       },
       "DraftTag": {
         "properties": {
@@ -4849,6 +4963,11 @@
           "created_at": {
             "type": "string",
             "title": "Created At"
+          },
+          "duplicates": {
+            "type": "integer",
+            "title": "Duplicates",
+            "description": "How many other imports, saved ones too, have the same original or final URL"
           }
         },
         "type": "object",
@@ -4856,7 +4975,8 @@
           "id",
           "source_kind",
           "title",
-          "created_at"
+          "created_at",
+          "duplicates"
         ],
         "title": "ImportSummaryOut",
         "description": "A job in review, as the list shows it."

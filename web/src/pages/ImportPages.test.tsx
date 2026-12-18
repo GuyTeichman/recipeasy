@@ -1,0 +1,685 @@
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { Draft, ImportJobOut, RecipeOut } from '../api/generated/recipeasy.schemas';
+import { NOT_READ_ERROR } from '../import-review/review';
+import { fakeApi, type Routes } from '../test/fakeApi';
+import { renderApp } from '../test/render';
+import { UNITS } from '../test/units';
+import { DISCARD_IMPORT_QUESTION } from './ImportReviewPage';
+
+afterEach(() => vi.restoreAllMocks());
+
+const INGREDIENTS = [
+  { id: 'i-flour', name: 'Plain flour', aliases: [] },
+  { id: 'i-pate', name: 'Pâte', aliases: [] },
+  { id: 'i-pate2', name: 'Pâté', aliases: [] },
+  { id: 'i-sugar', name: 'Caster sugar', aliases: [] },
+];
+
+/** An invented page's draft: one line matched, one tied, one only similar to the catalogue. */
+function draft(): Draft {
+  return {
+    title: 'Test oat bars',
+    work_time_s: 600,
+    source: 'https://recipes.example.test/oat-bars',
+    region: 'us',
+    region_inferred: true,
+    region_clues: ['cups'],
+    image_url: 'https://img.example.test/oat-bars.jpg',
+    confidence: { work_time_s: 'medium' },
+    lines: [
+      {
+        text: '2 cups plain flour',
+        quantity_text: '2 cups',
+        quantity: 2,
+        unit: 'us_cup',
+        name: 'plain flour',
+        ingredient_id: 'i-flour',
+        confidence: { unit: 'medium' },
+      },
+      {
+        text: '100 g pate',
+        quantity_text: '100 g',
+        quantity: 100,
+        unit: 'g',
+        name: 'pate',
+        candidates: [
+          { ingredient_id: 'i-pate', score: 1 },
+          { ingredient_id: 'i-pate2', score: 1 },
+        ],
+        confidence: { ingredient: 'low' },
+      },
+      {
+        text: '1 dragonfruit, chopped',
+        quantity_text: '1',
+        quantity: 1,
+        name: 'dragonfruit',
+        prep_note: 'chopped',
+        candidates: [{ ingredient_id: 'i-sugar', score: 0.41 }],
+        new_ingredient_name: 'Dragonfruit',
+        confidence: { ingredient: 'low' },
+      },
+    ],
+    steps: [{ text: 'Bake <b>until</b> golden.' }],
+  };
+}
+
+function job(overrides: Partial<ImportJobOut> = {}): ImportJobOut {
+  return {
+    id: 'j1',
+    status: 'review',
+    source_kind: 'url',
+    source_url: 'https://recipes.example.test/oat-bars',
+    final_url: 'https://recipes.example.test/oat-bars',
+    original_name: null,
+    original_url: '/api/imports/j1/original',
+    media_type: 'text/html',
+    charset: 'utf-8',
+    size_bytes: 1200,
+    sha256: 'a'.repeat(64),
+    draft_version: 1,
+    draft: draft(),
+    draft_raw: null,
+    draft_problem: null,
+    recipe_id: null,
+    created_at: '2026-12-01T10:00:00Z',
+    updated_at: '2026-12-01T10:00:00Z',
+    duplicates: [],
+    ...overrides,
+  };
+}
+
+function savedRecipe(): RecipeOut {
+  return { id: 'r-new', warnings: [] } as unknown as RecipeOut;
+}
+
+function reviewRoutes(extra: Routes = {}, answer: ImportJobOut = job()): Routes {
+  return {
+    'GET /api/units': () => [200, UNITS],
+    'GET /api/ingredients': () => [200, INGREDIENTS],
+    'GET /api/recipes': () => [200, []],
+    'GET /api/imports/j1': () => [200, answer],
+    'GET /api/imports/j1/text': () => [
+      200,
+      'Test oat bars\n<script>alert(1)</script> Bake until golden.',
+    ],
+    'GET /api/quantity-text': () => [200, { quantity: null, problem: null }],
+    'GET /api/imports': () => [200, []],
+    'GET /api/recipes/r-new/view': () => [404, { detail: 'not in this test' }],
+    ...extra,
+  };
+}
+
+const ingredient = (n: number) => screen.getByRole('listitem', { name: `Ingredient ${n}` });
+
+describe('import start page', () => {
+  it('lists the imports waiting for review, flagging duplicates', async () => {
+    fakeApi({
+      'GET /api/imports': () => [
+        200,
+        [
+          {
+            id: 'j1',
+            source_kind: 'url',
+            title: 'Test oat bars',
+            created_at: '2026-12-01T10:00:00Z',
+            duplicates: 1,
+          },
+          {
+            id: 'j2',
+            source_kind: 'text',
+            title: null,
+            created_at: '2026-11-30T10:00:00Z',
+            duplicates: 0,
+          },
+        ],
+      ],
+    });
+    renderApp('/imports');
+
+    const oatBars = await screen.findByRole('link', { name: 'Test oat bars' });
+    expect(oatBars).toHaveAttribute('href', '/imports/j1');
+    expect(oatBars.closest('li')).toHaveTextContent('Web page · 2026-12-01Also imported once more');
+    const untitled = screen.getByRole('link', { name: 'Untitled import' });
+    expect(untitled.closest('li')).not.toHaveTextContent('before');
+  });
+
+  it('imports a page by its address and opens its review', async () => {
+    const calls = fakeApi(reviewRoutes({ 'POST /api/imports/url': () => [201, job()] }));
+    const { router } = renderApp('/imports');
+
+    fireEvent.change(await screen.findByLabelText('Address of the page'), {
+      target: { value: ' https://recipes.example.test/oat-bars ' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Import' }));
+
+    expect(await screen.findByRole('heading', { name: 'Review the import' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/imports/j1');
+    expect(calls.find((c) => c.method === 'POST')?.body).toEqual({
+      url: 'https://recipes.example.test/oat-bars',
+    });
+  });
+
+  it('says why a page was refused, on the address', async () => {
+    fakeApi({
+      'GET /api/imports': () => [200, []],
+      'POST /api/imports/url': () => [
+        422,
+        {
+          detail: [
+            {
+              loc: ['body', 'url'],
+              msg: 'Value error, 10.0.0.1 is not a public address, so it is not fetched',
+              type: 'value_error',
+            },
+          ],
+        },
+      ],
+    });
+    renderApp('/imports');
+
+    const address = await screen.findByLabelText('Address of the page');
+    fireEvent.change(address, { target: { value: 'http://10.0.0.1/' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Import' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      '10.0.0.1 is not a public address, so it is not fetched.',
+    );
+    expect(address).toHaveAttribute('aria-invalid', 'true');
+    expect(address).toHaveAccessibleDescription(
+      '10.0.0.1 is not a public address, so it is not fetched. Only the page itself is fetched, never what it links to.',
+    );
+  });
+
+  it('imports typed text, and asks for some first', async () => {
+    const calls = fakeApi(
+      reviewRoutes({
+        'POST /api/imports/text': () => [201, job({ source_kind: 'text', draft: null })],
+      }),
+    );
+    renderApp('/imports');
+
+    fireEvent.click(await screen.findByLabelText('Typed text'));
+    fireEvent.click(screen.getByRole('button', { name: 'Import' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Type or paste the recipe.');
+    expect(calls.some((c) => c.method === 'POST')).toBe(false);
+
+    fireEvent.change(screen.getByLabelText('The recipe'), {
+      target: { value: 'Test flapjack\n100 g oats' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Import' }));
+
+    await screen.findByRole('heading', { name: 'Review the import' });
+    expect(calls.find((c) => c.method === 'POST')).toMatchObject({
+      path: '/api/imports/text',
+      body: { text: 'Test flapjack\n100 g oats' },
+    });
+  });
+
+  it('is linked from the main navigation', async () => {
+    fakeApi({ 'GET /api/imports': () => [200, []], 'GET /api/recipes': () => [200, []] });
+    renderApp('/');
+    const nav = await screen.findByRole('navigation', { name: 'Main' });
+    expect(within(nav).getByRole('link', { name: 'Import' })).toHaveAttribute('href', '/imports');
+  });
+});
+
+describe('import review page', () => {
+  it('fills the recipe form, marking each field below high in the confidence’s words', async () => {
+    fakeApi(reviewRoutes());
+    renderApp('/imports/j1');
+
+    expect(await screen.findByLabelText('Title')).toHaveValue('Test oat bars');
+    const workTime = screen.getByLabelText('Work time (min)');
+    expect(workTime).toHaveValue('10');
+    expect(workTime).toHaveAccessibleDescription(
+      'Medium confidence: read with an assumption the original does not state. Check it.',
+    );
+    expect(screen.getByLabelText('Title')).not.toHaveAccessibleDescription();
+
+    const flour = ingredient(1);
+    expect(within(flour).getByText('2 cups plain flour')).toBeInTheDocument();
+    expect(within(flour).getByText('Plain flour')).toBeInTheDocument();
+    expect(within(flour).getByText('Matched by the import.')).toBeInTheDocument();
+    expect(
+      within(flour).getByText(/^Medium confidence: read with an assumption/),
+    ).toBeInTheDocument();
+
+    expect(
+      within(ingredient(3)).getByText(
+        'Low confidence: no ingredient matched. Pick one, or create it.',
+      ),
+    ).toBeInTheDocument();
+    // The inferred region says so, and what it was inferred from.
+    expect(screen.getByRole('radio', { name: 'US' })).toBeChecked();
+    expect(
+      screen.getByRole('group', { name: 'Region (what egg sizes mean)' }),
+    ).toHaveAccessibleDescription(/Inferred from the recipe.*Inferred by the import from: cups\./);
+  });
+
+  it('shows the original as plain text and the page’s picture only as a link', async () => {
+    fakeApi(reviewRoutes());
+    const { container } = renderApp('/imports/j1');
+
+    const original = await screen.findByLabelText('The original’s text');
+    expect(original).toHaveTextContent('<script>alert(1)</script> Bake until golden.');
+    expect(container.querySelector('script')).toBeNull();
+    expect(screen.getByDisplayValue('Bake <b>until</b> golden.')).toBeInTheDocument();
+    expect(container.querySelector('b')).toBeNull();
+
+    const page = screen.getByRole('link', { name: 'recipes.example.test' });
+    expect(page).toHaveAttribute('href', 'https://recipes.example.test/oat-bars');
+    expect(page).toHaveAttribute('rel', 'noopener noreferrer');
+    const picture = screen.getByRole('link', { name: 'img.example.test' });
+    expect(picture).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(container.querySelector('img')).toBeNull();
+  });
+
+  it('shows a photo original as an image, and a PDF as a download', async () => {
+    fakeApi(
+      reviewRoutes(
+        {},
+        job({
+          source_kind: 'file',
+          media_type: 'image/jpeg',
+          draft: null,
+          final_url: null,
+          source_url: null,
+          original_name: 'card.jpg',
+        }),
+      ),
+    );
+    const first = renderApp('/imports/j1');
+    expect(await screen.findByRole('img', { name: 'The original photo' })).toHaveAttribute(
+      'src',
+      '/api/imports/j1/original',
+    );
+    first.unmount();
+
+    fakeApi(
+      reviewRoutes(
+        {},
+        job({
+          source_kind: 'file',
+          media_type: 'application/pdf',
+          draft: null,
+          final_url: null,
+          source_url: null,
+          original_name: 'card.pdf',
+        }),
+      ),
+    );
+    renderApp('/imports/j1');
+    const pdf = await screen.findByRole('link', { name: 'Download the PDF' });
+    expect(pdf).toHaveAttribute('href', '/api/imports/j1/original');
+    expect(pdf).toHaveAttribute('download');
+  });
+
+  it('explains a tie, and picks a candidate with one tap', async () => {
+    const calls = fakeApi(
+      reviewRoutes({ 'POST /api/imports/j1/save': () => [201, savedRecipe()] }),
+    );
+    renderApp('/imports/j1');
+
+    await screen.findByLabelText('Title');
+    const pate = ingredient(2);
+    expect(
+      within(pate).getByText(/“pate” matches each of these equally once spelling is set aside/),
+    ).toBeInTheDocument();
+    const choices = within(pate).getByRole('list', { name: 'Ingredients for “pate”' });
+    fireEvent.click(within(choices).getByRole('button', { name: 'Pâté' }));
+
+    expect(within(ingredient(2)).getByText('Pâté')).toBeInTheDocument();
+    expect(within(ingredient(2)).getByText('Picked by you.')).toBeInTheDocument();
+    expect(within(ingredient(2)).queryByText(/^Low confidence/)).toBeNull();
+
+    // The similar one is offered with how alike it is; create the proposed one instead.
+    const dragonfruit = ingredient(3);
+    expect(within(dragonfruit).getByRole('button', { name: /^Caster sugar/ })).toHaveTextContent(
+      'Caster sugar · 41% alike',
+    );
+    expect(calls.some((c) => c.path === '/api/ingredients' && c.method === 'POST')).toBe(false);
+  });
+
+  it('creates the proposed ingredient only when asked, then saves the reviewed recipe', async () => {
+    const calls = fakeApi(
+      reviewRoutes({
+        'POST /api/ingredients': (body) => [
+          201,
+          { id: 'i-dragon', name: (body as { name: string }).name, aliases: [] },
+        ],
+        'POST /api/imports/j1/save': () => [201, savedRecipe()],
+      }),
+    );
+    const { router } = renderApp('/imports/j1');
+
+    await screen.findByLabelText('Title');
+    fireEvent.click(within(ingredient(2)).getByRole('button', { name: 'Pâte' }));
+    const proposed = within(ingredient(3)).getByLabelText('Or create a new ingredient');
+    expect(proposed).toHaveValue('Dragonfruit');
+    fireEvent.change(proposed, { target: { value: 'Dragon fruit' } });
+    fireEvent.click(within(ingredient(3)).getByRole('button', { name: 'Create' }));
+    expect(await within(ingredient(3)).findByText('Dragon fruit')).toBeInTheDocument();
+    expect(calls.find((c) => c.path === '/api/ingredients' && c.method === 'POST')?.body).toEqual({
+      name: 'Dragon fruit',
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/recipes/r-new'));
+    const save = calls.find((c) => c.path === '/api/imports/j1/save');
+    expect(save?.body).toMatchObject({
+      title: 'Test oat bars',
+      work_time_s: 600,
+      source: 'https://recipes.example.test/oat-bars',
+      region: 'us',
+      region_inferred: true,
+      lines: [
+        { quantity_text: '2 cups', quantity: 2, unit: 'us_cup', ingredient_id: 'i-flour' },
+        { quantity_text: '100 g', unit: 'g', ingredient_id: 'i-pate' },
+        {
+          quantity_text: '1',
+          unit: null,
+          ingredient_id: 'i-dragon',
+          prep_note: 'chopped',
+        },
+      ],
+      steps: [{ text: 'Bake <b>until</b> golden.' }],
+    });
+    // A line picked here was read with no ingredient; its text goes alone, for the server to read.
+    const lines = (save as { body: { lines: object[] } }).body.lines;
+    expect(lines[1]).not.toHaveProperty('quantity');
+    expect(lines[2]).not.toHaveProperty('quantity');
+  });
+
+  it('refuses to save a field the import could not read until it is filled in or checked', async () => {
+    const unread: Draft = {
+      title: 'Test porridge',
+      yield_unit: null,
+      confidence: { yield_unit: 'low' },
+      lines: [{ text: 'oats, as many as you like and more', status: 'unparsed' }],
+    };
+    const calls = fakeApi(
+      reviewRoutes(
+        { 'POST /api/imports/j1/save': () => [201, savedRecipe()] },
+        job({ draft: unread }),
+      ),
+    );
+    renderApp('/imports/j1');
+
+    await screen.findByLabelText('Title');
+    fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
+
+    const yieldUnit = screen.getByLabelText('Yield unit');
+    await waitFor(() => expect(yieldUnit).toHaveAttribute('aria-invalid', 'true'));
+    expect(yieldUnit).toHaveAccessibleDescription(
+      `${NOT_READ_ERROR} Low confidence: in the original but not read. Fill it in.`,
+    );
+    // An unread line: its amount and its ingredient are each marked, as written beside them.
+    const line = ingredient(1);
+    expect(within(line).getByLabelText('Amount')).toHaveAttribute('aria-invalid', 'true');
+    expect(
+      within(line).getByText(
+        'Not read: fill in the amount and the ingredient from the line as written.',
+      ),
+    ).toBeInTheDocument();
+    expect(calls.some((c) => c.path === '/api/imports/j1/save')).toBe(false);
+
+    // Checking a field answers its error at once, and keeps focus on that field.
+    fireEvent.click(screen.getByRole('button', { name: 'Mark yield unit as checked' }));
+    expect(yieldUnit).not.toHaveAttribute('aria-invalid');
+    expect(yieldUnit).toHaveFocus();
+
+    // Picking the ingredient alone leaves the amount to fill in.
+    fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await waitFor(() =>
+      expect(within(ingredient(1)).getByLabelText('Amount')).toHaveAttribute(
+        'aria-invalid',
+        'true',
+      ),
+    );
+    fireEvent.change(within(ingredient(1)).getByLabelText('Amount'), { target: { value: '80 g' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Remove line 1' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await waitFor(() => expect(calls.some((c) => c.path === '/api/imports/j1/save')).toBe(true));
+  });
+
+  it('places a refused save on the inputs it names', async () => {
+    fakeApi(
+      reviewRoutes({
+        'POST /api/imports/j1/save': () => [
+          422,
+          {
+            detail: [
+              {
+                loc: ['body', 'lines', 0, 'quantity_text'],
+                msg: 'Value error, 2 cups does not agree',
+                type: 'value_error',
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    renderApp('/imports/j1');
+
+    await screen.findByLabelText('Title');
+    fireEvent.click(within(ingredient(2)).getByRole('button', { name: 'Pâte' }));
+    fireEvent.click(within(ingredient(3)).getByRole('button', { name: /^Caster sugar/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
+
+    const amount = within(ingredient(1)).getByLabelText('Amount');
+    await waitFor(() => expect(amount).toHaveAttribute('aria-invalid', 'true'));
+    expect(within(ingredient(1)).getByText('2 cups does not agree.')).toBeInTheDocument();
+  });
+
+  it('shows a saved import as saved when a save finds it saved already', async () => {
+    let saved = false;
+    fakeApi(
+      reviewRoutes({
+        'GET /api/imports/j1': () => [
+          200,
+          saved ? job({ status: 'saved', recipe_id: 'r-old', draft: null }) : job(),
+        ],
+        'POST /api/imports/j1/save': () => {
+          saved = true;
+          return [409, { detail: 'import j1 was saved already' }];
+        },
+      }),
+    );
+    renderApp('/imports/j1');
+
+    await screen.findByLabelText('Title');
+    fireEvent.click(within(ingredient(2)).getByRole('button', { name: 'Pâte' }));
+    fireEvent.click(within(ingredient(3)).getByRole('button', { name: /^Caster sugar/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
+
+    expect(await screen.findByRole('heading', { name: 'Import saved' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open the recipe' })).toHaveAttribute(
+      'href',
+      '/recipes/r-old',
+    );
+  });
+
+  it('flags another import of the same page', async () => {
+    fakeApi(
+      reviewRoutes(
+        {},
+        job({
+          duplicates: [
+            { id: 'j0', status: 'saved', recipe_id: 'r-old' },
+            { id: 'j2', status: 'review', recipe_id: null },
+          ],
+        }),
+      ),
+    );
+    renderApp('/imports/j1');
+
+    expect(await screen.findByText('Also imported as:')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'the recipe it was saved as' })).toHaveAttribute(
+      'href',
+      '/recipes/r-old',
+    );
+    expect(screen.getByRole('link', { name: 'another import waiting for review' })).toHaveAttribute(
+      'href',
+      '/imports/j2',
+    );
+  });
+
+  it('says why there is no draft, and starts an empty form', async () => {
+    fakeApi(
+      reviewRoutes(
+        {},
+        job({
+          draft: null,
+          draft_problem:
+            'the page has no schema.org Recipe data to read; fill the recipe in by hand beside the original',
+        }),
+      ),
+    );
+    renderApp('/imports/j1');
+
+    expect(await screen.findByLabelText('Title')).toHaveValue('');
+    expect(
+      screen.getByText(
+        'The page has no schema.org Recipe data to read; fill the recipe in by hand beside the original.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('discards only once the cook confirms', async () => {
+    const calls = fakeApi(reviewRoutes({ 'DELETE /api/imports/j1': () => [204, null] }));
+    const confirm = vi
+      .spyOn(window, 'confirm')
+      .mockReturnValueOnce(false)
+      .mockReturnValueOnce(true);
+    const { router } = renderApp('/imports/j1');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard import' }));
+    expect(confirm).toHaveBeenCalledWith(DISCARD_IMPORT_QUESTION);
+    expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Discard import' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/imports'));
+    expect(calls.filter((c) => c.method === 'DELETE')).toHaveLength(1);
+  });
+});
+
+/** An invented shortbread whose steps carry suggested inputs (#46); every line is matched. */
+function shortbread(): Draft {
+  const sugar = (quantity: number, group: string) => ({
+    text: `${quantity} g caster sugar`,
+    quantity_text: `${quantity} g`,
+    quantity,
+    unit: 'g',
+    name: 'caster sugar',
+    ingredient_id: 'i-sugar',
+    group_label: group,
+  });
+  return {
+    title: 'Test shortbread',
+    lines: [
+      {
+        text: '200 g plain flour',
+        quantity_text: '200 g',
+        quantity: 200,
+        unit: 'g',
+        name: 'plain flour',
+        ingredient_id: 'i-flour',
+      },
+      sugar(100, 'Biscuit'),
+      sugar(30, 'Topping'),
+    ],
+    steps: [
+      {
+        text: 'Rub half the flour into the sugar.',
+        suggested_inputs: [{ lines: [0], mention: 'flour', portion: '½', confidence: 'medium' }],
+      },
+      {
+        text: 'Sprinkle with the sugar.',
+        suggested_inputs: [{ lines: [1, 2], mention: 'sugar', confidence: 'low' }],
+      },
+      {
+        text: 'Add the remaining flour.',
+        suggested_inputs: [{ lines: [0], mention: 'flour', confidence: 'medium' }],
+      },
+    ],
+  };
+}
+
+const step = (n: number) => screen.getByRole('listitem', { name: `Step ${n}` });
+
+describe('suggested step inputs', () => {
+  it('uses only the suggestions the cook confirms, sent as the form sends inputs', async () => {
+    const calls = fakeApi(
+      reviewRoutes(
+        { 'POST /api/imports/j1/save': () => [201, savedRecipe()] },
+        job({ draft: shortbread() }),
+      ),
+    );
+    const { router } = renderApp('/imports/j1');
+    await screen.findByLabelText('Title');
+
+    // Nothing is an input yet: each suggestion waits under its step.
+    const first = within(step(1)).getByRole('list', { name: 'Suggested ingredients for step 1' });
+    expect(within(step(1)).getByRole('checkbox', { name: '200 g Plain flour' })).not.toBeChecked();
+    const use = within(first).getByRole('button', {
+      name: 'Use ½ of 200 g Plain flour (named loosely, as “flour”) in step 1',
+    });
+    expect(use).toHaveTextContent('+ ½ of 200 g Plain flour (as “flour”)');
+    fireEvent.click(use);
+    expect(within(step(1)).getByRole('checkbox', { name: '200 g Plain flour' })).toBeChecked();
+    expect(within(step(1)).getByLabelText('How much of 200 g Plain flour')).toHaveValue('½');
+    expect(within(step(1)).queryByRole('list', { name: /^Suggested/ })).toBeNull();
+
+    // A name two lines answer to: the cook picks which.
+    const second = within(step(2)).getByRole('list', { name: 'Suggested ingredients for step 2' });
+    expect(second).toHaveTextContent('“sugar”: which one?');
+    fireEvent.click(
+      within(second).getByRole('button', { name: 'Use 30 g Caster sugar for “sugar” in step 2' }),
+    );
+    expect(within(step(2)).getByRole('checkbox', { name: '30 g Caster sugar' })).toBeChecked();
+    expect(within(step(2)).getByRole('checkbox', { name: '100 g Caster sugar' })).not.toBeChecked();
+
+    // A suggestion dropped is never used.
+    fireEvent.click(
+      within(step(3)).getByRole('button', { name: 'Drop the suggestion “flour” from step 3' }),
+    );
+    expect(within(step(3)).queryByRole('list', { name: /^Suggested/ })).toBeNull();
+    // The step's last chip gone, focus moves to what the step uses, not to the page.
+    await waitFor(() => expect(within(step(3)).getByText('Uses')).toHaveFocus());
+    expect(screen.queryByRole('button', { name: 'Skip all suggestions' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/recipes/r-new'));
+    const save = calls.find((c) => c.path === '/api/imports/j1/save')!;
+    expect((save.body as { steps: object[] }).steps).toEqual([
+      expect.objectContaining({ input_lines: [0], portions: [{ line: 0, text: '½' }] }),
+      expect.objectContaining({ input_lines: [2], portions: [] }),
+      expect.objectContaining({ input_lines: [], portions: [] }),
+    ]);
+  });
+
+  it('skips every suggestion at once, leaving plain-text steps', async () => {
+    const calls = fakeApi(
+      reviewRoutes(
+        { 'POST /api/imports/j1/save': () => [201, savedRecipe()] },
+        job({ draft: shortbread() }),
+      ),
+    );
+    const { router } = renderApp('/imports/j1');
+    await screen.findByLabelText('Title');
+
+    expect(screen.getAllByRole('list', { name: /^Suggested ingredients/ })).toHaveLength(3);
+    fireEvent.click(screen.getByRole('button', { name: 'Skip all suggestions' }));
+    expect(screen.queryAllByRole('list', { name: /^Suggested ingredients/ })).toHaveLength(0);
+    await waitFor(() => expect(screen.getByRole('status')).toHaveFocus());
+    expect(screen.getByRole('status')).toHaveTextContent('Suggestions skipped');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/recipes/r-new'));
+    const save = calls.find((c) => c.path === '/api/imports/j1/save')!;
+    for (const sent of (save.body as { steps: { input_lines: number[] }[] }).steps) {
+      expect(sent.input_lines).toEqual([]);
+    }
+  });
+});

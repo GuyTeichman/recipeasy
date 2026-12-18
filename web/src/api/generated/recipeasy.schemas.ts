@@ -324,6 +324,19 @@ export const ItemSize = {
 } as const;
 
 /**
+ * A catalogue ingredient offered for a line's name that matched none, with how alike the names are.
+ */
+export interface DraftCandidate {
+  ingredient_id: string;
+  /**
+   * 0 to 1; a suggestion, never a match
+   * @minimum 0
+   * @maximum 1
+   */
+  score: number;
+}
+
+/**
  * An ingredient line of a draft: the line as written, and what was read from it (any part may be unset).
  */
 export interface DraftLine {
@@ -341,15 +354,22 @@ export interface DraftLine {
   item_size?: ItemSize | null;
   /** The ingredient as named in the source */
   name?: string | null;
-  /** The catalogue ingredient it matched; null if none */
+  /** The catalogue ingredient it matched; null if none. How sure the match is: `confidence.ingredient` */
   ingredient_id?: string | null;
+  /**
+   * Ingredients to offer when the name matched none (several alike, or only similar), best first
+   * @maxItems 5
+   */
+  candidates?: DraftCandidate[];
+  /** The name proposed for a new ingredient when none matched; never created by itself */
+  new_ingredient_name?: string | null;
   sub_recipe_id?: string | null;
   optional?: boolean;
   prep_note?: string | null;
   /** A part with no entry is high */
   confidence?: Partial<
     Record<
-      'quantity' | 'unit' | 'item_size' | 'name' | 'prep_note' | 'optional',
+      'quantity' | 'unit' | 'item_size' | 'name' | 'prep_note' | 'optional' | 'ingredient',
       'high' | 'medium' | 'low'
     >
   >;
@@ -364,6 +384,54 @@ export const DraftStepTemperatureUnit = {
 } as const;
 
 /**
+ * A fraction of the line the text says it uses ("half the butter"); null: the whole
+ */
+export type DraftSuggestedInputPortion =
+  (typeof DraftSuggestedInputPortion)[keyof typeof DraftSuggestedInputPortion] | null;
+
+export const DraftSuggestedInputPortion = {
+  '½': '½',
+  '⅓': '⅓',
+  '⅔': '⅔',
+  '¼': '¼',
+  '¾': '¾',
+} as const;
+
+/**
+ * `low` for a choice between lines
+ */
+export type DraftSuggestedInputConfidence =
+  (typeof DraftSuggestedInputConfidence)[keyof typeof DraftSuggestedInputConfidence];
+
+export const DraftSuggestedInputConfidence = {
+  high: 'high',
+  medium: 'medium',
+  low: 'low',
+} as const;
+
+/**
+ * A line a step's text seems to use (#46): one line, or two or more to choose between, by index in `lines`.
+ */
+export interface DraftSuggestedInput {
+  /**
+   * Indexes into the draft's `lines`; two or more when the text could mean any one of them
+   * @minItems 1
+   * @maxItems 5
+   * @items.minimum 0
+   */
+  lines: number[];
+  /**
+   * The words of the step that named it
+   * @maxLength 200
+   */
+  mention: string;
+  /** A fraction of the line the text says it uses ("half the butter"); null: the whole */
+  portion?: DraftSuggestedInputPortion;
+  /** `low` for a choice between lines */
+  confidence?: DraftSuggestedInputConfidence;
+}
+
+/**
  * A step of a draft.
  */
 export interface DraftStep {
@@ -376,6 +444,11 @@ export interface DraftStep {
   confidence?: Partial<
     Record<'text' | 'duration_s' | 'temperature' | 'temperature_unit', 'high' | 'medium' | 'low'>
   >;
+  /**
+   * Lines the text seems to use, for the cook to confirm; none is an input until confirmed
+   * @maxItems 100
+   */
+  suggested_inputs?: DraftSuggestedInput[];
 }
 
 /**
@@ -606,6 +679,8 @@ export interface ImportSummaryOut {
   /** The draft's title, else the file name, else the site's host name */
   title: string | null;
   created_at: string;
+  /** How many other imports, saved ones too, have the same original or final URL */
+  duplicates: number;
 }
 
 /**
