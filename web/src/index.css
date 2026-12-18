@@ -2158,3 +2158,70 @@ h3 {
 .raw-draft {
   margin: 0 0 1rem;
 }
+
+/* ---- shopping list ---- */
+
+.recipe-actions,
+.shopping-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: flex-end;
+}
+
+.shopping-list h1 {
+  margin: 0.5rem 0 0.75rem;
+}
+
+.shopping-flagged {
+  margin: 0 0 1rem;
+}
+
+.shopping-items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shopping-item {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.125rem 1rem;
+  justify-content: space-between;
+  padding: 0.625rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.shopping-name {
+  font-weight: 600;
+}
+
+.shopping-amounts {
+  flex: 1 1 12rem;
+  text-align: right;
+}
+
+.shopping-amounts .line-note {
+  display: inline;
+}
+
+.shopping-others {
+  margin: 0.125rem 0 0;
+  padding: 0;
+  font-size: 0.9375rem;
+  list-style: none;
+}
+
+/* A shopping list goes on paper as the list itself: no header, navigation or controls. */
+@media print {
+  .app-header,
+  .shopping-list .recipe-nav,
+  .shopping-list .controls,
+  .shopping-list .no-print {
+    display: none;
+  }
+
+  .shopping-item {
+    break-inside: avoid;
+  }
+}
