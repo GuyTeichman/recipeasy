@@ -31,6 +31,11 @@ export interface ImportedLine {
   text: string;
   /** Not read at all: every part is left for the cook to fill in. */
   unparsed: boolean;
+  /**
+   * The name itself was read with an assumption (a bare count, digits left in it), so a match on it
+   * is no surer than the name, however exact.
+   */
+  nameUnsure: boolean;
   /** The ingredient as the original names it. */
   name: string | null;
   /** The catalogue ingredient the import matched, if any. */
@@ -64,7 +69,6 @@ const RECIPE_PATHS = [
   'tin_size',
   'source',
   'notes',
-  'region',
 ] as const;
 
 /** A line part's form field: the name and the match both concern the ingredient picked. */
@@ -75,7 +79,6 @@ const LINE_PATHS: Record<string, string> = {
   name: 'item',
   ingredient: 'item',
   prep_note: 'prep_note',
-  optional: 'optional',
 };
 const STEP_PATHS: Record<string, string> = {
   text: 'text',
@@ -168,15 +171,16 @@ function importLine(
   const unparsed = line.status === 'unparsed';
   const matchedName = line.ingredient_id ? ingredientNames.get(line.ingredient_id) : undefined;
   const matchedId = matchedName === undefined ? null : (line.ingredient_id ?? null);
-  const item: LineItem | null = line.sub_recipe_id
-    ? { kind: 'recipe', id: line.sub_recipe_id, name: 'Recipe' }
-    : matchedId !== null && matchedName !== undefined
+  const item: LineItem | null =
+    matchedId !== null && matchedName !== undefined
       ? { kind: 'ingredient', id: matchedId, name: matchedName }
       : null;
 
   if (unparsed) {
-    // Nothing was read, so the line as a whole is the cook's to fill in.
-    mark(review.marks, path, 'low');
+    // Nothing was read: the amount and the ingredient are each the cook's to fill in (or, for an
+    // amount the line truly has none of, to mark checked), so neither is saved on the import's word.
+    mark(review.marks, `${path}.quantity_text`, 'low');
+    mark(review.marks, `${path}.item`, 'low');
   } else {
     for (const [part, level] of Object.entries(line.confidence ?? {})) {
       const field = LINE_PATHS[part];
@@ -189,6 +193,7 @@ function importLine(
   review.lines[key] = {
     text: line.text,
     unparsed,
+    nameUnsure: below(line.confidence?.name) !== null,
     name: line.name ?? null,
     matchedId,
     candidates: (line.candidates ?? []).flatMap((candidate) => {
@@ -237,7 +242,6 @@ const TOP_FIELDS: Record<string, (draft: RecipeDraft) => unknown> = {
   tin_size: (d) => d.tinSize,
   source: (d) => d.source,
   notes: (d) => d.notes,
-  region: (d) => [d.region, d.regionInferred],
 };
 const LINE_FIELDS: Record<string, (line: LineDraft) => unknown> = {
   quantity_text: (l) => l.quantityText,
@@ -245,7 +249,6 @@ const LINE_FIELDS: Record<string, (line: LineDraft) => unknown> = {
   item: (l) => l.item?.id ?? null,
   item_size: (l) => l.itemSize,
   prep_note: (l) => l.prepNote,
-  optional: (l) => l.optional,
 };
 const STEP_FIELDS: Record<string, (step: StepDraft) => unknown> = {
   text: (s) => s.text,
@@ -292,8 +295,6 @@ export function activeMarks(
 }
 
 export const NOT_READ_ERROR = 'Not read from the original: fill it in, or mark it checked.';
-export const LINE_NOT_READ_ERROR =
-  'This line was not read: fill it in from the line as written, or mark it checked.';
 
 /**
  * What saving refuses: a field the import could not read (low) is left empty or wrong until the
@@ -303,19 +304,20 @@ export function reviewErrors(active: Record<string, Level>): FieldErrors {
   return Object.fromEntries(
     Object.entries(active)
       .filter(([, level]) => level === 'low')
-      .map(([path]) => [path, path.split('.').length === 2 ? LINE_NOT_READ_ERROR : NOT_READ_ERROR]),
+      .map(([path]) => [path, NOT_READ_ERROR]),
   );
 }
 
-/** What a mark says, in the confidence's own words. */
-export function markText(path: string, level: Level): string {
-  const field = path.split('.')[2];
-  const isLine = path.startsWith('lines.') && field === undefined;
-  if (isLine) return 'Low confidence: this line was not read. Fill it in from the line as written.';
-  if (field === 'item') {
-    return level === 'medium'
-      ? 'Medium confidence: matched loosely, with accents or words such as “chopped” left out. Check it is the right ingredient.'
-      : 'Low confidence: no ingredient matched. Pick one, or create it.';
+/**
+ * What a mark says, in the confidence's own words. `nameUnsure`: the line's name was itself read
+ * with an assumption, so a medium match says that, not that the match was loose.
+ */
+export function markText(path: string, level: Level, nameUnsure = false): string {
+  if (path.split('.')[2] === 'item') {
+    if (level === 'low') return 'Low confidence: no ingredient matched. Pick one, or create it.';
+    return nameUnsure
+      ? 'Medium confidence: the name was read with an assumption (it may still hold part of the amount), so the match may be off. Check it is the right ingredient.'
+      : 'Medium confidence: matched loosely, with accents or words such as “chopped” left out. Check it is the right ingredient.';
   }
   return level === 'medium'
     ? 'Medium confidence: read with an assumption the original does not state. Check it.'
@@ -353,13 +355,11 @@ const FIELD_NAMES: Record<string, string> = {
   tin_size: 'tin size',
   source: 'source',
   notes: 'notes',
-  region: 'region',
   quantity_text: 'amount',
   unit: 'unit',
   item: 'ingredient',
   item_size: 'size',
   prep_note: 'prep note',
-  optional: 'optional',
   text: 'text',
   duration_s: 'time',
   temperature: 'temperature',

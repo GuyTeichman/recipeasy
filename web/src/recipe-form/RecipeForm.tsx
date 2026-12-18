@@ -197,6 +197,22 @@ export function RecipeForm({
   useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
   useEffect(() => onDraftChange?.(draft), [draft, onDraftChange]);
 
+  // An error about a noted input goes with its note: a page's check ("not read: fill it in, or
+  // mark it checked") is answered once the note is gone, so it no longer stands until the next save.
+  const noteKeys = Object.keys(fieldNotes).join('\n');
+  const shownNotes = useRef(noteKeys);
+  useEffect(() => {
+    const now = new Set(noteKeys.split('\n'));
+    const gone = shownNotes.current.split('\n').filter((path) => path !== '' && !now.has(path));
+    shownNotes.current = noteKeys;
+    if (gone.length === 0) return;
+    setErrors((current) =>
+      gone.some((path) => path in current)
+        ? Object.fromEntries(Object.entries(current).filter(([path]) => !gone.includes(path)))
+        : current,
+    );
+  }, [noteKeys]);
+
   // After a move the moved item's button keeps focus; after a failed save the first error gets it.
   useEffect(() => {
     if (focusTarget.current === null) return;
@@ -687,8 +703,6 @@ export function RecipeForm({
                 {errorFor(`${path}.item_size`)}
                 {errorFor(`${path}.group_label`)}
                 {errorFor(`${path}.prep_note`)}
-                {noteFor(`${path}.optional`)}
-                {noteFor(path)}
                 {itemErrors('lines', line.key)}
                 <ItemActions
                   idBase={inputId(path)}

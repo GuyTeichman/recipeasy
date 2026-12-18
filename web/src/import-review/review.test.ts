@@ -4,7 +4,6 @@ import { toRequest, validateDraft } from '../recipe-form/draft';
 import {
   activeMarks,
   externalLink,
-  LINE_NOT_READ_ERROR,
   markLabel,
   markText,
   NOT_READ_ERROR,
@@ -179,9 +178,31 @@ describe('reviewFromImport', () => {
       [`lines.${butter}.item`]: 'medium',
       [`lines.${pate}.item`]: 'low',
       [`lines.${dragonfruit}.item`]: 'low',
-      [`lines.${unparsed}`]: 'low',
+      // Nothing read: the amount and the ingredient are each left to the cook.
+      [`lines.${unparsed}.quantity_text`]: 'low',
+      [`lines.${unparsed}.item`]: 'low',
       [`steps.${bake}.temperature`]: 'low',
     });
+  });
+
+  it('says when a match rests on a name read with an assumption', () => {
+    const { draft, review } = reviewFromImport(
+      {
+        lines: [
+          {
+            text: '2 eggs',
+            name: 'eggs',
+            ingredient_id: 'i-flour',
+            confidence: { name: 'medium', ingredient: 'medium' },
+          },
+        ],
+      },
+      NAMES,
+    );
+    const key = draft.lines[0]!.key;
+    expect(review.marks).toEqual({ [`lines.${key}.item`]: 'medium' });
+    expect(review.lines[key]?.nameUnsure).toBe(true);
+    expect(review.lines[draft.lines[0]!.key]).toMatchObject({ unparsed: false });
   });
 
   it('keeps each line as written, its candidates named, a deleted one left out', () => {
@@ -190,6 +211,7 @@ describe('reviewFromImport', () => {
     expect(pate).toEqual({
       text: '100 g pate',
       unparsed: false,
+      nameUnsure: false,
       name: 'pate',
       matchedId: null,
       candidates: [
@@ -312,21 +334,26 @@ describe('activeMarks and reviewErrors', () => {
     const active = activeMarks(review.marks, initial, current, new Set(['yield_unit']));
     expect(active).toEqual({
       [`lines.${butter!.key}.item`]: 'medium',
-      [`lines.${unparsed!.key}`]: 'low',
+      [`lines.${unparsed!.key}.quantity_text`]: 'low',
+      [`lines.${unparsed!.key}.item`]: 'low',
       [`steps.${initial.steps[1]!.key}.temperature`]: 'low',
     });
   });
 
-  it('counts an edit anywhere on an unread line as filling it in', () => {
+  it('keeps an unread line’s amount marked until the amount itself is filled in', () => {
     const { draft: initial, review } = reviewFromImport(scones(), NAMES);
     const unparsed = initial.lines[4]!;
-    const current = {
+    const edit = (patch: object) => ({
       ...initial,
-      lines: initial.lines.map((l) => (l.key === unparsed.key ? { ...l, quantityText: '2' } : l)),
-    };
-    expect(activeMarks(review.marks, initial, current, new Set())).not.toHaveProperty(
-      `lines.${unparsed.key}`,
-    );
+      lines: initial.lines.map((l) => (l.key === unparsed.key ? { ...l, ...patch } : l)),
+    });
+    const picked = { item: { kind: 'ingredient' as const, id: 'i-flour', name: 'Plain flour' } };
+    expect(
+      activeMarks(review.marks, initial, edit({ ...picked, optional: true }), new Set()),
+    ).toHaveProperty(`lines.${unparsed.key}.quantity_text`, 'low');
+    expect(
+      activeMarks(review.marks, initial, edit({ ...picked, quantityText: '2 cups' }), new Set()),
+    ).not.toHaveProperty(`lines.${unparsed.key}.quantity_text`);
   });
 
   it('refuses to save while a low mark stands, never a medium one', () => {
@@ -334,13 +361,11 @@ describe('activeMarks and reviewErrors', () => {
       reviewErrors({
         yield_unit: 'low',
         work_time_s: 'medium',
-        'lines.k1': 'low',
         'lines.k2.unit': 'low',
         'lines.k3.item': 'medium',
       }),
     ).toEqual({
       yield_unit: NOT_READ_ERROR,
-      'lines.k1': LINE_NOT_READ_ERROR,
       'lines.k2.unit': NOT_READ_ERROR,
     });
   });
@@ -349,7 +374,6 @@ describe('activeMarks and reviewErrors', () => {
     const { draft } = reviewFromImport(scones(), NAMES);
     const flour = draft.lines[0]!.key;
     expect(valueAt(draft, 'work_time_s')).toBe('"15"');
-    expect(valueAt(draft, 'region')).toBe('["us",true]');
     expect(valueAt(draft, `lines.${flour}.item`)).toBe('"i-flour"');
     expect(valueAt(draft, 'lines.missing.unit')).toBeUndefined();
   });
@@ -365,7 +389,9 @@ describe('wording', () => {
     expect(markText('lines.k.item', 'low')).toBe(
       'Low confidence: no ingredient matched. Pick one, or create it.',
     );
-    expect(markText('lines.k', 'low')).toMatch(/^Low confidence: this line was not read/);
+    expect(markText('lines.k.item', 'medium', true)).toMatch(
+      /^Medium confidence: the name was read with an assumption/,
+    );
   });
 
   it('tells a tie from merely similar names', () => {

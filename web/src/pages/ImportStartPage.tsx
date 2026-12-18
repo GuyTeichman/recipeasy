@@ -55,8 +55,8 @@ export function ImportStartPage() {
                 {job.duplicates > 0 && (
                   <span className="flag">
                     {job.duplicates === 1
-                      ? 'Imported once before'
-                      : `Imported ${job.duplicates} times before`}
+                      ? 'Also imported once more'
+                      : `Also imported ${job.duplicates} more times`}
                   </span>
                 )}
               </li>
@@ -146,7 +146,7 @@ function StartImport() {
               placeholder="https://"
               value={url}
               aria-invalid={invalid}
-              aria-describedby={describedBy ?? 'import-url-hint'}
+              aria-describedby={[describedBy, 'import-url-hint'].filter(Boolean).join(' ')}
               onChange={(event) => setUrl(event.target.value)}
             />
             <p id="import-url-hint" className="muted small">

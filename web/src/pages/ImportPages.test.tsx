@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Draft, ImportJobOut, RecipeOut } from '../api/generated/recipeasy.schemas';
-import { LINE_NOT_READ_ERROR, NOT_READ_ERROR } from '../import-review/review';
+import { NOT_READ_ERROR } from '../import-review/review';
 import { fakeApi, type Routes } from '../test/fakeApi';
 import { renderApp } from '../test/render';
 import { UNITS } from '../test/units';
@@ -139,7 +139,7 @@ describe('import start page', () => {
 
     const oatBars = await screen.findByRole('link', { name: 'Test oat bars' });
     expect(oatBars).toHaveAttribute('href', '/imports/j1');
-    expect(oatBars.closest('li')).toHaveTextContent('Web page · 2026-12-01Imported once before');
+    expect(oatBars.closest('li')).toHaveTextContent('Web page · 2026-12-01Also imported once more');
     const untitled = screen.getByRole('link', { name: 'Untitled import' });
     expect(untitled.closest('li')).not.toHaveTextContent('before');
   });
@@ -187,7 +187,7 @@ describe('import start page', () => {
     );
     expect(address).toHaveAttribute('aria-invalid', 'true');
     expect(address).toHaveAccessibleDescription(
-      '10.0.0.1 is not a public address, so it is not fetched.',
+      '10.0.0.1 is not a public address, so it is not fetched. Only the page itself is fetched, never what it links to.',
     );
   });
 
@@ -324,7 +324,7 @@ describe('import review page', () => {
     await screen.findByLabelText('Title');
     const pate = ingredient(2);
     expect(
-      within(pate).getByText(/“pate” is written the same as each of these/),
+      within(pate).getByText(/“pate” matches each of these equally once spelling is set aside/),
     ).toBeInTheDocument();
     const choices = within(pate).getByRole('list', { name: 'Ingredients for “pate”' });
     fireEvent.click(within(choices).getByRole('button', { name: 'Pâté' }));
@@ -409,14 +409,35 @@ describe('import review page', () => {
     await screen.findByLabelText('Title');
     fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
 
-    expect(await screen.findByText(NOT_READ_ERROR)).toBeInTheDocument();
+    const yieldUnit = screen.getByLabelText('Yield unit');
+    await waitFor(() => expect(yieldUnit).toHaveAttribute('aria-invalid', 'true'));
+    expect(yieldUnit).toHaveAccessibleDescription(
+      `${NOT_READ_ERROR} Low confidence: in the original but not read. Fill it in.`,
+    );
+    // An unread line: its amount and its ingredient are each marked, as written beside them.
+    const line = ingredient(1);
+    expect(within(line).getByLabelText('Amount')).toHaveAttribute('aria-invalid', 'true');
     expect(
-      within(ingredient(1)).getByText(new RegExp(LINE_NOT_READ_ERROR.slice(0, 20))),
+      within(line).getByText(
+        'Not read: fill in the amount and the ingredient from the line as written.',
+      ),
     ).toBeInTheDocument();
     expect(calls.some((c) => c.path === '/api/imports/j1/save')).toBe(false);
 
+    // Checking a field answers its error at once, and keeps focus on that field.
     fireEvent.click(screen.getByRole('button', { name: 'Mark yield unit as checked' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Mark line 1 as checked' }));
+    expect(yieldUnit).not.toHaveAttribute('aria-invalid');
+    expect(yieldUnit).toHaveFocus();
+
+    // Picking the ingredient alone leaves the amount to fill in.
+    fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await waitFor(() =>
+      expect(within(ingredient(1)).getByLabelText('Amount')).toHaveAttribute(
+        'aria-invalid',
+        'true',
+      ),
+    );
+    fireEvent.change(within(ingredient(1)).getByLabelText('Amount'), { target: { value: '80 g' } });
     fireEvent.click(screen.getByRole('button', { name: 'Remove line 1' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
     await waitFor(() => expect(calls.some((c) => c.path === '/api/imports/j1/save')).toBe(true));
@@ -493,7 +514,7 @@ describe('import review page', () => {
     );
     renderApp('/imports/j1');
 
-    expect(await screen.findByText('This was imported before:')).toBeInTheDocument();
+    expect(await screen.findByText('Also imported as:')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'the recipe it was saved as' })).toHaveAttribute(
       'href',
       '/recipes/r-old',

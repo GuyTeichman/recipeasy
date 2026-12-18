@@ -125,14 +125,20 @@ function ImportReview({
   const active = activeMarks(review.marks, initial, current, checked);
   const notes: Record<string, FieldNote> = {};
   for (const [path, level] of Object.entries(active)) {
+    const [section, key = ''] = path.split('.');
+    const nameUnsure = section === 'lines' && (review.lines[key]?.nameUnsure ?? false);
     notes[path] = {
-      text: markText(path, level),
+      text: markText(path, level, nameUnsure),
       action: (
         <button
           type="button"
           className="link-button"
           aria-label={`Mark ${markLabel(path, current)} as checked`}
-          onClick={() => setChecked((was) => new Set([...was, path]))}
+          onClick={() => {
+            setChecked((was) => new Set([...was, path]));
+            // The button goes with its note: focus moves to the input the note was about.
+            focusInput(path);
+          }}
         >
           Mark as checked
         </button>
@@ -146,12 +152,7 @@ function ImportReview({
     current.regionInferred &&
     review.regionClues.length > 0
   ) {
-    const clues = `Inferred by the import from: ${review.regionClues.join(', ')}.`;
-    const marked = active.region;
-    notes.region = {
-      ...notes.region,
-      text: marked ? `${clues} ${markText('region', marked)}` : clues,
-    };
+    notes.region = { text: `Inferred by the import from: ${review.regionClues.join(', ')}.` };
   }
 
   const onSubmit = async (body: RecipeReplace) => {
@@ -165,13 +166,14 @@ function ImportReview({
       }
       throw error;
     }
-    await queryClient.invalidateQueries();
     allowLeaving();
     const state: SavedState = {
       recipeId: saved.id,
       overused: saved.warnings.filter((flag) => flag.reason === 'portion_overused'),
     };
+    // Leave first: refreshed now, this import would read as saved and replace the page mid-way.
     navigate(`/recipes/${saved.id}`, { state });
+    void queryClient.invalidateQueries();
   };
 
   const discard = async () => {
@@ -255,12 +257,21 @@ function ImportReview({
   );
 }
 
+/** Focus the input a form path names (the recipe form's ids), or the button beside a picked item. */
+function focusInput(path: string) {
+  const element = document.getElementById(`f-${path.replace(/\./g, '-')}`);
+  const target = element?.matches('input, select, textarea')
+    ? element
+    : element?.parentElement?.querySelector<HTMLElement>('button, input');
+  target?.focus();
+}
+
 /** Other imports of the same original or page: flagged, never refused. */
 function Duplicates({ job }: { job: ImportJobOut }) {
   if (job.duplicates.length === 0) return null;
   return (
     <div className="save-notice">
-      <p>This was imported before:</p>
+      <p>Also imported as:</p>
       <ul>
         {job.duplicates.map((other) => (
           <li key={other.id}>
@@ -366,12 +377,15 @@ function LineMatch({
       </p>
       {line.item === null ? (
         <>
-          {imported.unparsed ? null : imported.candidates.length === 0 ? (
+          {imported.unparsed ? (
+            <p>Not read: fill in the amount and the ingredient from the line as written.</p>
+          ) : imported.candidates.length === 0 ? (
             <p className="muted">No ingredient in the catalogue by that name, or one like it.</p>
           ) : tied(imported.candidates) ? (
             <p>
-              Once case, accents, punctuation and plurals are set aside, “{name}” is written the
-              same as each of these, so none was picked for you:
+              “{name}” matches each of these equally once spelling is set aside (case, accents,
+              punctuation, plurals, or words such as “chopped” or “large”), so none was picked for
+              you:
             </p>
           ) : (
             <p>No ingredient by that name. Similar ones, most alike first:</p>
@@ -388,7 +402,7 @@ function LineMatch({
                   >
                     {candidate.name}
                     {candidate.score < 1 && (
-                      <span className="muted"> · {Math.round(candidate.score * 100)}% alike</span>
+                      <span className="muted"> · {Math.floor(candidate.score * 100)}% alike</span>
                     )}
                   </button>
                 </li>
