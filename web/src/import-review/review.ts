@@ -276,8 +276,9 @@ export function confirmedInputs(
 }
 
 /**
- * A step's suggestions still to show: each without the lines removed since, and none that is
- * settled, because one of its lines is already an input of the step (confirmed, or ticked by hand).
+ * A step's suggestions still to show: each without its lines that are settled (removed since, or
+ * already an input of the step, confirmed or ticked by hand), and none with no line left. A
+ * choice keeps its other lines: "the sugar" may still mean the one not yet used.
  */
 export function openSuggestions(
   suggestions: Readonly<Record<string, StepSuggestion[]>>,
@@ -288,8 +289,9 @@ export function openSuggestions(
   if (step === undefined) return [];
   const lineKeys = new Set(draft.lines.map((line) => line.key));
   return (suggestions[stepKey] ?? []).flatMap((suggestion) => {
-    if (suggestion.lineKeys.some((key) => step.inputLineKeys.includes(key))) return [];
-    const kept = suggestion.lineKeys.filter((key) => lineKeys.has(key));
+    const kept = suggestion.lineKeys.filter(
+      (key) => lineKeys.has(key) && !step.inputLineKeys.includes(key),
+    );
     return kept.length === 0 ? [] : [{ ...suggestion, lineKeys: kept }];
   });
 }

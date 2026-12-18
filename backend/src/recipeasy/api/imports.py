@@ -414,7 +414,11 @@ def _extract_page(conn: Connection, job_id: str, page: FetchedPage) -> None:
         imports_repo.attach_problem(conn, job_id, NO_RECIPE_DATA)
         return
     log.info('import %s: schema.org Recipe with %d lines, %d steps', job_id, len(draft['lines']), len(draft['steps']))
-    catalogue = catalogue_repo.catalogue_entries(conn)
+    try:
+        catalogue = catalogue_repo.catalogue_entries(conn)
+    except Exception:  # noqa: BLE001 - reading the catalogue may never cost the cook the draft
+        log.exception('import %s: reading the catalogue failed', job_id)
+        catalogue = []
     draft = _match_ingredients(job_id, draft, catalogue)
     imports_repo.attach_extraction(conn, job_id, _suggest_step_inputs(job_id, draft, catalogue))
 

@@ -568,13 +568,18 @@ describe('suggested step inputs', () => {
     expect(openSuggestions(review.suggestions, confirmed, rub!.key).map((s) => s.mention)).toEqual([
       'oats',
     ]);
-    // A choice loses a removed line; once one of its lines is an input, the choice is made.
+    // A choice loses a removed line, and a line already an input (the other may still be meant).
+    const white = draft.lines[2]!.key;
     const removed = removeLine(draft, brown);
     expect(openSuggestions(review.suggestions, removed, stir!.key)).toEqual([
-      expect.objectContaining({ lineKeys: [draft.lines[2]!.key] }),
+      expect.objectContaining({ lineKeys: [white] }),
     ]);
-    const chosen = confirmSuggestion(draft, stir!.key, brown, null);
-    expect(openSuggestions(review.suggestions, chosen, stir!.key)).toEqual([]);
+    const ticked = confirmSuggestion(draft, stir!.key, brown, null);
+    expect(openSuggestions(review.suggestions, ticked, stir!.key)).toEqual([
+      expect.objectContaining({ lineKeys: [white] }),
+    ]);
+    const both = confirmSuggestion(ticked, stir!.key, white, null);
+    expect(openSuggestions(review.suggestions, both, stir!.key)).toEqual([]);
   });
 
   it('leaves out a suggestion naming a line the draft does not have', () => {

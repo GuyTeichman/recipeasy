@@ -808,6 +808,20 @@ def test_a_pages_steps_get_suggested_inputs_for_the_cook_to_confirm(app, client)
     assert step['portions'][step['input_line_ids'][0]]['text'] == '½'
 
 
+def test_a_catalogue_that_cannot_be_read_keeps_the_draft_unmatched(app, client, monkeypatch):
+    def fails(conn):
+        raise sqlite3.OperationalError('database is locked')
+
+    monkeypatch.setattr(imports_api.catalogue_repo, 'catalogue_entries', fails)
+    app.state.fetch_page = fake_fetch(handler=sponge_site)
+    response = client.post('/api/imports/url', json={'url': 'https://example.com/sponge'})
+    assert response.status_code == 201, response.text
+    job = response.json()
+    assert [line['ingredient_id'] for line in job['draft']['lines']] == [None] * 4
+    # Lines are still named by their parsed names, so the steps still get suggestions.
+    assert job['draft']['steps'][0]['suggested_inputs'][0]['lines'] == [0]
+
+
 def test_a_draft_whose_suggestions_fail_keeps_its_matches(app, client, monkeypatch):
     def fails(draft, catalogue):
         raise RuntimeError('boom')

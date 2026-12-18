@@ -622,7 +622,9 @@ describe('suggested step inputs', () => {
     // Nothing is an input yet: each suggestion waits under its step.
     const first = within(step(1)).getByRole('list', { name: 'Suggested ingredients for step 1' });
     expect(within(step(1)).getByRole('checkbox', { name: '200 g Plain flour' })).not.toBeChecked();
-    const use = within(first).getByRole('button', { name: 'Use ½ of 200 g Plain flour in step 1' });
+    const use = within(first).getByRole('button', {
+      name: 'Use ½ of 200 g Plain flour (named loosely, as “flour”) in step 1',
+    });
     expect(use).toHaveTextContent('+ ½ of 200 g Plain flour (as “flour”)');
     fireEvent.click(use);
     expect(within(step(1)).getByRole('checkbox', { name: '200 g Plain flour' })).toBeChecked();
@@ -633,7 +635,7 @@ describe('suggested step inputs', () => {
     const second = within(step(2)).getByRole('list', { name: 'Suggested ingredients for step 2' });
     expect(second).toHaveTextContent('“sugar”: which one?');
     fireEvent.click(
-      within(second).getByRole('button', { name: 'Use 30 g Caster sugar in step 2' }),
+      within(second).getByRole('button', { name: 'Use 30 g Caster sugar for “sugar” in step 2' }),
     );
     expect(within(step(2)).getByRole('checkbox', { name: '30 g Caster sugar' })).toBeChecked();
     expect(within(step(2)).getByRole('checkbox', { name: '100 g Caster sugar' })).not.toBeChecked();
@@ -643,6 +645,8 @@ describe('suggested step inputs', () => {
       within(step(3)).getByRole('button', { name: 'Drop the suggestion “flour” from step 3' }),
     );
     expect(within(step(3)).queryByRole('list', { name: /^Suggested/ })).toBeNull();
+    // The step's last chip gone, focus moves to what the step uses, not to the page.
+    await waitFor(() => expect(within(step(3)).getByText('Uses')).toHaveFocus());
     expect(screen.queryByRole('button', { name: 'Skip all suggestions' })).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
@@ -668,6 +672,8 @@ describe('suggested step inputs', () => {
     expect(screen.getAllByRole('list', { name: /^Suggested ingredients/ })).toHaveLength(3);
     fireEvent.click(screen.getByRole('button', { name: 'Skip all suggestions' }));
     expect(screen.queryAllByRole('list', { name: /^Suggested ingredients/ })).toHaveLength(0);
+    await waitFor(() => expect(screen.getByRole('status')).toHaveFocus());
+    expect(screen.getByRole('status')).toHaveTextContent('Suggestions skipped');
 
     fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/recipes/r-new'));

@@ -122,6 +122,7 @@ function ImportReview({
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
   // The step inputs suggested from each step's text, less those the cook removed or skipped (#46).
   const [suggestions, setSuggestions] = useState(review.suggestions);
+  const [skipped, setSkipped] = useState(false);
   const anySuggestion = current.steps.some(
     (step) => openSuggestions(suggestions, current, step.key).length > 0,
   );
@@ -254,14 +255,14 @@ function ImportReview({
               ) : null;
             }}
             sectionNotes={{
-              steps: anySuggestion && (
-                <p className="suggestions-note">
-                  Under each step are the ingredients its text seems to use. None is used until you
-                  confirm it: tap one to use it, or × to drop it.{' '}
-                  <button type="button" className="link-button" onClick={() => setSuggestions({})}>
-                    Skip all suggestions
-                  </button>
-                </p>
+              steps: (anySuggestion || skipped) && (
+                <SuggestionsNote
+                  skipped={skipped}
+                  skip={() => {
+                    setSuggestions({});
+                    setSkipped(true);
+                  }}
+                />
               ),
             }}
             stepHint={(step, stepNumber, { change, lineLabel }) => (
@@ -274,7 +275,10 @@ function ImportReview({
                   const name = picked ? null : review.lines[lineKey]?.name;
                   return name ? `${lineLabel(lineKey)} ${name}` : lineLabel(lineKey);
                 }}
-                confirm={(lineKey, portion) => change(confirmedInputs(step, lineKey, portion))}
+                confirm={(key, lineKey, portion) => {
+                  change(confirmedInputs(step, lineKey, portion));
+                  dropSuggestion(step.key, key); // a choice is made once one of its lines is picked
+                }}
                 drop={(key) => dropSuggestion(step.key, key)}
               />
             )}
@@ -482,38 +486,49 @@ function StepSuggestions({
   stepNumber: number;
   suggestions: StepSuggestion[];
   lineLabel: (lineKey: string) => string;
-  confirm: (lineKey: string, portion: string | null) => void;
+  confirm: (key: string, lineKey: string, portion: string | null) => void;
   drop: (key: string) => void;
 }) {
-  // A tapped chip goes: focus moves to the next one left, rather than to the page.
-  const list = useRef<HTMLUListElement>(null);
+  // A tapped chip goes: focus moves to the next one left, else to the step's "Uses" list (where a
+  // confirmed line now is), never to the page. The wrapper stays, empty, to find the step by.
+  const wrapper = useRef<HTMLDivElement>(null);
   const acted = useRef(false);
   useEffect(() => {
     if (!acted.current) return;
     acted.current = false;
-    list.current?.querySelector('button')?.focus();
+    const next =
+      wrapper.current?.querySelector('button') ??
+      wrapper.current?.closest('li')?.querySelector('summary');
+    next?.focus();
   });
-  if (suggestions.length === 0) return null;
   const act = (action: () => void) => () => {
     acted.current = true;
     action();
   };
   const amount = (portion: string | null, name: string) =>
     portion === null ? name : `${portion} of ${name}`;
+  if (suggestions.length === 0) return <div ref={wrapper} hidden />;
   return (
-    <div className="step-suggestions">
+    <div ref={wrapper} className="step-suggestions">
       <p className="muted small">Suggested from the text:</p>
-      <ul ref={list} className="chips" aria-label={`Suggested ingredients for step ${stepNumber}`}>
+      <ul className="chips" aria-label={`Suggested ingredients for step ${stepNumber}`}>
         {suggestions.map((suggestion) => {
           const { key, lineKeys, mention, portion, confidence } = suggestion;
           const only = lineKeys.length === 1 ? lineKeys[0] : undefined;
+          // What a sighted cook reads on the chip, spoken too: how loosely it was named.
+          const how =
+            confidence === 'medium'
+              ? ` (named loosely, as “${mention}”)`
+              : confidence === 'low'
+                ? ` for “${mention}”`
+                : '';
           const use = (lineKey: string) => (
             <button
               key={lineKey}
               type="button"
               className="chip-use"
-              aria-label={`Use ${amount(portion, lineLabel(lineKey))} in step ${stepNumber}`}
-              onClick={act(() => confirm(lineKey, portion))}
+              aria-label={`Use ${amount(portion, lineLabel(lineKey))}${how} in step ${stepNumber}`}
+              onClick={act(() => confirm(key, lineKey, portion))}
             >
               + {amount(portion, lineLabel(lineKey))}
               {confidence === 'medium' && <span className="muted"> (as “{mention}”)</span>}
@@ -542,6 +557,30 @@ function StepSuggestions({
         })}
       </ul>
     </div>
+  );
+}
+
+/**
+ * The Method section's note on suggested inputs, with "Skip all suggestions". Once skipped, it says
+ * so, and takes the focus from the button that is gone.
+ */
+function SuggestionsNote({ skipped, skip }: { skipped: boolean; skip: () => void }) {
+  const status = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (skipped) status.current?.focus();
+  }, [skipped]);
+  return skipped ? (
+    <p ref={status} tabIndex={-1} role="status" className="suggestions-note">
+      Suggestions skipped: each step uses only what you tick under Uses.
+    </p>
+  ) : (
+    <p className="suggestions-note">
+      Under each step are the ingredients its text seems to use. None is used until you confirm it:
+      tap one to use it, or × to drop it.{' '}
+      <button type="button" className="link-button" onClick={skip}>
+        Skip all suggestions
+      </button>
+    </p>
   );
 }
 

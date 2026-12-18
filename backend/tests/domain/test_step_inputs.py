@@ -240,3 +240,66 @@ def test_hostile_long_steps_are_suggested_in_bounded_time():
     started = time.perf_counter()
     suggest_step_inputs(draft, CATALOGUE)
     assert time.perf_counter() - started < 3
+
+
+# ---- from review ----
+
+
+def test_a_case_fold_look_alike_in_a_fraction_is_no_portion_and_no_crash():
+    # "ſ" (long s) case-folds to "s"; it is not a fraction the text clearly says.
+    assert suggest(SPONGE, 'Add two thirdſ of the butter.') == [s([0], 'butter')]
+
+
+@pytest.mark.parametrize(
+    ('text', 'portion'),
+    [
+        ('Add two-thirds of the butter.', '⅔'),
+        ('Add three-quarters of the butter.', '¾'),
+        ('Add one-third of the butter.', '⅓'),
+        ('Add 1⁄2 of the butter.', '½'),  # with the fraction slash
+    ],
+)
+def test_hyphenated_fractions_and_the_fraction_slash_are_portions(text, portion):
+    assert suggest(SPONGE, text) == [s([0], 'butter', portion)]
+
+
+@pytest.mark.parametrize(
+    ('lines', 'text'),
+    [
+        ([line('lemons'), line('orange juice')], 'Squeeze the lemon juice.'),
+        ([line('cocoa'), line('baking powder')], 'Add the cocoa powder.'),
+        ([line('orange juice')], 'Add the lime juice.'),
+        ([line('brown sugar'), line('white sugar')], 'Add the caster sugar.'),
+    ],
+)
+def test_a_last_word_after_another_word_of_a_name_is_not_that_line(lines, text):
+    found = suggest(lines, text)
+    names = [lines[i]['name'] for sg in found for i in sg.lines]
+    assert 'orange juice' not in names and 'baking powder' not in names
+    assert 'brown sugar' not in names and 'white sugar' not in names
+
+
+def test_a_last_word_after_a_determiner_amount_or_sentence_start_still_names_the_line():
+    lines = [line('self-raising flour')]
+    for text in ('Fold in the flour.', 'Fold in flour.', 'Add 100 g flour.', 'Sift and add the sifted flour.'):
+        assert suggest(lines, text) == [s([0], 'flour', confidence='medium')], text
+
+
+def test_a_line_used_again_through_a_shared_name_loses_its_portion():
+    lines = [line('brown sugar'), line('white sugar')]
+    assert suggest(lines, 'Beat in half the brown sugar, then the remaining sugar.') == [
+        s([0], 'brown sugar'),
+        s([0, 1], 'sugar', None, 'low'),
+    ]
+
+
+@pytest.mark.parametrize(
+    ('text', 'expected'),
+    [
+        ('Add the eggs a little at a time.', [s([2], 'eggs')]),
+        ('Add the eggs an hour later.', [s([2], 'eggs')]),
+        ('For the topping: butter and eggs.', [s([0], 'butter'), s([2], 'eggs')]),
+    ],
+)
+def test_a_name_after_a_determiner_or_a_colon_is_not_read_as_a_verb(text, expected):
+    assert suggest(SPONGE, text) == expected
