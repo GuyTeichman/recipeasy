@@ -12,7 +12,7 @@ import pytest
 
 from recipeasy.domain.catalogue import Ingredient, IngredientCategory, Tag
 from recipeasy.domain.derived_tags import FLAG_KEYS, TAG_KEYS
-from recipeasy.domain.patch import AddTag, RemoveLine, ReplaceStep, RescaleLine, StepBody
+from recipeasy.domain.patch import AddLine, AddTag, RemoveLine, ReplaceStep, RescaleLine, StepBody
 from recipeasy.domain.recipe import IngredientLine, Recipe, Step
 from recipeasy.domain.variant import Variant
 from recipeasy.repositories import catalogue, resolved, search
@@ -41,9 +41,9 @@ def grams(item: Ingredient, quantity=100, **fields) -> IngredientLine:
     )
 
 
-def batches(sub: Recipe, count=1) -> IngredientLine:
+def batches(sub: Recipe, count=1, **fields) -> IngredientLine:
     return IngredientLine(
-        id=new_id(), position=0, quantity_text=f'{count}', quantity=count, unit='x', sub_recipe_id=sub.id
+        id=new_id(), position=0, quantity_text=f'{count}', quantity=count, unit='x', sub_recipe_id=sub.id, **fields
     )
 
 
@@ -399,3 +399,125 @@ def test_a_recipe_with_nothing_written_down_passes_no_exclusion(conn):
     assert filtered(conn) == [('Birthday cake', None), ('Cake stand', None), ('Shortbread', None)]
     assert filtered(conn, exclude_ingredients=(nuts.id,)) == [('Shortbread', None)]
     assert filtered(conn, exclude_categories=(category.id,)) == [('Shortbread', None)]
+
+
+# ---- exclusions need the whole tree's contents known (#132) ----
+
+
+def contents_complete(conn) -> dict[tuple[str, str | None], int]:
+    """Every row's stored `contents_complete`, by (title, variant name)."""
+    return {
+        (row['title'], row['variant_name']): row['contents_complete']
+        for row in conn.execute('SELECT title, variant_name, contents_complete FROM resolved_recipe')
+    }
+
+
+def test_lines_beside_an_empty_sub_recipe_pass_no_exclusion_until_it_is_written(conn):
+    flour, butter = (
+        classified(conn, 'Test tart flour', 'gluten'),
+        classified(conn, 'Test tart butter', 'dairy', 'animal_derived'),
+    )
+    hazelnuts = classified(conn, 'Test tart hazelnuts', 'tree_nut')
+    nuts = catalogue.create_category(conn, IngredientCategory(new_id(), 'Test tart nuts'))
+    filling = create(conn, 'Filling')
+    tart = create(conn, 'Fruit tart', [grams(flour, 200), grams(butter), batches(filling)])
+    jam_line = grams(classified(conn, 'Test apricot jam'), 150)
+    create_variant(
+        conn,
+        tart,
+        'Apricot',
+        [
+            AddLine.model_validate(
+                {
+                    'op': 'add_line',
+                    'after_line_id': None,
+                    'line': {
+                        'id': new_id(),
+                        'quantity_text': '150 g',
+                        'quantity': 150,
+                        'unit': 'g',
+                        'ingredient_id': jam_line.ingredient_id,
+                    },
+                }
+            )
+        ],
+    )
+
+    # Filling holds nothing written down, so what the tart holds is not fully known: even the variant that adds jam
+    # to the tart itself still uses the empty Filling.
+    assert contents_complete(conn) == {('Filling', None): 0, ('Fruit tart', None): 0, ('Fruit tart', 'Apricot'): 0}
+    assert filtered(conn, exclude_ingredients=(hazelnuts.id,)) == []
+    assert filtered(conn, exclude_categories=(nuts.id,)) == []
+    # An inclusion still sees what is written down.
+    assert filtered(conn, ingredients=(flour.id,)) == [('Fruit tart', None), ('Fruit tart', 'Apricot')]
+
+    update(conn, filling, lines=(jam_line,))
+
+    assert contents_complete(conn) == {('Filling', None): 1, ('Fruit tart', None): 1, ('Fruit tart', 'Apricot'): 1}
+    every = [('Filling', None), ('Fruit tart', None), ('Fruit tart', 'Apricot')]
+    assert filtered(conn, exclude_ingredients=(hazelnuts.id,)) == every
+    assert filtered(conn, exclude_categories=(nuts.id,)) == every
+
+
+def test_an_empty_optional_sub_recipe_still_leaves_the_contents_unknown(conn):
+    # "Without hazelnuts" is at least as strict as tree-nut free, which an empty optional sub-recipe caps at unknown.
+    hazelnuts = classified(conn, 'Test topping hazelnuts', 'tree_nut')
+    topping = create(conn, 'Topping')
+    create(conn, 'Plain sponge', [grams(classified(conn, 'Test sponge flour')), batches(topping, optional=True)])
+    assert contents_complete(conn)[('Plain sponge', None)] == 0
+    assert filtered(conn, exclude_ingredients=(hazelnuts.id,)) == []
+
+
+def test_complete_and_incomplete_rows_across_the_ways_contents_go_missing(conn):
+    flour, butter = (
+        classified(conn, 'Test pound flour'),
+        classified(conn, 'Test pound butter', 'dairy', 'animal_derived'),
+    )
+    sugar, eggs = classified(conn, 'Test pound sugar'), classified(conn, 'Test pound eggs', 'egg', 'animal_derived')
+    icing = classified(conn, 'Test icing sugar')
+    hazelnuts = classified(conn, 'Test layer hazelnuts', 'tree_nut')
+    pound = create(conn, 'Pound cake', [grams(flour), grams(butter), grams(sugar), grams(eggs)])
+    cream = create(conn, 'Buttercream', [grams(butter), grams(icing)])
+    create(conn, 'Layer cake', [batches(pound, 2), batches(cream)])
+    create(conn, 'Blank card')  # no lines
+    bare = create(conn, 'Bare base', [grams(sugar)])
+    create_variant(conn, bare, 'Nothing left', [RemoveLine(op='remove_line', line_id=bare.lines[0].id)])
+    sugar_line = grams(sugar, 50)
+    biscuit = create(conn, 'Biscuit', [sugar_line, grams(flour)])
+    create_variant(conn, biscuit, 'Half sugar', [RescaleLine(op='rescale_line', line_id=sugar_line.id, factor=0.5)])
+    update(conn, biscuit, lines=(biscuit.lines[1],))  # the rescale is stale: the variant needs review
+    chain = [create(conn, 'Level 17', [grams(sugar, 10)])]
+    for level in range(16, -1, -1):  # 18 deep: the top is beyond the depth limit, so unresolvable
+        chain.append(create(conn, f'Level {level}', [batches(chain[-1])]))
+
+    stored = contents_complete(conn)
+    assert {name: stored[name] for name in stored if not name[0].startswith('Level')} == {
+        ('Pound cake', None): 1,
+        ('Buttercream', None): 1,
+        ('Layer cake', None): 1,
+        ('Blank card', None): 0,
+        ('Bare base', None): 1,
+        ('Bare base', 'Nothing left'): 0,  # every line removed
+        ('Biscuit', None): 1,
+        ('Biscuit', 'Half sugar'): 1,  # its lines are complete; only its derived tags are hidden
+    }
+    assert stored[('Level 0', None)] == 0  # unresolvable
+    hidden = conn.execute(
+        "SELECT derived_tags_hidden FROM resolved_recipe WHERE variant_name = 'Half sugar'"
+    ).fetchone()[0]
+    assert hidden == 1
+
+    passing = filtered(conn, exclude_ingredients=(hazelnuts.id,))
+    for name in (('Pound cake', None), ('Buttercream', None), ('Layer cake', None), ('Biscuit', None)):
+        assert name in passing, name
+    for name in (('Blank card', None), ('Bare base', 'Nothing left'), ('Biscuit', 'Half sugar'), ('Level 0', None)):
+        assert name not in passing, name
+
+    # A complete row always holds an ingredient: the leaves of a finite tree with lines are ingredient lines.
+    assert (
+        conn.execute(
+            'SELECT count(*) FROM resolved_recipe r WHERE contents_complete = 1 '
+            'AND NOT EXISTS (SELECT 1 FROM resolved_ingredient WHERE resolved_id = r.id)'
+        ).fetchone()[0]
+        == 0
+    )

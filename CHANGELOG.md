@@ -52,4 +52,5 @@ All notable changes to this project are documented here. The format follows
 - The recipe view shows quantities in metric weight until you choose other units; a line that cannot be converted still shows as entered with a note, and a choice you made before is kept. `GET /api/recipes/{id}/view` likewise defaults `units` to `metric_weight`.
 
 ### Fixed
+- Search: a "without …" ingredient or category filter now also leaves out a recipe whose sub-recipe has nothing written down yet, even beside real lines, since what that recipe holds is not fully known; it was let through before. The search rows are rebuilt once on the first start after upgrading.
 - A request whose JSON holds a lone surrogate (an escape such as `"\ud800"` with no partner) is refused with a 422 on the field that holds it, on every route, instead of failing with a 500. Validation errors that echo such text back now escape it rather than fail.
