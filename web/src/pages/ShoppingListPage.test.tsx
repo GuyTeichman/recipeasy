@@ -1,0 +1,125 @@
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cakeList } from '../shopping/fixtures';
+import { renderApp, requestedUrls, stubApi } from '../test/render';
+
+beforeEach(() => {
+  localStorage.clear();
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('shopping list', () => {
+  it('asks for the list at the scale in the URL and the remembered units', async () => {
+    const fetchMock = stubApi(() => [200, cakeList()]);
+    renderApp('/recipes/r1/shopping-list?factor=1.5');
+
+    expect(
+      await screen.findByRole('heading', { name: 'Shopping list: Sample layer cake', level: 1 }),
+    ).toBeInTheDocument();
+    const [url] = requestedUrls(fetchMock);
+    expect(url!.pathname).toBe('/api/recipes/r1/shopping-list');
+    expect(Object.fromEntries(url!.searchParams)).toEqual({
+      factor: '1.5',
+      units: 'metric_weight',
+    });
+    expect(screen.getByRole('link', { name: 'Back to the recipe' })).toHaveAttribute(
+      'href',
+      '/recipes/r1?factor=1.5',
+    );
+  });
+
+  it('lists every item with its totals, and what was not added up beside them', async () => {
+    stubApi(() => [200, cakeList()]);
+    renderApp('/recipes/r1/shopping-list');
+
+    const items = await screen.findAllByRole('listitem');
+    const egg = items.find((li) => li.textContent?.startsWith('Egg'))!;
+    expect(egg).toHaveTextContent('up to 6 large (300 g)');
+    const milk = items.find((li) => li.textContent?.startsWith('Sample milk'))!;
+    expect(milk).toHaveTextContent('100 g + 3 tbsp No density recorded: shown as entered');
+    const lemon = items.find((li) => li.textContent?.startsWith('Sample lemon'))!;
+    expect(within(lemon).getByRole('list', { name: 'Not added up' })).toHaveTextContent(
+      '2 (Sample tart: no weight per item recorded, so it is not added up)',
+    );
+    const nuts = items.find((li) => li.textContent?.startsWith('Sample hazelnuts'))!;
+    expect(nuts).toHaveTextContent('40 g');
+    expect(nuts).toHaveTextContent('Optional: 100 g+ 150 g (Sample praline');
+    expect(screen.getByRole('region', { name: 'Needs checking' })).toHaveTextContent(
+      'Sample mystery sauce: it has no ingredients listed, so what it needs is unknown',
+    );
+  });
+
+  it("lists a variant's own list, titled with its name", async () => {
+    const fetchMock = stubApi(() => [
+      200,
+      { ...cakeList(), variant: { id: 'v1', name: 'Vegan', status: 'ok' } },
+    ]);
+    renderApp('/recipes/r1/variants/v1/shopping-list');
+
+    expect(
+      await screen.findByRole('heading', { name: 'Shopping list: Sample layer cake · Vegan' }),
+    ).toBeInTheDocument();
+    expect(requestedUrls(fetchMock).map((url) => url.pathname)).toEqual([
+      '/api/recipes/r1/variants/v1/shopping-list',
+    ]);
+    expect(screen.getByRole('link', { name: 'Back to the recipe' })).toHaveAttribute(
+      'href',
+      '/recipes/r1/variants/v1',
+    );
+  });
+
+  it('copies the list as plain text, and prints it', async () => {
+    stubApi(() => [200, cakeList()]);
+    const writeText = vi.fn<(text: string) => Promise<void>>(async () => {});
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    const print = vi.spyOn(window, 'print').mockImplementation(() => {});
+    renderApp('/recipes/r1/shopping-list?factor=1.5');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Copy as text' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Copied.');
+    const [text] = writeText.mock.calls[0]!;
+    expect(text.split('\n').slice(0, 4)).toEqual([
+      'Shopping list: Sample layer cake (1.5×)',
+      '',
+      '- Egg: up to 6 large (300 g)',
+      '- Sample butter: 563 g',
+    ]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Print' }));
+    expect(print).toHaveBeenCalledOnce();
+  });
+
+  it('says so when copying is refused', async () => {
+    stubApi(() => [200, cakeList()]);
+    const writeText = vi.fn<(text: string) => Promise<void>>(async () => {
+      throw new Error('denied');
+    });
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    renderApp('/recipes/r1/shopping-list');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Copy as text' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent(/could not copy/i);
+  });
+
+  it('asks again in other units', async () => {
+    const fetchMock = stubApi(() => [200, cakeList()]);
+    renderApp('/recipes/r1/shopping-list');
+
+    fireEvent.click(await screen.findByRole('radio', { name: 'As entered' }));
+
+    await waitFor(() =>
+      expect(requestedUrls(fetchMock).at(-1)!.searchParams.get('units')).toBe('as_entered'),
+    );
+  });
+
+  it('says when the recipe does not exist', async () => {
+    stubApi(() => [404, { detail: 'not found' }]);
+    renderApp('/recipes/nope/shopping-list');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Recipe not found.');
+  });
+});

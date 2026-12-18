@@ -2327,6 +2327,265 @@
         }
       }
     },
+    "/api/recipes/{recipe_id}/shopping-list": {
+      "get": {
+        "tags": [
+          "recipes"
+        ],
+        "summary": "Get Shopping List",
+        "description": "The recipe's shopping list, scaled by `factor` or to a target yield (not both), in `units`.\n\nEvery sub-recipe is followed with the variant its line names. 409 as for the recipe view.",
+        "operationId": "get_shopping_list",
+        "parameters": [
+          {
+            "name": "recipe_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Recipe Id"
+            }
+          },
+          {
+            "name": "factor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "maximum": 1000.0,
+                  "minimum": 0.001
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Factor"
+            }
+          },
+          {
+            "name": "yield_amount",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Yield Amount"
+            }
+          },
+          {
+            "name": "yield_unit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Default: the recipe's own yield unit",
+              "title": "Yield Unit"
+            },
+            "description": "Default: the recipe's own yield unit"
+          },
+          {
+            "name": "units",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/DisplayPreference",
+              "default": "metric_weight"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShoppingListView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Name taken, entity in use, a cycle, or a stored row this version cannot read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/recipes/{recipe_id}/variants/{variant_id}/shopping-list": {
+      "get": {
+        "tags": [
+          "recipes"
+        ],
+        "summary": "Get Variant Shopping List",
+        "description": "The variant's shopping list, resolved, as the recipe's is (same parameters).\n\nA sub-recipe variant it switches to is the one listed. 409 as for the recipe view, or if the variant\nwas written by a newer Recipeasy.",
+        "operationId": "get_variant_shopping_list",
+        "parameters": [
+          {
+            "name": "recipe_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Recipe Id"
+            }
+          },
+          {
+            "name": "variant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Variant Id"
+            }
+          },
+          {
+            "name": "factor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "maximum": 1000.0,
+                  "minimum": 0.001
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Factor"
+            }
+          },
+          {
+            "name": "yield_amount",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "exclusiveMinimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Yield Amount"
+            }
+          },
+          {
+            "name": "yield_unit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Default: the recipe's own yield unit",
+              "title": "Yield Unit"
+            },
+            "description": "Default: the recipe's own yield unit"
+          },
+          {
+            "name": "units",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/DisplayPreference",
+              "default": "metric_weight"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShoppingListView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Name taken, entity in use, a cycle, or a stored row this version cannot read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/derived-tags": {
       "get": {
         "tags": [
@@ -4276,6 +4535,17 @@
         "title": "ErrorMessage",
         "description": "A 404, 409, 413 or 415 response: one human-readable message."
       },
+      "Excluded": {
+        "type": "string",
+        "enum": [
+          "unmeasured",
+          "unknown_unit",
+          "no_weight",
+          "sub_recipe_amount_unknown"
+        ],
+        "title": "Excluded",
+        "description": "Why a part is listed beside a total rather than added to it."
+      },
       "FlagOut": {
         "properties": {
           "key": {
@@ -4319,6 +4589,31 @@
         ],
         "title": "FlagTarget",
         "description": "What a flag points at; its ``target_id`` is that line's, step's or recipe's id."
+      },
+      "FlaggedSubRecipeView": {
+        "properties": {
+          "line_id": {
+            "type": "string",
+            "title": "Line Id",
+            "description": "The line asking for it"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "problem": {
+            "$ref": "#/components/schemas/SubRecipeProblem",
+            "description": "'amount_unknown': its share cannot be worked out or its line asks for none, so its lines are listed as written and not summed; 'no_lines': it has no ingredient lines, so what it needs is unknown"
+          }
+        },
+        "type": "object",
+        "required": [
+          "line_id",
+          "title",
+          "problem"
+        ],
+        "title": "FlaggedSubRecipeView",
+        "description": "A sub-recipe the list cannot fully account for."
       },
       "HTTPValidationError": {
         "properties": {
@@ -8070,6 +8365,371 @@
         "title": "SetMeta",
         "description": "Override the given metadata fields; one given as null clears it. Fields left out keep the base's value.\n\nServings are set as a pair: `servings_low` and `servings_high` both given (high null for one\nnumber, both null to clear), so a variant's range is never half its own and half its base's.\nNo photo yet: a variant photo comes later, with the variant owning its file (ADR-0003)."
       },
+      "ShoppingAmountsView": {
+        "properties": {
+          "totals": {
+            "items": {
+              "$ref": "#/components/schemas/ShoppingTotalView"
+            },
+            "type": "array",
+            "title": "Totals"
+          },
+          "others": {
+            "items": {
+              "$ref": "#/components/schemas/ShoppingPartView"
+            },
+            "type": "array",
+            "title": "Others",
+            "description": "Lines that could not be summed, listed beside the totals"
+          }
+        },
+        "type": "object",
+        "required": [
+          "totals",
+          "others"
+        ],
+        "title": "ShoppingAmountsView",
+        "description": "What an ingredient comes to: totals (grams first, then millilitres when no density joins them) and the rest."
+      },
+      "ShoppingItemView": {
+        "properties": {
+          "ingredient_id": {
+            "type": "string",
+            "title": "Ingredient Id",
+            "description": "A lowercase uuid"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "required": {
+            "$ref": "#/components/schemas/ShoppingAmountsView"
+          },
+          "optional": {
+            "$ref": "#/components/schemas/ShoppingAmountsView",
+            "description": "Optional lines, and every line under an optional sub-recipe: summed apart, never in `required`"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ingredient_id",
+          "name",
+          "required",
+          "optional"
+        ],
+        "title": "ShoppingItemView",
+        "description": "One ingredient on the list."
+      },
+      "ShoppingListView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "A lowercase uuid"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "variant": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ShoppingVariantRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The variant listed; null for the recipe itself"
+          },
+          "factor": {
+            "type": "number",
+            "title": "Factor"
+          },
+          "units": {
+            "$ref": "#/components/schemas/DisplayPreference"
+          },
+          "yield_quantity": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Yield Quantity",
+            "description": "Scaled; with `yield_unit`, what a target yield is scaled from"
+          },
+          "yield_unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Yield Unit"
+          },
+          "yield_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Yield Text",
+            "description": "What the scaled recipe makes ('2 cakes'); null if none"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ShoppingItemView"
+            },
+            "type": "array",
+            "title": "Items",
+            "description": "Alphabetical by name"
+          },
+          "flagged": {
+            "items": {
+              "$ref": "#/components/schemas/FlaggedSubRecipeView"
+            },
+            "type": "array",
+            "title": "Flagged"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "variant",
+          "factor",
+          "units",
+          "yield_quantity",
+          "yield_unit",
+          "yield_text",
+          "items",
+          "flagged"
+        ],
+        "title": "ShoppingListView",
+        "description": "A recipe's (or variant's) shopping list, scaled by `factor`, its amounts in `units`."
+      },
+      "ShoppingPartView": {
+        "properties": {
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text",
+            "description": "Its amount as shown ('2 cans'); null if unmeasured: show `quantity_text`"
+          },
+          "weight_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weight Text",
+            "description": "Its grams beside a count shown count first, as in the recipe view"
+          },
+          "quantity_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity Text",
+            "description": "As typed ('to taste')"
+          },
+          "item_size": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "each",
+                  "s",
+                  "m",
+                  "l",
+                  "xl"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Size"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DisplayNote"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the amount is not in the chosen units"
+          },
+          "excluded": {
+            "$ref": "#/components/schemas/Excluded",
+            "description": "Why it is not summed: 'unmeasured' (no amount), 'unknown_unit' (a free-text unit, never scaled), 'no_weight' (a count with no weight per item, or of unknown region), or 'sub_recipe_amount_unknown' (in a sub-recipe whose share is unknown: as written)"
+          },
+          "recipe_title": {
+            "type": "string",
+            "title": "Recipe Title",
+            "description": "The recipe (or sub-recipe) the line is in"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text",
+          "weight_text",
+          "quantity_text",
+          "item_size",
+          "note",
+          "excluded",
+          "recipe_title"
+        ],
+        "title": "ShoppingPartView",
+        "description": "A line that could not be added to a total, shown as the recipe view shows it, with why and where from."
+      },
+      "ShoppingTotalView": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text",
+            "description": "The amount to show ('563 g', '3 tbsp'); for a count shown count first, the count"
+          },
+          "weight_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weight Text",
+            "description": "For a count shown count first (eggs, under metric weight): its grams, to show in brackets after the name ('6 large Egg (300 g)'). Null otherwise"
+          },
+          "item_size": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "each",
+                  "s",
+                  "m",
+                  "l",
+                  "xl"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Size",
+            "description": "For a count of one size: that size; null otherwise"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DisplayNote"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why the total is not in the chosen units"
+          },
+          "region_tag": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "us",
+                  "eu"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region Tag",
+            "description": "The region a count's size means, when a kitchen region is set and differs from it"
+          },
+          "translation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TranslationView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Under metric weight with a kitchen region set: the total in the kitchen's own items, to show instead of `text`. Null when it stays as summed"
+          },
+          "has_range": {
+            "type": "boolean",
+            "title": "Has Range",
+            "description": "A part is a typed range ('2-3 eggs'), counted at its high end: the total is the most needed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "text",
+          "weight_text",
+          "item_size",
+          "note",
+          "region_tag",
+          "translation",
+          "has_range"
+        ],
+        "title": "ShoppingTotalView",
+        "description": "Parts of one ingredient added up, ready to show as a recipe line is: '563 g', '6 large Egg (300 g)'."
+      },
+      "ShoppingVariantRef": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "A lowercase uuid"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "needs_review"
+            ],
+            "title": "Status"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "status"
+        ],
+        "title": "ShoppingVariantRef",
+        "description": "Which variant the list is for."
+      },
       "StaleOperationOut": {
         "properties": {
           "index": {
@@ -8775,6 +9435,15 @@
         ],
         "title": "StepView",
         "description": "A method step as written, with its scaling flags."
+      },
+      "SubRecipeProblem": {
+        "type": "string",
+        "enum": [
+          "amount_unknown",
+          "no_lines"
+        ],
+        "title": "SubRecipeProblem",
+        "description": "Why a sub-recipe in the tree is flagged on the list."
       },
       "SubRecipeView": {
         "properties": {

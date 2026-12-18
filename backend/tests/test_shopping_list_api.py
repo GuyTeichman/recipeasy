@@ -1,0 +1,272 @@
+"""GET /api/recipes/{id}/shopping-list and its variant twin: the summed list, as shown (#66).
+
+State is built through the API with invented recipes: a layer cake of 2x sponge + 1x buttercream,
+a vegan variant switching the sponge to its vegan variant, and lines that cannot be summed. Eggs are
+the seeded Egg (shown as a count; US large 50 g, EU large 60 g). Every expected string is worked
+out by hand in the comments.
+"""
+
+import pytest
+from fastapi.testclient import TestClient
+
+from recipeasy.main import create_app
+
+
+@pytest.fixture
+def client(tmp_path):
+    with TestClient(create_app(data_dir=tmp_path)) as test_client:
+        yield test_client
+
+
+def post(client, path, body):
+    response = client.post(path, json=body)
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def ingredient(client, name, **fields):
+    return post(client, '/api/ingredients', {'name': name, **fields})['id']
+
+
+def seeded(client, name):
+    response = client.get('/api/ingredients/lookup', params={'name': name})
+    assert response.status_code == 200, response.text
+    return response.json()['id']
+
+
+def shopping(client, path, **params):
+    response = client.get(f'{path}/shopping-list', params=params)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def item(body, name):
+    (found,) = [i for i in body['items'] if i['name'] == name]
+    return found
+
+
+def totals(body, name, which='required'):
+    return [t['text'] for t in item(body, name)[which]['totals']]
+
+
+@pytest.fixture
+def cake(client):
+    """Sample layer cake: 2x sponge + 1x buttercream + 25 g butter for the tins."""
+    butter = ingredient(client, 'Sample butter', density_g_per_ml=0.911)
+    flour = ingredient(client, 'Sample flour')
+    icing = ingredient(client, 'Sample icing sugar')
+    milk = ingredient(client, 'Sample milk')  # no density
+    oil = ingredient(client, 'Sample oil', density_g_per_ml=0.92)
+    egg = seeded(client, 'Egg')
+    sponge = post(
+        client,
+        '/api/recipes',
+        {
+            'title': 'Sample sponge',
+            'region': 'us',
+            'yield_quantity': 1,
+            'yield_unit': 'layer',
+            'lines': [
+                {'ingredient_id': flour, 'quantity': 120, 'unit': 'g'},
+                {'ingredient_id': butter, 'quantity': 100, 'unit': 'g'},
+                {'ingredient_id': egg, 'quantity': 2},
+            ],
+        },
+    )
+    vegan_sponge = post(
+        client,
+        f'/api/recipes/{sponge["id"]}/variants',
+        {
+            'name': 'Vegan',
+            'operations': [
+                {
+                    'op': 'replace_line',
+                    'line_id': sponge['lines'][1]['id'],
+                    'line': {'ingredient_id': oil, 'quantity_text': '½ cup', 'quantity': 0.5, 'unit': 'cup'},
+                },
+                {'op': 'remove_line', 'line_id': sponge['lines'][2]['id']},
+            ],
+        },
+    )
+    cream = post(
+        client,
+        '/api/recipes',
+        {
+            'title': 'Sample buttercream',
+            'yield_quantity': 500,
+            'yield_unit': 'g',
+            'lines': [
+                {'ingredient_id': butter, 'quantity': 150, 'unit': 'g'},
+                {'ingredient_id': icing, 'quantity': 300, 'unit': 'g'},
+                {'ingredient_id': milk, 'quantity': 2, 'unit': 'tbsp'},
+            ],
+        },
+    )
+    cake = post(
+        client,
+        '/api/recipes',
+        {
+            'title': 'Sample layer cake',
+            'lines': [
+                {'sub_recipe_id': sponge['id'], 'quantity': 2, 'unit': 'x'},
+                {'sub_recipe_id': cream['id'], 'quantity': 1, 'unit': 'x'},
+                {'ingredient_id': butter, 'quantity': 25, 'unit': 'g'},
+            ],
+        },
+    )
+    vegan = post(
+        client,
+        f'/api/recipes/{cake["id"]}/variants',
+        {
+            'name': 'Vegan',
+            'operations': [
+                {'op': 'switch_sub_variant', 'line_id': cake['lines'][0]['id'], 'variant_id': vegan_sponge['id']}
+            ],
+        },
+    )
+    return {'cake': cake, 'vegan': vegan}
+
+
+def test_a_cake_scaled_by_one_and_a_half_sums_every_level(client, cake):
+    path = f'/api/recipes/{cake["cake"]["id"]}'
+    body = shopping(client, path, factor=1.5)
+
+    assert (body['title'], body['factor'], body['units'], body['variant']) == (
+        'Sample layer cake',
+        1.5,
+        'metric_weight',
+        None,
+    )
+    names = [i['name'] for i in body['items']]
+    assert names == ['Egg', 'Sample butter', 'Sample flour', 'Sample icing sugar', 'Sample milk']
+    # Butter: 3 x 100 g + 1.5 x 150 g + 1.5 x 25 g = 562.5 g, shown whole, half up: "563 g".
+    assert totals(body, 'Sample butter') == ['563 g']
+    assert totals(body, 'Sample flour') == ['360 g']  # 3 x 120 g
+    assert totals(body, 'Sample icing sugar') == ['450 g']  # 1.5 x 300 g
+    # Eggs: 3 x 2 = 6 US large eggs, shown count first: "6 large Egg (300 g)".
+    (eggs,) = item(body, 'Egg')['required']['totals']
+    assert (eggs['text'], eggs['weight_text'], eggs['item_size']) == ('6', '300 g', 'l')
+    # Milk: 1.5 x 2 tbsp = 3 tbsp, which has no density to give grams: as entered, with a note.
+    (milk,) = item(body, 'Sample milk')['required']['totals']
+    assert (milk['text'], milk['note']) == ('3 tbsp', 'missing_density')
+    assert body['flagged'] == []
+
+
+def test_units_as_entered_and_metric_volume(client, cake):
+    path = f'/api/recipes/{cake["cake"]["id"]}'
+    entered = shopping(client, path, factor=1.5, units='as_entered')
+    assert totals(entered, 'Sample milk') == ['3 tbsp']
+    assert totals(entered, 'Egg') == ['6']  # a count, no grams beside it
+    assert item(entered, 'Egg')['required']['totals'][0]['weight_text'] is None
+    volume = shopping(client, path, factor=1.5, units='metric_volume')
+    # 3 x 14.78676478125 ml = 44.36 ml -> "44 ml"; butter 562.5 g / 0.911 g/ml = 617.45 ml -> "617 ml".
+    assert totals(volume, 'Sample milk') == ['44 ml']
+    assert totals(volume, 'Sample butter') == ['617 ml']
+
+
+def test_a_target_yield_scales_the_list(client, cake):
+    sponge_id = cake['cake']['lines'][0]['sub_recipe_id']
+    # 3 layers of a sponge yielding 1: 3 x 120 g flour = 360 g.
+    body = shopping(client, f'/api/recipes/{sponge_id}', yield_amount=3)
+    scaled = (body['factor'], body['yield_quantity'], body['yield_unit'], body['yield_text'])
+    assert scaled == (3, 3, 'layer', '3 layer')
+    assert totals(body, 'Sample flour') == ['360 g']
+
+
+def test_a_variant_shops_for_the_sub_recipe_variant_it_switches_to(client, cake):
+    path = f'/api/recipes/{cake["cake"]["id"]}/variants/{cake["vegan"]["id"]}'
+    body = shopping(client, path, factor=2, units='as_entered')
+
+    assert body['variant'] == {'id': cake['vegan']['id'], 'name': 'Vegan', 'status': 'ok'}
+    names = [i['name'] for i in body['items']]
+    # No egg (the vegan sponge removes it) and oil instead of the sponge's butter.
+    assert names == ['Sample butter', 'Sample flour', 'Sample icing sugar', 'Sample milk', 'Sample oil']
+    # Butter: 2 x 150 g + 2 x 25 g = 350 g. Oil: 4 sponges x ½ cup = 2 cups.
+    assert totals(body, 'Sample butter') == ['350 g']
+    assert totals(body, 'Sample oil') == ['2 cups']
+
+
+def test_kitchen_region_translates_the_summed_eggs(client, cake):
+    assert client.put('/api/settings/kitchen-region', json={'region': 'eu'}).status_code == 200
+    body = shopping(client, f'/api/recipes/{cake["cake"]["id"]}', factor=1.5)
+    # 6 US large eggs are 300 g: 5 EU large eggs of 60 g, exactly.
+    (eggs,) = item(body, 'Egg')['required']['totals']
+    assert eggs['translation'] == {'count': 5, 'item_size': 'l', 'weight_text': '300 g'}
+    assert eggs['region_tag'] == 'us'
+
+
+@pytest.fixture
+def pantry(client):
+    """Sample tart: lines that cannot be summed, an optional line and garnish, and an empty sub-recipe."""
+    lemon = ingredient(client, 'Sample lemon')  # no weight per item
+    vanilla = ingredient(client, 'Sample vanilla')
+    nuts = ingredient(client, 'Sample hazelnuts')
+    tomatoes = ingredient(client, 'Sample tomatoes')
+    garnish = post(
+        client,
+        '/api/recipes',
+        {
+            'title': 'Sample praline',
+            'yield_quantity': 200,
+            'yield_unit': 'g',
+            'lines': [{'ingredient_id': nuts, 'quantity_text': '150', 'quantity': 150, 'unit': 'g'}],
+        },
+    )
+    empty = post(client, '/api/recipes', {'title': 'Sample mystery sauce', 'yield_quantity': 1, 'yield_unit': 'jar'})
+    return post(
+        client,
+        '/api/recipes',
+        {
+            'title': 'Sample tart',
+            'lines': [
+                {'ingredient_id': lemon, 'quantity_text': '1', 'quantity': 1},
+                {'ingredient_id': vanilla, 'quantity_text': 'to taste'},
+                {'ingredient_id': tomatoes, 'quantity_text': '2', 'quantity': 2, 'unit': 'cans'},
+                {'ingredient_id': nuts, 'quantity': 20, 'unit': 'g'},
+                {'ingredient_id': nuts, 'quantity': 50, 'unit': 'g', 'optional': True},
+                {'sub_recipe_id': garnish['id'], 'optional': True},
+                {'sub_recipe_id': empty['id'], 'quantity': 1, 'unit': 'x'},
+            ],
+        },
+    )
+
+
+def others(body, name, which='required'):
+    return [
+        (p['text'], p['quantity_text'], p['excluded'], p['recipe_title']) for p in item(body, name)[which]['others']
+    ]
+
+
+def test_parts_that_cannot_be_summed_are_listed_beside_the_totals(client, pantry):
+    body = shopping(client, f'/api/recipes/{pantry["id"]}', factor=2)
+    # 2 x 1 lemon, with no weight: shown as a count, never as grams.
+    assert totals(body, 'Sample lemon') == []
+    assert others(body, 'Sample lemon') == [('2', '1', 'no_weight', 'Sample tart')]
+    assert others(body, 'Sample vanilla') == [(None, 'to taste', 'unmeasured', 'Sample tart')]
+    # A free-text unit is never scaled: "2 cans" as written.
+    assert others(body, 'Sample tomatoes') == [('2 cans', '2', 'unknown_unit', 'Sample tart')]
+
+
+def test_optional_lines_are_their_own_total(client, pantry):
+    body = shopping(client, f'/api/recipes/{pantry["id"]}', factor=2)
+    # Required 2 x 20 g = 40 g; optional 2 x 50 g = 100 g, plus the garnish's 150 g, whose amount is unknown.
+    assert totals(body, 'Sample hazelnuts') == ['40 g']
+    assert totals(body, 'Sample hazelnuts', 'optional') == ['100 g']
+    assert others(body, 'Sample hazelnuts', 'optional') == [
+        ('150 g', '150', 'sub_recipe_amount_unknown', 'Sample praline')
+    ]
+    assert body['flagged'] == [
+        {'line_id': pantry['lines'][5]['id'], 'title': 'Sample praline', 'problem': 'amount_unknown'},
+        {'line_id': pantry['lines'][6]['id'], 'title': 'Sample mystery sauce', 'problem': 'no_lines'},
+    ]
+
+
+def test_a_missing_recipe_or_variant_is_404(client, cake):
+    assert client.get('/api/recipes/00000000-0000-4000-8000-000000000000/shopping-list').status_code == 404
+    path = f'/api/recipes/{cake["cake"]["id"]}/variants/00000000-0000-4000-8000-000000000000/shopping-list'
+    assert client.get(path).status_code == 404
+
+
+def test_factor_and_target_yield_together_are_refused(client, cake):
+    response = client.get(f'/api/recipes/{cake["cake"]["id"]}/shopping-list', params={'factor': 2, 'yield_amount': 3})
+    assert response.status_code == 422

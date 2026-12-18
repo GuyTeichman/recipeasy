@@ -461,6 +461,18 @@ export interface ErrorMessage {
 }
 
 /**
+ * Why a part is listed beside a total rather than added to it.
+ */
+export type Excluded = (typeof Excluded)[keyof typeof Excluded];
+
+export const Excluded = {
+  unmeasured: 'unmeasured',
+  unknown_unit: 'unknown_unit',
+  no_weight: 'no_weight',
+  sub_recipe_amount_unknown: 'sub_recipe_amount_unknown',
+} as const;
+
+/**
  * Why a scaled value needs a cook's review.
  */
 export type FlagReason = (typeof FlagReason)[keyof typeof FlagReason];
@@ -486,6 +498,27 @@ export const FlagTarget = {
   step: 'step',
   recipe: 'recipe',
 } as const;
+
+/**
+ * Why a sub-recipe in the tree is flagged on the list.
+ */
+export type SubRecipeProblem = (typeof SubRecipeProblem)[keyof typeof SubRecipeProblem];
+
+export const SubRecipeProblem = {
+  amount_unknown: 'amount_unknown',
+  no_lines: 'no_lines',
+} as const;
+
+/**
+ * A sub-recipe the list cannot fully account for.
+ */
+export interface FlaggedSubRecipeView {
+  /** The line asking for it */
+  line_id: string;
+  title: string;
+  /** 'amount_unknown': its share cannot be worked out or its line asks for none, so its lines are listed as written and not summed; 'no_lines': it has no ingredient lines, so what it needs is unknown */
+  problem: SubRecipeProblem;
+}
 
 export type ValidationErrorCtx = { [key: string]: unknown };
 
@@ -1655,6 +1688,141 @@ export interface SetMeta {
 }
 
 /**
+ * For a count of one size: that size; null otherwise
+ */
+export type ShoppingTotalViewItemSize =
+  (typeof ShoppingTotalViewItemSize)[keyof typeof ShoppingTotalViewItemSize] | null;
+
+export const ShoppingTotalViewItemSize = {
+  each: 'each',
+  s: 's',
+  m: 'm',
+  l: 'l',
+  xl: 'xl',
+} as const;
+
+/**
+ * The region a count's size means, when a kitchen region is set and differs from it
+ */
+export type ShoppingTotalViewRegionTag =
+  (typeof ShoppingTotalViewRegionTag)[keyof typeof ShoppingTotalViewRegionTag] | null;
+
+export const ShoppingTotalViewRegionTag = {
+  us: 'us',
+  eu: 'eu',
+} as const;
+
+/**
+ * Parts of one ingredient added up, ready to show as a recipe line is: '563 g', '6 large Egg (300 g)'.
+ */
+export interface ShoppingTotalView {
+  /** The amount to show ('563 g', '3 tbsp'); for a count shown count first, the count */
+  text: string;
+  /** For a count shown count first (eggs, under metric weight): its grams, to show in brackets after the name ('6 large Egg (300 g)'). Null otherwise */
+  weight_text: string | null;
+  /** For a count of one size: that size; null otherwise */
+  item_size: ShoppingTotalViewItemSize;
+  /** Why the total is not in the chosen units */
+  note: DisplayNote | null;
+  /** The region a count's size means, when a kitchen region is set and differs from it */
+  region_tag: ShoppingTotalViewRegionTag;
+  /** Under metric weight with a kitchen region set: the total in the kitchen's own items, to show instead of `text`. Null when it stays as summed */
+  translation: TranslationView | null;
+  /** A part is a typed range ('2-3 eggs'), counted at its high end: the total is the most needed */
+  has_range: boolean;
+}
+
+export type ShoppingPartViewItemSize =
+  (typeof ShoppingPartViewItemSize)[keyof typeof ShoppingPartViewItemSize] | null;
+
+export const ShoppingPartViewItemSize = {
+  each: 'each',
+  s: 's',
+  m: 'm',
+  l: 'l',
+  xl: 'xl',
+} as const;
+
+/**
+ * A line that could not be added to a total, shown as the recipe view shows it, with why and where from.
+ */
+export interface ShoppingPartView {
+  /** Its amount as shown ('2 cans'); null if unmeasured: show `quantity_text` */
+  text: string | null;
+  /** Its grams beside a count shown count first, as in the recipe view */
+  weight_text: string | null;
+  /** As typed ('to taste') */
+  quantity_text: string | null;
+  item_size: ShoppingPartViewItemSize;
+  /** Why the amount is not in the chosen units */
+  note: DisplayNote | null;
+  /** Why it is not summed: 'unmeasured' (no amount), 'unknown_unit' (a free-text unit, never scaled), 'no_weight' (a count with no weight per item, or of unknown region), or 'sub_recipe_amount_unknown' (in a sub-recipe whose share is unknown: as written) */
+  excluded: Excluded;
+  /** The recipe (or sub-recipe) the line is in */
+  recipe_title: string;
+}
+
+/**
+ * What an ingredient comes to: totals (grams first, then millilitres when no density joins them) and the rest.
+ */
+export interface ShoppingAmountsView {
+  totals: ShoppingTotalView[];
+  /** Lines that could not be summed, listed beside the totals */
+  others: ShoppingPartView[];
+}
+
+/**
+ * One ingredient on the list.
+ */
+export interface ShoppingItemView {
+  /** A lowercase uuid */
+  ingredient_id: string;
+  name: string;
+  required: ShoppingAmountsView;
+  /** Optional lines, and every line under an optional sub-recipe: summed apart, never in `required` */
+  optional: ShoppingAmountsView;
+}
+
+export type ShoppingVariantRefStatus =
+  (typeof ShoppingVariantRefStatus)[keyof typeof ShoppingVariantRefStatus];
+
+export const ShoppingVariantRefStatus = {
+  ok: 'ok',
+  needs_review: 'needs_review',
+} as const;
+
+/**
+ * Which variant the list is for.
+ */
+export interface ShoppingVariantRef {
+  /** A lowercase uuid */
+  id: string;
+  name: string;
+  status: ShoppingVariantRefStatus;
+}
+
+/**
+ * A recipe's (or variant's) shopping list, scaled by `factor`, its amounts in `units`.
+ */
+export interface ShoppingListView {
+  /** A lowercase uuid */
+  id: string;
+  title: string;
+  /** The variant listed; null for the recipe itself */
+  variant: ShoppingVariantRef | null;
+  factor: number;
+  units: DisplayPreference;
+  /** Scaled; with `yield_unit`, what a target yield is scaled from */
+  yield_quantity: number | null;
+  yield_unit: string | null;
+  /** What the scaled recipe makes ('2 cakes'); null if none */
+  yield_text: string | null;
+  /** Alphabetical by name */
+  items: ShoppingItemView[];
+  flagged: FlaggedSubRecipeView[];
+}
+
+/**
  * Make a sub-recipe line use one of that sub-recipe's variants, or the sub-recipe itself when null.
  */
 export interface SwitchSubVariant {
@@ -1976,6 +2144,22 @@ export type ViewRecipeParams = {
 };
 
 export type ViewVariantParams = {
+  factor?: number | null;
+  yield_amount?: number | null;
+  /** Default: the recipe's own yield unit */
+  yield_unit?: string | null;
+  units?: DisplayPreference;
+};
+
+export type GetShoppingListParams = {
+  factor?: number | null;
+  yield_amount?: number | null;
+  /** Default: the recipe's own yield unit */
+  yield_unit?: string | null;
+  units?: DisplayPreference;
+};
+
+export type GetVariantShoppingListParams = {
   factor?: number | null;
   yield_amount?: number | null;
   /** Default: the recipe's own yield unit */

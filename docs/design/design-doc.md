@@ -21,7 +21,7 @@ A single-user recipe store built around a structured data model: recipes compose
 **Assumed out of scope for now**
 
 - Multiple users, sharing, or public access. Later, others on the home network may get access behind a login (#10, #47); public access stays out.
-- Meal planning, shopping lists, and nutrition data.
+- Meal planning, shopping lists across several recipes, and nutrition data. One recipe's own shopping list is in (#66).
 - A native mobile app; a web app installable on the phone covers access.
 
 ## Requirements
@@ -100,6 +100,13 @@ Every quantity is stored twice: as entered, and normalised to grams or millilitr
   shows what it comes to ("½ of the filling (≈ 200 g)"). An amount scales by its own line's ratio, so an amount of a
   line that does not scale (a free-text unit: "1 can" of "2 cans") stays as it is. Portions of a line that add up to
   more than the whole are flagged, not refused; an amount of a range is measured against its high end.
+
+**Shopping list** (#66)
+
+- From a recipe or variant page, at the scale and units shown: the resolved, scaled tree (every sub-recipe in the variant its line chooses) is walked and each ingredient's lines are added up from their normalised quantities, so 45 g + 120 g + 25 g butter is 190 g. Grams and millilitres of one ingredient add up through its density; without one they stay two totals.
+- Nothing is guessed (rule 7): a line with no normalised quantity (to taste, a free-text unit, a count with no weight per item or of unknown region) is listed beside the total with why, and so are the lines of a sub-recipe whose amount is unknown ("as needed", no yield), which is flagged, as is a sub-recipe with no lines.
+- Optional lines, and everything under an optional sub-recipe line, are a total of their own, kept out of what the recipe needs: whether to buy them is the cook's call. A range counts at its high end, the most needed.
+- Totals show as lines do: eggs count first when every part is one size from one region, translated into the kitchen region's eggs; no packaging. Alphabetical; grouping by category can follow. Copy as plain text or print.
 
 ## Variants and composition
 
