@@ -71,6 +71,37 @@ describe('shopping list', () => {
     );
   });
 
+  it('warns that a variant needing review may not list what was meant', async () => {
+    stubApi(() => [
+      200,
+      { ...cakeList(), variant: { id: 'v1', name: 'Vegan', status: 'needs_review' } },
+    ]);
+    renderApp('/recipes/r1/variants/v1/shopping-list');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This variant needs review: some of its changes no longer apply to its base',
+    );
+    expect(screen.getByRole('link', { name: 'Fix the variant' })).toHaveAttribute(
+      'href',
+      '/recipes/r1/variants/v1/edit',
+    );
+  });
+
+  it('never says there is nothing to buy when a sub-recipe is unknown', async () => {
+    stubApi(() => [200, { ...cakeList(), items: [] }]);
+    renderApp('/recipes/r1/shopping-list');
+
+    expect(await screen.findByRole('region', { name: 'Needs checking' })).toBeInTheDocument();
+    expect(screen.queryByText(/nothing to buy/i)).toBeNull();
+  });
+
+  it('says there is nothing to buy for a recipe with no ingredients', async () => {
+    stubApi(() => [200, { ...cakeList(), items: [], flagged: [] }]);
+    renderApp('/recipes/r1/shopping-list');
+
+    expect(await screen.findByText(/nothing to buy/i)).toBeInTheDocument();
+  });
+
   it('copies the list as plain text, and prints it', async () => {
     stubApi(() => [200, cakeList()]);
     const writeText = vi.fn<(text: string) => Promise<void>>(async () => {});

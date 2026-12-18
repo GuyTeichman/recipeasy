@@ -25,6 +25,10 @@ export function excludedLabel(part: ShoppingPartView): string {
   return EXCLUDED_LABELS[part.excluded];
 }
 
+/** A variant with stale operations resolves without them: the list may not be what the cook meant. */
+export const NEEDS_REVIEW_TEXT =
+  'This variant needs review: some of its changes no longer apply, so check the list.';
+
 /** Why a sub-recipe is flagged on the list. */
 export const PROBLEM_LABELS: Record<SubRecipeProblem, string> = {
   amount_unknown:
@@ -86,6 +90,7 @@ export function listText(list: ShoppingListView, title: string): string {
   const scaled = list.factor === 1 ? '' : ` (${formatFactor(list.factor)})`;
   const lines = [
     `Shopping list: ${title}${scaled}`,
+    ...(list.variant?.status === 'needs_review' ? [NEEDS_REVIEW_TEXT] : []),
     '',
     ...list.items.map((i) => `- ${itemText(i)}`),
   ];

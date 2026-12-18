@@ -111,6 +111,18 @@ describe('listText', () => {
     ]);
   });
 
+  it('warns when the variant needs review', () => {
+    const list = {
+      ...cakeList(),
+      variant: { id: 'v1', name: 'Vegan', status: 'needs_review' as const },
+    };
+    expect(listText(list, 'Sample layer cake · Vegan').split('\n').slice(0, 3)).toEqual([
+      'Shopping list: Sample layer cake · Vegan (1.5×)',
+      'This variant needs review: some of its changes no longer apply, so check the list.',
+      '',
+    ]);
+  });
+
   it('leaves the factor out when unscaled', () => {
     const text = listText({ ...cakeList(), factor: 1, flagged: [] }, 'Sample layer cake');
     expect(text.split('\n')[0]).toBe('Shopping list: Sample layer cake');

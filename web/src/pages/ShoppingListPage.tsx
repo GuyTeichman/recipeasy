@@ -98,7 +98,7 @@ export function ShoppingListPage() {
       </p>
       <h1>Shopping list: {title}</h1>
       {copy !== 'idle' && (
-        <p role="status" className={copy === 'failed' ? 'inline-error' : 'muted'}>
+        <p role="status" className={copy === 'failed' ? 'inline-error no-print' : 'muted no-print'}>
           {copy === 'copied' ? 'Copied.' : 'Could not copy: select the list and copy it instead.'}
         </p>
       )}
@@ -130,15 +130,22 @@ export function ShoppingListPage() {
         </fieldset>
       </section>
       {query.isError && (
-        <p role="alert" className="inline-error">
+        <p role="alert" className="inline-error no-print">
           Could not update the list. Showing it as last loaded.
+        </p>
+      )}
+      {list.variant?.status === 'needs_review' && (
+        <p role="alert" className="inline-error">
+          This variant needs review: some of its changes no longer apply to its base, so this list
+          may not be what you meant. <Link to={`${recipePath}/edit`}>Fix the variant</Link>
         </p>
       )}
       <Summary list={list} />
       <Flagged list={list} />
-      {list.items.length === 0 ? (
+      {/* A flagged sub-recipe's contents are unknown, not empty: never claim there is nothing to buy. */}
+      {list.items.length === 0 && list.flagged.length === 0 ? (
         <p className="muted">Nothing to buy: this recipe has no ingredients.</p>
-      ) : (
+      ) : list.items.length === 0 ? null : (
         <ul className="shopping-items">
           {list.items.map((item) => (
             <Item key={item.ingredient_id} item={item} />

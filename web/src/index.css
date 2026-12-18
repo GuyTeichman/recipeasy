@@ -2027,7 +2027,8 @@ h3 {
 @media print {
   .app-header,
   .shopping-list .recipe-nav,
-  .shopping-list .controls {
+  .shopping-list .controls,
+  .shopping-list .no-print {
     display: none;
   }
 

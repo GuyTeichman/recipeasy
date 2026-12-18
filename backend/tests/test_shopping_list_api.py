@@ -270,3 +270,21 @@ def test_a_missing_recipe_or_variant_is_404(client, cake):
 def test_factor_and_target_yield_together_are_refused(client, cake):
     response = client.get(f'/api/recipes/{cake["cake"]["id"]}/shopping-list', params={'factor': 2, 'yield_amount': 3})
     assert response.status_code == 422
+
+
+def test_a_total_including_a_range_is_never_translated(client):
+    # 2-3 US large eggs: up to 150 g, which 3 EU medium (153 g, +2 %) would fit; but one count cannot stand for a range.
+    egg = seeded(client, 'Egg')
+    recipe = post(
+        client,
+        '/api/recipes',
+        {
+            'title': 'Sample omelette',
+            'region': 'us',
+            'lines': [{'ingredient_id': egg, 'quantity_text': '2-3', 'quantity': 3}],
+        },
+    )
+    assert client.put('/api/settings/kitchen-region', json={'region': 'eu'}).status_code == 200
+    (eggs,) = item(shopping(client, f'/api/recipes/{recipe["id"]}'), 'Egg')['required']['totals']
+    assert (eggs['text'], eggs['weight_text'], eggs['has_range']) == ('3', '150 g', True)
+    assert eggs['translation'] is None

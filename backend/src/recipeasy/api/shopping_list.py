@@ -266,7 +266,10 @@ def _total_view(
         item_size=line.item_size,
         note=note,
         region_tag=None if ingredient is None else region_tag(line, ingredient, region, kitchen),
-        translation=translation_view(line, units, ingredient, region, kitchen, text, weight_text),
+        # Never a range (as a line): one whole count cannot stand for "up to" an amount.
+        translation=None
+        if total.has_range
+        else translation_view(line, units, ingredient, region, kitchen, text, weight_text),
         has_range=total.has_range,
     )
 
