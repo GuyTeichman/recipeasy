@@ -109,6 +109,7 @@ __all__ = [
     'DisplayQuantity',
     'DisplayRange',
     'display_count_first',
+    'display_free_text',
     'display_line',
     'display_multiple',
     'display_quantity',
@@ -275,7 +276,7 @@ def display_line(
             raise
         if (shown := _free_text_range(line)) is not None:
             return shown
-        shown = _format_free_text(line.quantity, line.unit.strip())
+        shown = display_free_text(line.quantity, line.unit.strip())
         low_end = scaled_low_end(line.quantity_text, line.quantity, line.scaled_by)
         # As for a known unit: a range shown by its high end alone says so.
         return replace(shown, note=DisplayNote.UNREADABLE_RANGE) if low_end is not None else shown
@@ -369,14 +370,14 @@ def _free_text_range(line: IngredientLine) -> DisplayRange | None:
     if low_end is None or math.isnan(low_end):
         return None
     unit_text = line.unit.strip()
-    low, high = _format_free_text(low_end, unit_text), _format_free_text(line.quantity, unit_text)
+    low, high = display_free_text(low_end, unit_text), display_free_text(line.quantity, unit_text)
     low_number = low.text.split(' ', 1)[0]
     text = high.text if low_number == high.text.split(' ', 1)[0] else f'{low_number}\u2013{high.text}'
     return DisplayRange(low=low, high=high, text=text, note=None)
 
 
-def _format_free_text(amount: float, unit_text: str) -> DisplayQuantity:
-    """A scaled count in a free-text unit, kept as typed: "9 cookies", "7½ Cookies"."""
+def display_free_text(amount: float, unit_text: str) -> DisplayQuantity:
+    """A count in a free-text unit, as a scaled line in it is shown, kept as typed: "9 cookies", "7½ Cookies"."""
     _require_amount(amount)
     unit = Unit(unit_text, Dimension.COUNT, 1.0)
     shown = _format_fraction(Quantity(amount, unit), _HALVES, None)

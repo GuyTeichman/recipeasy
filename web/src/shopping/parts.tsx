@@ -6,7 +6,14 @@ import {
   type SourcedAmountsView,
 } from '../api/generated/recipeasy.schemas';
 import { NOTE_LABELS, UNIT_LABELS } from '../recipe/format';
-import { excludedLabel, needsReviewTitle, partText, totalText, untranslatedText } from './format';
+import {
+  assumedText,
+  excludedLabel,
+  needsReviewTitle,
+  partText,
+  totalText,
+  untranslatedText,
+} from './format';
 import type { CopyState } from './useCopy';
 
 // The pieces both shopping lists share: one recipe's (/recipes/:id/shopping-list) and several's (/shopping-list).
@@ -111,6 +118,7 @@ export function ShoppingAmounts({
               {totalText(total)}
             </span>
             {total.note && <span className="line-note"> {NOTE_LABELS[total.note]}</span>}
+            {total.assumed && <span className="line-note"> ({assumedText(total)})</span>}
           </span>
         );
       })}

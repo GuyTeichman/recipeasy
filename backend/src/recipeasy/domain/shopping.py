@@ -8,17 +8,30 @@ only where the data supports a total (CLAUDE.md rule 7):
 - A part is summed from its normalised quantity (grams or millilitres, already scaled). Parts of one
   kind add up; grams and millilitres of one ingredient add up through its density, the same bridge
   display uses; with no density they stay two totals ("100 g" and "200 ml"), never one guessed.
-- A count with no weight per item (or of a recipe whose region is unknown) is summed as a count: parts
-  of one count unit and item size add up with no conversion (3 lemons + 4.5 lemons = 7.5 lemons; "clove"
-  and "cloves" are one unit, and a bare number is a piece, as in scaling). Different sizes or units stay
-  separate counts, never one number. Where only some parts of such a count have grams, the count is
-  summed and given no grams at all: a partial gram sum is never shown as the total (``CountTotal``).
+- A count of an ingredient weighed by region (eggs: a US large egg is 50 g, an EU large one 60 g) is
+  never summed as a count across regions: a US and an EU large egg are different eggs. Every part with
+  grams is summed in grams. Given a kitchen region (the eggs the cook buys), a part of a recipe whose
+  region is unknown is taken as the kitchen's own size and weighed so (the author's decision on #66): an
+  assumption, which the total records (``Assumed``) so that it is always shown, never silent. With no
+  kitchen region, or a size the kitchen has no weight for, such a part cannot be weighed without a guess
+  (rule 7): it is summed as a count of its own, by unit, size and region, beside the grams.
+- The grams of such an ingredient (shown as a count) are then given in the kitchen's own items, sized by
+  the kitchen-translation rule (``translation.translate_total``): a whole count if one is within 5 %,
+  else to the nearest half ("1½ medium"), else to one decimal, the grams always beside it. Not when the
+  parts were all entered as one count of the kitchen's (they are its eggs already), nor for a range,
+  which one count cannot stand for.
+- Any other count with no weight per item is summed as a count: parts of one count unit and item size
+  add up with no conversion (3 lemons + 4.5 lemons = 7.5 lemons; "clove" and "cloves" are one unit, and a
+  bare number is a piece, as in scaling). Different sizes or units stay separate counts, never one
+  number. Where only some parts of such a count have grams, the count is summed and given no grams at
+  all: a partial gram sum is never shown as the total (``CountTotal``).
+- A free-text unit ("2 cans", scaled as a count) is summed by unit: "2 cans" + "4 cans" = 6 cans, "can"
+  and "Cans" being one unit, a can and a jar staying apart (``FreeTextTotal``). It never has grams.
 - An amount word with no number ("a pinch", "pinch of", "a dash"; the parser's vocabulary) is summed by
   word: "a pinch" + "a pinch" = 2 pinches, a pinch and a dash stay apart (``WordTotal``). Scaling leaves
   such a line as written, so it is counted as written, at any scale.
 - Any other part with no normalised quantity is listed beside the totals with why (``Excluded``), never
-  dropped and never converted: an unmeasured line ("to taste", or no amount), or a free-text unit
-  ("2 cans", scaled but with no grams).
+  dropped and never converted: an unmeasured line ("to taste", or no amount).
 - A sub-recipe whose share cannot be worked out, or whose line asks for no amount ("as needed"), is
   shown as stored by scaling; its lines are listed, unsummed, and the sub-recipe is flagged. So is a
   sub-recipe with no lines, whose contents are unknown rather than nothing.
@@ -36,12 +49,16 @@ Several recipes, each scaled on its own (the cake x1.5, the vegan cookies x2), m
 way (``combined_shopping_list``): their parts are pooled per ingredient and summed by the rules above.
 Each part and flag keeps the chosen recipe it is under (`source`, its place in the selection), and each
 item carries every chosen recipe's share of it, summed by the same rules on that recipe's parts alone, but
-for one thing: a count the whole list sums with no grams is counted, not weighed, in every share too, so
-the shares read as the total does ("7.5 lemons: Cake 3, Tart 4.5").
+for two things, so the shares read as the total does and add up to it: a count the whole list sums with no
+grams is counted, not weighed, in every share too ("7.5 lemons: Cake 3, Tart 4.5"); and where the total
+is given in the kitchen's own eggs, each share is given in the total's size and steps (whole, halves or
+tenths), the total's count apportioned among them by their grams, largest remainder first ("≈ 3½ large:
+Cake 2, Tart 1½"), never each rounded on its own.
 """
 
+import math
 from collections.abc import Callable, Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Literal
 
@@ -51,14 +68,17 @@ from recipeasy.domain.names import name_key
 from recipeasy.domain.ranges import scaled_low_end
 from recipeasy.domain.recipe import IngredientLine
 from recipeasy.domain.scaling import ScaledTree
-from recipeasy.domain.units import Dimension, UnknownUnitError, get_unit
+from recipeasy.domain.translation import Translation, kitchen_weights, translate_total
+from recipeasy.domain.units import Dimension, Unit, UnknownUnitError, get_unit
 
 __all__ = [
     'Amounts',
+    'Assumed',
     'CountTotal',
     'Entered',
     'Excluded',
     'FlaggedSubRecipe',
+    'FreeTextTotal',
     'ShoppingItem',
     'ShoppingList',
     'Share',
@@ -75,7 +95,6 @@ class Excluded(StrEnum):
     """Why a part is listed beside a total rather than added to it."""
 
     UNMEASURED = 'unmeasured'  # no quantity and no amount word ("to taste"), or one too large to sum
-    UNKNOWN_UNIT = 'unknown_unit'  # a free-text unit ("2 cans"): scaled, but has no grams to add up
     SUB_RECIPE_AMOUNT_UNKNOWN = 'sub_recipe_amount_unknown'  # in a sub-recipe shown as stored
 
 
@@ -109,6 +128,14 @@ class Entered:
 
 
 @dataclass(frozen=True)
+class Assumed:
+    """Items of recipes with no region, weighed as the kitchen region's own: an assumption, always shown."""
+
+    count: float  # how many items were taken as the kitchen's
+    region: Region  # the kitchen's
+
+
+@dataclass(frozen=True)
 class Total:
     """Parts added up, in grams or millilitres."""
 
@@ -116,6 +143,8 @@ class Total:
     unit: Literal['g', 'ml']
     entered: Entered | None  # None when the parts were entered in different units, sizes or regions
     has_range: bool  # a part is a typed range, counted at its high end
+    assumed: Assumed | None = None  # parts of no region it weighs as the kitchen's items
+    kitchen: Translation | None = None  # the grams in the kitchen's own items; None when they stay as summed
 
 
 @dataclass(frozen=True)
@@ -132,6 +161,15 @@ class CountTotal:
 
 
 @dataclass(frozen=True)
+class FreeTextTotal:
+    """Parts in one free-text unit added up as a count: 6 cans. Scaled as a count, and never in grams."""
+
+    amount: float
+    unit: str  # as a part typed it, trimmed: 'cans'
+    has_range: bool  # a part is a typed range, counted at its high end
+
+
+@dataclass(frozen=True)
 class WordTotal:
     """Unmeasured amounts of one word added up: 2 pinches. Never scaled, as the recipe view leaves them."""
 
@@ -141,10 +179,10 @@ class WordTotal:
 
 @dataclass(frozen=True)
 class Amounts:
-    """What one ingredient comes to: its totals (grams, millilitres, counts, then amount words) and every part,
-    in tree order."""
+    """What one ingredient comes to: its totals (grams, millilitres, counts, free-text units, then amount words) and
+    every part, in tree order."""
 
-    totals: tuple[Total | CountTotal | WordTotal, ...]
+    totals: tuple[Total | CountTotal | FreeTextTotal | WordTotal, ...]
     parts: tuple[ShoppingPart, ...]
 
 
@@ -195,12 +233,15 @@ class _Found:
     optional: bool
 
 
-def shopping_list(tree: ScaledTree, ingredient: IngredientOf) -> ShoppingList:
-    """The shopping list of a scaled tree (``scaling.scale_resolved``); `ingredient` looks one up by id."""
-    return combined_shopping_list((tree,), ingredient)
+def shopping_list(tree: ScaledTree, ingredient: IngredientOf, kitchen: Region | None = None) -> ShoppingList:
+    """The shopping list of a scaled tree (``scaling.scale_resolved``); `ingredient` looks one up by id, and
+    `kitchen` is the kitchen region (the eggs the cook buys), or None when unset."""
+    return combined_shopping_list((tree,), ingredient, kitchen)
 
 
-def combined_shopping_list(trees: Sequence[ScaledTree], ingredient: IngredientOf) -> ShoppingList:
+def combined_shopping_list(
+    trees: Sequence[ScaledTree], ingredient: IngredientOf, kitchen: Region | None = None
+) -> ShoppingList:
     """One list for several scaled trees, each a chosen recipe: every item summed across all of them by the
     one-recipe rules, with each chosen recipe's share of it. A part's `source` is its tree's place in `trees`."""
     flagged: list[FlaggedSubRecipe] = []
@@ -209,7 +250,7 @@ def combined_shopping_list(trees: Sequence[ScaledTree], ingredient: IngredientOf
         for found in _walk(tree, ingredient, optional=False, amount_known=True, flagged=flagged, source=source):
             assert found.part.line.ingredient_id is not None  # _walk yields ingredient lines only
             by_ingredient.setdefault(found.part.line.ingredient_id, []).append(found)
-    items = [_item(ingredient_id, found, ingredient(ingredient_id)) for ingredient_id, found in by_ingredient.items()]
+    items = [_item(key, found, ingredient(key), kitchen) for key, found in by_ingredient.items()]
     items.sort(key=lambda item: (name_key(item.name), item.ingredient_id))
     return ShoppingList(items=tuple(items), flagged=tuple(flagged))
 
@@ -258,44 +299,120 @@ def _excluded(line: IngredientLine) -> Excluded | None:
     try:
         unit = get_unit(typed or 'piece')  # a bare number counts items, as in scaling
     except UnknownUnitError:
-        return Excluded.UNKNOWN_UNIT
+        return None  # a free-text unit, summed by unit
     # A count with no grams is summed as a count. A mass or volume with none is too large to sum (1e308 lb):
     # listed as unmeasured, never lost from the list.
     return None if unit.dimension is Dimension.COUNT else Excluded.UNMEASURED
 
 
-def _item(ingredient_id: str, found: list[_Found], ingredient: Ingredient | None) -> ShoppingItem:
+# A count's unit (canonical: "cloves" is the clove, a bare number a piece), its item size, and, for an ingredient
+# weighed by region, its recipe's region: a US and an EU large egg are no one count.
+_CountKey = tuple[str, ItemSize, Region | None]
+
+
+def _item(
+    ingredient_id: str, found: list[_Found], ingredient: Ingredient | None, kitchen: Region | None
+) -> ShoppingItem:
     name = ingredient.name if ingredient is not None else (found[0].part.line.ingredient_name or '')
-    required, optional = _split(found, ingredient)
+    required, optional = _split(found, ingredient, kitchen)
     # A count the whole list cannot weigh is counted in every share too, so the shares read as the total does
     # ("7.5 lemons: Cake 3, Tart 4.5"), not one in grams beside another in lemons.
-    counted = (_counted(required), _counted(optional))
+    regional = _regional(ingredient)
+    counted = (_counted(required, regional), _counted(optional, regional))
     shares = []
     for source in dict.fromkeys(f.part.source for f in found):  # in selection order, each once
         of_source = [f for f in found if f.part.source == source]
-        shares.append(Share(source, *_split(of_source, ingredient, counted)))
+        shares.append(Share(source, *_split(of_source, ingredient, kitchen, counted)))
+    # Each share of eggs in the kitchen's own is in the total's size and steps, so the shares add up to the total.
+    shares = _in_total_size(shares, required, optional, ingredient, kitchen)
     return ShoppingItem(ingredient_id, name, required, optional, by_source=tuple(shares))
 
 
-_Counted = dict[tuple[str, ItemSize], UnknownWeight]
+_Counted = dict[_CountKey, UnknownWeight]
 
 
-def _counted(amounts: Amounts) -> _Counted:
-    """The count totals of some amounts, by count unit and size, with why each has no grams."""
-    return {(t.unit or 'piece', t.item_size): t.weight_unknown for t in amounts.totals if isinstance(t, CountTotal)}
+def _counted(amounts: Amounts, regional: bool) -> _Counted:
+    """The count totals of some amounts, by count unit, size (and region, if regional), with why each has no grams."""
+    return {
+        (t.unit or 'piece', t.item_size, t.region if regional else None): t.weight_unknown
+        for t in amounts.totals
+        if isinstance(t, CountTotal)
+    }
 
 
 def _split(
-    found: list[_Found], ingredient: Ingredient | None, counted: tuple[_Counted, _Counted] | None = None
+    found: list[_Found],
+    ingredient: Ingredient | None,
+    kitchen: Region | None,
+    counted: tuple[_Counted, _Counted] | None = None,
 ) -> tuple[Amounts, Amounts]:
     """The required and the optional amounts of some parts of one item; `counted` as for `_amounts`, for each."""
     required_counted, optional_counted = counted or ({}, {})
     required = [f.part for f in found if not f.optional]
     optional = [f.part for f in found if f.optional]
-    return _amounts(required, ingredient, required_counted), _amounts(optional, ingredient, optional_counted)
+    return (
+        _amounts(required, ingredient, kitchen, required_counted),
+        _amounts(optional, ingredient, kitchen, optional_counted),
+    )
 
 
-def _amounts(parts: list[ShoppingPart], ingredient: Ingredient | None, counted: _Counted | None = None) -> Amounts:
+def _in_total_size(
+    shares: list[Share], required: Amounts, optional: Amounts, ingredient: Ingredient | None, kitchen: Region | None
+) -> list[Share]:
+    """The shares with their grams in the kitchen's items of the total's own size and steps (whole, halves, tenths),
+    apportioned so they add up to the total's count; with no total in the kitchen's items, none is."""
+    for which in ('required', 'optional'):
+        whole = _grams_total(required if which == 'required' else optional)
+        translated = whole.kitchen if whole is not None else None
+        weight = None
+        if translated is not None and ingredient is not None and kitchen is not None:
+            weight = kitchen_weights(ingredient, kitchen).get(translated.size)
+        own = [_grams_total(getattr(share, which)) for share in shares]
+        counts = (
+            _apportion(translated, weight, [t.amount if t is not None else 0.0 for t in own])
+            if translated is not None and weight is not None
+            else [None] * len(shares)
+        )
+        shares = [
+            share
+            if total is None
+            else replace(share, **{which: _with_kitchen(getattr(share, which), total, count, translated, weight)})
+            for share, total, count in zip(shares, own, counts, strict=True)
+        ]
+    return shares
+
+
+def _grams_total(amounts: Amounts) -> Total | None:
+    """The total in grams of some amounts, if any (there is at most one)."""
+    return next((t for t in amounts.totals if isinstance(t, Total) and t.unit == 'g'), None)
+
+
+def _apportion(whole: Translation, weight: float, grams: list[float]) -> list[float]:
+    """Counts of `whole`'s size and steps for parts of `grams`, adding up to its count: each its steps rounded down,
+    then the steps left over to the largest remainders (the first, in a tie)."""
+    per_item = whole.per_item
+    exact = [g / weight * per_item for g in grams]
+    steps = [math.floor(e) for e in exact]
+    left = round(whole.count * per_item) - sum(steps)
+    for index in sorted(range(len(exact)), key=lambda i: -(exact[i] - steps[i]))[: max(left, 0)]:
+        steps[index] += 1
+    return [s / per_item if per_item != 1 else s for s in steps]
+
+
+def _with_kitchen(
+    amounts: Amounts, total: Total, count: float | None, whole: Translation | None, weight: float | None
+) -> Amounts:
+    """`amounts` with its grams total given as `count` items of the whole's size; none when that is no item."""
+    kitchen = None
+    if count and whole is not None and weight is not None:
+        kitchen = Translation(count, whole.size, count * weight, whole.per_item)
+    totals = tuple(replace(t, kitchen=kitchen) if t is total else t for t in amounts.totals)
+    return replace(amounts, totals=totals)
+
+
+def _amounts(
+    parts: list[ShoppingPart], ingredient: Ingredient | None, kitchen: Region | None, counted: _Counted | None = None
+) -> Amounts:
     """The totals of some parts of one item. A count in `counted` (the whole list's, for a share) is summed as a count
     with the whole's reason for no grams, even where these parts alone have grams."""
     counted = counted or {}
@@ -306,48 +423,111 @@ def _amounts(parts: list[ShoppingPart], ingredient: Ingredient | None, counted: 
             word = amount_word(part.line.quantity_text)
             assert word is not None
             words[word] = words.get(word, 0) + 1
-    # Counts by unit and size, in the order first met; a count with any part unweighed is summed as a count.
-    counts: dict[tuple[str, ItemSize], list[ShoppingPart]] = {}
+    free_text: dict[str, list[ShoppingPart]] = {}
     for part in summed:
-        key = _count_key(part, ingredient)
-        if key is not None:
-            counts.setdefault(key, []).append(part)
+        if (unit := _free_text_unit(part.line)) is not None:
+            free_text.setdefault(_fold_unit(unit), []).append(part)
+    regional = _regional(ingredient)
+    # Counts by unit, size (and region, if regional), in the order first met. A part of a regional ingredient with
+    # grams is summed in grams; one of no region is weighed as the kitchen's, where the kitchen has its size.
+    counts: dict[_CountKey, list[ShoppingPart]] = {}
+    stand_ins: dict[int, ShoppingPart] = {}  # by the id of the part each stands in for
+    assumed: dict[int, float] = {}  # by the id of a stand-in: the items it assumes
+    for part in summed:
+        key = _count_key(part, ingredient, regional)
+        if key is None or (regional and part.line.normalised_quantity is not None):
+            continue
+        if regional and (stand_in := _as_kitchens(part, ingredient, kitchen)) is not None:
+            stand_ins[id(part)] = stand_in
+            assumed[id(stand_in)] = _items(part.line)
+            continue
+        counts.setdefault(key, []).append(part)
     unweighed = {
         key: of for key, of in counts.items() if key in counted or any(p.line.normalised_quantity is None for p in of)
     }
     as_counts = {id(part) for of in unweighed.values() for part in of}
-    summed = [part for part in summed if part.line.quantity is not None and id(part) not in as_counts]
+    summed = [
+        stand_ins.get(id(part), part) for part in summed if part.line.quantity is not None and id(part) not in as_counts
+    ]
     grams = [part for part in summed if part.line.normalised_unit == 'g']
     millilitres = [part for part in summed if part.line.normalised_unit == 'ml']
     density = ingredient.density_g_per_ml if ingredient is not None else None
-    totals = []
+    totals: list[Total | CountTotal | FreeTextTotal | WordTotal] = []
     if grams and millilitres and density is not None:
         # The density is the one bridge between the two (it converts the recipe view's lines too): no guess.
-        totals.append(_total(grams + millilitres, 'g', ingredient, density))
+        totals.append(_total(grams + millilitres, 'g', ingredient, density, kitchen, assumed))
     else:
         if grams:
-            totals.append(_total(grams, 'g', ingredient, None))
+            totals.append(_total(grams, 'g', ingredient, None, kitchen, assumed))
         if millilitres:
-            totals.append(_total(millilitres, 'ml', ingredient, None))
+            totals.append(_total(millilitres, 'ml', ingredient, None, kitchen, assumed))
     totals.extend(_count_total(key, of, ingredient, counted.get(key)) for key, of in unweighed.items())
+    totals.extend(_free_text_total(of) for of in free_text.values())
     totals.extend(WordTotal(word, count) for word, count in words.items())
     return Amounts(tuple(totals), tuple(parts))
 
 
-def _count_key(part: ShoppingPart, ingredient: Ingredient | None) -> tuple[str, ItemSize] | None:
-    """The count unit (canonical: "cloves" is the clove, a bare number a piece) and item size of a counted part;
-    None for a part in grams, a volume or an amount word."""
+def _regional(ingredient: Ingredient | None) -> bool:
+    """Whether an ingredient is weighed by region (eggs): what a size means depends on the recipe's region."""
+    return ingredient is not None and any(region is not None for _, region in ingredient.item_weights)
+
+
+def _as_kitchens(part: ShoppingPart, ingredient: Ingredient | None, kitchen: Region | None) -> ShoppingPart | None:
+    """A count of a recipe of unknown region as if of the kitchen's region, weighed with the kitchen's own weight for
+    its size; None when there is no kitchen, the region is known, or the kitchen has no weight for the size."""
+    if kitchen is None or ingredient is None or part.region is not None or part.line.quantity is None:
+        return None
+    weight = ingredient.regional_weight(_size(part.line, ingredient), kitchen)
+    if weight is None:
+        return None
+    grams = _items(part.line) * weight
+    return replace(part, region=kitchen, line=replace(part.line, normalised_quantity=grams, normalised_unit='g'))
+
+
+def _items(line: IngredientLine) -> float:
+    """How many items a counted line asks for ("1 dozen" would be 12)."""
+    assert line.quantity is not None
+    unit = _unit(line)
+    assert unit is not None
+    return line.quantity * unit.factor
+
+
+def _unit(line: IngredientLine) -> Unit | None:
+    """The line's unit, a bare number being a piece, as in scaling; None for a free-text unit ("cans")."""
+    typed = line.unit.strip() if line.unit is not None else ''
+    try:
+        return get_unit(typed or 'piece')
+    except UnknownUnitError:
+        return None
+
+
+def _in_kitchen(total: Total, ingredient: Ingredient | None, kitchen: Region | None) -> Translation | None:
+    """A total in grams as the kitchen's own items (eggs), as ``translation.translate_total`` sizes them; None for
+    one that stays as summed."""
+    if kitchen is None or ingredient is None or not ingredient.display_as_count or total.unit != 'g':
+        return None
+    # As for a line: the kitchen region is about the eggs the cook buys, so only an ingredient weighed for it.
+    if not any(region == kitchen for _, region in ingredient.item_weights):
+        return None
+    if total.has_range:
+        return None  # one count cannot stand for "up to" an amount
+    entered = total.entered
+    if entered is not None and entered.item_size is not None and entered.region in (kitchen, None):
+        return None  # one count of the kitchen's own items (or of a weight that holds everywhere): shown as entered
+    weights = kitchen_weights(ingredient, kitchen)
+    return translate_total(total.amount, weights, default_size=ingredient.default_item_size)
+
+
+def _count_key(part: ShoppingPart, ingredient: Ingredient | None, regional: bool) -> _CountKey | None:
+    """The count unit, item size and (for a regional ingredient) region of a counted part; None for a part in grams,
+    a volume, a free-text unit or an amount word."""
     line = part.line
     if line.quantity is None:
         return None
-    typed = line.unit.strip() if line.unit is not None else ''
-    try:
-        unit = get_unit(typed or 'piece')  # a bare number counts items, as in scaling
-    except UnknownUnitError:  # a free-text unit: excluded before this
+    unit = _unit(line)
+    if unit is None or unit.dimension is not Dimension.COUNT:
         return None
-    if unit.dimension is not Dimension.COUNT:
-        return None
-    return unit.name, _size(line, ingredient)
+    return unit.name, _size(line, ingredient), part.region if regional else None
 
 
 def _size(line: IngredientLine, ingredient: Ingredient | None) -> ItemSize:
@@ -355,10 +535,11 @@ def _size(line: IngredientLine, ingredient: Ingredient | None) -> ItemSize:
 
 
 def _count_total(
-    key: tuple[str, ItemSize], parts: list[ShoppingPart], ingredient: Ingredient | None, reason: UnknownWeight | None
+    key: _CountKey, parts: list[ShoppingPart], ingredient: Ingredient | None, reason: UnknownWeight | None
 ) -> CountTotal:
-    """Counted parts of one unit and size; `reason` (the whole list's, for a share) says why it has no grams."""
-    unit, size = key
+    """Counted parts of one unit, size (and region); `reason` (the whole list's, for a share) says why it has no
+    grams."""
+    unit, size, _ = key
     regions = {part.region for part in parts}
     reasons = {
         ingredient.unknown_weight_reason(size, part.region) if ingredient is not None else None
@@ -381,6 +562,37 @@ def _count_total(
     )
 
 
+def _free_text_unit(line: IngredientLine) -> str | None:
+    """A line's free-text unit ('cans'), trimmed; None for a known unit, a bare count, or no amount."""
+    if line.quantity is None or line.unit is None or not line.unit.strip() or _unit(line) is not None:
+        return None
+    return line.unit.strip()
+
+
+def _fold_unit(unit: str) -> str:
+    """A free-text unit as one key for its spellings: lower case, singular ("Cans" and "can" are one unit).
+
+    Minimal: a plain English plural ending only. A word it misses ("leaves") stays its own unit, apart rather than
+    wrongly joined; the plural-aware inflection of #124 can replace it.
+    """
+    word = ' '.join(unit.lower().split())
+    if word.endswith(('ches', 'shes', 'sses', 'xes')):
+        return word[:-2]
+    if word.endswith('s') and not word.endswith('ss'):
+        return word[:-1]
+    return word
+
+
+def _free_text_total(parts: list[ShoppingPart]) -> FreeTextTotal:
+    amount = sum(part.line.quantity or 0.0 for part in parts)
+    # Shown in a part's own spelling, one of the same number where there is one: "1 can", "6 cans".
+    spellings = [(_free_text_unit(part.line), part.line.quantity) for part in parts]
+    matching = [unit for unit, quantity in spellings if (quantity == 1) == (amount == 1)]
+    unit = matching[0] if matching else spellings[0][0]
+    assert unit is not None
+    return FreeTextTotal(amount, unit, _has_range(parts))
+
+
 def _has_range(parts: list[ShoppingPart]) -> bool:
     return any(
         scaled_low_end(p.line.quantity_text, p.line.quantity, p.line.scaled_by) is not None
@@ -390,15 +602,30 @@ def _has_range(parts: list[ShoppingPart]) -> bool:
 
 
 def _total(
-    parts: list[ShoppingPart], unit: Literal['g', 'ml'], ingredient: Ingredient | None, density: float | None
+    parts: list[ShoppingPart],
+    unit: Literal['g', 'ml'],
+    ingredient: Ingredient | None,
+    density: float | None,
+    kitchen: Region | None = None,
+    assumed: dict[int, float] | None = None,
 ) -> Total:
+    """Parts summed in `unit`; `assumed` holds the parts weighed as the kitchen's items, by id, with their count."""
+    assumed = assumed or {}
     amount = 0.0
     for part in parts:
         assert part.line.normalised_quantity is not None
         normalised = part.line.normalised_quantity
         # Only millilitres joining grams get here with a density.
         amount += normalised * density if density is not None and part.line.normalised_unit == 'ml' else normalised
-    return Total(amount, unit, _entered(parts, ingredient), _has_range(parts))
+    counted = [assumed[id(part)] for part in parts if id(part) in assumed]
+    total = Total(
+        amount,
+        unit,
+        _entered(parts, ingredient),
+        _has_range(parts),
+        assumed=Assumed(sum(counted), kitchen) if counted and kitchen is not None else None,
+    )
+    return replace(total, kitchen=_in_kitchen(total, ingredient, kitchen))
 
 
 def _entered(parts: list[ShoppingPart], ingredient: Ingredient | None) -> Entered | None:

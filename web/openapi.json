@@ -3711,6 +3711,36 @@
         "title": "AddTag",
         "description": "Add a manual tag to the variant (a no-op when the base already has it)."
       },
+      "AssumedView": {
+        "properties": {
+          "count": {
+            "type": "number",
+            "title": "Count"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text",
+            "description": "The count as read ('2', '1½', '0.8')"
+          },
+          "region": {
+            "type": "string",
+            "enum": [
+              "us",
+              "eu"
+            ],
+            "title": "Region",
+            "description": "The kitchen's region, whose sizes they are taken as"
+          }
+        },
+        "type": "object",
+        "required": [
+          "count",
+          "text",
+          "region"
+        ],
+        "title": "AssumedView",
+        "description": "Items of recipes with no region that a total takes as the kitchen region's own: an assumption, to show."
+      },
       "Body_add_step_photo": {
         "properties": {
           "file": {
@@ -4890,7 +4920,6 @@
         "type": "string",
         "enum": [
           "unmeasured",
-          "unknown_unit",
           "sub_recipe_amount_unknown"
         ],
         "title": "Excluded",
@@ -9011,7 +9040,7 @@
           },
           "excluded": {
             "$ref": "#/components/schemas/Excluded",
-            "description": "Why it is not summed: 'unmeasured' (no amount, or none of the amount words: 'to taste'), 'unknown_unit' (a free-text unit: scaled, but with no grams), or 'sub_recipe_amount_unknown' (in a sub-recipe whose share is unknown: as written)"
+            "description": "Why it is not summed: 'unmeasured' (no amount, or none of the amount words: 'to taste'), or 'sub_recipe_amount_unknown' (in a sub-recipe whose share is unknown: as written)"
           },
           "recipe_title": {
             "type": "string",
@@ -9181,7 +9210,18 @@
                 "type": "null"
               }
             ],
-            "description": "Under metric weight with a kitchen region set: the total in the kitchen's own items, to show instead of `text`. Null when it stays as summed"
+            "description": "Under metric weight with a kitchen region set: the total in the kitchen's own items, to show instead of `text`: a whole count if one is within 5 %, else to the nearest half, else to one decimal. Null when it stays as summed (already the kitchen's eggs, a range, or no egg)"
+          },
+          "assumed": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssumedView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Eggs of recipes with no region this total takes as the kitchen region's sizes: say so beside it ('2 assumed to be EU/UK sizes'). Null when none are"
           },
           "has_range": {
             "type": "boolean",
@@ -9202,11 +9242,12 @@
           "note",
           "region_tag",
           "translation",
+          "assumed",
           "has_range",
           "not_scaled"
         ],
         "title": "ShoppingTotalView",
-        "description": "Parts of one ingredient added up, ready to show as a recipe line is: '563 g', '6 large Egg (300 g)', a count\nwith no weight per item ('7.5'), or an amount word ('2 pinches')."
+        "description": "Parts of one ingredient added up, ready to show as a recipe line is: '563 g', '6 large Egg (300 g)', a count\nwith no weight per item ('7.5'), a free-text unit ('6 cans'), or an amount word ('2 pinches')."
       },
       "ShoppingVariantRef": {
         "properties": {
@@ -9363,7 +9404,7 @@
           },
           "excluded": {
             "$ref": "#/components/schemas/Excluded",
-            "description": "Why it is not summed: 'unmeasured' (no amount, or none of the amount words: 'to taste'), 'unknown_unit' (a free-text unit: scaled, but with no grams), or 'sub_recipe_amount_unknown' (in a sub-recipe whose share is unknown: as written)"
+            "description": "Why it is not summed: 'unmeasured' (no amount, or none of the amount words: 'to taste'), or 'sub_recipe_amount_unknown' (in a sub-recipe whose share is unknown: as written)"
           },
           "recipe_title": {
             "type": "string",
@@ -10319,9 +10360,14 @@
       "TranslationView": {
         "properties": {
           "count": {
-            "type": "integer",
+            "type": "number",
             "title": "Count",
-            "description": "A whole count of the kitchen region's items, within 5 % of the recipe's grams"
+            "description": "A count of the kitchen region's items: whole for a recipe line, within 5 % of its grams; on a shopping list a total may be a half, or one decimal where no half is within 5 %"
+          },
+          "count_text": {
+            "type": "string",
+            "title": "Count Text",
+            "description": "The count as read: '3', '1½', '1.8'"
           },
           "item_size": {
             "type": "string",
@@ -10343,6 +10389,7 @@
         "type": "object",
         "required": [
           "count",
+          "count_text",
           "item_size",
           "weight_text"
         ],

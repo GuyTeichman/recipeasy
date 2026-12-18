@@ -26,6 +26,12 @@ How (`translate_count`), from the line's grams (scaled, if the view is):
 
 With no candidate there is no translation: the line is shown as entered. A count the app cannot stand
 behind is never shown (CLAUDE.md rule 7).
+
+A shopping-list total (#66) sums the eggs of several recipes and regions, and may land between whole
+eggs; forcing it to one would hide up to half an egg. So a total (`translate_total`) is a whole count by
+the rule above if one fits; else the nearest half by the same rule ("1½ medium"); else, where even a
+half is more than 5 % off, one decimal ("1.8 large"), the default size first, at any error. Its grams are
+always shown beside it, so no amount is lost.
 """
 
 import math
@@ -37,7 +43,16 @@ from recipeasy.domain.ranges import scaled_low_end
 from recipeasy.domain.recipe import IngredientLine
 from recipeasy.domain.units import Dimension, Unit, UnknownUnitError, get_unit
 
-__all__ = ['TOLERANCE', 'Translation', 'region_tag', 'translate_count', 'translate_line']
+__all__ = [
+    'TOLERANCE',
+    'Translation',
+    'count_text',
+    'kitchen_weights',
+    'region_tag',
+    'translate_count',
+    'translate_line',
+    'translate_total',
+]
 
 # Decision H on #67: within 5 %, the translated eggs are as close as two eggs of one nominal size.
 TOLERANCE = 0.05
@@ -49,11 +64,13 @@ _SIZE_ORDER = (ItemSize.S, ItemSize.M, ItemSize.L, ItemSize.XL, ItemSize.EACH)
 
 @dataclass(frozen=True)
 class Translation:
-    """A line in the cook's own items: `count` items of `size`, which weigh `weight_g`."""
+    """A line in the cook's own items: `count` items of `size`, which weigh `weight_g`; `count` is a whole number
+    of items for a line, and a multiple of 1 / `per_item` (a half, a tenth) for a total."""
 
-    count: int
+    count: float
     size: ItemSize
     weight_g: float
+    per_item: int = 1
 
 
 def translate_count(
@@ -62,24 +79,62 @@ def translate_count(
     *,
     tolerance: float = TOLERANCE,
     default_size: ItemSize | None = ItemSize.L,
+    per_item: int = 1,
 ) -> Translation | None:
-    """The whole count of the kitchen's items closest to `grams` (the default size first), or None if none fits."""
+    """The count of the kitchen's items closest to `grams` (the default size first), or None if none fits.
+
+    The count is whole, or with `per_item` a multiple of its fraction of an item (2: halves, 10: tenths).
+    """
     if not (math.isfinite(grams) and grams > 0):
         return None
     candidates: list[tuple[float, Translation]] = []
     for size, weight in kitchen_weights.items():
-        count = math.floor(grams / weight + 0.5)  # half up: 2.5 eggs is 3
-        if count < 1:
+        steps = math.floor(grams / weight * per_item + 0.5)  # half up: 2.5 eggs is 3
+        if steps < 1:
             continue
+        # A count by division, not steps x 0.1, so a tenth reads exactly (0.3, never 0.30000000000000004).
+        count = steps / per_item if per_item != 1 else steps
         error = abs(count * weight - grams) / grams
         if error <= tolerance + _EPSILON:
-            candidates.append((error, Translation(count, size, count * weight)))
+            candidates.append((error, Translation(count, size, count * weight, per_item)))
     if not candidates:
         return None
     for _, translation in candidates:
         if translation.size == default_size:
             return translation
     return min(candidates, key=lambda c: (c[0], _SIZE_ORDER.index(c[1].size)))[1]
+
+
+def translate_total(
+    grams: float, kitchen_weights: Mapping[ItemSize, float], *, default_size: ItemSize | None = ItemSize.L
+) -> Translation | None:
+    """A summed total in the kitchen's items: a whole count if one fits, else a half, else a tenth at any error.
+
+    None only when even a tenth of an item is too much (2 g of egg), or the kitchen has no weights.
+    """
+    # Past a half, a tenth of an egg is shown whatever its error: the grams beside it are what counts.
+    for per_item, tolerance in ((1, TOLERANCE), (2, TOLERANCE), (10, math.inf)):
+        found = translate_count(
+            grams, kitchen_weights, tolerance=tolerance, default_size=default_size, per_item=per_item
+        )
+        if found is not None:
+            return found
+    return None
+
+
+def count_text(count: float) -> str:
+    """A translated count as read: '3', '1½', '½', else one decimal ('1.8')."""
+    if float(count).is_integer():
+        return str(int(count))
+    if float(count * 2).is_integer():
+        whole = int(count)
+        return f'{whole}\u00bd' if whole else '\u00bd'
+    return f'{count:.1f}'
+
+
+def kitchen_weights(ingredient: Ingredient, kitchen: Region) -> dict[ItemSize, float]:
+    """The weight of each size of `ingredient` the kitchen has one for: its region's own, else one for everywhere."""
+    return {size: weight for size in ItemSize if (weight := ingredient.weight_per_item(size, kitchen)) is not None}
 
 
 def translate_line(
@@ -106,10 +161,7 @@ def translate_line(
         grams = line.quantity * unit.factor * weight
     else:
         return None
-    kitchen_weights = {
-        size: weight for size in ItemSize if (weight := ingredient.weight_per_item(size, kitchen)) is not None
-    }
-    return translate_count(grams, kitchen_weights, default_size=ingredient.default_item_size)
+    return translate_count(grams, kitchen_weights(ingredient, kitchen), default_size=ingredient.default_item_size)
 
 
 def region_tag(

@@ -2,9 +2,12 @@
 
 The list is worked out in the domain (`domain.shopping`) from the same resolved, scaled tree as the
 recipe view, and each total is shown with the view's own rules (`recipe_view.line_amount`): rounding,
-the chosen units, eggs count first, and the kitchen region's translation. A count with no grams is shown
-as a count with the view's note on why, and amount words by word ("2 pinches"), marked not scaled. A part
-that cannot be summed is shown beside the totals as the view would show its line.
+the chosen units, and eggs count first. Under metric weight, eggs summed across regions are given in the
+kitchen region's own eggs, to the nearest half or tenth where no whole count fits (the domain's
+`Total.kitchen`), with any eggs of unknown region it took as the kitchen's said. A count with no grams is
+shown as a count with the view's note on why, a free-text unit as a count in it ("6 cans"), and amount
+words by word ("2 pinches"), marked not scaled. A part that cannot be summed is shown beside the totals as
+the view would show its line.
 
 POST /api/shopping-list makes one list for several recipes and variants, each scaled on its own, summed
 by the same rules (`domain.shopping.combined_shopping_list`), each total with every recipe's share. It is a
@@ -32,12 +35,11 @@ from recipeasy.api.recipe_view import (
     YieldAmount,
     line_amount,
     scale_factor,
-    translation_view,
     yield_text_of,
 )
 from recipeasy.api.recipes import Id
 from recipeasy.domain.catalogue import Ingredient, Region, RegionKey
-from recipeasy.domain.display import DisplayNote, DisplayPreference, display_line
+from recipeasy.domain.display import DisplayNote, DisplayPreference, display_free_text, display_line
 from recipeasy.domain.errors import NotFoundError
 from recipeasy.domain.recipe import IngredientLine, Recipe
 from recipeasy.domain.resolution import Library, ResolvedTree, resolve
@@ -46,6 +48,7 @@ from recipeasy.domain.shopping import (
     Amounts,
     CountTotal,
     Excluded,
+    FreeTextTotal,
     Share,
     ShoppingPart,
     SubRecipeProblem,
@@ -54,7 +57,7 @@ from recipeasy.domain.shopping import (
     combined_shopping_list,
     shopping_list,
 )
-from recipeasy.domain.translation import region_tag
+from recipeasy.domain.translation import count_text, region_tag
 from recipeasy.domain.variant import Variant, VariantStatus
 from recipeasy.repositories import catalogue as catalogue_repo
 from recipeasy.repositories import recipes as recipe_repo
@@ -67,9 +70,17 @@ router = APIRouter(prefix='/api/recipes/{recipe_id}', tags=['recipes'])
 ItemSizeKey = Literal['each', 's', 'm', 'l', 'xl']
 
 
+class AssumedView(BaseModel):
+    """Items of recipes with no region that a total takes as the kitchen region's own: an assumption, to show."""
+
+    count: float
+    text: str = Field(description="The count as read ('2', '1½', '0.8')")
+    region: RegionKey = Field(description="The kitchen's region, whose sizes they are taken as")
+
+
 class ShoppingTotalView(BaseModel):
     """Parts of one ingredient added up, ready to show as a recipe line is: '563 g', '6 large Egg (300 g)', a count
-    with no weight per item ('7.5'), or an amount word ('2 pinches')."""
+    with no weight per item ('7.5'), a free-text unit ('6 cans'), or an amount word ('2 pinches')."""
 
     text: str = Field(
         description="The amount to show ('563 g', '3 tbsp', '2 pinches'); for a count shown count first, the count"
@@ -85,7 +96,12 @@ class ShoppingTotalView(BaseModel):
     )
     translation: TranslationView | None = Field(
         description="Under metric weight with a kitchen region set: the total in the kitchen's own items, to show "
-        'instead of `text`. Null when it stays as summed'
+        'instead of `text`: a whole count if one is within 5 %, else to the nearest half, else to one decimal. Null '
+        "when it stays as summed (already the kitchen's eggs, a range, or no egg)"
+    )
+    assumed: AssumedView | None = Field(
+        description="Eggs of recipes with no region this total takes as the kitchen region's sizes: say so beside it "
+        "('2 assumed to be EU/UK sizes'). Null when none are"
     )
     has_range: bool = Field(
         description="A part is a typed range ('2-3 eggs'), counted at its high end: the total is the most needed"
@@ -105,8 +121,7 @@ class ShoppingPartView(BaseModel):
     note: DisplayNote | None = Field(description='Why the amount is not in the chosen units')
     excluded: Excluded = Field(
         description="Why it is not summed: 'unmeasured' (no amount, or none of the amount words: 'to taste'), "
-        "'unknown_unit' (a free-text unit: scaled, but with no grams), or 'sub_recipe_amount_unknown' (in a "
-        'sub-recipe whose share is unknown: as written)'
+        "or 'sub_recipe_amount_unknown' (in a sub-recipe whose share is unknown: as written)"
     )
     recipe_title: str = Field(description='The recipe (or sub-recipe) the line is in')
 
@@ -356,8 +371,8 @@ def get_combined_shopping_list(conn: Connection, body: CombinedShoppingListIn) -
                 )
             )
         ingredient = _ingredients(conn)
-        found = combined_shopping_list([c.tree for c in chosen], ingredient)
         kitchen = settings_repo.kitchen_region(conn)
+        found = combined_shopping_list([c.tree for c in chosen], ingredient, kitchen)
         units = body.units
 
         def amounts(of: Amounts, food: Ingredient | None) -> SourcedAmountsView:
@@ -412,8 +427,8 @@ def _build(
 ) -> ShoppingListView:
     chosen = _scaled(conn, recipe, variant, factor, yield_amount, yield_unit)
     ingredient = _ingredients(conn)
-    found = shopping_list(chosen.tree, ingredient)
     kitchen = settings_repo.kitchen_region(conn)
+    found = shopping_list(chosen.tree, ingredient, kitchen)
 
     def amounts(of: Amounts, food: Ingredient | None) -> ShoppingAmountsView:
         return ShoppingAmountsView(
@@ -539,13 +554,15 @@ def _total_line(total: Total, ingredient_id: str | None) -> IngredientLine:
 
 
 def _total_view(
-    total: Total | CountTotal | WordTotal,
+    total: Total | CountTotal | FreeTextTotal | WordTotal,
     units: DisplayPreference,
     ingredient: Ingredient | None,
     kitchen: Region | None,
 ) -> ShoppingTotalView:
     if isinstance(total, WordTotal):
         return _word_view(total)
+    if isinstance(total, FreeTextTotal):
+        return _free_text_view(total)
     if isinstance(total, CountTotal):
         return _count_view(total, units, ingredient, kitchen)
     line = _total_line(total, None if ingredient is None else ingredient.id)
@@ -553,16 +570,29 @@ def _total_view(
     region = None if total.entered is None else total.entered.region
     text, note, weight_text = line_amount(line, units, ingredient, region)
     assert text is not None  # a total always has an amount
+    translated = total.kitchen if units is DisplayPreference.METRIC_WEIGHT else None
     return ShoppingTotalView(
         text=text,
         weight_text=weight_text,
         item_size=line.item_size,
         note=note,
         region_tag=None if ingredient is None else region_tag(line, ingredient, region, kitchen),
-        # Never a range (as a line): one whole count cannot stand for "up to" an amount.
         translation=None
-        if total.has_range
-        else translation_view(line, units, ingredient, region, kitchen, text, weight_text),
+        if translated is None
+        else TranslationView(
+            count=translated.count,
+            count_text=count_text(translated.count),
+            item_size=translated.size.value,
+            # The summed grams: beside the count of a total shown count first, else the amount itself.
+            weight_text=weight_text or text,
+        ),
+        assumed=None
+        if total.assumed is None
+        else AssumedView(
+            count=total.assumed.count,
+            text=count_text(total.assumed.count),
+            region=total.assumed.region,  # type: ignore[arg-type]  # a kitchen region is a known region
+        ),
         has_range=total.has_range,
         not_scaled=False,
     )
@@ -590,6 +620,22 @@ def _count_view(
         note=shown.note,
         region_tag=None if ingredient is None else region_tag(line, ingredient, total.region, kitchen),
         translation=None,  # the kitchen's eggs are worked out from grams, which this count has not got
+        assumed=None,
+        has_range=total.has_range,
+        not_scaled=False,
+    )
+
+
+def _free_text_view(total: FreeTextTotal) -> ShoppingTotalView:
+    """A free-text unit summed as a count, as the recipe view shows a scaled one: '6 cans', '4½ jars'."""
+    return ShoppingTotalView(
+        text=display_free_text(total.amount, total.unit).text,
+        weight_text=None,
+        item_size=None,
+        note=None,
+        region_tag=None,
+        translation=None,
+        assumed=None,
         has_range=total.has_range,
         not_scaled=False,
     )
@@ -605,6 +651,7 @@ def _word_view(total: WordTotal) -> ShoppingTotalView:
         note=None,
         region_tag=None,
         translation=None,
+        assumed=None,
         has_range=False,
         not_scaled=True,
     )

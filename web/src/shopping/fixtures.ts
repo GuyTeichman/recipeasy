@@ -15,6 +15,7 @@ export function total(fields: Partial<ShoppingTotalView> & Pick<ShoppingTotalVie
     note: null,
     region_tag: null,
     translation: null,
+    assumed: null,
     has_range: false,
     not_scaled: false,
     ...fields,
@@ -181,12 +182,9 @@ export function combinedList(): CombinedShoppingListView {
         ingredient_id: 'tomatoes',
         name: 'Sample tomatoes',
         required: {
-          totals: [total({ text: '400 g' })],
+          // The tart's "2 cans" is in a free-text unit: summed by its unit, beside the grams.
+          totals: [total({ text: '400 g' }), total({ text: '2 cans' })],
           others: [
-            {
-              ...part({ text: '2 cans', excluded: 'unknown_unit', recipe_title: 'Sample tart' }),
-              source: 2,
-            },
             {
               ...part({
                 quantity_text: 'to taste',
@@ -200,7 +198,7 @@ export function combinedList(): CombinedShoppingListView {
         optional: { totals: [], others: [] },
         by_source: [
           { source: 0, required: [total({ text: '400 g' })], optional: [] },
-          { source: 2, required: [], optional: [] },
+          { source: 2, required: [total({ text: '2 cans' })], optional: [] },
         ],
       },
       {

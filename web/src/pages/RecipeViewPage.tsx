@@ -562,7 +562,7 @@ function TranslatedAmount({
         aria-controls={showOriginal ? noteId : undefined}
         onClick={onToggle}
       >
-        <span className="amount">≈ {translation.count}</span>
+        <span className="amount">≈ {translation.count_text}</span>
         {size && ` ${size}`}
       </button>{' '}
     </>

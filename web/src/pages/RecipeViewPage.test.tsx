@@ -322,13 +322,13 @@ describe('recipe view', () => {
           weight_text: '150 g',
           item_size: 'l',
           region_tag: 'us',
-          translation: { count: 3, item_size: 'm', weight_text: '150 g' },
+          translation: { count: 3, count_text: '3', item_size: 'm', weight_text: '150 g' },
         }),
         line({
           id: 'grams',
           name: 'Egg',
           text: '300 g',
-          translation: { count: 5, item_size: 'l', weight_text: '300 g' },
+          translation: { count: 5, count_text: '5', item_size: 'l', weight_text: '300 g' },
         }),
         line({
           id: 'xl',

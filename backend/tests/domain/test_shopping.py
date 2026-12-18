@@ -14,10 +14,12 @@ from recipeasy.domain.recipe import IngredientLine, Recipe
 from recipeasy.domain.resolution import Library, resolve
 from recipeasy.domain.scaling import scale_resolved
 from recipeasy.domain.shopping import (
+    Assumed,
     CountTotal,
     Entered,
     Excluded,
     FlaggedSubRecipe,
+    FreeTextTotal,
     ShoppingList,
     SubRecipeProblem,
     Total,
@@ -25,6 +27,7 @@ from recipeasy.domain.shopping import (
     combined_shopping_list,
     shopping_list,
 )
+from recipeasy.domain.translation import Translation
 from recipeasy.domain.variant import Variant
 
 
@@ -62,12 +65,19 @@ INGREDIENTS = {
     for i in (
         Ingredient(FLOUR, 'Flour'),
         Ingredient(BUTTER, 'Butter', density_g_per_ml=0.911),
-        # Eggs are bought by the piece; their weights are regional, as seeded (a US large egg is 50 g).
+        # Eggs are bought by the piece; their weights are regional, as seeded: US large 50 g, medium 44 g; EU large
+        # 60 g, medium 51 g. Extra large is US only (56 g): the EU has no midpoint for it.
         Ingredient(
             EGG,
             'Egg',
             default_item_size=ItemSize.L,
-            item_weights={(ItemSize.L, 'us'): ItemWeight(50), (ItemSize.M, 'us'): ItemWeight(44)},
+            item_weights={
+                (ItemSize.L, 'us'): ItemWeight(50),
+                (ItemSize.M, 'us'): ItemWeight(44),
+                (ItemSize.XL, 'us'): ItemWeight(56),
+                (ItemSize.L, 'eu'): ItemWeight(60),
+                (ItemSize.M, 'eu'): ItemWeight(51),
+            },
             display_as_count=True,
         ),
         Ingredient(SUGAR, 'Caster sugar'),
@@ -201,10 +211,12 @@ def library(*recipes: Recipe) -> Library:
     )
 
 
-def shop(recipe: Recipe, factor: float = 1.0, variant: Variant | None = None, *more: Recipe) -> ShoppingList:
-    """Resolve, scale and list a recipe, as the endpoint does."""
+def shop(
+    recipe: Recipe, factor: float = 1.0, variant: Variant | None = None, *more: Recipe, kitchen: str | None = None
+) -> ShoppingList:
+    """Resolve, scale and list a recipe, as the endpoint does, for a kitchen of region `kitchen`."""
     tree = resolve(recipe, variant, library(recipe, *more))
-    return shopping_list(scale_resolved(tree, factor, leavening_ingredient_ids=()), INGREDIENTS.get)
+    return shopping_list(scale_resolved(tree, factor, leavening_ingredient_ids=()), INGREDIENTS.get, kitchen)
 
 
 def item(found: ShoppingList, name: str):
@@ -369,8 +381,8 @@ def pantry() -> Recipe:
     )
 
 
-def shop_pantry(factor: float = 2.0) -> ShoppingList:
-    return shop(pantry(), factor, None, glaze(), as_needed(), empty(), eu_cream())
+def shop_pantry(factor: float = 2.0, kitchen: str | None = None) -> ShoppingList:
+    return shop(pantry(), factor, None, glaze(), as_needed(), empty(), eu_cream(), kitchen=kitchen)
 
 
 def excluded(found: ShoppingList, name: str, *, optional: bool = False) -> list[tuple[Excluded, float | None]]:
@@ -395,31 +407,55 @@ def test_counts_with_no_weight_are_summed_as_a_count_never_weighed():
     assert excluded(found, 'Lemon') == []
 
 
-def test_a_count_partly_of_unknown_region_is_summed_with_no_grams():
+def test_eggs_of_unknown_region_are_a_count_of_their_own_with_no_kitchen_region():
     found = shop_pantry()
-    # The tart's range "2-3" eggs is counted at its high end: 2 x 3 = 6 US large eggs (300 g). The custard has no
-    # region, so its 2 x 1 large egg has no grams. Both are large eggs: 6 + 2 = 8 large, and no grams, since the
-    # 300 g would be only part of them.
+    # The tart's range "2-3" eggs is counted at its high end: 2 x 3 = 6 US large eggs, 6 x 50 = 300 g. The custard
+    # has no region, so its 2 x 1 large egg has no grams, and with no kitchen region nothing to be taken as: a count
+    # of its own, never folded into the US eggs (a US and an EU large egg are different eggs).
     assert item(found, 'Egg').required.totals == (
+        Total(
+            amount=approx(300),
+            unit='g',
+            entered=Entered(unit=None, item_size=ItemSize.L, region='us', amount=approx(6)),
+            has_range=True,
+        ),
         CountTotal(
-            amount=approx(8),
+            amount=approx(2),
             unit=None,
             item_size=ItemSize.L,
-            region=None,  # US and unknown
+            region=None,
             weight_unknown=UnknownWeight.REGION_UNKNOWN,
-            has_range=True,
+            has_range=False,
         ),
     )
     assert excluded(found, 'Egg') == []
+
+
+def test_eggs_of_unknown_region_are_taken_as_the_kitchens_and_merged_saying_so():
+    found = shop_pantry(kitchen='eu')
+    # The custard's 2 x 1 large egg of no region are taken as 2 EU large, 2 x 60 = 120 g, and summed with the tart's
+    # 300 g of US large: 420 g. A range is part of it, so it is not given as a count of the kitchen's eggs.
+    (eggs,) = item(found, 'Egg').required.totals
+    assert eggs == Total(
+        amount=approx(420),
+        unit='g',
+        entered=None,  # 6 US large and 2 EU large
+        has_range=True,
+        assumed=Assumed(count=approx(2), region='eu'),
+        kitchen=None,
+    )
+    # The parts are as written: the custard's eggs still of no region, with no grams of their own.
+    custard = [p for p in item(found, 'Egg').required.parts if p.recipe_title == 'Custard']
+    assert [(p.region, p.line.normalised_quantity) for p in custard] == [(None, None)]
 
 
 def test_unmeasured_and_free_text_lines_are_listed_not_dropped():
     found = shop_pantry()
     assert item(found, 'vanilla extract').required.totals == ()
     assert excluded(found, 'vanilla extract') == [(Excluded.UNMEASURED, None)]
-    # "2 cans" x 2 = 4 cans: scaled, but a free-text unit has no grams to add up, so it is listed beside them.
-    assert item(found, 'Tinned tomatoes').required.totals == ()
-    assert excluded(found, 'Tinned tomatoes') == [(Excluded.UNKNOWN_UNIT, approx(4))]
+    # "2 cans" x 2 = 4 cans: a free-text unit, summed by unit as a count, never in grams.
+    assert item(found, 'Tinned tomatoes').required.totals == (FreeTextTotal(approx(4), 'cans', has_range=False),)
+    assert excluded(found, 'Tinned tomatoes') == []
 
 
 def test_weights_and_volumes_without_a_density_are_two_totals():
@@ -688,32 +724,27 @@ def test_parts_that_cannot_be_converted_stay_beside_the_total_across_recipes():
         (0, [('g', approx(50)), ('ml', approx(100))]),
         (1, [('ml', approx(29.5735295625))]),
     ]
-    # Eggs, all large: the tart's range "2-3" at its high end (3, 150 g), its custard's 1 (no region, so no grams)
-    # and the cake's 2 x 2 = 4 (200 g). Up to 3 + 1 + 4 = 8 large, with no grams: 350 g is only part of them.
+    # Eggs, all large, no kitchen region: the tart's range "2-3" at its high end (3 US, 150 g) and the cake's 2 x 2
+    # = 4 US (200 g) are 7 US large, 350 g. The custard's 1 has no region: with no kitchen region nothing to take it
+    # as, so it is a count of its own, never folded into the US eggs.
     assert item(found, 'Egg').required.totals == (
-        CountTotal(
-            amount=approx(8),
-            unit=None,
-            item_size=ItemSize.L,
-            region=None,
-            weight_unknown=UnknownWeight.REGION_UNKNOWN,
-            has_range=True,
-        ),
+        Total(approx(350), 'g', Entered(None, ItemSize.L, 'us', approx(7)), has_range=True),
+        CountTotal(approx(1), None, ItemSize.L, None, UnknownWeight.REGION_UNKNOWN, has_range=False),
     )
-    # Each share is counted as the total is, so they read alike: the tart up to 3 + 1 = 4, the cake 4. Only the
-    # tart's share holds the range.
+    # Each share by the same rules: the tart up to 3 US large (150 g) and the custard's 1 apart; the cake 4 (200 g).
     egg_shares = [(s.source, s.required.totals) for s in item(found, 'Egg').by_source]
-    assert [(source, [(t.amount, t.has_range) for t in of]) for source, of in egg_shares] == [
-        (0, [(approx(4), True)]),
-        (1, [(approx(4), False)]),
+    assert [(source, [(type(t).__name__, t.amount, t.has_range) for t in of]) for source, of in egg_shares] == [
+        (0, [('Total', approx(150), True), ('CountTotal', approx(1), False)]),
+        (1, [('Total', approx(200), False)]),
     ]
-    assert all(isinstance(t, CountTotal) for _, of in egg_shares for t in of)
     assert [(p.source, p.excluded) for p in item(found, 'Egg').required.parts if p.excluded] == []
-    # Tomatoes: the dip's 400 g is summed; the tart's "2 cans" (free text) is listed beside it, as written.
-    assert shares(found, 'Tinned tomatoes') == [(0, []), (2, [('g', approx(400))])]
-    (tomatoes,) = item(found, 'Tinned tomatoes').required.totals
-    assert tomatoes.amount == approx(400)
-    assert excluded(found, 'Tinned tomatoes') == [(Excluded.UNKNOWN_UNIT, approx(1 * 2))]
+    # Tomatoes: the dip's 400 g is summed; the tart's "2 cans" (free text) is summed by its unit beside it.
+    assert shares(found, 'Tinned tomatoes') == [(0, [('cans', approx(2))]), (2, [('g', approx(400))])]
+    assert item(found, 'Tinned tomatoes').required.totals == (
+        Total(approx(400), 'g', Entered('g', None, None, approx(400)), has_range=False),
+        FreeTextTotal(approx(2), 'cans', has_range=False),
+    )
+    assert excluded(found, 'Tinned tomatoes') == []
     # Optional hazelnuts stay their own total: the tart's 50 g, out of the required 20 g.
     hazelnuts = item(found, 'Hazelnuts')
     assert [(t.unit, t.amount) for t in hazelnuts.required.totals] == [('g', approx(20))]
@@ -824,10 +855,10 @@ def test_counts_of_different_sizes_or_units_stay_separate_counts():
     ]
 
 
-def test_a_count_weighed_in_one_recipe_only_is_counted_with_no_grams():
-    # The cake (US) has 2 limes of 70 g = 140 g; the curd (no region) 1 lime, made twice, with no grams.
-    # 2 + 2 = 4 limes, with no grams beside them: the 140 g is only part of them. The 50 g of lime in grams
-    # (zest, say) is its own total, untouched by the count.
+def test_a_count_weighed_in_one_region_only_keeps_its_grams_beside_a_count_of_unknown_region():
+    # Limes are weighed by region (US only), as eggs are. The cake (US) has 2 limes of 70 g = 140 g, and 50 g of lime
+    # in grams (zest, say): 190 g. The curd (no region) has 1 lime, made twice: 2 limes with no grams, a count of
+    # their own beside the grams, never folded into them. There is no kitchen region to take them as.
     inner = curd(counted(uid(331), 0, 1, None, LIME))
     top = Recipe(
         id=uid(332),
@@ -842,9 +873,9 @@ def test_a_count_weighed_in_one_recipe_only_is_counted_with_no_grams():
     found = shop_more(top, inner)
     grams_total, count = item(found, 'Lime').required.totals
     assert isinstance(grams_total, Total)
-    assert (grams_total.amount, grams_total.unit) == (approx(50), 'g')
+    assert (grams_total.amount, grams_total.unit, grams_total.entered) == (approx(190), 'g', None)
     assert count == CountTotal(
-        amount=approx(4),
+        amount=approx(2),
         unit=None,
         item_size=ItemSize.EACH,
         region=None,
@@ -924,8 +955,9 @@ def test_counts_and_pinches_in_a_sub_recipe_of_unknown_amount_are_not_summed():
 
 
 def test_limes_across_two_recipes_with_each_share():
-    # The cake (US) weighs its 3 limes, 70 g each; the tart (no region) has 3 limes made 1.5 times: 4.5 with no
-    # grams. 3 + 4.5 = 7.5 limes with no grams; each share is a count too, so the list reads "7.5: Cake 3, Tart 4.5".
+    # Limes are weighed by region (US only). The cake (US) weighs its 3 limes, 70 g each: 210 g. The tart (no region)
+    # has 3 limes made 1.5 times: 4.5 with no grams, and no kitchen region to take them as: a count of their own,
+    # never folded into the cake's. Each share is summed by the same rules.
     cake_ = Recipe(id=uid(370), title='Cake', region='us', lines=(counted(uid(371), 0, 3, None, LIME, 210),))
     tart = Recipe(id=uid(372), title='Tart', lines=(counted(uid(373), 0, 3, None, LIME),))
     lib = library(cake_, tart)
@@ -935,14 +967,10 @@ def test_limes_across_two_recipes_with_each_share():
     ]
     found = combined_shopping_list(trees, {**INGREDIENTS, **MORE}.get)
     lime = item(found, 'Lime')
-    (total,) = lime.required.totals
-    assert isinstance(total, CountTotal)
-    assert total.amount == approx(7.5)
-    by_share = [(s.source, s.required.totals) for s in lime.by_source]
-    assert by_share == [
-        (0, (CountTotal(approx(3), None, ItemSize.EACH, 'us', UnknownWeight.REGION_UNKNOWN, False),)),
-        (1, (CountTotal(approx(4.5), None, ItemSize.EACH, None, UnknownWeight.REGION_UNKNOWN, False),)),
-    ]
+    weighed = Total(approx(210), 'g', Entered(None, ItemSize.EACH, 'us', approx(3)), has_range=False)
+    unweighed = CountTotal(approx(4.5), None, ItemSize.EACH, None, UnknownWeight.REGION_UNKNOWN, False)
+    assert lime.required.totals == (weighed, unweighed)
+    assert [(s.source, s.required.totals) for s in lime.by_source] == [(0, (weighed,)), (1, (unweighed,))]
 
 
 def test_a_share_of_only_weighed_counts_keeps_its_grams_when_the_whole_has_them():
@@ -965,3 +993,210 @@ def test_a_weight_too_large_to_sum_is_listed_never_lost():
     found = shop_more(top)
     assert item(found, 'Flour').required.totals == ()
     assert excluded(found, 'Flour') == [(Excluded.UNMEASURED, approx(1e308))]
+
+
+L, M = ItemSize.L, ItemSize.M
+
+
+# --- eggs of several regions, merged into the kitchen's own ---------------------------------------------------
+# Hand-worked against the egg above: US L 50 g, M 44 g, XL 56 g; EU L 60 g, M 51 g. The kitchen's eggs are a whole
+# count if one is within 5 % (L first), else to the nearest half, else to one decimal.
+
+
+def egg_line(line_id, position, quantity, grams, unit=None, **fields):
+    return line(line_id, position, quantity, unit, EGG, grams, **fields)
+
+
+def bake(*lines: IngredientLine, region='us') -> Recipe:
+    return Recipe(id=uid(300), title='Bake', region=region, lines=lines)
+
+
+def dough(*lines: IngredientLine, region) -> Recipe:
+    return Recipe(id=uid(301), title='Dough', yield_quantity=1, yield_unit='batch', region=region, lines=lines)
+
+
+def shop_bake(top: Recipe, *subs: Recipe, kitchen: str | None) -> ShoppingList:
+    return shop(top, 1.0, None, *subs, kitchen=kitchen)
+
+
+def test_us_and_eu_large_eggs_merge_into_one_count_of_the_kitchens_eggs():
+    # 2 US large = 100 g, and the EU dough's 1 large = 60 g: 160 g. Whole, EU kitchen: L 160/60 = 2.67 -> 3 = 180 g
+    # (+12.5 %), out; M 160/51 = 3.14 -> 3 = 153 g (-4.4 %), in: 3 medium.
+    inner = dough(egg_line(uid(311), 0, 1, 60), region='eu')
+    top = bake(egg_line(uid(312), 0, 2, 100), sub(uid(313), 1, 1, 'x', inner))
+    (eggs,) = item(shop_bake(top, inner, kitchen='eu'), 'Egg').required.totals
+    assert eggs == Total(approx(160), 'g', entered=None, has_range=False, assumed=None, kitchen=Translation(3, M, 153))
+
+
+def test_a_total_between_whole_eggs_is_a_half():
+    # 1 US large = 50 g, and 25 g of egg typed in grams: 75 g. Whole: L 1.25 -> 1 = 60 g (-20 %), M 1.47 -> 1 = 51 g
+    # (-32 %). Halves: L 1.25 -> 1½ = 90 g (+20 %); M 1.47 -> 1½ = 76.5 g (+2 %): 1½ medium.
+    top = bake(egg_line(uid(321), 0, 1, 50), egg_line(uid(322), 1, 25, 25, 'g'))
+    (eggs,) = item(shop_bake(top, kitchen='eu'), 'Egg').required.totals
+    assert eggs.amount == approx(75)
+    assert eggs.kitchen == Translation(1.5, M, 76.5, per_item=2)
+
+
+def test_a_total_a_half_cannot_reach_within_five_percent_is_one_decimal():
+    # 1 US large = 50 g, and the EU dough's 1 large = 60 g: 110 g. Whole: L 1.83 -> 2 = 120 g (+9.1 %), M 2.16 -> 2
+    # = 102 g (-7.3 %). Halves give the same 2 L and 2 M. One decimal: L 1.83 -> 1.8 = 108 g: 1.8 large.
+    inner = dough(egg_line(uid(331), 0, 1, 60), region='eu')
+    top = bake(egg_line(uid(332), 0, 1, 50), sub(uid(333), 1, 1, 'x', inner))
+    (eggs,) = item(shop_bake(top, inner, kitchen='eu'), 'Egg').required.totals
+    assert eggs.amount == approx(110)
+    assert eggs.kitchen == Translation(1.8, L, approx(108), per_item=10)
+
+
+def test_eggs_of_unknown_region_are_weighed_as_the_kitchens_and_merged():
+    # 2 US large = 100 g; the dough has no region, so its 2 large are taken as 2 EU large = 120 g: 220 g, of which
+    # 2 eggs are assumed EU. Whole: L 3.67 -> 4 = 240 g (+9.1 %), M 4.31 -> 4 = 204 g (-7.3 %). Halves: L 3.67 -> 3½
+    # = 210 g (-4.5 %): 3½ large.
+    inner = dough(egg_line(uid(341), 0, 2, None), region=None)
+    top = bake(egg_line(uid(342), 0, 2, 100), sub(uid(343), 1, 1, 'x', inner))
+    (eggs,) = item(shop_bake(top, inner, kitchen='eu'), 'Egg').required.totals
+    assert eggs == Total(
+        approx(220),
+        'g',
+        entered=None,
+        has_range=False,
+        assumed=Assumed(approx(2), 'eu'),
+        kitchen=Translation(3.5, L, 210, per_item=2),
+    )
+
+
+def test_eggs_all_of_the_kitchens_own_size_stay_as_entered():
+    # 2 EU large in the bake and 1 of no region, taken as EU large: 3 large, 180 g, already the kitchen's eggs.
+    inner = dough(egg_line(uid(351), 0, 1, None), region=None)
+    top = bake(egg_line(uid(352), 0, 2, 120), sub(uid(353), 1, 1, 'x', inner), region='eu')
+    (eggs,) = item(shop_bake(top, inner, kitchen='eu'), 'Egg').required.totals
+    assert eggs.amount == approx(180)
+    assert eggs.entered == Entered(unit=None, item_size=L, region='eu', amount=approx(3))
+    assert eggs.assumed == Assumed(approx(1), 'eu')
+    assert eggs.kitchen is None
+
+
+def test_an_egg_of_unknown_region_in_a_size_the_kitchen_has_no_weight_for_stays_a_count():
+    # The dough's 1 extra large egg has no region, and the EU kitchen has no extra-large weight: never guessed. It is
+    # a count of its own beside the bake's 2 US large (100 g = 2 medium EU, 102 g, +2 %).
+    inner = dough(egg_line(uid(361), 0, 1, None, item_size='xl'), region=None)
+    top = bake(egg_line(uid(362), 0, 2, 100), sub(uid(363), 1, 1, 'x', inner))
+    grams_total, count = item(shop_bake(top, inner, kitchen='eu'), 'Egg').required.totals
+    assert (grams_total.amount, grams_total.assumed, grams_total.kitchen) == (approx(100), None, Translation(2, M, 102))
+    assert count == CountTotal(approx(1), None, ItemSize.XL, None, UnknownWeight.REGION_UNKNOWN, has_range=False)
+
+
+def test_with_no_kitchen_region_eggs_are_summed_in_grams_and_unknown_ones_counted_apart():
+    # No kitchen: 2 US large (100 g) and 1 EU large (60 g) are 160 g, entered in two regions, so in grams. The
+    # dough's 2 large of no region cannot be weighed: a count of 2 large, region unknown.
+    eu = Recipe(
+        id=uid(370),
+        title='Brioche',
+        yield_quantity=1,
+        yield_unit='loaf',
+        region='eu',
+        lines=(egg_line(uid(371), 0, 1, 60),),
+    )
+    unknown = dough(egg_line(uid(372), 0, 2, None), region=None)
+    top = bake(egg_line(uid(373), 0, 2, 100), sub(uid(374), 1, 1, 'x', eu), sub(uid(375), 2, 1, 'x', unknown))
+    grams_total, count = item(shop_bake(top, eu, unknown, kitchen=None), 'Egg').required.totals
+    assert grams_total == Total(approx(160), 'g', entered=None, has_range=False)
+    assert count == CountTotal(approx(2), None, L, None, UnknownWeight.REGION_UNKNOWN, has_range=False)
+
+
+def test_optional_eggs_are_merged_into_their_own_total():
+    # Required: 2 US large = 100 g; EU kitchen, whole: L 1.67 -> 2 = 120 g (+20 %), M 1.96 -> 2 = 102 g (+2 %):
+    # 2 medium.
+    # Optional: 1 US large (50 g) + 1 of no region, taken as EU large (60 g) = 110 g: 1.8 large, as worked above.
+    inner = dough(egg_line(uid(381), 0, 1, None), region=None)
+    top = bake(
+        egg_line(uid(382), 0, 2, 100),
+        egg_line(uid(383), 1, 1, 50, optional=True),
+        sub(uid(384), 2, 1, 'x', inner, optional=True),
+    )
+    eggs = item(shop_bake(top, inner, kitchen='eu'), 'Egg')
+    (required,) = eggs.required.totals
+    assert (required.amount, required.assumed, required.kitchen) == (approx(100), None, Translation(2, M, 102))
+    (optional,) = eggs.optional.totals
+    assert (optional.amount, optional.assumed) == (approx(110), Assumed(approx(1), 'eu'))
+    assert optional.kitchen == Translation(1.8, L, approx(108), per_item=10)
+
+
+# --- free-text units, summed by unit -----------------------------------------------------------------------
+
+
+def test_cans_and_cans_are_summed_and_a_jar_stays_apart():
+    # "2 cans" in the stew, and its sauce's "2 Cans" made twice: 2 + 4 = 6 cans, one unit whatever the case. The
+    # sauce's "1 can" is the same unit, made twice: 6 + 2 = 8 cans. "1 jar" is another unit: 1 jar, apart.
+    inner = curd(
+        counted(uid(391), 0, 2, 'Cans', ONION),
+        counted(uid(392), 1, 1, 'can', ONION),
+    )
+    top = Recipe(
+        id=uid(393),
+        title='Stew',
+        lines=(
+            counted(uid(394), 0, 2, 'cans', ONION),
+            sub(uid(395), 1, 2, 'x', inner),
+            counted(uid(396), 2, 1, 'jar', ONION),
+        ),
+    )
+    found = shop_more(top, inner)
+    assert item(found, 'Onion').required.totals == (
+        FreeTextTotal(approx(8), 'cans', has_range=False),
+        FreeTextTotal(approx(1), 'jar', has_range=False),
+    )
+    assert excluded(found, 'Onion') == []
+
+
+# --- shares of eggs in the kitchen's own, across recipes ------------------------------------------------------
+
+
+def shop_recipes(*recipes: Recipe, kitchen: str | None) -> ShoppingList:
+    lib = library(*recipes)
+    trees = [scale_resolved(resolve(r, None, lib), 1.0, leavening_ingredient_ids=()) for r in recipes]
+    return combined_shopping_list(trees, INGREDIENTS.get, kitchen)
+
+
+def egg_recipe(n: int, title: str, quantity: float, grams: float | None, region: str | None) -> Recipe:
+    return Recipe(id=uid(400 + n), title=title, region=region, lines=(egg_line(uid(450 + n), 0, quantity, grams),))
+
+
+def test_shares_of_merged_eggs_are_in_the_totals_size_and_add_up_to_it():
+    # EU kitchen. The cake (US) has 2 large = 100 g; the tart (no region) 2 large, taken as EU large = 120 g. Total
+    # 220 g: 3½ large (210 g), as worked above. Shares in halves of a 60 g egg: cake 100/30 = 3.33 halves, tart
+    # 120/30 = 4 halves; rounded down 3 + 4 = 7 halves = 3½: cake 1½ large (90 g), tart 2 large (120 g).
+    cake_ = egg_recipe(1, 'Cake', 2, 100, 'us')
+    tart = egg_recipe(2, 'Tart', 2, None, None)
+    eggs = item(shop_recipes(cake_, tart, kitchen='eu'), 'Egg')
+    (total,) = eggs.required.totals
+    assert (total.amount, total.kitchen, total.assumed) == (approx(220), Translation(3.5, L, 210, 2), Assumed(2, 'eu'))
+    by_share = [(s.source, s.required.totals) for s in eggs.by_source]
+    assert [(source, t.amount, t.kitchen, t.assumed) for source, (t,) in by_share] == [
+        (0, approx(100), Translation(1.5, L, 90, 2), None),
+        (1, approx(120), Translation(2, L, 120, 2), Assumed(2, 'eu')),
+    ]
+
+
+def test_shares_left_over_from_rounding_down_go_to_the_largest_remainders():
+    # EU kitchen, three US recipes with 1 large egg each, 50 g: 150 g in all, 3 medium (153 g, +2 %). Each share is
+    # 50/51 = 0.98 of a medium egg, rounded down to 0; the 3 eggs left go one each, so the shares are 1 + 1 + 1 = 3,
+    # never 0 + 0 + 0 nor each rounded on its own.
+    recipes = [egg_recipe(n, f'Bake {n}', 1, 50, 'us') for n in (3, 4, 5)]
+    eggs = item(shop_recipes(*recipes, kitchen='eu'), 'Egg')
+    (total,) = eggs.required.totals
+    assert total.kitchen == Translation(3, M, 153)
+    assert [s.required.totals[0].kitchen for s in eggs.by_source] == [Translation(1, M, 51)] * 3
+
+
+def test_shares_are_not_given_in_the_kitchens_eggs_when_the_total_is_not():
+    # No kitchen region: grams only, in the total and every share.
+    eggs = item(
+        shop_recipes(egg_recipe(6, 'Cake', 2, 100, 'us'), egg_recipe(7, 'Brioche', 1, 60, 'eu'), kitchen=None), 'Egg'
+    )
+    assert eggs.required.totals[0].kitchen is None
+    assert [s.required.totals[0].kitchen for s in eggs.by_source] == [None, None]
+    # A range in the total: not in the kitchen's eggs, so no share is either, though the cake alone has no range.
+    ranged = Recipe(id=uid(408), title='Omelette', region='us', lines=(egg_line(uid(458), 0, 3, 150, text='2-3'),))
+    eggs = item(shop_recipes(egg_recipe(9, 'Cake', 2, 100, 'us'), ranged, kitchen='eu'), 'Egg')
+    assert eggs.required.totals[0].kitchen is None
+    assert [s.required.totals[0].kitchen for s in eggs.by_source] == [None, None]
