@@ -213,14 +213,29 @@ describe('recipe view', () => {
           text: '½',
           display_name: null,
           amount_text: '125 g',
+          weight_text: null,
         },
-        juice: { kind: 'amount', value: 1, text: '1 tbsp', display_name: null, amount_text: null },
+        juice: {
+          kind: 'amount',
+          value: 1,
+          text: '1 tbsp',
+          display_name: null,
+          amount_text: null,
+          weight_text: null,
+        },
       },
     };
     const bakeStep: StepView = {
       ...recipe.steps[1]!,
       portions: {
-        s1: { kind: 'fraction', value: 1 / 3, text: '⅓', display_name: null, amount_text: null },
+        s1: {
+          kind: 'fraction',
+          value: 1 / 3,
+          text: '⅓',
+          display_name: null,
+          amount_text: null,
+          weight_text: null,
+        },
       },
     };
     stubView(() => ({ ...recipe, steps: [rubStep, bakeStep] }));
@@ -420,13 +435,21 @@ describe('recipe view', () => {
       ...recipe.steps[0]!,
       input_line_ids: ['eggs', 'flour'],
       portions: {
-        eggs: { kind: 'amount', value: 1, text: '1', display_name: 'egg', amount_text: null },
+        eggs: {
+          kind: 'amount',
+          value: 1,
+          text: '1',
+          display_name: 'egg',
+          amount_text: null,
+          weight_text: null,
+        },
         flour: {
           kind: 'fraction',
           value: 0.5,
           text: '½',
           display_name: 'spelt flour',
           amount_text: '125 g',
+          weight_text: null,
         },
       },
     };
@@ -1210,14 +1233,28 @@ describe('recipe view: flow chart', () => {
           ...base.steps[0]!,
           input_line_ids: ['egg', 'grams'],
           portions: {
-            egg: { kind: 'amount', value: 2, text: '2', display_name: 'eggs', amount_text: null },
+            egg: {
+              kind: 'amount',
+              value: 2,
+              text: '2',
+              display_name: 'eggs',
+              amount_text: null,
+              weight_text: null,
+            },
           },
         },
         {
           ...base.steps[1]!,
           input_line_ids: ['egg'],
           portions: {
-            egg: { kind: 'amount', value: 1, text: '1', display_name: 'egg', amount_text: null },
+            egg: {
+              kind: 'amount',
+              value: 1,
+              text: '1',
+              display_name: 'egg',
+              amount_text: null,
+              weight_text: null,
+            },
           },
         },
       ],

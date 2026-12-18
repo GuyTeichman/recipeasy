@@ -9,6 +9,7 @@ the same way, so a client can open it in place without working out an amount its
 import math
 import sqlite3
 from collections.abc import Callable, Collection
+from dataclasses import dataclass
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query
@@ -19,12 +20,13 @@ from recipeasy.api.deps import Connection
 from recipeasy.api.derived_tags import DerivedTagsOut
 from recipeasy.api.errors import CONFLICT, NOT_FOUND
 from recipeasy.api.recipes import REGION, Id, PortionKind, StepPhotoOut, TagOut, photo_url_of, step_photos_out
-from recipeasy.domain.catalogue import Ingredient, Region, RegionKey
+from recipeasy.domain.catalogue import Ingredient, MeasuredAs, Region, RegionKey
 from recipeasy.domain.display import (
     DisplayNote,
     DisplayPreference,
     display_count_first,
     display_line,
+    display_measured,
     display_multiple,
     display_quantity,
     display_servings,
@@ -74,9 +76,9 @@ class LineView(BaseModel):
         "it ('3' of '3 large eggs'); null if unmeasured"
     )
     weight_text: str | None = Field(
-        description='For a line shown count first (an ingredient shown as a count, entered as a count, in metric '
-        "weight): its grams, to show in brackets after the name ('3 large eggs (150 g)'), `text` then holding the "
-        'count. Null for any other line'
+        description='In metric weight, the grams to show in brackets after the name: of a line shown count first '
+        "(an ingredient measured as a count, entered as a count: '3 large eggs (150 g)', `text` then holding the "
+        "count), or of a small amount shown as a spoon ('¾ tsp baking powder (3 g)'). Null for any other line"
     )
     quantity_text: str | None = Field(description="As typed; shown for an unmeasured line ('a pinch')")
     name: str | None = Field(description='The ingredient as the catalogue names it, or the sub-recipe title')
@@ -117,6 +119,10 @@ class PortionView(BaseModel):
     amount_text: str | None = Field(
         description="For a fraction of a measured line: the amount it comes to, in the chosen units ('300 g'); "
         "null for a step's output, an unmeasured line, or a multiple of a sub-recipe"
+    )
+    weight_text: str | None = Field(
+        description="In metric weight, the grams of an amount shown as a spoon (the amount's `text`, or a "
+        "fraction's `amount_text`): '½ tsp' with '2 g'. Null otherwise",
     )
 
 
@@ -429,17 +435,40 @@ def _portion_view(
     found = None if share is None else ingredient(share.ingredient_id)
     # An amount is followed by its name; a fraction's amount stands alone in brackets, so it keeps its unit's word.
     named = portion.kind == 'amount'
-    amount, _, count = (None, None, None) if share is None else _amount(share, units, found, region, named=named)
+    amount = LineAmount(None) if share is None else _amount(share, units, found, region, named=named)
     if portion.kind == 'amount':
-        name = _display_name(share, found, None, count) if share is not None else None
-        return PortionView(kind='amount', value=portion.value, text=amount or '', display_name=name, amount_text=None)
+        name = _display_name(share, found, None, amount.count) if share is not None else None
+        return PortionView(
+            kind='amount',
+            value=portion.value,
+            text=amount.text or '',
+            display_name=name,
+            amount_text=None,
+            weight_text=amount.weight_text,
+        )
     # "½ of the filling (≈ 1×)" says nothing a cook can measure, so a multiple's share gets no amount.
     if line is not None and asks_for_multiple(line):
-        amount = None
+        amount = LineAmount(None)
     text = 'all' if fraction_text(portion.value) == '1' else fraction_text(portion.value)
     return PortionView(
-        kind='fraction', value=portion.value, text=text, display_name=line_display_name, amount_text=amount
+        kind='fraction',
+        value=portion.value,
+        text=text,
+        display_name=line_display_name,
+        amount_text=amount.text,
+        weight_text=amount.weight_text,
     )
+
+
+@dataclass(frozen=True)
+class LineAmount:
+    """A line's amount as shown (`line_amount`), with what goes beside it."""
+
+    text: str | None  # None when unmeasured
+    note: DisplayNote | None = None  # why it is not in the chosen units, or lost its range
+    weight_text: str | None = None  # its grams, in brackets after the name: of a count shown first, or of a spoon
+    count: float | None = None  # the count the name follows, when it follows the amount directly
+    small: bool = False  # in metric weight, under 1 tbsp: shown as a spoon where one fits
 
 
 def _amount(
@@ -449,41 +478,61 @@ def _amount(
     region: Region | None,
     *,
     named: bool = True,
-) -> tuple[str | None, DisplayNote | None, float | None]:
+    spoons: bool = True,
+) -> LineAmount:
     """The line's amount as shown in `units`, why it is not in them if it is not, and the count its name follows.
 
     The amount is None if unmeasured. The count is set only when the name follows the amount directly
     (`name_follows_count`) and `named` says the name will follow: the amount is then the number alone.
     `region` is the region of the recipe the line is in: a sub-recipe's lines are weighed in its own.
+    In metric weight it is shown as a baker measures it (`display_measured`): poured, weighed, or a small amount
+    as a spoon with its grams beside it, unless `spoons` is False.
     """
     density = ingredient.density_g_per_ml if ingredient is not None else None
     weight = ingredient.weight_per_item(line.item_size, region) if ingredient is not None else None
     unknown = ingredient.unknown_weight_reason(line.item_size, region) if ingredient is not None else None
+    grams, small = None, False
     try:
-        shown = display_line(line, units, density=density, weight_per_item=weight, weight_unknown=unknown)
+        if units is DisplayPreference.METRIC_WEIGHT:
+            measured_as = ingredient.measured_as if ingredient is not None else MeasuredAs.WEIGH
+            measured = display_measured(
+                line, measured_as, density=density, weight_per_item=weight, weight_unknown=unknown, spoons=spoons
+            )
+            shown = None if measured is None else measured.shown
+            if measured is not None:
+                grams, small = measured.weight, measured.small
+        else:
+            shown = display_line(line, units, density=density, weight_per_item=weight, weight_unknown=unknown)
     except UnknownUnitError:
         # A free-text unit ("sprigs") at scaled_by 1: its quantity is the typed one, so the typed text is current.
-        return f'{line.quantity_text or _number(line.quantity)} {line.unit}', None, None
+        return LineAmount(f'{line.quantity_text or _number(line.quantity)} {line.unit}')
     if shown is None:
-        return None, None, None
+        return LineAmount(None)
+    weight_text = None if grams is None else grams.text
     follows = None if ingredient is None or not named else name_follows_count(shown, ingredient.name)
-    return (shown.text, shown.note, None) if follows is None else (follows[0].text, shown.note, follows[1])
+    if follows is None:
+        return LineAmount(shown.text, shown.note, weight_text, small=small)
+    return LineAmount(follows[0].text, shown.note, weight_text, follows[1], small)
 
 
 def line_amount(
-    line: IngredientLine, units: DisplayPreference, ingredient: Ingredient | None, region: Region | None
-) -> tuple[str | None, DisplayNote | None, str | None, float | None]:
-    """A line's amount and note as `_amount` gives them, its grams when it is shown count first, and its count."""
+    line: IngredientLine,
+    units: DisplayPreference,
+    ingredient: Ingredient | None,
+    region: Region | None,
+    *,
+    spoons: bool = True,
+) -> LineAmount:
+    """A line's amount as `_amount` gives it, or count first with its grams (eggs, in metric weight)."""
     if units is DisplayPreference.METRIC_WEIGHT and ingredient is not None and ingredient.display_as_count:
         count_first = display_count_first(line, weight_per_item=ingredient.weight_per_item(line.item_size, region))
         if count_first is not None:
             count, weight = count_first.count, count_first.weight.text
             named = name_follows_count(count, ingredient.name)
             if named is None:
-                return count.text, count.note, weight, None
-            return named[0].text, count.note, weight, named[1]
-    text, note, count = _amount(line, units, ingredient, region)
-    return text, note, None, count
+                return LineAmount(count.text, count.note, weight)
+            return LineAmount(named[0].text, count.note, weight, named[1])
+    return _amount(line, units, ingredient, region, spoons=spoons)
 
 
 def _display_name(
@@ -509,24 +558,24 @@ def _line_view(
     sub_recipe: SubRecipeView | None,
     flags: list[FlagReason],
 ) -> LineView:
-    text, note, weight_text, count = line_amount(line, units, ingredient, region)
+    amount = line_amount(line, units, ingredient, region)
     tag = None if ingredient is None else region_tag(line, ingredient, region, kitchen)
     return LineView(
         id=line.id,
         group_label=line.group_label,
-        text=text,
-        weight_text=weight_text,
+        text=amount.text,
+        weight_text=amount.weight_text,
         quantity_text=line.quantity_text,
         name=line.ingredient_name if line.ingredient_id is not None else (sub_recipe and sub_recipe.title),
-        display_name=_display_name(line, ingredient, sub_recipe, count),
+        display_name=_display_name(line, ingredient, sub_recipe, amount.count),
         ingredient_id=line.ingredient_id,
         sub_recipe_id=line.sub_recipe_id,
         item_size=line.item_size,
         optional=line.optional,
         prep_note=line.prep_note,
-        note=note,
+        note=amount.note,
         region_tag=tag,
-        translation=translation_view(line, units, ingredient, region, kitchen, text, weight_text),
+        translation=translation_view(line, units, ingredient, region, kitchen, amount.text, amount.weight_text),
         flags=flags,
         sub_recipe=sub_recipe,
     )

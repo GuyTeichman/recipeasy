@@ -95,7 +95,7 @@ def test_a_variant_status_in_the_file_is_not_trusted(client, tmp_path):
 
 def test_the_seed_catch_up_runs_for_an_export_from_before_its_migration(client, tmp_path, monkeypatch):
     build_library(client)
-    data = export_of(client)  # schema 16
+    data = export_of(client)  # schema 17
     ran: list[int] = []
 
     def seed(version):
@@ -105,15 +105,15 @@ def test_the_seed_catch_up_runs_for_an_export_from_before_its_migration(client, 
 
         return run
 
-    monkeypatch.setattr(library_import, 'SEED_CATCH_UP', ((16, seed(16)), (17, seed(17)), (18, seed(18))))
+    monkeypatch.setattr(library_import, 'SEED_CATCH_UP', ((17, seed(17)), (18, seed(18)), (19, seed(19))))
     _, response = import_into(tmp_path / 'target', data)
     assert response.status_code == 201, response.text
-    # 16 is the export's own schema, which already holds its seed; 17 and 18 came after it.
-    assert ran == [17, 18]
+    # 17 is the export's own schema, which already holds its seed; 18 and 19 came after it.
+    assert ran == [18, 19]
     conn = sqlite3.connect(tmp_path / 'target' / db.DATABASE_FILENAME)
     try:
         rows = conn.execute("SELECT key FROM setting WHERE key LIKE 'seeded_by_%' ORDER BY key").fetchall()
-        assert rows == [('seeded_by_17',), ('seeded_by_18',)]
+        assert rows == [('seeded_by_18',), ('seeded_by_19',)]
     finally:
         conn.close()
 

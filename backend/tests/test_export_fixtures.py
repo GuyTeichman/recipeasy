@@ -116,3 +116,15 @@ def test_a_fixture_from_before_plurals_imports_every_plural_as_null(imported):
     ingredients = get(client, '/api/ingredients')
     assert ingredients
     assert {i['plural_name'] for i in ingredients} == {None}
+
+
+def test_a_fixture_from_before_measured_as_reads_it_from_display_as_count_and_the_seed(imported):
+    # v1 (schema 14) predates #169: its eggs carry display_as_count true, which is 'count'. The seed catch-up pours
+    # 0017's seeded liquids still under their seeded names; every other ingredient is the default, 'weigh'.
+    client, _, _ = imported
+    ingredients = {i['name']: i for i in get(client, '/api/ingredients')}
+    assert {name for name, i in ingredients.items() if i['measured_as'] == 'count'} == {'Egg', 'Egg white', 'Egg yolk'}
+    poured = {name for name, i in ingredients.items() if i['measured_as'] == 'pour'}
+    assert {'Whole milk', 'Water', 'Vanilla extract', 'Olive oil', 'Lemon juice', 'Almond extract'} <= poured
+    assert len(poured) == 15
+    assert (ingredients['Honey']['measured_as'], ingredients['Butter']['measured_as']) == ('weigh', 'weigh')

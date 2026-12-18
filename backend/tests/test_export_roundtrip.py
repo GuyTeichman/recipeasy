@@ -100,7 +100,7 @@ def test_the_export_holds_the_library_by_value(source):
         'variants',
         'files',
     ]
-    assert (doc['format'], doc['format_version'], doc['schema_version']) == ('recipeasy-export', 1, 16)
+    assert (doc['format'], doc['format_version'], doc['schema_version']) == ('recipeasy-export', 1, 17)
     assert doc['settings'] == {'kitniyot': 'off', 'kitchen_region': 'eu'}
 
     ingredients = {i['name']: i for i in doc['ingredients']}
@@ -114,7 +114,7 @@ def test_the_export_holds_the_library_by_value(source):
         'density_source': None,
         'default_item_size': None,
         'leavening': False,
-        'display_as_count': False,
+        'measured_as': 'weigh',  # none given: weighed
         'plural_name': None,  # none given: read by rule
         'aliases': ['spice X'],
         'flags': {'gluten': 'no', 'tree_nut': 'yes'},
@@ -411,3 +411,22 @@ def test_a_stored_plural_goes_out_and_comes_back(tmp_path):
         # 3 is above 1, so the line takes the stored plural as typed.
         line = ok(client.get(f'/api/recipes/{picnic["id"]}/view', params={'units': 'as_entered'}))['lines'][0]
         assert (line['text'], line['display_name']) == ('3', 'loaves of bread')
+
+
+def test_measured_as_goes_out_and_comes_back(tmp_path):
+    with TestClient(create_app(data_dir=tmp_path / 'source')) as client:
+        oat = ok(client.post('/api/ingredients', json={'name': 'Oat milk', 'measured_as': 'pour'}), 201)
+        data = client.get('/api/export').content
+    doc, _ = read_export(data)
+    exported = {i['id']: i for i in doc['ingredients']}
+    # The column's value, under the column's name; display_as_count, which it replaced, is no longer written.
+    assert exported[oat['id']]['measured_as'] == 'pour'
+    assert (exported[EGG]['measured_as'], exported[BUTTER]['measured_as']) == ('count', 'weigh')
+    assert all('display_as_count' not in i for i in doc['ingredients'])
+
+    with TestClient(create_app(data_dir=tmp_path / 'target')) as client:
+        response = client.post('/api/export/import', files={'file': ('export.zip', data, 'application/zip')})
+        assert response.status_code == 201, response.text
+        assert ok(client.get(f'/api/ingredients/{oat["id"]}'))['measured_as'] == 'pour'
+        assert ok(client.get(f'/api/ingredients/{EGG}'))['measured_as'] == 'count'
+        assert ok(client.get(f'/api/ingredients/{BUTTER}'))['measured_as'] == 'weigh'

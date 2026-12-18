@@ -239,3 +239,35 @@ def test_a_photo_must_be_listed_once_by_a_name_recipeasy_writes():
     assert refusal(doc) == f'recipes.1.photo: {name} is also used at recipes.0.photo; each photo has one owner'
     doc = document(files={'photos/x.jpg': {'sha256': 'f' * 64, 'size': 10}})
     assert refusal(doc).startswith('files.photos/x.jpg: is not a photo name Recipeasy writes')
+
+
+# ---- measured_as (#169) ----
+
+
+def ingredient_with(**fields) -> dict:
+    doc = document()
+    doc['ingredients'][0] |= fields
+    return doc
+
+
+@pytest.mark.parametrize(
+    ('fields', 'expected'),
+    [
+        ({}, 'weigh'),  # an export from before #169 that said nothing: the default
+        ({'display_as_count': False}, 'weigh'),
+        ({'display_as_count': True}, 'count'),  # what 'count' replaced
+        ({'measured_as': 'pour'}, 'pour'),
+        ({'measured_as': 'count', 'display_as_count': True}, 'count'),
+    ],
+)
+def test_how_an_ingredient_is_measured_is_read_from_either_field(fields, expected):
+    assert validate(ingredient_with(**fields)).ingredients[0].measured == expected
+
+
+def test_display_as_count_disagreeing_with_measured_as_is_refused():
+    assert 'disagrees with measured_as' in refusal(ingredient_with(measured_as='pour', display_as_count=True))
+    assert 'disagrees with measured_as' in refusal(ingredient_with(measured_as='count', display_as_count=False))
+
+
+def test_an_unknown_way_of_measuring_is_refused():
+    assert refusal(ingredient_with(measured_as='spoon')).startswith('ingredients.0.measured_as')

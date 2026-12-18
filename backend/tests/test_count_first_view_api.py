@@ -134,7 +134,9 @@ def test_egg_lines_inside_a_sub_recipe_are_shown_count_first_at_its_share(client
 
 def test_switching_the_flag_off_shows_grams_again(client, custard):
     egg = seeded(client, 'Egg')
-    body = {key: value for key, value in egg.items() if key != 'id'} | {'display_as_count': False}
+    body = {key: value for key, value in egg.items() if key not in ('id', 'display_as_count')} | {
+        'measured_as': 'weigh'
+    }
     assert client.put(f'/api/ingredients/{egg["id"]}', json=body).status_code == 200
 
     lines = view(client, custard['id'])['lines']

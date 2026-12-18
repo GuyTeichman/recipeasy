@@ -74,6 +74,13 @@ must be the typed form of `quantity` and `unit` (see `ranges`): its numbers are 
   from the same (scaled) quantity, so a fractional count may read "4" beside the 195 g of 3.9 eggs (scaling
   flags it). A line typed in grams or a volume, or whose weight per item is unknown,
   is not shown count first: the caller shows it as `display_line` does.
+- As a baker measures (`display_measured`, #169): the default display, metric weight, shows each line as its
+  ingredient is measured: weighed in grams, poured in millilitres (a weight with no density stays in grams), or
+  counted (eggs, `display_count_first`). A weight or volume under 1 tbsp (`SMALL_BELOW_ML`) is shown as the nearest
+  US spoon, ⅛ tsp to 1 tbsp on the spoon grid of rule 3, with its real grams beside it ("¾ tsp (3 g)"), if that spoon
+  is within `SPOON_TOLERANCE` (20 %) of the real amount; else as grams alone. 20 % is the widest gap in the grid from
+  ½ tsp up (⅝ tsp is 20 % from ½ and from ¾), so only amounts under ½ tsp, where spoon sizes double, can miss one.
+  With no density a small volume stays as typed, with the missing-density note: its grams are unknown.
 - Servings are whole people, so each end is rounded *down* (``display_servings``), and shown as
   what follows "Serves": 12.5 servings is "12", never 13, since the batch does not make the
   thirteenth. A value within float error of a whole number is that number (6 x 5/6 is 5, not 4).
@@ -88,7 +95,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
 from fractions import Fraction
 
-from recipeasy.domain.catalogue import UnknownWeight
+from recipeasy.domain.catalogue import MeasuredAs, UnknownWeight
 from recipeasy.domain.ranges import scaled_low_end
 from recipeasy.domain.recipe import IngredientLine, asks_for_multiple
 from recipeasy.domain.units import (
@@ -110,9 +117,13 @@ __all__ = [
     'DisplayPreference',
     'DisplayQuantity',
     'DisplayRange',
+    'Measured',
+    'SMALL_BELOW_ML',
+    'SPOON_TOLERANCE',
     'display_count_first',
     'display_free_text',
     'display_line',
+    'display_measured',
     'display_multiple',
     'display_quantity',
     'display_servings',
@@ -166,6 +177,21 @@ class CountFirst:
     count: DisplayQuantity | DisplayRange  # as entered: "3", "4½ eggs", "2–3 eggs"
     weight: DisplayQuantity | DisplayRange  # in grams, rounded as any weight: "150 g", "100–150 g"
 
+
+@dataclass(frozen=True)
+class Measured:
+    """A line as a baker measures it (`display_measured`): what to show, and the grams beside a spoon."""
+
+    shown: DisplayQuantity | DisplayRange  # "¾ tsp", "250 ml", "287 g", or as typed with a note
+    weight: DisplayQuantity | DisplayRange | None = None  # the real grams beside a spoon: "3 g"; None otherwise
+    small: bool = False  # under 1 tbsp (15 ml), whether or not a spoon fits
+
+
+SMALL_BELOW_ML = 15.0
+"""A volume under this is a small amount, shown in spoons: 1 tbsp (14.8 ml) is one, 15 ml is not."""
+
+SPOON_TOLERANCE = 0.2
+"""How far from the real amount the nearest spoon may be, as a share of it, to be shown beside the grams."""
 
 _KILOGRAM = get_unit('kg')
 _PIECE = get_unit('piece')
@@ -223,6 +249,13 @@ _FRACTIONS_BY_UNIT: dict[str, tuple[Fraction, ...]] = {
     'us_gallon': _CUP_FRACTIONS,
     'uk_gallon': _CUP_FRACTIONS,
 }
+
+_TSP = get_unit('us_tsp')
+_TBSP = get_unit('us_tbsp')
+# Every spoon amount from ⅛ tsp to 3 tsp (1 tbsp), in teaspoons: whole ones plus a spoon-set fraction.
+_SPOONS = tuple(whole + part for whole in range(3) for part in (Fraction(0), *_SPOON_FRACTIONS) if whole + part > 0) + (
+    Fraction(3),
+)
 
 _VULGAR = {
     Fraction(1, 8): '⅛',
@@ -301,6 +334,115 @@ def display_line(
     same = low_number == high_number or (low.less_than and low.amount == high.amount)
     text = high.text if same else f'{low_number}\u2013{high.text}'
     return DisplayRange(low=low, high=high, text=text, note=high.note)
+
+
+def display_measured(
+    line: IngredientLine,
+    measured_as: MeasuredAs,
+    *,
+    density: float | None = None,
+    weight_per_item: float | None = None,
+    weight_unknown: UnknownWeight | None = None,
+    spoons: bool = True,
+) -> Measured | None:
+    """Show a line as a baker measures it (the default display, metric weight); None for an unmeasured line.
+
+    A weight or volume under 1 tbsp (`SMALL_BELOW_ML`) is shown as the nearest spoon with its grams beside it,
+    "¾ tsp (3 g)", when the density gives both; a spoon more than `SPOON_TOLERANCE` off the real amount is not
+    shown, only the grams. Without a density a small volume stays as typed, with the note that its grams are
+    unknown. Anything else is poured (millilitres) or weighed (grams) as `measured_as` says, a weight with no density
+    staying in grams. Counts, multiples and free-text units are shown as `display_line` shows them in metric weight;
+    a line counted first (eggs) is the caller's (`display_count_first`). `spoons` False shows a small amount as a
+    larger one is: a share of a total shown with no spoon.
+    """
+    if line.quantity is None:
+        return None
+    weigh = DisplayPreference.METRIC_WEIGHT
+    unit = _measured_unit(line)
+    if unit is None:  # a count, a multiple or a free-text unit: as metric weight shows it (and raises for it)
+        return Measured(_shown(line, weigh, density, weight_per_item, weight_unknown))
+    millilitres = _millilitres(line.quantity * unit.factor, unit, density)
+    if spoons and millilitres is not None and millilitres < SMALL_BELOW_ML:
+        if density is None:  # a volume with no grams: as typed, never converted (rule 7)
+            typed = _shown(line, DisplayPreference.AS_ENTERED)
+            return Measured(replace(typed, note=typed.note or DisplayNote.MISSING_DENSITY), small=True)
+        grams = _shown(line, weigh, density)
+        spoon = _spoon_line(line, unit, density)
+        if spoon is None:
+            return Measured(grams, small=True)
+        return Measured(replace(spoon, note=grams.note), weight=grams, small=True)
+    if measured_as is MeasuredAs.POUR:
+        poured = _shown(line, DisplayPreference.METRIC_VOLUME, density)
+        if poured.note is not DisplayNote.MISSING_DENSITY:
+            return Measured(poured)
+        # A weight with no density: its grams are as good as millilitres, and need no note.
+    return Measured(_shown(line, weigh, density, weight_per_item, weight_unknown))
+
+
+def _shown(
+    line: IngredientLine,
+    preference: DisplayPreference,
+    density: float | None = None,
+    weight_per_item: float | None = None,
+    weight_unknown: UnknownWeight | None = None,
+) -> DisplayQuantity | DisplayRange:
+    shown = display_line(
+        line, preference, density=density, weight_per_item=weight_per_item, weight_unknown=weight_unknown
+    )
+    assert shown is not None  # a measured line always shows something
+    return shown
+
+
+def _measured_unit(line: IngredientLine) -> Unit | None:
+    """The line's unit when it is a weight or a volume; None for a count, a multiple or a free-text unit."""
+    if asks_for_multiple(line) or line.unit is None or not line.unit.strip():
+        return None
+    try:
+        unit = get_unit(line.unit)
+    except UnknownUnitError:
+        return None
+    return None if unit.dimension is Dimension.COUNT else unit
+
+
+def _millilitres(base: float, unit: Unit, density: float | None) -> float | None:
+    """An amount in `unit`'s base (g or ml) as millilitres; None for grams with no density."""
+    if unit.dimension is Dimension.VOLUME:
+        return base
+    return None if density is None else base / density
+
+
+def _spoon_line(line: IngredientLine, unit: Unit, density: float) -> DisplayQuantity | DisplayRange | None:
+    """The line (a range's two ends) as the nearest spoons; None when an end has no spoon within the tolerance."""
+    assert line.quantity is not None
+    high = _spoon(_millilitres(line.quantity * unit.factor, unit, density))
+    low_end = scaled_low_end(line.quantity_text, line.quantity, line.scaled_by)
+    if high is None or low_end is None or math.isnan(low_end):
+        return high  # an unreadable range shows its high end, with the note the grams carry
+    low = _spoon(_millilitres(low_end * unit.factor, unit, density))
+    if low is None:
+        return None
+    low_number, high_number = low.text.split(' ', 1)[0], high.text.split(' ', 1)[0]
+    if low.unit != high.unit:
+        text = f'{low.text}\u2013{high.text}'
+    else:
+        text = high.text if low_number == high_number else f'{low_number}\u2013{high.text}'
+    return DisplayRange(low=low, high=high, text=text)
+
+
+def _spoon(millilitres: float | None) -> DisplayQuantity | None:
+    """The measuring spoon nearest `millilitres`, from ⅛ tsp to 1 tbsp; None if it is more than the tolerance off.
+
+    Teaspoons step as the spoon set does (whole, ⅛ ¼ ½ ¾); three of them are shown as the tablespoon they make.
+    """
+    if millilitres is None or millilitres <= 0:
+        return None
+    teaspoons = millilitres / _TSP.factor
+    best = min(_SPOONS, key=lambda c: abs(float(c) - teaspoons))
+    if abs(float(best) - teaspoons) > SPOON_TOLERANCE * teaspoons:
+        return None
+    if best == 3:
+        return _make(1.0, _TBSP, _fraction_text, None, value=Fraction(1))
+    return _make(float(best), _TSP, _fraction_text, None, value=best)
 
 
 def display_count_first(line: IngredientLine, *, weight_per_item: float | None) -> CountFirst | None:

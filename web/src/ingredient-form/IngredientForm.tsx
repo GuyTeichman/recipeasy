@@ -4,6 +4,7 @@ import type {
   FlagOut,
   IngredientReplace,
   ItemSize,
+  MeasuredAs,
 } from '../api/generated/recipeasy.schemas';
 import { newKey } from '../recipe-form/draft';
 import { pluralByRule } from './plural';
@@ -15,6 +16,8 @@ import {
   ingredientRequest,
   ingredientSaveErrors,
   ITEM_SIZES,
+  MEASURED_AS_LABELS,
+  MEASURED_AS_OPTIONS,
   recipeEffects,
   REGION_LABELS,
   SIZE_LABELS,
@@ -372,14 +375,28 @@ export function IngredientForm({
             </select>
             {errorFor('default_item_size')}
           </div>
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={draft.displayAsCount}
-              onChange={(event) => update({ ...draft, displayAsCount: event.target.checked })}
-            />
-            Bought by the piece: show counted lines count first (“3 large eggs (150 g)”)
-          </label>
+          <div className="field">
+            <label htmlFor={inputId('measured_as')}>Measured as</label>
+            <p id="measured-as-hint" className="field-hint">
+              How the recipe view shows it in metric weight. Under a tablespoon, any of them shows
+              the nearest spoon with its grams, “¾ tsp (3 g)”, when its density is known.
+            </p>
+            <select
+              {...field('measured_as', 'measured-as-hint')}
+              className="narrow-select"
+              value={draft.measuredAs}
+              onChange={(event) =>
+                update({ ...draft, measuredAs: event.target.value as MeasuredAs }, 'measured_as')
+              }
+            >
+              {MEASURED_AS_OPTIONS.map((how) => (
+                <option key={how} value={how}>
+                  {MEASURED_AS_LABELS[how]}
+                </option>
+              ))}
+            </select>
+            {errorFor('measured_as')}
+          </div>
           <label className="check">
             <input
               type="checkbox"

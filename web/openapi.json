@@ -5705,11 +5705,29 @@
             "title": "Leavening",
             "default": false
           },
+          "measured_as": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MeasuredAs"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How a baker measures it, which the default display (metric weight) follows: 'weigh' in grams (flour, honey), 'pour' in millilitres (milk, oil), or 'count' (eggs: a line entered as a count shown count first, with its grams after the name, '3 large eggs (150 g)'). Under 1 tbsp, any of them shows the nearest spoon with its grams ('¾ tsp (3 g)') when its density is known. Left out: 'count' if `display_as_count` is true, else 'weigh'"
+          },
           "display_as_count": {
-            "type": "boolean",
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Display As Count",
-            "description": "Bought by the piece (eggs): in metric weight a line entered as a count is shown count first, with its grams after the name ('3 large eggs (150 g)')",
-            "default": false
+            "description": "Deprecated: measured_as 'count'. Refused when it disagrees with `measured_as`",
+            "deprecated": true
           },
           "plural_name": {
             "anyOf": [
@@ -5833,9 +5851,15 @@
             "type": "boolean",
             "title": "Leavening"
           },
+          "measured_as": {
+            "$ref": "#/components/schemas/MeasuredAs",
+            "description": "How a baker measures it, which the default display (metric weight) follows: 'weigh' in grams (flour, honey), 'pour' in millilitres (milk, oil), or 'count' (eggs: a line entered as a count shown count first, with its grams after the name, '3 large eggs (150 g)'). Under 1 tbsp, any of them shows the nearest spoon with its grams ('¾ tsp (3 g)') when its density is known"
+          },
           "display_as_count": {
             "type": "boolean",
-            "title": "Display As Count"
+            "title": "Display As Count",
+            "description": "Deprecated: measured_as 'count'. Refused when it disagrees with `measured_as`",
+            "deprecated": true
           },
           "plural_name": {
             "anyOf": [
@@ -5869,6 +5893,7 @@
           "regional_item_weights",
           "flags",
           "leavening",
+          "measured_as",
           "display_as_count",
           "plural_name",
           "id"
@@ -5976,9 +6001,29 @@
             "type": "boolean",
             "title": "Leavening"
           },
+          "measured_as": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MeasuredAs"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How a baker measures it, which the default display (metric weight) follows: 'weigh' in grams (flour, honey), 'pour' in millilitres (milk, oil), or 'count' (eggs: a line entered as a count shown count first, with its grams after the name, '3 large eggs (150 g)'). Under 1 tbsp, any of them shows the nearest spoon with its grams ('¾ tsp (3 g)') when its density is known. Left out: 'count' if `display_as_count` is true, else 'weigh'"
+          },
           "display_as_count": {
-            "type": "boolean",
-            "title": "Display As Count"
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display As Count",
+            "description": "Deprecated: measured_as 'count'. Refused when it disagrees with `measured_as`",
+            "deprecated": true
           },
           "plural_name": {
             "anyOf": [
@@ -6007,7 +6052,6 @@
           "regional_item_weights",
           "flags",
           "leavening",
-          "display_as_count",
           "plural_name"
         ],
         "title": "IngredientReplace",
@@ -6700,7 +6744,7 @@
               }
             ],
             "title": "Weight Text",
-            "description": "For a line shown count first (an ingredient shown as a count, entered as a count, in metric weight): its grams, to show in brackets after the name ('3 large eggs (150 g)'), `text` then holding the count. Null for any other line"
+            "description": "In metric weight, the grams to show in brackets after the name: of a line shown count first (an ingredient measured as a count, entered as a count: '3 large eggs (150 g)', `text` then holding the count), or of a small amount shown as a spoon ('¾ tsp baking powder (3 g)'). Null for any other line"
           },
           "quantity_text": {
             "anyOf": [
@@ -6874,6 +6918,16 @@
         ],
         "title": "LineView",
         "description": "An ingredient line ready to show: its amount as text, what it measures, and its scaling flags."
+      },
+      "MeasuredAs": {
+        "type": "string",
+        "enum": [
+          "weigh",
+          "pour",
+          "count"
+        ],
+        "title": "MeasuredAs",
+        "description": "How a baker with a scale and a marked jug measures an ingredient: what the default display shows it in (#169)."
       },
       "NeedsReviewView": {
         "properties": {
@@ -7472,6 +7526,18 @@
             ],
             "title": "Amount Text",
             "description": "For a fraction of a measured line: the amount it comes to, in the chosen units ('300 g'); null for a step's output, an unmeasured line, or a multiple of a sub-recipe"
+          },
+          "weight_text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weight Text",
+            "description": "In metric weight, the grams of an amount shown as a spoon (the amount's `text`, or a fraction's `amount_text`): '½ tsp' with '2 g'. Null otherwise"
           }
         },
         "type": "object",
@@ -7480,7 +7546,8 @@
           "value",
           "text",
           "display_name",
-          "amount_text"
+          "amount_text",
+          "weight_text"
         ],
         "title": "PortionView",
         "description": "How much of an input a step uses, ready to show: \"½ of the jam (≈ 300 g)\", \"120 ml of the milk\"."

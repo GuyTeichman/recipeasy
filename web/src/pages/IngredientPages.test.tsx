@@ -29,6 +29,7 @@ function quailEgg(): IngredientOut {
     // `legacy_flag` is not in the guide's list: it must survive a save all the same.
     flags: { egg: true, animal_derived: true, gluten: false, legacy_flag: true },
     leavening: false,
+    measured_as: 'count',
     display_as_count: true,
     plural_name: 'test quail eggs',
   };
@@ -56,7 +57,8 @@ const GUIDE: DerivedTagGuideOut = {
 /** The body of the one PUT sent. */
 const putBody = (calls: Call[]) => calls.find((c) => c.method === 'PUT')!.body as IngredientReplace;
 
-const withoutId = ({ id: _id, ...body }: IngredientOut) => body;
+// The stored ingredient as a PUT sends it: no id, and no display_as_count, which measured_as replaced (#169).
+const withoutId = ({ id: _id, display_as_count: _count, ...body }: IngredientOut) => body;
 
 /** The edit page's API: the ingredient, the guide and categories, plus `extra` routes. */
 function editApi(stored: IngredientOut, extra: Routes = {}) {
@@ -144,10 +146,33 @@ describe('edit ingredient page', () => {
       },
       flags: { egg: true, animal_derived: true, gluten: false, legacy_flag: true },
       leavening: false,
-      display_as_count: true,
+      measured_as: 'count',
       plural_name: 'test quail eggs',
     });
     expect(put?.body).toEqual(withoutId(stored));
+  });
+
+  it('saves how the ingredient is measured, as chosen under "Measured as"', async () => {
+    const stored = quailEgg();
+    const calls = editApi(stored, {
+      'PUT /api/ingredients/i-quail': () => [200, { ...stored, measured_as: 'pour' }],
+    });
+    renderApp('/ingredients/i-quail');
+    const control = await screen.findByLabelText('Measured as');
+    expect(
+      within(control)
+        .getAllByRole('option')
+        .map((option) => (option as HTMLOptionElement).value),
+    ).toEqual(['weigh', 'pour', 'count']);
+
+    fireEvent.change(control, { target: { value: 'pour' } });
+    fireEvent.click(saveButton());
+
+    expect(await screen.findByText('Saved.')).toBeInTheDocument();
+    expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({
+      ...withoutId(stored),
+      measured_as: 'pour',
+    });
   });
 
   it('shows every field as stored', async () => {
@@ -165,7 +190,7 @@ describe('edit ingredient page', () => {
     expect(
       screen.getAllByLabelText('Region').map((input) => (input as HTMLSelectElement).value),
     ).toEqual(['all', 'us', 'eu']);
-    expect(screen.getByRole('checkbox', { name: /Bought by the piece/ })).toBeChecked();
+    expect(screen.getByLabelText('Measured as')).toHaveValue('count');
     expect(screen.getByRole('checkbox', { name: /Leavening/ })).not.toBeChecked();
     expect(within(flagGroup('Egg')).getByRole('radio', { name: 'Yes' })).toBeChecked();
     expect(within(flagGroup('Gluten')).getByRole('radio', { name: 'No' })).toBeChecked();
@@ -444,6 +469,7 @@ describe('new ingredient page', () => {
       item_weights: { each: { weight_g: 12, source: null } },
       regional_item_weights: {},
       flags: { tree_nut: true },
+      measured_as: 'weigh',
       display_as_count: false,
       plural_name: null,
     };
@@ -476,7 +502,7 @@ describe('new ingredient page', () => {
       regional_item_weights: {},
       flags: { gluten: false },
       leavening: false,
-      display_as_count: false,
+      measured_as: 'weigh',
       plural_name: null,
     });
   });

@@ -29,7 +29,7 @@ from typing import Any, BinaryIO
 
 from recipeasy import db, photos
 from recipeasy.domain import export_format
-from recipeasy.domain.catalogue import Ingredient, IngredientCategory, ItemWeight, Tag
+from recipeasy.domain.catalogue import Ingredient, IngredientCategory, ItemWeight, MeasuredAs, Tag
 from recipeasy.domain.errors import ConflictError, InvalidFieldError
 from recipeasy.domain.export_format import ExportDocument, LineDoc, RecipeDoc, VariantDoc, invalid
 from recipeasy.domain.patch import FORMAT_VERSION as PATCH_FORMAT_VERSION
@@ -55,12 +55,42 @@ MAX_ENTRIES = 200_000
 MAX_DIRECTORY_BYTES = 32 * 1024 * 1024
 
 SeedCatchUp = Callable[[sqlite3.Connection], None]
-SEED_CATCH_UP: Sequence[tuple[int, SeedCatchUp]] = ()
+
+# The seeded pourable liquids 0017 measures as 'pour', by (id, name key), as listed there.
+POURED_BY_0017: tuple[tuple[str, str], ...] = (
+    ('68240a52-bc2b-42e9-83c8-fc5e202c614a', 'water'),
+    ('738b5f52-cffe-457c-8516-976dec433eac', 'whole milk'),
+    ('8ec30b54-e786-4adb-bbdd-de98ec41b826', 'buttermilk'),
+    ('e8e075d9-b207-4a01-82bf-67bdd0edde4e', 'heavy cream'),
+    ('82e92aad-5d03-4282-938e-8d913626d743', 'canola oil'),
+    ('8fd7c384-8f5c-4aef-939c-f0816e0c8739', 'sunflower oil'),
+    ('9eb7e969-5f59-48f6-a2cb-204a37176f39', 'olive oil'),
+    ('e7c582ff-bdd2-4e28-b76b-f4d0416701b6', 'vanilla extract'),
+    ('0839446a-967a-4056-aa32-272f17716630', 'evaporated milk'),
+    ('d374dee9-3a28-4a8c-832c-1dacc616521e', 'coconut milk'),
+    ('7720a34c-6e11-4a3f-8b4e-c21d387ac7aa', 'vegetable oil'),
+    ('287dc08e-c0e5-42c6-959b-03d2092b38b9', 'lemon juice'),
+    ('2a842a73-fb41-420a-b40a-e77ee575c6d6', 'orange juice'),
+    ('70f99781-f451-4a05-9707-337cdc8a4b13', 'almond extract'),
+    ('75faf705-8690-4b0a-80db-f9e63ece518f', 'mint extract'),
+)
+
+
+def _pour_seeded_liquids(conn: sqlite3.Connection) -> None:
+    """0017's seed: a seeded pourable liquid, still under its seeded name and weighed, is poured."""
+    conn.executemany(
+        "UPDATE ingredient SET measured_as = 'pour' WHERE id = ? AND name_key = ? AND measured_as = 'weigh'",
+        POURED_BY_0017,
+    )
+
+
+SEED_CATCH_UP: Sequence[tuple[int, SeedCatchUp]] = ((17, _pour_seeded_liquids),)
 """Migrations after the export's schema that seeded catalogue data, as (migration number, its seed step).
 
 The export's catalogue replaces the target's, so what a later migration seeded would be lost on import. Each step
 re-applies its migration's seed by that migration's own rule (only where missing, matching id and name key), and
-runs when the export's `schema_version` is below its number. None yet: no migration after 0014 seeds the catalogue.
+runs when the export's `schema_version` is below its number. 0017's counted eggs need no step: an older export's
+`display_as_count` says so (`IngredientDoc.measured`).
 """
 
 
@@ -401,7 +431,7 @@ def _ingredient(doc: export_format.IngredientDoc) -> Ingredient:
         aliases=tuple(doc.aliases),
         flags={key: value == 'yes' for key, value in doc.flags.items()},
         leavening=doc.leavening,
-        display_as_count=doc.display_as_count,
+        measured_as=MeasuredAs(doc.measured),
         plural_name=doc.plural_name,
     )
 

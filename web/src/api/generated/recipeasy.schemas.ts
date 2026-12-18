@@ -1043,6 +1043,17 @@ export interface ItemWeightModel {
 }
 
 /**
+ * How a baker with a scale and a marked jug measures an ingredient: what the default display shows it in (#169).
+ */
+export type MeasuredAs = (typeof MeasuredAs)[keyof typeof MeasuredAs];
+
+export const MeasuredAs = {
+  weigh: 'weigh',
+  pour: 'pour',
+  count: 'count',
+} as const;
+
+/**
  * An ingredient as written by a client. Anything left out is unknown, never assumed.
  */
 export interface IngredientIn {
@@ -1061,8 +1072,13 @@ export interface IngredientIn {
   /** Diet/allergen flags recorded as yes (true) or no (false); absent = unknown */
   flags?: IngredientInFlags;
   leavening?: boolean;
-  /** Bought by the piece (eggs): in metric weight a line entered as a count is shown count first, with its grams after the name ('3 large eggs (150 g)') */
-  display_as_count?: boolean;
+  /** How a baker measures it, which the default display (metric weight) follows: 'weigh' in grams (flour, honey), 'pour' in millilitres (milk, oil), or 'count' (eggs: a line entered as a count shown count first, with its grams after the name, '3 large eggs (150 g)'). Under 1 tbsp, any of them shows the nearest spoon with its grams ('¾ tsp (3 g)') when its density is known. Left out: 'count' if `display_as_count` is true, else 'weigh' */
+  measured_as?: MeasuredAs | null;
+  /**
+   * Deprecated: measured_as 'count'. Refused when it disagrees with `measured_as`
+   * @deprecated
+   */
+  display_as_count?: boolean | null;
   /** The plural a counted line shows ('loaves of bread'), exactly as stored; null reads it by the English rules ('3 eggs', '2 bay leaves'). It must not be another ingredient's name or alias */
   plural_name?: string | null;
 }
@@ -1085,6 +1101,12 @@ export interface IngredientOut {
   regional_item_weights: Partial<Record<'us' | 'eu', Partial<Record<ItemSize, ItemWeightModel>>>>;
   flags: IngredientOutFlags;
   leavening: boolean;
+  /** How a baker measures it, which the default display (metric weight) follows: 'weigh' in grams (flour, honey), 'pour' in millilitres (milk, oil), or 'count' (eggs: a line entered as a count shown count first, with its grams after the name, '3 large eggs (150 g)'). Under 1 tbsp, any of them shows the nearest spoon with its grams ('¾ tsp (3 g)') when its density is known */
+  measured_as: MeasuredAs;
+  /**
+   * Deprecated: measured_as 'count'. Refused when it disagrees with `measured_as`
+   * @deprecated
+   */
   display_as_count: boolean;
   /** The plural a counted line shows ('loaves of bread'), exactly as stored; null reads it by the English rules ('3 eggs', '2 bay leaves'). It must not be another ingredient's name or alias */
   plural_name: string | null;
@@ -1113,7 +1135,13 @@ export interface IngredientReplace {
   regional_item_weights: Partial<Record<'us' | 'eu', Partial<Record<ItemSize, ItemWeightModel>>>>;
   flags: IngredientReplaceFlags;
   leavening: boolean;
-  display_as_count: boolean;
+  /** How a baker measures it, which the default display (metric weight) follows: 'weigh' in grams (flour, honey), 'pour' in millilitres (milk, oil), or 'count' (eggs: a line entered as a count shown count first, with its grams after the name, '3 large eggs (150 g)'). Under 1 tbsp, any of them shows the nearest spoon with its grams ('¾ tsp (3 g)') when its density is known. Left out: 'count' if `display_as_count` is true, else 'weigh' */
+  measured_as?: MeasuredAs | null;
+  /**
+   * Deprecated: measured_as 'count'. Refused when it disagrees with `measured_as`
+   * @deprecated
+   */
+  display_as_count?: boolean | null;
   /** The plural a counted line shows ('loaves of bread'), exactly as stored; null reads it by the English rules ('3 eggs', '2 bay leaves'). It must not be another ingredient's name or alias */
   plural_name: string | null;
 }
@@ -1298,6 +1326,8 @@ export interface PortionView {
   display_name: string | null;
   /** For a fraction of a measured line: the amount it comes to, in the chosen units ('300 g'); null for a step's output, an unmeasured line, or a multiple of a sub-recipe */
   amount_text: string | null;
+  /** In metric weight, the grams of an amount shown as a spoon (the amount's `text`, or a fraction's `amount_text`): '½ tsp' with '2 g'. Null otherwise */
+  weight_text: string | null;
 }
 
 /**
@@ -1366,7 +1396,7 @@ export interface LineView {
   group_label: string | null;
   /** The amount and unit to show ('1½ cups', '3–4½ tbsp'); only the number when the name follows it ('3' of '3 large eggs'); null if unmeasured */
   text: string | null;
-  /** For a line shown count first (an ingredient shown as a count, entered as a count, in metric weight): its grams, to show in brackets after the name ('3 large eggs (150 g)'), `text` then holding the count. Null for any other line */
+  /** In metric weight, the grams to show in brackets after the name: of a line shown count first (an ingredient measured as a count, entered as a count: '3 large eggs (150 g)', `text` then holding the count), or of a small amount shown as a spoon ('¾ tsp baking powder (3 g)'). Null for any other line */
   weight_text: string | null;
   /** As typed; shown for an unmeasured line ('a pinch') */
   quantity_text: string | null;

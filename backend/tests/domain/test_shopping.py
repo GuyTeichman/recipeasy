@@ -8,7 +8,7 @@ worked out by hand in a comment, never read back from the code.
 
 import pytest
 
-from recipeasy.domain.catalogue import Ingredient, ItemSize, ItemWeight, UnknownWeight
+from recipeasy.domain.catalogue import Ingredient, ItemSize, ItemWeight, MeasuredAs, UnknownWeight
 from recipeasy.domain.patch import ReplaceLine, SwitchSubVariant
 from recipeasy.domain.recipe import IngredientLine, Recipe
 from recipeasy.domain.resolution import Library, resolve
@@ -78,7 +78,7 @@ INGREDIENTS = {
                 (ItemSize.L, 'eu'): ItemWeight(60),
                 (ItemSize.M, 'eu'): ItemWeight(51),
             },
-            display_as_count=True,
+            measured_as=MeasuredAs.COUNT,
         ),
         Ingredient(SUGAR, 'Caster sugar'),
         Ingredient(ICING, 'Icing sugar'),

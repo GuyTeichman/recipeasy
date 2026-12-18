@@ -131,7 +131,11 @@ class IngredientDoc(_Model):
     density_source: str | None = None
     default_item_size: Size | None = None
     leavening: bool = False
-    display_as_count: bool = False
+    # How a baker measures it (#169). Left out by an export from before it: read from `display_as_count`.
+    measured_as: Literal['weigh', 'pour', 'count'] | None = None
+    # What measured_as 'count' replaced: true is 'count', false 'weigh'. Read from an export from before #169,
+    # never written; given beside a measured_as it disagrees with, the document is refused rather than one chosen.
+    display_as_count: bool | None = None
     # The plural a counted line shows (#124); null, or left out by an export from before it: read by rule.
     plural_name: Annotated[Name, Field(max_length=MAX_PLURAL)] | None = None
     aliases: list[Name] = Field(default_factory=list)
@@ -139,6 +143,20 @@ class IngredientDoc(_Model):
     item_weights: list[ItemWeightDoc] = Field(default_factory=list)
     created_at: Timestamp
     updated_at: Timestamp
+
+    @model_validator(mode='after')
+    def _measured_as_agrees(self) -> 'IngredientDoc':
+        if self.display_as_count is not None and self.measured_as is not None:
+            if self.display_as_count != (self.measured_as == 'count'):
+                raise ValueError('display_as_count disagrees with measured_as; give measured_as alone')
+        return self
+
+    @property
+    def measured(self) -> Literal['weigh', 'pour', 'count']:
+        """How it is measured: its `measured_as`, else 'count' for an older export's display_as_count, else 'weigh'."""
+        if self.measured_as is not None:
+            return self.measured_as
+        return 'count' if self.display_as_count else 'weigh'
 
 
 class TagDoc(_Model):

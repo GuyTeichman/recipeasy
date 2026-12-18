@@ -238,7 +238,14 @@ def test_the_view_shows_a_fraction_with_the_amount_it_comes_to(client):
     shown = view(client, recipe, factor=1.5)
     # 400 g x 1.5 = 600 g; ½ of it = 300 g. The fraction stays ½.
     assert shown['steps'][0]['portions'] == {
-        jam: {'kind': 'fraction', 'value': 0.5, 'text': '½', 'display_name': 'damson jam', 'amount_text': '300 g'}
+        jam: {
+            'kind': 'fraction',
+            'value': 0.5,
+            'text': '½',
+            'display_name': 'damson jam',
+            'amount_text': '300 g',
+            'weight_text': None,
+        }
     }
     # A step's output has no amount to show.
     assert shown['steps'][2]['portions'] == {
@@ -248,6 +255,7 @@ def test_the_view_shows_a_fraction_with_the_amount_it_comes_to(client):
             'text': '⅓',
             'display_name': None,
             'amount_text': None,
+            'weight_text': None,
         }
     }
 
@@ -257,7 +265,14 @@ def test_the_view_scales_an_amount_as_the_line_is(client):
     milk = recipe['lines'][1]['id']
     # ½ cup x 1.5 = ¾ cup, as entered
     assert view(client, recipe, factor=1.5, units='as_entered')['steps'][1]['portions'] == {
-        milk: {'kind': 'amount', 'value': 0.75, 'text': '¾ cup', 'display_name': 'oat milk', 'amount_text': None}
+        milk: {
+            'kind': 'amount',
+            'value': 0.75,
+            'text': '¾ cup',
+            'display_name': 'oat milk',
+            'amount_text': None,
+            'weight_text': None,
+        }
     }
     # in grams: ¾ US cup = 6 x 29.5735295625 ml = 177.441177 ml x 1.03 g/ml = 182.77 g, shown whole
     assert view(client, recipe, factor=1.5)['steps'][1]['portions'][milk]['text'] == '183 g'

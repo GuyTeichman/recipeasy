@@ -55,7 +55,7 @@ def test_create_ingredient_returns_it_with_a_new_id(client):
         'regional_item_weights': {'eu': {'l': {'weight_g': 16.0, 'source': 'one invented EU spoonful'}}},
         'flags': {'contains_sesame': True},
         'leavening': False,
-        'display_as_count': True,
+        'measured_as': 'count',
         'plural_name': 'spoons of tahini',
     }
     response = client.post('/api/ingredients', json=body)
@@ -63,7 +63,8 @@ def test_create_ingredient_returns_it_with_a_new_id(client):
     assert response.status_code == 201
     created = response.json()
     assert str(uuid.UUID(created['id'])) == created['id']  # a lowercase uuid
-    assert created == {'id': created['id'], **body}
+    # display_as_count, which 'count' replaced (#169), is still given for an older client.
+    assert created == {'id': created['id'], **body, 'display_as_count': True}
     assert client.get(f'/api/ingredients/{created["id"]}').json() == created
 
 
@@ -81,7 +82,8 @@ def test_minimal_ingredient_defaults_to_unknown(client):
         'regional_item_weights': {},
         'flags': {},
         'leavening': False,
-        'display_as_count': False,  # shown in the chosen units unless switched on
+        'measured_as': 'weigh',  # weighed unless said otherwise
+        'display_as_count': False,
         'plural_name': None,  # read by rule
     }
 
@@ -115,6 +117,7 @@ FULL_PUT = {
     'regional_item_weights': {},
     'flags': {},
     'leavening': False,
+    'measured_as': 'weigh',
     'display_as_count': False,
     'plural_name': None,
 }
@@ -136,6 +139,7 @@ def test_update_replaces_the_ingredient_with_the_full_body(client):
         'regional_item_weights': {'us': {'m': {'weight_g': 0.9, 'source': 'invented US'}}},
         'flags': {},
         'leavening': True,
+        'measured_as': 'count',
         'display_as_count': True,
         'plural_name': 'Pistachio kernels',
     }
@@ -145,15 +149,43 @@ def test_update_replaces_the_ingredient_with_the_full_body(client):
     assert client.get(f'/api/ingredients/{created["id"]}').json() == {'id': created['id'], **body}
 
 
-def test_display_as_count_can_be_switched_off_and_on_again(client):
+def test_measured_as_can_be_changed_to_each_way_of_measuring(client):
+    created = post_ingredient(client, name='Duck egg', measured_as='count')
+    assert (created['measured_as'], created['display_as_count']) == ('count', True)
+    body = {key: value for key, value in FULL_PUT.items() if key != 'display_as_count'} | {'name': 'Duck egg'}
+    for how in ('pour', 'weigh', 'count'):
+        response = client.put(f'/api/ingredients/{created["id"]}', json=body | {'measured_as': how})
+        assert response.status_code == 200, response.text
+        assert (response.json()['measured_as'], response.json()['display_as_count']) == (how, how == 'count')
+        assert client.get(f'/api/ingredients/{created["id"]}').json() == response.json()
+
+
+def test_a_client_from_before_measured_as_still_saves_display_as_count(client):
+    # An older client sends display_as_count alone: true is 'count', false 'weigh'.
     created = post_ingredient(client, name='Duck egg', display_as_count=True)
-    assert created['display_as_count'] is True
-    off = client.put(f'/api/ingredients/{created["id"]}', json=FULL_PUT | {'name': 'Duck egg'})
-    assert off.status_code == 200
-    assert off.json() == {'id': created['id'], **FULL_PUT, 'name': 'Duck egg'}
-    on = client.put(f'/api/ingredients/{created["id"]}', json=FULL_PUT | {'name': 'Duck egg', 'display_as_count': True})
-    assert on.json() == {'id': created['id'], **FULL_PUT, 'name': 'Duck egg', 'display_as_count': True}
-    assert client.get(f'/api/ingredients/{created["id"]}').json() == on.json()
+    assert (created['measured_as'], created['display_as_count']) == ('count', True)
+    old_put = {key: value for key, value in FULL_PUT.items() if key != 'measured_as'} | {'name': 'Duck egg'}
+    off = client.put(f'/api/ingredients/{created["id"]}', json=old_put)
+    assert off.status_code == 200, off.text
+    assert (off.json()['measured_as'], off.json()['display_as_count']) == ('weigh', False)
+
+
+def test_display_as_count_disagreeing_with_measured_as_is_422(client):
+    response = client.post(
+        '/api/ingredients', json={'name': 'Oat milk', 'measured_as': 'pour', 'display_as_count': True}
+    )
+    assert response.status_code == 422
+    assert 'disagrees' in response.text
+    assert client.get('/api/ingredients/lookup', params={'name': 'Oat milk'}).status_code == 404
+
+
+def test_a_put_with_neither_measured_as_nor_display_as_count_is_422(client):
+    created = post_ingredient(client, name='Oat milk', measured_as='pour')
+    body = {key: value for key, value in FULL_PUT.items() if key not in ('measured_as', 'display_as_count')}
+    response = client.put(f'/api/ingredients/{created["id"]}', json=body | {'name': 'Oat milk'})
+    assert response.status_code == 422
+    assert 'measured_as is required' in response.text
+    assert client.get(f'/api/ingredients/{created["id"]}').json()['measured_as'] == 'pour'
 
 
 def test_update_clears_only_with_explicit_empty_values(client):
@@ -175,7 +207,7 @@ def test_name_only_put_is_422_and_changes_nothing(client):
         density_source='invented',
         item_weights={'each': {'weight_g': 0.7, 'source': 'invented'}},
         leavening=True,
-        display_as_count=True,
+        measured_as='count',
     )
     response = client.put(f'/api/ingredients/{created["id"]}', json={'name': 'Pistachio kernel'})
     assert response.status_code == 422
@@ -192,7 +224,6 @@ def test_name_only_put_is_422_and_changes_nothing(client):
             'regional_item_weights',
             'flags',
             'leavening',
-            'display_as_count',
             'plural_name',
         )
     }
@@ -377,7 +408,9 @@ def test_put_bodies_require_every_field_and_post_bodies_only_the_name(client):
     spec = client.get('/openapi.json').json()
     ingredient_fields = set(FULL_PUT)
     put = _body_schema(spec, '/api/ingredients/{ingredient_id}', 'put')
-    assert set(put['required']) == set(put['properties']) == ingredient_fields
+    assert set(put['properties']) == ingredient_fields
+    # One of measured_as and the older display_as_count is required, which a schema cannot say: checked on save.
+    assert set(put['required']) == ingredient_fields - {'measured_as', 'display_as_count'}
     assert _body_schema(spec, '/api/ingredients', 'post')['required'] == ['name']
     category_put = _body_schema(spec, '/api/ingredient-categories/{category_id}', 'put')
     assert set(category_put['required']) == {'name', 'parent_id'}

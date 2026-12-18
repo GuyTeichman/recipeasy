@@ -39,6 +39,7 @@ import {
   groupLines,
   itemSizeLabel,
   NOTE_LABELS,
+  portionText,
   REGION_LABELS,
   sourceUrl,
   UNIT_LABELS,
@@ -870,10 +871,7 @@ function Portions({
     const name = line
       ? (portion.display_name ?? line.display_name ?? line.name ?? 'Unnamed')
       : `step ${numbers.get(id) ?? '?'}`;
-    const text =
-      portion.kind === 'amount'
-        ? `${portion.text} ${name}`
-        : `${portion.text} of ${name}${portion.amount_text ? ` (≈ ${portion.amount_text})` : ''}`;
+    const text = portionText(portion, name);
     return [{ id, text }];
   });
   if (inputs.length === 0) return null;

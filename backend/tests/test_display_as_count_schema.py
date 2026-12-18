@@ -1,7 +1,8 @@
 """Migration 0010 (#67): `ingredient.display_as_count`, seeded on for the seeded eggs, and a version-8 upgrade.
 
 State is built with plain SQL of invented sample data, as version 9 wrote it, on a database migrated with
-only the migrations shipped by version 9.
+only the migrations shipped by version 9. Since 0017 (#169) the flag is `measured_as = 'count'`, which is what a
+fully migrated database is checked for.
 """
 
 import shutil
@@ -36,7 +37,7 @@ def migrated_to_version_9(tmp_path) -> sqlite3.Connection:
 
 def flagged(conn) -> dict[str, str]:
     """Id -> name of every ingredient shown as a count."""
-    return dict(conn.execute('SELECT id, name FROM ingredient WHERE display_as_count = 1').fetchall())
+    return dict(conn.execute("SELECT id, name FROM ingredient WHERE measured_as = 'count'").fetchall())
 
 
 def test_a_fresh_database_shows_the_three_seeded_eggs_as_counts(conn):
@@ -46,7 +47,13 @@ def test_a_fresh_database_shows_the_three_seeded_eggs_as_counts(conn):
     assert repo.find_ingredient(conn, 'Butter').display_as_count is False
 
 
-def test_the_column_takes_only_0_or_1(conn):
+def test_the_column_takes_only_0_or_1(tmp_path):
+    shipped = tmp_path / 'migrations-v10'
+    shipped.mkdir()
+    for path in sorted(p for p in db.MIGRATIONS_DIR.glob('*.sql') if int(p.name[:4]) <= 10):
+        shutil.copy(path, shipped / path.name)
+    conn = db.connect(tmp_path / 'v10.db')
+    db.migrate(conn, shipped)
     with pytest.raises(sqlite3.IntegrityError):
         conn.execute('UPDATE ingredient SET display_as_count = 2 WHERE id = ?', (EGG,))
     with pytest.raises(sqlite3.IntegrityError):
