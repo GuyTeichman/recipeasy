@@ -93,8 +93,8 @@ class ShoppingPartView(BaseModel):
     note: DisplayNote | None = Field(description='Why the amount is not in the chosen units')
     excluded: Excluded = Field(
         description="Why it is not summed: 'unmeasured' (no amount, or none of the amount words: 'to taste'), "
-        "'unknown_unit' (a free-text unit, never scaled), or 'sub_recipe_amount_unknown' (in a sub-recipe whose "
-        'share is unknown: as written)'
+        "'unknown_unit' (a free-text unit: scaled, but with no grams), or 'sub_recipe_amount_unknown' (in a "
+        'sub-recipe whose share is unknown: as written)'
     )
     recipe_title: str = Field(description='The recipe (or sub-recipe) the line is in')
 
