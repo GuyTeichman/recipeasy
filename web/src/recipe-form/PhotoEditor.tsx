@@ -35,7 +35,7 @@ export function PhotoPicker({
       <input
         id={inputId}
         type="file"
-        className="sr-only photo-input"
+        className="sr-only file-input"
         accept={ACCEPTED_TYPES}
         disabled={disabled}
         onChange={pick}
@@ -119,7 +119,7 @@ export function PhotoEditor({
         )}
       </div>
       {/* Always mounted: a live region added together with its text is often not announced. */}
-      <p role="status" className="photo-status">
+      <p role="status" className="live-status">
         {busy === 'upload'
           ? 'Uploading the photo…'
           : busy === 'remove'

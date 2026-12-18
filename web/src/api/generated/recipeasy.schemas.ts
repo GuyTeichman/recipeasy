@@ -208,6 +208,11 @@ export interface BodyCreateImportFromFile {
   file: Blob | File;
 }
 
+export interface BodyImportLibrary {
+  /** An export zip from this Recipeasy or an older one, at most 2 GiB */
+  file: Blob | File;
+}
+
 export interface BodyPutRecipePhoto {
   /** A JPEG, PNG or WebP image: at most 10 MiB, and 120 megapixels (JPEG) or 40 (PNG, WebP) */
   file: Blob | File;
@@ -622,7 +627,6 @@ export type FlagReason = (typeof FlagReason)[keyof typeof FlagReason];
 export const FlagReason = {
   fractional_count: 'fractional_count',
   leavening: 'leavening',
-  unknown_unit: 'unknown_unit',
   unreadable_range: 'unreadable_range',
   tin_size: 'tin_size',
   step_needs_review: 'step_needs_review',
@@ -674,6 +678,17 @@ export interface ValidationError {
 
 export interface HTTPValidationError {
   detail?: ValidationError[];
+}
+
+/**
+ * What an import stored.
+ */
+export interface ImportCountsOut {
+  recipes: number;
+  variants: number;
+  ingredients: number;
+  tags: number;
+  photos: number;
 }
 
 export type ImportJobOutStatus = (typeof ImportJobOutStatus)[keyof typeof ImportJobOutStatus];
@@ -787,6 +802,8 @@ export interface IngredientIn {
   leavening?: boolean;
   /** Bought by the piece (eggs): in metric weight a line entered as a count is shown count first, with its grams after the name ('3 large eggs (150 g)') */
   display_as_count?: boolean;
+  /** The plural a counted line shows ('loaves of bread'), exactly as stored; null reads it by the English rules ('3 eggs', '2 bay leaves'). It must not be another ingredient's name or alias */
+  plural_name?: string | null;
 }
 
 export type IngredientOutFlags = { [key: string]: boolean };
@@ -808,6 +825,8 @@ export interface IngredientOut {
   flags: IngredientOutFlags;
   leavening: boolean;
   display_as_count: boolean;
+  /** The plural a counted line shows ('loaves of bread'), exactly as stored; null reads it by the English rules ('3 eggs', '2 bay leaves'). It must not be another ingredient's name or alias */
+  plural_name: string | null;
   /** A lowercase uuid */
   id: string;
 }
@@ -834,6 +853,8 @@ export interface IngredientReplace {
   flags: IngredientReplaceFlags;
   leavening: boolean;
   display_as_count: boolean;
+  /** The plural a counted line shows ('loaves of bread'), exactly as stored; null reads it by the English rules ('3 eggs', '2 bay leaves'). It must not be another ingredient's name or alias */
+  plural_name: string | null;
 }
 
 /**
@@ -1000,12 +1021,14 @@ export const TranslationViewItemSize = {
 } as const;
 
 /**
- * A line in the cook's own eggs: show '≈ 3 medium Egg (150 g)', the original on hover or tap.
+ * A line in the cook's own eggs: show '≈ 3 medium eggs (150 g)', the original on hover or tap.
  */
 export interface TranslationView {
   /** A whole count of the kitchen region's items, within 5 % of the recipe's grams */
   count: number;
   item_size: TranslationViewItemSize;
+  /** The ingredient's name for this count ('eggs' after 3, 'egg' after 1) */
+  display_name: string;
   /** The recipe's own grams, to show in brackets ('150 g') */
   weight_text: string;
 }
@@ -1034,6 +1057,8 @@ export interface PortionView {
   value: number;
   /** A fraction ('½', 'all'), or an amount in the chosen units ('120 ml') */
   text: string;
+  /** The input's name to show after the text: an amount's own ('1 egg'), a fraction's as its line shows it ('½ of the eggs'); null for a step's output */
+  display_name: string | null;
   /** For a fraction of a measured line: the amount it comes to, in the chosen units ('300 g'); null for a step's output, an unmeasured line, or a multiple of a sub-recipe */
   amount_text: string | null;
 }
@@ -1102,14 +1127,16 @@ export interface LineView {
   /** A lowercase uuid */
   id: string;
   group_label: string | null;
-  /** The amount and unit to show ('1½ cups', '3–4½ tbsp'); null if unmeasured */
+  /** The amount and unit to show ('1½ cups', '3–4½ tbsp'); only the number when the name follows it ('3' of '3 large eggs'); null if unmeasured */
   text: string | null;
-  /** For a line shown count first (an ingredient shown as a count, entered as a count, in metric weight): its grams, to show in brackets after the name ('3 large Egg (150 g)'), `text` then holding the count. Null for any other line */
+  /** For a line shown count first (an ingredient shown as a count, entered as a count, in metric weight): its grams, to show in brackets after the name ('3 large eggs (150 g)'), `text` then holding the count. Null for any other line */
   weight_text: string | null;
   /** As typed; shown for an unmeasured line ('a pinch') */
   quantity_text: string | null;
-  /** The ingredient, or the sub-recipe title */
+  /** The ingredient as the catalogue names it, or the sub-recipe title */
   name: string | null;
+  /** The name as the line shows it: plural after a count above 1 ('eggs'), lower case unless it is a proper name ('butter', 'Granny Smith apple'); a sub-recipe's title as it is */
+  display_name: string | null;
   ingredient_id: string | null;
   sub_recipe_id: string | null;
   item_size: LineViewItemSize;
@@ -1373,7 +1400,7 @@ export interface ScalingFlagOut {
   target: FlagTarget;
   /** A lowercase uuid */
   target_id: string;
-  /** fractional_count, leavening, unreadable_range: scaled, but check it (fractional_count on the recipe: its yield in a counted or free-text unit is not whole, e.g. 2.5 layers). unknown_unit: the line was left unscaled. tin_size, step_needs_review: unchanged, but may not fit the new batch. unknown_sub_recipe_factor: on a sub-recipe line whose factor cannot be worked out, or with no quantity ('as needed') in a scaled recipe; that sub-recipe is shown unscaled. portion_overused: the portions the method takes of a line or a step add up to more than the whole (at any factor) */
+  /** fractional_count, leavening, unreadable_range: scaled, but check it (fractional_count on the recipe: its yield in a counted or free-text unit is not whole, e.g. 2.5 layers; on a line: a count, or an amount in a free-text unit such as '2 cans', that is not whole). tin_size, step_needs_review: unchanged, but may not fit the new batch. unknown_sub_recipe_factor: on a sub-recipe line whose factor cannot be worked out, or with no quantity ('as needed') in a scaled recipe; that sub-recipe is shown unscaled. portion_overused: the portions the method takes of a line or a step add up to more than the whole (at any factor) */
   reason: FlagReason;
 }
 
@@ -1912,7 +1939,7 @@ export interface ShoppingPartView {
   item_size: ShoppingPartViewItemSize;
   /** Why the amount is not in the chosen units */
   note: DisplayNote | null;
-  /** Why it is not summed: 'unmeasured' (no amount), 'unknown_unit' (a free-text unit, never scaled), 'no_weight' (a count with no weight per item, or of unknown region), or 'sub_recipe_amount_unknown' (in a sub-recipe whose share is unknown: as written) */
+  /** Why it is not summed: 'unmeasured' (no amount), 'unknown_unit' (a free-text unit: scaled, but with no grams), 'no_weight' (a count with no weight per item, or of unknown region), or 'sub_recipe_amount_unknown' (in a sub-recipe whose share is unknown: as written) */
   excluded: Excluded;
   /** The recipe (or sub-recipe) the line is in */
   recipe_title: string;

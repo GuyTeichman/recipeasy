@@ -191,7 +191,12 @@ def test_kitchen_region_translates_the_summed_eggs(client, cake):
     body = shopping(client, f'/api/recipes/{cake["cake"]["id"]}', factor=1.5)
     # 6 US large eggs are 300 g: 5 EU large eggs of 60 g, exactly.
     (eggs,) = item(body, 'Egg')['required']['totals']
-    assert eggs['translation'] == {'count': 5, 'item_size': 'l', 'weight_text': '300 g'}
+    assert eggs['translation'] == {
+        'count': 5,
+        'item_size': 'l',
+        'display_name': 'eggs',
+        'weight_text': '300 g',
+    }
     assert eggs['region_tag'] == 'us'
 
 
@@ -243,8 +248,8 @@ def test_parts_that_cannot_be_summed_are_listed_beside_the_totals(client, pantry
     assert totals(body, 'Sample lemon') == []
     assert others(body, 'Sample lemon') == [('2', '1', 'no_weight', 'Sample tart')]
     assert others(body, 'Sample vanilla') == [(None, 'to taste', 'unmeasured', 'Sample tart')]
-    # A free-text unit is never scaled: "2 cans" as written.
-    assert others(body, 'Sample tomatoes') == [('2 cans', '2', 'unknown_unit', 'Sample tart')]
+    # A free-text unit is scaled, 2 x 2 = 4 cans, but has no grams to add up.
+    assert others(body, 'Sample tomatoes') == [('4 cans', '2', 'unknown_unit', 'Sample tart')]
 
 
 def test_optional_lines_are_their_own_total(client, pantry):

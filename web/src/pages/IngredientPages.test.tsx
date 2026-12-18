@@ -30,6 +30,7 @@ function quailEgg(): IngredientOut {
     flags: { egg: true, animal_derived: true, gluten: false, legacy_flag: true },
     leavening: false,
     display_as_count: true,
+    plural_name: 'test quail eggs',
   };
 }
 
@@ -144,6 +145,7 @@ describe('edit ingredient page', () => {
       flags: { egg: true, animal_derived: true, gluten: false, legacy_flag: true },
       leavening: false,
       display_as_count: true,
+      plural_name: 'test quail eggs',
     });
     expect(put?.body).toEqual(withoutId(stored));
   });
@@ -443,6 +445,7 @@ describe('new ingredient page', () => {
       regional_item_weights: {},
       flags: { tree_nut: true },
       display_as_count: false,
+      plural_name: null,
     };
     const calls = fakeApi({
       'GET /api/derived-tags': () => [200, GUIDE],
@@ -474,6 +477,43 @@ describe('new ingredient page', () => {
       flags: { gluten: false },
       leavening: false,
       display_as_count: false,
+      plural_name: null,
+    });
+  });
+
+  it('shows the plural the rules would give as the placeholder, and sends a typed one', async () => {
+    const calls = fakeApi({
+      'GET /api/derived-tags': () => [200, GUIDE],
+      'GET /api/ingredient-categories': () => [200, CATEGORIES],
+      'POST /api/ingredients': () => [
+        422,
+        {
+          detail: [
+            {
+              type: 'value_error',
+              loc: ['body', 'plural_name'],
+              msg: "'Test buns' is already the name of ingredient 'Test buns'",
+            },
+          ],
+        },
+      ],
+    });
+    renderApp('/ingredients/new');
+
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Test bay leaf' } });
+    const plural = screen.getByLabelText('Plural (optional)');
+    expect(plural).toHaveAttribute('placeholder', 'test bay leaves');
+    fireEvent.change(plural, { target: { value: 'Test buns' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create ingredient' }));
+
+    // The server's refusal is shown beside the field it is about.
+    expect(
+      await screen.findByText("'Test buns' is already the name of ingredient 'Test buns'."),
+    ).toBeVisible();
+    expect(plural).toHaveAttribute('aria-invalid', 'true');
+    expect(calls.find((c) => c.method === 'POST')?.body).toMatchObject({
+      name: 'Test bay leaf',
+      plural_name: 'Test buns',
     });
   });
 });

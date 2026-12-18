@@ -600,10 +600,33 @@ def test_unmeasured_line_has_no_amount_to_show():
     assert display_line(ingredient(None, None, 'to taste'), AS_ENTERED) is None
 
 
-def test_free_text_unit_cannot_be_displayed():
-    # "2 cans": scale() leaves it unscaled (flagged), so its typed text is still current.
+def test_unscaled_free_text_unit_cannot_be_displayed():
+    # "2 cans" as stored: its typed text is still current, so the caller shows that.
     with pytest.raises(UnknownUnitError):
         display_line(ingredient(2, 'cans', '2 cans'), AS_ENTERED)
+
+
+@pytest.mark.parametrize(
+    ('line', 'factor', 'expected'),
+    [
+        (ingredient(2, 'cans', '2'), 2, '4 cans'),  # 2 x 2 = 4, the unit word kept as typed
+        (ingredient(3, 'sprigs', '2-3'), 1.5, '3–4½ sprigs'),  # 2 x 1.5 = 3, 3 x 1.5 = 4.5
+        (ingredient(1, 'bunch', '1'), 0.5, '½ bunch'),  # 1 x 0.5 = 0.5: a count's half
+        (ingredient(2, 'cans', '2'), 1.4, '3 cans'),  # 2 x 1.4 = 2.8, nearest whole or ½ is 3
+        (ingredient(2, 'cans', '2'), 1 / 3, '½ cans'),  # 2 / 3 = 0.67, nearer ½ than 1
+    ],
+)
+def test_scaled_free_text_unit_is_shown_as_a_count(line, factor, expected):
+    # Whole or ½, as a counted unit and a scaled share of a free-text yield are; never converted.
+    for preference in DisplayPreference:
+        assert line_text(scaled(line, factor), preference) == expected
+
+
+def test_unreadable_scaled_free_text_range_shows_its_high_end_with_a_note():
+    # "about 2-3 sprigs" x 2: only the high end is known, 3 x 2 = 6; the missing low end is never silent.
+    shown = display_line(scaled(ingredient(3, 'sprigs', 'about 2-3'), 2), AS_ENTERED)
+    assert shown.text == '6 sprigs'
+    assert shown.note is DisplayNote.UNREADABLE_RANGE
 
 
 def test_sticks_show_as_entered_and_weigh_through_the_each_weight():
@@ -724,6 +747,8 @@ def test_unscaled_free_text_sub_recipe_line_still_cannot_be_displayed():
 def test_x_on_an_ingredient_line_is_still_an_unknown_unit():
     with pytest.raises(UnknownUnitError):
         display_line(ingredient(2, 'x', '2 x'), AS_ENTERED)
+    # Scaled, it is a free-text count, not a multiple: 2 x 1.25 = 2.5, "2½ x", not "2.5×".
+    assert line_text(scaled(ingredient(2, 'x', '2'), 1.25)) == '2½ x'
 
 
 @pytest.mark.parametrize('unit', ['×', 'batch', 'Recipes', 'times', None, ' '])
