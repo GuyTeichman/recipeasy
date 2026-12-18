@@ -3,9 +3,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   isOffline,
   observeFetch,
+  PROBE_INTERVAL_MS,
   reportReachable,
   resetConnection,
   useOffline,
+  watchReachability,
 } from './connection';
 import { OFFLINE_HEADER } from './swFetch';
 
@@ -82,5 +84,31 @@ describe('observeFetch', () => {
     });
     await expect(fetch('/api/recipes')).rejects.toThrow('Aborted');
     expect(isOffline()).toBe(false);
+  });
+});
+
+describe('watchReachability', () => {
+  it('asks the server every so often while offline, and stops once it answers', async () => {
+    vi.useFakeTimers();
+    const probe = vi.fn<() => Promise<unknown>>(async () => undefined);
+    const stop = watchReachability(probe);
+    await vi.advanceTimersByTimeAsync(PROBE_INTERVAL_MS);
+    expect(probe).not.toHaveBeenCalled();
+    reportReachable(false);
+    await vi.advanceTimersByTimeAsync(PROBE_INTERVAL_MS);
+    expect(probe).toHaveBeenCalledTimes(1);
+    reportReachable(true);
+    await vi.advanceTimersByTimeAsync(3 * PROBE_INTERVAL_MS);
+    expect(probe).toHaveBeenCalledTimes(1);
+    stop();
+    vi.useRealTimers();
+  });
+
+  it('asks at once when the browser comes back online', () => {
+    const probe = vi.fn<() => Promise<unknown>>(async () => undefined);
+    const stop = watchReachability(probe);
+    window.dispatchEvent(new Event('online'));
+    expect(probe).toHaveBeenCalledTimes(1);
+    stop();
   });
 });

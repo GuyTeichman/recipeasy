@@ -1,9 +1,10 @@
-import { type ReactNode, useId, useState } from 'react';
+import { type ReactNode, useEffect, useId, useState } from 'react';
 import { Link } from 'react-router';
 import { useOffline } from './connection';
 import { togglePinned } from './controller';
 import { PIN_LIMIT, type PageKey, savedAgo } from './policy';
 import { useOfflineState } from './store';
+import { editorOpened } from './update';
 
 /** Shown under the header while the server is out of reach: what the cook sees and what is off. */
 export function OfflineBanner() {
@@ -29,9 +30,12 @@ function OfflineNotice() {
 /**
  * An editor, read-only while offline: every field and button inside is disabled (nothing could be
  * saved), but the page stays, so what the cook typed is still there when the connection is back.
+ * An app update does not reload the page under it either.
  */
 export function OfflineLock({ children }: { children: ReactNode }) {
   const offline = useOffline();
+  // A new version waits for the editor to close before reloading the page (./update.ts).
+  useEffect(() => editorOpened(), []);
   return (
     <>
       {offline && (

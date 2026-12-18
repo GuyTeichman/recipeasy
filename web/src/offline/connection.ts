@@ -48,6 +48,38 @@ export function useOffline(): boolean {
   return useSyncExternalStore(subscribe, isOffline);
 }
 
+/** How often, while the server is out of reach, to ask whether it is back. */
+export const PROBE_INTERVAL_MS = 30_000;
+
+/**
+ * While the app is offline, ask the server every PROBE_INTERVAL_MS whether it is back, and at once
+ * when the browser comes back online. `probe` is a request whose answer the fetch observer reads.
+ * Runs with or without a service worker: one failed request must not lock the editors for good.
+ * Returns a function that stops it.
+ */
+export function watchReachability(probe: () => Promise<unknown>): () => void {
+  let timer: ReturnType<typeof setInterval> | undefined;
+  const ask = () => {
+    if (browserOnline()) void probe().catch(() => undefined);
+  };
+  const changed = () => {
+    const offline = isOffline();
+    if (offline && timer === undefined) timer = setInterval(ask, PROBE_INTERVAL_MS);
+    if (!offline && timer !== undefined) {
+      clearInterval(timer);
+      timer = undefined;
+    }
+  };
+  const unsubscribe = subscribe(changed);
+  window.addEventListener('online', ask);
+  changed();
+  return () => {
+    unsubscribe();
+    window.removeEventListener('online', ask);
+    clearInterval(timer);
+  };
+}
+
 /** Back to reachable, for tests. */
 export function resetConnection() {
   reachable = true;

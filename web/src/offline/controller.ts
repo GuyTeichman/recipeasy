@@ -1,3 +1,4 @@
+import { getListRecipesUrl } from '../api/generated/recipeasy';
 import type { DisplayPreference } from '../api/generated/recipeasy.schemas';
 import type { Scale } from '../recipe/scale';
 import { isOffline, onConnectionChange } from './connection';
@@ -6,20 +7,21 @@ import { getOfflineState, updateOfflineState } from './store';
 import { pruneExtras, savePage, syncAll, Unreachable } from './sync';
 
 /**
- * When the offline copy is refreshed: on start and on getting the server back (at most every
- * SYNC_INTERVAL_MS), after any change saved to the server, and when the units change. A page the
- * cook views or pins is saved at once. One job runs at a time, so a refresh never prunes what a
- * page save is writing.
+ * When the offline copy is refreshed: on start, on getting the server back and on coming back to
+ * the app (at most every SYNC_INTERVAL_MS), shortly after changes saved to the server, and when the
+ * units change. A page the cook views or pins is saved at once. One job runs at a time, so a
+ * refresh never prunes what a page save is writing.
  */
 
 export const SYNC_INTERVAL_MS = 15 * 60_000;
-/** How often, while the server is out of reach, to check whether it is back. */
-export const PROBE_INTERVAL_MS = 30_000;
-/** A burst of saves (a recipe and its photos) refreshes the copy once. */
-export const CHANGE_DELAY_MS = 2_000;
+/**
+ * A session of saves (a recipe, its photos, another recipe) refreshes the copy once, after a pause:
+ * each refresh re-reads every recipe from the server.
+ */
+export const CHANGE_DELAY_MS = 30_000;
 
 export interface OfflineEnv {
-  fetch: (url: string) => Promise<Response>;
+  fetch: (url: string, init?: RequestInit) => Promise<Response>;
   openCache: () => Promise<Cache>;
   units: () => DisplayPreference;
   now: () => number;
@@ -53,12 +55,15 @@ export function createOfflineController(env: OfflineEnv): OfflineController {
     run(async () => {
       if (isOffline()) return;
       const state = getOfflineState();
+      const input = await deps();
+      // Recent by the clock is not enough: the browser may have cleared the cache, or a new
+      // version dropped it, while the stamp in localStorage stayed.
       const fresh =
         state.syncedAt !== null &&
         env.now() - state.syncedAt < SYNC_INTERVAL_MS &&
-        state.units === env.units();
+        state.units === env.units() &&
+        (await input.cache.match(getListRecipesUrl())) !== undefined;
       if (fresh && !force) return;
-      const input = await deps();
       const result = await syncAll(input);
       const { recipeIds, variantIds, storageFull } = result;
       // Folded into the state as it is now: the cook may have pinned something meanwhile.
@@ -82,27 +87,19 @@ export function createOfflineController(env: OfflineEnv): OfflineController {
     });
 
   let changeTimer: ReturnType<typeof setTimeout> | undefined;
-  let probeTimer: ReturnType<typeof setInterval> | undefined;
   let wasOffline = isOffline();
 
-  const probe = () => {
-    // Any answer counts: the fetch observer marks the server reachable or not.
-    if (navigator.onLine !== false) void env.fetch('/api/health').catch(() => undefined);
-  };
   const connectionChanged = () => {
     const offline = isOffline();
-    if (offline && probeTimer === undefined) probeTimer = setInterval(probe, PROBE_INTERVAL_MS);
-    if (!offline && probeTimer !== undefined) {
-      clearInterval(probeTimer);
-      probeTimer = undefined;
-    }
-    // The browser is back online, but is the server? Ask now rather than at the next tick.
-    if (offline && navigator.onLine !== false) probe();
     if (wasOffline && !offline) refresh(false);
     wasOffline = offline;
   };
+  // A phone often resumes the app from the background without reloading it.
+  const visibilityChanged = () => {
+    if (document.visibilityState === 'visible') refresh(false);
+  };
   const unsubscribe = onConnectionChange(connectionChanged);
-  connectionChanged();
+  document.addEventListener('visibilitychange', visibilityChanged);
   refresh(false);
 
   return {
@@ -133,8 +130,8 @@ export function createOfflineController(env: OfflineEnv): OfflineController {
     },
     stop() {
       unsubscribe();
+      document.removeEventListener('visibilitychange', visibilityChanged);
       clearTimeout(changeTimer);
-      clearInterval(probeTimer);
     },
   };
 }

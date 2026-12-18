@@ -33,10 +33,11 @@ registerRoute(
 registerRoute(
   ({ url, request, sameOrigin }) =>
     sameOrigin && request.method === 'GET' && isOfflinePath(url.pathname),
-  ({ request }) =>
+  ({ request, event }) =>
     networkThenCache(request, {
       fetch: (r) => fetch(r),
       cache: () => caches.open(OFFLINE_CACHE),
+      waitUntil: (work) => event.waitUntil(work),
     }),
 );
 

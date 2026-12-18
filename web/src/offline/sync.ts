@@ -22,7 +22,7 @@ import {
   type PageKey,
   splitKey,
 } from './policy';
-import { OFFLINE_HEADER } from './swFetch';
+import { OFFLINE_HEADER, SYNC_HEADER } from './swFetch';
 
 /**
  * Filling the offline copy: fetching what the policy keeps into the cache the service worker
@@ -30,7 +30,7 @@ import { OFFLINE_HEADER } from './swFetch';
  */
 
 export interface SyncDeps {
-  fetch: (url: string) => Promise<Response>;
+  fetch: (url: string, init?: RequestInit) => Promise<Response>;
   cache: Cache;
   units: DisplayPreference;
   state: OfflineState;
@@ -56,6 +56,9 @@ const pathOf = (request: Request) => {
   const url = new URL(request.url);
   return url.pathname + url.search;
 };
+
+/** The recipe a saved path belongs to; null for the recipe list. */
+const recipeIdOf = (path: string) => /^\/api\/recipes\/([^/?]+)/.exec(path)?.[1] ?? null;
 
 /** A photo, or a view at a scale: kept only for pinned and recent pages. */
 const isExtra = (path: string) =>
@@ -103,13 +106,15 @@ class Fetcher {
   }
 
   /**
-   * Fetch a URL and save it. Returns its JSON, or null for a refusal (4xx: gone, so not kept). A
-   * server error keeps whatever copy there was. A network failure stops the whole run.
+   * Fetch a URL and save it. Returns its JSON, or null for a refusal (4xx: gone, so not kept, and
+   * deleted at once). A server error keeps whatever copy there was. A network failure stops the run.
+   * The worker passes these straight to the network: a slow server is waited for, not answered from
+   * the copy being refreshed.
    */
   async keep<T>(url: string, parse = true): Promise<T | null> {
     let response: Response;
     try {
-      response = await this.deps.fetch(url);
+      response = await this.deps.fetch(url, { headers: { [SYNC_HEADER]: '1' } });
     } catch {
       throw new Unreachable();
     }
@@ -118,7 +123,10 @@ class Fetcher {
       this.wanted.add(url);
       return null;
     }
-    if (!response.ok) return null;
+    if (!response.ok) {
+      await this.deps.cache.delete(url);
+      return null;
+    }
     this.wanted.add(url);
     const body = parse ? ((await response.clone().json()) as T) : null;
     await this.deps.cache.put(url, response);
@@ -141,19 +149,28 @@ class Fetcher {
   }
 }
 
-/** Photos to keep for the kept pages, from the default views fetched this run. */
+/** The saved default view a kept page's photos are read from, if the copy has it. */
+async function savedView(cache: Cache, key: PageKey, units: DisplayPreference) {
+  const saved = await cache.match(pageView(key, units));
+  return saved ? ((await saved.json()) as RecipeView) : undefined;
+}
+
+/**
+ * Photos to keep for the kept pages, from the default views fetched this run; a page whose view
+ * the server failed on this time keeps the photos of its saved one.
+ */
 async function keepPhotos(
   fetcher: Fetcher,
+  cache: Cache,
   views: ReadonlyMap<string, RecipeView>,
   keys: readonly PageKey[],
   units: DisplayPreference,
 ): Promise<boolean> {
-  const urls = new Set(
-    keys.flatMap((key) => {
-      const view = views.get(pageView(key, units));
-      return view ? photoUrls(view) : [];
-    }),
-  );
+  const urls = new Set<string>();
+  for (const key of keys) {
+    const view = views.get(pageView(key, units)) ?? (await savedView(cache, key, units));
+    if (view) for (const url of photoUrls(view)) urls.add(url);
+  }
   // Every wanted photo is marked first, so storage running out deletes none already saved.
   for (const url of urls) fetcher.wanted.add(url);
   try {
@@ -184,7 +201,7 @@ export async function syncAll(deps: SyncDeps): Promise<SyncResult> {
   const kept = keptPages(state);
   const views = new Map<string, RecipeView>();
   const variantIds = new Map<string, Set<string>>();
-  let recipes: RecipeSummaryOut[];
+  let recipes: RecipeSummaryOut[] | null = null;
   try {
     const list = await fetcher.keep<RecipeSummaryOut[]>(getListRecipesUrl());
     if (list === null) throw new Unreachable();
@@ -209,11 +226,22 @@ export async function syncAll(deps: SyncDeps): Promise<SyncResult> {
     }
   } catch (error) {
     if (isQuotaError(error)) {
+      // The views are not all in, so only what is certainly unwanted goes: recipes the server no
+      // longer has, and the photos and scaled views of pages no longer kept. That frees room for
+      // the next refresh, which would otherwise hit the same wall.
+      if (recipes !== null) {
+        const ids = new Set(recipes.map((r) => r.id));
+        await prune(deps.cache, (path) => {
+          const id = recipeIdOf(path);
+          return id === null || ids.has(id);
+        });
+      }
+      await pruneExtras(deps.cache, state, units);
       return { recipeIds: null, variantIds, storageFull: true };
     }
     throw error;
   }
-  const storageFull = await keepPhotos(fetcher, views, kept, units);
+  const storageFull = await keepPhotos(fetcher, deps.cache, views, kept, units);
   await prune(deps.cache, (path) => fetcher.wanted.has(path));
   return { recipeIds: new Set(recipes.map((r) => r.id)), variantIds, storageFull };
 }
@@ -242,7 +270,7 @@ export async function savePage(deps: SyncDeps, key: PageKey): Promise<{ storageF
     if (isQuotaError(error)) return { storageFull: true };
     throw error;
   }
-  const storageFull = await keepPhotos(fetcher, views, [key], units);
+  const storageFull = await keepPhotos(fetcher, deps.cache, views, [key], units);
   await pruneExtras(deps.cache, state, units);
   return { storageFull };
 }
@@ -256,8 +284,8 @@ export async function pruneExtras(cache: Cache, state: OfflineState, units: Disp
   for (const key of keptPages(state)) {
     const scale = state.scales[key];
     if (scale) for (const url of scaledUrls(key, scale, units)) wanted.add(url);
-    const saved = await cache.match(pageView(key, units));
-    if (saved) for (const url of photoUrls((await saved.json()) as RecipeView)) wanted.add(url);
+    const saved = await savedView(cache, key, units);
+    if (saved) for (const url of photoUrls(saved)) wanted.add(url);
   }
   await prune(cache, (path) => !isExtra(path) || wanted.has(path));
 }

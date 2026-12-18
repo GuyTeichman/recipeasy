@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { FakeCache } from './fakeCache';
-import { isOfflinePath, networkThenCache, OFFLINE_HEADER } from './swFetch';
+import { FakeCache } from '../test/fakeCache';
+import { isOfflinePath, networkThenCache, OFFLINE_HEADER, SYNC_HEADER } from './swFetch';
 
 const VIEW = '/api/recipes/r1/view?units=metric_weight';
 const request = (path = VIEW) => new Request(new URL(path, 'http://app.test'));
@@ -51,6 +51,35 @@ describe('networkThenCache', () => {
       deps(async () => json({})),
     );
     expect(cache.paths()).toEqual([]);
+  });
+
+  it('drops the copy of a recipe the server says is gone', async () => {
+    const { cache, deps } = setup({ title: 'Deleted elsewhere' });
+    const response = await networkThenCache(
+      request(),
+      deps(async () => json({}, 404)),
+    );
+    expect(response.status).toBe(404);
+    expect(cache.paths()).toEqual([]);
+  });
+
+  it("passes the page's own refresh straight to the network, never answering from the copy", async () => {
+    const { deps } = setup({ title: 'Kept' });
+    const sync = new Request(new URL(VIEW, 'http://app.test'), { headers: { [SYNC_HEADER]: '1' } });
+    const failing = networkThenCache(
+      sync,
+      deps(async () => {
+        throw new TypeError('Failed to fetch');
+      }),
+    );
+    await expect(failing).rejects.toThrow(TypeError);
+  });
+
+  it('keeps the worker alive until a late answer has refreshed the copy', async () => {
+    const { deps } = setup({ title: 'Kept' });
+    const waitUntil = vi.fn<(work: Promise<unknown>) => void>();
+    await networkThenCache(request(), { ...deps(async () => json({ title: 'New' })), waitUntil });
+    expect(waitUntil).toHaveBeenCalledTimes(1);
   });
 
   it('does not overwrite the copy with an error answer', async () => {

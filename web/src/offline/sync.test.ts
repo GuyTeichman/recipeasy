@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { FakeCache } from './fakeCache';
+import { FakeCache } from '../test/fakeCache';
 import { EMPTY_STATE, type OfflineState } from './policy';
 import { photoUrls, savePage, syncAll, Unreachable } from './sync';
-import { OFFLINE_HEADER } from './swFetch';
+import { OFFLINE_HEADER, SYNC_HEADER } from './swFetch';
 
 // Invented sample data: two recipes, the first with a photo, a step photo and one variant.
 const step = (id: string, photos: string[] = []) => ({
@@ -56,7 +56,11 @@ const pinnedR1: OfflineState = {
   scales: { r1: { kind: 'factor', value: 2 } },
 };
 
-const deps = (cache: FakeCache, fetch: (url: string) => Promise<Response>, state = pinnedR1) => ({
+const deps = (
+  cache: FakeCache,
+  fetch: (url: string, init?: RequestInit) => Promise<Response>,
+  state = pinnedR1,
+) => ({
   fetch,
   cache: cache.asCache(),
   units: 'metric_weight' as const,
@@ -155,13 +159,41 @@ describe('syncAll', () => {
     );
   });
 
-  it('out of storage among the views, stops and deletes nothing', async () => {
+  it('out of storage among the views, stops and deletes only what is certainly unwanted', async () => {
     const cache = new FakeCache();
-    cache.entries.set('/api/recipes/gone/view?units=metric_weight', new Response('{}'));
-    cache.quota = 3;
+    const gone = '/api/recipes/gone/view?units=metric_weight';
+    const otherUnits = '/api/recipes/r2/view?units=as_entered';
+    const unkeptPhoto = '/api/recipes/r2/photo?v=1';
+    for (const path of [gone, otherUnits, unkeptPhoto]) cache.entries.set(path, new Response('{}'));
+    cache.quota = 4;
     const result = await syncAll(deps(cache, server().fetch));
     expect(result).toMatchObject({ storageFull: true, recipeIds: null });
-    expect(cache.paths()).toContain('/api/recipes/gone/view?units=metric_weight');
+    // A deleted recipe and an unkept page's photo go; a view of a recipe that still exists stays
+    // until a complete refresh says it is unwanted.
+    expect(cache.paths()).toEqual(['/api/recipes', otherUnits]);
+  });
+
+  it('asks the worker to go straight to the network, so a slow server is waited for', async () => {
+    const inits: (RequestInit | undefined)[] = [];
+    const { fetch } = server();
+    await syncAll(
+      deps(new FakeCache(), (url, init) => {
+        inits.push(init);
+        return fetch(url);
+      }),
+    );
+    expect(inits.length).toBeGreaterThan(0);
+    for (const init of inits) expect(new Headers(init?.headers).get(SYNC_HEADER)).toBe('1');
+  });
+
+  it("keeps a kept page's photos when the server fails on its view this time", async () => {
+    const cache = new FakeCache();
+    const view = '/api/recipes/r1/view?units=metric_weight';
+    cache.entries.set(view, new Response(JSON.stringify(SERVER[view])));
+    cache.entries.set('/api/recipes/r1/photo?v=1', new Response('jpeg-r1'));
+    await syncAll(deps(cache, server({ [view]: 500 }).fetch));
+    expect(cache.paths()).toContain('/api/recipes/r1/photo?v=1');
+    expect(cache.paths()).toContain('/api/recipes/r1/steps/s1/photos/p1?v=a');
   });
 
   it("puts a kept page's recipe first, so it is in even when storage runs out", async () => {

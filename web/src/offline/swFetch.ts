@@ -9,6 +9,11 @@ export const OFFLINE_CACHE = 'recipeasy-offline-v1';
 export const OFFLINE_HEADER = 'X-Recipeasy-Offline';
 /** How long the network gets before a saved copy is shown instead; the network still finishes. */
 export const NETWORK_TIMEOUT_MS = 6000;
+/**
+ * Sent by the page's own refresh of the copy: the worker passes it straight to the network, with no
+ * timeout and no fallback, so a slow server is waited for instead of answered from the old copy.
+ */
+export const SYNC_HEADER = 'X-Recipeasy-Sync';
 
 /**
  * The API paths the offline copy may hold: recipes, their views, variants and photos. Never imports
@@ -24,6 +29,8 @@ interface Deps {
   fetch: (request: Request) => Promise<Response>;
   cache: () => Promise<Cache>;
   timeoutMs?: number;
+  /** Keeps the worker alive until a late refresh of the copy is written. */
+  waitUntil?: (work: Promise<unknown>) => void;
 }
 
 /** A saved response, marked as answered offline. */
@@ -36,22 +43,27 @@ function markedOffline(saved: Response): Response {
 /**
  * Network first. A fresh answer also refreshes the saved copy, but only of a URL the page chose to
  * keep, so the copy never grows here. With no network (or none within the timeout), the saved copy
- * answers, marked; with no saved copy either, a network error, as if there were no worker.
+ * answers, marked; with no saved copy either, a network error, as if there were no worker. A
+ * recipe the server says is gone (404, 410) leaves the copy at once.
  */
 export async function networkThenCache(request: Request, deps: Deps): Promise<Response> {
   const keepFresh = async (response: Response) => {
-    if (response.status !== 200) return;
     const cache = await deps.cache();
-    if ((await cache.match(request)) !== undefined) await cache.put(request, response);
+    if (response.status === 404 || response.status === 410) await cache.delete(request);
+    else if (response.status === 200 && (await cache.match(request)) !== undefined) {
+      await cache.put(request, response);
+    }
   };
   const saved = async () => {
     const match = await (await deps.cache()).match(request);
     return match === undefined ? undefined : markedOffline(match);
   };
 
+  if (request.headers.has(SYNC_HEADER)) return deps.fetch(request);
   const network = deps.fetch(request);
   // A late answer still refreshes the copy, whoever is waiting for it.
   const refreshed = network.then((response) => keepFresh(response.clone())).catch(() => undefined);
+  deps.waitUntil?.(refreshed);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<'timeout'>((resolve) => {
     timer = setTimeout(() => resolve('timeout'), deps.timeoutMs ?? NETWORK_TIMEOUT_MS);
