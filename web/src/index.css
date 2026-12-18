@@ -816,7 +816,7 @@ h3 {
 
 .recipe-form button:disabled,
 .photo-editor button:disabled,
-.photo-input:disabled + label {
+.file-input:disabled + label {
   cursor: default;
   opacity: 0.45;
 }
@@ -838,14 +838,14 @@ h3 {
   gap: 0.5rem;
 }
 
-/* The file input is visually hidden; its label is the visible control, so it shows the focus. */
-.photo-input:focus-visible + label {
+/* A file input is visually hidden; its label is the visible control, so it shows the focus. */
+.file-input:focus-visible + label {
   outline: 3px solid var(--accent);
   outline-offset: 2px;
 }
 
 /* Mounted even when idle (a live region must exist before its text); empty, it takes no room. */
-.photo-status:empty {
+.live-status:empty {
   margin: 0;
 }
 
