@@ -1,0 +1,292 @@
+"""Matching a parsed ingredient name to the catalogue (#43), against an invented catalogue.
+
+Every expected score is worked out by hand from the trigram rule: a name's words, each padded as `"  word "`,
+give their three-letter windows (a word of n letters gives n + 1); the score is twice the trigrams shared over
+the sum of both counts (Dice), rounded to two places.
+"""
+
+import time
+
+import pytest
+
+from recipeasy.domain.draft import validate_draft
+from recipeasy.domain.ingredient_matching import (
+    Candidate,
+    CatalogueEntry,
+    IngredientIndex,
+    IngredientMatch,
+    match_draft,
+)
+from recipeasy.domain.ingredient_parser import Confidence
+
+HIGH, MEDIUM, LOW = Confidence.HIGH, Confidence.MEDIUM, Confidence.LOW
+
+
+def _id(n: int) -> str:
+    return f'00000000-0000-4000-8000-{n:012d}'
+
+
+EGG, YOLK, TOMATO, RASPBERRY, CHERRIES, BAY_LEAF = _id(1), _id(2), _id(3), _id(4), _id(5), _id(6)
+BUTTER, SALTED_BUTTER, CREME_FRAICHE, AP_FLOUR, BREAD_FLOUR, CAKE_FLOUR = (
+    _id(7),
+    _id(8),
+    _id(9),
+    _id(10),
+    _id(11),
+    _id(12),
+)
+ICING_SUGAR, PATE, PATE_PASTRY, WALNUTS, BASIL, FRESH_THYME, THYME = (_id(n) for n in range(13, 20))
+GREEN, GREENS = _id(20), _id(21)
+
+CATALOGUE = [
+    CatalogueEntry(EGG, 'Egg', ('whole egg',)),
+    CatalogueEntry(YOLK, 'Egg yolk'),
+    CatalogueEntry(TOMATO, 'Tomato'),
+    CatalogueEntry(RASPBERRY, 'Raspberry'),
+    CatalogueEntry(CHERRIES, 'Cherries'),
+    CatalogueEntry(BAY_LEAF, 'Bay leaf'),
+    CatalogueEntry(BUTTER, 'Butter', ('unsalted butter',)),
+    CatalogueEntry(SALTED_BUTTER, 'Salted butter'),
+    CatalogueEntry(CREME_FRAICHE, 'Crème fraîche'),
+    CatalogueEntry(AP_FLOUR, 'All-purpose flour', ('plain flour',)),
+    CatalogueEntry(BREAD_FLOUR, 'Bread flour'),
+    CatalogueEntry(CAKE_FLOUR, 'Cake flour'),
+    CatalogueEntry(ICING_SUGAR, "Confectioners' sugar", ('icing sugar',)),
+    CatalogueEntry(PATE, 'Pâté'),
+    CatalogueEntry(PATE_PASTRY, 'Pâte'),
+    CatalogueEntry(WALNUTS, 'Walnuts', ('walnut',)),
+    CatalogueEntry(BASIL, 'Basil'),
+    CatalogueEntry(FRESH_THYME, 'Fresh thyme'),
+    CatalogueEntry(THYME, 'Thyme'),
+    CatalogueEntry(GREEN, 'Green'),
+    CatalogueEntry(GREENS, 'Greens'),
+]
+
+
+@pytest.fixture(scope='module')
+def index():
+    return IngredientIndex(CATALOGUE)
+
+
+def matched(ingredient_id: str, confidence: Confidence = HIGH) -> IngredientMatch:
+    return IngredientMatch(ingredient_id, confidence, (), None)
+
+
+# ---- matches ----
+
+
+@pytest.mark.parametrize(
+    ('name', 'expected'),
+    [
+        pytest.param('Egg', EGG, id='the name'),
+        pytest.param('whole egg', EGG, id='an alias'),
+        pytest.param('  EGG ', EGG, id='case and spacing'),
+        pytest.param('icing sugar', ICING_SUGAR, id='an alias of another name'),
+        pytest.param('unsalted butter', BUTTER, id='unsalted is an alias of butter'),
+        pytest.param('salted butter', SALTED_BUTTER, id='salted butter is its own ingredient'),
+        pytest.param('fresh thyme', FRESH_THYME, id='fresh thyme is its own ingredient'),
+        pytest.param('thyme', THYME, id='thyme is not fresh thyme'),
+        pytest.param('greens', GREENS, id='an exact name beats the singular of it'),
+        pytest.param('green', GREEN, id='and the other way'),
+    ],
+)
+def test_a_name_or_alias_matches_with_high_confidence(index, name, expected):
+    assert index.match(name) == matched(expected)
+
+
+@pytest.mark.parametrize(
+    ('name', 'expected'),
+    [
+        pytest.param('eggs', EGG, id='eggs'),
+        pytest.param('egg yolks', YOLK, id='the last word of two'),
+        pytest.param('tomatoes', TOMATO, id='-oes'),
+        pytest.param('raspberries', RASPBERRY, id='-ies'),
+        pytest.param('cherry', CHERRIES, id='a singular of a plural name'),
+        pytest.param('bay leaves', BAY_LEAF, id='-ves'),
+        pytest.param('whole eggs', EGG, id='the plural of an alias'),
+        pytest.param('CRÈME-FRAÎCHE', CREME_FRAICHE, id='a hyphen for a space'),
+        pytest.param('confectioners sugar', ICING_SUGAR, id='without the apostrophe'),
+        pytest.param('Confectioner’s sugar', ICING_SUGAR, id='a curly apostrophe, elsewhere'),
+        pytest.param('all purpose flour', AP_FLOUR, id='a space for a hyphen'),
+    ],
+)
+def test_plurals_accents_and_punctuation_match_with_high_confidence(index, name, expected):
+    assert index.match(name) == matched(expected)
+
+
+@pytest.mark.parametrize(
+    ('name', 'expected'),
+    [
+        pytest.param('ripe tomatoes', TOMATO, id='ripe'),
+        pytest.param('large eggs', EGG, id='a size, and a plural'),
+        pytest.param('softened butter', BUTTER, id='a preparation'),
+        pytest.param('melted unsalted butter', BUTTER, id='unsalted kept: it is in the alias'),
+        pytest.param('melted salted butter', SALTED_BUTTER, id='salted kept: it is in the name'),
+        pytest.param('chopped fresh thyme', FRESH_THYME, id='a preparation dropped, fresh kept'),
+        pytest.param('finely chopped walnuts', WALNUTS, id='two preparation words'),
+    ],
+)
+def test_a_name_matching_once_harmless_modifiers_are_dropped_is_medium(index, name, expected):
+    assert index.match(name) == matched(expected, MEDIUM)
+
+
+@pytest.mark.parametrize(
+    ('name', 'expected'),
+    [
+        pytest.param('creme fraiche', CREME_FRAICHE, id='accents dropped from the name'),
+        pytest.param('Creme-Fraiche', CREME_FRAICHE, id='and punctuation'),
+    ],
+)
+def test_a_name_matching_only_without_accents_is_medium(index, name, expected):
+    # "rose" may well not be "Rosé": the cook confirms.
+    assert index.match(name) == matched(expected, MEDIUM)
+
+
+# ---- never claimed ----
+
+
+def test_a_name_two_ingredients_share_once_folded_is_not_matched_but_both_are_offered(index):
+    # "pate" is both "Pâté" and "Pâte" without accents: which one the page meant is the cook's to say.
+    assert index.match('pate') == IngredientMatch(None, LOW, (Candidate(PATE_PASTRY, 1.0), Candidate(PATE, 1.0)), None)
+
+
+def test_a_name_that_is_only_similar_is_never_matched_only_suggested(index):
+    # "basel" against "basil": 6 trigrams each, 3 shared ("  b", " ba", "bas"): 6 / 12 = 0.5.
+    assert index.match('basel') == IngredientMatch(None, LOW, (Candidate(BASIL, 0.5),), 'Basel')
+
+
+def test_suggestions_are_the_best_score_of_each_ingredient_best_first(index):
+    # "flour" has 6 trigrams, all in each of these. "cake flour" 5 + 6 = 11: 12 / 17 = 0.71. "plain flour" (an
+    # alias) 6 + 6: 12 / 18 = 0.67, better than "all-purpose flour" itself (4 + 8 + 6 = 18: 12 / 24 = 0.5).
+    # "bread flour" 6 + 6: 0.67. A tie is ordered by name.
+    assert index.match('flour') == IngredientMatch(
+        None,
+        LOW,
+        (Candidate(CAKE_FLOUR, 0.71), Candidate(AP_FLOUR, 0.67), Candidate(BREAD_FLOUR, 0.67)),
+        'Flour',
+    )
+
+
+def test_fresh_is_never_dropped(index):
+    # Fresh pasta and fresh yeast are other products than dried: "fresh basil" only suggests Basil. "fresh basil"
+    # 6 + 6 = 12 trigrams: Basil shares its 6, 12 / 18 = 0.67; "fresh thyme" shares "fresh", 12 / 24 = 0.5.
+    assert index.match('fresh basil') == IngredientMatch(
+        None, LOW, (Candidate(BASIL, 0.67), Candidate(FRESH_THYME, 0.5)), 'Fresh basil'
+    )
+
+
+def test_a_proposed_name_is_never_longer_than_a_draft_name(index):
+    # "ß" capitalises to "SS": 200 characters would become 201.
+    name = 'ß' + 'q' * 199
+    assert index.match(name).new_ingredient_name == 'SS' + 'q' * 198
+
+
+def test_a_word_that_changes_the_ingredient_is_not_dropped(index):
+    # "ground walnuts" is not walnuts. Its 7 + 8 = 15 trigrams share 8 with "walnuts": 16 / 23 = 0.70 (and 6 of
+    # the alias "walnut"'s 7: 12 / 22 = 0.55).
+    assert index.match('ground walnuts') == IngredientMatch(None, LOW, (Candidate(WALNUTS, 0.7),), 'Ground walnuts')
+
+
+def test_an_unknown_name_proposes_a_new_ingredient_without_its_modifiers(index):
+    assert index.match('dragonfruit') == IngredientMatch(None, LOW, (), 'Dragonfruit')
+    assert index.match('finely-chopped dragonfruit, ') == IngredientMatch(None, LOW, (), 'Dragonfruit')
+    assert index.match('chopped') == IngredientMatch(None, LOW, (), 'Chopped')  # nothing but modifiers
+
+
+@pytest.mark.parametrize('name', ['', '   ', '​', '!!', '"\'-'])
+def test_a_blank_name_matches_nothing_and_proposes_nothing(index, name):
+    assert index.match(name) == IngredientMatch(None, LOW, (), None)
+
+
+def test_an_empty_catalogue_matches_nothing():
+    assert IngredientIndex([]).match('eggs') == IngredientMatch(None, LOW, (), 'Eggs')
+
+
+# ---- hostile names ----
+
+
+def test_a_name_longer_than_a_draft_name_is_not_read():
+    long = 'egg ' * 100
+    assert IngredientIndex(CATALOGUE).match(long) == IngredientMatch(None, LOW, (), None)
+
+
+def test_a_short_name_that_unfolds_past_twice_a_draft_name_is_not_read():
+    # U+FDFA is one character that NFKC spells as 18: 30 of them fold to 30 * 18 + 29 spaces, past 400.
+    assert IngredientIndex(CATALOGUE).match('\ufdfa' * 30) == IngredientMatch(None, LOW, (), None)
+
+
+def test_controls_and_invisible_characters_do_not_hide_a_match(index):
+    assert index.match('eg​gs­') == matched(EGG)
+
+
+def test_matching_a_full_hostile_draft_against_a_large_catalogue_is_fast():
+    # 2 000 invented ingredients with two aliases each, and 500 distinct 200-character names, each made of
+    # trigrams the catalogue is full of: the most work a draft can ask for.
+    catalogue = [
+        CatalogueEntry(_id(n), f'ingredient {n} flour', (f'alias {n} sugar', f'other {n} butter')) for n in range(2000)
+    ]
+    names = [(f'{n} flour sugar butter ' * 20)[:200] for n in range(500)]
+    started = time.perf_counter()
+    index = IngredientIndex(catalogue)
+    results = [index.match(name) for name in names]
+    elapsed = time.perf_counter() - started
+    assert all(result.ingredient_id is None for result in results)
+    assert all(len(result.candidates) <= 5 for result in results)
+    assert elapsed < 10, f'{elapsed:.1f} s'
+
+
+# ---- the draft ----
+
+
+def line(text: str, name: str | None, **parts) -> dict:
+    return {'text': text, 'name': name} | parts
+
+
+def test_a_draft_gets_its_matches_and_still_validates(index):
+    draft = validate_draft(
+        {
+            'lines': [
+                line('3 large eggs', 'eggs', item_size='l'),
+                line('50 g softened butter', 'softened butter'),
+                line('200 g flour', 'flour'),
+                line('1 ½ cups (180 g) basil', 'basil', confidence={'name': 'medium'}),
+                line('a little of this', None, status='unparsed'),
+                line('2 x sponge', 'sponge', sub_recipe_id=PATE),
+                line('1 pat butter', 'butter', ingredient_id=SALTED_BUTTER),
+            ]
+        }
+    )
+    lines = validate_draft(match_draft(draft, index))['lines']
+    keys = ('ingredient_id', 'candidates', 'new_ingredient_name', 'confidence')
+    assert [{key: entry[key] for key in keys} for entry in lines] == [
+        {'ingredient_id': EGG, 'candidates': [], 'new_ingredient_name': None, 'confidence': {}},
+        {
+            'ingredient_id': BUTTER,
+            'candidates': [],
+            'new_ingredient_name': None,
+            'confidence': {'ingredient': 'medium'},
+        },
+        {
+            'ingredient_id': None,
+            'candidates': [
+                {'ingredient_id': CAKE_FLOUR, 'score': 0.71},
+                {'ingredient_id': AP_FLOUR, 'score': 0.67},
+                {'ingredient_id': BREAD_FLOUR, 'score': 0.67},
+            ],
+            'new_ingredient_name': 'Flour',
+            'confidence': {'ingredient': 'low'},
+        },
+        # A name read with an assumption makes the match no surer than it.
+        {
+            'ingredient_id': BASIL,
+            'candidates': [],
+            'new_ingredient_name': None,
+            'confidence': {'name': 'medium', 'ingredient': 'medium'},
+        },
+        # Unparsed, a sub-recipe, and an ingredient already chosen are left as they are.
+        {'ingredient_id': None, 'candidates': [], 'new_ingredient_name': None, 'confidence': {}},
+        {'ingredient_id': None, 'candidates': [], 'new_ingredient_name': None, 'confidence': {}},
+        {'ingredient_id': SALTED_BUTTER, 'candidates': [], 'new_ingredient_name': None, 'confidence': {}},
+    ]
+    # Nothing else on a line changes.
+    assert lines[0]['item_size'] == 'l' and lines[0]['name'] == 'eggs' and lines[0]['text'] == '3 large eggs'

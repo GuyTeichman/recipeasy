@@ -77,6 +77,7 @@ class JobSummary:
     source_kind: str
     title: str | None
     created_at: str
+    duplicates: int  # other jobs with the same original bytes or the same final URL, saved ones too
 
 
 def create_job(
@@ -140,11 +141,16 @@ def list_jobs(conn: sqlite3.Connection) -> list[JobSummary]:
     """The jobs in review, newest first."""
     rows = conn.execute(
         'SELECT id, source_kind, original_name, source_url, final_url, created_at, '
-        "CASE WHEN draft_version = ? THEN json_extract(draft, '$.title') END AS draft_title "
-        "FROM import_job WHERE status = 'review' ORDER BY created_at DESC, rowid DESC",
+        "CASE WHEN draft_version = ? THEN json_extract(draft, '$.title') END AS draft_title, "
+        # The same test as get_job's list of duplicates, counted per job (sha256 is indexed).
+        '(SELECT count(*) FROM import_job AS other WHERE other.id != job.id AND (other.sha256 = job.sha256 '
+        'OR (job.final_url IS NOT NULL AND other.final_url = job.final_url))) AS duplicates '
+        "FROM import_job AS job WHERE status = 'review' ORDER BY created_at DESC, rowid DESC",
         (DRAFT_VERSION,),
     ).fetchall()
-    return [JobSummary(row['id'], row['source_kind'], _title(row), row['created_at']) for row in rows]
+    return [
+        JobSummary(row['id'], row['source_kind'], _title(row), row['created_at'], row['duplicates']) for row in rows
+    ]
 
 
 def _title(row: sqlite3.Row) -> str | None:
@@ -296,9 +302,15 @@ def _read_draft(
 
 
 def _unmatch_missing(conn: sqlite3.Connection, draft: dict[str, Any]) -> dict[str, Any]:
-    """The draft with every ingredient or sub-recipe id that no longer exists set to null (unmatched)."""
+    """The draft with every ingredient or sub-recipe id that no longer exists set to null (unmatched).
+
+    An ingredient match lost this way reads as unmatched, low; a candidate since deleted is no longer offered.
+    """
+    lines = draft['lines']
     for column, table in (('ingredient_id', 'ingredient'), ('sub_recipe_id', 'recipe')):
-        ids = {line[column] for line in draft['lines'] if line[column] is not None}
+        ids = {line[column] for line in lines if line[column] is not None}
+        if column == 'ingredient_id':
+            ids |= {c['ingredient_id'] for line in lines for c in line['candidates']}
         if not ids:
             continue
         found = {
@@ -307,7 +319,11 @@ def _unmatch_missing(conn: sqlite3.Connection, draft: dict[str, Any]) -> dict[st
                 f'SELECT id FROM {table} WHERE id IN (SELECT value FROM json_each(?))', (json.dumps(sorted(ids)),)
             )
         }
-        for line in draft['lines']:
+        for line in lines:
             if line[column] is not None and line[column] not in found:
                 line[column] = None
+                if column == 'ingredient_id':
+                    line['confidence']['ingredient'] = 'low'
+            if column == 'ingredient_id':
+                line['candidates'] = [c for c in line['candidates'] if c['ingredient_id'] in found]
     return draft
