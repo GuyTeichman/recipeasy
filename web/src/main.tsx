@@ -2,9 +2,39 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createBrowserRouter, RouterProvider } from 'react-router';
+import { registerSW } from 'virtual:pwa-register';
 import './index.css';
+import { observeFetch, watchReachability } from './offline/connection';
+import { noteChanged, startOffline } from './offline/controller';
+import { OFFLINE_CACHE } from './offline/swFetch';
+import { reloadWhenSafe } from './offline/update';
 import { createQueryClient } from './queryClient';
+import { readUnitPreference } from './recipe/useUnitPreference';
 import { routes } from './routes';
+
+// Every API request reports whether the server answered; a saved change refreshes the offline copy.
+observeFetch(window, { onChange: noteChanged });
+// While the server is out of reach, ask now and then whether it is back (with or without a worker).
+watchReachability(() => fetch('/api/health', { cache: 'no-store' }));
+
+// The service worker (src/sw.ts) holds the app shell and answers the API from the offline copy.
+// "autoUpdate": a new version takes over at once and the page reloads into it, so no old version
+// lingers; but not under an open editor, which would lose what was typed: it waits until it closes. Without service workers (plain http on the home network) there is no offline copy, and
+// the dev server has no worker either.
+if (import.meta.env.PROD && 'serviceWorker' in navigator && 'caches' in window) {
+  registerSW({
+    immediate: true,
+    onNeedReload: () => reloadWhenSafe(() => window.location.reload()),
+  });
+  // Ask the browser not to clear the copy under storage pressure; it may still say no.
+  void navigator.storage?.persist?.();
+  startOffline({
+    fetch: (url, init) => fetch(url, init),
+    openCache: () => caches.open(OFFLINE_CACHE),
+    units: readUnitPreference,
+    now: Date.now,
+  });
+}
 
 const queryClient = createQueryClient();
 const router = createBrowserRouter(routes);

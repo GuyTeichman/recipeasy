@@ -146,9 +146,9 @@ def test_factor_scales_lines_and_flags_what_does_not_scale_cleanly(client, biscu
     assert body['factor'] == 1.5
     assert body['yield_text'] == '36 biscuits'  # 24 x 1.5
     # 375 g; 0.75 cup = ¾ cup; 3 eggs (whole: no flag); 1½ tsp; pinch; 3-4.5 tbsp -> "3–4½ tbsp";
-    # sprigs are free text: not scaled, flagged.
-    assert texts(body) == ['375 g', '¾ cup', '3', '1½ tsp', None, '3–4½ tbsp', '2 sprigs']
-    assert [line['flags'] for line in body['lines']] == [[], [], [], ['leavening'], [], [], ['unknown_unit']]
+    # sprigs are free text, scaled as a count: 2 x 1.5 = 3 sprigs, whole, so no flag.
+    assert texts(body) == ['375 g', '¾ cup', '3', '1½ tsp', None, '3–4½ tbsp', '3 sprigs']
+    assert [line['flags'] for line in body['lines']] == [[], [], [], ['leavening'], [], [], []]
     assert [step['flags'] for step in body['steps']] == [['step_needs_review'], ['step_needs_review']]
     assert body['flags'] == ['tin_size']
     assert body['tin_size'] == '2 flat trays'  # never rewritten
@@ -161,6 +161,9 @@ def test_fractional_egg_count_is_flagged(client, biscuits):
     assert (body['lines'][2]['text'], body['lines'][2]['display_name']) == ('2½', 'duck eggs')
     assert body['lines'][2]['flags'] == ['fractional_count']
     assert body['lines'][5]['text'] == '2½–3¾ tbsp'
+    # 2 sprigs x 1.25 = 2.5 sprigs: a free-text unit is a count, so half a sprig is flagged too.
+    assert body['lines'][6]['text'] == '2½ sprigs'
+    assert body['lines'][6]['flags'] == ['fractional_count']
     assert body['yield_text'] == '30 biscuits'  # 24 x 1.25
 
 

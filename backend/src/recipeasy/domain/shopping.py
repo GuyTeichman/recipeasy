@@ -9,8 +9,8 @@ only where the data supports a total (CLAUDE.md rule 7):
   kind add up; grams and millilitres of one ingredient add up through its density, the same bridge
   display uses; with no density they stay two totals ("100 g" and "200 ml"), never one guessed.
 - A part with no normalised quantity is listed beside the totals with why (``Excluded``), never
-  dropped and never converted: an unmeasured line ("to taste"), a free-text unit ("2 cans", which
-  scaling leaves as written), a count with no weight per item (or of unknown region).
+  dropped and never converted: an unmeasured line ("to taste"), a free-text unit ("2 cans", scaled
+  but with no grams), a count with no weight per item (or of unknown region).
 - A sub-recipe whose share cannot be worked out, or whose line asks for no amount ("as needed"), is
   shown as stored by scaling; its lines are listed, unsummed, and the sub-recipe is flagged. So is a
   sub-recipe with no lines, whose contents are unknown rather than nothing.
@@ -55,7 +55,7 @@ class Excluded(StrEnum):
     """Why a part is listed beside a total rather than added to it."""
 
     UNMEASURED = 'unmeasured'  # no quantity: "to taste"
-    UNKNOWN_UNIT = 'unknown_unit'  # a free-text unit ("2 cans"): no grams, and not scaled
+    UNKNOWN_UNIT = 'unknown_unit'  # a free-text unit ("2 cans"): scaled, but has no grams to add up
     NO_WEIGHT = 'no_weight'  # a count with no weight per item, or of a recipe whose region is unknown
     SUB_RECIPE_AMOUNT_UNKNOWN = 'sub_recipe_amount_unknown'  # in a sub-recipe shown as stored
 

@@ -1,4 +1,5 @@
 import { Link, NavLink, Outlet } from 'react-router';
+import { OfflineBanner } from './offline/OfflineParts';
 
 /** The frame around every page: the app name, the main sections and the settings link, then the page. */
 export function Layout() {
@@ -21,6 +22,7 @@ export function Layout() {
           Settings
         </Link>
       </header>
+      <OfflineBanner />
       <main className="page">
         <Outlet />
       </main>
