@@ -4,13 +4,16 @@ A personal recipe database: recipes compose from other recipes, variants are pat
 recipe, quantities convert and scale (including through sub-recipes), and search runs over the
 resolved result of both.
 
-Status: early scaffolding (phase 1, *Core*).
+Status: pre-1.0, under active development. Built: recipes, sub-recipes, variants, units and scaling,
+search with derived diet tags, import from web pages and text, shopping lists, a flow chart, an offline
+copy with local drafts, backups and export. Planned: a login for a few accounts (#47) and model extraction
+for PDFs and photos (#45).
 
 ## Layout
 
 ```
 backend/   Python API (FastAPI, SQLite) — domain logic: units, scaling, variant resolution, import
-web/       Front end (installable web app) — React + TypeScript, Vite; a placeholder shell so far
+web/       Front end (installable web app, works offline) — React + TypeScript, Vite
 ```
 
 ## Development

@@ -1,6 +1,9 @@
 # ADR-0004: Host at home, on the private network
 
-- **Status:** accepted
+- **Status:** accepted; partly superseded by [ADR-0005](0005-tailscale-https-remote-access.md)
+  (2026-12-18): the server is reached over HTTPS through Tailscale, from home or away, so "home
+  network only" and "no remote editing" no longer hold, and the HTTPS method is decided. The rest
+  stands. The text below is kept as decided.
 - **Date:** 2026-12-13
 
 ## Context

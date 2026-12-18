@@ -3,7 +3,9 @@
 > Imported from the author's original design doc (2026-11-17). This copy in the repo is the
 > reference for contributors and agents; update it in a PR when a design decision changes.
 > Decisions made since: stack **A** (Python/FastAPI + SQLite + separate web front end), with a
-> React + TypeScript front end (#7) — see [ADR-0001](../adr/0001-python-backend-sqlite.md). The build phases below are tracked as umbrella
+> React + TypeScript front end (#7) — see [ADR-0001](../adr/0001-python-backend-sqlite.md); hosting at home
+> ([ADR-0004](../adr/0004-home-hosting.md)), reached over HTTPS through Tailscale, from home or away
+> ([ADR-0005](../adr/0005-tailscale-https-remote-access.md)). The build phases below are tracked as umbrella
 > issues on GitHub, with one sub-issue per task.
 
 ## Overview
@@ -20,7 +22,7 @@ A single-user recipe store built around a structured data model: recipes compose
 
 **Assumed out of scope for now**
 
-- Multiple users, sharing, or public access. Later, others on the home network may get access behind a login (#10, #47); public access stays out.
+- Public access, public sign-up, or separate libraries per person. A few accounts the owner creates, sharing the one library behind a login, are planned (#47, below); public access stays out.
 - Meal planning and nutrition data. (Shopping lists, for one recipe or across several, are in: #66.)
 - A native mobile app; a web app installable on the phone covers access.
 
@@ -38,10 +40,10 @@ A single-user recipe store built around a structured data model: recipes compose
 | Search | By tags or free text |
 | Filters | Include or exclude tags, ingredient types, and similar |
 | Metadata | Optional photo, work time, total time, and complexity |
-| Access | Phone and computer; one user for now, others on the home network later, behind a login (#10) |
-| Offline | The app and every recipe open without a connection; recipes drafted or edited offline are kept on the phone and uploaded on the home network (#9, #51, #106) |
+| Access | Phone and computer, at home or away through Tailscale (ADR-0005); one user for now, a few accounts the owner creates later, behind a login (#10, #47, planned) |
+| Offline | The app and every recipe open without a connection; recipes drafted or edited offline are kept on the device and uploaded by hand once the server answers (#9, #51, #106) |
 | Safety | Security, backups, and safe handling of imported content |
-| Future | Recipe flow chart in the style of Cooking for Engineers |
+| Flow chart | A recipe flow chart in the style of Cooking for Engineers (built, #52) |
 
 ## Data model
 
@@ -49,15 +51,18 @@ Recipes are stored once as a base; variants are stored as patches; a separate re
 
 | Entity | Key fields | Notes |
 | --- | --- | --- |
-| Recipe | Title, description, yield (quantity + unit or label), servings (a number or a range), measured weight (g), work time, total time, complexity (1–10), region (`us`, `eu` or unknown, and whether inferred), photo, source, notes, revision | Yield is what makes composition and scaling work; the measured weight lets a recipe with a counted yield be used by weight. The revision counts writes to the recipe: an edit made away from the server is uploaded only if the recipe is still at the revision it started from (#106) |
+| Recipe | Title, description, yield (quantity + unit or label), servings (a number or a range), measured weight (g), work time, total time, complexity (1–10), tin size (free text, "23 cm round"), region (`us`, `eu` or unknown, and whether inferred), photo, source, notes, revision | Yield is what makes composition and scaling work; the measured weight lets a recipe with a counted yield be used by weight. The tin size is flagged when the recipe is scaled, never converted. The revision counts writes to the recipe: an edit made away from the server is uploaded only if the recipe is still at the revision it started from (#106) |
 | Ingredient line | Quantity and unit as entered, normalised quantity (g or ml), ingredient *or* sub-recipe (+ optional variant), optional flag, prep note, group label | Each line has a stable id so patches and steps can point at it |
-| Ingredient | Name, aliases, optional plural name, density (g/ml), weight per item (per size, for every region or for one), category, diet and allergen flags | Shared across recipes; the basis for conversion and derived tags |
+| Ingredient | Name, aliases, optional plural name (#124), density (g/ml) and its source, weight per item (per size, for every region or for one, each with its source), default item size, measured as (weigh, pour or count, #169), leavening, category, diet and allergen flags | Shared across recipes; the basis for conversion, display and derived tags. The default item size is the size a count with none takes; a leavening line is flagged when its recipe is scaled. A plural or alias another ingredient has as its name, alias or plural is refused, so matching never finds two |
 | Ingredient category | Name, parent | Small hierarchy, e.g. dairy > butter, nuts > walnut. Managed at `/categories-and-tags` (#174): a move under itself or a category inside it is refused, and a category still holding ingredients or subcategories is deleted only once they are moved to another category or to none, in the same transaction |
 | Step | Action text, inputs (ingredient lines and/or earlier steps, each with an optional portion), duration, temperature, up to 6 photos (each with an optional caption) | Inputs are optional; a plain-text step is valid. A portion says how much of an input the step uses ("½" of the filling, "½ cup" of the milk); none means the whole (#76). Photos belong to the step: they survive edits and reordering, and go when the step goes |
 | Variant | Base recipe, name, patch format version, list of patch operations, status (ok / needs review) | Never a copy of the base; name unique per base |
 | Tag | Name, kind (type, cuisine, occasion, other) | Manual tags attach to a recipe; a variant can add or remove them. Diet and allergen tags are derived, never stored as tags. A tag can be renamed or change kind (its id stays), merged into another (every recipe and patch use moves onto the kept tag), or deleted (it comes off every recipe, and its add/remove operations leave every patch), each in one transaction that rebuilds the resolved rows (#174) |
 | Resolved recipe | One row per base and per named variant: final ingredient list, derived tags, searchable text, times | Rebuilt on change; the only thing search reads. Derived data: never exported, rebuilt at start-up when built by another version, and by `recipeasy-rebuild` |
 | Import job | Source (URL or file), original artefact, extracted draft, status | Keeps the original for side-by-side review |
+| Setting | Key, value | One row per app-wide setting: the kitniyot custom and the kitchen region. Exported. Per-device choices (display units) are not settings: they stay in the browser |
+
+Not stored on the server, so no table: shopping lists (#66, the selection in the URL and the browser), the flow chart (#52, a view of the steps), the recipe matrix (`/matrix`, #97: recipes on a scatter of complexity against total or work time, with tag filters, read from the recipe list), the offline copy and local drafts (on the device, below).
 
 **Patch operations**
 
@@ -85,7 +90,7 @@ Every quantity is stored twice: as entered, and normalised to grams or millilitr
 - Upgrading to regions (migration 0013) leaves existing recipes' region unknown, never guessed; the seeded egg rows become US where they are still exactly the seed's, and a weight the cook edited stays theirs for every region. Lines that counted an egg size whose weight became regional lose their grams until the recipe is given a region. An export (#49) carries each recipe's region and each weight's region; a later format without them would read as region unknown and weights for every region, the same rule as the upgrade.
 - US and UK cups, pints, quarts, gallons and fluid ounces are distinct units; an unqualified cup, pint, quart, gallon, fl oz, tsp or tbsp means the US unit, and an import records which one the source meant.
 - **Israeli measures** (#181). A Hebrew recipe's כוס is the Israeli cup, 240 ml, and its כף and כפית the 15 ml and 5 ml spoons: units of their own (`il_cup`, `il_tbsp`, `il_tsp`), in a measuring system of their own (`il`), named only by their Hebrew words. A system of their own, rather than `metric`, keeps them apart in the unit menu ("cup (IL)") and keeps the parser from taking an Israeli cup for the metric amount of a dual unit, so "1 כוס (240 מ"ל)" stores the millilitres as "1 cup (240 ml)" does. No schema change: units live in code. Display labels them "Israeli cup(s)", "tbsp" and "tsp" (the spoons are within 1.4 % of the US ones); they give no region clue. Hebrew words for metric units (גרם, ג', גר', ק"ג, קילו, מ"ל, ליטר) are aliases, with an ASCII or Hebrew geresh and gershayim.
-- Display is a per-user choice (metric weight, labelled "Metric"; imperial; metric volume; or as entered), with sensible rounding. The default is metric weight: grams scale and weigh cleanly, and a line that can't be converted falls back to its entered form with a note.
+- Display is a per-device choice (metric weight, labelled "Metric"; imperial; metric volume; or as entered), kept in the browser's localStorage, with sensible rounding. It may become a per-user choice with accounts (#47). The default is metric weight: grams scale and weigh cleanly, and a line that can't be converted falls back to its entered form with a note.
 - An ingredient bought by the piece can be *shown as a count* (eggs are, from the seed): under metric weight its lines entered as a count read count first with their grams after the name, "3 large eggs (150 g)", since grams alone are awkward for eggs. Display only; a line typed in grams shows as typed.
 - **Measured as** (#169). Metric weight shows each amount as a baker with a scale and a marked jug measures it, set per ingredient (`measured_as`): *weigh* (grams; the default, and sticky liquids such as honey, syrups and molasses, and spooned dairy such as sour cream, yoghurt and cream cheese), *pour* (millilitres: water, milks, creams, oils, juices, liquid extracts, alcohol) or *count* (shown as a count, above; it replaced `display_as_count`, so an ingredient can never be both poured and counted). A poured weight with no density stays in grams, and a weighed volume with no density shows as entered with its note, as before.
   - *Small amounts.* Any weight or volume under 15 ml (1 US tbsp, 14.8 ml, is under; a weight by its density) shows the nearest measuring spoon with its grams after the name, the way eggs show a count: "¾ tsp baking powder (3 g)". Spoons are the unit table's US tsp and tbsp, whatever the kitchen region (a metric 5 ml teaspoon is 1.4 % larger, far inside the tolerance): ⅛ tsp to 3 tsp on the measuring-spoon grid (whole plus ⅛ ¼ ½ ¾), 3 tsp read as 1 tbsp. The spoon is derived from the grams through the density; with no density a small volume stays as typed with the missing-density note, and a small weight with none is just grams. The grams are the real amount, rounded by the usual rules ("1 tsp vanilla extract (4.5 g)": 4.33 g), never the spoon's.
@@ -119,7 +124,7 @@ Every quantity is stored twice: as entered, and normalised to grams or millilitr
 - From a recipe or variant page, at the scale and units shown: the resolved, scaled tree (every sub-recipe in the variant its line chooses) is walked and each ingredient's lines are added up from their normalised quantities, so 45 g + 120 g + 25 g butter is 190 g. Grams and millilitres of one ingredient add up through its density; without one they stay two totals.
 - Eggs (any ingredient weighed by region) are merged in grams, never as one count across regions: a US large egg (50 g) and an EU large egg (60 g) are different eggs. Every part with grams is summed in grams. With a kitchen region set, a part of a recipe of unknown region is taken as the kitchen's own size (2 large of no region in an EU kitchen are 2 EU large, 120 g) and merged; that is an assumption, the author's decision on #66, so the total always says it ("2 assumed to be EU/UK sizes"), on screen and in the copied text. With no kitchen region there is nothing to assume, so such parts are a count of their own beside the grams, "1 large (region unknown)", never folded in (rule 7); so is a part whose size the kitchen has no weight for (an extra-large egg of no region in an EU kitchen).
 - Under metric weight, a merged egg total is given in the kitchen region's eggs by the translation rule (L first within 5 %, else the smallest error, a tie to L), unless every part is a count of the kitchen's own eggs, in any sizes (2 EU large + 1 EU medium in an EU kitchen stay 171 g: they are its eggs already). A total may land between eggs, so where no whole count fits it is rounded to the nearest half by the same rule, and where even a half is more than 5 % off, to one decimal in the default size: worked through for an EU kitchen (M 51 g, L 60 g), 2 US large + 1 EU large = 160 g are 3 medium (153 g, −4.4 %); 1 US large + 25 g of egg = 75 g fit no whole egg (1 L −20 %, 1 M −32 %) and are 1½ medium (76.5 g, +2 %); 2 US large + 2 large of no region taken as EU = 220 g fit no whole egg (4 L +9.1 %, 4 M −7.3 %) and are 3½ large (210 g, −4.5 %); 1 US large + 1 EU large = 110 g round to 2 L (+9.1 %) and 2 M (−7.3 %) whole or by halves, so are 1.8 large (108 g). The summed grams are always beside the count ("≈ 1½ medium (75 g)"), so no amount is lost. A total including a range is not translated, as for a line.
-- Adding parts of one unit needs no conversion, so it is no guess: other counts with no weight per item are summed as counts of one count unit (a bare number is a piece; unit names read through the units registry, so "clove" and "cloves" are one) and one item size: 3 lemons + 4.5 lemons is 7.5 lemons. Different sizes or count units stay separate counts, never one number. Grams are shown beside such a count only when every part of it has them, never a partial gram sum. A free-text unit, scaled as a count (#158), is summed by unit, its case and a plain plural ending folded so "can" and "Cans" are one unit (a minimal fold; the plural-aware inflection of #124 can replace it): 2 cans + 4 cans are 6 cans ("1 can" + "1 can" read "2 cans"), a can and a jar, or a small and a large can, stay apart, and none converts to grams. Amount words with no number ("a pinch", "a dash", "a handful", "a splash", "a knob", "a drizzle": the ingredient parser's vocabulary) are summed by word, "2 pinches, 1 dash", counted as written and marked not scaled, as scaling leaves them.
+- Adding parts of one unit needs no conversion, so it is no guess: other counts with no weight per item are summed as counts of one count unit (a bare number is a piece; unit names read through the units registry, so "clove" and "cloves" are one) and one item size: 3 lemons + 4.5 lemons is 7.5 lemons. Different sizes or count units stay separate counts, never one number. Grams are shown beside such a count only when every part of it has them, never a partial gram sum. A free-text unit, scaled as a count (#158), is summed by unit, folded by `inflection.fold_unit` (case, the irregular nouns of #124 such as "bay leaves", and a plain plural ending) so "can" and "Cans" are one unit, and shown in a spelling typed for that number ("1 can" + "1 can" read "2 cans"): 2 cans + 4 cans are 6 cans, a can and a jar, or a small and a large can, stay apart, and none converts to grams. Amount words with no number ("a pinch", "a dash", "a handful", "a splash", "a knob", "a drizzle": the ingredient parser's vocabulary) are summed by word, "2 pinches, 1 dash", counted as written and marked not scaled, as scaling leaves them.
 - Nothing is guessed (rule 7): any other line with no normalised quantity (to taste, no amount) is listed beside the total with why, and so are the lines of a sub-recipe whose amount is unknown ("as needed", no yield), which is flagged, as is a sub-recipe with no lines.
 - Optional lines, and everything under an optional sub-recipe line, are a total of their own, kept out of what the recipe needs: whether to buy them is the cook's call. A range counts at its high end, the most needed.
 - Totals show as lines do: eggs count first when every part is one size from one region; no packaging. Alphabetical; grouping by category can follow. Copy as plain text or print.
@@ -331,7 +336,7 @@ Every source is turned into the same draft format and nothing is saved until it 
 **Import jobs, originals and drafts** *(decided in #39)*
 
 - **One job per capture**, in the `import_job` table: created in *review*, then either saved (the only transition) or discarded (the row and its original deleted). A failed capture (a refused URL, an unreadable upload) makes no job: the request answers 422, 413 or 415 with the reason, and nothing is left behind.
-- **Capture runs inside the request**, in the server's thread pool, and so does extraction once it exists; at most 4 URL imports run at once, and a fifth is refused (429) rather than queued. A background worker with an *extracting* state can come with model extraction (#45) if it proves slow.
+- **Capture runs inside the request**, in the server's thread pool, and so does extraction; at most 4 URL imports run at once, and a fifth is refused (429) rather than queued. A background worker with an *extracting* state can come with model extraction (#45) if it proves slow.
 - **Originals** are files under the data dir, `imports/<random hex>.<ext>`. The server picks every name and takes the extension from the content, never from the client's file name or the URL; a CHECK constraint and an app-side pattern both hold the name to that shape, so even a tampered row cannot point outside `imports/`. Each is written to a temp file and renamed, before its job is inserted; a failed insert deletes it, and a start-up sweep deletes originals no job refers to (and temp files) once they are an hour old.
 
   | Source | Accepted when | Limit | Stored as |
@@ -439,13 +444,13 @@ Recommended starting point: SQLite, a Python backend, and a small installable we
 
 | Option | For | Against |
 | --- | --- | --- |
-| Home machine (mini PC, NAS, Raspberry Pi) on a private network such as Tailscale | Nothing exposed to the internet; no monthly fee | Needs an always-on device; the phone must be on the private network |
+| Home machine (mini PC, NAS, Raspberry Pi) on a private network such as Tailscale (**chosen**: ADR-0004, ADR-0005) | Nothing exposed to the internet; no monthly fee | Needs an always-on device; the phone must be on the private network |
 | Small rented server with automatic HTTPS (e.g. Caddy) | Reachable from anywhere | You maintain and patch it; login must be solid |
 | Managed app platform | Least maintenance | Monthly cost; needs a persistent disk for SQLite |
 
 **Supporting pieces**
 
-- Import: a vision-capable model API for PDFs and photos; a schema.org parser for websites.
+- Import: a schema.org reader for websites and a rule-based reader for plain text (built, #41, #173); a vision-capable model API for PDFs, photos and pages neither reads (planned, #45).
 - Units: a small own table of fixed factors (`recipeasy.domain.units`) plus the app's own density table; `pint` was evaluated and not needed (see #15).
 - Backup: a nightly copy using SQLite's backup command plus the files (chosen in #48 over Litestream, which covers only the database and doesn't support Windows).
 - Photos and original import files: stored on disk beside the database and included in backups.
@@ -456,8 +461,12 @@ The app is private by default, treats everything it imports as untrusted, and ne
 
 **Access**
 
-- Either the app is only reachable on a private network, or every page sits behind a login (passkey or strong password, HTTPS only).
-- One user account; no public sign-up.
+- **Now:** reachable only from the host itself (plain HTTP on `127.0.0.1`) and over HTTPS through Tailscale, from the author's devices on the tailnet, at home or away; nothing is exposed to the internet. No login: the tailnet is the access control while there is one user (ADR-0004, ADR-0005). The mkcert fallback serves HTTPS on the home network instead, with no Tailscale ([`docs/deploy.md`](../deploy.md)).
+- **Planned (#47, plan approved, not built):** a login before anyone else gets access.
+  - A few accounts the owner creates; no public sign-up. The first owner is created only on the server's terminal (`recipeasy-user`), never over the network. While no account exists the app works as now.
+  - Two roles: *owner* (everything, users included) and *reader* (read, search and the offline copy, and their own password). One shared library, not one per person.
+  - Passwords now (argon2id, at least 12 characters, rate-limited sign-in), passkeys later. Sessions in a `Secure`, `HttpOnly` cookie (which needs the HTTPS above), with CSRF checks on every write.
+  - Signing out clears the device's offline copy; local drafts are tagged with their user.
 
 **Imported content**
 
@@ -482,16 +491,38 @@ The app is private by default, treats everything it imports as untrusted, and ne
 - Imports are reviewed against the original before saving.
 - The app states that derived tags depend on how ingredients are classified and do not cover traces or brand differences.
 
-## Future: recipe flow chart
+## Recipe flow chart
 
-The Cooking for Engineers chart needs no new data: it is a second view of the step model, which is why steps record their inputs from the start.
+Built in #52: the Cooking for Engineers chart, a second view of the step model with no new data, which is why steps record their inputs from the start. It is picked under *View* on a recipe or variant page (*Flow chart*, kept in the URL).
 
 - Ingredients are the rows, in the order they are first used.
 - Each step is a cell spanning the rows it combines; a step that uses an earlier step's output sits to its right.
 - Oven temperature and time come from the step's own fields.
-- A sub-recipe appears as one row, with an option to expand it into its own ingredients and steps.
+- A sub-recipe appears as one row that opens into its own ingredients and steps (or its lines and written method, when its steps record no inputs).
+- A second use of a line or step ("the rest of the milk", "½ of step 1") gets a row of its own, and the first use says which later steps take some too.
 - Recipes whose steps have no inputs recorded show the written method only.
-- Quantities in the chart use the same conversion and scaling as the rest of the app.
+- Quantities in the chart use the same conversion, scaling, units and flags as the rest of the app. On a phone the chart scrolls sideways with the ingredient column fixed.
+
+## Offline copy and local drafts
+
+Decided in #9; built in #51 (the offline copy) and #106 (revisions, the conflict screen and local drafts). Both live on the device, in the installed web app's service worker caches and browser storage, never on the server, so they need the HTTPS of ADR-0005 (or the mkcert fallback). The terms are in [`CONTEXT.md`](../../CONTEXT.md): offline copy, kept page, local draft, revision, conflict.
+
+**Offline copy (#51)**
+
+- The device keeps the app shell, the recipe list, and every recipe's and variant's default view (unscaled, in the device's units; past 500 recipes, the most recently changed). Recipes the cook pins (up to 20) or viewed recently (the last 10) also keep their photos and the scale last used.
+- It refreshes on start, when the server is back or the cook returns to the app (at most every 15 minutes), 30 seconds after the last of a run of saved changes, and when the units change; a refresh drops what the server no longer has. A banner says when the app is offline and how old the copy is.
+- Offline nothing is saved to the server: *New recipe* and *Edit* open a local draft instead (below), and setting a region or deleting a variant waits for the server. Other units, and scales the copy does not hold, need the server too. It never holds import originals, settings or search.
+- A new version of the app never reloads the page under an open editor.
+
+**Revisions and conflicts (#106)**
+
+- Each recipe has a revision, one more with each write to its own data. A save, a region change or a photo change may send the revision it expects, and is refused with a 409 carrying the recipe as it is now if the recipe has moved on. `POST /api/recipes` takes an id the client minted, so a retried create is never stored twice.
+- A refused save shows the conflict screen: each changed field as it was, in the edit and on the server now. The cook edits on top of the server's version, saves theirs over it, or keeps the server's. Nothing merges on its own.
+
+**Local drafts (#106)**
+
+- Offline, *New recipe* and *Edit* open a local draft, kept in the device's IndexedDB as the cook types and marked on every screen as not saved; an editor open when the connection drops offers to keep its work as one. Photos and step photos (each up to 10 MiB) are kept with it.
+- The Drafts page lists them and uploads one only when the cook presses Upload, whenever the server answers (at home or, through Tailscale, away). A new recipe is created under its device-minted id; an edit is saved only at the revision it started from, else it shows the conflict screen. Photos upload after the recipe. A draft the server refuses keeps its errors beside the inputs; one whose recipe was deleted can be kept as a new recipe.
 
 ## Open questions and build phases
 
@@ -500,9 +531,9 @@ The build runs in five phases, each usable on its own. Open questions are tracke
 **Open questions**
 
 - [x] Which language is most comfortable: Python, TypeScript, or either? → Python (ADR-0001)
-- [x] Is there an always-on device at home, or should this run on a rented server? (#8) → at home: the author's PC or a Raspberry Pi, on the private network only; no remote editing, with local drafts on the phone uploaded at home (ADR-0004)
-- [x] Does it need to work offline in the kitchen, or is a connection always available? (#9) → yes: the app and all recipes open offline (#51); a recipe written or edited offline is kept as a local draft on the device and uploaded by hand once the server answers, refused with a conflict view if the recipe was saved since (#106)
-- [x] Is anyone else going to use it, even read-only? (#10) → not for now: one user, from a PC and a phone. Later, others on the home network, with a login (#47)
+- [x] Is there an always-on device at home, or should this run on a rented server? (#8) → at home: the author's PC or a Raspberry Pi (ADR-0004), reached over HTTPS through Tailscale, from home or away, with plain HTTP on the host itself and an mkcert fallback that needs no Tailscale (#50, ADR-0005)
+- [x] Does it need to work offline in the kitchen, or is a connection always available? (#9) → yes: the app and all recipes open offline (#51); a recipe written or edited offline is kept as a local draft on the device and uploaded by hand once the server answers, refused with a conflict view if the recipe was saved since (#106); see [Offline copy and local drafts](#offline-copy-and-local-drafts)
+- [x] Is anyone else going to use it, even read-only? (#10) → not for now: one user, from a PC and a phone. Later, a few accounts the owner creates, as owner or reader, behind a login (#47: plan approved, not built; see [Access](#security-backup-and-safety))
 - [x] Which diet and allergen tags matter enough to derive automatically? (#11) → see [Derived tags](#derived-tags)
 - [x] Should a variant be able to build on another variant? (#12) → not for now: a variant patches a base only (ADR-0003)
 - [x] Front end: SvelteKit or React? (#7) — **React** (TypeScript, Vite); see ADR-0001.
@@ -513,4 +544,4 @@ The build runs in five phases, each usable on its own. Open questions are tracke
 2. **Composition and variants.** Sub-recipe lines, patches, resolution, and stale-patch handling.
 3. **Search.** Resolved table, derived tags, full-text search, and filters.
 4. **Import.** Websites first, then PDFs and photos, with the review screen.
-5. **Hardening and extras.** Backups, export, login or private network, then the flow chart.
+5. **Hardening and extras.** Backups (#48), export (#49), the offline copy and local drafts (#51, #106), home deployment over Tailscale (#50) and the flow chart (#52) are built; the login (#47) is planned.

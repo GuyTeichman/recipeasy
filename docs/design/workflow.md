@@ -55,8 +55,15 @@ reviews a whole stack in one sitting, bottom to top.
   so its diff shows only its own changes. CI runs on it as on any PR.
 - **First line of the body:** `Stacked on #<parent PR> — review and merge that first.` Each PR
   still has its own issue, `Closes #<N>`, review, changelog line and screenshots.
-- **Merge bottom-up only.** Merging a child first would merge it into the parent's *branch*, not
-  `main`. Several children may share one parent (a tree is fine); keep stacks shallow (≤ 3).
+- **The long-running linear stack.** Since 2026-12 the open PRs form one linear stack, tracked in a
+  pinned issue (#167 now) with a table of PR, branch and base and the merge order. New work branches
+  off the top PR's branch and opens with it as base; its body starts with a *Stack* section, and the
+  PR is added to the issue's table. A branch below that changes is merged into the ones above it,
+  never rebased. The author merges such a stack **top-down, as merge commits**: the top PR into its
+  base, then the next, and `main` last, once; each step merges a branch into one it already contains,
+  so nothing goes stale. The tracking issue spells out the order.
+- **Short stacks off `main`** (a tree is fine; keep them shallow, ≤ 3) merge bottom-up instead:
+  merging a child first would merge it into the parent's *branch*, not `main`.
 - **After the parent squash-merges**, GitHub deletes its branch and retargets the children to
   `main` automatically, but each child's diff then repeats the parent's changes (the squash
   commit is new). Fix it by merging `main` into the child — `git merge origin/main`, resolve,
@@ -106,7 +113,8 @@ Versions follow SemVer (pre-1.0: minor = features, patch = fixes). The single ve
 `[Unreleased]` in `CHANGELOG.md` to a dated version section and bump the version (`uv version
 --bump minor|patch`) in a `release-vX.Y.Z` PR; after it merges, tag `vX.Y.Z` on `main` and push
 the tag; `.github/workflows/release.yml` creates the GitHub Release with notes grouped by label.
-Deployment will be added to the release workflow once hosting is chosen.
+The release workflow also attaches the built web app (`recipeasy-web-vX.Y.Z.tar.gz`, with its SHA-256),
+which the home host's update script installs; see [`docs/deploy.md`](../deploy.md).
 
 ## Dependencies
 
