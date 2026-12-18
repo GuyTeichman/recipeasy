@@ -381,3 +381,45 @@ def test_photos_written_before_a_late_refusal_are_deleted(client, data_dir, expo
     with pytest.raises(sqlite3.IntegrityError):
         post(client, export)
     assert state(data_dir) == before
+
+
+# ---- plural names (#124) ----
+
+
+def test_a_plural_that_is_another_ingredients_name_is_refused(client, data_dir, export):
+    def clash(doc):
+        doc['ingredients'][1]['plural_name'] = doc['ingredients'][0]['name'].lower()
+
+    message = refused(client, data_dir, with_document(export, clash))
+    assert message.startswith('ingredients.1.plural_name: ')
+    assert message.endswith('is the name or an alias of the ingredient at ingredients.0')
+
+
+def test_a_plural_that_is_another_ingredients_alias_is_refused(client, data_dir, export):
+    def clash(doc):
+        owner = next(i for i, ingredient in enumerate(doc['ingredients']) if ingredient['aliases'])
+        other = 0 if owner else 1
+        doc['ingredients'][other]['plural_name'] = doc['ingredients'][owner]['aliases'][0]
+
+    message = refused(client, data_dir, with_document(export, clash))
+    assert '.plural_name: ' in message
+    assert 'is the name or an alias of the ingredient at ingredients.' in message
+
+
+def test_a_blank_or_overlong_plural_is_refused(client, data_dir, export):
+    for plural in ('  ', 'x' * 201):
+
+        def set_plural(doc, plural=plural):
+            doc['ingredients'][0]['plural_name'] = plural
+
+        message = refused(client, data_dir, with_document(export, set_plural))
+        assert message.startswith('ingredients.0.plural_name')
+
+
+def test_a_plural_may_be_its_own_name_or_alias(client, data_dir, export):
+    # As in the catalogue: only another ingredient's name or alias is taken ("sheep" and "sheep").
+    def own(doc):
+        doc['ingredients'][0]['plural_name'] = doc['ingredients'][0]['name']
+
+    response = post(client, with_document(export, own))
+    assert response.status_code == 201, response.text

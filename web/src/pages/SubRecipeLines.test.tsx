@@ -13,6 +13,7 @@ import { renderApp, stubApi, withoutVariants } from '../test/render';
 
 function line(fields: Partial<LineView> & Pick<LineView, 'id' | 'name'>): LineView {
   return {
+    display_name: null, // the page then shows `name`
     group_label: null,
     text: null,
     weight_text: null,
