@@ -4,7 +4,7 @@ from pathlib import Path
 from fastapi import Depends, FastAPI
 
 from recipeasy import db, fetcher, imports, photos
-from recipeasy.api import catalogue, derived_tags, recipe_view, recipes, search, units, variants
+from recipeasy.api import catalogue, derived_tags, recipe_view, recipes, search, shopping_list, units, variants
 from recipeasy.api import imports as imports_api
 from recipeasy.api import settings as settings_api
 from recipeasy.api.errors import install_error_handlers, reject_lone_surrogates
@@ -57,6 +57,7 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
     app.include_router(recipe_view.router)
     app.include_router(units.router)
     app.include_router(variants.router)
+    app.include_router(shopping_list.router)
     app.include_router(derived_tags.router)
     app.include_router(search.router)
     app.include_router(settings_api.router)

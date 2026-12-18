@@ -235,7 +235,7 @@ def build_view(
 ) -> RecipeView:
     """The view of a stored recipe, or of its `variant` resolved, as `view_recipe` describes it; 409 on ScalingError."""
     # A patch (format v1) cannot change the yield, so the base's yield gives the factor for a variant too.
-    top_factor = _factor(recipe, factor, yield_amount, yield_unit, catalogue_repo.leavening_ingredient_ids(conn))
+    top_factor = scale_factor(recipe, factor, yield_amount, yield_unit, catalogue_repo.leavening_ingredient_ids(conn))
     ingredients: dict[str, Ingredient] = {}
 
     def ingredient(ingredient_id: str | None) -> Ingredient | None:
@@ -260,7 +260,7 @@ def build_view(
         yield_quantity=scaled.yield_quantity,
         yield_unit=scaled.yield_unit,
         yield_label=scaled.yield_label,
-        yield_text=_yield_text(scaled),
+        yield_text=yield_text_of(scaled),
         work_time_s=scaled.work_time_s,
         total_time_s=scaled.total_time_s,
         complexity=scaled.complexity,
@@ -355,7 +355,7 @@ def _sub_recipe_view(
         factor=node.factor,
         factor_text=None if node.factor is None else display_multiple(node.factor).text,
         has_flags=flagged,
-        yield_text=_yield_text(node.recipe),
+        yield_text=yield_text_of(node.recipe),
         tin_size=node.recipe.tin_size,
         flags=flags,
         lines=lines,
@@ -363,7 +363,7 @@ def _sub_recipe_view(
     )
 
 
-def _factor(
+def scale_factor(
     recipe: Recipe,
     factor: float | None,
     yield_amount: float | None,
@@ -425,7 +425,7 @@ def _amount(
     return (None, None) if shown is None else (shown.text, shown.note)
 
 
-def _line_amount(
+def line_amount(
     line: IngredientLine, units: DisplayPreference, ingredient: Ingredient | None, region: Region | None
 ) -> tuple[str | None, DisplayNote | None, str | None]:
     """A line's amount and note as `_amount` gives them, plus its grams when it is shown count first."""
@@ -445,7 +445,7 @@ def _line_view(
     sub_recipe: SubRecipeView | None,
     flags: list[FlagReason],
 ) -> LineView:
-    text, note, weight_text = _line_amount(line, units, ingredient, region)
+    text, note, weight_text = line_amount(line, units, ingredient, region)
     tag = None if ingredient is None else region_tag(line, ingredient, region, kitchen)
     return LineView(
         id=line.id,
@@ -461,13 +461,13 @@ def _line_view(
         prep_note=line.prep_note,
         note=note,
         region_tag=tag,
-        translation=_translation(line, units, ingredient, region, kitchen, text, weight_text),
+        translation=translation_view(line, units, ingredient, region, kitchen, text, weight_text),
         flags=flags,
         sub_recipe=sub_recipe,
     )
 
 
-def _translation(
+def translation_view(
     line: IngredientLine,
     units: DisplayPreference,
     ingredient: Ingredient | None,
@@ -487,7 +487,7 @@ def _translation(
     return TranslationView(count=found.count, item_size=found.size.value, weight_text=grams)
 
 
-def _yield_text(recipe: Recipe) -> str | None:
+def yield_text_of(recipe: Recipe) -> str | None:
     """The yield to show: a known unit is rounded like any quantity, a free-text one to 0.01."""
     if recipe.yield_quantity is None or recipe.yield_unit is None:
         return recipe.yield_label

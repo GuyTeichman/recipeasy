@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { LineItem } from './draft';
+import { createFailure } from './createFailure';
 import { nameKey } from './names';
 
 /** A search match: what a line can use, with an ingredient's other names. */
@@ -61,6 +62,18 @@ export function IngredientPicker({
   const inputRef = useRef<HTMLInputElement>(null);
   const changeRef = useRef<HTMLButtonElement>(null);
   const trimmed = query.trim();
+
+  // Picked from outside the picker (an import's candidate): show the pick, not a half-typed search.
+  const [shown, setShown] = useState(value);
+  if (value !== shown) {
+    setShown(value);
+    if (value !== null && editing) {
+      setEditing(false);
+      setQuery('');
+      setResults({ state: 'idle' });
+      setCreateError(null);
+    }
+  }
 
   useEffect(() => {
     if (focusNext.current === null) return;
@@ -199,11 +212,4 @@ export function IngredientPicker({
       )}
     </span>
   );
-}
-
-function createFailure(error: unknown): string {
-  const { status, info } = (error ?? {}) as { status?: number; info?: { detail?: unknown } };
-  if (status === 409 && typeof info?.detail === 'string')
-    return `Could not create it: ${info.detail}`;
-  return 'Could not create the ingredient. Try again.';
 }
