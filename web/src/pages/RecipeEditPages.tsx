@@ -1,8 +1,9 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { type ReactNode, useMemo, useState } from 'react';
+import { type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import {
   createRecipe,
+  getGetRecipeQueryKey,
   updateRecipe,
   useGetRecipe,
   useListRecipes,
@@ -15,7 +16,15 @@ import {
   type RecipeDraft,
   type StepDraft,
 } from '../recipe-form/draft';
+import {
+  changedFields,
+  type FieldChange,
+  overwriteRequest,
+  revisionConflict,
+} from '../recipe-form/conflict';
+import { ConflictView, YourChangesNote } from '../recipe-form/ConflictView';
 import { PhotoAfterSaving, PhotoEditor } from '../recipe-form/PhotoEditor';
+import { PhotoWriteContext } from '../recipe-form/photoChanges';
 import { StepPhotoEditor, StepPhotosAfterSaving } from '../recipe-form/StepPhotoEditor';
 import { readQuantity } from '../recipe-form/readQuantity';
 import { RecipeForm } from '../recipe-form/RecipeForm';
@@ -52,16 +61,54 @@ export function NewRecipePage() {
 /** /recipes/:recipeId/edit: the stored recipe in the form; saving replaces it and opens it. */
 export function EditRecipePage() {
   const { recipeId = '' } = useParams();
+  // Opening another recipe's editor starts afresh: a new form, base and count of photo writes.
+  return <EditRecipe key={recipeId} recipeId={recipeId} />;
+}
+
+/** Where the form started: the recipe as loaded (the base a conflict is shown against). */
+interface EditStart {
+  base: RecipeOut;
+  initial: RecipeDraft;
+  /** After "Edit on top": the cook's own changes, listed above the form to copy in. */
+  yours: FieldChange[];
+  /** Bumped to open a fresh form on a new base. */
+  round: number;
+}
+
+/** A save refused because the recipe changed since the form opened: the edit and the server's now. */
+interface Conflict {
+  mine: RecipeDraft;
+  current: RecipeOut;
+}
+
+function EditRecipe({ recipeId }: { recipeId: string }) {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const recipe = useGetRecipe(recipeId);
   // Sub-recipe lines carry only an id; the recipe list gives their titles.
   const recipes = useListRecipes();
-  const initial = useMemo(
-    () =>
-      recipe.data && !recipes.isPending
-        ? draftFromRecipe(recipe.data, new Map((recipes.data ?? []).map((r) => [r.id, r.title])))
-        : null,
-    [recipe.data, recipes.isPending, recipes.data],
+  const titles = useMemo(
+    () => new Map((recipes.data ?? []).map((r) => [r.id, r.title])),
+    [recipes.data],
   );
+  const [start, setStart] = useState<EditStart | null>(null);
+  const [conflict, setConflict] = useState<Conflict | null>(null);
+  // Photo changes saved while the form is open: each adds one to the revision (PhotoWriteContext).
+  const photoWrites = useRef(0);
+  const countPhotoWrite = useCallback(() => {
+    photoWrites.current += 1;
+  }, []);
+
+  // The base is taken once: a later refetch of the recipe must not move it, or a save made
+  // elsewhere meanwhile would be taken as the one this edit started from.
+  if (start === null && recipe.data !== undefined && !recipes.isPending) {
+    setStart({
+      base: recipe.data,
+      initial: draftFromRecipe(recipe.data, titles),
+      yours: [],
+      round: 0,
+    });
+  }
 
   if (recipe.isError) {
     return recipe.error.status === 404 ? (
@@ -77,39 +124,155 @@ export function EditRecipePage() {
       </p>
     );
   }
-  if (initial === null || recipe.data === undefined) return <p role="status">Loading recipe…</p>;
+  if (start === null || recipe.data === undefined) return <p role="status">Loading recipe…</p>;
+
+  if (conflict !== null) {
+    return (
+      <EditConflict
+        recipeId={recipeId}
+        base={start.base}
+        conflict={conflict}
+        titles={titles}
+        onConflictAgain={setConflict}
+        onEditOnTop={(yours) => {
+          photoWrites.current = 0;
+          setStart({
+            base: conflict.current,
+            initial: draftFromRecipe(conflict.current, titles),
+            yours,
+            round: start.round + 1,
+          });
+          setConflict(null);
+          // The cached recipe is the server's now, for the photo editors under the new form.
+          queryClient.setQueryData(getGetRecipeQueryKey(recipeId), conflict.current);
+        }}
+        onDone={(state) => navigate(`/recipes/${recipeId}`, { state })}
+      />
+    );
+  }
+
+  const stored = recipe.data;
   return (
-    <RecipeEditor
-      // Opening another recipe's editor starts a fresh form.
-      key={recipeId}
-      heading={`Edit ${recipe.data.title}`}
-      initial={initial}
-      submitLabel="Save changes"
-      cancelTo={`/recipes/${recipeId}`}
-      excludeRecipeId={recipeId}
-      photo={
-        <PhotoEditor recipeId={recipeId} title={recipe.data.title} url={recipe.data.photo_url} />
-      }
-      confirmRemoveStep={(step, stepNumber) => {
-        // Its photos go with it when the edit is saved; say so, as removing one photo does.
-        const count = recipe.data.steps.find((s) => s.id === step.id)?.photos.length ?? 0;
-        return count === 0 || window.confirm(removeStepQuestion(stepNumber, count));
+    <PhotoWriteContext.Provider value={countPhotoWrite}>
+      <RecipeEditor
+        key={start.round}
+        heading={`Edit ${stored.title}`}
+        initial={start.initial}
+        submitLabel="Save changes"
+        cancelTo={`/recipes/${recipeId}`}
+        excludeRecipeId={recipeId}
+        before={<YourChangesNote changes={start.yours} />}
+        photo={<PhotoEditor recipeId={recipeId} title={stored.title} url={stored.photo_url} />}
+        confirmRemoveStep={(step, stepNumber) => {
+          // Its photos go with it when the edit is saved; say so, as removing one photo does.
+          const count = stored.steps.find((s) => s.id === step.id)?.photos.length ?? 0;
+          return count === 0 || window.confirm(removeStepQuestion(stepNumber, count));
+        }}
+        stepPhotos={(step, stepNumber) => {
+          // Only a step the server holds can take photos; a step added in this edit is not saved yet.
+          const saved = stored.steps.find((s) => s.id === step.id);
+          return saved === undefined ? (
+            afterSaving()
+          ) : (
+            <StepPhotoEditor
+              recipeId={recipeId}
+              stepId={saved.id}
+              stepNumber={stepNumber}
+              photos={saved.photos}
+            />
+          );
+        }}
+        save={async (body, draft) => {
+          // The revision the form started from, plus this page's own photo writes since: any
+          // other save meanwhile makes it differ, and the server refuses with the recipe as it is.
+          const expected = start.base.revision + photoWrites.current;
+          try {
+            return await updateRecipe(recipeId, { ...body, expected_revision: expected });
+          } catch (error) {
+            const current = revisionConflict(error);
+            if (current === null) throw error;
+            setConflict({ mine: draft, current });
+            return null;
+          }
+        }}
+      />
+    </PhotoWriteContext.Provider>
+  );
+}
+
+/** Why a save over the server's version failed, for the conflict screen. */
+function overwriteFailure(error: unknown): string {
+  const { status, info } = (error ?? {}) as { status?: number; info?: { detail?: unknown } };
+  if (status === 422) {
+    return 'The server refused your version as it now stands (it may name something since removed). Edit on top of the server’s version instead.';
+  }
+  if (typeof info?.detail === 'string') return `Could not save: ${info.detail}`;
+  return 'Could not save. Check that the server is running, then try again.';
+}
+
+/** The conflict screen of the edit page, with its three ways out. */
+function EditConflict({
+  recipeId,
+  base,
+  conflict,
+  titles,
+  onConflictAgain,
+  onEditOnTop,
+  onDone,
+}: {
+  recipeId: string;
+  base: RecipeOut;
+  conflict: Conflict;
+  titles: ReadonlyMap<string, string>;
+  onConflictAgain: (conflict: Conflict) => void;
+  onEditOnTop: (yours: FieldChange[]) => void;
+  onDone: (state: SavedState) => void;
+}) {
+  const queryClient = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // The edit exists only here now: leaving asks first, as the form did.
+  const allowLeaving = useUnsavedChangesWarning(true);
+  const changes = changedFields(
+    draftFromRecipe(base, titles),
+    conflict.mine,
+    draftFromRecipe(conflict.current, titles),
+  );
+  const leave = async (saved: RecipeOut | null) => {
+    await queryClient.invalidateQueries();
+    allowLeaving();
+    onDone({
+      recipeId,
+      overused: saved?.warnings.filter((flag) => flag.reason === 'portion_overused') ?? [],
+    });
+  };
+
+  return (
+    <ConflictView
+      title={`${conflict.current.title} changed while you were editing`}
+      intro="It was saved somewhere else since you opened it, so your changes were not saved. Compare the versions and choose what to keep."
+      changes={changes}
+      busy={busy}
+      error={error}
+      onKeepServer={() => void leave(null)}
+      onEditOnTop={() => onEditOnTop(changes.filter((change) => change.mine !== change.base))}
+      onUseMine={async () => {
+        setBusy(true);
+        setError(null);
+        try {
+          const saved = await updateRecipe(
+            recipeId,
+            overwriteRequest(conflict.mine, conflict.current),
+          );
+          await leave(saved);
+        } catch (failure) {
+          const newer = revisionConflict(failure);
+          if (newer !== null) onConflictAgain({ mine: conflict.mine, current: newer });
+          else setError(overwriteFailure(failure));
+        } finally {
+          setBusy(false);
+        }
       }}
-      stepPhotos={(step, stepNumber) => {
-        // Only a step the server holds can take photos; a step added in this edit is not saved yet.
-        const stored = recipe.data.steps.find((s) => s.id === step.id);
-        return stored === undefined ? (
-          afterSaving()
-        ) : (
-          <StepPhotoEditor
-            recipeId={recipeId}
-            stepId={stored.id}
-            stepNumber={stepNumber}
-            photos={stored.photos}
-          />
-        );
-      }}
-      save={(body) => updateRecipe(recipeId, body)}
     />
   );
 }
@@ -123,6 +286,7 @@ function RecipeEditor({
   photo,
   stepPhotos,
   confirmRemoveStep,
+  before,
   save,
 }: {
   heading: string;
@@ -135,7 +299,10 @@ function RecipeEditor({
   /** Each step's photo area, saved on its own like the recipe photo. */
   stepPhotos: (step: StepDraft, stepNumber: number) => ReactNode;
   confirmRemoveStep?: (step: StepDraft, stepNumber: number) => boolean;
-  save: (body: RecipeReplace) => Promise<RecipeOut>;
+  /** Shown above the form, under the heading. */
+  before?: ReactNode;
+  /** Save the body; resolves null when the page has taken over (a conflict), so nothing opens. */
+  save: (body: RecipeReplace, draft: RecipeDraft) => Promise<RecipeOut | null>;
 }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -146,8 +313,9 @@ function RecipeEditor({
 
   if (units.isPending) return <p role="status">Loading…</p>;
 
-  const onSubmit = async (body: RecipeReplace) => {
-    const saved = await save(body);
+  const onSubmit = async (body: RecipeReplace, draft: RecipeDraft) => {
+    const saved = await save(body, draft);
+    if (saved === null) return;
     // Every list, view and scaled view of recipes may now be out of date.
     await queryClient.invalidateQueries();
     allowLeaving();
@@ -170,6 +338,7 @@ function RecipeEditor({
           Could not load the list of units: type units by hand, or reload to try again.
         </p>
       )}
+      {before}
       {photo}
       <RecipeForm
         initial={initial}
