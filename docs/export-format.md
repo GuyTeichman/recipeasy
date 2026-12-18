@@ -14,6 +14,8 @@ An export holds the cook's own recipes. It is private data: keep it out of the r
 |---|---|
 | `recipeasy.json` | The data, below. The only entry an import reads besides the photos. |
 | `photos/<name>` | Every photo a recipe or step refers to, its bytes as stored. |
+| `markdown/index.md` | Every recipe, its named variants under it, each a link to its file. |
+| `markdown/<slug>-<id>.md` | One recipe, or one named variant resolved on its base, to read. See below. |
 | `README.txt` | What this is, and where this page is. |
 
 An import ignores every other entry. It never uses an entry's name as a path: a photo is stored under a new name
@@ -180,6 +182,25 @@ as `null` (or `false`, `[]`, `{}` for the fields that default to those).
 An object from each photo's entry name (`photos/<32 hex>.jpg`, `.png` or `.webp`) to `{sha256, size}`: the hex
 SHA-256 and the byte count of the entry. Every photo a recipe or step refers to is listed once, and every file listed
 is referred to by exactly one recipe or step photo.
+
+## The Markdown
+
+For people, never read back. A file shows a recipe as the cook wrote it, a variant with its patch applied: the title,
+what it makes, servings, times, complexity, tin, region, measured weight, source and manual tags; the lines as typed,
+with their grams in brackets when they are known and the line is not typed in a weight; a sub-recipe line linking to
+that recipe's (or variant's) file; numbered steps, with their duration, temperature and photos (relative links into
+`photos/`); then the description and notes.
+
+- A variant with changes its patch could not apply starts with "Needs review: N changes could not be applied", and
+  lists each with its place in the patch and why.
+- A variant whose patch cannot be read (a newer Recipeasy's, or damaged) gets no file; the index lists it as
+  unreadable. Its patch is in `recipeasy.json`, as stored.
+- **No derived diet or allergen tags**: a file cannot be updated when an ingredient's flags change, and a stale
+  "vegan" read later is a claim the data no longer supports.
+- A file is named `<slug>-<first 8 characters of the id>.md` (the whole id when two would clash); the slug is the
+  title's letters and digits, of any script, lowercased.
+- Text is escaped: Markdown punctuation that would make a link, image, HTML, code or a heading of it is
+  backslash-escaped, so a renderer shows it as written.
 
 ## Versions
 
