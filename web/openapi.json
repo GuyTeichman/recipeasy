@@ -6081,6 +6081,37 @@
         "title": "LineView",
         "description": "An ingredient line ready to show: its amount as text, what it measures, and its scaling flags."
       },
+      "NeedsReviewView": {
+        "properties": {
+          "variant_id": {
+            "type": "string",
+            "title": "Variant Id",
+            "description": "A lowercase uuid"
+          },
+          "variant_name": {
+            "type": "string",
+            "title": "Variant Name"
+          },
+          "recipe_id": {
+            "type": "string",
+            "title": "Recipe Id",
+            "description": "The recipe it is a variant of"
+          },
+          "recipe_title": {
+            "type": "string",
+            "title": "Recipe Title"
+          }
+        },
+        "type": "object",
+        "required": [
+          "variant_id",
+          "variant_name",
+          "recipe_id",
+          "recipe_title"
+        ],
+        "title": "NeedsReviewView",
+        "description": "A variant in the tree with operations that no longer apply: the list follows its base for those."
+      },
       "NewLine": {
         "properties": {
           "group_label": {
@@ -8498,6 +8529,14 @@
             },
             "type": "array",
             "title": "Flagged"
+          },
+          "needs_review": {
+            "items": {
+              "$ref": "#/components/schemas/NeedsReviewView"
+            },
+            "type": "array",
+            "title": "Needs Review",
+            "description": "Every variant in the tree, the one listed included, with stale operations, worked out live: those operations are skipped, so the list may not be what the cook meant"
           }
         },
         "type": "object",
@@ -8511,7 +8550,8 @@
           "yield_unit",
           "yield_text",
           "items",
-          "flagged"
+          "flagged",
+          "needs_review"
         ],
         "title": "ShoppingListView",
         "description": "A recipe's (or variant's) shopping list, scaled by `factor`, its amounts in `units`."

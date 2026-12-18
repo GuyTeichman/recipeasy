@@ -71,20 +71,49 @@ describe('shopping list', () => {
     );
   });
 
-  it('warns that a variant needing review may not list what was meant', async () => {
+  it('warns about every variant in the tree that needs review, linking to each', async () => {
     stubApi(() => [
       200,
-      { ...cakeList(), variant: { id: 'v1', name: 'Vegan', status: 'needs_review' } },
+      {
+        ...cakeList(),
+        needs_review: [
+          {
+            variant_id: 'v2',
+            variant_name: 'Oily',
+            recipe_id: 'r2',
+            recipe_title: 'Sample sponge',
+          },
+        ],
+      },
     ]);
-    renderApp('/recipes/r1/variants/v1/shopping-list');
+    renderApp('/recipes/r1/shopping-list');
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(
+      'Sample sponge · Oily needs review: some of its changes no longer apply',
+    );
+    expect(within(alert).getByRole('link', { name: 'Fix Sample sponge · Oily' })).toHaveAttribute(
+      'href',
+      '/recipes/r2/variants/v2/edit',
+    );
+  });
+
+  it('keeps the last list on screen when a new scale is refused', async () => {
+    stubApi((url) =>
+      url.searchParams.get('factor') === '3'
+        ? [422, { detail: [{ msg: 'too far off' }] }]
+        : [200, cakeList()],
+    );
+    renderApp('/recipes/r1/shopping-list?factor=1.5');
+    expect(await screen.findByText('563 g')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '3×' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'This variant needs review: some of its changes no longer apply to its base',
+      'Could not update the list. Showing it as last loaded.',
     );
-    expect(screen.getByRole('link', { name: 'Fix the variant' })).toHaveAttribute(
-      'href',
-      '/recipes/r1/variants/v1/edit',
-    );
+    expect(screen.getByText('563 g')).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Scale' })).toBeInTheDocument();
   });
 
   it('never says there is nothing to buy when a sub-recipe is unknown', async () => {

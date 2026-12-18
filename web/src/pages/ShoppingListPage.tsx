@@ -14,6 +14,7 @@ import { useUnitPreference } from '../recipe/useUnitPreference';
 import {
   excludedLabel,
   listText,
+  needsReviewTitle,
   PROBLEM_LABELS,
   partText,
   totalText,
@@ -55,7 +56,15 @@ export function ShoppingListPage() {
   const recipePath =
     variantId === undefined ? `/recipes/${recipeId}` : `/recipes/${recipeId}/variants/${variantId}`;
   const back = `${recipePath}${searchParams.size > 0 ? `?${searchParams}` : ''}`;
-  const list = query.data;
+  // The last list shown, so a refused scale (422) or a failed refetch keeps it on screen with the error
+  // beside the controls: TanStack drops placeholder data once the new query fails.
+  const [lastShown, setLastShown] = useState<ShoppingListView | null>(null);
+  if (query.data !== undefined && !query.isPlaceholderData && query.data !== lastShown) {
+    setLastShown(query.data);
+  }
+  const sameList = (shown: ShoppingListView | null) =>
+    shown !== null && shown.id === recipeId && (shown.variant?.id ?? undefined) === variantId;
+  const list = query.data ?? (sameList(lastShown) ? (lastShown ?? undefined) : undefined);
 
   if (list === undefined) {
     if (!query.isError) return <p role="status">Loading shopping list…</p>;
@@ -134,11 +143,18 @@ export function ShoppingListPage() {
           Could not update the list. Showing it as last loaded.
         </p>
       )}
-      {list.variant?.status === 'needs_review' && (
-        <p role="alert" className="inline-error">
-          This variant needs review: some of its changes no longer apply to its base, so this list
-          may not be what you meant. <Link to={`${recipePath}/edit`}>Fix the variant</Link>
-        </p>
+      {list.needs_review.length > 0 && (
+        <div role="alert" className="inline-error">
+          {list.needs_review.map((stale) => (
+            <p key={stale.variant_id}>
+              {needsReviewTitle(stale)} needs review: some of its changes no longer apply, so this
+              list may not be what you meant.{' '}
+              <Link to={`/recipes/${stale.recipe_id}/variants/${stale.variant_id}/edit`}>
+                Fix {needsReviewTitle(stale)}
+              </Link>
+            </p>
+          ))}
+        </div>
       )}
       <Summary list={list} />
       <Flagged list={list} />

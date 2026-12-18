@@ -29,7 +29,8 @@ from recipeasy.domain.catalogue import Ingredient, Region, RegionKey
 from recipeasy.domain.display import DisplayNote, DisplayPreference
 from recipeasy.domain.errors import NotFoundError
 from recipeasy.domain.recipe import IngredientLine, Recipe
-from recipeasy.domain.scaling import ScalingError
+from recipeasy.domain.resolution import ResolvedTree, resolve
+from recipeasy.domain.scaling import ScalingError, scale_resolved
 from recipeasy.domain.shopping import Amounts, Excluded, ShoppingPart, SubRecipeProblem, Total, shopping_list
 from recipeasy.domain.translation import region_tag
 from recipeasy.domain.variant import Variant, VariantStatus
@@ -111,6 +112,15 @@ class FlaggedSubRecipeView(BaseModel):
     )
 
 
+class NeedsReviewView(BaseModel):
+    """A variant in the tree with operations that no longer apply: the list follows its base for those."""
+
+    variant_id: Id
+    variant_name: str
+    recipe_id: Id = Field(description='The recipe it is a variant of')
+    recipe_title: str
+
+
 class ShoppingVariantRef(BaseModel):
     """Which variant the list is for."""
 
@@ -132,6 +142,10 @@ class ShoppingListView(BaseModel):
     yield_text: str | None = Field(description="What the scaled recipe makes ('2 cakes'); null if none")
     items: list[ShoppingItemView] = Field(description='Alphabetical by name')
     flagged: list[FlaggedSubRecipeView]
+    needs_review: list[NeedsReviewView] = Field(
+        description='Every variant in the tree, the one listed included, with stale operations, worked out live: '
+        'those operations are skipped, so the list may not be what the cook meant'
+    )
 
 
 YieldUnit = Annotated[str | None, Query(description="Default: the recipe's own yield unit")]
@@ -188,7 +202,9 @@ def _build(
     # A patch cannot change the yield, so the base's yield gives the factor for a variant too (as in the view).
     top_factor = scale_factor(recipe, factor, yield_amount, yield_unit, catalogue_repo.leavening_ingredient_ids(conn))
     try:
-        tree = resolution_repo.scale_loaded(conn, recipe, top_factor, variant=variant)
+        resolved = resolve(recipe, variant, resolution_repo.library(conn))
+        leaveners = catalogue_repo.leavening_ingredient_ids(conn)
+        tree = scale_resolved(resolved, top_factor, leavening_ingredient_ids=leaveners)
     except ScalingError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
     ingredients: dict[str, Ingredient | None] = {}
@@ -230,8 +246,24 @@ def _build(
             )
             for item in found.items
         ],
+        needs_review=_needs_review(conn, resolved),
         flagged=[FlaggedSubRecipeView(line_id=f.line_id, title=f.title, problem=f.problem) for f in found.flagged],
     )
+
+
+def _needs_review(conn: sqlite3.Connection, tree: ResolvedTree) -> list[NeedsReviewView]:
+    """The variants in the resolved tree with stale operations, each once, top first."""
+    found: dict[str, NeedsReviewView] = {}
+    nodes = [tree]
+    while nodes:
+        node = nodes.pop(0)
+        if node.variant_id is not None and node.stale and node.variant_id not in found:
+            name = variant_repo.get_variant(conn, node.variant_id).name
+            found[node.variant_id] = NeedsReviewView(
+                variant_id=node.variant_id, variant_name=name, recipe_id=node.recipe.id, recipe_title=node.recipe.title
+            )
+        nodes.extend(node.sub_recipes)
+    return list(found.values())
 
 
 def _total_line(total: Total, ingredient_id: str | None) -> IngredientLine:

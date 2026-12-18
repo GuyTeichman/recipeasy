@@ -982,6 +982,18 @@ export interface LineView {
   sub_recipe: SubRecipeView | null;
 }
 
+/**
+ * A variant in the tree with operations that no longer apply: the list follows its base for those.
+ */
+export interface NeedsReviewView {
+  /** A lowercase uuid */
+  variant_id: string;
+  variant_name: string;
+  /** The recipe it is a variant of */
+  recipe_id: string;
+  recipe_title: string;
+}
+
 export type PortionBodyKind = (typeof PortionBodyKind)[keyof typeof PortionBodyKind];
 
 export const PortionBodyKind = {
@@ -1820,6 +1832,8 @@ export interface ShoppingListView {
   /** Alphabetical by name */
   items: ShoppingItemView[];
   flagged: FlaggedSubRecipeView[];
+  /** Every variant in the tree, the one listed included, with stale operations, worked out live: those operations are skipped, so the list may not be what the cook meant */
+  needs_review: NeedsReviewView[];
 }
 
 /**

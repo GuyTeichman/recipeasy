@@ -111,5 +111,6 @@ export function cakeList(): ShoppingListView {
       },
     ],
     flagged: [{ line_id: 'l9', title: 'Sample mystery sauce', problem: 'no_lines' }],
+    needs_review: [],
   };
 }

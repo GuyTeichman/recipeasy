@@ -288,3 +288,52 @@ def test_a_total_including_a_range_is_never_translated(client):
     (eggs,) = item(shopping(client, f'/api/recipes/{recipe["id"]}'), 'Egg')['required']['totals']
     assert (eggs['text'], eggs['weight_text'], eggs['has_range']) == ('3', '150 g', True)
     assert eggs['translation'] is None
+
+
+def test_a_variant_needing_review_anywhere_in_the_tree_is_listed(client):
+    butter = ingredient(client, 'Sample butter')
+    oil = ingredient(client, 'Sample oil', density_g_per_ml=0.92)
+    flour = ingredient(client, 'Sample flour')
+    sponge_body = {
+        'title': 'Sample sponge',
+        'yield_quantity': 1,
+        'yield_unit': 'layer',
+        'lines': [
+            {'ingredient_id': flour, 'quantity': 120, 'unit': 'g'},
+            {'ingredient_id': butter, 'quantity': 100, 'unit': 'g'},
+        ],
+    }
+    sponge = post(client, '/api/recipes', sponge_body)
+    butter_line = sponge['lines'][1]['id']
+    swap = {'ingredient_id': oil, 'quantity_text': '100', 'quantity': 100, 'unit': 'ml'}
+    oily = post(
+        client,
+        f'/api/recipes/{sponge["id"]}/variants',
+        {'name': 'Oily', 'operations': [{'op': 'replace_line', 'line_id': butter_line, 'line': swap}]},
+    )
+    cake = post(
+        client,
+        '/api/recipes',
+        {
+            'title': 'Sample cake',
+            'lines': [{'sub_recipe_id': sponge['id'], 'quantity': 2, 'unit': 'x', 'sub_recipe_variant_id': oily['id']}],
+        },
+    )
+    assert shopping(client, f'/api/recipes/{cake["id"]}')['needs_review'] == []
+    # The base loses its butter line: the variant's "replace butter" no longer applies.
+    derived = ('ingredient_name', 'normalised_quantity', 'normalised_unit', 'scaled_by', 'sub_recipe_factor')
+    kept = {k: v for k, v in sponge['lines'][0].items() if k not in derived}
+    fields = ('title', 'description', 'yield_quantity', 'yield_unit', 'yield_label', 'work_time_s', 'total_time_s')
+    fields += ('complexity', 'tin_size', 'source', 'notes', 'region', 'region_inferred', 'servings_low')
+    fields += ('servings_high', 'measured_weight_g')
+    body = {key: sponge[key] for key in fields} | {'lines': [kept], 'steps': [], 'tags': []}
+    response = client.put(f'/api/recipes/{sponge["id"]}', json=body)
+    assert response.status_code == 200, response.text
+
+    stale = [
+        {'variant_id': oily['id'], 'variant_name': 'Oily', 'recipe_id': sponge['id'], 'recipe_title': 'Sample sponge'}
+    ]
+    # Through the cake that uses it, two levels down...
+    assert shopping(client, f'/api/recipes/{cake["id"]}')['needs_review'] == stale
+    # ...and on the variant's own list.
+    assert shopping(client, f'/api/recipes/{sponge["id"]}/variants/{oily["id"]}')['needs_review'] == stale

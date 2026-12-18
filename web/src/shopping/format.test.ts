@@ -73,7 +73,9 @@ describe('itemText', () => {
       ShoppingItemView,
       ShoppingItemView,
     ];
-    expect(itemText(milk)).toBe('Sample milk: 100 g + 3 tbsp');
+    expect(itemText(milk)).toBe(
+      'Sample milk: 100 g + 3 tbsp (No density recorded: shown as entered)',
+    );
     expect(itemText(lemon)).toBe(
       'Sample lemon: 2 (Sample tart: no weight per item recorded, so it is not added up)',
     );
@@ -103,7 +105,7 @@ describe('listText', () => {
       '- Sample butter: 563 g',
       '- Sample hazelnuts: 40 g; optional: 100 g + 150 g (Sample praline: as written: how much of its recipe is needed is unknown)',
       '- Sample lemon: 2 (Sample tart: no weight per item recorded, so it is not added up)',
-      '- Sample milk: 100 g + 3 tbsp',
+      '- Sample milk: 100 g + 3 tbsp (No density recorded: shown as entered)',
       '- Sample vanilla: to taste (Sample tart: no amount given)',
       '',
       'Check:',
@@ -111,14 +113,16 @@ describe('listText', () => {
     ]);
   });
 
-  it('warns when the variant needs review', () => {
+  it('warns about each variant that needs review', () => {
     const list = {
       ...cakeList(),
-      variant: { id: 'v1', name: 'Vegan', status: 'needs_review' as const },
+      needs_review: [
+        { variant_id: 'v2', variant_name: 'Oily', recipe_id: 'r2', recipe_title: 'Sample sponge' },
+      ],
     };
-    expect(listText(list, 'Sample layer cake · Vegan').split('\n').slice(0, 3)).toEqual([
-      'Shopping list: Sample layer cake · Vegan (1.5×)',
-      'This variant needs review: some of its changes no longer apply, so check the list.',
+    expect(listText(list, 'Sample layer cake').split('\n').slice(0, 3)).toEqual([
+      'Shopping list: Sample layer cake (1.5×)',
+      'Sample sponge · Oily needs review: some of its changes no longer apply, so check the list.',
       '',
     ]);
   });

@@ -1,4 +1,5 @@
 import type {
+  NeedsReviewView,
   Excluded,
   ShoppingAmountsView,
   ShoppingItemView,
@@ -7,7 +8,8 @@ import type {
   ShoppingTotalView,
   SubRecipeProblem,
 } from '../api/generated/recipeasy.schemas';
-import { formatFactor, itemSizeLabel, REGION_LABELS } from '../recipe/format';
+import { formatFactor, itemSizeLabel, NOTE_LABELS, REGION_LABELS } from '../recipe/format';
+import { variantTitle } from '../variant/changes';
 
 /** Why a line is listed beside a total instead of added to it, in a few words. */
 export const EXCLUDED_LABELS: Record<Excluded, string> = {
@@ -25,9 +27,10 @@ export function excludedLabel(part: ShoppingPartView): string {
   return EXCLUDED_LABELS[part.excluded];
 }
 
-/** A variant with stale operations resolves without them: the list may not be what the cook meant. */
-export const NEEDS_REVIEW_TEXT =
-  'This variant needs review: some of its changes no longer apply, so check the list.';
+/** A variant's title as the pages show it: "Sponge · Oily". */
+export function needsReviewTitle(stale: NeedsReviewView): string {
+  return variantTitle(stale.recipe_title, stale.variant_name);
+}
 
 /** Why a sub-recipe is flagged on the list. */
 export const PROBLEM_LABELS: Record<SubRecipeProblem, string> = {
@@ -67,7 +70,10 @@ export function partText(part: ShoppingPartView): string {
 
 function amountsText(amounts: ShoppingAmountsView): string {
   return [
-    ...amounts.totals.map(totalText),
+    // A total's note says why it is not in the chosen units ("No density recorded: shown as entered").
+    ...amounts.totals.map((t) =>
+      t.note ? `${totalText(t)} (${NOTE_LABELS[t.note]})` : totalText(t),
+    ),
     ...amounts.others.map(
       (part) => `${partText(part)} (${part.recipe_title}: ${excludedLabel(part)})`,
     ),
@@ -90,7 +96,11 @@ export function listText(list: ShoppingListView, title: string): string {
   const scaled = list.factor === 1 ? '' : ` (${formatFactor(list.factor)})`;
   const lines = [
     `Shopping list: ${title}${scaled}`,
-    ...(list.variant?.status === 'needs_review' ? [NEEDS_REVIEW_TEXT] : []),
+    // A variant with stale operations resolves without them: the list may not be what the cook meant.
+    ...list.needs_review.map(
+      (stale) =>
+        `${needsReviewTitle(stale)} needs review: some of its changes no longer apply, so check the list.`,
+    ),
     '',
     ...list.items.map((i) => `- ${itemText(i)}`),
   ];
