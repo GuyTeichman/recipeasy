@@ -393,7 +393,7 @@ def _free_text_view(total: FreeTextTotal) -> ShoppingTotalView:
     return ShoppingTotalView(
         text=display_free_text(total.amount, total.unit).text,
         weight_text=None,
-        item_size=None,
+        item_size=None if total.item_size is None else total.item_size.value,
         note=None,
         region_tag=None,
         translation=None,
