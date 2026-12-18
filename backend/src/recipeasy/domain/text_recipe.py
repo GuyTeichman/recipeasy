@@ -7,11 +7,13 @@ No model is asked: the text is split by its headings and its lines read by the i
   line inside a block starts a new group, labelled by it ("לקרם:" is the group "קרם": Hebrew's ל, "for", is
   dropped, as the label names the part, not what it is for). A block runs while its lines have an amount (a
   number, an amount word, "to taste"); a line without one is kept only between two that have one, so a block
-  ends at two lines in a row with no amount, at a long line, or at the next heading.
+  ends at two lines in a row with no amount, at a long line, or at the next heading. A line counting time, money
+  or readers ("24 minutes", "11.4K views") has no amount here.
 - **The method** is the lines after a heading that names it ("Method", "Instructions", "אופן ההכנה", "הוראות
   הכנה"), else the lines after the last ingredient block. Numbered steps ("1.", "2)") are read in order, a
   line between two of them joining the one before; otherwise each line that reads as a sentence is a step, and
-  the first that does not (a share button, a date, "11.4K views") ends the method. Without a heading this is
+  the first that does not (a share button, a date, "11.4K views") ends the method. Under a heading a part's
+  sub-heading ("For the cream:") is passed over and a notes heading ends the method. Without a heading this is
   read conservatively: at most `MAX_UNHEADED_STEPS` lines, each a sentence of some length.
 - **The title** is given by the caller (a page's main heading or title), else the nearest line before the first
   ingredient block that reads as one: short, no digit, no heading, no sentence (so a date, "11.4K views" or a
@@ -63,6 +65,19 @@ _METHOD_HEADINGS = frozenset(
     {
         *('method', 'instructions', 'directions', 'preparation', 'steps'),
         *('אופן ההכנה', 'אופן הכנה', 'הוראות הכנה', 'הוראות ההכנה', 'דרך ההכנה', 'ההכנה', 'הכנה'),
+    }
+)
+# A heading with one of these words ends the method: what follows is notes, not steps.
+_NOTES_WORDS = frozenset({'notes', 'note', 'tips', 'tip', 'הערות', 'הערה', 'טיפים', 'טיפ', 'הארות'})
+# A line whose whole name is one of these counts time, money or readers, never an ingredient ("24 דקות",
+# "11.4K views", "22 שקלים"), so it is no amount line.
+_NOT_INGREDIENTS = frozenset(
+    {
+        *('minute', 'minutes', 'min', 'mins', 'hour', 'hours', 'hr', 'hrs', 'second', 'seconds', 'day', 'days'),
+        *('דקה', 'דקות', 'שעה', 'שעות', 'שניות', 'יום', 'ימים'),
+        *('views', 'comments', 'likes', 'shares', 'reviews', 'ratings', 'stars', 'servings', 'serves'),
+        *('צפיות', 'תגובות', 'לייקים', 'שיתופים', 'מנות', 'סועדים'),
+        *('dollars', 'euros', 'pounds sterling', 'שקלים', 'ש"ח', 'שח', '₪'),
     }
 )
 _NUMBERED = re.compile(r'(\d{1,2})\s*[.)]\s+(\S.*)')
@@ -130,7 +145,11 @@ def _read_lines(text: str) -> list[_Line]:
         if len(line) <= MAX_CANDIDATE_LENGTH and not _is_heading(line):
             parsed = parse_ingredient_line(line)
             read.parsed = parsed
-            read.amount = parsed.status is ParseStatus.PARSED and parsed.quantity_text is not None
+            read.amount = (
+                parsed.status is ParseStatus.PARSED
+                and parsed.quantity_text is not None
+                and (parsed.name or '').casefold() not in _NOT_INGREDIENTS
+            )
         lines.append(read)
     return lines
 
@@ -155,6 +174,11 @@ def _is_colon_heading(line: str) -> bool:
         and len(line.split()) <= 8
         and not any(ch.isdigit() for ch in line)
     )
+
+
+def _is_notes_heading(line: str) -> bool:
+    words = re.findall(r'[^\W\d_]+', _heading_words(line))
+    return any(word in _NOTES_WORDS for word in words)
 
 
 def _is_heading(line: str) -> bool:
@@ -252,10 +276,20 @@ def _numbered(texts: list[str]) -> list[str]:
 
 
 def _paragraphs(texts: list[str], limit: int, headed: bool) -> list[str]:
-    """Each line that reads as a sentence, up to the first that does not."""
+    """Each line that reads as a sentence, up to the first that does not.
+
+    Under a method heading, a part's sub-heading ("For the cream:") is passed over, and a notes heading ends it;
+    without one, any heading ends it.
+    """
     steps = []
     for text in texts:
-        if len(steps) >= limit or _is_heading(text) or not _is_sentence(text, strict=not headed):
+        if len(steps) >= limit:
+            break
+        if _is_heading(text):
+            if headed and _is_colon_heading(text) and not _is_notes_heading(text):
+                continue
+            break
+        if not _is_sentence(text, strict=not headed):
             break
         steps.append(text)
     return steps
@@ -308,8 +342,21 @@ def _title_before(lines: list[_Line], first_ingredient: int) -> str | None:
 
 
 def _unsure(line: dict[str, Any]) -> dict[str, Any]:
-    """A draft line with every part it read marked medium at least: read from loose text, for the cook to check."""
+    """A draft line with every part it filled marked medium at least: read from loose text, for the cook to check.
+
+    A part left empty (no prep note, not optional) claims nothing, so it is not flagged: a flag on every empty field
+    would bury the ones that matter.
+    """
     if line['status'] == ParseStatus.PARSED.value:
         for part in _LINE_PARTS:
-            line['confidence'].setdefault(part, _MEDIUM)
+            if _filled(line, part):
+                line['confidence'].setdefault(part, _MEDIUM)
     return line
+
+
+def _filled(line: dict[str, Any], part: str) -> bool:
+    if part == 'quantity':
+        return line['quantity_text'] is not None
+    if part == 'optional':
+        return line['optional'] is True
+    return line[part] not in (None, '')

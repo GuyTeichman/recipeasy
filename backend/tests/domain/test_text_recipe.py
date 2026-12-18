@@ -175,8 +175,15 @@ def test_every_field_read_from_text_is_marked_unsure():
     draft = text_draft(ENGLISH).draft
     assert draft['confidence']['title'] == 'medium'
     for line in draft['lines']:
-        for part in ('quantity', 'unit', 'item_size', 'name', 'prep_note', 'optional'):
+        filled = {part for part in ('unit', 'item_size', 'name', 'prep_note') if line[part]}
+        filled |= {'quantity'} if line['quantity_text'] else set()
+        filled |= {'optional'} if line['optional'] else set()
+        for part in filled:
             assert line['confidence'][part] in ('medium', 'low'), (line['text'], part)
+        # An empty note, size or optional mark claims nothing, so it is not flagged.
+        for part in {'item_size', 'prep_note', 'optional'} - filled:
+            assert part not in line['confidence'], (line['text'], part)
+    assert draft['lines'][0]['confidence']['prep_note'] == 'medium'  # "softened" was read, so it is flagged
     assert all(step['confidence']['text'] == 'medium' for step in draft['steps'])
 
 
@@ -209,3 +216,40 @@ def test_long_or_hostile_text_is_read_in_bounded_time(text):
     assert time.perf_counter() - started < 3
     if found.draft is not None:
         draft_schema.validate_draft(found.draft)
+
+
+def test_under_a_method_heading_part_sub_headings_are_passed_over_and_notes_end_it():
+    text = """Ingredients
+For the base:
+200 g flour
+For the cream:
+250 ml cream
+Method:
+For the base:
+Rub the flour into the butter.
+Bake for 20 minutes.
+For the cream:
+Whip the cream until soft.
+Notes and tips:
+It keeps for three days in the fridge.
+"""
+    assert [step['text'] for step in text_draft(text).draft['steps']] == [
+        'Rub the flour into the butter.',
+        'Bake for 20 minutes.',
+        'Whip the cream until soft.',
+    ]
+
+
+def test_counts_of_time_money_or_readers_are_no_ingredient_block():
+    text = """Sponge
+Ingredients
+4 eggs
+120 g sugar
+Estimated cost:
+22 dollars
+Working time:
+24 minutes
+"""
+    draft = text_draft(text).draft
+    assert [line['text'] for line in draft['lines']] == ['4 eggs', '120 g sugar']
+    assert text_draft('Stats:\n11 views\n3 comments\n').problem == NO_INGREDIENTS
