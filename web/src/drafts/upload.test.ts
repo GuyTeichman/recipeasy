@@ -7,8 +7,10 @@ import {
   type DraftPhoto,
   freshDraft,
   getDraft,
+  listDraftPhotos,
   listDrafts,
   putDraft,
+  putDraftPhoto,
 } from './store';
 import { conflictCurrent, type UploadApi, uploadDraft } from './upload';
 
@@ -102,6 +104,8 @@ function api(overrides: Partial<UploadApi> = {}): UploadApi {
     create: vi.fn<UploadApi['create']>(async () => scone()),
     replace: vi.fn<UploadApi['replace']>(async () => scone(2)),
     get: vi.fn<UploadApi['get']>(async () => scone()),
+    putPhoto: vi.fn<UploadApi['putPhoto']>(async () => scone(2)),
+    addStepPhoto: vi.fn<UploadApi['addStepPhoto']>(async () => scone(2)),
     ...overrides,
   };
 }
@@ -405,5 +409,155 @@ describe('telling a lost answer from a real difference', () => {
     await uploadDraft(ID, calls);
     expect(calls.replace).not.toHaveBeenCalled();
     expect((await getDraft(ID))?.state).toBe('refused');
+  });
+});
+
+describe('a draft’s photos', () => {
+  const twoSteps = [
+    {
+      id: 's-rub',
+      text: 'Rub in.',
+      duration_s: null,
+      temperature: null,
+      temperature_unit: null,
+      input_line_ids: [],
+      input_step_ids: [],
+      portions: {},
+      photos: [],
+    },
+    {
+      id: 's-bake',
+      text: 'Bake.',
+      duration_s: null,
+      temperature: null,
+      temperature_unit: null,
+      input_line_ids: [],
+      input_step_ids: [],
+      portions: {},
+      photos: [],
+    },
+  ];
+
+  /** A new draft with two steps typed (keys new-a, new-b) and photos on the recipe and step 2. */
+  async function withPhotos() {
+    const form = {
+      ...emptyDraft(),
+      title: 'Oat biscuits',
+      steps: [
+        {
+          ...draftFromRecipe(scone(1, { steps: twoSteps })).steps[0]!,
+          id: undefined,
+          key: 'new-a',
+        },
+        {
+          ...draftFromRecipe(scone(1, { steps: twoSteps })).steps[1]!,
+          id: undefined,
+          key: 'new-b',
+        },
+      ],
+    };
+    await putDraft(
+      freshDraft({ id: ID, kind: 'new', recipeId: null, baseRevision: null, base: null, form }),
+    );
+    const photo = (id: string, target: DraftPhoto['target'], position: number, byte: number) =>
+      putDraftPhoto({
+        id,
+        draftId: ID,
+        target,
+        position,
+        caption: null,
+        bytes: new Uint8Array([byte]).buffer,
+        type: 'image/jpeg',
+      });
+    await photo('ph-top', { kind: 'recipe' }, 0, 1);
+    await photo('ph-b1', { kind: 'step', stepKey: 'new-b' }, 0, 2);
+    await photo('ph-b2', { kind: 'step', stepKey: 'new-b' }, 1, 3);
+  }
+
+  const created = () => scone(1, { id: ID, title: 'Oat biscuits', steps: twoSteps });
+  const bytesOf = async (file: Blob) => [...new Uint8Array(await file.arrayBuffer())];
+
+  it('go after the recipe, each to its place, and the draft goes once they are in', async () => {
+    await withPhotos();
+    const calls = api({
+      create: vi.fn<UploadApi['create']>(async () => created()),
+      // The photo moves the recipe from revision 1 to 2; step photos add without a revision.
+      putPhoto: vi.fn<UploadApi['putPhoto']>(async () => scone(2, { id: ID })),
+      addStepPhoto: vi.fn<UploadApi['addStepPhoto']>(async () => scone(3, { id: ID })),
+    });
+    expect((await uploadDraft(ID, calls)).kind).toBe('sent');
+
+    const put = vi.mocked(calls.putPhoto).mock.calls;
+    expect(put.map(([recipeId, , revision]) => [recipeId, revision])).toEqual([[ID, 1]]);
+    expect(await bytesOf(put[0]![1])).toEqual([1]);
+    const added = vi.mocked(calls.addStepPhoto).mock.calls;
+    expect(added.map(([recipeId, stepId]) => [recipeId, stepId])).toEqual([
+      [ID, 's-bake'],
+      [ID, 's-bake'],
+    ]);
+    expect(await Promise.all(added.map(([, , file]) => bytesOf(file)))).toEqual([[2], [3]]);
+    expect(await listDrafts()).toEqual([]);
+    expect(await listDraftPhotos(ID)).toEqual([]);
+  });
+
+  it('a lost connection keeps the rest; the retry sends only them, not the recipe again', async () => {
+    await withPhotos();
+    let reachable = true;
+    const calls = api({
+      create: vi.fn<UploadApi['create']>(async () => created()),
+      putPhoto: vi.fn<UploadApi['putPhoto']>(async () => scone(2, { id: ID })),
+      addStepPhoto: vi.fn<UploadApi['addStepPhoto']>(async () => {
+        if (!reachable) throw new TypeError('Failed to fetch');
+        return scone(3, { id: ID });
+      }),
+    });
+    reachable = false;
+    const first = await uploadDraft(ID, calls);
+    expect(first.kind).toBe('kept');
+    const kept = (await getDraft(ID))!;
+    expect([kept.state, kept.saved?.recipeId, kept.saved?.revision]).toEqual([
+      'photos_pending',
+      ID,
+      2,
+    ]);
+    expect((await listDraftPhotos(ID)).map((photo) => photo.id)).toEqual(['ph-b1', 'ph-b2']);
+
+    reachable = true;
+    expect((await uploadDraft(ID, calls)).kind).toBe('sent');
+    expect(calls.create).toHaveBeenCalledTimes(1);
+    expect(calls.putPhoto).toHaveBeenCalledTimes(1);
+    expect(await listDrafts()).toEqual([]);
+  });
+
+  it('a photo the server refuses keeps its reason, is not sent again, and the rest go', async () => {
+    await withPhotos();
+    const calls = api({
+      create: vi.fn<UploadApi['create']>(async () => created()),
+      putPhoto: vi.fn<UploadApi['putPhoto']>(async () => {
+        throw httpError(415, { detail: 'not a JPEG, PNG or WebP image' });
+      }),
+      addStepPhoto: vi.fn<UploadApi['addStepPhoto']>(async () => scone(2, { id: ID })),
+    });
+    expect((await uploadDraft(ID, calls)).kind).toBe('kept');
+    const left = await listDraftPhotos(ID);
+    expect(left.map((photo) => [photo.id, photo.problem])).toEqual([
+      ['ph-top', 'Could not upload the photo: not a JPEG, PNG or WebP image.'],
+    ]);
+    expect((await getDraft(ID))?.state).toBe('photos_pending');
+
+    await uploadDraft(ID, calls);
+    expect(calls.putPhoto).toHaveBeenCalledTimes(1);
+  });
+
+  it('the photos of a step removed from the form go with it', async () => {
+    await withPhotos();
+    const draft = (await getDraft(ID))!;
+    await putDraft({ ...draft, form: { ...draft.form, steps: draft.form.steps.slice(0, 1) } });
+    const calls = api({
+      create: vi.fn<UploadApi['create']>(async () => scone(1, { id: ID, steps: [twoSteps[0]!] })),
+    });
+    expect((await uploadDraft(ID, calls)).kind).toBe('sent');
+    expect(calls.addStepPhoto).not.toHaveBeenCalled();
+    expect(calls.putPhoto).toHaveBeenCalledTimes(1);
   });
 });

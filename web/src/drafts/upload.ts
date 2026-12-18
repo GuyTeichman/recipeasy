@@ -5,19 +5,42 @@
 import type { RecipeCreate, RecipeOut, RecipeReplace } from '../api/generated/recipeasy.schemas';
 import { revisionConflict } from '../recipe-form/conflict';
 import { draftFromRecipe, type RecipeDraft, toRequest } from '../recipe-form/draft';
-import { deleteDraft, DRAFT_FORMAT, getDraft, type LocalDraft, putDraft } from './store';
+import { photoErrorText } from '../recipe-form/photoChanges';
+import {
+  deleteDraft,
+  deleteDraftPhoto,
+  DRAFT_FORMAT,
+  type DraftPhoto,
+  getDraft,
+  listDraftPhotos,
+  type LocalDraft,
+  putDraft,
+  putDraftPhoto,
+} from './store';
 
 /** The API calls an upload makes; the page passes the generated client's. */
 export interface UploadApi {
   create: (body: RecipeCreate) => Promise<RecipeOut>;
   replace: (recipeId: string, body: RecipeReplace) => Promise<RecipeOut>;
   get: (recipeId: string) => Promise<RecipeOut>;
+  /** Set the recipe's photo, if it is still at `revision`. */
+  putPhoto: (recipeId: string, file: Blob, revision: number) => Promise<RecipeOut>;
+  /** Add a photo to a step: adding replaces nothing, so it needs no revision. */
+  addStepPhoto: (
+    recipeId: string,
+    stepId: string,
+    file: Blob,
+    caption: string | null,
+  ) => Promise<RecipeOut>;
 }
 
 export type UploadOutcome =
   /** Saved: the draft is gone. */
   | { kind: 'sent'; recipe: RecipeOut }
-  /** The draft is in state `conflict`, `refused` (with its problem), or back to `unsent`. */
+  /**
+   * The draft is in state `conflict`, `refused` (with its problem), or back to `unsent`; or the
+   * recipe is saved and some photos are not (`photos_pending`: a lost connection, or refused).
+   */
   | { kind: 'kept'; draft: LocalDraft }
   /** Already on its way, or not found. */
   | { kind: 'busy' };
@@ -96,23 +119,27 @@ export async function uploadDraft(id: string, api: UploadApi): Promise<UploadOut
     if (found.kind === 'edit' && (found.baseRevision === null || found.recipeId === null)) {
       return keep(found, { state: 'refused', problem: { status: 0, detail: null } });
     }
+    // Saved already, with photos to go: only those are sent.
+    if (found.state === 'photos_pending' && found.saved !== undefined) {
+      return await sendPhotos(found, found.saved, api, null);
+    }
     // Marked before the request, so the list shows it on its way; this page's `inFlight` stops a
     // second tap (another tab's upload is caught by the id or the revision).
     const draft = { ...found, state: 'uploading' as const };
     await putDraft(draft);
+    let saved: RecipeOut;
     try {
-      const saved =
+      saved =
         draft.kind === 'new'
           ? await api.create({ ...toRequest(draft.form), id: draft.id })
           : await api.replace(draft.recipeId!, {
               ...toRequest(draft.form),
               expected_revision: draft.baseRevision!,
             });
-      await deleteDraft(id);
-      return { kind: 'sent', recipe: saved };
     } catch (error) {
       return await refused(draft, error, api);
     }
+    return await afterSave(draft, saved, api);
   } finally {
     inFlight.delete(id);
   }
@@ -130,10 +157,7 @@ async function refused(draft: LocalDraft, error: unknown, api: UploadApi): Promi
       if (failure(lookup).status === undefined) return keep(draft, { state: 'unsent' });
       return keep(draft, { state: 'refused', problem: { status, detail: info } });
     }
-    if (alreadySaved(draft, stored)) {
-      await deleteDraft(draft.id);
-      return { kind: 'sent', recipe: stored };
-    }
+    if (alreadySaved(draft, stored)) return afterSave(draft, stored, api);
     // Saved, then the draft was changed again (or the recipe was, elsewhere): it is now an edit of
     // that recipe, and the cook compares the two, as after any conflict.
     return keep(draft, {
@@ -150,13 +174,87 @@ async function refused(draft: LocalDraft, error: unknown, api: UploadApi): Promi
   }
   const current = revisionConflict(error);
   if (current !== null) {
-    if (alreadySaved(draft, current)) {
-      await deleteDraft(draft.id);
-      return { kind: 'sent', recipe: current };
-    }
+    if (alreadySaved(draft, current)) return afterSave(draft, current, api);
     return keep(draft, { state: 'conflict', problem: { status, detail: info } });
   }
   return keep(draft, { state: 'refused', problem: { status, detail: info ?? null } });
+}
+
+/**
+ * The recipe is saved: the draft is deleted, unless it has photos, which go next. Each form step's
+ * key is matched to the saved step in its place (the server keeps their order).
+ */
+async function afterSave(draft: LocalDraft, recipe: RecipeOut, api: UploadApi) {
+  const photos = await listDraftPhotos(draft.id);
+  if (photos.length === 0) {
+    await deleteDraft(draft.id);
+    return { kind: 'sent', recipe } as const;
+  }
+  const stepIds = Object.fromEntries(
+    draft.form.steps.flatMap((step, index) => {
+      const id = recipe.steps[index]?.id;
+      return id === undefined ? [] : [[step.key, id]];
+    }),
+  );
+  const saved = { recipeId: recipe.id, title: recipe.title, revision: recipe.revision, stepIds };
+  const next = await keep(draft, { state: 'photos_pending', problem: null, saved });
+  if (next.kind !== 'kept') return next;
+  return sendPhotos(next.draft, saved, api, recipe);
+}
+
+/**
+ * Send a saved draft's photos, one at a time, each deleted from the device once the server has it.
+ * A photo the server refuses keeps its reason and is skipped; no answer stops, to retry later.
+ * When none is left, the draft is deleted.
+ */
+async function sendPhotos(
+  draft: LocalDraft,
+  saved: NonNullable<LocalDraft['saved']>,
+  api: UploadApi,
+  recipe: RecipeOut | null,
+): Promise<UploadOutcome> {
+  let latest = recipe;
+  let revision = saved.revision;
+  for (const photo of await listDraftPhotos(draft.id)) {
+    if (photo.problem) continue;
+    const file = new Blob([photo.bytes], { type: photo.type });
+    try {
+      if (photo.target.kind === 'recipe') {
+        latest = await api.putPhoto(saved.recipeId, file, revision);
+      } else {
+        const stepId = saved.stepIds[photo.target.stepKey];
+        // Its step was removed from the form, as the editor warned: the photo goes with it.
+        if (stepId === undefined) {
+          await deleteDraftPhoto(photo.id);
+          continue;
+        }
+        latest = await api.addStepPhoto(saved.recipeId, stepId, file, photo.caption);
+      }
+      revision = latest.revision;
+      await deleteDraftPhoto(photo.id);
+    } catch (error) {
+      if (failure(error).status === undefined) break;
+      await putDraftPhoto({ ...photo, problem: photoProblem(error) });
+    }
+  }
+  const left = await listDraftPhotos(draft.id);
+  if (left.length === 0) {
+    await deleteDraft(draft.id);
+    return { kind: 'sent', recipe: latest ?? (await api.get(saved.recipeId)) };
+  }
+  return keep(draft, { state: 'photos_pending', saved: { ...saved, revision } });
+}
+
+function photoProblem(error: unknown): string {
+  if (revisionConflict(error) !== null) {
+    return 'The recipe was saved elsewhere meanwhile, so this photo was not set over it.';
+  }
+  return photoErrorText('upload', error);
+}
+
+/** A draft's photos the server refused, with why. */
+export function refusedPhotos(photos: DraftPhoto[]): DraftPhoto[] {
+  return photos.filter((photo) => Boolean(photo.problem));
 }
 
 /** The server's recipe a draft in conflict met. */

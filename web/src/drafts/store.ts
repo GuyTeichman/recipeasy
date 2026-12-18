@@ -47,11 +47,19 @@ export interface LocalDraft {
   problem: DraftProblem | null;
   /** After "Edit on top" of a conflict: the cook's own changes, to copy in by hand. */
   yours?: FieldChange[];
+  /**
+   * Once the recipe is saved and photos are still to go (state `photos_pending`): where they go.
+   * The recipe's revision after the last write of this upload, and each form step's stored id.
+   */
+  saved?: { recipeId: string; title: string; revision: number; stepIds: Record<string, string> };
   createdAt: string;
   updatedAt: string;
 }
 
-/** A photo waiting in a draft (PR D of #106 fills this store). */
+/** The most a photo may weigh: the server refuses more (MAX_PHOTO_BYTES on the backend). */
+export const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
+
+/** A photo waiting in a draft, uploaded after the recipe is saved. */
 export interface DraftPhoto {
   id: string;
   draftId: string;
@@ -65,6 +73,8 @@ export interface DraftPhoto {
   bytes: ArrayBuffer;
   /** Its media type, as the picker gave it. */
   type: string;
+  /** Why the server refused it, once it has; a refused photo is not sent again. */
+  problem?: string | null;
 }
 
 interface DraftsSchema extends DBSchema {
@@ -154,6 +164,24 @@ export async function deleteDraft(id: string): Promise<void> {
     tx.objectStore('drafts').delete(id),
     tx.done,
   ]);
+  changed();
+}
+
+/** A draft's photos: the recipe's first, then each step's, in the order they were added. */
+export async function listDraftPhotos(draftId: string): Promise<DraftPhoto[]> {
+  const all = await (await database()).getAllFromIndex('draft_photos', 'draftId', draftId);
+  const rank = (photo: DraftPhoto) => (photo.target.kind === 'recipe' ? 0 : 1);
+  return all.sort((a, b) => rank(a) - rank(b) || a.position - b.position);
+}
+
+/** Store a photo of a draft (replacing the one with its id). */
+export async function putDraftPhoto(photo: DraftPhoto): Promise<void> {
+  await (await database()).put('draft_photos', photo);
+  changed();
+}
+
+export async function deleteDraftPhoto(id: string): Promise<void> {
+  await (await database()).delete('draft_photos', id);
   changed();
 }
 

@@ -13,10 +13,24 @@ import { RecipeForm } from '../recipe-form/RecipeForm';
 import { useCatalogue } from '../recipe-form/useCatalogue';
 import { editorOpened } from '../offline/update';
 import { SubRecipeVariantSelect } from '../variant/SubRecipeVariantSelect';
-import { isBlank } from './start';
-import { deleteDraft, DRAFT_FORMAT, getDraft, type LocalDraft, putDraft } from './store';
+import { DraftRecipePhoto, DraftStepPhotos } from './DraftPhotos';
+import { isBlank, useDraftPhotos } from './start';
+import {
+  deleteDraft,
+  DRAFT_FORMAT,
+  type DraftPhoto,
+  getDraft,
+  type LocalDraft,
+  putDraft,
+} from './store';
 
 const NO_UNITS: UnitOut[] = [];
+const NO_PHOTOS: DraftPhoto[] = [];
+
+const removeStepQuestion = (stepNumber: number, photos: number) =>
+  `Remove step ${stepNumber}? ${
+    photos === 1 ? 'Its photo is' : `Its ${photos} photos are`
+  } deleted from this device with it.`;
 /** How long typing pauses before the draft is written to the device. */
 export const DRAFT_SAVE_DELAY_MS = 500;
 
@@ -74,6 +88,19 @@ export function DraftEditPage() {
       </>
     );
   }
+  if (found.state === 'photos_pending' && found.saved !== undefined) {
+    // The recipe is on the server now: it is edited there, and only its photos wait here.
+    return (
+      <>
+        <h1>{found.saved.title}</h1>
+        <p>
+          Saved to the server; some of its photos are still on this device.{' '}
+          <Link to={`/recipes/${found.saved.recipeId}`}>Open the recipe</Link> ·{' '}
+          <Link to="/drafts">All drafts</Link>
+        </p>
+      </>
+    );
+  }
   return <DraftEditor key={found.id} draft={found} />;
 }
 
@@ -82,6 +109,7 @@ function DraftEditor({ draft }: { draft: LocalDraft }) {
   const units = useListUnits({ query: { staleTime: Infinity } });
   const catalogue = useCatalogue(draft.recipeId ?? undefined);
   const initialErrors = useMemo(() => refusedErrors(draft), [draft]);
+  const photos = useDraftPhotos(draft.id) ?? NO_PHOTOS;
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const [writeFailed, setWriteFailed] = useState(false);
   // The form as last typed, and whether it is written yet.
@@ -168,10 +196,7 @@ function DraftEditor({ draft }: { draft: LocalDraft }) {
             : ''}
       </p>
       {draft.yours && <YourChangesNote changes={draft.yours} />}
-      <section className="form-section photo-editor">
-        <h2>Photos</h2>
-        <p className="muted">Add photos once the draft is uploaded.</p>
-      </section>
+      <DraftRecipePhoto draftId={draft.id} photos={photos} />
       <RecipeForm
         initial={draft.form}
         units={units.data ?? NO_UNITS}
@@ -181,6 +206,20 @@ function DraftEditor({ draft }: { draft: LocalDraft }) {
         unchecked
         initialErrors={initialErrors}
         onDraftChange={changed}
+        stepPhotos={(step, stepNumber) => (
+          <DraftStepPhotos
+            draftId={draft.id}
+            stepKey={step.key}
+            stepNumber={stepNumber}
+            photos={photos}
+          />
+        )}
+        confirmRemoveStep={(step, stepNumber) => {
+          const count = photos.filter(
+            (photo) => photo.target.kind === 'step' && photo.target.stepKey === step.key,
+          ).length;
+          return count === 0 || window.confirm(removeStepQuestion(stepNumber, count));
+        }}
         subRecipeVariant={(line, label, onChange) => (
           <SubRecipeVariantSelect line={line} label={label} onChange={onChange} />
         )}
