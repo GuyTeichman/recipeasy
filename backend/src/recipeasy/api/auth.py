@@ -73,8 +73,12 @@ class Principal:
     session: Session | None
 
 
-def _now(request: Request) -> datetime:
+def now_of(request: Request) -> datetime:
+    """The app's clock (tests move it)."""
     return request.app.state.clock()
+
+
+_now = now_of
 
 
 def auth_required(request: Request, conn: sqlite3.Connection) -> bool:
@@ -235,7 +239,8 @@ PASSWORD_CHECK_WAIT_S = 5.0
 
 
 @contextmanager
-def _password_check(request: Request) -> Iterator[None]:
+def password_check(request: Request) -> Iterator[None]:
+    """Hold one of the few slots for an argon2 check, or answer 429 when none frees up soon."""
     checks = request.app.state.password_checks
     if not checks.acquire(timeout=PASSWORD_CHECK_WAIT_S):
         raise AccessDenied(
@@ -266,7 +271,7 @@ def sign_in(request: Request, response: Response, conn: Connection, body: SignIn
     _check_limit(request, keys)
     limiter = request.app.state.sign_in_limiter
     user = users.user_by_username(conn, body.username) if auth_required(request, conn) else None
-    with _password_check(request):
+    with password_check(request):
         if user is None:
             verified = passwords.verify_dummy(body.password)
         else:
@@ -336,7 +341,7 @@ def change_password(
     user = principal.user
     keys = (f'user:{name_key(user.username)}', _client_key(request))
     _check_limit(request, keys)
-    with _password_check(request):
+    with password_check(request):
         if not passwords.verify_password(user.password_hash, body.current):
             request.app.state.sign_in_limiter.record_failure(keys)
             raise InvalidFieldError(('current',), 'That is not your current password.')

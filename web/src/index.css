@@ -2910,6 +2910,52 @@ h3 {
   flex-wrap: wrap;
 }
 
+/* The owner's accounts (#47). */
+.account-list {
+  list-style: none;
+  padding: 0;
+  margin: 1rem 0;
+  display: grid;
+  gap: 0.75rem;
+}
+.account-row {
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: #fff;
+}
+.account-who p {
+  margin: 0.25rem 0 0;
+}
+.account-role,
+.account-disabled {
+  margin-left: 0.5rem;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.875rem;
+  background: var(--paper);
+}
+.account-disabled {
+  color: #fff;
+  background: var(--muted);
+}
+.account-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.75rem 0 0;
+}
+.account-form button.danger {
+  border-color: #9b2c1f;
+  color: #9b2c1f;
+}
+.account-reset {
+  margin-top: 0.75rem;
+  display: grid;
+  gap: 0.5rem;
+  max-width: 24rem;
+}
+
 /* The app's screens, kept mounted behind the sign-in page when a session ends (#47): no box of its own. */
 .kept-screens:not([hidden]) {
   display: contents;

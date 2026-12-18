@@ -18,8 +18,8 @@ from recipeasy.main import create_app
 PUBLIC = {('POST', '/api/session'), ('GET', '/api/session'), ('GET', '/api/health')}
 # Writes a reader may make: their own session, and a shopping list, which is a read sent as a POST.
 READER_WRITES = {('DELETE', '/api/session'), ('PUT', '/api/session/password'), ('POST', '/api/shopping-list')}
-# Reads only an owner may make: the export, the backups, and imports (their drafts and untrusted originals).
-OWNER_READS = re.compile(r'^/api/(export|backup/status|imports)(/|$)')
+# Reads only an owner may make: the export, the backups, imports (their drafts and untrusted originals), accounts.
+OWNER_READS = re.compile(r'^/api/(export|backup/status|imports|users)(/|$)')
 MARKERS = {auth.require_owner: 'owner', auth.require_reader: 'reader', auth.public: 'public'}
 
 

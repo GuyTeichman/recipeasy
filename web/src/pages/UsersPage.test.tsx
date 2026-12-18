@@ -1,0 +1,166 @@
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import { setSession } from '../auth/session';
+import { fakeApi } from '../test/fakeApi';
+import { renderApp } from '../test/render';
+
+// Invented accounts.
+const DANA = { id: 'u-dana', username: 'Dana', role: 'owner' as const };
+const EZRA = { id: 'u-ezra', username: 'Ezra', role: 'reader' as const };
+const NOW = new Date().toISOString();
+const ACCOUNTS = [
+  {
+    ...DANA,
+    disabled: false,
+    created_at: NOW,
+    sessions: 2,
+    last_seen_at: NOW,
+    is_you: true,
+  },
+  { ...EZRA, disabled: false, created_at: NOW, sessions: 0, last_seen_at: null, is_you: false },
+];
+
+const signedIn = (user: typeof DANA | typeof EZRA) =>
+  setSession({ auth_required: true, user, csrf_token: 'token' });
+
+const row = async (name: string) =>
+  (await screen.findByText(name, { selector: 'strong' })).closest('li') as HTMLElement;
+
+describe('the Users page (#47)', () => {
+  it('lists every account with its role and devices', async () => {
+    signedIn(DANA);
+    fakeApi({ 'GET /api/users': () => [200, ACCOUNTS] });
+    renderApp('/users');
+    const dana = await row('Dana');
+    expect(dana).toHaveTextContent('(you)');
+    expect(dana).toHaveTextContent('Owner');
+    expect(dana).toHaveTextContent('Signed in on 2 devices, last used today');
+    expect(await row('Ezra')).toHaveTextContent('ReaderNot signed in anywhere');
+  });
+
+  it('creates an account and shows it', async () => {
+    signedIn(DANA);
+    let accounts = ACCOUNTS;
+    const calls = fakeApi({
+      'GET /api/users': () => [200, accounts],
+      'POST /api/users': (body) => {
+        const created = {
+          id: 'u-noa',
+          username: 'Noa',
+          role: 'reader',
+          disabled: false,
+          created_at: NOW,
+          sessions: 0,
+          last_seen_at: null,
+          is_you: false,
+        };
+        accounts = [...accounts, created as (typeof ACCOUNTS)[number]];
+        expect(body).toEqual({ username: 'Noa', password: 'noa reading password', role: 'reader' });
+        return [201, created];
+      },
+    });
+    renderApp('/users');
+    const form = await screen.findByRole('form', { name: 'New account' });
+    fireEvent.change(within(form).getByLabelText('Username'), { target: { value: 'Noa' } });
+    fireEvent.change(within(form).getByLabelText(/^Password/), {
+      target: { value: 'noa reading password' },
+    });
+    fireEvent.click(within(form).getByRole('button', { name: 'Create account' }));
+    expect(await row('Noa')).toHaveTextContent('Reader');
+    expect(screen.getByText('Created Noa.')).toBeInTheDocument();
+    expect(within(form).getByLabelText('Username')).toHaveValue('');
+    expect(calls.find((c) => c.method === 'POST')).toBeDefined();
+  });
+
+  it("shows the server's reason a change is refused", async () => {
+    signedIn(DANA);
+    fakeApi({
+      'GET /api/users': () => [200, ACCOUNTS],
+      'PATCH /api/users/u-dana': () => [
+        409,
+        { detail: 'This is the only owner: make another account an owner first.' },
+      ],
+    });
+    renderApp('/users');
+    const dana = await row('Dana');
+    fireEvent.click(within(dana).getByRole('button', { name: 'Make reader' }));
+    expect(await within(dana).findByRole('alert')).toHaveTextContent('only owner');
+  });
+
+  it('changes a role, disables, and resets a password', async () => {
+    signedIn(DANA);
+    const calls = fakeApi({
+      'GET /api/users': () => [200, ACCOUNTS],
+      'PATCH /api/users/u-ezra': () => [200, ACCOUNTS[1]],
+    });
+    renderApp('/users');
+    const ezra = await row('Ezra');
+    fireEvent.click(within(ezra).getByRole('button', { name: 'Make owner' }));
+    await waitFor(() =>
+      expect(within(ezra).getByRole('button', { name: 'Disable' })).toBeEnabled(),
+    );
+    fireEvent.click(within(ezra).getByRole('button', { name: 'Disable' }));
+    await waitFor(() =>
+      expect(within(ezra).getByRole('button', { name: 'Reset password' })).toBeEnabled(),
+    );
+    fireEvent.click(within(ezra).getByRole('button', { name: 'Reset password' }));
+    fireEvent.change(within(ezra).getByLabelText('New password for Ezra'), {
+      target: { value: 'a password reset by dana' },
+    });
+    fireEvent.click(within(ezra).getByRole('button', { name: /Set it and sign Ezra out/ }));
+    await waitFor(() =>
+      expect(within(ezra).queryByLabelText('New password for Ezra')).not.toBeInTheDocument(),
+    );
+    expect(calls.filter((c) => c.method === 'PATCH').map((c) => c.body)).toEqual([
+      { role: 'owner' },
+      { disabled: true },
+      { password: 'a password reset by dana' },
+    ]);
+  });
+
+  it('deletes an account only after asking', async () => {
+    signedIn(DANA);
+    const calls = fakeApi({
+      'GET /api/users': () => [200, ACCOUNTS],
+      'DELETE /api/users/u-ezra': () => [204, null],
+    });
+    const confirm = vi
+      .spyOn(window, 'confirm')
+      .mockReturnValueOnce(false)
+      .mockReturnValueOnce(true);
+    renderApp('/users');
+    const ezra = await row('Ezra');
+    fireEvent.click(within(ezra).getByRole('button', { name: 'Delete' }));
+    expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
+    fireEvent.click(within(ezra).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'DELETE')).toBe(true));
+    expect(confirm).toHaveBeenCalledTimes(2);
+    confirm.mockRestore();
+  });
+
+  it('is for owners only, and linked from an owner’s Settings', async () => {
+    signedIn(EZRA);
+    const calls = fakeApi({});
+    renderApp('/users');
+    expect(await screen.findByRole('heading', { name: 'For owners only' })).toBeInTheDocument();
+    expect(calls.some((c) => c.path === '/api/users')).toBe(false);
+  });
+});
+
+describe('changing your own account', () => {
+  it('asks the server who you are now', async () => {
+    signedIn(DANA);
+    const calls = fakeApi({
+      'GET /api/users': () => [200, ACCOUNTS],
+      'PATCH /api/users/u-dana': () => [200, { ...ACCOUNTS[0], role: 'reader' }],
+      'GET /api/session': () => [
+        200,
+        { auth_required: true, user: { ...DANA, role: 'reader' }, csrf_token: 'token' },
+      ],
+    });
+    renderApp('/users');
+    fireEvent.click(within(await row('Dana')).getByRole('button', { name: 'Make reader' }));
+    expect(await screen.findByRole('heading', { name: 'For owners only' })).toBeInTheDocument();
+    expect(calls.some((c) => c.path === '/api/session')).toBe(true);
+  });
+});

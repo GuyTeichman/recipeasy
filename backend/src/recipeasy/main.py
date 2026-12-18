@@ -15,6 +15,7 @@ from recipeasy.api import backup as backup_api
 from recipeasy.api import export as export_api
 from recipeasy.api import imports as imports_api
 from recipeasy.api import settings as settings_api
+from recipeasy.api import users as users_api
 from recipeasy.api.errors import install_error_handlers, reject_lone_surrogates
 from recipeasy.auth.ratelimit import SignInLimiter
 from recipeasy.backup import BackupScheduler, BackupService
@@ -104,6 +105,7 @@ def create_app(data_dir: Path | None = None, *, schedule_backups: bool = True) -
         return {'status': 'ok'}
 
     app.include_router(auth.router)
+    app.include_router(users_api.router)
     app.include_router(catalogue.router)
     app.include_router(recipes.router)
     app.include_router(recipe_view.router)

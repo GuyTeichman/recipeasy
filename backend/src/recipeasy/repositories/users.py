@@ -15,7 +15,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 from recipeasy import db
-from recipeasy.domain.errors import InvalidFieldError, NameTakenError
+from recipeasy.domain.errors import ConflictError, InvalidFieldError, NameTakenError, NotFoundError
 from recipeasy.domain.names import name_key
 
 Role = Literal['owner', 'reader']
@@ -38,6 +38,19 @@ class User:
     disabled: bool
     password_hash: str
     created_at: str
+
+
+class LastOwnerError(ConflictError):
+    """The change would leave no enabled owner, and nobody could manage the app from the web again."""
+
+
+@dataclass(frozen=True)
+class Activity:
+    """An account with its live sessions, for the owner's Users page."""
+
+    user: User
+    sessions: int
+    last_seen_at: str | None
 
 
 @dataclass(frozen=True)
@@ -216,3 +229,74 @@ def delete_session(conn: sqlite3.Connection, token: str) -> None:
 def purge_expired(conn: sqlite3.Connection, *, now: datetime) -> int:
     """Delete the sessions past their end; return how many."""
     return conn.execute('DELETE FROM user_session WHERE expires_at <= ?', (_iso(now),)).rowcount
+
+
+def list_activity(conn: sqlite3.Connection, *, now: datetime) -> list[Activity]:
+    """Every account, by name key, with how many live sessions it has and when one was last used."""
+    rows = conn.execute(
+        f'SELECT {", ".join("u." + c for c in _USER_COLUMNS.split(", "))}, '
+        'count(s.token_hash) AS sessions, max(s.last_seen_at) AS last_seen '
+        'FROM app_user u LEFT JOIN user_session s ON s.user_id = u.id AND s.expires_at > ? '
+        'GROUP BY u.id ORDER BY u.username_key',
+        (_iso(now),),
+    ).fetchall()
+    return [Activity(user=_user(row), sessions=row['sessions'], last_seen_at=row['last_seen']) for row in rows]
+
+
+def _check_owners_left(conn: sqlite3.Connection, user_id: str) -> None:
+    """Refuse when no enabled owner but `user_id` would be left; call inside the change's transaction."""
+    others = conn.execute(
+        "SELECT count(*) FROM app_user WHERE role = 'owner' AND disabled = 0 AND id <> ?", (user_id,)
+    ).fetchone()[0]
+    if others == 0:
+        raise LastOwnerError('This is the only owner: make another account an owner first.')
+
+
+def update_user(
+    conn: sqlite3.Connection,
+    user_id: str,
+    *,
+    now: datetime,
+    role: Role | None = None,
+    disabled: bool | None = None,
+    password_hash: str | None = None,
+    keep_token: str | None = None,
+) -> User:
+    """Change an account's role, disable or enable it, or reset its password (ending its sessions).
+
+    Disabling and a reset end every session of the account (but `keep_token`'s, an owner resetting their own);
+    a role change applies from its next request. The last enabled owner can be neither demoted nor disabled.
+    """
+    if role is not None and role not in ROLES:
+        raise InvalidFieldError(('role',), f'A role is one of {", ".join(ROLES)}.')
+    with db.transaction(conn):
+        user = user_by_id(conn, user_id)
+        if user is None:
+            raise NotFoundError(f'No account with id {user_id}.')
+        stays_owner = (role or user.role) == 'owner' and not (user.disabled if disabled is None else disabled)
+        if user.role == 'owner' and not user.disabled and not stays_owner:
+            _check_owners_left(conn, user_id)
+        if role is not None:
+            conn.execute('UPDATE app_user SET role = ?, updated_at = ? WHERE id = ?', (role, _iso(now), user_id))
+        if disabled is not None:
+            conn.execute(
+                'UPDATE app_user SET disabled = ?, updated_at = ? WHERE id = ?', (int(disabled), _iso(now), user_id)
+            )
+            if disabled:
+                conn.execute('DELETE FROM user_session WHERE user_id = ?', (user_id,))
+        if password_hash is not None:
+            set_password(conn, user_id, password_hash, keep_token=keep_token, now=now)
+    updated = user_by_id(conn, user_id)
+    assert updated is not None
+    return updated
+
+
+def delete_user(conn: sqlite3.Connection, user_id: str) -> None:
+    """Delete an account and its sessions; the last enabled owner can't be deleted."""
+    with db.transaction(conn):
+        user = user_by_id(conn, user_id)
+        if user is None:
+            raise NotFoundError(f'No account with id {user_id}.')
+        if user.role == 'owner' and not user.disabled:
+            _check_owners_left(conn, user_id)
+        conn.execute('DELETE FROM app_user WHERE id = ?', (user_id,))

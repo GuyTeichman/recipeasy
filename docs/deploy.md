@@ -225,7 +225,10 @@ from its next request on, every page asks you to sign in. Open the app and sign 
 the PC (<http://127.0.0.1:8321>) and on the phone (`https://<machine>.<tailnet>.ts.net`). Start-up's log line says
 which mode is on ("Sign-in required: 1 account(s)", or "No accounts").
 
-**More accounts:** an owner adds them on the app's Users page, or on the terminal:
+**More accounts:** an owner adds them on the app's Users page (Settings → Accounts → Manage accounts), which also
+changes roles, disables an account, resets a forgotten password and shows which accounts are signed in where. A
+lost phone: disable its account or reset its password there, and every device of that account is signed out at once.
+The same on the terminal:
 
 ```
 uv run --no-dev recipeasy-user add <name> --role reader    # reads, searches, shopping lists; changes nothing

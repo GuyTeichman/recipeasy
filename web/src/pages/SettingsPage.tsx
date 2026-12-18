@@ -42,6 +42,18 @@ export function SettingsPage() {
 function OwnerSettings() {
   return (
     <>
+      <section aria-labelledby="accounts-heading" className="settings-section">
+        <h2 id="accounts-heading">Accounts</h2>
+        <p className="muted">
+          Who can sign in, and whether they can change things: add accounts, reset a forgotten
+          password, sign someone out everywhere.
+        </p>
+        <p>
+          <EditLink to="/users" className="button-link">
+            Manage accounts
+          </EditLink>
+        </p>
+      </section>
       <KitchenRegion />
       <section aria-labelledby="catalogue-heading" className="settings-section">
         <h2 id="catalogue-heading">Categories and tags</h2>

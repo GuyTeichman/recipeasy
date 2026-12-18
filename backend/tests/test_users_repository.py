@@ -6,8 +6,9 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from recipeasy.auth import passwords
-from recipeasy.domain.errors import InvalidFieldError, NameTakenError
+from recipeasy.domain.errors import InvalidFieldError, NameTakenError, NotFoundError
 from recipeasy.repositories import users
+from recipeasy.repositories.users import LastOwnerError
 
 T0 = datetime(2026, 12, 1, 8, 0, tzinfo=UTC)
 PASSWORD = 'a long kitchen password'
@@ -147,3 +148,76 @@ def test_a_long_user_agent_is_cut_to_300_characters(conn):
     dana = make_user(conn)
     users.create_session(conn, dana.id, now=T0, user_agent='x' * 1000)
     assert len(conn.execute('SELECT user_agent FROM user_session').fetchone()[0]) == 300
+
+
+# ---- managing accounts (#47, PR C) ----
+
+
+def test_activity_counts_live_sessions_and_the_last_use(conn):
+    dana, ezra = make_user(conn, 'Dana'), make_user(conn, 'Ezra', role='reader')
+    users.create_session(conn, dana.id, now=T0, user_agent=None)
+    users.create_session(conn, dana.id, now=T0 + timedelta(days=3), user_agent=None)
+    users.create_session(conn, dana.id, now=T0 - timedelta(days=40), user_agent=None)  # expired by T0+3d
+    rows = {a.user.username: a for a in users.list_activity(conn, now=T0 + timedelta(days=3))}
+    assert (rows['Dana'].sessions, rows['Dana'].last_seen_at) == (2, '2026-12-04T08:00:00.000Z')
+    assert (rows['Ezra'].sessions, rows['Ezra'].last_seen_at) == (0, None)
+    assert rows['Ezra'].user == ezra
+
+
+def test_changing_a_role_keeps_sessions_and_takes_effect_at_once(conn):
+    make_user(conn, 'Dana')
+    ezra = make_user(conn, 'Ezra', role='reader')
+    token, _ = users.create_session(conn, ezra.id, now=T0, user_agent=None)
+    users.update_user(conn, ezra.id, role='owner', now=T0)
+    assert users.session_for(conn, token, now=T0).user.role == 'owner'
+
+
+def test_disabling_or_resetting_ends_every_session(conn):
+    make_user(conn, 'Dana')
+    ezra = make_user(conn, 'Ezra', role='reader')
+    token, _ = users.create_session(conn, ezra.id, now=T0, user_agent=None)
+    users.update_user(conn, ezra.id, disabled=True, now=T0)
+    assert users.user_by_id(conn, ezra.id).disabled
+    assert conn.execute('SELECT count(*) FROM user_session').fetchone()[0] == 0
+    users.update_user(conn, ezra.id, disabled=False, now=T0)
+    token, _ = users.create_session(conn, ezra.id, now=T0, user_agent=None)
+    users.update_user(conn, ezra.id, password_hash=passwords.hash_password('a reset password'), now=T0)
+    assert users.session_for(conn, token, now=T0) is None
+    assert passwords.verify_password(users.user_by_id(conn, ezra.id).password_hash, 'a reset password')
+
+
+@pytest.mark.parametrize(
+    'change', [{'role': 'reader'}, {'disabled': True}, 'delete'], ids=['demote', 'disable', 'delete']
+)
+def test_the_last_owner_cannot_be_demoted_disabled_or_deleted(conn, change):
+    dana = make_user(conn, 'Dana')
+    make_user(conn, 'Ezra', role='reader')
+    with pytest.raises(LastOwnerError):
+        if change == 'delete':
+            users.delete_user(conn, dana.id)
+        else:
+            users.update_user(conn, dana.id, now=T0, **change)
+    assert users.user_by_id(conn, dana.id) == dana
+
+
+def test_a_disabled_owner_does_not_count_as_another_owner(conn):
+    dana = make_user(conn, 'Dana')
+    noa = make_user(conn, 'Noa')
+    users.update_user(conn, noa.id, disabled=True, now=T0)
+    with pytest.raises(LastOwnerError):
+        users.delete_user(conn, dana.id)
+
+
+def test_with_another_owner_any_owner_may_go(conn):
+    dana, noa = make_user(conn, 'Dana'), make_user(conn, 'Noa')
+    users.update_user(conn, dana.id, role='reader', now=T0)
+    users.delete_user(conn, dana.id)
+    assert [u.username for u in users.list_users(conn)] == ['Noa']
+    assert noa.role == 'owner'
+
+
+def test_an_unknown_account_is_not_found(conn):
+    with pytest.raises(NotFoundError):
+        users.update_user(conn, '00000000-0000-4000-8000-000000000000', role='reader', now=T0)
+    with pytest.raises(NotFoundError):
+        users.delete_user(conn, '00000000-0000-4000-8000-000000000000')
