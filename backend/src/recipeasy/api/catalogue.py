@@ -1,6 +1,7 @@
 """REST endpoints for the ingredient catalogue: ingredients and ingredient categories."""
 
 import uuid
+from dataclasses import replace
 from typing import Annotated
 
 from fastapi import APIRouter, Query, Response
@@ -263,7 +264,12 @@ def get_ingredient(conn: Connection, ingredient_id: str) -> IngredientOut:
 @router.put('/ingredients/{ingredient_id}', tags=['ingredients'], responses=NOT_FOUND | CONFLICT)
 def update_ingredient(conn: Connection, ingredient_id: str, body: IngredientReplace) -> IngredientOut:
     """Replace an ingredient with the full body; every field is required, and an omitted flag key is unknown."""
-    return IngredientOut.from_domain(repo.update_ingredient(conn, body.to_domain(ingredient_id)))
+    ingredient = body.to_domain(ingredient_id)
+    if body.measured_as is None and body.display_as_count is False:
+        # A client from before #169 says only "not counted": a poured ingredient it saves stays poured.
+        if repo.get_ingredient(conn, ingredient_id).measured_as is MeasuredAs.POUR:
+            ingredient = replace(ingredient, measured_as=MeasuredAs.POUR)
+    return IngredientOut.from_domain(repo.update_ingredient(conn, ingredient))
 
 
 @router.delete('/ingredients/{ingredient_id}', status_code=204, tags=['ingredients'], responses=NOT_FOUND | CONFLICT)
