@@ -19,12 +19,15 @@ function pluralWord(word: string): string {
   const letters = [...word].filter((ch) => /\p{L}/u.test(ch));
   if (letters.length === 0 || !letters.every((ch) => /\p{Script=Latin}/u.test(ch))) return word;
   const lower = word.toLowerCase();
+  // A word in capitals ("UHT") takes its ending in capitals, as on the server.
+  const caps = word.length > 1 && word === word.toUpperCase();
+  const cased = (ending: string) => (caps ? ending.toUpperCase() : ending);
   const irregular = IRREGULAR[lower];
-  if (irregular !== undefined) return word[0] + irregular.slice(1);
+  if (irregular !== undefined) return caps ? irregular.toUpperCase() : word[0] + irregular.slice(1);
   if (lower.endsWith('s')) return word;
-  if (/[^aeiou]y$/.test(lower)) return `${word.slice(0, -1)}ies`;
-  if (/(x|z|ch|sh)$/.test(lower)) return `${word}es`;
-  return `${word}s`;
+  if (/[^aeiou]y$/.test(lower)) return word.slice(0, -1) + cased('ies');
+  if (/(x|z|ch|sh)$/.test(lower)) return word + cased('es');
+  return word + cased('s');
 }
 
 /** The name as a line shows it: a plain sentence-case first word, with no later capital, starts lower case. */

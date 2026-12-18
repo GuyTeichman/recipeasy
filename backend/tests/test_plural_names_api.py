@@ -240,3 +240,21 @@ def test_step_portions_name_their_input_as_its_line_does(client):
         ('½', 'test jam'),
         ('1', 'egg'),
     ]
+
+
+def test_a_fraction_of_a_line_typed_in_its_own_noun_keeps_the_noun_in_its_amount(client):
+    # "½ of eggs (≈ 3 eggs)": the bracket is an amount on its own, so it keeps its unit's word.
+    egg = seeded(client, 'Egg')
+    body = post(
+        client,
+        '/api/recipes',
+        {
+            'title': 'Sample frittata',
+            'region': 'us',
+            'lines': [{'ingredient_id': egg['id'], 'quantity': 6, 'unit': 'egg'}],
+            'steps': [{'text': 'Beat half the eggs.', 'input_lines': [0], 'portions': [{'line': 0, 'text': '½'}]}],
+        },
+    )
+    shown = view(client, body['id'], units='as_entered')
+    portion = shown['steps'][0]['portions'][shown['lines'][0]['id']]
+    assert (portion['text'], portion['display_name'], portion['amount_text']) == ('½', 'eggs', '3 eggs')

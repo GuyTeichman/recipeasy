@@ -17,6 +17,8 @@ describe('pluralByRule', () => {
     ['Walnuts', 'walnuts'],
     ['Granny Smith apple', 'Granny Smith apples'],
     ['UHT milk', 'UHT milks'],
+    ['BERRY', 'BERRIES'],
+    ['LEAF', 'LEAVES'],
     ['ביצה', 'ביצה'],
   ])('%s → %s', (name, expected) => {
     expect(pluralByRule(name)).toBe(expected);

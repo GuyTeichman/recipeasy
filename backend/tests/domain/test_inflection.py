@@ -28,6 +28,8 @@ from recipeasy.domain.inflection import IRREGULAR_PLURALS, counted_name, line_na
         ('Walnuts', 'Walnuts'),  # already ends in s
         ('oats', 'oats'),
         ('Leaf', 'Leaves'),  # a capital stays a capital
+        ('LEAF', 'LEAVES'),
+        ('BERRY', 'BERRIES'),
         ('ביצה', 'ביצה'),  # not Latin script: never inflected
         ('', ''),
     ],

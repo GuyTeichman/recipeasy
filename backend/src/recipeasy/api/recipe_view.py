@@ -419,7 +419,9 @@ def _portion_view(
     """
     share = None if line is None else portion_share(line, portion)
     found = None if share is None else ingredient(share.ingredient_id)
-    amount, _, count = (None, None, None) if share is None else _amount(share, units, found, region)
+    # An amount is followed by its name; a fraction's amount stands alone in brackets, so it keeps its unit's word.
+    named = portion.kind == 'amount'
+    amount, _, count = (None, None, None) if share is None else _amount(share, units, found, region, named=named)
     if portion.kind == 'amount':
         name = _display_name(share, found, None, count) if share is not None else None
         return PortionView(kind='amount', value=portion.value, text=amount or '', display_name=name, amount_text=None)
@@ -433,13 +435,18 @@ def _portion_view(
 
 
 def _amount(
-    line: IngredientLine, units: DisplayPreference, ingredient: Ingredient | None, region: Region | None
+    line: IngredientLine,
+    units: DisplayPreference,
+    ingredient: Ingredient | None,
+    region: Region | None,
+    *,
+    named: bool = True,
 ) -> tuple[str | None, DisplayNote | None, float | None]:
     """The line's amount as shown in `units`, why it is not in them if it is not, and the count its name follows.
 
     The amount is None if unmeasured. The count is set only when the name follows the amount directly
-    (`name_follows_count`): the amount is then the number alone. `region` is the region of the recipe the
-    line is in: a sub-recipe's lines are weighed in its own.
+    (`name_follows_count`) and `named` says the name will follow: the amount is then the number alone.
+    `region` is the region of the recipe the line is in: a sub-recipe's lines are weighed in its own.
     """
     density = ingredient.density_g_per_ml if ingredient is not None else None
     weight = ingredient.weight_per_item(line.item_size, region) if ingredient is not None else None
@@ -451,8 +458,8 @@ def _amount(
         return f'{line.quantity_text or _number(line.quantity)} {line.unit}', None, None
     if shown is None:
         return None, None, None
-    named = None if ingredient is None else name_follows_count(shown, ingredient.name)
-    return (shown.text, shown.note, None) if named is None else (named[0].text, shown.note, named[1])
+    follows = None if ingredient is None or not named else name_follows_count(shown, ingredient.name)
+    return (shown.text, shown.note, None) if follows is None else (follows[0].text, shown.note, follows[1])
 
 
 def _line_amount(
