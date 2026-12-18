@@ -402,6 +402,7 @@ def _ingredient(doc: export_format.IngredientDoc) -> Ingredient:
         flags={key: value == 'yes' for key, value in doc.flags.items()},
         leavening=doc.leavening,
         display_as_count=doc.display_as_count,
+        plural_name=doc.plural_name,
     )
 
 

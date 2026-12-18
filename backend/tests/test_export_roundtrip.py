@@ -112,6 +112,7 @@ def test_the_export_holds_the_library_by_value(source):
         'default_item_size': None,
         'leavening': False,
         'display_as_count': False,
+        'plural_name': None,  # none given: read by rule
         'aliases': ['spice X'],
         'flags': {'gluten': 'no', 'tree_nut': 'yes'},
         'item_weights': [
@@ -376,3 +377,34 @@ def test_normalised_quantities_come_out_as_exported(source, target):
                     photo['path'] = 'photo'
         assert len(names) == 2
     assert again == before
+
+
+# ---- plural names (#124) ----
+
+
+def test_a_stored_plural_goes_out_and_comes_back(tmp_path):
+    # "Loaf of bread" is one the English rules get wrong, so the cook stores its plural; a seeded ingredient has none.
+    with TestClient(create_app(data_dir=tmp_path / 'source')) as client:
+        body = {'name': 'Loaf of bread', 'plural_name': 'loaves of bread'}
+        loaf = ok(client.post('/api/ingredients', json=body), 201)
+        picnic = ok(
+            client.post(
+                '/api/recipes',
+                json={'title': 'Picnic', 'lines': [{'ingredient_id': loaf['id'], 'quantity_text': '3', 'quantity': 3}]},
+            ),
+            201,
+        )
+        data = client.get('/api/export').content
+    doc, _ = read_export(data)
+    exported = {i['id']: i for i in doc['ingredients']}
+    assert exported[loaf['id']]['plural_name'] == 'loaves of bread'
+    assert exported[BUTTER]['plural_name'] is None  # read by rule
+
+    with TestClient(create_app(data_dir=tmp_path / 'target')) as client:
+        response = client.post('/api/export/import', files={'file': ('export.zip', data, 'application/zip')})
+        assert response.status_code == 201, response.text
+        assert ok(client.get(f'/api/ingredients/{loaf["id"]}'))['plural_name'] == 'loaves of bread'
+        assert ok(client.get(f'/api/ingredients/{BUTTER}'))['plural_name'] is None
+        # 3 is above 1, so the line takes the stored plural as typed.
+        line = ok(client.get(f'/api/recipes/{picnic["id"]}/view', params={'units': 'as_entered'}))['lines'][0]
+        assert (line['text'], line['display_name']) == ('3', 'loaves of bread')

@@ -74,6 +74,7 @@ _TIMESTAMP = r'^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,
 _INT64 = 2**63 - 1  # an SQLite INTEGER
 MAX_QUANTITY_TEXT = 200  # as the API's QuantityText: the text is read with regular expressions
 MAX_CAPTION = 300  # as the API's step photo caption
+MAX_PLURAL = 200  # as migration 0016's CHECK on ingredient.plural_name
 
 
 def _not_blank(text: str) -> str:
@@ -131,6 +132,8 @@ class IngredientDoc(_Model):
     default_item_size: Size | None = None
     leavening: bool = False
     display_as_count: bool = False
+    # The plural a counted line shows (#124); null, or left out by an export from before it: read by rule.
+    plural_name: Annotated[Name, Field(max_length=MAX_PLURAL)] | None = None
     aliases: list[Name] = Field(default_factory=list)
     flags: dict[str, Literal['yes', 'no']] = Field(default_factory=dict)  # no entry = unknown
     item_weights: list[ItemWeightDoc] = Field(default_factory=list)
@@ -417,8 +420,16 @@ class _Checks:
             names.append((('ingredients', index, 'name'), ingredient.name))
             names += [(('ingredients', index, 'aliases', a), alias) for a, alias in enumerate(ingredient.aliases)]
         self._names(names, 'ingredient name or alias')
+        # A plural is not a name of its own, but it may not be another ingredient's name or alias (as on a save).
+        owner = {name_key(name): loc[1] for loc, name in names}
         for index, ingredient in enumerate(self.doc.ingredients):
             loc = ('ingredients', index)
+            if ingredient.plural_name is not None and owner.get(name_key(ingredient.plural_name), index) != index:
+                raise invalid(
+                    (*loc, 'plural_name'),
+                    f'plural {ingredient.plural_name!r} is the name or an alias of the ingredient at '
+                    f'ingredients.{owner[name_key(ingredient.plural_name)]}',
+                )
             if ingredient.category_id is not None and ingredient.category_id not in self.categories:
                 raise invalid((*loc, 'category_id'), 'names no category in the export')
             for flag in ingredient.flags:

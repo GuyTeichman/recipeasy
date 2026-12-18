@@ -243,6 +243,7 @@ def _ingredients(conn: sqlite3.Connection) -> list[dict[str, Any]]:
             'default_item_size': row['default_item_size'],
             'leavening': bool(row['leavening']),
             'display_as_count': bool(row['display_as_count']),
+            'plural_name': row['plural_name'],
             'aliases': aliases.get(row['id'], []),
             'flags': flags.get(row['id'], {}),
             'item_weights': weights.get(row['id'], []),
