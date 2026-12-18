@@ -3829,6 +3829,17 @@
             ],
             "title": "Snapshots",
             "description": "Snapshots kept after the last success"
+          },
+          "offsite": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OffsiteStatusOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The off-site copy; null when it is off"
           }
         },
         "type": "object",
@@ -3843,7 +3854,8 @@
           "last_error",
           "files",
           "bytes",
-          "snapshots"
+          "snapshots",
+          "offsite"
         ],
         "title": "BackupStatusOut",
         "description": "How the backups are doing. Any state but `ok` is worth a banner."
@@ -6728,6 +6740,105 @@
         ],
         "title": "NewStepIn",
         "description": "A step a patch adds, with the id the app minted for it."
+      },
+      "OffsiteStatusOut": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "stale",
+              "failing"
+            ],
+            "title": "State",
+            "description": "ok; stale: no upload for 48 h (or ever); failing: the last upload failed"
+          },
+          "last_attempt_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Attempt At"
+          },
+          "last_success_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Success At"
+          },
+          "failing_since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failing Since"
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error",
+            "description": "Why the last upload failed, written for the cook"
+          },
+          "last_check_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Check At",
+            "description": "The last weekly `restic check` that passed"
+          },
+          "last_snapshot": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Snapshot",
+            "description": "The local snapshot last uploaded"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "last_attempt_at",
+          "last_success_at",
+          "failing_since",
+          "last_error",
+          "last_check_at",
+          "last_snapshot"
+        ],
+        "title": "OffsiteStatusOut",
+        "description": "How the off-site copy (restic) is doing. Never names the repository or the password file."
       },
       "PortionBody": {
         "properties": {

@@ -16,6 +16,7 @@ const OK: BackupStatusOut = {
   files: 3,
   bytes: 183_500_000,
   snapshots: 7,
+  offsite: null,
 };
 
 const FAILING: BackupStatusOut = {
@@ -128,5 +129,34 @@ describe('backup settings', () => {
     await within(section).findByText('Not set up');
     expect(section).toHaveTextContent('RECIPEASY_BACKUP_DIR');
     expect(within(section).queryByRole('button')).toBeNull();
+  });
+
+  it('shows the off-site copy and its error', async () => {
+    fakeApi({
+      'GET /api/backup/status': () => [
+        200,
+        {
+          ...OK,
+          offsite: {
+            state: 'failing',
+            last_attempt_at: '2026-12-19T03:00:00Z',
+            last_success_at: '2026-12-18T03:00:00Z',
+            failing_since: '2026-12-19T03:00:00Z',
+            last_error: "The off-site upload failed: rclone isn't installed (not found on PATH).",
+            last_check_at: '2026-12-18T03:00:00Z',
+            last_snapshot: '2026-12-18T030000Z',
+          },
+        },
+      ],
+    });
+    renderApp('/settings');
+
+    const facts = await screen.findByLabelText('Off-site copy');
+    expect(facts).toHaveTextContent('StatusFailing');
+    expect(facts).toHaveTextContent("rclone isn't installed");
+    // The banner warns about it too, though the local backups are fine.
+    expect(screen.getByRole('complementary', { name: 'Backups' })).toHaveTextContent(
+      /The off-site copy is failing since/,
+    );
   });
 });

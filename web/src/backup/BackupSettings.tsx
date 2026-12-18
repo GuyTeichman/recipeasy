@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import { useLocation } from 'react-router';
 import { getGetBackupStatusQueryKey, useRunBackup } from '../api/generated/recipeasy';
-import type { BackupStatusOutState } from '../api/generated/recipeasy.schemas';
+import type { BackupStatusOutState, OffsiteStatusOut } from '../api/generated/recipeasy.schemas';
 import { formatBytes, formatWhen } from './banner';
 import { useBackupStatus } from './useBackupStatus';
 
@@ -90,6 +90,7 @@ export function BackupSettings() {
               </>
             )}
           </dl>
+          {status.offsite && <OffsiteFacts offsite={status.offsite} />}
           {status.state === 'not_configured' ? (
             <p>
               To turn backups on, set <code>RECIPEASY_BACKUP_DIR</code> to a folder on a second
@@ -114,5 +115,41 @@ export function BackupSettings() {
         </p>
       )}
     </section>
+  );
+}
+
+const OFFSITE_LABELS: Record<OffsiteStatusOut['state'], string> = {
+  ok: 'Working',
+  failing: 'Failing',
+  stale: 'Out of date',
+};
+
+/** The off-site copy (restic, encrypted): its state, last upload, last check and last error. */
+function OffsiteFacts({ offsite }: { offsite: OffsiteStatusOut }) {
+  return (
+    <>
+      <h3>Off-site copy</h3>
+      <p className="muted">
+        After each backup, an encrypted copy goes to the cloud drive set up for it, so a fire or a
+        theft at home does not take every copy.
+      </p>
+      <dl className="backup-facts" aria-label="Off-site copy">
+        <dt>Status</dt>
+        <dd>{OFFSITE_LABELS[offsite.state]}</dd>
+        <dt>Last copy</dt>
+        <dd>{offsite.last_success_at ? formatWhen(offsite.last_success_at) : 'None yet'}</dd>
+        <dt>Last check</dt>
+        <dd>{offsite.last_check_at ? formatWhen(offsite.last_check_at) : 'None yet'}</dd>
+        {offsite.last_error && (
+          <>
+            <dt>Last error</dt>
+            <dd className="backup-error">
+              {offsite.last_error}
+              {offsite.failing_since && ` (failing since ${formatWhen(offsite.failing_since)})`}
+            </dd>
+          </>
+        )}
+      </dl>
+    </>
   );
 }

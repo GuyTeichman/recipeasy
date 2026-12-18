@@ -17,6 +17,39 @@ export function backupBanner(
 ): string | null {
   // Anything but a status object (a test's stub, an old server) shows no banner rather than a wrong one.
   if (status === undefined || typeof status !== 'object' || !('state' in status)) return null;
+  const local = localBanner(status, when);
+  // While the local copy is not ok, a stale off-site one follows from it and is not worth a second warning.
+  const remote = offsiteBanner(status, when, { failingOnly: local !== null });
+  const parts = [local, remote].filter((part): part is string => part !== null);
+  return parts.length > 0 ? parts.join(' ') : null;
+}
+
+const NO_COPY_AWAY = 'Your recipes have no up-to-date copy away from home.';
+
+function offsiteBanner(
+  status: BackupStatusOut,
+  when: (iso: string) => string,
+  { failingOnly }: { failingOnly: boolean },
+): string | null {
+  const remote = status.offsite;
+  if (!remote) return null;
+  if (remote.state === 'failing') {
+    const since = remote.failing_since ?? remote.last_attempt_at;
+    const prefix = since
+      ? `The off-site copy is failing since ${when(since)}`
+      : 'The off-site copy is failing';
+    return `${prefix}: ${remote.last_error ?? 'no reason given.'} ${NO_COPY_AWAY}`;
+  }
+  if (remote.state === 'stale' && !failingOnly) {
+    if (remote.last_success_at) {
+      return `No off-site copy since ${when(remote.last_success_at)}. ${NO_COPY_AWAY}`;
+    }
+    return status.running ? null : `No off-site copy has been made yet. ${NO_COPY_AWAY}`;
+  }
+  return null;
+}
+
+function localBanner(status: BackupStatusOut, when: (iso: string) => string): string | null {
   switch (status.state) {
     case 'failing': {
       const since = status.failing_since ?? status.last_attempt_at;

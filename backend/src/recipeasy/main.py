@@ -13,6 +13,7 @@ from recipeasy.api import settings as settings_api
 from recipeasy.api.errors import install_error_handlers, reject_lone_surrogates
 from recipeasy.backup import BackupScheduler, BackupService
 from recipeasy.config import Settings
+from recipeasy.offsite import Offsite
 from recipeasy.repositories import imports as imports_repo
 from recipeasy.repositories import recipes as recipes_repo
 from recipeasy.repositories import resolved
@@ -69,7 +70,12 @@ def create_app(data_dir: Path | None = None, *, schedule_backups: bool = True) -
     app.state.fetch_page = fetcher.fetch_page
     # URL imports that may fetch at once; one past it is refused (429) rather than left waiting on a thread.
     app.state.url_imports = threading.BoundedSemaphore(imports_api.MAX_URL_IMPORTS)
-    app.state.backup = BackupService(data_dir, settings.backup_dir, allow_same_device=settings.backup_allow_same_device)
+    app.state.backup = BackupService(
+        data_dir,
+        settings.backup_dir,
+        allow_same_device=settings.backup_allow_same_device,
+        offsite=Offsite(settings.offsite_repo, settings.offsite_password_file),
+    )
     app.state.backup_scheduler = (
         BackupScheduler(app.state.backup) if app.state.backup.configured and schedule_backups else None
     )
