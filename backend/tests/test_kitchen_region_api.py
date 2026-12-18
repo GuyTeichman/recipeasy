@@ -49,8 +49,9 @@ def shown(line):
     return (line['text'], line['weight_text'], line['region_tag'], line['translation'])
 
 
-def translated(count, size, grams):
-    return {'count': count, 'item_size': size, 'weight_text': grams}
+def translated(count, size, grams, name='eggs'):
+    """A translation as the view sends it; `name` is the seeded name inflected for the count (#124)."""
+    return {'count': count, 'item_size': size, 'display_name': name, 'weight_text': grams}
 
 
 @pytest.fixture
@@ -131,7 +132,7 @@ def test_an_eu_kitchen_sees_us_eggs_as_its_own(client, us_custard):
         # 150 g typed in grams -> 3 medium (153 g); grams have no region, so no tag.
         ('150 g', None, None, translated(3, 'm', '150 g')),
         # 4 whites (US, default L, 33 g) = 132 g -> 4 medium whites (136 g, +3 %).
-        ('4', '132 g', 'us', translated(4, 'm', '132 g')),
+        ('4', '132 g', 'us', translated(4, 'm', '132 g', 'egg whites')),
         # A range is never translated: one count cannot stand for both ends.
         ('2–3', '100–150 g', 'us', None),
         # 90 g of white: 2 L 80 g (-11 %), 3 M 102 g (+13 %). Stays as typed.

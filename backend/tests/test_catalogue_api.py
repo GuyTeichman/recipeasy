@@ -56,6 +56,7 @@ def test_create_ingredient_returns_it_with_a_new_id(client):
         'flags': {'contains_sesame': True},
         'leavening': False,
         'display_as_count': True,
+        'plural_name': 'spoons of tahini',
     }
     response = client.post('/api/ingredients', json=body)
 
@@ -81,6 +82,7 @@ def test_minimal_ingredient_defaults_to_unknown(client):
         'flags': {},
         'leavening': False,
         'display_as_count': False,  # shown in the chosen units unless switched on
+        'plural_name': None,  # read by rule
     }
 
 
@@ -114,6 +116,7 @@ FULL_PUT = {
     'flags': {},
     'leavening': False,
     'display_as_count': False,
+    'plural_name': None,
 }
 
 
@@ -134,6 +137,7 @@ def test_update_replaces_the_ingredient_with_the_full_body(client):
         'flags': {},
         'leavening': True,
         'display_as_count': True,
+        'plural_name': 'Pistachio kernels',
     }
     response = client.put(f'/api/ingredients/{created["id"]}', json=body)
     assert response.status_code == 200
@@ -189,6 +193,7 @@ def test_name_only_put_is_422_and_changes_nothing(client):
             'flags',
             'leavening',
             'display_as_count',
+            'plural_name',
         )
     }
     assert client.get(f'/api/ingredients/{created["id"]}').json() == created

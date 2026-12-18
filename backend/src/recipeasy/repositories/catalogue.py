@@ -13,8 +13,11 @@ from recipeasy.repositories import patch_uses, resolved, variant_review
 from recipeasy.repositories.lines import renormalise_lines
 
 _INGREDIENT_COLUMNS = (
-    'id, name, category_id, density_g_per_ml, density_source, default_item_size, leavening, display_as_count'
+    'id, name, category_id, density_g_per_ml, density_source, default_item_size, leavening, display_as_count, '
+    'plural_name'
 )
+
+MAX_PLURAL_LENGTH = 200  # as migration 0016's CHECK
 
 # ---- ingredients ----
 
@@ -57,7 +60,7 @@ def create_ingredient(conn: sqlite3.Connection, ingredient: Ingredient) -> Ingre
     with db.transaction(conn):
         _check_ingredient(conn, ingredient)
         conn.execute(
-            f'INSERT INTO ingredient ({_INGREDIENT_COLUMNS}, name_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            f'INSERT INTO ingredient ({_INGREDIENT_COLUMNS}, name_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
             (*_ingredient_values(ingredient), name_key(ingredient.name)),
         )
         _insert_owned_rows(conn, ingredient)
@@ -80,7 +83,7 @@ def update_ingredient(conn: sqlite3.Connection, ingredient: Ingredient) -> Ingre
             conn.execute(f'DELETE FROM {table} WHERE ingredient_id = ?', (ingredient.id,))
         conn.execute(
             'UPDATE ingredient SET name = ?, category_id = ?, density_g_per_ml = ?, density_source = ?, '
-            'default_item_size = ?, leavening = ?, display_as_count = ?, name_key = ?, '
+            'default_item_size = ?, leavening = ?, display_as_count = ?, plural_name = ?, name_key = ?, '
             "updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?",
             (*_ingredient_values(ingredient)[1:], name_key(ingredient.name), ingredient.id),
         )
@@ -124,6 +127,7 @@ def _ingredient_values(ingredient: Ingredient) -> tuple:
         size.value if size is not None else None,
         int(ingredient.leavening),
         int(ingredient.display_as_count),
+        ingredient.plural_name,
     )
 
 
@@ -165,11 +169,27 @@ def _check_ingredient(conn: sqlite3.Connection, ingredient: Ingredient) -> None:
             raise InvalidFieldError(loc, f'alias {alias!r} is listed twice')
         seen.add(alias_key)
         _check_name_free(conn, ingredient.id, alias_key, alias)
+    if ingredient.plural_name is not None:
+        _check_plural(conn, ingredient, key)
     if ingredient.category_id is not None and not _exists(conn, 'ingredient_category', ingredient.category_id):
         raise InvalidFieldError(('category_id',), f'no ingredient category with id {ingredient.category_id}')
     for flag in ingredient.flags:
         if not conn.execute('SELECT 1 FROM flag WHERE key = ?', (flag,)).fetchone():
             raise InvalidFieldError(('flags', flag), f'no flag {flag!r} is defined')
+
+
+def _check_plural(conn: sqlite3.Connection, ingredient: Ingredient, key: str) -> None:
+    """Refuse a blank plural, or one that is another ingredient's name or alias: a word must find one ingredient."""
+    plural_key = name_key(ingredient.plural_name or '')
+    loc = ('plural_name',)
+    if not plural_key:
+        raise InvalidFieldError(loc, 'plural must not be blank')
+    if len(ingredient.plural_name or '') > MAX_PLURAL_LENGTH:
+        raise InvalidFieldError(loc, f'plural must be at most {MAX_PLURAL_LENGTH} characters')
+    try:
+        _check_name_free(conn, ingredient.id, plural_key, ingredient.plural_name or '')
+    except NameTakenError as error:
+        raise InvalidFieldError(loc, str(error)) from error
 
 
 def _check_name_free(conn: sqlite3.Connection, own_id: str, key: str, typed: str) -> None:
@@ -214,6 +234,7 @@ def _load_ingredients(conn: sqlite3.Connection, where: str, params: tuple) -> li
             flags={f['flag']: f['value'] == 'yes' for f in flags.get(row['id'], [])},
             leavening=bool(row['leavening']),
             display_as_count=bool(row['display_as_count']),
+            plural_name=row['plural_name'],
         )
         for row in rows
     ]

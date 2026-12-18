@@ -56,7 +56,9 @@ must be the typed form of `quantity` and `unit` (see `ranges`): its numbers are 
   note: an unconverted amount is visible from its unit, a dropped low end is not.
 - "1-1/2" is the US way of writing one and a half, not the range 1 to ½.
 - A bare count ("3 lemons", no unit) is shown as a number alone ("4½"); the ingredient name
-  supplies the noun. Converted to grams it gets its unit ("300 g").
+  supplies the noun. Converted to grams it gets its unit ("300 g"). So does a count whose unit is
+  `piece`, or the name's own noun ("2 eggs" of Egg, which would otherwise read "2 eggs Egg"), once
+  `name_follows_count` strips its unit's word (#124); the name is then inflected for the count.
 - A sub-recipe multiple (unit "x", any other spelling of it, or a bare number on a sub-recipe line)
   is shown as times the batch, "3×", to 0.01 with trailing zeros
   dropped ("2.5×", "0.75×", "<0.01×"), and never converted: a batch is not a count, so 0.75× must
@@ -112,6 +114,7 @@ __all__ = [
     'display_multiple',
     'display_quantity',
     'display_servings',
+    'name_follows_count',
     'whole_servings',
 ]
 
@@ -314,6 +317,34 @@ def display_count_first(line: IngredientLine, *, weight_per_item: float | None) 
     count = display_line(line, DisplayPreference.AS_ENTERED)
     assert weight is not None and count is not None  # measured, known count unit: never None
     return CountFirst(count=count, weight=weight)
+
+
+def name_follows_count(
+    shown: DisplayQuantity | DisplayRange, name: str
+) -> tuple[DisplayQuantity | DisplayRange, float] | None:
+    """`shown` without its unit's word, and the count that decides the name's number, when the name follows it.
+
+    The ingredient's name follows its count directly ("3 lemons", "2 large eggs") for a bare count, the unit
+    `piece`, or a count unit whose word is the name's last word ("2 eggs" of Egg, "3 cloves" of Garlic clove).
+    The count is the amount shown, a range's high end, "<½" counting as ½. None for any other amount
+    (grams, cups, a multiple, "3 cloves" of Garlic), whose unit carries its own plural.
+    """
+    high = shown.high if isinstance(shown, DisplayRange) else shown
+    unit = high.unit
+    if unit.dimension is not Dimension.COUNT or unit.name not in _LABELS:
+        return None
+    if unit != _PIECE and name.rpartition(' ')[2].casefold() not in {label.casefold() for label in _LABELS[unit.name]}:
+        return None
+    number = shown.text.split(' ', 1)[0]  # numbers never contain a space: "2", "1–2", "<½"
+    if isinstance(shown, DisplayRange):
+        bare = replace(shown, low=_number_only(shown.low), high=_number_only(shown.high), text=number)
+    else:
+        bare = _number_only(shown)
+    return bare, high.amount
+
+
+def _number_only(shown: DisplayQuantity) -> DisplayQuantity:
+    return replace(shown, text=shown.text.split(' ', 1)[0])
 
 
 def display_servings(low: float | None, high: float | None) -> str | None:
