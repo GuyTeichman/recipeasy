@@ -181,9 +181,22 @@ Without it, the copy on Drive can't be read by anyone, including you.
    Leave both unset to turn the off-site copy off. Settings → Backups shows the off-site copy's
    last upload, last check and last error. To try it straight away, use **Back up now**.
 
+**How it behaves:**
+
+- Both the server's nightly backup and `recipeasy-backup` upload. While an upload runs,
+  Settings shows the backup as running, and **Back up now** waits for it.
+- Each snapshot has a new folder name, so restic re-reads (but doesn't re-send) every photo each
+  night. That costs disk reads, not upload.
+- If restic saves a snapshot but couldn't read some files, that counts as a failure. The old
+  copies are then kept, and nothing is cleaned up that night.
+- If restic or rclone is stopped halfway (the server shut down, or a time limit was reached),
+  restic's lock can make the next night's clean-up fail. It clears itself within about half an
+  hour.
+
 Recipeasy never reads the password itself. restic gets the repository and the password file
 through `RESTIC_REPOSITORY` and `RESTIC_PASSWORD_FILE`, never on a command line, and neither
-appears in the log, the status or the API.
+appears in the log, the status or the API: restic's messages are shown with both replaced
+by placeholders.
 
 ### Restoring from Google Drive
 

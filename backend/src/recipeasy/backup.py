@@ -874,10 +874,11 @@ class BackupService:
         stored = read_status(self.data_dir).get('offsite')
         remote = dict(stored) if isinstance(stored, dict) else {}
         check = check_due(_parse_iso(remote.get('last_check_at')), started)
+        uploaded = False
         try:
             outcome = self.offsite.upload(snapshot, check=check)
         except OffsiteError as exc:
-            outcome, error = None, str(exc)
+            outcome, error, uploaded = None, str(exc), exc.uploaded
             log.warning('off-site copy failed: %s', error)
         except Exception as exc:  # noqa: BLE001 - reported in the status like any other failure
             outcome, error = None, f'The off-site copy failed unexpectedly ({type(exc).__name__}); see the server log.'
@@ -888,6 +889,8 @@ class BackupService:
             if outcome.checked:
                 remote['last_check_at'] = iso(started)
         else:
+            if uploaded:  # the snapshot is in the repository; only the clean-up or the check failed
+                remote.update(last_success_at=iso(started), last_snapshot=name)
             remote['last_error'] = error
             remote['failing_since'] = remote.get('failing_since') or iso(started)
         status = read_status(self.data_dir)
@@ -961,7 +964,12 @@ def backup_main(argv: list[str] | None = None) -> int:
     if backup_dir is None:
         print('recipeasy-backup: no backup folder: set RECIPEASY_BACKUP_DIR or pass --backup-dir', file=sys.stderr)
         return 2
-    service = BackupService(data_dir, backup_dir, allow_same_device=settings.backup_allow_same_device)
+    service = BackupService(
+        data_dir,
+        backup_dir,
+        allow_same_device=settings.backup_allow_same_device,
+        offsite=Offsite(settings.offsite_repo, settings.offsite_password_file),
+    )
     ok = service.run()
     status = service.status()
     if not ok:

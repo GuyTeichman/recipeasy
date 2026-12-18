@@ -30,8 +30,11 @@ from recipeasy.config import REPO_ROOT
 TAG = 'recipeasy'
 CHECK_EVERY = timedelta(days=7)
 # Long enough for a first upload of a large photo library over a home connection.
+# The first upload sends the whole photo library over a home connection; later ones send only changes.
 UPLOAD_TIMEOUT_S = 6 * 60 * 60
-CHECK_TIMEOUT_S = 2 * 60 * 60
+# forget --prune and check only read and rewrite restic's own index, packs and metadata.
+FORGET_TIMEOUT_S = 60 * 60
+CHECK_TIMEOUT_S = 60 * 60
 _DROPPED_ENV = (
     'RESTIC_PASSWORD',
     'RESTIC_PASSWORD_COMMAND',
@@ -45,7 +48,14 @@ log = logging.getLogger(__name__)
 
 
 class OffsiteError(Exception):
-    """The off-site copy failed; the message is written for the cook."""
+    """The off-site copy failed; the message is written for the cook.
+
+    `uploaded` is True when the snapshot did reach the repository and a later step (clean-up, check) failed.
+    """
+
+    def __init__(self, message: str, *, uploaded: bool = False):
+        super().__init__(message)
+        self.uploaded = uploaded
 
 
 @dataclass(frozen=True)
@@ -72,6 +82,8 @@ def run_restic(args: Sequence[str], *, env: Mapping[str, str], timeout: float) -
         done = subprocess.run(
             [program, *args],
             env=dict(env),
+            # Nothing may wait for a keyboard (an rclone prompt, say) in a nightly job: it would hang until timeout.
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
             encoding='utf-8',
@@ -101,12 +113,12 @@ class Offsite:
         repo: str | None,
         password_file: Path | None,
         *,
-        runner: Runner = run_restic,
+        runner: Runner | None = None,
         environ: Callable[[], Mapping[str, str]] = lambda: os.environ,
     ):
         self.repo = repo
         self.password_file = Path(password_file) if password_file is not None else None
-        self.runner = runner
+        self.runner = runner  # None: the installed restic
         self.environ = environ
 
     @property
@@ -120,19 +132,20 @@ class Offsite:
             raise OffsiteError(
                 'The off-site copy needs both RECIPEASY_OFFSITE_REPO and RECIPEASY_OFFSITE_PASSWORD_FILE.'
             )
+        # These messages reach the status and the banner, so they name the setting, never the path.
         if not self.password_file.is_absolute():
             raise OffsiteError(
-                f'The off-site password file must be an absolute path, outside the Recipeasy code folder '
-                f'({self.password_file}).'
+                'The off-site password file set in RECIPEASY_OFFSITE_PASSWORD_FILE must be an absolute path, '
+                'outside the Recipeasy code folder.'
             )
         if self.password_file.resolve().is_relative_to(REPO_ROOT):
             # The code folder is a public git repository: the password is one `git add` away from published.
             raise OffsiteError(
-                f'The off-site password file ({self.password_file}) is inside the Recipeasy code folder. '
-                'Keep it elsewhere, and a copy in a password manager.'
+                'The off-site password file set in RECIPEASY_OFFSITE_PASSWORD_FILE is inside the Recipeasy code '
+                'folder. Keep it elsewhere, and a copy in a password manager.'
             )
         if not self.password_file.is_file():
-            raise OffsiteError(f"The off-site password file isn't there ({self.password_file} not found).")
+            raise OffsiteError("The off-site password file set in RECIPEASY_OFFSITE_PASSWORD_FILE isn't there.")
         env = self._env()
         self._run(['backup', '--tag', TAG, str(snapshot_dir)], env, UPLOAD_TIMEOUT_S, 'upload')
         self._run(
@@ -151,11 +164,12 @@ class Offsite:
                 '--prune',
             ],
             env,
-            UPLOAD_TIMEOUT_S,
+            FORGET_TIMEOUT_S,
             'clean-up of old copies',
+            uploaded=True,
         )
         if check:
-            self._run(['check'], env, CHECK_TIMEOUT_S, 'weekly check')
+            self._run(['check'], env, CHECK_TIMEOUT_S, 'weekly check', uploaded=True)
         return OffsiteResult(checked=check)
 
     def _env(self) -> dict[str, str]:
@@ -164,13 +178,27 @@ class Offsite:
         env['RESTIC_PASSWORD_FILE'] = str(self.password_file)
         return env
 
-    def _run(self, args: list[str], env: Mapping[str, str], timeout: float, what: str) -> CommandResult:
+    def _run(
+        self, args: list[str], env: Mapping[str, str], timeout: float, what: str, *, uploaded: bool = False
+    ) -> CommandResult:
         log.info('off-site: restic %s', args[0])
-        result = self.runner(args, env=env, timeout=timeout)
+        try:
+            result = (self.runner or run_restic)(args, env=env, timeout=timeout)
+        except OffsiteError as exc:
+            raise OffsiteError(self._scrub(str(exc)), uploaded=uploaded) from None
         if result.returncode != 0:
-            log.warning('off-site: restic %s exited with %d: %s', args[0], result.returncode, result.stderr.strip())
-            raise OffsiteError(f'The off-site {what} failed: {_reason(result.stderr)}')
+            stderr = self._scrub(result.stderr)
+            log.warning('off-site: restic %s exited with %d: %s', args[0], result.returncode, stderr.strip())
+            raise OffsiteError(f'The off-site {what} failed: {_reason(stderr)}', uploaded=uploaded)
         return result
+
+    def _scrub(self, text: str) -> str:
+        """restic's words without the repository (a URL may hold credentials) or the password file's path."""
+        if self.repo:
+            text = text.replace(self.repo, '<the off-site repository>')
+        if self.password_file is not None:
+            text = text.replace(str(self.password_file), '<the password file>')
+        return text
 
 
 def _reason(stderr: str) -> str:

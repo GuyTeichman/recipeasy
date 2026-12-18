@@ -227,7 +227,7 @@ def test_a_missing_password_file_fails_without_running_restic(data_dir, backup_d
     assert backups.run() is True
     assert restic.calls == []
     assert backups.status()['offsite']['last_error'] == (
-        f"The off-site password file isn't there ({missing} not found)."
+        "The off-site password file set in RECIPEASY_OFFSITE_PASSWORD_FILE isn't there."
     )
 
 
@@ -313,6 +313,57 @@ def test_without_restic_installed_the_reason_says_so(monkeypatch):
     monkeypatch.setattr(shutil, 'which', lambda name: None)
     with pytest.raises(OffsiteError, match="restic isn't installed"):
         offsite.run_restic(['version'], env={}, timeout=10)
+
+
+def test_a_failed_weekly_check_still_records_the_upload(data_dir, backup_dir, password_file):
+    restic = FakeRestic(check='Fatal: repository contains errors\n')
+    backups = service(data_dir, backup_dir, remote_for(password_file, restic))
+    assert backups.run() is True
+    remote = backups.status()['offsite']
+    assert remote['state'] == 'failing'
+    assert remote['last_error'] == 'The off-site weekly check failed: Fatal: repository contains errors'
+    # The snapshot did reach the repository: the next status must not read as if nothing was uploaded.
+    assert (remote['last_success_at'], remote['last_snapshot']) == ('2026-12-18T03:00:00Z', '2026-12-18T030000Z')
+    assert remote['last_check_at'] is None  # so the check runs again the next night
+
+
+def test_the_repository_and_password_file_never_reach_the_status_or_the_log(
+    data_dir, backup_dir, password_file, caplog
+):
+    caplog.set_level(logging.DEBUG)
+    repo = 'rest:https://cook:hunter2@backup.example/recipeasy'
+    restic = FakeRestic(backup=f'Fatal: unable to open repository at {repo}: reading {password_file} failed\n')
+    assert service(data_dir, backup_dir, remote_for(password_file, restic, repo=repo)).run() is True
+    error = json.loads((data_dir / 'backup-status.json').read_text(encoding='utf-8'))['offsite']['last_error']
+    assert error == (
+        'The off-site upload failed: Fatal: unable to open repository at <the off-site repository>: '
+        'reading <the password file> failed'
+    )
+    for text in (error, caplog.text):
+        assert 'hunter2' not in text and str(password_file) not in text
+
+
+def test_restic_never_waits_for_a_keyboard(monkeypatch):
+    seen = {}
+
+    def fake_run(command, **kwargs):
+        seen.update(kwargs)
+        return subprocess.CompletedProcess(command, 0, '', '')
+
+    monkeypatch.setattr(shutil, 'which', lambda name: '/usr/bin/restic')
+    monkeypatch.setattr(subprocess, 'run', fake_run)
+    offsite.run_restic(['version'], env={}, timeout=10)
+    assert seen['stdin'] is subprocess.DEVNULL
+
+
+def test_the_command_line_backup_uploads_too(tmp_path, monkeypatch, data_dir, backup_dir, password_file):
+    restic = FakeRestic()
+    monkeypatch.setattr(offsite, 'run_restic', restic)
+    monkeypatch.setenv('RECIPEASY_OFFSITE_REPO', REPO)
+    monkeypatch.setenv('RECIPEASY_OFFSITE_PASSWORD_FILE', str(password_file))
+    monkeypatch.setenv('RECIPEASY_BACKUP_ALLOW_SAME_DEVICE', '1')
+    assert backup.backup_main(['--data-dir', str(data_dir), '--backup-dir', str(backup_dir)]) == 0
+    assert [args[0] for args in restic.commands] == ['backup', 'forget', 'check']
 
 
 # ---- in the app ----
