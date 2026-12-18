@@ -122,6 +122,8 @@ def check(data: bytes, *, max_bytes: int = MAX_PHOTO_BYTES) -> PreparedPhoto:
     try:
         with Image.open(io.BytesIO(data), formats=[fmt]) as image:
             width, height = image.size
+            if width * height <= MAX_PIXELS[fmt]:
+                image.load()  # the whole image decodes: a damaged or truncated body is refused, not stored
     except Image.DecompressionBombError as exc:
         raise ImageTooLargeError(f'the image has more than {MAX_PIXELS[fmt]:,} pixels') from exc
     except Exception as exc:  # untrusted bytes: any failure to read the header means the same

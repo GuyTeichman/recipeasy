@@ -205,3 +205,14 @@ def test_an_exported_photo_is_checked_as_an_upload_is():
     # 8000 x 6000 = 48 MP, past PNG's 40 MP limit: refused from the header alone, never decoded.
     with pytest.raises(photos.ImageTooLargeError):
         photos.check(encode(Image.new('1', (8000, 6000)), 'PNG'))
+
+
+def test_an_export_clears_abandoned_exports_first(client, tmp_path):
+    folder = tmp_path / 'source' / 'exports'
+    folder.mkdir(parents=True)
+    stale = folder / ('recipeasy-export-2026-01-01-' + 'c' * 32 + '.zip')
+    stale.write_bytes(b'x')
+    old = time.time() - export.SWEEP_GRACE_S - 60
+    os.utime(stale, (old, old))
+    assert client.get('/api/export').status_code == 200
+    assert list(folder.iterdir()) == []  # the stale one swept, the new one deleted once sent

@@ -163,8 +163,10 @@ def test_the_export_holds_the_library_by_value(source):
             'position': 0,
             'path': beat['photos'][0]['path'],
             'caption': 'Pale and fluffy',
+            'created_at': beat['photos'][0]['created_at'],
         }
     ]
+    assert beat['photos'][0]['created_at'].startswith('20')  # stamped by the database when the photo was added
 
     (variant,) = doc['variants']
     assert (
@@ -236,6 +238,15 @@ def test_the_import_keeps_ids_and_timestamps(source, target):
         )
         assert [line['id'] for line in after['lines']] == [line['id'] for line in before['lines']]
         assert [step['id'] for step in after['steps']] == [step['id'] for step in before['steps']]
+    # A step photo's time is the one the export holds, not the import's.
+    doc, _ = read_export(source['export'])
+    exported = doc['recipes'][[r['title'] for r in doc['recipes']].index('Buttercream')]['steps'][0]['photos'][0]
+    conn = db.connect(target[2] / db.DATABASE_FILENAME)
+    try:
+        stored = conn.execute('SELECT created_at FROM step_photo WHERE id = ?', (exported['id'],)).fetchone()[0]
+    finally:
+        conn.close()
+    assert stored == exported['created_at']
     variant = ok(client.get(f'/api/recipes/{source["cream"]["id"]}/variants/{source["hazelnut"]["id"]}'))
     assert (variant['name'], variant['status'], variant['created_at']) == (
         'Hazelnut',
