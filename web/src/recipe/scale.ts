@@ -1,3 +1,5 @@
+import type { DisplayPreference } from '../api/generated/recipeasy.schemas';
+
 /** How a recipe is scaled: by a factor, or to a target yield in the recipe's own yield unit. */
 export type Scale = { kind: 'factor'; value: number } | { kind: 'yield'; value: number };
 
@@ -54,4 +56,15 @@ export function scaleToParams(scale: Scale | null, current: URLSearchParams): UR
 export function scaleToQuery(scale: Scale | null): { factor?: number; yield_amount?: number } {
   if (scale === null) return {};
   return scale.kind === 'factor' ? { factor: scale.value } : { yield_amount: scale.value };
+}
+
+/**
+ * The view endpoint's full query, as the recipe page asks for it. The offline copy builds its URLs
+ * with this too, so a saved view's URL is exactly the one the page will request.
+ */
+export function viewParams(
+  scale: Scale | null,
+  units: DisplayPreference,
+): { factor?: number; yield_amount?: number; units: DisplayPreference } {
+  return { ...scaleToQuery(scale), units };
 }

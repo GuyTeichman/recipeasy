@@ -592,6 +592,84 @@ h3 {
   justify-content: space-between;
 }
 
+.recipe-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+/* ---- offline ---- */
+
+/* Under the header, the full width: the cook sees at once that this is the device's copy. */
+.offline-banner {
+  margin: 0;
+  padding: 0.5rem 1rem;
+  border-bottom: 1px solid #1f3b4d;
+  color: #fff;
+  background: #2c4a5e;
+}
+
+.offline-lock-note,
+.offline-note {
+  margin: 0 0 1rem;
+}
+
+.offline-lock-note {
+  padding: 0.5rem 0.75rem;
+  border-left: 4px solid #2c4a5e;
+  border-radius: 0.25rem;
+  background: #dde7ee;
+}
+
+/* The editor's lock: no box of its own, so the page lays out as without it. */
+.offline-lock {
+  display: contents;
+}
+
+.pin-control {
+  display: inline-flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.pin-control button {
+  min-height: 2.75rem;
+  padding: 0.25rem 1rem;
+  border: 1px solid var(--muted);
+  border-radius: 0.5rem;
+  font: inherit;
+  color: var(--ink);
+  background: #fff;
+  cursor: pointer;
+}
+
+.pin-control button[aria-pressed='true'] {
+  border-color: #2c4a5e;
+  color: #fff;
+  background: #2c4a5e;
+}
+
+.pin-control button:disabled,
+.units-control:disabled label,
+.region-actions button:disabled,
+.delete-variant button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.pin-hint {
+  font-size: 0.875rem;
+}
+
+/* An editor link while offline: still there to show where editing lives, but going nowhere. */
+.link-disabled {
+  color: var(--muted);
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
 .button-link,
 .recipe-form button,
 .photo-editor button {

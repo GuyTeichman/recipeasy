@@ -1,6 +1,9 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LineView, RecipeView, StepView } from '../api/generated/recipeasy.schemas';
+import { reportReachable } from '../offline/connection';
+import { PIN_LIMIT } from '../offline/policy';
+import { getOfflineState, reloadOfflineState } from '../offline/store';
 import { UNIT_PREFERENCE_KEY } from '../recipe/useUnitPreference';
 import { fakeApi } from '../test/fakeApi';
 import { renderApp, requestedUrls, stubApi, withoutVariants } from '../test/render';
@@ -830,5 +833,135 @@ describe('recipe view: region', () => {
     expect(await within(flag).findByRole('alert')).toHaveTextContent(
       'Could not set the region. Check that the server is running, then try again.',
     );
+  });
+});
+
+describe('recipe view offline', () => {
+  /** Open the biscuits as if from the offline copy: the server is out of reach. */
+  async function openOffline() {
+    // The copy holds the unscaled view; anything else gets the network error a miss gives offline.
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(String(input), 'http://app.test');
+      if (url.searchParams.has('factor')) throw new TypeError('Failed to fetch');
+      const body = url.pathname.endsWith('/variants') ? [] : biscuits();
+      return new Response(JSON.stringify(body));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    reportReachable(false);
+    renderApp('/recipes/r1');
+    await screen.findByRole('heading', { level: 1, name: 'Lemon-thyme biscuits' });
+    return fetchMock;
+  }
+
+  it('says it is offline and that editing needs a connection', async () => {
+    await openOffline();
+    expect(screen.getByText(/Offline\./).closest('p')).toHaveTextContent(
+      'Editing needs a connection.',
+    );
+  });
+
+  it('greys out the editor link instead of following it', async () => {
+    await openOffline();
+    expect(screen.queryByRole('link', { name: 'Edit' })).not.toBeInTheDocument();
+    expect(screen.getByText('Edit')).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('disables the units, which the copy holds one of, and says which scales open', async () => {
+    await openOffline();
+    const units = screen.getByRole('group', { name: 'Units' });
+    for (const radio of within(units).getAllByRole('radio')) expect(radio).toBeDisabled();
+    expect(
+      screen.getByText(
+        'Offline: saved on this device unscaled. Other scales and units need a connection.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("names a kept page's saved scale too", async () => {
+    localStorage.setItem(
+      'recipeasy.offline',
+      JSON.stringify({ pinned: ['r1'], recent: [], scales: { r1: { kind: 'factor', value: 2 } } }),
+    );
+    reloadOfflineState();
+    await openOffline();
+    expect(screen.getByText(/saved on this device unscaled and at 2×\./)).toBeInTheDocument();
+  });
+
+  it('disables setting the region', async () => {
+    const base = biscuits();
+    // An egg line waiting on the region, so the "Region unknown" buttons show.
+    const waiting: RecipeView = {
+      ...base,
+      region: null,
+      region_suggestion: { region: 'us', clues: [] },
+      lines: base.lines.map((l) => (l.id === 'egg' ? { ...l, note: 'region_unknown' } : l)),
+    };
+    fakeApi({
+      'GET /api/recipes/r1/view': () => [200, waiting],
+      'GET /api/recipes/r1/variants': () => [200, []],
+    });
+    reportReachable(false);
+    renderApp('/recipes/r1');
+    const flag = await screen.findByRole('region', { name: 'Region unknown' });
+    const buttons = within(flag).getAllByRole('button');
+    expect(buttons).toHaveLength(2);
+    for (const button of buttons) expect(button).toBeDisabled();
+  });
+
+  it('explains a scale the copy does not hold, keeping the recipe on screen', async () => {
+    await openOffline();
+    fireEvent.click(screen.getByRole('button', { name: '2×' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This is not saved on this device, and the server cannot be reached. Showing the recipe as last loaded.',
+    );
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Lemon-thyme biscuits');
+  });
+});
+
+describe('pinning a recipe for offline use', () => {
+  it('pins and unpins the page, remembering it on this device', async () => {
+    stubView();
+    renderApp('/recipes/r1');
+    const pin = await screen.findByRole('button', { name: 'Pin offline' });
+    expect(pin).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(pin);
+    expect(screen.getByRole('button', { name: 'Pinned offline' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(getOfflineState().pinned).toEqual(['r1']);
+    fireEvent.click(screen.getByRole('button', { name: 'Pinned offline' }));
+    expect(getOfflineState().pinned).toEqual([]);
+  });
+
+  it('pins a variant page as its own page', async () => {
+    fakeApi({
+      'GET /api/recipes/r1/view': () => [200, biscuits()],
+      'GET /api/recipes/r1/variants': () => [200, []],
+      'GET /api/recipes/r1/variants/v1': () => [404, { detail: 'no variant' }],
+      'GET /api/recipes/r1/variants/v1/view': () => [
+        200,
+        {
+          ...biscuits(),
+          variant: { id: 'v1', name: 'Vegan', status: 'ok' },
+          stale_operations: [],
+        },
+      ],
+    });
+    renderApp('/recipes/r1/variants/v1');
+    fireEvent.click(await screen.findByRole('button', { name: 'Pin offline' }));
+    expect(getOfflineState().pinned).toEqual(['r1/v1']);
+  });
+
+  it(`refuses a pin past the limit, saying why`, async () => {
+    const full = Array.from({ length: PIN_LIMIT }, (_, i) => `p${i}`);
+    localStorage.setItem('recipeasy.offline', JSON.stringify({ pinned: full, recent: [] }));
+    reloadOfflineState();
+    stubView();
+    renderApp('/recipes/r1');
+    expect(await screen.findByRole('button', { name: 'Pin offline' })).toBeDisabled();
+    expect(
+      screen.getByText(`${PIN_LIMIT} recipes are pinned: unpin one to pin this one.`),
+    ).toBeVisible();
   });
 });

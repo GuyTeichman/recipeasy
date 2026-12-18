@@ -1,0 +1,92 @@
+import { useSyncExternalStore } from 'react';
+import { OFFLINE_HEADER } from './swFetch';
+
+/**
+ * Whether the app can reach its server. The browser's online flag is not enough: a phone away from
+ * home has the internet but not the home server, so what counts is how the last API request went.
+ */
+
+let reachable = true;
+const listeners = new Set<() => void>();
+
+function emit() {
+  for (const listener of listeners) listener();
+}
+
+const browserOnline = () => typeof navigator === 'undefined' || navigator.onLine !== false;
+
+/** True when the server cannot be reached: the device is offline, or the last request failed. */
+export function isOffline(): boolean {
+  return !browserOnline() || !reachable;
+}
+
+/** Record how a request to the server went. */
+export function reportReachable(ok: boolean) {
+  if (ok === reachable) return;
+  reachable = ok;
+  emit();
+}
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  window.addEventListener('online', listener);
+  window.addEventListener('offline', listener);
+  return () => {
+    listeners.delete(listener);
+    window.removeEventListener('online', listener);
+    window.removeEventListener('offline', listener);
+  };
+}
+
+/** Subscribe to changes of `isOffline()` (outside React). */
+export function onConnectionChange(listener: () => void): () => void {
+  return subscribe(listener);
+}
+
+/** Whether the app is offline, kept current. */
+export function useOffline(): boolean {
+  return useSyncExternalStore(subscribe, isOffline);
+}
+
+/** Back to reachable, for tests. */
+export function resetConnection() {
+  reachable = true;
+  emit();
+}
+
+interface FetchHooks {
+  /** A change was saved to the server (a successful POST, PUT, PATCH or DELETE). */
+  onChange: () => void;
+}
+
+const isApi = (url: URL) => url.origin === location.origin && /^\/api(\/|$)/.test(url.pathname);
+
+/**
+ * Wrap `fetch` so every API request tells the connection state how it went: an answer from the
+ * offline copy (marked by the service worker) or a network error means offline, any other answer
+ * means the server was reached. A saved change is reported too, so the offline copy can follow it.
+ */
+export function observeFetch(target: { fetch: typeof fetch }, hooks: FetchHooks) {
+  const original = target.fetch.bind(target);
+  target.fetch = async (input, init) => {
+    // Not `new Request(input, init)`: that would take the body of a Request passed in.
+    const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+    const method = (
+      init?.method ?? (input instanceof Request ? input.method : 'GET')
+    ).toUpperCase();
+    if (!isApi(url)) return original(input, init);
+    try {
+      const response = await original(input, init);
+      const fromCopy = response.headers.has(OFFLINE_HEADER);
+      reportReachable(!fromCopy);
+      if (!fromCopy && response.ok && method !== 'GET' && method !== 'HEAD') {
+        hooks.onChange();
+      }
+      return response;
+    } catch (error) {
+      // An abort is the caller's choice, not a sign of the network.
+      if (!(error instanceof DOMException && error.name === 'AbortError')) reportReachable(false);
+      throw error;
+    }
+  };
+}

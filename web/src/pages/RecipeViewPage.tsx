@@ -43,9 +43,14 @@ import {
   sourceUrl,
   UNIT_LABELS,
 } from '../recipe/format';
-import { scaleFromParams, scaleToParams, scaleToQuery } from '../recipe/scale';
+import { type Scale, scaleFromParams, scaleToParams, viewParams } from '../recipe/scale';
 import { useUnitPreference } from '../recipe/useUnitPreference';
 import { useWakeLock } from '../recipe/useWakeLock';
+import { useOffline } from '../offline/connection';
+import { noteViewed } from '../offline/controller';
+import { EditLink, PinControl } from '../offline/OfflineParts';
+import { pageKey } from '../offline/policy';
+import { useOfflineState } from '../offline/store';
 
 /** What a save hands the recipe view through the router: what the method uses more than all of. */
 export interface SavedState {
@@ -73,7 +78,7 @@ export function RecipeViewPage() {
   const [units, setUnits] = useUnitPreference();
   const saved = useSaveNotice();
   useWakeLock();
-  const params = { ...scaleToQuery(scale), units };
+  const params = viewParams(scale, units);
   // Keep showing the recipe while a new scale or unit loads, instead of flashing "Loading"; but
   // never another recipe's (or variant's) data: the first key part is its path.
   const keepFrom =
@@ -103,6 +108,21 @@ export function RecipeViewPage() {
   const recipe =
     view.data ??
     (lastShown?.id === recipeId && shownVariant(lastShown) === variantId ? lastShown : undefined);
+  const offline = useOffline();
+  const page = pageKey(recipeId, variantId);
+  const { scales } = useOfflineState();
+  // Each loaded page is offered to the offline copy at its scale (the copy skips it when offline).
+  const loaded = view.data !== undefined && !view.isPlaceholderData;
+  const scaleKind = scale?.kind;
+  const scaleValue = scale?.value;
+  useEffect(() => {
+    if (!loaded) return;
+    const shown: Scale | null =
+      scaleKind === undefined || scaleValue === undefined
+        ? null
+        : { kind: scaleKind, value: scaleValue };
+    noteViewed(page, shown);
+  }, [loaded, page, scaleKind, scaleValue]);
 
   if (recipe === undefined) {
     if (!view.isError) return <p role="status">Loading recipe…</p>;
@@ -118,7 +138,7 @@ export function RecipeViewPage() {
     }
     return (
       <div role="alert" className="error">
-        <p>{failureText(view.error)}</p>
+        <p>{failureText(view.error, offline)}</p>
         {scale !== null && (
           <p>
             <Link to={pagePath(recipeId, variantId)}>Show it unscaled</Link>
@@ -132,7 +152,7 @@ export function RecipeViewPage() {
         {view.error.status === 409 && variantId === undefined && (
           // Its sub-recipes can't be followed (nested too deep, too many): the fix is in the editor.
           <p>
-            <Link to={`/recipes/${recipeId}/edit`}>Edit the recipe</Link>
+            <EditLink to={`/recipes/${recipeId}/edit`}>Edit the recipe</EditLink>
           </p>
         )}
       </div>
@@ -167,9 +187,12 @@ export function RecipeViewPage() {
     <article className="recipe">
       <p className="back recipe-nav">
         <Link to="/">All recipes</Link>
-        <Link to={editPath} className="button-link">
-          {asVariant ? 'Edit variant' : 'Edit'}
-        </Link>
+        <span className="recipe-actions">
+          <PinControl page={page} />
+          <EditLink to={editPath} className="button-link">
+            {asVariant ? 'Edit variant' : 'Edit'}
+          </EditLink>
+        </span>
       </p>
       <h1>{title}</h1>
       {asVariant && (
@@ -205,7 +228,8 @@ export function RecipeViewPage() {
           initialKind={scale?.kind}
           onChange={(next) => setSearchParams(scaleToParams(next, searchParams), { replace: true })}
         />
-        <fieldset className="units-control">
+        {/* Offline, the copy holds each recipe in the units it was saved in only. */}
+        <fieldset className="units-control" disabled={offline}>
           <legend>Units</legend>
           <div className="segmented">
             {Object.values(DisplayPreference).map((preference) => (
@@ -223,9 +247,12 @@ export function RecipeViewPage() {
           </div>
         </fieldset>
       </section>
+      {offline && (
+        <p className="muted offline-note">{offlineScales(scales[page], recipe.yield_unit)}</p>
+      )}
       {view.isError && (
         <p role="alert" className="inline-error">
-          {failureText(view.error)} Showing the recipe as last loaded.
+          {failureText(view.error, offline)} Showing the recipe as last loaded.
         </p>
       )}
       {recipe.factor !== 1 && (
@@ -404,7 +431,9 @@ function useSetRegion(recipeId: string) {
     </p>
   ) : null;
   const set = (region: Region) => mutation.mutate({ recipeId, data: { region } });
-  return { set, pending: mutation.isPending, error };
+  // Offline it could not be saved: the buttons stay, disabled, with the banner saying why.
+  const offline = useOffline();
+  return { set, pending: mutation.isPending || offline, error };
 }
 
 /**
@@ -799,8 +828,28 @@ function Flags({ flags }: { flags: FlagReason[] }) {
   );
 }
 
-/** What went wrong, in words: the backend's reason for a refused scale, else a generic failure. */
-function failureText(error: { status?: number; info?: unknown }): string {
+/**
+ * What scales open offline: the unscaled view is saved for every recipe, and a pinned or recent
+ * page's last scale too. Scaling is worked out by the server, so nothing else can be shown.
+ */
+function offlineScales(saved: Scale | undefined, yieldUnit: string | null): string {
+  const also =
+    saved === undefined
+      ? ''
+      : saved.kind === 'factor'
+        ? ` and at ${formatFactor(saved.value)}`
+        : ` and for ${saved.value}${yieldUnit ? ` ${yieldUnit}` : ''}`;
+  return `Offline: saved on this device unscaled${also}. Other scales and units need a connection.`;
+}
+
+/**
+ * What went wrong, in words: the backend's reason for a refused scale, else a generic failure.
+ * Offline, a request with no answer is one the offline copy does not hold.
+ */
+function failureText(error: { status?: number; info?: unknown }, offline: boolean): string {
+  if (offline && error.status === undefined) {
+    return 'This is not saved on this device, and the server cannot be reached.';
+  }
   if (error.status === 409) {
     // Sub-recipes nested too deep or too many to follow, or an amount out of range.
     const detail = (error.info as { detail?: unknown } | undefined)?.detail;

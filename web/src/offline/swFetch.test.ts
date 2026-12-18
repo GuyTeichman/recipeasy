@@ -1,0 +1,114 @@
+import { describe, expect, it, vi } from 'vitest';
+import { FakeCache } from './fakeCache';
+import { isOfflinePath, networkThenCache, OFFLINE_HEADER } from './swFetch';
+
+const VIEW = '/api/recipes/r1/view?units=metric_weight';
+const request = (path = VIEW) => new Request(new URL(path, 'http://app.test'));
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+
+function setup(saved?: unknown) {
+  const cache = new FakeCache();
+  if (saved !== undefined) cache.entries.set(VIEW, json(saved));
+  return {
+    cache,
+    deps: (fetch: (r: Request) => Promise<Response>) => ({
+      fetch,
+      cache: async () => cache.asCache(),
+      timeoutMs: 50,
+    }),
+  };
+}
+
+describe('isOfflinePath', () => {
+  it('admits recipe paths only, never imports, settings, ingredients or search', () => {
+    expect(isOfflinePath('/api/recipes')).toBe(true);
+    expect(isOfflinePath('/api/recipes/r1/view')).toBe(true);
+    expect(isOfflinePath('/api/recipes/r1/photo')).toBe(true);
+    expect(isOfflinePath('/api/imports/j1/original')).toBe(false);
+    expect(isOfflinePath('/api/settings/kitchen-region')).toBe(false);
+    expect(isOfflinePath('/api/ingredients')).toBe(false);
+    expect(isOfflinePath('/api/search')).toBe(false);
+    expect(isOfflinePath('/api/recipesx')).toBe(false);
+  });
+});
+
+describe('networkThenCache', () => {
+  it("answers from the network when it can, refreshing a kept URL's copy", async () => {
+    const { cache, deps } = setup({ title: 'Old' });
+    const response = await networkThenCache(
+      request(),
+      deps(async () => json({ title: 'New' })),
+    );
+    expect(await response.json()).toEqual({ title: 'New' });
+    expect(response.headers.has(OFFLINE_HEADER)).toBe(false);
+    expect(await cache.json(VIEW)).toEqual({ title: 'New' });
+  });
+
+  it('never adds a URL the page did not choose to keep', async () => {
+    const { cache, deps } = setup();
+    await networkThenCache(
+      request('/api/recipes/r2/view'),
+      deps(async () => json({})),
+    );
+    expect(cache.paths()).toEqual([]);
+  });
+
+  it('does not overwrite the copy with an error answer', async () => {
+    const { cache, deps } = setup({ title: 'Kept' });
+    const response = await networkThenCache(
+      request(),
+      deps(async () => json({}, 500)),
+    );
+    expect(response.status).toBe(500);
+    expect(await cache.json(VIEW)).toEqual({ title: 'Kept' });
+  });
+
+  it('answers from the copy, marked offline, when the network fails', async () => {
+    const { deps } = setup({ title: 'Kept' });
+    const response = await networkThenCache(
+      request(),
+      deps(async () => {
+        throw new TypeError('Failed to fetch');
+      }),
+    );
+    expect(await response.json()).toEqual({ title: 'Kept' });
+    expect(response.headers.get(OFFLINE_HEADER)).toBe('1');
+  });
+
+  it('gives a network error when the network fails and nothing is saved', async () => {
+    const { deps } = setup();
+    const response = await networkThenCache(
+      request(),
+      deps(async () => {
+        throw new TypeError('Failed to fetch');
+      }),
+    );
+    expect(response.type).toBe('error');
+  });
+
+  it('answers from the copy when the network is too slow, and refreshes it once it answers', async () => {
+    const { cache, deps } = setup({ title: 'Kept' });
+    let answer: (r: Response) => void = () => undefined;
+    const slow = new Promise<Response>((resolve) => (answer = resolve));
+    const response = await networkThenCache(
+      request(),
+      deps(() => slow),
+    );
+    expect(response.headers.get(OFFLINE_HEADER)).toBe('1');
+    expect(await response.json()).toEqual({ title: 'Kept' });
+    answer(json({ title: 'Late' }));
+    await vi.waitFor(async () => expect(await cache.json(VIEW)).toEqual({ title: 'Late' }));
+  });
+
+  it('keeps waiting for a slow network when nothing is saved', async () => {
+    const { deps } = setup();
+    const slow = new Promise<Response>((resolve) =>
+      setTimeout(() => resolve(json({ ok: 1 })), 100),
+    );
+    const response = await networkThenCache(
+      request(),
+      deps(() => slow),
+    );
+    expect(await response.json()).toEqual({ ok: 1 });
+  });
+});
