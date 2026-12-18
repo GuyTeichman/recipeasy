@@ -14,7 +14,10 @@ from recipeasy.repositories import users
 
 @pytest.fixture
 def data_dir(tmp_path):
-    return tmp_path / 'data'
+    """A data dir the server has created its database in, as on a real install."""
+    path = tmp_path / 'data'
+    db.open_database(path).close()
+    return path
 
 
 def run(monkeypatch, argv, stdin=''):
@@ -39,7 +42,9 @@ def test_adding_the_first_owner_switches_sign_in_on(monkeypatch, data_dir, capsy
         code = run(monkeypatch, ['add', '--owner', 'Dana', '--data-dir', str(data_dir)], OWNER[1] + '\n')
 
         assert code == 0
-        assert 'Created owner Dana' in capsys.readouterr().out
+        out = capsys.readouterr().out
+        assert 'Created owner Dana' in out
+        assert str((data_dir / db.DATABASE_FILENAME).resolve()) in out
         # The very next request, on the running app, needs a session.
         assert client.get('/api/recipes').status_code == 401
     [dana] = stored(data_dir)
@@ -118,7 +123,9 @@ def test_list_shows_names_and_roles_never_hashes(monkeypatch, data_dir, capsys):
     assert '$argon2id$' not in out
 
 
-def test_list_and_passwd_never_create_a_database(monkeypatch, data_dir, capsys):
-    assert run(monkeypatch, ['list', '--data-dir', str(data_dir)]) == 1
+@pytest.mark.parametrize('command', [['add', '--owner', 'Dana'], ['passwd', 'Dana'], ['list']])
+def test_no_command_creates_a_database(monkeypatch, tmp_path, capsys, command):
+    stray = tmp_path / 'typo'
+    assert run(monkeypatch, [*command, '--data-dir', str(stray)], 'a long kitchen password\n') == 1
     assert 'no Recipeasy database' in capsys.readouterr().err
-    assert not data_dir.exists()
+    assert not stray.exists()

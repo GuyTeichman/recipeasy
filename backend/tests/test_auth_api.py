@@ -489,3 +489,18 @@ def test_an_export_holds_no_accounts_and_importing_one_keeps_this_installs(app, 
         assert response.status_code == 201, response.text
         assert [r['title'] for r in client.get('/api/recipes').json()] == ['Seed loaf']
         assert client.get('/api/session').json()['user']['username'] == 'Noa'
+
+
+def test_password_checks_past_the_limit_wait_then_get_429_and_count_as_no_guess(app, monkeypatch):
+    # Each argon2 check holds 64 MiB; a burst must not run them all at once, nor slip guesses past the rate limit.
+    monkeypatch.setattr(auth, 'PASSWORD_CHECK_WAIT_S', 0.01)
+    for _ in range(auth.MAX_PASSWORD_CHECKS):
+        assert app.state.password_checks.acquire(blocking=False)  # every slot taken by checks in flight
+    with https_client(app) as client:
+        for _ in range(6):
+            busy = client.post('/api/session', json={'username': 'Dana', 'password': 'a wrong guess'})
+            assert (busy.status_code, busy.json()['code'], busy.headers['retry-after']) == (429, 'busy', '1')
+        for _ in range(auth.MAX_PASSWORD_CHECKS):
+            app.state.password_checks.release()
+        # None of the six was checked, so none counted against the name.
+        sign_in(client, OWNER)

@@ -19,6 +19,8 @@ import hmac
 import ipaddress
 import logging
 import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Annotated, Literal
@@ -226,6 +228,24 @@ def _check_limit(request: Request, keys: tuple[str, ...]) -> None:
 
 _SIGN_IN_FAILED = 'Wrong username or password.'
 
+# Password checks at once: each argon2 verification holds 64 MiB, so a burst of sign-ins could exhaust a Pi's memory,
+# and every one in flight would be a guess the rate limit hadn't counted yet. One past it waits this long, then 429.
+MAX_PASSWORD_CHECKS = 2
+PASSWORD_CHECK_WAIT_S = 5.0
+
+
+@contextmanager
+def _password_check(request: Request) -> Iterator[None]:
+    checks = request.app.state.password_checks
+    if not checks.acquire(timeout=PASSWORD_CHECK_WAIT_S):
+        raise AccessDenied(
+            429, 'busy', 'Too many sign-ins at once: try again in a moment.', headers={'Retry-After': '1'}
+        )
+    try:
+        yield
+    finally:
+        checks.release()
+
 
 @router.post(
     '',
@@ -246,16 +266,17 @@ def sign_in(request: Request, response: Response, conn: Connection, body: SignIn
     _check_limit(request, keys)
     limiter = request.app.state.sign_in_limiter
     user = users.user_by_username(conn, body.username) if auth_required(request, conn) else None
-    if user is None:
-        verified = passwords.verify_dummy(body.password)
-    else:
-        verified = passwords.verify_password(user.password_hash, body.password)
-    if user is None or not verified or user.disabled:
-        limiter.record_failure(keys)
-        raise AccessDenied(401, 'signed_out', _SIGN_IN_FAILED)
-    limiter.record_success(keys[0])
-    if passwords.needs_rehash(user.password_hash):
-        users.replace_hash(conn, user.id, passwords.hash_password(body.password))
+    with _password_check(request):
+        if user is None:
+            verified = passwords.verify_dummy(body.password)
+        else:
+            verified = passwords.verify_password(user.password_hash, body.password)
+        if user is None or not verified or user.disabled:
+            limiter.record_failure(keys)
+            raise AccessDenied(401, 'signed_out', _SIGN_IN_FAILED)
+        limiter.record_success(keys[0])
+        if passwords.needs_rehash(user.password_hash):
+            users.replace_hash(conn, user.id, passwords.hash_password(body.password))
     now = _now(request)
     # A new token on every sign-in: a cookie planted before it (session fixation) is never the one signed in.
     if old := request.cookies.get(COOKIE):
@@ -315,15 +336,11 @@ def change_password(
     user = principal.user
     keys = (f'user:{name_key(user.username)}', _client_key(request))
     _check_limit(request, keys)
-    if not passwords.verify_password(user.password_hash, body.current):
-        request.app.state.sign_in_limiter.record_failure(keys)
-        raise InvalidFieldError(('current',), 'That is not your current password.')
-    if problem := passwords.password_problem(user.username, body.new):
-        raise InvalidFieldError(('new',), problem)
-    users.set_password(
-        conn,
-        user.id,
-        passwords.hash_password(body.new),
-        keep_token=request.cookies.get(COOKIE),
-        now=_now(request),
-    )
+    with _password_check(request):
+        if not passwords.verify_password(user.password_hash, body.current):
+            request.app.state.sign_in_limiter.record_failure(keys)
+            raise InvalidFieldError(('current',), 'That is not your current password.')
+        if problem := passwords.password_problem(user.username, body.new):
+            raise InvalidFieldError(('new',), problem)
+        new_hash = passwords.hash_password(body.new)
+    users.set_password(conn, user.id, new_hash, keep_token=request.cookies.get(COOKIE), now=_now(request))

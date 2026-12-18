@@ -6,8 +6,8 @@
     recipeasy-user list
 
 The password is asked twice on a terminal; piped in, it is read once from the first line of stdin. Every command
-takes `--data-dir`, defaulting to the configured RECIPEASY_DATA_DIR. The running server sees a change on its next
-request: no restart.
+takes `--data-dir`, defaulting to the configured RECIPEASY_DATA_DIR, and works only on a database the server has
+already created (it prints which). The running server sees a change on its next request: no restart.
 """
 
 import argparse
@@ -93,12 +93,16 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     data_dir = args.data_dir if args.data_dir is not None else Settings().data_dir
-    # Only the first owner may be made in a new data dir; listing or resetting never leaves an empty database behind.
-    if args.command != 'add' and not (data_dir / db.DATABASE_FILENAME).is_file():
-        print(f'recipeasy-user: no Recipeasy database in {data_dir.resolve()}', file=sys.stderr)
+    # Never a new database: an account made in a stray one (a typo, a shell without the service's .env) would leave
+    # the running app open while the terminal said it was locked. The server creates the database on its first start.
+    database = (data_dir / db.DATABASE_FILENAME).resolve()
+    if not database.is_file():
+        print(
+            f'recipeasy-user: no Recipeasy database at {database}; start Recipeasy once, or pass --data-dir',
+            file=sys.stderr,
+        )
         return 1
     try:
-        data_dir.mkdir(parents=True, exist_ok=True)
         conn = db.open_database(data_dir)
         try:
             if args.command == 'add':
@@ -115,5 +119,5 @@ def main(argv: list[str] | None = None) -> int:
     except (_Refused, ConflictError, OSError, sqlite3.Error, db.MigrationError) as exc:
         print(f'recipeasy-user: {exc}', file=sys.stderr)
         return 1
-    print(message)
+    print(message if args.command == 'list' else f'{message}\n(Database: {database})')
     return 0

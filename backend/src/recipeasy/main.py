@@ -83,6 +83,7 @@ def create_app(data_dir: Path | None = None, *, schedule_backups: bool = True) -
     app.state.clock = lambda: datetime.now(UTC)
     app.state.require_login = settings.require_login
     app.state.sign_in_limiter = SignInLimiter(lambda: app.state.clock())
+    app.state.password_checks = threading.BoundedSemaphore(auth.MAX_PASSWORD_CHECKS)
     # The only way a URL is read; tests replace it with the real fetcher over a mock transport.
     app.state.fetch_page = fetcher.fetch_page
     # URL imports that may fetch at once; one past it is refused (429) rather than left waiting on a thread.

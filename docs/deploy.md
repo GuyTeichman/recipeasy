@@ -218,7 +218,9 @@ uv run --no-dev recipeasy-user add --owner <your-name>
 cd ~/recipeasy/backend && uv run --no-dev recipeasy-user add --owner <your-name>
 ```
 
-It asks for the password twice: 12 to 256 characters, anything but the username. The server needn't stop or restart:
+Recipeasy must have started once in that data dir, so its database exists: `recipeasy-user` never creates one, and
+it prints the database it wrote, so a typo can't make the account somewhere the server doesn't look. It asks for the
+password twice: 12 to 256 characters, anything but the username. The server needn't stop or restart:
 from its next request on, every page asks you to sign in. Open the app and sign in with that name and password, on
 the PC (<http://127.0.0.1:8321>) and on the phone (`https://<machine>.<tailnet>.ts.net`). Start-up's log line says
 which mode is on ("Sign-in required: 1 account(s)", or "No accounts").
@@ -235,6 +237,13 @@ uv run --no-dev recipeasy-user passwd <name>               # a forgotten passwor
 `passwd` is also the way back in if the owner forgets their own password: there is no email reset. Each command takes
 `--data-dir` if the data dir isn't the one in `.env`.
 
+**Too many wrong passwords.** After 5 failures in 15 minutes for one name, or from one address, each further try waits
+(30 seconds, doubling up to 15 minutes). Anyone who can reach the sign-in page can keep a name locked this way by
+guessing wrong every few minutes; devices already signed in are unaffected, and `recipeasy-user passwd` on the host
+never needs the web page. Behind `tailscale serve`, the address is the one Tailscale passes in `X-Forwarded-For`.
+After setting up Tailscale, check once that signing in and saving a recipe work from the phone: both rely on
+`tailscale serve` passing `X-Forwarded-Proto: https` and the original `Host` header, as it does.
+
 **Signed in for 30 days.** A session lasts 30 days from its last use, and 180 days at most, then asks again.
 Signing out ends it. Changing your password ends your other sessions.
 
@@ -245,7 +254,9 @@ host. Sign-in over plain HTTP from another machine is refused, so a password nev
 
 **Fail closed.** With `RECIPEASY_REQUIRE_LOGIN=1` in `.env`, Recipeasy refuses to start while no account exists,
 and refuses every request if the accounts vanish while it runs. Set it once you've created the first owner, so a
-lost or replaced database can't silently open the app.
+lost or replaced database can't silently open the app: restoring a backup from before you made accounts, or
+importing an export into a new data dir when moving hosts, gives a library with no accounts, which would otherwise
+start with sign-in off (the start-up log says so).
 
 **Accounts and your data.** Accounts are never in an export: an export is for sharing or moving the library, and an
 import leaves the accounts of the install it goes into. Backups copy the whole database, so a restore brings the
