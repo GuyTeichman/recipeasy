@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fakeApi } from '../test/fakeApi';
 import { renderApp } from '../test/render';
@@ -43,6 +43,8 @@ describe('settings', () => {
     fakeApi({
       'GET /api/settings/kitchen-region': () => [200, { region: 'us' }],
       'PUT /api/settings/kitchen-region': () => [500, { detail: 'boom' }],
+      // Backups read fine, so the only alert on the page is the kitchen region's.
+      'GET /api/backup/status': () => [200, { state: 'not_configured', running: false }],
     });
     renderApp('/settings');
 
@@ -54,6 +56,11 @@ describe('settings', () => {
     expect(screen.getByRole('radio', { name: /^US/ })).toBeChecked();
   });
 });
+
+/** The export and import section: the backup section below it has alerts of its own. */
+function exportSection(): HTMLElement {
+  return screen.getByRole('region', { name: 'Export and import' });
+}
 
 describe('export and import', () => {
   afterEach(() => vi.restoreAllMocks());
@@ -149,7 +156,7 @@ describe('export and import', () => {
     renderApp('/settings');
     await screen.findByLabelText('Import an export…');
     pick(zip());
-    expect(await screen.findByRole('alert')).toHaveTextContent(
+    expect(await within(exportSection()).findByRole('alert')).toHaveTextContent(
       'Could not import: recipes.3.lines.2.ingredient_id: names no ingredient in the export.',
     );
     // Still offered, to try another file.
@@ -166,7 +173,7 @@ describe('export and import', () => {
     renderApp('/settings');
     await screen.findByLabelText('Import an export…');
     pick(zip());
-    expect(await screen.findByRole('alert')).toHaveTextContent(
+    expect(await within(exportSection()).findByRole('alert')).toHaveTextContent(
       'Could not import: the file is too large.',
     );
   });
@@ -187,7 +194,7 @@ describe('export and import', () => {
     renderApp('/settings');
     await screen.findByLabelText('Import an export…');
     pick(zip());
-    expect(await screen.findByRole('alert')).toHaveTextContent(
+    expect(await within(exportSection()).findByRole('alert')).toHaveTextContent(
       'Could not import: the library already holds 2 tag(s); an export is imported only into an empty library (a fresh install).',
     );
   });
@@ -200,7 +207,7 @@ describe('export and import', () => {
     const huge = zip();
     Object.defineProperty(huge, 'size', { value: 2 * 1024 ** 3 + 1 });
     pick(huge);
-    expect(await screen.findByRole('alert')).toHaveTextContent(
+    expect(await within(exportSection()).findByRole('alert')).toHaveTextContent(
       'Could not import: the file is too large.',
     );
     expect(confirm).not.toHaveBeenCalled();

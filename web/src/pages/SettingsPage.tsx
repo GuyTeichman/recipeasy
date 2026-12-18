@@ -12,6 +12,7 @@ import type {
   ImportCountsOut,
   KitchenRegionSettingRegion,
 } from '../api/generated/recipeasy.schemas';
+import { BackupSettings } from '../backup/BackupSettings';
 import { REGION_LABELS } from '../recipe/format';
 
 type Choice = NonNullable<KitchenRegionSettingRegion> | 'unset';
@@ -22,13 +23,14 @@ const CHOICES: { value: Choice; label: string; hint: string }[] = [
   { value: 'eu', label: REGION_LABELS.eu, hint: 'A large egg is about 60 g, a medium one 51 g.' },
 ];
 
-/** App-wide settings: the kitchen region (the eggs the cook buys), and export and import. */
+/** App-wide settings: the kitchen region (the eggs the cook buys), export and import, and backups. */
 export function SettingsPage() {
   return (
     <>
       <h1>Settings</h1>
       <KitchenRegion />
       <ExportImport />
+      <BackupSettings />
     </>
   );
 }

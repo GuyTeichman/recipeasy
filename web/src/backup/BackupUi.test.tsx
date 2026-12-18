@@ -1,0 +1,132 @@
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import type { BackupStatusOut } from '../api/generated/recipeasy.schemas';
+import { fakeApi } from '../test/fakeApi';
+import { renderApp } from '../test/render';
+
+const OK: BackupStatusOut = {
+  state: 'ok',
+  running: false,
+  target: 'E:\\recipeasy-backups',
+  last_attempt_at: '2026-12-18T03:00:00Z',
+  last_success_at: '2026-12-18T03:00:00Z',
+  failing_since: null,
+  last_snapshot: '2026-12-18T030000Z',
+  last_error: null,
+  files: 3,
+  bytes: 183_500_000,
+  snapshots: 7,
+};
+
+const FAILING: BackupStatusOut = {
+  ...OK,
+  state: 'failing',
+  failing_since: '2026-12-19T03:00:00Z',
+  last_attempt_at: '2026-12-19T05:00:00Z',
+  last_error:
+    "The backup folder isn't there (E:\\recipeasy-backups not found). Is the backup drive connected?",
+};
+
+describe('the backup banner', () => {
+  it('shows on every page while backups are failing, linking to Settings', async () => {
+    fakeApi({
+      'GET /api/recipes': () => [200, []],
+      'GET /api/backup/status': () => [200, FAILING],
+    });
+    renderApp('/');
+
+    const banner = await screen.findByRole('complementary', { name: 'Backups' });
+    expect(banner).toHaveTextContent(/Backups are failing since/);
+    expect(banner).toHaveTextContent("The backup folder isn't there");
+    expect(banner).toHaveTextContent('Your recipes are not being backed up.');
+    fireEvent.click(within(banner).getByRole('link', { name: 'Backup settings' }));
+    expect(await screen.findByRole('heading', { name: 'Backups', level: 2 })).toBeInTheDocument();
+  });
+
+  it('is not shown while backups are ok', async () => {
+    fakeApi({
+      'GET /api/recipes': () => [200, []],
+      'GET /api/backup/status': () => [200, OK],
+    });
+    renderApp('/');
+    await screen.findByRole('heading', { name: 'Recipes', level: 1 });
+    await waitFor(() =>
+      expect(screen.queryByRole('complementary', { name: 'Backups' })).toBeNull(),
+    );
+  });
+
+  it('is not shown when the status cannot be read', async () => {
+    fakeApi({ 'GET /api/recipes': () => [200, []] });
+    renderApp('/');
+    await screen.findByRole('heading', { name: 'Recipes', level: 1 });
+    expect(screen.queryByRole('complementary', { name: 'Backups' })).toBeNull();
+  });
+});
+
+describe('backup settings', () => {
+  it('shows the last backup, the folder and how many are kept', async () => {
+    fakeApi({ 'GET /api/backup/status': () => [200, OK] });
+    renderApp('/settings');
+
+    const section = await screen.findByRole('region', { name: 'Backups' });
+    await within(section).findByText('Working');
+    expect(section).toHaveTextContent('E:\\recipeasy-backups');
+    expect(section).toHaveTextContent('Backups kept7');
+    expect(section).toHaveTextContent('3 files (photos and imports), 183.5 MB in all');
+    expect(within(section).queryByText('Last error')).toBeNull();
+  });
+
+  it('shows the last error while failing, and backs up now', async () => {
+    let status: BackupStatusOut = FAILING;
+    const calls = fakeApi({
+      'GET /api/backup/status': () => [200, status],
+      'POST /api/backup': () => {
+        status = { ...OK, last_success_at: '2026-12-19T06:00:00Z' };
+        return [202, { ...FAILING, running: true }];
+      },
+    });
+    renderApp('/settings');
+
+    const section = await screen.findByRole('region', { name: 'Backups' });
+    await within(section).findByText('Failing');
+    expect(section).toHaveTextContent('Last error');
+    expect(section).toHaveTextContent('Is the backup drive connected?');
+
+    fireEvent.click(within(section).getByRole('button', { name: 'Back up now' }));
+
+    expect(await within(section).findByRole('button', { name: 'Backing up…' })).toBeDisabled();
+    expect(calls.filter((c) => c.method === 'POST')).toEqual([
+      { method: 'POST', path: '/api/backup', body: undefined },
+    ]);
+    expect(within(section).getByRole('status')).toHaveTextContent('Backing up now…');
+    // It polls while the backup runs, and shows the result when it is done.
+    await waitFor(() => expect(within(section).getByRole('status')).toHaveTextContent('Working'), {
+      timeout: 5000,
+    });
+    expect(within(section).getByRole('button', { name: 'Back up now' })).toBeEnabled();
+    expect(within(section).queryByText('Last error')).toBeNull();
+  });
+
+  it('explains how to turn backups on when they are not set up', async () => {
+    fakeApi({
+      'GET /api/backup/status': () => [
+        200,
+        {
+          ...OK,
+          state: 'not_configured',
+          target: null,
+          last_success_at: null,
+          files: null,
+          bytes: null,
+          snapshots: null,
+        },
+      ],
+    });
+    renderApp('/settings');
+
+    const section = await screen.findByRole('region', { name: 'Backups' });
+    await within(section).findByText('Not set up');
+    expect(section).toHaveTextContent('RECIPEASY_BACKUP_DIR');
+    expect(within(section).queryByRole('button')).toBeNull();
+  });
+});
