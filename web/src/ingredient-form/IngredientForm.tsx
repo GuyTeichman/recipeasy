@@ -378,8 +378,9 @@ export function IngredientForm({
           <div className="field">
             <label htmlFor={inputId('measured_as')}>Measured as</label>
             <p id="measured-as-hint" className="field-hint">
-              How the recipe view shows it in metric weight. Under a tablespoon, any of them shows
-              the nearest spoon with its grams, “¾ tsp (3 g)”, when its density is known.
+              How the recipe view shows it in Metric and Imperial. Under a tablespoon, any of them
+              shows the nearest spoon, “¾ tsp (3 g)” (Imperial: the spoon alone), when its density
+              is known.
             </p>
             <select
               {...field('measured_as', 'measured-as-hint')}

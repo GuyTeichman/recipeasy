@@ -602,18 +602,18 @@ describe('recipe view', () => {
     const fetchMock = stubView();
     renderApp('/recipes/r1');
 
-    expect(await screen.findByRole('radio', { name: 'Metric weight' })).toBeChecked();
+    expect(await screen.findByRole('radio', { name: 'Metric' })).toBeChecked();
     expect(viewRequests(fetchMock)[0]?.get('units')).toBe('metric_weight');
     // The default is not written back: only a real choice is remembered.
     expect(localStorage.getItem(UNIT_PREFERENCE_KEY)).toBeNull();
   });
 
   it('starts in metric weight when the remembered units are unknown', async () => {
-    localStorage.setItem(UNIT_PREFERENCE_KEY, 'imperial');
+    localStorage.setItem(UNIT_PREFERENCE_KEY, 'us_customary');
     const fetchMock = stubView();
     renderApp('/recipes/r1');
 
-    expect(await screen.findByRole('radio', { name: 'Metric weight' })).toBeChecked();
+    expect(await screen.findByRole('radio', { name: 'Metric' })).toBeChecked();
     expect(viewRequests(fetchMock)[0]?.get('units')).toBe('metric_weight');
   });
 
@@ -621,11 +621,23 @@ describe('recipe view', () => {
     const fetchMock = stubView();
     renderApp('/recipes/r1');
 
-    await screen.findByRole('radio', { name: 'Metric weight' });
+    await screen.findByRole('radio', { name: 'Metric' });
     fireEvent.click(screen.getByRole('radio', { name: 'As entered' }));
 
     await waitFor(() => expect(viewRequests(fetchMock).at(-1)?.get('units')).toBe('as_entered'));
     expect(localStorage.getItem(UNIT_PREFERENCE_KEY)).toBe('as_entered');
+  });
+
+  it('offers Imperial and remembers it', async () => {
+    const fetchMock = stubView();
+    renderApp('/recipes/r1');
+
+    await screen.findByRole('radio', { name: 'Metric' });
+    fireEvent.click(screen.getByRole('radio', { name: 'Imperial' }));
+
+    await waitFor(() => expect(viewRequests(fetchMock).at(-1)?.get('units')).toBe('imperial'));
+    expect(screen.getByRole('radio', { name: 'Imperial' })).toBeChecked();
+    expect(localStorage.getItem(UNIT_PREFERENCE_KEY)).toBe('imperial');
   });
 
   it('starts from the remembered units', async () => {

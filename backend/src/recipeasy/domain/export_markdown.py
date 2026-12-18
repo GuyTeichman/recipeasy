@@ -22,7 +22,6 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from recipeasy.domain.display import (
-    DisplayNote,
     DisplayPreference,
     display_line,
     display_quantity,
@@ -33,7 +32,7 @@ from recipeasy.domain.display import (
 from recipeasy.domain.inflection import counted_name, line_name
 from recipeasy.domain.patch import StaleOperation, StaleReason
 from recipeasy.domain.recipe import IngredientLine, Recipe, Step, asks_for_multiple
-from recipeasy.domain.units import GRAM, Dimension, Quantity, UnknownUnitError, get_unit
+from recipeasy.domain.units import GRAM, Dimension, Quantity, Unit, UnknownUnitError, get_unit
 
 __all__ = [
     'FOLDER',
@@ -264,12 +263,12 @@ def _line(
 
 
 def _name_follows_count(line: IngredientLine, name: str) -> tuple[str, float] | None:
-    """The count a line's name follows directly, as the app shows it ("4", "1–2"), and the amount deciding its number.
+    """The amount a line's name follows directly, and the count deciding the name's number; None for any other line.
 
     As the recipe view reads it (`display.name_follows_count`): a bare count, `piece`, or a count unit that is the
-    name's own noun ("2 eggs" of Egg reads "2 eggs", not "2 egg Egg"). None for any other line, which keeps its
-    amount as typed. An unscaled bare count keeps its typed text too ("1/2", "about 2-3"), since it has no unit word
-    to drop; a count unit's text holds the word, so it is shown from the number unless its range cannot be read.
+    name's own noun ("2 eggs" of Egg reads "2 eggs", not "2 egg Egg"); any other line keeps its amount as typed. An
+    unscaled line keeps its typed text, less a last word naming its unit, so the noun is said once ("1 1/2 eggs",
+    "about 2-3 eggs"); a rescaled one, whose typed text is stale, is shown by its number as the app rounds it ("6").
     """
     if not name or line.quantity is None:
         return None
@@ -278,13 +277,27 @@ def _name_follows_count(line: IngredientLine, name: str) -> tuple[str, float] | 
     except (UnknownUnitError, ValueError):
         return None
     follows = None if shown is None else name_follows_count(shown, name)
-    if shown is None or follows is None:
+    if follows is None:
         return None
-    if line.scaled_by == 1 and (line.unit is None or not line.unit.strip()) and line.quantity_text:
-        return line.quantity_text, follows[1]
-    if shown.note is DisplayNote.UNREADABLE_RANGE:
-        return None  # "about 2-3 eggs" as typed, not its high end alone
-    return follows[0].text, follows[1]
+    number, count = follows[0].text, follows[1]
+    if line.scaled_by != 1 or not line.quantity_text:
+        return number, count
+    if line.unit is None or not line.unit.strip():
+        return line.quantity_text, count
+    words = line.quantity_text.split()
+    unit = get_unit(line.unit)  # known: display_line read it
+    named = [_names(word, unit) for word in words]
+    if named[-1] and len(words) > 1:
+        return ' '.join(words[:-1]), count
+    return (line.quantity_text, count) if not any(named) else (number, count)
+
+
+def _names(word: str, unit: Unit) -> bool:
+    """Whether a typed word ("eggs", "Cloves.") is `unit`'s own word."""
+    try:
+        return get_unit(word.strip('().,')) == unit
+    except UnknownUnitError:
+        return False
 
 
 def _amount(line: IngredientLine) -> str:
