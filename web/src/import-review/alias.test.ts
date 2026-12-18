@@ -36,6 +36,23 @@ describe('aliasOffer', () => {
     expect(aliasOffer(line({ name: ' Beurre ' }), butter, BUTTER)).toBeNull();
   });
 
+  it('compares names as the server keys them: invisible characters, case folding and compatibility forms', () => {
+    // The server's name key: NFKC, format characters dropped, casefold, spacing collapsed. Offering a name
+    // it reads as the same would only be refused on save.
+    expect(aliasOffer(line({ name: 'but\u00adter' }), butter, BUTTER)).toBeNull(); // a soft hyphen
+    expect(aliasOffer(line({ name: 'butter\u200b' }), butter, BUTTER)).toBeNull(); // a zero-width space
+    expect(aliasOffer(line({ name: 'ＢＵＴＴＥＲ' }), butter, BUTTER)).toBeNull(); // full-width letters
+    const strasse = { id: 'i-s', name: 'Straße', aliases: [] };
+    const picked = { kind: 'ingredient', id: 'i-s', name: 'Straße' } as const;
+    expect(aliasOffer(line({ name: 'STRASSE' }), picked, strasse)).toBeNull(); // casefold: ß is ss
+  });
+
+  it('offers the name without invisible characters', () => {
+    expect(aliasOffer(line({ name: 'clarified\u00ad butter' }), butter, BUTTER)).toBe(
+      'clarified butter',
+    );
+  });
+
   it('trims what it offers', () => {
     expect(aliasOffer(line({ name: '  unsalted  butter ' }), butter, BUTTER)).toBe(
       'unsalted butter',
