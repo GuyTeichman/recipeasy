@@ -17,8 +17,10 @@ export type FlowRow =
       key: string;
       depth: number;
       line: LineView;
-      /** How much of the line the step that takes it uses; null for all of it. */
+      /** How much of the line the step that takes it uses; null for all of it, or what is left. */
       portion: PortionView | null;
+      /** The later steps that take some of it too: then this step does not take all of it. */
+      alsoIn: number[];
       /** A sub-recipe line, which can open into its own chart. */
       expandable: boolean;
       expanded: boolean;
@@ -30,6 +32,8 @@ export type FlowRow =
       depth: number;
       step: StepView;
       stepNumber: number;
+      /** The sub-recipe the step is in, or null for the recipe's own. */
+      recipe: string | null;
       portion: PortionView | null;
     }
   /** The row of a step with no inputs ("Preheat the oven"): no ingredient. */
@@ -52,8 +56,11 @@ export interface FlowStepCell extends Placed {
   step: StepView;
   /** The step's number in its own recipe's method. */
   number: number;
-  /** The parts of earlier steps it takes, among the steps it spans ("½ of step 2"). */
-  parts: { stepNumber: number; portion: PortionView }[];
+  /**
+   * The earlier steps it spans that it takes only part of: a portion ("½ of step 2"), or none
+   * while later steps (`alsoIn`) take some too.
+   */
+  parts: { stepNumber: number; portion: PortionView | null; alsoIn: number[] }[];
 }
 
 /** The written method of an opened sub-recipe whose steps record no inputs, beside its lines. */
@@ -125,10 +132,17 @@ function layout(
   // Each line and step output belongs to the first step to use it.
   const lineOwner = new Map<string, number>();
   const stepOwner = new Map<string, number>();
+  // The numbers of the steps using each line and step output, in order.
+  const usedBy = new Map<string, number[]>();
   steps.forEach((_, index) => {
     for (const id of lineInputs[index]!) if (!lineOwner.has(id)) lineOwner.set(id, index);
     for (const id of stepInputs[index]!) if (!stepOwner.has(id)) stepOwner.set(id, index);
+    for (const id of [...lineInputs[index]!, ...stepInputs[index]!]) {
+      usedBy.set(id, [...(usedBy.get(id) ?? []), index + 1]);
+    }
   });
+  /** The steps after the first that use a line or step output. */
+  const laterUses = (id: string) => usedBy.get(id)?.slice(1) ?? [];
 
   const lineRow = (line: LineView, portion: PortionView | null): Node => {
     const key = prefix + line.id;
@@ -151,6 +165,7 @@ function layout(
         key,
         line,
         portion,
+        alsoIn: laterUses(line.id),
         expandable: line.sub_recipe !== null,
         expanded: isOpen,
       },
@@ -171,7 +186,10 @@ function layout(
       if (stepOwner.get(id) === index) {
         owned.push(nodes[input]!);
         const portion = portionOf(id);
-        if (portion !== null) parts.push({ stepNumber: input + 1, portion });
+        const alsoIn = laterUses(id);
+        if (portion !== null || alsoIn.length > 0) {
+          parts.push({ stepNumber: input + 1, portion, alsoIn });
+        }
       } else {
         refs.push({
           kind: 'row',
@@ -180,6 +198,7 @@ function layout(
             key: `${prefix}${step.id}<${id}`,
             step: steps[input]!,
             stepNumber: input + 1,
+            recipe,
             portion: portionOf(id),
           },
           sub: null,
@@ -229,6 +248,15 @@ function layout(
   const roots: Node[] = methodOnly ? [] : nodes.filter((node) => !stepOwner.has(node.step.id));
   roots.sort((a, b) => first(a) - first(b));
   for (const line of lines) if (!lineOwner.has(line.id)) roots.push(lineRow(line, null));
+  if (methodOnly && roots.length === 0) {
+    // Steps but no lines: the method still needs a row to sit in.
+    roots.push({
+      kind: 'row',
+      row: { kind: 'none', key: `${prefix}method<` },
+      sub: null,
+      width: 0,
+    });
+  }
   const treeWidth = Math.max(0, ...roots.map((root) => root.width));
 
   const chart: FlowChart = {
@@ -266,7 +294,7 @@ function layout(
     return cell.rowSpan;
   };
   for (const root of roots) place(root);
-  if (methodOnly && chart.rows.length > 0) {
+  if (methodOnly) {
     chart.cells.push({
       kind: 'method',
       key: `${prefix}method`,

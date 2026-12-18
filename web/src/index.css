@@ -596,9 +596,6 @@ h3 {
   position: sticky;
   left: 0;
   z-index: 1;
-  width: 11rem;
-  min-width: 9rem;
-  max-width: 14rem;
   font-weight: 400;
   background: var(--card);
 }
@@ -620,9 +617,24 @@ h3 {
   font-style: italic;
 }
 
+/* Table cells ignore max-width, so a block inside each caps it: on a phone the sticky ingredient
+   column stays narrow enough to leave room for the steps. */
+.flow-chart th:first-child .flow-cell {
+  width: 8.5rem;
+}
+
+@media (min-width: 40rem) {
+  .flow-chart th:first-child .flow-cell {
+    width: 12rem;
+  }
+}
+
+.flow-step .flow-cell {
+  min-width: 8rem;
+  max-width: 15rem;
+}
+
 .flow-step {
-  min-width: 9rem;
-  max-width: 16rem;
   background: #fff;
 }
 
@@ -630,7 +642,7 @@ h3 {
   background: #fbf1e5;
 }
 
-.flow-step > span {
+.flow-step .flow-cell > span {
   display: block;
 }
 

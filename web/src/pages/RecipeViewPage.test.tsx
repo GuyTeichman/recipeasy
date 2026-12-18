@@ -912,8 +912,9 @@ describe('recipe view: flow chart', () => {
     const bake = within(table).getByText('Bake until golden.').closest('td')!;
     expect(bake).toHaveTextContent('Step 2');
     expect(bake).toHaveTextContent('180 °C');
-    // A screen reader hears the step with the ingredient row it spans.
-    expect(bake.getAttribute('headers')?.split(' ')).toContain(rows[0]!.id);
+    // A step cell is headed by Steps; its rows' headers are reached by moving along them.
+    const stepsHeader = within(table).getByRole('columnheader', { name: 'Steps' });
+    expect(bake).toHaveAttribute('headers', stepsHeader.id);
     const rub = within(table).getByText('Rub the butter into the flour.').closest('td')!;
     expect(rub).toHaveTextContent('5 min');
     expect(screen.queryByRole('region', { name: 'Ingredients' })).not.toBeInTheDocument();

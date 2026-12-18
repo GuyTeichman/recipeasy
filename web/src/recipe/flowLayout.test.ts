@@ -271,11 +271,80 @@ describe('layoutFlowChart', () => {
       null,
       null,
     ]);
+    // The first use says which later steps take some too, so it never reads as all of it.
+    const milk = chart.rows[0]!;
+    expect(milk.kind === 'line' && milk.alsoIn).toEqual([3]);
     // A part of an earlier step it spans shows in the step's cell; one on its own row, there only.
     expect(stepCells(chart).map((cell) => [cell.step.id, cell.parts])).toEqual([
       ['warm', []],
-      ['temper', [{ stepNumber: 1, portion: HALF }]],
+      ['temper', [{ stepNumber: 1, portion: HALF, alsoIn: [3] }]],
       ['stir', []],
+    ]);
+  });
+
+  it('marks a first use with no portion as shared when a later step takes a portion', () => {
+    // 1 cup milk: all into the batter but the ½ cup step 3 brushes on; same for the batter itself.
+    const lines = [line('milk'), line('eggs')];
+    const steps = [
+      step('batter', ['milk', 'eggs']),
+      step('bake', [], ['batter']),
+      step('brush', ['milk'], ['batter'], { milk: HALF_CUP, batter: HALF }),
+    ];
+    const chart = layoutFlowChart(lines, steps);
+
+    expect(grid(chart)).toEqual([
+      ['milk', 'batter', 'bake'],
+      ['eggs', 'batter', 'bake'],
+      ['ref:step 1', '', 'brush'],
+      ['ref:milk', '', 'brush'],
+    ]);
+    const [milk, eggs] = chart.rows;
+    expect(milk?.kind === 'line' && [milk.portion, milk.alsoIn]).toEqual([null, [3]]);
+    expect(eggs?.kind === 'line' && eggs.alsoIn).toEqual([]);
+    expect(stepCells(chart).find((cell) => cell.step.id === 'bake')?.parts).toEqual([
+      { stepNumber: 1, portion: null, alsoIn: [3] },
+    ]);
+  });
+
+  it('names the sub-recipe of a step a row takes the rest of', () => {
+    const sauce: SubRecipeView = {
+      id: 'r-sauce',
+      title: 'Caramel',
+      factor: 1,
+      factor_text: '1×',
+      has_flags: false,
+      yield_text: null,
+      tin_size: null,
+      flags: [],
+      lines: [line('k-sugar')],
+      steps: [step('k1', ['k-sugar']), step('k2', [], ['k1']), step('k3', [], ['k1'])],
+    };
+    const lines = [
+      line('sauce', { sub_recipe_id: 'r-sauce', ingredient_id: null, sub_recipe: sauce }),
+    ];
+    const chart = layoutFlowChart(lines, [step('pour', ['sauce'])], new Set(['sauce']));
+    const ref = chart.rows.find((row) => row.kind === 'step-ref');
+    expect(ref?.kind === 'step-ref' && [ref.stepNumber, ref.recipe]).toEqual([1, 'Caramel']);
+  });
+
+  it('gives an opened sub-recipe with steps but no lines a row for its method', () => {
+    const empty: SubRecipeView = {
+      id: 'r-x',
+      title: 'Syrup',
+      factor: 1,
+      factor_text: '1×',
+      has_flags: false,
+      yield_text: null,
+      tin_size: null,
+      flags: [],
+      lines: [],
+      steps: [step('x1')],
+    };
+    const lines = [line('syrup', { sub_recipe_id: 'r-x', ingredient_id: null, sub_recipe: empty })];
+    const chart = layoutFlowChart(lines, [step('soak', ['syrup'])], new Set(['syrup']));
+    expect(grid(chart)).toEqual([
+      ['syrup', '', 'soak'],
+      ['none', 'method', 'soak'],
     ]);
   });
 

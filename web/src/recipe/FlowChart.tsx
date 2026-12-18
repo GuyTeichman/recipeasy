@@ -1,16 +1,26 @@
 import { type ReactNode, useId, useState } from 'react';
 import { Link } from 'react-router';
-import type { LineView, PortionView, StepView } from '../api/generated/recipeasy.schemas';
+import type {
+  LineView,
+  PortionView,
+  StepView,
+  SubRecipeView,
+} from '../api/generated/recipeasy.schemas';
 import { Flags } from './Flags';
 import { type FlowCell, type FlowRow, layoutFlowChart } from './flowLayout';
-import { formatDuration, formatTemperature, itemSizeLabel, REGION_LABELS } from './format';
+import {
+  formatDuration,
+  formatTemperature,
+  itemSizeLabel,
+  NOTE_LABELS,
+  REGION_LABELS,
+} from './format';
 
 /**
  * The recipe as a flow chart: ingredients down the side, each step spanning what it combines, the
- * steps that follow to its right. A real table, so a screen reader announces each step with the
- * ingredients it spans. Lines and steps come from the recipe view, already scaled and in the chosen
- * units. A recipe whose steps record no inputs has nothing to chart: `children` (the written
- * recipe) shows instead.
+ * steps that follow to its right. A real table, with ingredient row headers. Lines and steps come
+ * from the recipe view, already scaled and in the chosen units. A recipe whose steps record no
+ * inputs has nothing to chart: `children` (the written recipe) shows instead.
  */
 export function FlowChart({
   lines,
@@ -41,8 +51,8 @@ export function FlowChart({
     setExpanded(next);
   };
   const headingId = `${id}-heading`;
+  const describedId = `${id}-how`;
   const stepsId = `${id}-steps`;
-  const rowId = (row: number) => `${id}-row-${row}`;
   // Where each cell starts, and which slots a cell from a row above already covers.
   const starts = new Map(chart.cells.map((cell) => [`${cell.row}:${cell.col}`, cell]));
   const covered = new Set(
@@ -53,17 +63,17 @@ export function FlowChart({
   return (
     <section className="flow" aria-labelledby={headingId}>
       <h2 id={headingId}>Flow chart</h2>
+      <p id={describedId} className="sr-only">
+        Ingredients down the side; each step spans the ingredients it combines, and the steps after
+        it sit to its right.
+      </p>
       {/* Focusable, so the keyboard can scroll it sideways on a narrow screen. */}
-      <div className="flow-scroll" tabIndex={0} role="group" aria-labelledby={headingId}>
-        <table className="flow-chart">
-          <caption className="sr-only">
-            Ingredients down the side; each step spans the ingredients it combines, and the steps
-            after it sit to its right.
-          </caption>
+      <div className="flow-scroll" tabIndex={0} role="group" aria-label="Scrollable chart">
+        <table className="flow-chart" aria-labelledby={headingId} aria-describedby={describedId}>
           <thead>
             <tr>
               <th scope="col">Ingredients</th>
-              <th scope="colgroup" colSpan={chart.width} id={stepsId}>
+              <th scope="col" colSpan={chart.width} id={stepsId}>
                 Steps
               </th>
             </tr>
@@ -71,18 +81,18 @@ export function FlowChart({
           <tbody>
             {chart.rows.map((row, r) => (
               <tr key={row.key} className={row.depth > 0 ? 'flow-nested' : undefined}>
-                <th scope="row" id={rowId(r)} style={indent(row.depth)}>
-                  <RowHeader row={row} onToggle={() => toggle(row.key)} />
+                <th scope="row" style={indent(row.depth)}>
+                  <div className="flow-cell">
+                    <RowHeader row={row} onToggle={() => toggle(row.key)} />
+                  </div>
                 </th>
                 {Array.from({ length: chart.width }, (_, col) => {
                   const slot = `${r}:${col}`;
                   if (covered.has(slot)) return null;
                   const cell = starts.get(slot);
                   if (cell === undefined) return <td key={col} className="flow-empty" />;
-                  const spanned = Array.from({ length: cell.rowSpan }, (_, i) => rowId(r + i));
-                  return (
-                    <StepCell key={col} cell={cell} headers={[stepsId, ...spanned].join(' ')} />
-                  );
+                  // Only the Steps header: every row a late step spans would be read out at length.
+                  return <StepCell key={col} cell={cell} headers={stepsId} />;
                 })}
               </tr>
             ))}
@@ -101,19 +111,36 @@ function indent(depth: number) {
 function RowHeader({ row, onToggle }: { row: FlowRow; onToggle: () => void }) {
   if (row.kind === 'none') return <span className="sr-only">No ingredients</span>;
   if (row.kind === 'step-ref') {
-    return <span className="flow-ref">{portionOf(row.portion, `step ${row.stepNumber}`)}</span>;
+    return (
+      <span className="flow-ref">
+        {portionOf(row.portion, stepName(row.stepNumber, row.recipe))}
+      </span>
+    );
   }
   if (row.kind === 'line-ref') {
     return <span className="flow-ref">{portionOf(row.portion, lineName(row.line))}</span>;
   }
   const { line } = row;
-  const name = lineName(line);
+  const sub = line.sub_recipe;
   return (
     <>
       <LineLabel line={line} />
-      {row.portion && <span className="line-note">{usesText(row.portion)}</span>}
+      {line.note && <span className="line-note">{NOTE_LABELS[line.note]}</span>}
+      {(row.portion || row.alsoIn.length > 0) && (
+        <span className="line-note">{sharedText(row.portion, row.alsoIn)}</span>
+      )}
       <Flags flags={line.flags} />
-      {row.expandable && (
+      {sub && row.expanded && <SubRecipeFacts sub={sub} />}
+      {sub && !row.expanded && sub.has_flags && (
+        // Flags inside a closed sub-recipe would otherwise go unseen.
+        <ul className="flags">
+          <li className="flag">
+            <span aria-hidden="true">⚠ </span>
+            Something inside needs checking
+          </li>
+        </ul>
+      )}
+      {sub && (
         <button
           type="button"
           className="sub-recipe-toggle"
@@ -121,9 +148,27 @@ function RowHeader({ row, onToggle }: { row: FlowRow; onToggle: () => void }) {
           onClick={onToggle}
         >
           <span aria-hidden="true">{row.expanded ? '▾ ' : '▸ '}</span>
-          {row.expanded ? 'Hide steps' : 'Show steps'} <span className="sr-only">of {name}</span>
+          {row.expanded ? 'Hide' : 'Show'} {sub.steps.length > 0 ? 'steps' : 'ingredients'}{' '}
+          <span className="sr-only">of {lineName(line)}</span>
         </button>
       )}
+    </>
+  );
+}
+
+/** An opened sub-recipe's share and yield, its tin, and what needs checking in it as a whole. */
+function SubRecipeFacts({ sub }: { sub: SubRecipeView }) {
+  const made =
+    sub.factor_text === null
+      ? `Shown as written${sub.yield_text ? `: makes ${sub.yield_text}` : ''}`
+      : [sub.yield_text && `Makes ${sub.yield_text}`, `${sub.factor_text} the recipe`]
+          .filter(Boolean)
+          .join(' · ');
+  return (
+    <>
+      <span className="line-note">{made}</span>
+      {sub.tin_size && <span className="line-note">Tin: {sub.tin_size}</span>}
+      <Flags flags={sub.flags} />
     </>
   );
 }
@@ -149,42 +194,43 @@ function LineLabel({ line }: { line: LineView }) {
 }
 
 function StepCell({ cell, headers }: { cell: FlowCell; headers: string }) {
-  const classes = ['flow-step', cell.depth > 0 && 'flow-sub'];
+  const classes = ['flow-step', cell.depth > 0 && 'flow-sub'].filter(Boolean).join(' ');
   if (cell.kind === 'method') {
     // A sub-recipe with nothing to chart: its method as written, beside all its lines.
     return (
-      <td rowSpan={cell.rowSpan} headers={headers} className={classes.filter(Boolean).join(' ')}>
-        <span className="flow-step-number">{cell.recipe}, method</span>
-        <ol className="flow-method">
-          {cell.steps.map((step) => (
-            <li key={step.id}>
-              {step.text}
-              <Oven step={step} />
-              <Flags flags={step.flags} />
-            </li>
-          ))}
-        </ol>
+      <td rowSpan={cell.rowSpan} headers={headers} className={classes}>
+        <div className="flow-cell">
+          <span className="flow-step-number">{cell.recipe}, method</span>
+          <ol className="flow-method">
+            {cell.steps.map((step) => (
+              <li key={step.id}>
+                {step.text}
+                <Oven step={step} />
+                <Flags flags={step.flags} />
+              </li>
+            ))}
+          </ol>
+        </div>
       </td>
     );
   }
   const { step } = cell;
-  // Part of an earlier step's output ("½ of step 2"); a line's part shows on its own row.
-  const parts = cell.parts.map(({ stepNumber, portion }) =>
-    usesText(portion, `step ${stepNumber}`),
-  );
   return (
-    <td rowSpan={cell.rowSpan} headers={headers} className={classes.filter(Boolean).join(' ')}>
-      <span className="flow-step-number">
-        {cell.recipe === null ? `Step ${cell.number}` : `${cell.recipe}, step ${cell.number}`}
-      </span>
-      <span className="flow-step-text">{step.text}</span>
-      <Oven step={step} />
-      {parts.map((part) => (
-        <span key={part} className="line-note">
-          {part}
+    <td rowSpan={cell.rowSpan} headers={headers} className={classes}>
+      <div className="flow-cell">
+        <span className="flow-step-number">
+          {cell.recipe === null ? `Step ${cell.number}` : `${cell.recipe}, step ${cell.number}`}
         </span>
-      ))}
-      <Flags flags={step.flags} />
+        <span className="flow-step-text">{step.text}</span>
+        <Oven step={step} />
+        {/* Part of an earlier step's output ("½ of step 2"); a line's part shows on its own row. */}
+        {cell.parts.map(({ stepNumber, portion, alsoIn }) => (
+          <span key={stepNumber} className="line-note">
+            {sharedText(portion, alsoIn, stepName(stepNumber, cell.recipe))}
+          </span>
+        ))}
+        <Flags flags={step.flags} />
+      </div>
     </td>
   );
 }
@@ -202,16 +248,35 @@ function lineName(line: LineView): string {
   return line.name ?? 'Unnamed';
 }
 
-/** "½ cup Milk", "½ of the filling (≈ 200 g)", or "the rest of Milk" for no portion. */
+/** "step 2", or "step 2 of Caramel" inside an opened sub-recipe. */
+function stepName(number: number, recipe: string | null): string {
+  return recipe === null ? `step ${number}` : `step ${number} of ${recipe}`;
+}
+
+/** "½ cup Milk", "½ of the filling (≈ 200 g)", or "The rest of Milk" for no portion. */
 function portionOf(portion: PortionView | null, name: string): string {
   if (portion === null) return `The rest of ${name}`;
   if (portion.kind === 'amount') return `${portion.text} ${name}`;
   return `${portion.text} of ${name}${portion.amount_text ? ` (≈ ${portion.amount_text})` : ''}`;
 }
 
-/** What a step takes of an input: "uses ½ cup", "uses ½ of step 2 (≈ 200 g)". */
-function usesText(portion: PortionView, of?: string): string {
-  const amount = portion.amount_text ? ` (≈ ${portion.amount_text})` : '';
-  if (portion.kind === 'amount') return `Uses ${portion.text}${of ? ` of ${of}` : ''}`;
-  return `Uses ${portion.text}${of ? ` of ${of}` : ''}${amount}`;
+/**
+ * How much of an input a step takes when not plainly all of it: "Uses ½ cup", "Uses ½ of step 2
+ * (≈ 200 g)", "Uses part of step 1, step 3 takes some too". `of` names an earlier step.
+ */
+function sharedText(portion: PortionView | null, alsoIn: number[], of?: string): string {
+  const target = of ? ` of ${of}` : '';
+  const used =
+    portion === null
+      ? `Uses part${target}`
+      : `Uses ${portion.text}${target}${portion.kind === 'fraction' && portion.amount_text ? ` (≈ ${portion.amount_text})` : ''}`;
+  if (alsoIn.length === 0) return used;
+  const later =
+    alsoIn.length === 1 ? `step ${alsoIn[0]} takes` : `steps ${listed(alsoIn.map(String))} take`;
+  return `${used}; ${later} some too`;
+}
+
+/** "3", "3 and 5", "3, 5 and 6". */
+function listed(items: string[]): string {
+  return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
 }
