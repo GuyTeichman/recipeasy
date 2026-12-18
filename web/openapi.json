@@ -4543,7 +4543,8 @@
         "enum": [
           "as_entered",
           "metric_weight",
-          "metric_volume"
+          "metric_volume",
+          "imperial"
         ],
         "title": "DisplayPreference",
         "description": "How a user wants quantities shown."
@@ -6744,7 +6745,7 @@
               }
             ],
             "title": "Weight Text",
-            "description": "In metric weight, the grams to show in brackets after the name: of a line shown count first (an ingredient measured as a count, entered as a count: '3 large eggs (150 g)', `text` then holding the count), or of a small amount shown as a spoon ('¾ tsp baking powder (3 g)'). Null for any other line"
+            "description": "In metric weight or imperial, the weight to show in brackets after the name: of a line shown count first (an ingredient measured as a count, entered as a count: '3 large eggs (150 g)', in imperial '(5.3 oz)', `text` then holding the count), or in metric weight of a small amount shown as a spoon ('¾ tsp baking powder (3 g)'; imperial shows the spoon alone). Null for any other line"
           },
           "quantity_text": {
             "anyOf": [
@@ -6875,7 +6876,7 @@
                 "type": "null"
               }
             ],
-            "description": "Under metric weight with a kitchen region set: the line as the kitchen's own items, to show instead of `text` (the original, then shown on hover or tap). Null when it stays as entered"
+            "description": "Under metric weight or imperial with a kitchen region set: the line as the kitchen's own items, to show instead of `text` (the original, then shown on hover or tap). Null when it stays as entered"
           },
           "flags": {
             "items": {
@@ -9742,7 +9743,7 @@
               }
             ],
             "title": "Weight Text",
-            "description": "For a count shown count first (eggs, under metric weight): its grams, to show in brackets after the name ('6 large Egg (300 g)'). Null otherwise, and always for a count some part of which has no grams"
+            "description": "For a count shown count first (eggs, under metric weight or imperial): its weight, to show after the name ('6 large Egg (300 g)'). Null otherwise, and always for a count some part of which has no grams"
           },
           "item_size": {
             "anyOf": [
@@ -9799,7 +9800,7 @@
                 "type": "null"
               }
             ],
-            "description": "Under metric weight with a kitchen region set: the total in the kitchen's own items, to show instead of `text`: a whole count if one is within 5 %, else to the nearest half, else to one decimal. Null when it stays as summed (already the kitchen's eggs, a range, or no egg)"
+            "description": "Under metric weight or imperial with a kitchen region set: the total in the kitchen's own items, to show instead of `text`: a whole count if one is within 5 %, else to the nearest half, else to one decimal. Null when it stays as summed (already the kitchen's eggs, a range, or no egg)"
           },
           "assumed": {
             "anyOf": [
@@ -10977,7 +10978,7 @@
           "weight_text": {
             "type": "string",
             "title": "Weight Text",
-            "description": "The recipe's own grams, to show in brackets ('150 g')"
+            "description": "The recipe's own weight, to show in brackets ('150 g'; in imperial '5.3 oz')"
           }
         },
         "type": "object",

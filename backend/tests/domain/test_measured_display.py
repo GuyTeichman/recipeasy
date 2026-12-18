@@ -9,7 +9,7 @@ Expected values are worked out by hand from the exact unit definitions and the s
 import pytest
 
 from recipeasy.domain.catalogue import MeasuredAs
-from recipeasy.domain.display import DisplayNote, display_measured
+from recipeasy.domain.display import DisplayNote, DisplayPreference, display_count_first, display_measured
 from recipeasy.domain.recipe import IngredientLine, Recipe
 from recipeasy.domain.scaling import scale
 
@@ -151,3 +151,105 @@ def test_a_spoon_exactly_at_the_tolerance_is_shown():
     assert shown(line(grams, 'g', str(grams)), POUR, VANILLA)[0] == '½ tsp'
     # Just past it, between ¼ and ½ tsp: 0.375 tsp is 33 % from either, so grams alone.
     assert shown(line(0.375, 'tsp', '0.375'), POUR, VANILLA)[1] is None
+
+
+# --- Imperial (#169 follow-up): the same rule in ounces, pounds, US cups and spoons ------------------------------
+#
+# 1 oz = 28.349523125 g, 1 lb = 16 oz, 1 US cup = 236.5882365 ml, 1 US fl oz = 29.5735295625 ml. Ounces are rounded
+# to 0.1 (half up); a cup is shown when one of ¼ ⅓ ½ ⅔ ¾ (or whole) is within 10 %, else fluid ounces.
+
+IMPERIAL = DisplayPreference.IMPERIAL
+
+
+def imperial(the_line, measured_as, density=None, **kwargs):
+    return shown(the_line, measured_as, density, preference=IMPERIAL, **kwargs)
+
+
+def test_flour_is_weighed_in_ounces():
+    # 250 / 28.3495 = 8.818 oz.
+    assert imperial(line(250, 'g', '250'), WEIGH, FLOUR) == ('8.8 oz', None, None)
+
+
+def test_a_pound_and_over_is_pounds_and_ounces():
+    # 1000 g = 35.274 oz -> 35.3 = 2 lb 3.3 oz; 453.59237 g is 16.0 oz exactly: 1 lb.
+    assert imperial(line(1000, 'g', '1000'), WEIGH, FLOUR) == ('2 lb 3.3 oz', None, None)
+    assert imperial(line(1, 'lb', '1'), WEIGH, FLOUR) == ('1 lb', None, None)
+    # 500 g = 17.637 oz -> 17.6 = 1 lb 1.6 oz.
+    assert imperial(line(500, 'g', '500'), WEIGH) == ('1 lb 1.6 oz', None, None)
+
+
+def test_flour_by_volume_is_weighed_in_ounces():
+    # 2 cups = 473.18 ml x 0.528 = 249.84 g = 8.813 oz.
+    assert imperial(line(2, 'cup', '2'), WEIGH, FLOUR) == ('8.8 oz', None, None)
+
+
+def test_honey_is_weighed_in_ounces():
+    # 100 g = 3.527 oz; 200 ml x 1.433 = 286.6 g = 10.110 oz.
+    assert imperial(line(100, 'g', '100'), WEIGH, HONEY) == ('3.5 oz', None, None)
+    assert imperial(line(200, 'ml', '200'), WEIGH, HONEY) == ('10.1 oz', None, None)
+
+
+def test_milk_is_poured_in_cups():
+    # 240 ml = 1.014 cups; 250 ml = 1.057 cups (5.7 % over 1 cup, within 10 %); 500 g / 1.031 = 484.97 ml = 2.050 cups.
+    assert imperial(line(240, 'ml', '240'), POUR, MILK) == ('1 cup', None, None)
+    assert imperial(line(250, 'ml', '250'), POUR, MILK) == ('1 cup', None, None)
+    assert imperial(line(500, 'g', '500'), POUR, MILK) == ('2 cups', None, None)
+    # 80 ml = 0.338 cups: ⅓ cup, 1.4 % off.
+    assert imperial(line(80, 'ml', '80'), POUR, MILK) == ('⅓ cup', None, None)
+
+
+def test_a_volume_no_cup_fits_is_poured_in_fluid_ounces():
+    # 207 ml = 0.875 cups: ¾ and 1 cup are both 14 % off. 207 / 29.5735 = 7.0 fl oz.
+    assert imperial(line(207, 'ml', '207'), POUR, MILK) == ('7 fl oz', None, None)
+    # 20 ml of almond extract (no density: a volume needs none) = 0.68 fl oz -> 0.7.
+    assert imperial(line(20, 'ml', '20'), POUR) == ('0.7 fl oz', None, None)
+
+
+def test_a_poured_range_shows_cups_at_both_ends():
+    # 250 ml = 1 cup (as above); 300 ml = 1.268 cups: 1¼, 1.4 % off.
+    assert imperial(line(300, 'ml', '250-300'), POUR, MILK) == ('1–1¼ cups', None, None)
+
+
+def test_a_small_amount_shows_the_spoon_alone():
+    # The spoons as in Metric; ounces at this size (0.15 oz) would mean nothing to a cook, so none are shown.
+    assert imperial(line(1, 'tsp', '1'), POUR, VANILLA) == ('1 tsp', None, None)
+    assert imperial(line(3, 'g', '3'), WEIGH, BAKING_POWDER) == ('¾ tsp', None, None)
+
+
+def test_a_small_amount_with_no_spoon_shows_ounces_to_one_decimal():
+    # 2.3 g salt: no spoon within 20 % (as in Metric); 2.3 / 28.3495 = 0.081 oz -> 0.1 oz.
+    assert imperial(line(2.3, 'g', '2.3'), WEIGH, SALT) == ('0.1 oz', None, None)
+
+
+def test_a_scaled_amount_is_converted_at_its_scaled_size():
+    # 2 cups flour x 1.5 = 3 cups = 709.76 ml x 0.528 = 374.76 g = 13.219 oz; 1 cup milk x 0.5 = ½ cup.
+    flour = scale(
+        Recipe(id='r-1', title='Sample', lines=(line(2, 'cup', '2'),)), 1.5, leavening_ingredient_ids=frozenset()
+    )
+    assert imperial(flour.recipe.lines[0], WEIGH, FLOUR) == ('13.2 oz', None, None)
+    milk = scale(
+        Recipe(id='r-2', title='Sample', lines=(line(1, 'cup', '1'),)), 0.5, leavening_ingredient_ids=frozenset()
+    )
+    assert imperial(milk.recipe.lines[0], POUR, MILK) == ('½ cup', None, None)
+
+
+def test_imperial_never_converts_without_a_ratio():
+    # As in Metric: a small volume with no density stays as typed with its note, a weighed volume with none too,
+    # and a count with no weight per item.
+    assert imperial(line(1, 'tsp', '1'), POUR) == ('1 tsp', None, DisplayNote.MISSING_DENSITY)
+    assert imperial(line(1, 'cup', '1'), WEIGH) == ('1 cup', None, DisplayNote.MISSING_DENSITY)
+    assert imperial(line(2, None, '2'), WEIGH) == ('2', None, DisplayNote.MISSING_WEIGHT_PER_ITEM)
+    # A poured weight with no density: its weight in ounces, which needs no ratio.
+    assert imperial(line(50, 'g', '50'), POUR) == ('1.8 oz', None, None)
+
+
+def test_a_count_with_a_weight_is_weighed_in_ounces():
+    # 2 x 50 g = 100 g = 3.527 oz.
+    assert imperial(line(2, None, '2'), WEIGH, weight_per_item=50.0) == ('3.5 oz', None, None)
+
+
+def test_count_first_gives_the_weight_in_ounces():
+    # 3 x 50 g = 150 g = 5.291 oz.
+    found = display_count_first(line(3, None, '3'), weight_per_item=50.0, preference=IMPERIAL)
+    assert found is not None
+    assert (found.count.text, found.weight.text) == ('3', '5.3 oz')
