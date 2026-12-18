@@ -17,7 +17,7 @@ is left out. Nothing is stored; the web app keeps the selection in its own URL.
 """
 
 import sqlite3
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from typing import Annotated, Literal
 
@@ -40,7 +40,7 @@ from recipeasy.api.recipe_view import (
     yield_text_of,
 )
 from recipeasy.api.recipes import Id
-from recipeasy.domain.catalogue import Ingredient, Region, RegionKey
+from recipeasy.domain.catalogue import Ingredient, IngredientCategory, Region, RegionKey, top_category
 from recipeasy.domain.display import DisplayNote, DisplayPreference, display_free_text, display_line
 from recipeasy.domain.errors import NotFoundError
 from recipeasy.domain.inflection import counted_name
@@ -53,10 +53,12 @@ from recipeasy.domain.shopping import (
     Excluded,
     FreeTextTotal,
     Share,
+    ShoppingItem,
     ShoppingPart,
     SubRecipeProblem,
     Total,
     WordTotal,
+    by_category,
     combined_shopping_list,
     shopping_list,
 )
@@ -137,11 +139,23 @@ class ShoppingAmountsView(BaseModel):
     others: list[ShoppingPartView] = Field(description='Lines that could not be summed, listed beside the totals')
 
 
+class ShoppingCategoryView(BaseModel):
+    """The top-level ingredient category an item is grouped under."""
+
+    id: Id
+    name: str
+
+
+CATEGORY = 'The top-level category of its ingredient, which the list is grouped by; null when it has none'
+ITEMS = 'Grouped by `category`: the groups by name, the uncategorised last; alphabetical by name inside each group'
+
+
 class ShoppingItemView(BaseModel):
     """One ingredient on the list."""
 
     ingredient_id: Id
     name: str
+    category: ShoppingCategoryView | None = Field(description=CATEGORY)
     required: ShoppingAmountsView
     optional: ShoppingAmountsView = Field(
         description='Optional lines, and every line under an optional sub-recipe: summed apart, never in `required`'
@@ -195,7 +209,7 @@ class ShoppingListView(BaseModel):
     yield_text: str | None = Field(description="What the scaled recipe makes ('2 cakes'); null if none")
     measured_weight_g: float | None = Field(description=MEASURED_WEIGHT)
     targets_measured_weight: bool = Field(description=TARGETS_MEASURED_WEIGHT)
-    items: list[ShoppingItemView] = Field(description='Alphabetical by name')
+    items: list[ShoppingItemView] = Field(description=ITEMS)
     flagged: list[FlaggedSubRecipeView]
     needs_review: list[NeedsReviewView] = Field(
         description='Every variant in the tree, the one listed included, with stale operations, worked out live: '
@@ -312,6 +326,7 @@ class CombinedShoppingItemView(BaseModel):
 
     ingredient_id: Id
     name: str
+    category: ShoppingCategoryView | None = Field(description=CATEGORY)
     required: SourcedAmountsView
     optional: SourcedAmountsView = Field(
         description='Optional lines, and every line under an optional sub-recipe: summed apart, never in `required`'
@@ -333,7 +348,7 @@ class CombinedShoppingListView(BaseModel):
 
     units: DisplayPreference
     sources: list[ShoppingSourceView] = Field(description='The chosen recipes, in the order asked for')
-    items: list[CombinedShoppingItemView] = Field(description='Alphabetical by name')
+    items: list[CombinedShoppingItemView] = Field(description=ITEMS)
     flagged: list[SourcedFlagView]
     needs_review: list[NeedsReviewView] = Field(
         description='Every variant in any chosen tree with stale operations, each once, worked out live: those '
@@ -410,12 +425,13 @@ def get_combined_shopping_list(conn: Connection, body: CombinedShoppingListIn) -
             )
 
         items = []
-        for item in found.items:
+        for item, category in _grouped(conn, found.items, ingredient):
             food = ingredient(item.ingredient_id)
             items.append(
                 CombinedShoppingItemView(
                     ingredient_id=item.ingredient_id,
                     name=item.name,
+                    category=category,
                     required=amounts(item.required, food),
                     optional=amounts(item.optional, food),
                     by_source=[
@@ -471,10 +487,11 @@ def _build(
             ShoppingItemView(
                 ingredient_id=item.ingredient_id,
                 name=item.name,
+                category=category,
                 required=amounts(item.required, ingredient(item.ingredient_id)),
                 optional=amounts(item.optional, ingredient(item.ingredient_id)),
             )
-            for item in found.items
+            for item, category in _grouped(conn, found.items, ingredient)
         ],
         needs_review=_needs_review(conn, [chosen.resolved]),
         flagged=[FlaggedSubRecipeView(line_id=f.line_id, title=f.title, problem=f.problem) for f in found.flagged],
@@ -532,6 +549,25 @@ def _ingredients(conn: sqlite3.Connection) -> Callable[[str], Ingredient | None]
         return found[ingredient_id]
 
     return ingredient
+
+
+def _grouped(
+    conn: sqlite3.Connection,
+    items: Sequence[ShoppingItem],
+    ingredient: Callable[[str], Ingredient | None],
+) -> list[tuple[ShoppingItem, ShoppingCategoryView | None]]:
+    """The items in list order, grouped by their ingredient's top-level category (#178), each with it."""
+    categories = {category.id: category for category in catalogue_repo.list_categories(conn)}
+
+    def category_of(ingredient_id: str) -> IngredientCategory | None:
+        food = ingredient(ingredient_id)
+        return None if food is None else top_category(food.category_id, categories)
+
+    return [
+        (item, None if group.category is None else ShoppingCategoryView(id=group.category.id, name=group.category.name))
+        for group in by_category(items, category_of)
+        for item in group.items
+    ]
 
 
 def _variant_ref(variant: Variant | None) -> ShoppingVariantRef | None:

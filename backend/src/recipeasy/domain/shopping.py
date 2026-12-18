@@ -63,7 +63,7 @@ from dataclasses import dataclass, replace
 from enum import StrEnum
 from typing import Literal
 
-from recipeasy.domain.catalogue import Ingredient, ItemSize, Region, UnknownWeight
+from recipeasy.domain.catalogue import Ingredient, IngredientCategory, ItemSize, Region, UnknownWeight
 from recipeasy.domain.inflection import IRREGULAR_PLURALS, fold_unit
 from recipeasy.domain.ingredient_parser import amount_word
 from recipeasy.domain.names import name_key
@@ -81,6 +81,7 @@ __all__ = [
     'Excluded',
     'FlaggedSubRecipe',
     'FreeTextTotal',
+    'ShoppingGroup',
     'ShoppingItem',
     'ShoppingList',
     'Share',
@@ -228,6 +229,40 @@ class ShoppingList:
 
 
 IngredientOf = Callable[[str], Ingredient | None]
+
+
+@dataclass(frozen=True)
+class ShoppingGroup:
+    """The items under one top-level ingredient category, alphabetically; `category` None for the uncategorised."""
+
+    category: IngredientCategory | None
+    items: tuple[ShoppingItem, ...]
+
+
+def by_category(
+    items: Sequence[ShoppingItem], category_of: Callable[[str], IngredientCategory | None]
+) -> tuple[ShoppingGroup, ...]:
+    """Items grouped as a cook walks a shop (#178): by top-level category (`category_of` gives it by ingredient
+    id), the groups by name and the uncategorised last, each group's items by name."""
+    groups: dict[str | None, list[ShoppingItem]] = {}
+    categories: dict[str | None, IngredientCategory | None] = {None: None}
+    for item in items:
+        category = category_of(item.ingredient_id)
+        key = None if category is None else category.id
+        categories[key] = category
+        groups.setdefault(key, []).append(item)
+
+    def group_order(key: str | None) -> tuple[bool, str, str]:
+        category = categories[key]
+        return (True, '', '') if category is None else (False, category.name_key, category.id)
+
+    return tuple(
+        ShoppingGroup(
+            category=categories[key],
+            items=tuple(sorted(groups[key], key=lambda item: (name_key(item.name), item.ingredient_id))),
+        )
+        for key in sorted(groups, key=group_order)
+    )
 
 
 @dataclass(frozen=True)
