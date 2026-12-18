@@ -32,6 +32,7 @@ import type {
   CategoryReplace,
   CombinedShoppingListIn,
   CombinedShoppingListView,
+  DeleteCategoryParams,
   DeleteRecipePhotoParams,
   DeleteStepPhotoParams,
   DerivedTagGuideOut,
@@ -70,7 +71,9 @@ import type {
   ShoppingListView,
   StepPhotoPatch,
   TagIn,
+  TagMergeIn,
   TagOut,
+  TagUsageOut,
   TextImportIn,
   UnitOut,
   UpdateStepPhotoParams,
@@ -1629,16 +1632,32 @@ export const useUpdateCategory = <
   return useMutation(getUpdateCategoryMutationOptions(options), queryClient);
 };
 
-export const getDeleteCategoryUrl = (categoryId: string) => {
-  return `/api/ingredient-categories/${categoryId}`;
+export const getDeleteCategoryUrl = (categoryId: string, params?: DeleteCategoryParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/ingredient-categories/${categoryId}?${stringifiedParams}`
+    : `/api/ingredient-categories/${categoryId}`;
 };
 
 /**
- * Delete a category; 409 while ingredients or subcategories are in it.
+ * Delete a category; 409 while ingredients or subcategories are in it, unless `move_contents` moves them.
  * @summary Delete Category
  */
-export const deleteCategory = async (categoryId: string, options?: RequestInit): Promise<void> => {
-  const res = await fetch(getDeleteCategoryUrl(categoryId), {
+export const deleteCategory = async (
+  categoryId: string,
+  params?: DeleteCategoryParams,
+  options?: RequestInit,
+): Promise<void> => {
+  const res = await fetch(getDeleteCategoryUrl(categoryId, params), {
     ...options,
     method: 'DELETE',
   });
@@ -1688,9 +1707,9 @@ export const getDeleteCategoryMutationOptions = <
     Awaited<ReturnType<typeof deleteCategory>>,
     DeleteCategoryMutationVariables
   > = (props) => {
-    const { categoryId } = props ?? {};
+    const { categoryId, params } = props ?? {};
 
-    return deleteCategory(categoryId, fetchOptions);
+    return deleteCategory(categoryId, params, fetchOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -1702,10 +1721,10 @@ export type DeleteCategoryMutationError = globalThis.Error & {
   info?: ErrorMessage | HTTPValidationError;
   status?: number;
 };
-export type DeleteCategoryMutationVariables = { categoryId: string };
+export type DeleteCategoryMutationVariables = { categoryId: string; params?: DeleteCategoryParams };
 
 /**
- * Delete a category; 409 while ingredients or subcategories are in it.
+ * Delete a category; 409 while ingredients or subcategories are in it, unless `move_contents` moves them.
  * @summary Delete Category
  */
 export const useDeleteCategory = <
@@ -2165,6 +2184,489 @@ export const useEnsureTag = <
   TContext
 > => {
   return useMutation(getEnsureTagMutationOptions(options), queryClient);
+};
+
+export const getListTagUsageUrl = () => {
+  return `/api/tags/usage`;
+};
+
+/**
+ * How many recipes and variants use each stored manual tag, in the order `GET /api/tags` lists them.
+ * @summary List Tag Usage
+ */
+export const listTagUsage = async (options?: RequestInit): Promise<TagUsageOut[]> => {
+  const res = await fetch(getListTagUsageUrl(), {
+    ...options,
+    method: 'GET',
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: any; status?: number } = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: TagUsageOut[] = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export const getListTagUsageQueryKey = () => {
+  const queryKey = [`/api/tags/usage`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listTagUsage>>,
+    globalThis.Error & { info?: unknown; status?: number }
+  >;
+};
+
+export const getListTagUsageQueryOptions = <
+  TData = Awaited<ReturnType<typeof listTagUsage>>,
+  TError = globalThis.Error & { info?: unknown; status?: number },
+>(options?: {
+  query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listTagUsage>>, TError, TData>>;
+  fetch?: RequestInit;
+}) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListTagUsageQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listTagUsage>>> = ({ signal }) =>
+    listTagUsage({ signal, ...fetchOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listTagUsage>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTagUsage>>, TError> };
+};
+
+export type ListTagUsageQueryResult = NonNullable<Awaited<ReturnType<typeof listTagUsage>>>;
+export type ListTagUsageQueryError = globalThis.Error & { info?: unknown; status?: number };
+
+/**
+ * How many recipes and variants use each stored manual tag, in the order `GET /api/tags` lists them.
+ * @summary List Tag Usage
+ */
+export function useListTagUsage<
+  TData = Awaited<ReturnType<typeof listTagUsage>>,
+  TError = globalThis.Error & { info?: unknown; status?: number },
+>(
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof listTagUsage>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listTagUsage>>,
+          TError,
+          Awaited<ReturnType<typeof listTagUsage>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTagUsage>>, TError>;
+};
+/**
+ * How many recipes and variants use each stored manual tag, in the order `GET /api/tags` lists them.
+ * @summary List Tag Usage
+ */
+export function useListTagUsage<
+  TData = Awaited<ReturnType<typeof listTagUsage>>,
+  TError = globalThis.Error & { info?: unknown; status?: number },
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listTagUsage>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listTagUsage>>,
+          TError,
+          Awaited<ReturnType<typeof listTagUsage>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTagUsage>>, TError>;
+};
+/**
+ * How many recipes and variants use each stored manual tag, in the order `GET /api/tags` lists them.
+ * @summary List Tag Usage
+ */
+export function useListTagUsage<
+  TData = Awaited<ReturnType<typeof listTagUsage>>,
+  TError = globalThis.Error & { info?: unknown; status?: number },
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listTagUsage>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTagUsage>>, TError>;
+};
+/**
+ * How many recipes and variants use each stored manual tag, in the order `GET /api/tags` lists them.
+ * @summary List Tag Usage
+ */
+export function useListTagUsage<
+  TData = Awaited<ReturnType<typeof listTagUsage>>,
+  TError = globalThis.Error & { info?: unknown; status?: number },
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listTagUsage>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTagUsage>>, TError>;
+} {
+  const queryOptions = getListTagUsageQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTagUsage>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getUpdateTagUrl = (tagId: string) => {
+  return `/api/tags/${tagId}`;
+};
+
+/**
+ * Rename a manual tag or change its kind, keeping its id; 409 if another tag has the name (merge them instead).
+ *
+ * Every recipe and variant carrying it, and search, show the new name at once.
+ * @summary Update Tag
+ */
+export const updateTag = async (
+  tagId: string,
+  tagIn: TagIn,
+  options?: RequestInit,
+): Promise<TagOut> => {
+  const res = await fetch(getUpdateTagUrl(tagId), {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(tagIn),
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: TagOut; status?: number } = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: TagOut = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export const getUpdateTagMutationKey = () => ['updateTag'] as const;
+
+export const getUpdateTagMutationOptions = <
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof updateTag>>,
+    TError,
+    UpdateTagMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof updateTag>>,
+  TError,
+  UpdateTagMutationVariables,
+  TContext
+> => {
+  const mutationKey = getUpdateTagMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof updateTag>>,
+    UpdateTagMutationVariables
+  > = (props) => {
+    const { tagId, data } = props ?? {};
+
+    return updateTag(tagId, data, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type UpdateTagMutationResult = NonNullable<Awaited<ReturnType<typeof updateTag>>>;
+export type UpdateTagMutationBody = TagIn;
+export type UpdateTagMutationError = globalThis.Error & {
+  info?: ErrorMessage | HTTPValidationError;
+  status?: number;
+};
+export type UpdateTagMutationVariables = { tagId: string; data: TagIn };
+
+/**
+ * Rename a manual tag or change its kind, keeping its id; 409 if another tag has the name (merge them instead).
+ *
+ * Every recipe and variant carrying it, and search, show the new name at once.
+ * @summary Update Tag
+ */
+export const useUpdateTag = <
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof updateTag>>,
+      TError,
+      UpdateTagMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof updateTag>>,
+  TError,
+  UpdateTagMutationVariables,
+  TContext
+> => {
+  return useMutation(getUpdateTagMutationOptions(options), queryClient);
+};
+
+export const getDeleteTagUrl = (tagId: string) => {
+  return `/api/tags/${tagId}`;
+};
+
+/**
+ * Delete a manual tag, in use or not: it comes off every recipe, and out of every variant's patch.
+ *
+ * 409 if a variant this version cannot read may use it. Ask first: `GET /api/tags/usage` says how many use it.
+ * @summary Delete Tag
+ */
+export const deleteTag = async (tagId: string, options?: RequestInit): Promise<void> => {
+  const res = await fetch(getDeleteTagUrl(tagId), {
+    ...options,
+    method: 'DELETE',
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: void; status?: number } = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: void = body ? JSON.parse(body) : undefined;
+  return data;
+};
+
+export const getDeleteTagMutationKey = () => ['deleteTag'] as const;
+
+export const getDeleteTagMutationOptions = <
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteTag>>,
+    TError,
+    DeleteTagMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof deleteTag>>,
+  TError,
+  DeleteTagMutationVariables,
+  TContext
+> => {
+  const mutationKey = getDeleteTagMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof deleteTag>>,
+    DeleteTagMutationVariables
+  > = (props) => {
+    const { tagId } = props ?? {};
+
+    return deleteTag(tagId, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DeleteTagMutationResult = NonNullable<Awaited<ReturnType<typeof deleteTag>>>;
+
+export type DeleteTagMutationError = globalThis.Error & {
+  info?: ErrorMessage | HTTPValidationError;
+  status?: number;
+};
+export type DeleteTagMutationVariables = { tagId: string };
+
+/**
+ * Delete a manual tag, in use or not: it comes off every recipe, and out of every variant's patch.
+ *
+ * 409 if a variant this version cannot read may use it. Ask first: `GET /api/tags/usage` says how many use it.
+ * @summary Delete Tag
+ */
+export const useDeleteTag = <
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof deleteTag>>,
+      TError,
+      DeleteTagMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof deleteTag>>,
+  TError,
+  DeleteTagMutationVariables,
+  TContext
+> => {
+  return useMutation(getDeleteTagMutationOptions(options), queryClient);
+};
+
+export const getMergeTagUrl = (tagId: string) => {
+  return `/api/tags/${tagId}/merge`;
+};
+
+/**
+ * Merge a manual tag into another: every recipe and variant using it uses `into` instead, and it is deleted.
+ *
+ * One transaction. Returns the kept tag. 422 at `into` if it is this tag or no tag; 409 if a variant this version
+ * cannot read may use the tag.
+ * @summary Merge Tag
+ */
+export const mergeTag = async (
+  tagId: string,
+  tagMergeIn: TagMergeIn,
+  options?: RequestInit,
+): Promise<TagOut> => {
+  const res = await fetch(getMergeTagUrl(tagId), {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(tagMergeIn),
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: TagOut; status?: number } = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: TagOut = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export const getMergeTagMutationKey = () => ['mergeTag'] as const;
+
+export const getMergeTagMutationOptions = <
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof mergeTag>>,
+    TError,
+    MergeTagMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof mergeTag>>,
+  TError,
+  MergeTagMutationVariables,
+  TContext
+> => {
+  const mutationKey = getMergeTagMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof mergeTag>>,
+    MergeTagMutationVariables
+  > = (props) => {
+    const { tagId, data } = props ?? {};
+
+    return mergeTag(tagId, data, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type MergeTagMutationResult = NonNullable<Awaited<ReturnType<typeof mergeTag>>>;
+export type MergeTagMutationBody = TagMergeIn;
+export type MergeTagMutationError = globalThis.Error & {
+  info?: ErrorMessage | HTTPValidationError;
+  status?: number;
+};
+export type MergeTagMutationVariables = { tagId: string; data: TagMergeIn };
+
+/**
+ * Merge a manual tag into another: every recipe and variant using it uses `into` instead, and it is deleted.
+ *
+ * One transaction. Returns the kept tag. 422 at `into` if it is this tag or no tag; 409 if a variant this version
+ * cannot read may use the tag.
+ * @summary Merge Tag
+ */
+export const useMergeTag = <
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof mergeTag>>,
+      TError,
+      MergeTagMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof mergeTag>>,
+  TError,
+  MergeTagMutationVariables,
+  TContext
+> => {
+  return useMutation(getMergeTagMutationOptions(options), queryClient);
 };
 
 export const getListRecipesUrl = () => {

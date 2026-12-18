@@ -13,6 +13,7 @@ import type {
   KitchenRegionSettingRegion,
 } from '../api/generated/recipeasy.schemas';
 import { BackupSettings } from '../backup/BackupSettings';
+import { EditLink } from '../offline/OfflineParts';
 import { REGION_LABELS } from '../recipe/format';
 
 type Choice = NonNullable<KitchenRegionSettingRegion> | 'unset';
@@ -29,6 +30,17 @@ export function SettingsPage() {
     <>
       <h1>Settings</h1>
       <KitchenRegion />
+      <section aria-labelledby="catalogue-heading" className="settings-section">
+        <h2 id="catalogue-heading">Categories and tags</h2>
+        <p className="muted">
+          Rename, move, merge or delete ingredient categories and recipe tags.
+        </p>
+        <p>
+          <EditLink to="/categories-and-tags" className="button-link">
+            Manage categories and tags
+          </EditLink>
+        </p>
+      </section>
       <ExportImport />
       <BackupSettings />
     </>

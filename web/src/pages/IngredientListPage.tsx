@@ -21,9 +21,14 @@ export function IngredientListPage() {
     <>
       <div className="page-heading">
         <h1>Ingredients</h1>
-        <EditLink to="/ingredients/new" className="button-link primary">
-          New ingredient
-        </EditLink>
+        <span className="page-heading-actions">
+          <EditLink to="/categories-and-tags" className="button-link">
+            Categories and tags
+          </EditLink>
+          <EditLink to="/ingredients/new" className="button-link primary">
+            New ingredient
+          </EditLink>
+        </span>
       </div>
       <div className="field ingredient-search">
         <label htmlFor="ingredient-search">Search ingredients</label>
