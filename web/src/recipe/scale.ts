@@ -40,6 +40,21 @@ export function weightBase(
   return measuredWeightG / factor;
 }
 
+/**
+ * The scale a variant page reads its base at, to show the lines and steps the variant removed: the
+ * variant's own factor (#190). A target yield or weight is the variant's; where the variant sets its
+ * own yield or measured weight, the same target is another factor for the base. A factor, or no
+ * scale, is kept as it is (one factor for both, and the URL the offline copy saved). Undefined while
+ * the variant's factor is not known yet.
+ */
+export function baseScale(
+  scale: Scale | null,
+  variantFactor: number | undefined,
+): Scale | null | undefined {
+  if (scale === null || scale.kind === 'factor') return scale;
+  return variantFactor === undefined ? undefined : { kind: 'factor', value: variantFactor };
+}
+
 // The backend refuses factors outside 1/1000..1000; checking here too keeps a typo off the network.
 export const MAX_FACTOR = 1000;
 

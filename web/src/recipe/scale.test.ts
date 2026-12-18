@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  baseScale,
   isValidScale,
   parseAmount,
   scaleFromParams,
@@ -119,6 +120,36 @@ describe('a target weight', () => {
     // 1 lb = 453.59237 g: 2700 lb is 1 224 699 g, over 1000 x 1200 g.
     expect(isValidScale('weight', 2645, 1200, 'lb')).toBe(true);
     expect(isValidScale('weight', 2700, 1200, 'lb')).toBe(false);
+  });
+});
+
+describe('baseScale', () => {
+  it("reads a variant page's base at the variant's own factor for a target yield or weight", () => {
+    // A variant weighed at 1200 g scaled to 1.5 kg is x1.25 (1500 / 1200); its base, weighed at
+    // 450 g, would be x3.33 at the same target, so the base is read at x1.25, not at 1.5 kg.
+    expect(baseScale({ kind: 'weight', value: 1.5, unit: 'kg' }, 1.25)).toEqual({
+      kind: 'factor',
+      value: 1.25,
+    });
+    // A variant yielding 16 fingers scaled to 24 is x1.5; its base yields 12, so 24 would be x2.
+    expect(baseScale({ kind: 'yield', value: 24 }, 1.5)).toEqual({ kind: 'factor', value: 1.5 });
+  });
+
+  it('keeps a factor or no scale as it is, the same for the base and the variant', () => {
+    // Kept as typed, so the base's URL is the one the offline copy saved.
+    expect(baseScale({ kind: 'factor', value: 1 / 3 }, 0.3333333333)).toEqual({
+      kind: 'factor',
+      value: 1 / 3,
+    });
+    expect(baseScale(null, 1)).toBeNull();
+  });
+
+  it("is not known until the variant's factor is", () => {
+    expect(baseScale({ kind: 'yield', value: 24 }, undefined)).toBeUndefined();
+    expect(baseScale({ kind: 'factor', value: 2 }, undefined)).toEqual({
+      kind: 'factor',
+      value: 2,
+    });
   });
 });
 

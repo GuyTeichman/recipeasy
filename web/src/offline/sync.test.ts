@@ -27,6 +27,12 @@ const SERVER: Record<string, unknown> = {
   '/api/recipes/r1/variants': [{ id: 'v1', status: 'ok' }],
   '/api/recipes/r1/variants/v1': { id: 'v1', operations: [] },
   '/api/recipes/r1/variants/v1/view?units=metric_weight': view('r1', '/api/recipes/r1/photo?v=1'),
+  // The variant weighs 1200 g, so 1.5 kg of it is x1.25; the base is read at that factor (#190).
+  '/api/recipes/r1/variants/v1/view?yield_amount=1.5&yield_unit=kg&units=metric_weight': {
+    ...view('r1', '/api/recipes/r1/photo?v=1'),
+    factor: 1.25,
+  },
+  '/api/recipes/r1/view?factor=1.25&units=metric_weight': view('r1', '/api/recipes/r1/photo?v=1'),
   '/api/recipes/r2/view?units=metric_weight': view('r2', '/api/recipes/r2/photo?v=1'),
   '/api/recipes/r2/variants': [],
   '/api/recipes/r1/photo?v=1': 'jpeg-r1',
@@ -232,6 +238,23 @@ describe('savePage', () => {
         '/api/recipes/r1/photo?v=1',
       ]),
     );
+  });
+
+  it("saves a variant page's base at the variant's own factor when it is scaled to a weight (#190)", async () => {
+    const cache = new FakeCache();
+    const scales = { 'r1/v1': { kind: 'weight', value: 1.5, unit: 'kg' } as const };
+    const state = { ...EMPTY_STATE, recent: ['r1/v1'], scales };
+    const { fetch, asked } = server();
+    await savePage(deps(cache, fetch, state), 'r1/v1');
+    const variantAt =
+      '/api/recipes/r1/variants/v1/view?yield_amount=1.5&yield_unit=kg&units=metric_weight';
+    const baseAt = '/api/recipes/r1/view?factor=1.25&units=metric_weight';
+    expect(asked).toEqual(expect.arrayContaining([variantAt, baseAt]));
+    expect(asked).not.toContain(
+      '/api/recipes/r1/view?yield_amount=1.5&yield_unit=kg&units=metric_weight',
+    );
+    // Both stay through the clean-up that follows, which reads the factor from the saved variant view.
+    expect(cache.paths()).toEqual(expect.arrayContaining([variantAt, baseAt]));
   });
 
   it('drops the photos and scaled views of pages no longer kept, but never a default view', async () => {

@@ -16,7 +16,7 @@ import type {
   StepView,
   VariantSummaryOut,
 } from '../api/generated/recipeasy.schemas';
-import { type Scale, viewParams } from '../recipe/scale';
+import { baseScale, type Scale, viewParams } from '../recipe/scale';
 import {
   keptPages,
   pageKey,
@@ -70,12 +70,23 @@ const isExtra = (path: string) =>
 const defaultView = (recipeId: string, units: DisplayPreference) =>
   getViewRecipeUrl(recipeId, viewParams(null, units));
 
-/** The URLs a page asks for at a scale: a variant page reads its base at the same scale too. */
-function scaledUrls(key: PageKey, scale: Scale, units: DisplayPreference): string[] {
+/**
+ * The URLs a page asks for at a scale, as the page asks for them. A variant page reads its variant
+ * first, then its base at the variant's factor (#190), which `read` gives from the variant's view
+ * (fetched, or saved); with none, only the variant's URL.
+ */
+async function scaledUrls(
+  key: PageKey,
+  scale: Scale,
+  units: DisplayPreference,
+  read: (url: string) => Promise<Pick<RecipeView, 'factor'> | null | undefined>,
+): Promise<string[]> {
   const { recipeId, variantId } = splitKey(key);
-  const base = getViewRecipeUrl(recipeId, viewParams(scale, units));
-  if (variantId === undefined) return [base];
-  return [base, getViewVariantUrl(recipeId, variantId, viewParams(scale, units))];
+  if (variantId === undefined) return [getViewRecipeUrl(recipeId, viewParams(scale, units))];
+  const variant = getViewVariantUrl(recipeId, variantId, viewParams(scale, units));
+  const forBase = baseScale(scale, (await read(variant))?.factor);
+  if (forBase === undefined) return [variant];
+  return [variant, getViewRecipeUrl(recipeId, viewParams(forBase, units))];
 }
 
 /** The default view a page's photos are read from. */
@@ -141,6 +152,18 @@ class Fetcher {
     this.wanted.add(url);
     if ((await this.deps.cache.match(url)) !== undefined) return;
     await this.keep(url, false);
+  }
+
+  /** A kept page's views at its scale; a variant's first, so its base is read at its factor. */
+  async keepScaled(key: PageKey, scale: Scale, units: DisplayPreference) {
+    const kept = new Set<string>();
+    const read = (url: string) => {
+      kept.add(url);
+      return this.keep<RecipeView>(url);
+    };
+    for (const url of await scaledUrls(key, scale, units, read)) {
+      if (!kept.has(url)) await this.keep(url);
+    }
   }
 
   /** The variant page's own data, and its default view. */
@@ -227,7 +250,7 @@ export async function syncAll(deps: SyncDeps): Promise<SyncResult> {
     }
     for (const key of kept) {
       const scale = state.scales[key];
-      if (scale) for (const url of scaledUrls(key, scale, units)) await fetcher.keep(url);
+      if (scale) await fetcher.keepScaled(key, scale, units);
     }
     // What the recipe form picks from while editing a draft offline (#106).
     await fetcher.keep(getListIngredientsUrl());
@@ -274,7 +297,7 @@ export async function savePage(deps: SyncDeps, key: PageKey): Promise<{ storageF
       if (view) views.set(pageView(key, units), view);
     }
     const scale = state.scales[key];
-    if (scale) for (const url of scaledUrls(key, scale, units)) await fetcher.keep(url);
+    if (scale) await fetcher.keepScaled(key, scale, units);
   } catch (error) {
     if (isQuotaError(error)) return { storageFull: true };
     throw error;
@@ -290,9 +313,14 @@ export async function savePage(deps: SyncDeps, key: PageKey): Promise<{ storageF
  */
 export async function pruneExtras(cache: Cache, state: OfflineState, units: DisplayPreference) {
   const wanted = new Set<string>();
+  // A saved variant view gives the factor its base was saved at (#190).
+  const savedAt = async (url: string) => {
+    const response = await cache.match(url);
+    return response ? ((await response.json()) as RecipeView) : undefined;
+  };
   for (const key of keptPages(state)) {
     const scale = state.scales[key];
-    if (scale) for (const url of scaledUrls(key, scale, units)) wanted.add(url);
+    if (scale) for (const url of await scaledUrls(key, scale, units, savedAt)) wanted.add(url);
     const saved = await savedView(cache, key, units);
     if (saved) for (const url of photoUrls(saved)) wanted.add(url);
   }
