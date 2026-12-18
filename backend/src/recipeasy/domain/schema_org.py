@@ -725,6 +725,7 @@ class _Draft:
             elif seconds is None:
                 confidence['duration_s'] = _LOW
         step['confidence'] = confidence
+        step['suggested_inputs'] = []  # filled in once the lines are matched (#46)
         steps.append(step)
 
     def _author_and_notes(self) -> None:

@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { Draft } from '../api/generated/recipeasy.schemas';
-import { toRequest, validateDraft } from '../recipe-form/draft';
+import { type RecipeDraft, removeLine, toRequest, validateDraft } from '../recipe-form/draft';
 import {
   activeMarks,
+  confirmedInputs,
   externalLink,
   markLabel,
   markText,
   NOT_READ_ERROR,
+  openSuggestions,
   reviewErrors,
   reviewFromImport,
   tied,
@@ -244,7 +246,7 @@ describe('reviewFromImport', () => {
     const { draft, review } = reviewFromImport(null, NAMES);
     expect(draft.title).toBe('');
     expect(draft.lines).toEqual([]);
-    expect(review).toEqual({ marks: {}, lines: {}, regionClues: [] });
+    expect(review).toEqual({ marks: {}, lines: {}, regionClues: [], suggestions: {} });
   });
 
   it('builds the same request body the recipe form sends once the lines are picked', () => {
@@ -454,5 +456,136 @@ describe('markLabel', () => {
     expect(markLabel(`steps.${draft.steps[1]!.key}.temperature`, draft)).toBe(
       'the temperature of step 2',
     );
+  });
+});
+
+/** An invented crumble's draft whose steps carry suggested inputs (#46), by line index. */
+function crumble(): Draft {
+  const line = (name: string) => ({ text: `100 g ${name}`, quantity_text: '100 g', name });
+  return {
+    lines: [line('butter'), line('brown sugar'), line('white sugar'), line('oats')],
+    steps: [
+      {
+        text: 'Rub half the butter into the oats.',
+        suggested_inputs: [
+          { lines: [0], mention: 'butter', portion: '½', confidence: 'high' },
+          { lines: [3], mention: 'oats' },
+        ],
+      },
+      {
+        text: 'Stir in the sugar.',
+        suggested_inputs: [{ lines: [1, 2], mention: 'sugar', portion: null, confidence: 'low' }],
+      },
+      { text: 'Bake for 30 minutes.' },
+    ],
+  };
+}
+
+/** The draft once the cook confirms `lineKey` for the step, as the review screen does. */
+function confirmSuggestion(
+  draft: RecipeDraft,
+  stepKey: string,
+  lineKey: string,
+  portion: string | null,
+): RecipeDraft {
+  return {
+    ...draft,
+    steps: draft.steps.map((step) =>
+      step.key === stepKey ? { ...step, ...confirmedInputs(step, lineKey, portion) } : step,
+    ),
+  };
+}
+
+describe('suggested step inputs', () => {
+  it('names each suggestion’s lines by their form keys, nothing yet an input', () => {
+    const { draft, review } = reviewFromImport(crumble(), NAMES);
+    const [butter, brown, white, oats] = draft.lines.map((l) => l.key);
+    const [rub, stir, bake] = draft.steps;
+    expect(draft.steps.map((s) => s.inputLineKeys)).toEqual([[], [], []]);
+    expect(review.suggestions[rub!.key]).toEqual([
+      {
+        key: expect.any(String),
+        lineKeys: [butter],
+        mention: 'butter',
+        portion: '½',
+        confidence: 'high',
+      },
+      {
+        key: expect.any(String),
+        lineKeys: [oats],
+        mention: 'oats',
+        portion: null,
+        confidence: 'high',
+      },
+    ]);
+    expect(review.suggestions[stir!.key]).toEqual([
+      {
+        key: expect.any(String),
+        lineKeys: [brown, white],
+        mention: 'sugar',
+        portion: null,
+        confidence: 'low',
+      },
+    ]);
+    expect(review.suggestions[bake!.key]).toBeUndefined();
+  });
+
+  it('confirms a line as an input with its portion, which saving sends as the form does', () => {
+    const { draft, review } = reviewFromImport(crumble(), NAMES);
+    const rub = draft.steps[0]!;
+    const [butter, oats] = review.suggestions[rub.key]!;
+    let next = confirmSuggestion(draft, rub.key, butter!.lineKeys[0]!, butter!.portion);
+    next = confirmSuggestion(next, rub.key, oats!.lineKeys[0]!, oats!.portion);
+    expect(next.steps[0]).toMatchObject({
+      inputLineKeys: [butter!.lineKeys[0], oats!.lineKeys[0]],
+      portions: { [butter!.lineKeys[0]!]: '½' },
+    });
+    expect(toRequest(next).steps[0]).toMatchObject({
+      input_lines: [0, 3],
+      portions: [{ line: 0, text: '½' }],
+    });
+  });
+
+  it('keeps a portion the cook typed, and never adds a line twice', () => {
+    const { draft, review } = reviewFromImport(crumble(), NAMES);
+    const rub = draft.steps[0]!;
+    const butter = review.suggestions[rub.key]![0]!.lineKeys[0]!;
+    const typed = {
+      ...draft,
+      steps: draft.steps.map((s) =>
+        s.key === rub.key ? { ...s, inputLineKeys: [butter], portions: { [butter]: '¼' } } : s,
+      ),
+    };
+    const next = confirmSuggestion(typed, rub.key, butter, '½');
+    expect(next.steps[0]).toMatchObject({ inputLineKeys: [butter], portions: { [butter]: '¼' } });
+  });
+
+  it('shows only suggestions still open: not confirmed, not for lines removed since', () => {
+    const { draft, review } = reviewFromImport(crumble(), NAMES);
+    const [rub, stir] = draft.steps;
+    const [butter, brown] = [draft.lines[0]!.key, draft.lines[1]!.key];
+    const confirmed = confirmSuggestion(draft, rub!.key, butter, '½');
+    expect(openSuggestions(review.suggestions, confirmed, rub!.key).map((s) => s.mention)).toEqual([
+      'oats',
+    ]);
+    // A choice loses a removed line, and a line already an input (the other may still be meant).
+    const white = draft.lines[2]!.key;
+    const removed = removeLine(draft, brown);
+    expect(openSuggestions(review.suggestions, removed, stir!.key)).toEqual([
+      expect.objectContaining({ lineKeys: [white] }),
+    ]);
+    const ticked = confirmSuggestion(draft, stir!.key, brown, null);
+    expect(openSuggestions(review.suggestions, ticked, stir!.key)).toEqual([
+      expect.objectContaining({ lineKeys: [white] }),
+    ]);
+    const both = confirmSuggestion(ticked, stir!.key, white, null);
+    expect(openSuggestions(review.suggestions, both, stir!.key)).toEqual([]);
+  });
+
+  it('leaves out a suggestion naming a line the draft does not have', () => {
+    const imported = crumble();
+    imported.steps![2]!.suggested_inputs = [{ lines: [9], mention: 'salt' }];
+    const { draft, review } = reviewFromImport(imported, NAMES);
+    expect(review.suggestions[draft.steps[2]!.key]).toBeUndefined();
   });
 });

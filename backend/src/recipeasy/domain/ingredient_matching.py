@@ -43,7 +43,7 @@ PREPARATION_WORDS = frozenset(
 # Words saying how ripe or how big it is. Dropped only after the preparation words. Not "fresh" (fresh pasta,
 # fresh yeast are other products) nor "medium" (medium-dry sherry).
 QUALITY_WORDS = frozenset('ripe large small jumbo'.split())
-_MODIFIERS = PREPARATION_WORDS | QUALITY_WORDS
+HARMLESS_MODIFIERS = PREPARATION_WORDS | QUALITY_WORDS
 
 # Removed rather than read as a space, so "confectioners' sugar" is "confectioners sugar". Hebrew's geresh and
 # gershayim are its apostrophe and quotation mark.
@@ -115,7 +115,7 @@ def _singulars(word: str) -> list[str]:
     return forms
 
 
-def _forms(folded: str) -> set[str]:
+def name_forms(folded: str) -> set[str]:
     """A folded name and the forms of it with its last word made singular."""
     head, _, last = folded.rpartition(' ')
     prefix = f'{head} ' if head else ''
@@ -150,10 +150,10 @@ class IngredientIndex:
                 if not key:
                     continue
                 self._exact.setdefault(key, entry.ingredient_id)
-                for form in _forms(fold(name, marks=True)):
+                for form in name_forms(fold(name, marks=True)):
                     self._spelled.setdefault(form, set()).add(entry.ingredient_id)
                 folded = fold(name)
-                for form in _forms(folded):
+                for form in name_forms(folded):
                     self._folded.setdefault(form, set()).add(entry.ingredient_id)
                 if grams := _trigrams(folded):
                     for gram in grams:
@@ -176,14 +176,14 @@ class IngredientIndex:
             (fold(name, marks=True), Confidence.HIGH, self._spelled),
             (folded, Confidence.MEDIUM, self._folded),
             (' '.join(w for w in words if w not in PREPARATION_WORDS), Confidence.MEDIUM, self._folded),
-            (' '.join(w for w in words if w not in _MODIFIERS), Confidence.MEDIUM, self._folded),
+            (' '.join(w for w in words if w not in HARMLESS_MODIFIERS), Confidence.MEDIUM, self._folded),
         ]
         tried = set()
         for attempt, confidence, forms in tries:
             if not attempt or (attempt, confidence) in tried:
                 continue
             tried.add((attempt, confidence))
-            found = set().union(*(forms.get(form, ()) for form in _forms(attempt)))
+            found = set().union(*(forms.get(form, ()) for form in name_forms(attempt)))
             if len(found) == 1:
                 return IngredientMatch(found.pop(), confidence, (), None)
             if found:
@@ -215,7 +215,7 @@ class IngredientIndex:
 def _proposed_name(name: str) -> str | None:
     """The name a new ingredient would get: the name as written, without harmless modifiers, capitalised."""
     words = name.split()
-    kept = [word for word in words if not set(fold(word).split()) <= _MODIFIERS] or words
+    kept = [word for word in words if not set(fold(word).split()) <= HARMLESS_MODIFIERS] or words
     proposal = ' '.join(kept).strip(' ,.;:-')
     # A letter can grow when capitalised ("ß" is "SS"): cut back to what a draft's name may hold.
     return (proposal[:1].upper() + proposal[1:])[:MAX_NAME] if proposal else None

@@ -2090,6 +2090,60 @@ h3 {
   list-style: none;
 }
 
+/* A step's suggested inputs (#46): dashed, since none is used until the cook taps it. */
+.step-suggestions {
+  margin: 0.25rem 0 0.5rem;
+}
+
+.step-suggestions p {
+  margin: 0;
+}
+
+.chips li.suggestion {
+  flex-wrap: wrap;
+  max-width: 100%;
+  padding-left: 0;
+  border: 1px dashed var(--muted);
+  /* Not a pill: a choice between lines wraps onto more rows on a phone. */
+  border-radius: 1.375rem;
+  background: var(--card);
+}
+
+.chips li.suggestion.unsure {
+  border-color: var(--flag-border);
+  background: var(--flag-bg);
+}
+
+/* Over the form's own button look: chips are text on the chip, not boxed buttons. */
+.recipe-form .step-suggestions button {
+  border: none;
+  border-radius: 1.375rem;
+  background: none;
+}
+
+.recipe-form .step-suggestions button.chip-use {
+  display: inline-block;
+  padding: 0.25rem 0.25rem 0.25rem 0.75rem;
+  text-align: left;
+}
+
+.recipe-form .step-suggestions button.chip-use:hover {
+  text-decoration: underline;
+}
+
+.recipe-form .step-suggestions button.chip-remove {
+  padding: 0;
+}
+
+.suggestion-question {
+  padding-left: 0.75rem;
+}
+
+.suggestions-note {
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
 .new-ingredient {
   display: flex;
   flex-direction: column;
