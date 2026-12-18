@@ -44,6 +44,9 @@ def test_lists_every_unit_of_the_table_in_table_order(client):
         'uk_pint',
         'uk_quart',
         'uk_gallon',
+        'il_tsp',
+        'il_tbsp',
+        'il_cup',
         'piece',
         'clove',
         'egg',
@@ -86,3 +89,17 @@ def test_metric_and_counted_units_carry_their_plain_name_and_dimension(client):
     # A pound and an ounce weigh the same in the US and the UK: no system to tell apart.
     assert (units['lb']['label'], units['lb']['system']) == ('lb', None)
     assert (units['egg']['label'], units['egg']['system'], units['egg']['dimension']) == ('egg', None, 'count')
+
+
+def test_the_israeli_cup_and_spoons_are_named_by_their_hebrew_words_only(client):
+    units = units_by_name(client)
+
+    assert units['il_cup'] == {
+        'name': 'il_cup',
+        'label': 'cup (IL)',
+        'system': 'il',
+        'dimension': 'volume',
+        'aliases': ['כוס', 'כוסות'],
+    }
+    assert (units['il_tbsp']['label'], units['il_tsp']['label']) == ('tbsp (IL)', 'tsp (IL)')
+    assert 'cup' not in units['il_cup']['aliases']

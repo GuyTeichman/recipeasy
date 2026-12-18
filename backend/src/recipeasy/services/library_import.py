@@ -32,6 +32,7 @@ from recipeasy.domain import export_format
 from recipeasy.domain.catalogue import Ingredient, IngredientCategory, ItemWeight, MeasuredAs, Tag
 from recipeasy.domain.errors import ConflictError, InvalidFieldError
 from recipeasy.domain.export_format import ExportDocument, LineDoc, RecipeDoc, VariantDoc, invalid
+from recipeasy.domain.names import name_key
 from recipeasy.domain.patch import FORMAT_VERSION as PATCH_FORMAT_VERSION
 from recipeasy.domain.patch import AddLine, ReplaceLine, parse_operations, prepare_line_body
 from recipeasy.domain.recipe import (
@@ -84,7 +85,91 @@ def _pour_seeded_liquids(conn: sqlite3.Connection) -> None:
     )
 
 
-SEED_CATCH_UP: Sequence[tuple[int, SeedCatchUp]] = ((17, _pour_seeded_liquids),)
+# 0019's seed (#181), as listed there: two ingredients as (id, name, category id, category name key), and the
+# Hebrew aliases as (alias, ingredient id). Every alias is its own name key: Hebrew has no case to fold.
+HEBREW_INGREDIENTS_0019: tuple[tuple[str, str, str, str], ...] = (
+    (
+        '28628765-bcab-4414-aad0-59ab7c007279',
+        'Potato starch',
+        'e27c0ba9-0783-4ebc-808e-95c27b036452',
+        'flours and starches',
+    ),
+    ('5137d2df-0924-4e03-b812-c40ec5708ecb', 'Date syrup', 'ffef0445-c881-4c02-87a3-36cfda93b6dc', 'sugars and syrups'),
+)
+HEBREW_ALIASES_0019: tuple[tuple[str, str], ...] = (
+    ('ביצה', 'a3a6b963-6907-4629-95a0-320bde2fd067'),
+    ('ביצים', 'a3a6b963-6907-4629-95a0-320bde2fd067'),
+    ('חלבון', 'e8683088-8ea9-43c2-8126-c70777236012'),
+    ('חלבונים', 'e8683088-8ea9-43c2-8126-c70777236012'),
+    ('חלמון', '2a3ae74a-bfd0-4927-b3a9-64ab6458da4b'),
+    ('חלמונים', '2a3ae74a-bfd0-4927-b3a9-64ab6458da4b'),
+    ('סוכר', '62172916-e38a-4e56-a9a8-ed8184544131'),
+    ('סוכר לבן', '62172916-e38a-4e56-a9a8-ed8184544131'),
+    ('אבקת סוכר', '95d2f158-ed4b-4a73-83b3-ff8732aee3b7'),
+    ('קמח', '6739b077-67da-449a-8c97-5a0254029b13'),
+    ('קמח לבן', '6739b077-67da-449a-8c97-5a0254029b13'),
+    ('קורנפלור', 'f530a322-7bd0-4051-a45b-de8dcb1c78e8'),
+    ('עמילן תירס', 'f530a322-7bd0-4051-a45b-de8dcb1c78e8'),
+    ('קמח תפו"א', '28628765-bcab-4414-aad0-59ab7c007279'),
+    ('קמח תפוחי אדמה', '28628765-bcab-4414-aad0-59ab7c007279'),
+    ('עמילן תפוחי אדמה', '28628765-bcab-4414-aad0-59ab7c007279'),
+    ('שמנת מתוקה', 'e8e075d9-b207-4a01-82bf-67bdd0edde4e'),
+    ('שמנת להקצפה', 'e8e075d9-b207-4a01-82bf-67bdd0edde4e'),
+    ('חמאה', '0a74503f-86fa-47f7-8a36-a621bb45d106'),
+    ('חלב', '738b5f52-cffe-457c-8516-976dec433eac'),
+    ('מים', '68240a52-bc2b-42e9-83c8-fc5e202c614a'),
+    ('שוקולד מריר', '8cc60d06-7b86-49c3-a76c-fb9ab1f95107'),
+    ('אבקת אפייה', '7d0b4883-eb0e-46f9-b29c-65b6dd10fd4b'),
+    ('אבקת אפיה', '7d0b4883-eb0e-46f9-b29c-65b6dd10fd4b'),
+    ('סודה לשתייה', '33b406e9-619c-4cfd-8344-1da1fdb8a231'),
+    ('סודה לשתיה', '33b406e9-619c-4cfd-8344-1da1fdb8a231'),
+    ('מלח', 'be21422c-776d-4669-9c6b-7eebef36f62b'),
+    ('תמצית וניל', 'e7c582ff-bdd2-4e28-b76b-f4d0416701b6'),
+    ('מיץ לימון', '287dc08e-c0e5-42c6-959b-03d2092b38b9'),
+    ('דבש', '95f6315f-46df-43e3-a5cc-3ec667fc2c4e'),
+    ('סילאן', '5137d2df-0924-4e03-b812-c40ec5708ecb'),
+    ('סילן', '5137d2df-0924-4e03-b812-c40ec5708ecb'),
+    ('silan', '5137d2df-0924-4e03-b812-c40ec5708ecb'),
+)
+
+
+def _taken(conn: sqlite3.Connection, key: str) -> bool:
+    """Whether a name key is already an ingredient's name or an alias."""
+    return (
+        conn.execute(
+            'SELECT 1 FROM ingredient WHERE name_key = ? UNION ALL SELECT 1 FROM ingredient_alias WHERE alias_key = ?',
+            (key, key),
+        ).fetchone()
+        is not None
+    )
+
+
+def _seed_hebrew_names(conn: sqlite3.Connection) -> None:
+    """0019's seed, by 0019's rules: its ingredients where nothing of theirs is taken, then its free aliases."""
+    for ingredient_id, name, category_id, category_key in HEBREW_INGREDIENTS_0019:
+        aliases = [alias for alias, owner in HEBREW_ALIASES_0019 if owner == ingredient_id]
+        exists = conn.execute('SELECT 1 FROM ingredient WHERE id = ?', (ingredient_id,)).fetchone() is not None
+        if exists or any(_taken(conn, key) for key in (name_key(name), *map(name_key, aliases))):
+            continue
+        conn.execute(
+            'INSERT INTO ingredient (id, name, name_key, category_id) VALUES (?, ?, ?, coalesce('
+            '(SELECT id FROM ingredient_category WHERE id = ?),'
+            ' (SELECT id FROM ingredient_category WHERE name_key = ?)))',
+            (ingredient_id, name, name_key(name), category_id, category_key),
+        )
+    for alias, ingredient_id in HEBREW_ALIASES_0019:
+        key = name_key(alias)
+        owner = conn.execute('SELECT 1 FROM ingredient WHERE id = ?', (ingredient_id,)).fetchone()
+        plural = conn.execute('SELECT 1 FROM ingredient WHERE lower(trim(plural_name)) = ?', (key,)).fetchone()
+        if owner is None or plural is not None or _taken(conn, key):
+            continue
+        conn.execute(
+            'INSERT INTO ingredient_alias (alias_key, alias, ingredient_id) VALUES (?, ?, ?)',
+            (key, alias, ingredient_id),
+        )
+
+
+SEED_CATCH_UP: Sequence[tuple[int, SeedCatchUp]] = ((17, _pour_seeded_liquids), (19, _seed_hebrew_names))
 """Migrations after the export's schema that seeded catalogue data, as (migration number, its seed step).
 
 The export's catalogue replaces the target's, so what a later migration seeded would be lost on import. Each step

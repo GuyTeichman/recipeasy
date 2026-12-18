@@ -22,6 +22,12 @@ A number is read only when it is unambiguous. A decimal comma is read ("1,5" is 
 or point followed by exactly three digits after a non-zero whole part ("1,000", "1.000") may be a
 thousands separator or a decimal, depending on where the recipe came from, and is never guessed:
 it has two readings (1000 and 1), and only the line's quantity can pick one.
+
+Hebrew number words are numbers too (#181), so an amount an import read from "חצי כוס" is the one saving
+reads: the fractions חצי ½, רבע ¼, שליש ⅓, שלושת רבעי ¾ and שני שליש ⅔, the numbers one to ten in their
+masculine, feminine and construct forms (אחד, שתיים, שתי, שלושה, שלושת, …), and "וחצי" after a number or
+one of these words ("2 וחצי", "שתיים וחצי": and a half). A word is read only whole: חציל (an aubergine) is
+no חצי.
 """
 
 import math
@@ -49,8 +55,43 @@ __all__ = [
 # group is atomic, so "1-1/2" is never backtracked into the range 1 to 1/2.
 _FRACTIONS = '\u00bc\u00bd\u00be\u2150-\u215e'
 _SLASH = '[/\u2044]'
+# Hebrew number words and phrases (#181), by the value each one names.
+_HEBREW_VALUES: dict[str, float] = {
+    'חצי': 1 / 2,
+    'רבע': 1 / 4,
+    'שליש': 1 / 3,
+    'שלושת רבעי': 3 / 4,
+    'שלושה רבעי': 3 / 4,
+    'שלושה רבעים': 3 / 4,
+    '3 רבעי': 3 / 4,
+    'שני שליש': 2 / 3,
+    'שני שלישים': 2 / 3,
+    'שני שלישי': 2 / 3,
+    '2 שליש': 2 / 3,
+    **dict.fromkeys(('אחד', 'אחת'), 1.0),
+    **dict.fromkeys(('שניים', 'שתיים', 'שני', 'שתי'), 2.0),
+    **dict.fromkeys(('שלוש', 'שלושה', 'שלושת'), 3.0),
+    **dict.fromkeys(('ארבע', 'ארבעה', 'ארבעת'), 4.0),
+    **dict.fromkeys(('חמש', 'חמישה', 'חמשת'), 5.0),
+    **dict.fromkeys(('שש', 'שישה', 'ששת'), 6.0),
+    **dict.fromkeys(('שבע', 'שבעה', 'שבעת'), 7.0),
+    **dict.fromkeys(('שמונה', 'שמונת'), 8.0),
+    **dict.fromkeys(('תשע', 'תשעה', 'תשעת'), 9.0),
+    **dict.fromkeys(('עשר', 'עשרה', 'עשרת'), 10.0),
+}
+_AND_A_HALF = 'וחצי'
+# Longest first, so a phrase is tried before the word it starts with; never followed by another letter.
+_HEBREW_WORDS = '|'.join(word.replace(' ', r'\s+') for word in sorted(_HEBREW_VALUES, key=len, reverse=True))
+_NOT_A_LETTER = r'(?![^\W\d_])'
+_HEBREW = (
+    rf'(?:{_HEBREW_WORDS})(?:\s+{_AND_A_HALF})?{_NOT_A_LETTER}'  # "חצי", "שתיים וחצי"
+    rf'|\d+(?:[.,]\d+)?\s+{_AND_A_HALF}{_NOT_A_LETTER}'  # "2 וחצי"
+)
 _MIXED_HYPHEN = rf'\d+-\d+{_SLASH}\d+'
-_NUMBER = rf'(?>{_MIXED_HYPHEN}|\d+\s+\d+{_SLASH}\d+|\d+{_SLASH}\d+|\d+(?:[.,]\d+)?\s*[{_FRACTIONS}]?|[{_FRACTIONS}])'
+_NUMBER = (
+    rf'(?>{_HEBREW}|{_MIXED_HYPHEN}|\d+\s+\d+{_SLASH}\d+|\d+{_SLASH}\d+'
+    rf'|\d+(?:[.,]\d+)?\s*[{_FRACTIONS}]?|[{_FRACTIONS}])'
+)
 # The vulgar fraction characters themselves (_FRACTIONS is a regex class, "\u2150-\u215e" a range).
 _FRACTION_CHARS = frozenset('\u00bc\u00bd\u00be' + ''.join(chr(c) for c in range(0x2150, 0x215F)))
 # "1,000" or "1.000": a thousand, or one with three decimals. A zero whole part ("0,125") is clear,
@@ -99,6 +140,10 @@ def _readings(text: str) -> tuple[float, ...]:
 def _unchecked_readings(text: str) -> tuple[float, ...]:
     """_readings without the size checks."""
     text = ' '.join(text.split())  # every Unicode space (no-break, tab) as one plain space
+    if text.endswith(f' {_AND_A_HALF}'):
+        return tuple(value + 0.5 for value in _unchecked_readings(text.removesuffix(f' {_AND_A_HALF}')))
+    if text in _HEBREW_VALUES:
+        return (_HEBREW_VALUES[text],)
     fraction = 0.0
     whole = text
     if text[-1] in _FRACTION_CHARS:

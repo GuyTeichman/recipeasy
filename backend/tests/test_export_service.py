@@ -95,7 +95,7 @@ def test_a_variant_status_in_the_file_is_not_trusted(client, tmp_path):
 
 def test_the_seed_catch_up_runs_for_an_export_from_before_its_migration(client, tmp_path, monkeypatch):
     build_library(client)
-    data = export_of(client)  # schema 18
+    data = export_of(client)  # schema 19
     ran: list[int] = []
 
     def seed(version):
@@ -105,15 +105,15 @@ def test_the_seed_catch_up_runs_for_an_export_from_before_its_migration(client, 
 
         return run
 
-    monkeypatch.setattr(library_import, 'SEED_CATCH_UP', ((18, seed(18)), (19, seed(19)), (20, seed(20))))
+    monkeypatch.setattr(library_import, 'SEED_CATCH_UP', ((19, seed(19)), (20, seed(20)), (21, seed(21))))
     _, response = import_into(tmp_path / 'target', data)
     assert response.status_code == 201, response.text
-    # 18 is the export's own schema, which already holds its seed; 19 and 20 came after it.
-    assert ran == [19, 20]
+    # 19 is the export's own schema, which already holds its seed; 20 and 21 came after it.
+    assert ran == [20, 21]
     conn = sqlite3.connect(tmp_path / 'target' / db.DATABASE_FILENAME)
     try:
         rows = conn.execute("SELECT key FROM setting WHERE key LIKE 'seeded_by_%' ORDER BY key").fetchall()
-        assert rows == [('seeded_by_19',), ('seeded_by_20',)]
+        assert rows == [('seeded_by_20',), ('seeded_by_21',)]
     finally:
         conn.close()
 
@@ -166,7 +166,7 @@ def test_the_command_line_tools_export_and_restore(client, tmp_path, capsys):
 
     fresh = tmp_path / 'fresh'  # not there yet: a fresh install
     assert import_main([str(out), '--data-dir', str(fresh)]) == 0
-    assert 'Imported 3 recipes, 1 variants, 69 ingredients, 2 tags and 2 photos' in capsys.readouterr().out
+    assert 'Imported 3 recipes, 1 variants, 71 ingredients, 2 tags and 2 photos' in capsys.readouterr().out
     with TestClient(create_app(data_dir=fresh)) as restored:
         assert restored.get(f'/api/recipes/{lib["layer"]["id"]}').json()['title'] == 'Layer cake'
 

@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 
 from recipeasy import db
 from recipeasy.main import create_app
+from recipeasy.services.library_import import HEBREW_INGREDIENTS_0019
 
 EGG = 'a3a6b963-6907-4629-95a0-320bde2fd067'  # seeded by 0003, shown as a count by 0010
 
@@ -56,7 +57,9 @@ def test_0016_upgrades_a_version_15_database_and_its_lines_read_by_rule(tmp_path
         assert [tuple(row) for row in found] == before[table], table
     # Every ingredient keeps its columns and reads its plural by rule. Compared by name: 0017 (#169) later replaces
     # display_as_count with measured_as.
-    after = conn.execute('SELECT * FROM ingredient ORDER BY id').fetchall()
+    # The two ingredients 0019 (#181) adds later are no rows version 15 had.
+    added = {ingredient[0] for ingredient in HEBREW_INGREDIENTS_0019}
+    after = [row for row in conn.execute('SELECT * FROM ingredient ORDER BY id') if row['id'] not in added]
     old_columns = [column[1] for column in before_columns if column[1] != 'display_as_count']
     assert [tuple(row[name] for name in old_columns) for row in after] == [
         tuple(value for column, value in zip(before_columns, row, strict=True) if column[1] != 'display_as_count')

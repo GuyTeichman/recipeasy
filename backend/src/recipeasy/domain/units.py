@@ -10,6 +10,11 @@ Design choices (see docs/design/design-doc.md, "Units and scaling"):
   (SQLite REAL, JSON). Display rounding (#20) decides what the user sees.
 - An unqualified "cup", "pint", "quart", "gallon" or "fl oz" (and "tsp"/"tbsp") is the US customary unit; UK
   (imperial) units must be named as such. An import records which one the source meant.
+- The Israeli measures (#181) are units of their own, system 'il': a cup (כוס) of 240 ml and the
+  15 ml and 5 ml spoons (כף, כפית). Only their Hebrew words name them, so an English "cup" is never
+  one, and an Israeli cup is never taken for a metric amount: a bracketed metric one after it is
+  preferred, as after a US cup. Hebrew words for metric units are aliases too, written with an
+  ASCII or a Hebrew geresh and gershayim ("ק\"ג", "ק״ג").
 - Volume <-> weight needs the ingredient's density (g/ml); counted items need its weight per
   item (g). Either one missing raises, never a guess.
 """
@@ -65,15 +70,15 @@ class IncompatibleUnitsError(UnitError):
     """The two units can never be converted into each other (e.g. cloves to eggs)."""
 
 
-System = Literal['metric', 'us', 'uk']
-"""A measuring system; US and UK units of the same name (cup, pint, fl oz) differ in size."""
+System = Literal['metric', 'us', 'uk', 'il']
+"""A measuring system; US, UK and Israeli units of the same name (cup, pint, fl oz) differ in size."""
 
 
 @dataclass(frozen=True)
 class Unit:
     """A unit of measure; `factor` is how many base units (g, ml, items) one of it is.
 
-    `system` is 'metric', or 'us'/'uk' for a unit whose size differs between the two; None for one
+    `system` is 'metric', or 'us'/'uk'/'il' for a unit whose size differs between them; None for one
     they share (lb, oz) and for counted items.
     """
 
@@ -97,17 +102,29 @@ _POUND_G = 453.59237  # international pound (1959)
 _US_FL_OZ_ML = 231 * 16.387064 / 128  # US gallon is 231 in^3; 1 in = 2.54 cm -> 29.5735295625
 _UK_FL_OZ_ML = 4546.09 / 160  # imperial gallon is 4.54609 l -> 28.4130625
 
-GRAM = Unit('g', Dimension.MASS, 1.0, ('gram', 'grams'), 'metric')
-MILLILITRE = Unit('ml', Dimension.VOLUME, 1.0, ('millilitre', 'millilitres', 'milliliter', 'milliliters'), 'metric')
+GRAM = Unit('g', Dimension.MASS, 1.0, ('gram', 'grams', 'גרם', 'גרמים', "ג'", "גר'"), 'metric')
+MILLILITRE = Unit(
+    'ml',
+    Dimension.VOLUME,
+    1.0,
+    ('millilitre', 'millilitres', 'milliliter', 'milliliters', 'מ"ל', 'מיליליטר', 'מיליליטרים'),
+    'metric',
+)
 
 _TABLE = (
     GRAM,
-    Unit('kg', Dimension.MASS, 1000.0, ('kilogram', 'kilograms', 'kilo', 'kilos', 'kgs'), 'metric'),
+    Unit(
+        'kg',
+        Dimension.MASS,
+        1000.0,
+        ('kilogram', 'kilograms', 'kilo', 'kilos', 'kgs', 'ק"ג', 'קילו', 'קילוגרם', 'קילוגרמים'),
+        'metric',
+    ),
     Unit('lb', Dimension.MASS, _POUND_G, ('lbs', 'pound', 'pounds')),
     Unit('oz', Dimension.MASS, _POUND_G / 16, ('ounce', 'ounces')),
     Unit('mg', Dimension.MASS, 0.001, ('milligram', 'milligrams'), 'metric'),
     MILLILITRE,
-    Unit('l', Dimension.VOLUME, 1000.0, ('litre', 'litres', 'liter', 'liters'), 'metric'),
+    Unit('l', Dimension.VOLUME, 1000.0, ('litre', 'litres', 'liter', 'liters', 'ליטר', 'ליטרים'), 'metric'),
     Unit('dl', Dimension.VOLUME, 100.0, ('decilitre', 'decilitres', 'deciliter', 'deciliters'), 'metric'),
     Unit('cl', Dimension.VOLUME, 10.0, ('centilitre', 'centilitres', 'centiliter', 'centiliters'), 'metric'),
     Unit('us_tsp', Dimension.VOLUME, _US_FL_OZ_ML / 6, ('tsp', 'teaspoon', 'teaspoons', 'us tsp', 'us teaspoon'), 'us'),
@@ -171,6 +188,10 @@ _TABLE = (
         ('uk gallon', 'uk gallons', 'uk gal', 'imperial gallon', 'imperial gallons', 'imperial gal'),
         'uk',
     ),
+    # The measures Israeli recipes mean by כוס, כף and כפית: a 240 ml cup and the metric spoons.
+    Unit('il_tsp', Dimension.VOLUME, 5.0, ('כפית', 'כפיות'), 'il'),
+    Unit('il_tbsp', Dimension.VOLUME, 15.0, ('כף', 'כפות'), 'il'),
+    Unit('il_cup', Dimension.VOLUME, 240.0, ('כוס', 'כוסות'), 'il'),
     Unit('piece', Dimension.COUNT, 1.0, ('pieces', 'pc', 'pcs', 'item', 'items', 'whole')),
     Unit('clove', Dimension.COUNT, 1.0, ('cloves',)),
     Unit('egg', Dimension.COUNT, 1.0, ('eggs',)),
@@ -182,9 +203,13 @@ UNITS: dict[str, Unit] = {unit.name: unit for unit in _TABLE}
 """Every known unit, by canonical name."""
 
 
+# Hebrew's geresh and gershayim, and the typographic quotes often typed for them, read as ASCII ' and ".
+_QUOTES = str.maketrans({'\u05f3': "'", '\u2019': "'", '\u05f4': '"', '\u201d': '"', '\u201c': '"'})
+
+
 def _normalise_name(name: str) -> str:
-    """Lookup key: case-insensitive, dots and underscores ignored, whitespace collapsed."""
-    return ' '.join(name.lower().replace('.', ' ').replace('_', ' ').split())
+    """Lookup key: case-insensitive, dots and underscores ignored, whitespace collapsed, Hebrew quotes as ASCII."""
+    return ' '.join(name.lower().translate(_QUOTES).replace('.', ' ').replace('_', ' ').split())
 
 
 _BY_ALIAS: dict[str, Unit] = {_normalise_name(alias): unit for unit in _TABLE for alias in (unit.name, *unit.aliases)}

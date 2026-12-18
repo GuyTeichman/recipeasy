@@ -97,7 +97,8 @@ def test_0017_upgrades_a_version_16_database_and_yields_to_the_users_edits(tmp_p
 
     assert conn.execute('PRAGMA foreign_key_check').fetchall() == []
     assert [tuple(row) for row in conn.execute('SELECT * FROM ingredient_line ORDER BY id')] == lines_before
-    assert conn.execute('SELECT count(*) FROM ingredient').fetchone()[0] == ingredients_before
+    # 0019, a later migration, adds potato starch and date syrup.
+    assert conn.execute('SELECT count(*) FROM ingredient').fetchone()[0] == ingredients_before + 2
     found = measured(conn)
     assert found[ids['quail']] == 'count'  # the user's own counted ingredient keeps counting
     assert found[EGG] == 'count'

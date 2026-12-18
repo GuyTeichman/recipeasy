@@ -22,6 +22,12 @@ Design choices (see docs/design/design-doc.md, "Import pipeline" and "Units and 
   Non-Latin text passes through as typed: no part is case-folded or normalised.
 - An unqualified cup, pint, quart, gallon or fl oz is the US unit, unless the caller says the source
   is UK, or a comparable metric amount beside it agrees with only the UK one.
+- Hebrew lines (#181) are read by the same rules: Hebrew unit words name the Israeli cup and spoons and
+  the metric units (the unit table's aliases), number words and "וחצי" are numbers (`ranges`), package
+  words are free-text units, "(לא חובה)" marks a line optional, and a name "X או Y" (X or Y) keeps X as
+  the name and "או Y" in the note, so the name can match the catalogue. A line starting with a unit
+  word in the singular ("כוס סוכר", a cup of sugar; "כוס וחצי", a cup and a half) is one of it, as
+  the singular says. A number after its noun ("ביצה אחת") is not read.
 """
 
 import math
@@ -151,8 +157,17 @@ _PACKAGE_WORDS = frozenset(
         *('packet', 'packets', 'package', 'packages', 'pack', 'packs', 'bag', 'bags', 'box', 'boxes'),
         *('bunch', 'bunches', 'sprig', 'sprigs', 'head', 'heads', 'stalk', 'stalks', 'slice', 'slices'),
         *('pinch', 'pinches', 'dash', 'dashes'),
+        # Hebrew: a can, a packet, a bag, a box, a jar, a bottle, a pinch; singular, construct and plural.
+        *('פחית', 'פחיות', 'חבילה', 'חבילת', 'חבילות', 'שקית', 'שקיות', 'קופסה', 'קופסת', 'קופסאות'),
+        *('צנצנת', 'צנצנות', 'בקבוק', 'בקבוקים', 'קורט', 'קורטים'),
     }
 )
+# Hebrew unit words in the singular, which say "one" when no number comes before them ("כוס סוכר": a cup of
+# sugar), and may be followed by "וחצי" ("כוס וחצי": a cup and a half).
+_HEBREW_SINGULAR_UNITS = frozenset(
+    {'כוס', 'כף', 'כפית', 'פחית', 'חבילה', 'חבילת', 'שקית', 'קופסה', 'קופסת', 'צנצנת', 'בקבוק'}
+)
+_AND_A_HALF = re.compile(r'\s+וחצי(?![^\W\d_])')
 # Unit table aliases that are no unit at the start of a line: "1 egg" and "3 egg yolks" are a bare
 # count of the ingredient, and "6 whole cloves" the spice.
 _NOT_UNITS = frozenset({'egg', 'eggs', 'whole', 'item', 'items'})
@@ -169,12 +184,13 @@ _QUALIFIERS = frozenset({'us', 'uk', 'imperial'})
 _SIZE = re.compile(r'\s*(extra[- ]large|x-large|xl|small|medium|large)(?![\w-])', re.IGNORECASE)
 _SIZES = {'small': ItemSize.S, 'medium': ItemSize.M, 'large': ItemSize.L}  # any other size word is XL
 
-# One word of a unit name ("fl.", "oz"); a unit name is at most three ("us fl oz").
-_WORD = re.compile(r'\s*([^\W\d_]+\.?)')
+# One word of a unit name ("fl.", "oz"); a unit name is at most three ("us fl oz"). A Hebrew abbreviation
+# carries a geresh or gershayim, ASCII or Hebrew ("ג'", "ק\"ג", "מ״ל").
+_WORD = re.compile(r'\s*([\u05d0-\u05ea]+["\'\u05f3\u05f4\u2019\u201d][\u05d0-\u05ea]*|[^\W\d_]+\.?)')
 _MAX_UNIT_WORDS = 3
 
 # An amount that is no number: "a pinch of", "pinch of", "a handful".
-_AMOUNT_WORDS = ('pinch', 'dash', 'handful', 'splash', 'knob', 'drizzle')
+_AMOUNT_WORDS = ('pinch', 'dash', 'handful', 'splash', 'knob', 'drizzle', 'קורט')
 _FREE_AMOUNT = re.compile(
     rf'(?P<amount>(?:an?\s+)?(?P<word>{"|".join(_AMOUNT_WORDS)}))(?:\s+of\b|(?=\s))', re.IGNORECASE
 )
@@ -183,7 +199,8 @@ _AMOUNT_WORD_ONLY = re.compile(rf'(?:an?\s+)?(?P<word>{"|".join(_AMOUNT_WORDS)})
 # Said in place of an amount: "salt, to taste", "oil, as needed".
 _UNMEASURED = ('to taste', 'as needed')
 # Right after an amount, another is added or offered: "1 cup plus 2 tbsp", "2 or 3", "2 to about 3".
-_COMPOUND = re.compile(r'\s*(?:[-–—+&]|(?:to|or|and|plus)\b)', re.IGNORECASE)
+# Hebrew: או (or), עד (to), ועוד (plus).
+_COMPOUND = re.compile(r'\s*(?:[-–—+&]|(?:to|or|and|plus|או|עד|ועוד)\b)', re.IGNORECASE)
 # After the leading number: a space, a glued unit ("200g"), a bracket, a times sign or the end. "2% milk",
 # "1, 2 eggs" and "2-inch" start with no amount this parser can read.
 _AFTER_NUMBER = re.compile(r'$|[\s(×]|[^\W\d_]')
@@ -191,7 +208,11 @@ _PACKAGE_TIMES = re.compile(r'\s*[x×]\s*', re.IGNORECASE)
 _OPENING = re.compile(r'\s*\(')
 # A slash after the number with a space before it: "1 / 2 cup" is a spaced fraction, not 1.
 _SPACED_SLASH = re.compile(r'\s*/')
-_OF = re.compile(r'of\s+', re.IGNORECASE)
+_OF = re.compile(r'(?:of|של)\s+', re.IGNORECASE)
+# Words that mark a line optional, alone in brackets or as a piece of the note: English and Hebrew.
+_OPTIONAL_WORDS = frozenset({'optional', 'לא חובה', 'אופציונלי', 'אופציונאלי', 'רשות'})
+# "X או Y": an alternative to the ingredient (#181), kept in the note.
+_HEBREW_OR = re.compile(r'\s+(?=או\s)')
 
 # A printed conversion is rounded (1 US cup is 236.6 ml, printed 240 or 250): the tolerance saving uses.
 _CONVERSION_TOLERANCE = 0.1
@@ -231,6 +252,7 @@ class _Lead:
     dual: _Amount | None = None
     dual_in_brackets: bool = False
     size_unread: bool = False
+    implied: float | None = None  # the amount a Hebrew unit word says with no number: 1, or 1.5 with "וחצי"
     end: int = 0
 
 
@@ -265,6 +287,9 @@ class _Parser:
             notes.append(note.strip())
         if lead.quantity_text is not None and (of := _OF.match(name)) is not None:
             name = name[of.end() :]
+        name, alternative = _split_alternative(name)
+        if alternative is not None:
+            notes.insert(0, alternative)
         if lead.quantity_text is None:
             name, notes, lead.quantity_text = _unmeasured(name, notes)
         if not name or name.endswith(':'):
@@ -278,7 +303,7 @@ class _Parser:
             return _Lead(quantity_text=free.group('amount'), end=free.end())
         number = leading_amount(line)
         if number is None:
-            return _Lead()
+            return self._hebrew_unit_lead()
         pos = number.end
         if not _AFTER_NUMBER.match(line, pos) or _COMPOUND.match(line, pos) or _SPACED_SLASH.match(line, pos):
             return None
@@ -313,6 +338,25 @@ class _Parser:
         lead.end = pos
         return lead
 
+    def _hebrew_unit_lead(self) -> _Lead:
+        """A line starting with a Hebrew unit word in the singular is one of it ("כוס סוכר"), or 1½ ("כוס וחצי")."""
+        unit = self._unit(0)
+        if unit is None or self.line[: unit.end].strip() not in _HEBREW_SINGULAR_UNITS:
+            return _Lead()
+        end, implied = unit.end, 1.0
+        if (half := _AND_A_HALF.match(self.line, end)) is not None:
+            end, implied = half.end(), 1.5
+        if not _has_name(self.line, end) or _COMPOUND.match(self.line, end):
+            return _Lead()
+        lead = _Lead(has_number=True, unit=unit, implied=implied)
+        text = self.line[:end]
+        if unit.unit is not None:
+            lead.first = _Amount(text.strip(), unit, implied, is_range=False)
+            lead.dual, end, lead.dual_in_brackets = self._dual(end)
+        lead.quantity_text = self.line[:end].strip()
+        lead.end = end
+        return lead
+
     def _size_at(self, pos: int) -> re.Match[str] | None:
         """The item size word at `pos`, if it sizes the food: a size before a unit sizes the can, so is none."""
         size = _SIZE.match(self.line, pos)
@@ -342,6 +386,8 @@ class _Parser:
         quantity = range_low = None
         if lead.has_number and agree:
             quantity = _quantity(lead.quantity_text, unit)
+            if quantity is None and lead.implied is not None and (chosen is None or chosen is lead.first):
+                quantity = lead.implied  # said by the unit word, not by a number saving would read
             if quantity is not None and quantity_text_problem(lead.quantity_text, quantity, unit) is not None:
                 # What saving would refuse, such as a range's bracket disagreeing with its high end
                 # ("1-2 cups (250 ml)"): the amounts disagree, so neither is claimed.
@@ -603,9 +649,9 @@ def _take_optional(text: str) -> tuple[str, bool, list[str]]:
     last = 0
     for start, end in _top_level_brackets(text):
         pieces = [piece.strip() for piece in text[start + 1 : end - 1].split(',')]
-        if any(piece.lower() == 'optional' for piece in pieces):
+        if any(_is_optional_word(piece) for piece in pieces):
             optional = True
-            notes.extend(piece for piece in pieces if piece and piece.lower() != 'optional')
+            notes.extend(piece for piece in pieces if piece and not _is_optional_word(piece))
             kept.append(text[last:start])
             last = end
     kept.append(text[last:])
@@ -630,10 +676,25 @@ def _drop_optional_pieces(note: str | None) -> tuple[str | None, bool]:
     if note is None:
         return None, False
     pieces = note.split(',')
-    kept = [piece for piece in pieces if piece.strip().lower() != 'optional']
+    kept = [piece for piece in pieces if not _is_optional_word(piece)]
     if len(kept) == len(pieces):
         return note, False
     return ','.join(kept).strip() or None, True
+
+
+def _is_optional_word(piece: str) -> bool:
+    """Whether a piece of a note or bracket says only that the line is optional: "optional", "לא חובה"."""
+    return ' '.join(piece.lower().split()) in _OPTIONAL_WORDS
+
+
+def _split_alternative(name: str) -> tuple[str, str | None]:
+    """A Hebrew name "X או Y" as X and "או Y", the alternative for the note; outside brackets only."""
+    brackets = _top_level_brackets(name)
+    for found in _HEBREW_OR.finditer(name):
+        at = found.start()
+        if at > 0 and not any(start <= at < end for start, end in brackets):
+            return name[:at].rstrip(), name[found.end() :].strip()
+    return name, None
 
 
 def _trailing_bracket(name: str) -> tuple[int, str] | None:
