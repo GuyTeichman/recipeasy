@@ -3,7 +3,6 @@ import type { ShoppingItemView } from '../api/generated/recipeasy.schemas';
 import { cakeList, combinedList, part, source, total } from './fixtures';
 import {
   combinedListText,
-  excludedLabel,
   itemText,
   listText,
   partText,
@@ -21,6 +20,17 @@ describe('totalText', () => {
   it('shows a count first, with its size and grams', () => {
     expect(totalText(total({ text: '6', item_size: 'l', weight_text: '300 g' }))).toBe(
       '6 large (300 g)',
+    );
+  });
+
+  it('shows a summed count with no weight as a count alone, of any size', () => {
+    expect(totalText(total({ text: '7½', item_size: 'each' }))).toBe('7½');
+    expect(totalText(total({ text: '2', item_size: 's' }))).toBe('2 small');
+  });
+
+  it('shows amount words as summed, saying they are not scaled', () => {
+    expect(totalText(total({ text: '2 pinches', not_scaled: true }))).toBe(
+      '2 pinches (not scaled)',
     );
   });
 
@@ -51,31 +61,22 @@ describe('partText', () => {
       partText(part({ quantity_text: 'to taste', excluded: 'unmeasured', recipe_title: 'Tart' })),
     ).toBe('to taste');
     expect(
-      partText(part({ text: '2', item_size: 'l', excluded: 'no_weight', recipe_title: 'Tart' })),
+      partText(
+        part({
+          text: '2',
+          item_size: 'l',
+          excluded: 'sub_recipe_amount_unknown',
+          recipe_title: 'Tart',
+        }),
+      ),
     ).toBe('2 large');
-  });
-});
-
-describe('excludedLabel', () => {
-  it('says when a count has no weight because its recipe region is unknown', () => {
-    const egg = part({
-      text: '3',
-      excluded: 'no_weight',
-      note: 'region_unknown',
-      recipe_title: 'Curd',
-    });
-    expect(excludedLabel(egg)).toBe(
-      "its recipe's region is unknown, so its weight is too: not added up",
-    );
-    expect(excludedLabel({ ...egg, note: 'missing_weight_per_item' })).toBe(
-      'no weight per item recorded, so it is not added up',
-    );
   });
 });
 
 describe('itemText', () => {
   it('joins totals and lists what was not added up, with where it is from', () => {
-    const [, , nuts, lemon, milk, vanilla] = cakeList().items as [
+    const [, , nuts, lemon, milk, salt, vanilla] = cakeList().items as [
+      ShoppingItemView,
       ShoppingItemView,
       ShoppingItemView,
       ShoppingItemView,
@@ -86,8 +87,9 @@ describe('itemText', () => {
     expect(itemText(milk)).toBe(
       'Sample milk: 100 g + 3 tbsp (No density recorded: shown as entered)',
     );
-    expect(itemText(lemon)).toBe(
-      'Sample lemon: 2 (Sample tart: no weight per item recorded, so it is not added up)',
+    expect(itemText(lemon)).toBe('Sample lemon: 2 (No weight per item recorded: shown as entered)');
+    expect(itemText(salt)).toBe(
+      'Sample salt: 2 pinches (not scaled) + 1 dash (not scaled) + to taste (Sample tart: no amount given)',
     );
     expect(itemText(vanilla)).toBe('Sample vanilla: to taste (Sample tart: no amount given)');
     expect(itemText(nuts)).toBe(
@@ -114,8 +116,9 @@ describe('listText', () => {
       '- Egg: up to 6 large (300 g)',
       '- Sample butter: 563 g',
       '- Sample hazelnuts: 40 g; optional: 100 g + 150 g (Sample praline: as written: how much of its recipe is needed is unknown)',
-      '- Sample lemon: 2 (Sample tart: no weight per item recorded, so it is not added up)',
+      '- Sample lemon: 2 (No weight per item recorded: shown as entered)',
       '- Sample milk: 100 g + 3 tbsp (No density recorded: shown as entered)',
+      '- Sample salt: 2 pinches (not scaled) + 1 dash (not scaled) + to taste (Sample tart: no amount given)',
       '- Sample vanilla: to taste (Sample tart: no amount given)',
       '',
       'Check:',
@@ -180,14 +183,26 @@ describe('a list across several recipes', () => {
     expect(sharesText(nuts!.by_source, labels, 'optional')).toBe('Sample tart');
   });
 
+  it('shows the shares of a summed count and of amount words alike', () => {
+    const list = combinedList();
+    const labels = sourceLabels(list.sources);
+    const [, , , lemon, salt] = list.items;
+    expect(sharesText(lemon!.by_source, labels, 'required')).toBe('Sample cake 3, Sample tart 4½');
+    expect(sharesText(salt!.by_source, labels, 'required')).toBe(
+      'Sample cake 1 pinch, Sample tart 1 pinch',
+    );
+  });
+
   it('copies as text with the shares of a total from several recipes, and where each unsummed line is from', () => {
     expect(combinedListText(combinedList())).toBe(
       [
         'Shopping list: Sample cake 1.5×, Sample cookies · Vegan 2×, Sample tart',
         '',
         '- Sample butter: 475 g (Sample cake 375 g, Sample cookies · Vegan 100 g)',
-        '- Sample tomatoes: 400 g + 2 cans (Sample tart: as written: the unit is free text, so it is not scaled) + 1 (Sample cake › Sample sauce: no weight per item recorded, so it is not added up)',
+        '- Sample tomatoes: 400 g + 2 cans (Sample tart: as written: the unit is free text, so it is not scaled) + to taste (Sample cake › Sample sauce: no amount given)',
         '- Sample hazelnuts: optional: 50 g',
+        '- Sample lemon: 7½ (Sample cake 3, Sample tart 4½)',
+        '- Sample salt: 2 pinches (not scaled) (Sample cake 1 pinch, Sample tart 1 pinch)',
         '',
         'Check:',
         '- Sample tart › Sample mystery sauce: it has no ingredients listed, so what it needs is unknown',

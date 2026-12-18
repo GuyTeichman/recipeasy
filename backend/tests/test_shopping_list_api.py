@@ -239,9 +239,15 @@ def others(body, name, which='required'):
 
 def test_parts_that_cannot_be_summed_are_listed_beside_the_totals(client, pantry):
     body = shopping(client, f'/api/recipes/{pantry["id"]}', factor=2)
-    # 2 x 1 lemon, with no weight: shown as a count, never as grams.
-    assert totals(body, 'Sample lemon') == []
-    assert others(body, 'Sample lemon') == [('2', '1', 'no_weight', 'Sample tart')]
+    # 2 x 1 lemon, with no weight: a count, never grams, with the note saying why.
+    (lemon,) = item(body, 'Sample lemon')['required']['totals']
+    assert (lemon['text'], lemon['weight_text'], lemon['note'], lemon['not_scaled']) == (
+        '2',
+        None,
+        'missing_weight_per_item',
+        False,
+    )
+    assert others(body, 'Sample lemon') == []
     assert others(body, 'Sample vanilla') == [(None, 'to taste', 'unmeasured', 'Sample tart')]
     # A free-text unit is never scaled: "2 cans" as written.
     assert others(body, 'Sample tomatoes') == [('2 cans', '2', 'unknown_unit', 'Sample tart')]
@@ -495,3 +501,137 @@ def test_a_missing_recipe_or_a_variant_of_another_recipe_is_404(client, cake, co
     assert client.post('/api/shopping-list', json={'recipes': [missing]}).status_code == 404
     elsewhere = {'recipe_id': cookies['id'], 'variant_id': cake['vegan']['id']}
     assert client.post('/api/shopping-list', json={'recipes': [elsewhere]}).status_code == 404
+
+
+def test_counts_with_no_weight_are_summed_as_counts(client):
+    lemon = ingredient(client, 'Sample lemon')  # no weight per item
+    garlic = ingredient(client, 'Sample garlic')
+    curd = post(
+        client,
+        '/api/recipes',
+        {
+            'title': 'Sample curd',
+            'yield_quantity': 1,
+            'yield_unit': 'jar',
+            'lines': [
+                {'ingredient_id': lemon, 'quantity': 3},
+                {'ingredient_id': garlic, 'quantity': 1, 'unit': 'clove'},
+            ],
+        },
+    )
+    cake = post(
+        client,
+        '/api/recipes',
+        {
+            'title': 'Sample lemon cake',
+            'lines': [
+                {'ingredient_id': lemon, 'quantity': 3},
+                {'sub_recipe_id': curd['id'], 'quantity': 1.5, 'unit': 'x'},
+                {'ingredient_id': lemon, 'quantity': 2, 'item_size': 's'},
+                {'ingredient_id': garlic, 'quantity': 2, 'unit': 'cloves'},
+            ],
+        },
+    )
+    body = shopping(client, f'/api/recipes/{cake["id"]}', units='as_entered')
+    # 3 lemons + 1.5 x 3 lemons = 7.5 lemons, shown as a count is: "7½". The 2 small lemons are a count of their own.
+    lemons = item(body, 'Sample lemon')['required']['totals']
+    assert [(t['text'], t['item_size'], t['weight_text']) for t in lemons] == [('7½', 'each', None), ('2', 's', None)]
+    # 1.5 x 1 clove + 2 cloves = 3.5 cloves: "clove" and "cloves" are one unit.
+    assert totals(body, 'Sample garlic') == ['3½ cloves']
+
+
+def test_eggs_partly_of_unknown_region_are_counted_with_no_grams(client):
+    egg = seeded(client, 'Egg')  # US large 50 g, EU large 60 g: regional only
+    custard = post(
+        client,
+        '/api/recipes',
+        {
+            'title': 'Sample custard',
+            'yield_quantity': 1,
+            'yield_unit': 'bowl',
+            'lines': [{'ingredient_id': egg, 'quantity': 1}],
+        },
+    )
+    flan = post(
+        client,
+        '/api/recipes',
+        {
+            'title': 'Sample flan',
+            'region': 'us',
+            'lines': [
+                {'ingredient_id': egg, 'quantity': 2},
+                {'sub_recipe_id': custard['id'], 'quantity': 1, 'unit': 'x'},
+            ],
+        },
+    )
+    assert client.put('/api/settings/kitchen-region', json={'region': 'eu'}).status_code == 200
+    # 2 US large (100 g) + 1 large of no region (no grams) = 3 large eggs, with no grams: 100 g is only part of them.
+    (eggs,) = item(shopping(client, f'/api/recipes/{flan["id"]}'), 'Egg')['required']['totals']
+    assert (eggs['text'], eggs['weight_text'], eggs['item_size'], eggs['note']) == ('3', None, 'l', 'region_unknown')
+    # Never translated into the kitchen's eggs: that needs grams.
+    assert eggs['translation'] is None
+    assert eggs['region_tag'] is None
+
+
+def test_amount_words_are_summed_by_word_and_never_scaled(client):
+    salt = ingredient(client, 'Sample salt')
+    stock = post(
+        client,
+        '/api/recipes',
+        {
+            'title': 'Sample stock',
+            'yield_quantity': 1,
+            'yield_unit': 'pot',
+            'lines': [{'ingredient_id': salt, 'quantity_text': 'pinch of'}],
+        },
+    )
+    soup = post(
+        client,
+        '/api/recipes',
+        {
+            'title': 'Sample soup',
+            'lines': [
+                {'ingredient_id': salt, 'quantity_text': 'a pinch'},
+                {'sub_recipe_id': stock['id'], 'quantity': 1, 'unit': 'x'},
+                {'ingredient_id': salt, 'quantity_text': 'a dash'},
+                {'ingredient_id': salt, 'quantity_text': 'to taste'},
+            ],
+        },
+    )
+    body = shopping(client, f'/api/recipes/{soup["id"]}', factor=3)
+    # Made 3 times, still a pinch + a pinch = 2 pinches, and 1 dash apart: as written, at any scale.
+    found = item(body, 'Sample salt')['required']['totals']
+    assert [(t['text'], t['not_scaled'], t['note']) for t in found] == [
+        ('2 pinches', True, None),
+        ('1 dash', True, None),
+    ]
+    # "To taste" is listed, never summed.
+    assert others(body, 'Sample salt') == [(None, 'to taste', 'unmeasured', 'Sample soup')]
+
+
+def test_counts_and_pinches_across_recipes_with_each_share(client):
+    lemon = ingredient(client, 'Sample lemon')  # no weight per item
+    salt = ingredient(client, 'Sample salt')
+    cake = post(
+        client,
+        '/api/recipes',
+        {
+            'title': 'Sample cake',
+            'lines': [{'ingredient_id': lemon, 'quantity': 3}, {'ingredient_id': salt, 'quantity_text': 'a pinch'}],
+        },
+    )
+    tart = post(
+        client,
+        '/api/recipes',
+        {
+            'title': 'Sample tart',
+            'lines': [{'ingredient_id': lemon, 'quantity': 3}, {'ingredient_id': salt, 'quantity_text': 'a pinch'}],
+        },
+    )
+    body = combined(client, {'recipe_id': cake['id']}, {'recipe_id': tart['id'], 'factor': 1.5}, units='as_entered')
+    # 3 lemons + 1.5 x 3 = 4.5 lemons: 7.5, shown "7½"; each share a count: the cake 3, the tart 4½.
+    assert totals(body, 'Sample lemon') == ['7½']
+    assert shares(body, 'Sample lemon') == [(0, ['3']), (1, ['4½'])]
+    # A pinch each, as written whatever the tart's scale: 2 pinches, 1 each.
+    assert totals(body, 'Sample salt') == ['2 pinches']
+    assert shares(body, 'Sample salt') == [(0, ['1 pinch']), (1, ['1 pinch'])]

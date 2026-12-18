@@ -86,6 +86,13 @@ describe('shopping list across several recipes', () => {
     const butter = items.find((li) => li.textContent?.startsWith('Sample butter'))!;
     expect(butter).toHaveTextContent('475 g');
     expect(butter).toHaveTextContent('Sample cake 375 g, Sample cookies · Vegan 100 g');
+    // A summed count with no weight, and amount words, with each recipe's share.
+    const lemon = items.find((li) => li.textContent?.startsWith('Sample lemon'))!;
+    expect(lemon).toHaveTextContent('7½');
+    expect(lemon).toHaveTextContent('Sample cake 3, Sample tart 4½');
+    const salt = items.find((li) => li.textContent?.startsWith('Sample salt'))!;
+    expect(salt).toHaveTextContent('2 pinches (not scaled)');
+    expect(salt).toHaveTextContent('Sample cake 1 pinch, Sample tart 1 pinch');
     expect(asked(calls).at(-1)).toEqual({
       recipes: [
         { recipe_id: CAKE, variant_id: null, factor: 1.5 },
@@ -97,7 +104,7 @@ describe('shopping list across several recipes', () => {
     // A line not added up says which chosen recipe, and which sub-recipe of it, it is from.
     const tomatoes = items.find((li) => li.textContent?.startsWith('Sample tomatoes'))!;
     expect(within(tomatoes).getByRole('list', { name: 'Not added up' })).toHaveTextContent(
-      '+ 1 (Sample cake › Sample sauce: no weight per item recorded',
+      '+ to taste (Sample cake › Sample sauce: no amount given)',
     );
     expect(screen.getByRole('region', { name: 'Needs checking' })).toHaveTextContent(
       'Sample tart › Sample mystery sauce',

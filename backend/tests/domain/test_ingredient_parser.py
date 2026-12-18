@@ -16,6 +16,7 @@ from recipeasy.domain.ingredient_parser import (
     ParsedAmount,
     ParsedLine,
     ParseStatus,
+    amount_word,
     parse_ingredient_line,
 )
 from recipeasy.domain.ranges import quantity_from_text, quantity_text_problem
@@ -530,3 +531,40 @@ def test_hostile_lines_are_parsed_in_bounded_time(text):
     parse_ingredient_line(text)
     parse_ingredient_line(text + 'x' * 100_000)  # far past the limit: refused without being read
     assert time.perf_counter() - started < 0.5  # a few ms when linear
+
+
+# --- amount words: "a pinch", which the shopping list sums by word ---------------------------------------
+
+
+@pytest.mark.parametrize(
+    ('quantity_text', 'word'),
+    [
+        ('a pinch', 'pinch'),
+        ('pinch of', 'pinch'),
+        ('A Pinch', 'pinch'),
+        ('a pinch of', 'pinch'),
+        ('a dash', 'dash'),
+        ('a handful', 'handful'),
+        ('a splash', 'splash'),
+        ('a knob', 'knob'),
+        ('a drizzle', 'drizzle'),
+        ('  a  pinch  ', 'pinch'),
+    ],
+)
+def test_amount_word_reads_an_amount_with_no_number(quantity_text, word):
+    assert amount_word(quantity_text) == word
+
+
+@pytest.mark.parametrize(
+    'quantity_text',
+    [None, '', 'to taste', 'as needed', '2 pinches', '1 pinch', 'pinches', 'a pinch or two', 'a cup', 'some'],
+)
+def test_amount_word_is_none_for_anything_else(quantity_text):
+    assert amount_word(quantity_text) is None
+
+
+def test_the_parser_saves_an_amount_word_as_amount_word_reads_it():
+    # The parser and the shopping list share one vocabulary: what one saves, the other reads.
+    parsed = parse_ingredient_line('a pinch of salt')
+    assert parsed.quantity_text == 'a pinch'
+    assert amount_word(parsed.quantity_text) == 'pinch'

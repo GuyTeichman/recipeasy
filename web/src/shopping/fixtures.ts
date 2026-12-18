@@ -16,6 +16,7 @@ export function total(fields: Partial<ShoppingTotalView> & Pick<ShoppingTotalVie
     region_tag: null,
     translation: null,
     has_range: false,
+    not_scaled: false,
     ...fields,
   } satisfies ShoppingTotalView;
 }
@@ -82,8 +83,8 @@ export function cakeList(): ShoppingListView {
         ingredient_id: 'lemon',
         name: 'Sample lemon',
         required: {
-          totals: [],
-          others: [part({ text: '2', excluded: 'no_weight', recipe_title: 'Sample tart' })],
+          totals: [total({ text: '2', item_size: 'each', note: 'missing_weight_per_item' })],
+          others: [],
         },
         optional: NONE,
       },
@@ -93,6 +94,24 @@ export function cakeList(): ShoppingListView {
         required: {
           totals: [total({ text: '100 g' }), total({ text: '3 tbsp', note: 'missing_density' })],
           others: [],
+        },
+        optional: NONE,
+      },
+      {
+        ingredient_id: 'salt',
+        name: 'Sample salt',
+        required: {
+          totals: [
+            total({ text: '2 pinches', not_scaled: true }),
+            total({ text: '1 dash', not_scaled: true }),
+          ],
+          others: [
+            part({
+              quantity_text: 'to taste',
+              excluded: 'unmeasured',
+              recipe_title: 'Sample tart',
+            }),
+          ],
         },
         optional: NONE,
       },
@@ -169,7 +188,11 @@ export function combinedList(): CombinedShoppingListView {
               source: 2,
             },
             {
-              ...part({ text: '1', excluded: 'no_weight', recipe_title: 'Sample sauce' }),
+              ...part({
+                quantity_text: 'to taste',
+                excluded: 'unmeasured',
+                recipe_title: 'Sample sauce',
+              }),
               source: 0,
             },
           ],
@@ -186,6 +209,27 @@ export function combinedList(): CombinedShoppingListView {
         required: { totals: [], others: [] },
         optional: { totals: [total({ text: '50 g' })], others: [] },
         by_source: [{ source: 2, required: [], optional: [total({ text: '50 g' })] }],
+      },
+      {
+        // 3 lemons in the cake + 4½ in the tart, with no weight per item: a count, as is each share.
+        ingredient_id: 'lemon',
+        name: 'Sample lemon',
+        required: { totals: [total({ text: '7½', item_size: 'each' })], others: [] },
+        optional: { totals: [], others: [] },
+        by_source: [
+          { source: 0, required: [total({ text: '3', item_size: 'each' })], optional: [] },
+          { source: 2, required: [total({ text: '4½', item_size: 'each' })], optional: [] },
+        ],
+      },
+      {
+        ingredient_id: 'salt',
+        name: 'Sample salt',
+        required: { totals: [total({ text: '2 pinches', not_scaled: true })], others: [] },
+        optional: { totals: [], others: [] },
+        by_source: [
+          { source: 0, required: [total({ text: '1 pinch', not_scaled: true })], optional: [] },
+          { source: 2, required: [total({ text: '1 pinch', not_scaled: true })], optional: [] },
+        ],
       },
     ],
     flagged: [{ line_id: 'l9', title: 'Sample mystery sauce', problem: 'no_lines', source: 2 }],
