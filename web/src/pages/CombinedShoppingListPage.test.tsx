@@ -41,7 +41,9 @@ function listFor(body: CombinedShoppingListIn) {
       source({
         recipe_id: r.recipe_id,
         title: titles.get(r.recipe_id) ?? '?',
-        factor: r.factor ?? 1,
+        // The cake weighs 1200 g: a target weight in kg is that many 1.2 kg cakes.
+        factor: r.factor ?? (r.yield_unit === 'kg' ? r.yield_amount! / 1.2 : 1),
+        measured_weight_g: r.recipe_id === CAKE ? 1200 * (r.factor ?? 1) : null,
       }),
     ),
   };
@@ -223,6 +225,33 @@ describe('shopping list across several recipes', () => {
         { recipe_id: TART, variant_id: null },
       ]),
     );
+  });
+
+  // 1.5 kg of a cake weighed at 1.2 kg is 1.5 / 1.2 = 1.25 cakes (#175).
+  it('scales one recipe to a target weight, kept in the URL', async () => {
+    const calls = api();
+    const { router } = renderApp(`/shopping-list?r=${CAKE}&r=${TART}`);
+
+    const rows = within(await screen.findByRole('region', { name: 'Recipes on the list' }));
+    const [cakeSummary] = await rows.findAllByText('Scale: 1×');
+    fireEvent.click(cakeSummary!);
+    const [cakeScale, tartScale] = rows.getAllByRole('group', { name: 'Scale' });
+    // The tart was never weighed.
+    expect(within(tartScale!).getByRole('radio', { name: 'To weight' })).toBeDisabled();
+    fireEvent.click(within(cakeScale!).getByRole('radio', { name: 'To weight' }));
+    const weighs = within(cakeScale!).getByRole('textbox', { name: /Weighs/ });
+    expect(weighs).toHaveValue('1.2');
+    expect(within(cakeScale!).getByRole('combobox', { name: 'Weight unit' })).toHaveValue('kg');
+    fireEvent.change(weighs, { target: { value: '1.5' } });
+
+    await waitFor(() =>
+      expect(asked(calls).at(-1)!.recipes).toEqual([
+        { recipe_id: CAKE, variant_id: null, yield_amount: 1.5, yield_unit: 'kg' },
+        { recipe_id: TART, variant_id: null },
+      ]),
+    );
+    expect(router.state.location.search).toContain(`r=${CAKE}_w1.5kg`);
+    expect(await rows.findByText('Scale: weighs 1.5 kg (1.25×)')).toBeInTheDocument();
   });
 
   it('copies the list as plain text, and prints it', async () => {

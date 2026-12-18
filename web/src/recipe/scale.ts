@@ -21,8 +21,9 @@ export type Scale =
   | { kind: 'yield'; value: number }
   | { kind: 'weight'; value: number; unit: WeightUnit };
 
-const isWeightUnit = (text: string | null): text is WeightUnit =>
-  (WEIGHT_UNITS as readonly string[]).includes(text ?? '');
+/** Whether a value is one of the weight units a target weight can be given in. */
+export const isWeightUnit = (text: unknown): text is WeightUnit =>
+  typeof text === 'string' && (WEIGHT_UNITS as readonly string[]).includes(text);
 
 // The yield units that are themselves weights: such a recipe is scaled to a weight through its
 // yield, as "To yield" already does, never through its measured weight.
@@ -84,7 +85,8 @@ export function scaleFromParams(params: URLSearchParams): Scale | null {
   if (isValidScale('yield', target)) return { kind: 'yield', value: target };
   const weight = parseAmount(params.get('weight') ?? '');
   const unit = params.get('weight_unit');
-  if (isWeightUnit(unit) && isValidScale('weight', weight)) return { kind: 'weight', value: weight, unit };
+  if (isWeightUnit(unit) && isValidScale('weight', weight))
+    return { kind: 'weight', value: weight, unit };
   return null;
 }
 

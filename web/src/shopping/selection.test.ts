@@ -50,6 +50,24 @@ describe('one chosen recipe in a URL', () => {
     expect(decodeChosen(`${R1}_zz`)).toBeNull();
     expect(decodeChosen(`${R1}_x2_y3`)).toBeNull(); // a factor and a yield
     expect(decodeChosen(`${R1}_${V1}_${V1}`)).toBeNull(); // two variants
+    expect(decodeChosen(`${R1}_w1.5`)).toBeNull(); // a weight with no unit
+    expect(decodeChosen(`${R1}_w1.5st`)).toBeNull(); // a unit the control does not offer
+    expect(decodeChosen(`${R1}_x2_w1kg`)).toBeNull(); // a factor and a weight
+  });
+
+  it('holds a target weight with its unit, for a recipe or one of its variants (#175)', () => {
+    const sponge: Chosen = {
+      recipeId: R1,
+      variantId: V1,
+      scale: { kind: 'weight', value: 1.5, unit: 'kg' },
+    };
+    expect(encodeChosen(sponge)).toBe(`${R1}_${V1}_w1.5kg`);
+    expect(decodeChosen(encodeChosen(sponge))).toEqual(sponge);
+    expect(decodeChosen(`${R1}_w3lb`)?.scale).toEqual({ kind: 'weight', value: 3, unit: 'lb' });
+    expect(decodeChosen(`${R1}_w12oz`)?.scale).toEqual({ kind: 'weight', value: 12, unit: 'oz' });
+    expect(toRequest([sponge], 'metric_weight').recipes).toEqual([
+      { recipe_id: R1, variant_id: V1, yield_amount: 1.5, yield_unit: 'kg' },
+    ]);
   });
 });
 

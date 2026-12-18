@@ -271,6 +271,9 @@ function failureText(
 /** A scale as a row's summary says it: "1.5×", "makes 36 cookies", "1×". */
 function scaleSummary(chosen: Chosen, source: ShoppingSourceView | null): string {
   const factor = source !== null ? formatFactor(source.factor) : null;
+  if (chosen.scale?.kind === 'weight') {
+    return `weighs ${chosen.scale.value} ${chosen.scale.unit}${factor ? ` (${factor})` : ''}`;
+  }
   if (chosen.scale?.kind === 'yield') {
     const unit = source?.yield_unit ? ` ${source.yield_unit}` : '';
     return `makes ${chosen.scale.value}${unit}${factor ? ` (${factor})` : ''}`;
@@ -345,7 +348,9 @@ function ChosenRow({
                 factor={source.factor}
                 yieldQuantity={source.yield_quantity}
                 yieldUnit={source.yield_unit}
+                measuredWeightG={source.measured_weight_g}
                 initialKind={chosen.scale?.kind}
+                initialWeightUnit={chosen.scale?.kind === 'weight' ? chosen.scale.unit : undefined}
                 onChange={(scale) => onChange({ ...chosen, scale })}
               />
             )}
