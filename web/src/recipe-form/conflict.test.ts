@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { LineOut, RecipeOut, StepOut } from '../api/generated/recipeasy.schemas';
-import { changedFields, overwriteRequest, revisionConflict } from './conflict';
+import { changedFields, droppedPhotos, overwriteRequest, revisionConflict } from './conflict';
 import { draftFromRecipe, emptyLine, type RecipeDraft } from './draft';
 
 function line(id: string, name: string, overrides: Partial<LineOut> = {}): LineOut {
@@ -240,5 +240,22 @@ describe('overwriteRequest', () => {
       ['s-mix', 'Mix.'],
       [undefined, 'Bake.'],
     ]);
+  });
+});
+
+describe('droppedPhotos', () => {
+  const photo = (id: string) => ({ id, url: `/p/${id}`, caption: null });
+  it('counts the photos of the server’s steps the edit leaves out', () => {
+    const mine = draftOf(drizzle()); // steps s-mix and s-bake
+    // The PC gave s-bake a photo and added s-glaze with two: only s-glaze's two are dropped.
+    const current = drizzle({
+      steps: [
+        step('s-mix', 'Mix.'),
+        step('s-bake', 'Bake.', { photos: [photo('p1')] }),
+        step('s-glaze', 'Glaze.', { photos: [photo('p2'), photo('p3')] }),
+      ],
+    });
+    expect(droppedPhotos(mine, current)).toBe(2);
+    expect(droppedPhotos(mine, drizzle())).toBe(0);
   });
 });

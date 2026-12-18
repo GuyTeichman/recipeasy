@@ -1139,6 +1139,38 @@ describe('a save that meets a newer version (#106)', () => {
     ]);
   });
 
+  it('asks before saving mine over a server step with photos, and stops on no', async () => {
+    const withPhotoStep = (): RecipeOut => ({
+      ...onThePc(),
+      steps: [
+        ...onThePc().steps,
+        {
+          id: 's-glaze',
+          text: 'Glaze.',
+          duration_s: null,
+          temperature: null,
+          temperature_unit: null,
+          input_line_ids: [],
+          input_step_ids: [],
+          portions: {},
+          photos: [{ id: 'p1', url: '/api/p1', caption: null }],
+        },
+      ],
+    });
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const calls = editPage(() => [
+      409,
+      { detail: 'x', code: 'revision_changed', current: withPhotoStep() },
+    ]);
+    renderApp('/recipes/r-soda/edit');
+    await saveTitle('Brown soda bread');
+    fireEvent.click(await screen.findByRole('button', { name: 'Save mine over it' }));
+    expect(confirm).toHaveBeenCalledWith(
+      "Your version leaves out steps the server's has, with a photo. Saving yours deletes it. Save anyway?",
+    );
+    expect(puts(calls)).toHaveLength(1);
+  });
+
   it('edits on top of the server’s version, listing my change to copy in', async () => {
     let answered = 0;
     const calls = editPage(() => (answered++ === 0 ? conflict() : [200, onThePc()]));
