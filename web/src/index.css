@@ -2057,6 +2057,7 @@ h3 {
 }
 
 .chosen-head .button-link {
+  min-height: 2.75rem; /* a comfortable touch target, apart from the title link */
   font-weight: normal;
 }
 

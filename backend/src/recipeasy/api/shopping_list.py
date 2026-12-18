@@ -13,7 +13,7 @@ is left out. Nothing is stored; the web app keeps the selection in its own URL.
 """
 
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from typing import Annotated, Literal
 
@@ -39,7 +39,7 @@ from recipeasy.domain.catalogue import Ingredient, Region, RegionKey
 from recipeasy.domain.display import DisplayNote, DisplayPreference
 from recipeasy.domain.errors import NotFoundError
 from recipeasy.domain.recipe import IngredientLine, Recipe
-from recipeasy.domain.resolution import ResolvedTree, resolve
+from recipeasy.domain.resolution import Library, ResolvedTree, resolve
 from recipeasy.domain.scaling import ScaledTree, ScalingError, scale_resolved
 from recipeasy.domain.shopping import (
     Amounts,
@@ -313,6 +313,8 @@ def get_combined_shopping_list(conn: Connection, body: CombinedShoppingListIn) -
     """
     with db.read_snapshot(conn):
         chosen: list[_Chosen] = []
+        library = resolution_repo.library(conn)
+        leaveners = catalogue_repo.leavening_ingredient_ids(conn)
         sources: list[ShoppingSourceView] = []
         for index, wanted in enumerate(body.recipes):
             recipe = recipe_repo.get_recipe(conn, wanted.recipe_id)
@@ -322,7 +324,15 @@ def get_combined_shopping_list(conn: Connection, body: CombinedShoppingListIn) -
                 else variant_repo.get_variant(conn, wanted.variant_id, base_recipe_id=wanted.recipe_id)
             )
             scaled = _scaled(
-                conn, recipe, variant, wanted.factor, wanted.yield_amount, wanted.yield_unit, ('body', 'recipes', index)
+                conn,
+                recipe,
+                variant,
+                wanted.factor,
+                wanted.yield_amount,
+                wanted.yield_unit,
+                ('body', 'recipes', index),
+                library,
+                leaveners,
             )
             chosen.append(scaled)
             sources.append(
@@ -442,13 +452,21 @@ def _scaled(
     yield_amount: float | None,
     yield_unit: str | None,
     at: tuple[str | int, ...] = ('query',),
+    library: Library | None = None,
+    leaveners: Collection[str] | None = None,
 ) -> _Chosen:
-    """Resolve and scale a recipe or variant as the recipe view does; 422 at `at` for a bad scale, 409 as the view."""
-    leaveners = catalogue_repo.leavening_ingredient_ids(conn)
+    """Resolve and scale a recipe or variant as the recipe view does; 422 at `at` for a bad scale, 409 as the view.
+
+    `library` and `leaveners` are loaded here unless given: a list across several recipes loads them once.
+    """
+    if leaveners is None:
+        leaveners = catalogue_repo.leavening_ingredient_ids(conn)
+    if library is None:
+        library = resolution_repo.library(conn)
     # A patch cannot change the yield, so the base's yield gives the factor for a variant too (as in the view).
     top_factor = scale_factor(recipe, factor, yield_amount, yield_unit, leaveners, at)
     try:
-        resolved = resolve(recipe, variant, resolution_repo.library(conn))
+        resolved = resolve(recipe, variant, library)
         tree = scale_resolved(resolved, top_factor, leavening_ingredient_ids=leaveners)
     except ScalingError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error

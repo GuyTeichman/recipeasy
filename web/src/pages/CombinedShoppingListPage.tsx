@@ -45,7 +45,10 @@ import {
 } from '../shopping/selection';
 
 /** What the list page says about a recipe just added from its page ("Add to shopping list"). */
-export type AddedNotice = { kind: 'added' | 'again' | 'full'; title: string | null };
+export type AddedNotice = {
+  kind: 'added' | 'again' | 'full' | 'unreadable';
+  title: string | null;
+};
 
 /** What a recipe's "Add to shopping list" link passes to the list page. */
 export type AddState = { title: string };
@@ -97,15 +100,25 @@ export function CombinedShoppingListPage() {
   const sources = list === undefined ? null : matched(list.sources, chosen);
   const labels = sources === null ? null : sourceLabels(sources);
   const notice = (location.state as AddedNotice | null) ?? null;
+  // An address with entries it cannot read (or past the most a list takes) says so, never drops them silently.
+  const unread = searchParams.getAll('r').length - chosen.length;
 
   return (
     <article className="shopping-list combined">
       <p className="back recipe-nav">
         <Link to="/">All recipes</Link>
-        {list !== undefined && <CopyAndPrint onCopy={copyText} />}
+        {/* Not while the list shown is the one before a failed change: it may not match the rows. */}
+        {list !== undefined && !query.isError && <CopyAndPrint onCopy={copyText} />}
       </p>
       <h1>Shopping list</h1>
       {notice && <AddedMessage notice={notice} count={chosen.length} />}
+      {unread > 0 && (
+        <p role="status" className="inline-error no-print">
+          {unread === 1 ? 'One recipe' : `${unread} recipes`} in this address{' '}
+          {unread === 1 ? 'was' : 'were'} left out: unreadable, or past the {MAX_CHOSEN} a list
+          holds.
+        </p>
+      )}
       <CopyStatus copy={copy} />
       <section className="controls chosen-recipes" aria-label="Recipes on the list">
         {chosen.length === 0 ? (
@@ -117,13 +130,14 @@ export function CombinedShoppingListPage() {
           <ul className="chosen-list">
             {chosen.map((one, index) => (
               <ChosenRow
-                // The row's own state (its scale control) belongs to this entry, not to its place.
+                // A new state for its scale control when the recipe or variant changes, or rows move.
                 key={`${index}-${encodeChosen({ ...one, scale: null })}`}
                 chosen={one}
                 label={labels?.[index] ?? titles.get(one.recipeId) ?? null}
                 recipeTitle={titles.get(one.recipeId) ?? null}
                 missing={recipes.data !== undefined && !titles.has(one.recipeId)}
                 source={sources?.[index] ?? null}
+                failed={query.isError}
                 onChange={(next) =>
                   change(
                     chosen.map((c, i) => (i === index ? next : c)),
@@ -146,7 +160,11 @@ export function CombinedShoppingListPage() {
       </section>
       {query.isError && (
         <p role="alert" className="inline-error no-print">
-          {failureText(query.error, labels ?? chosen.map((c) => titles.get(c.recipeId) ?? ''))}
+          {failureText(
+            query.error,
+            labels ?? chosen.map((c) => titles.get(c.recipeId) ?? ''),
+            list !== undefined,
+          )}
         </p>
       )}
       {list !== undefined && <ListBody list={list} labels={labels} />}
@@ -172,7 +190,7 @@ function redirectTo(
     // The list the cook already has (this URL's, else the remembered one), with the recipe added last.
     const base = params.has('r') ? chosenFromParams(params) : loadChosen();
     const added = decodeChosen(add);
-    if (added === null) return { to: listPath(base), notice: null };
+    if (added === null) return { to: listPath(base), notice: { kind: 'unreadable', title: null } };
     const next = addChosen(base, added);
     const title = (state as AddState | null)?.title ?? null;
     const again = base.some(
@@ -208,20 +226,36 @@ function AddedMessage({ notice, count }: { notice: AddedNotice; count: number })
     added: `Added ${what} to the list: ${onIt} on it.`,
     again: `${whatFirst} was already on the list, so it is on it again at this scale, and both are added up. Remove one if you meant to change it.`,
     full: `${whatFirst} was not added: a list holds at most ${MAX_CHOSEN} recipes. Remove one to make room.`,
+    unreadable: 'Nothing was added: the link to add a recipe could not be read.',
   }[notice.kind];
   return (
     <p
       role="status"
-      className={notice.kind === 'full' ? 'inline-error no-print' : 'muted no-print'}
+      className={
+        notice.kind === 'full' || notice.kind === 'unreadable'
+          ? 'inline-error no-print'
+          : 'muted no-print'
+      }
     >
       {text}
     </p>
   );
 }
 
-function failureText(error: { status?: number; info?: unknown }, labels: string[]): string {
+function failureText(
+  error: { status?: number; info?: unknown },
+  labels: string[],
+  shown: boolean,
+): string {
+  const last = shown ? ' Showing the list as last loaded.' : '';
   if (error.status === 404) {
-    return 'A recipe or variant on the list was not found: it may have been deleted. Remove it, or choose another variant.';
+    return `A recipe or variant on the list was not found: it may have been deleted. Remove it, or choose another variant.${last}`;
+  }
+  if (error.status === 409) {
+    // Its sub-recipes cannot be followed, or a scaled amount is out of range: the server says which.
+    const detail = (error.info as { detail?: unknown } | undefined)?.detail;
+    const why = typeof detail === 'string' ? `: ${detail}` : '';
+    return `Could not make the list at these scales${why}. Try a smaller scale.${last}`;
   }
   if (error.status === 422) {
     // FastAPI points at the entry: ["body", "recipes", 2, "yield_amount"].
@@ -229,7 +263,7 @@ function failureText(error: { status?: number; info?: unknown }, labels: string[
       ?.detail?.[0];
     const index = detail?.loc?.[2];
     const which = typeof index === 'number' && labels[index] ? ` of ${labels[index]}` : '';
-    return `Could not use the scale${which}${detail?.msg ? `: ${detail.msg}` : ''}. Showing the list as last loaded.`;
+    return `Could not use the scale${which}${detail?.msg ? `: ${detail.msg}` : ''}.${last}`;
   }
   return 'Could not make the shopping list. Check that the server is running, then reload.';
 }
@@ -251,6 +285,7 @@ function ChosenRow({
   recipeTitle,
   missing,
   source,
+  failed,
   onChange,
   onRemove,
 }: {
@@ -259,6 +294,8 @@ function ChosenRow({
   recipeTitle: string | null;
   missing: boolean;
   source: ShoppingSourceView | null;
+  /** The list failed to load: a row with no scale to edit offers to reset it instead. */
+  failed: boolean;
   onChange: (next: Chosen) => void;
   onRemove: () => void;
 }) {
@@ -290,8 +327,19 @@ function ChosenRow({
           />
           <details className="chosen-scale">
             <summary>Scale: {scaleSummary(chosen, source)}</summary>
-            {source === null ? (
-              <p className="muted">Loading…</p>
+            {source === null && failed && chosen.scale !== null ? (
+              <p className="muted">
+                Not loaded.{' '}
+                <button
+                  type="button"
+                  className="button-link"
+                  onClick={() => onChange({ ...chosen, scale: null })}
+                >
+                  Reset to 1×
+                </button>
+              </p>
+            ) : source === null ? (
+              <p className="muted">{failed ? 'Not loaded.' : 'Loading…'}</p>
             ) : (
               <ScaleControl
                 factor={source.factor}
@@ -332,7 +380,7 @@ function VariantSelect({
         value={chosen.variantId ?? ''}
         onChange={(event) => onChange(event.target.value === '' ? null : event.target.value)}
       >
-        <option value="">{recipeTitle ? ` itself` : 'The recipe itself'}</option>
+        <option value="">{recipeTitle ? `${recipeTitle} itself` : 'The recipe itself'}</option>
         {chosen.variantId !== null && !known && (
           // Still loading, or gone: keep the choice rather than switching it silently.
           <option value={chosen.variantId}>The variant chosen before</option>

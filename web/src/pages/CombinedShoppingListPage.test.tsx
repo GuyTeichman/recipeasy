@@ -259,4 +259,53 @@ describe('shopping list across several recipes', () => {
     expect(asked(calls)[0]!.recipes).toEqual([{ recipe_id: CAKE, variant_id: null }]);
     expect(encodeChosen(loadChosen()[0]!)).toBe(CAKE);
   });
+
+  it('offers the recipe itself, by name, beside its variants', async () => {
+    api();
+    renderApp(`/shopping-list?r=${COOKIES}`);
+    const select = await screen.findByRole('combobox', { name: 'Variant of Sample cookies' });
+    await waitFor(() =>
+      expect(
+        within(select)
+          .getAllByRole('option')
+          .map((o) => o.textContent),
+      ).toEqual(['Sample cookies itself', 'Vegan']),
+    );
+  });
+
+  it('says why a scale was refused, offers no copy of a stale list, and lets the scale be reset', async () => {
+    const calls = api((body) =>
+      body.recipes[0]!.factor === 900
+        ? [409, { detail: 'a scaled amount is out of range' }]
+        : [200, listFor(body)],
+    );
+    renderApp(`/shopping-list?r=${CAKE}_x900`);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Could not make the list at these scales: a scaled amount is out of range. Try a smaller scale.',
+    );
+    expect(screen.queryByRole('button', { name: 'Copy as text' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Reset to 1×' }));
+    await waitFor(() =>
+      expect(asked(calls).at(-1)!.recipes).toEqual([{ recipe_id: CAKE, variant_id: null }]),
+    );
+    expect(await screen.findByRole('button', { name: 'Copy as text' })).toBeInTheDocument();
+  });
+
+  it('says so when an entry in the address, or a link to add one, cannot be read', async () => {
+    api();
+    renderApp(`/shopping-list?r=${CAKE}&r=nonsense`);
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'One recipe in this address was left out',
+    );
+  });
+
+  it('says nothing was added when the link to add cannot be read', async () => {
+    saveChosen([{ recipeId: CAKE, variantId: null, scale: null }]);
+    api();
+    renderApp('/shopping-list?add=nonsense');
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Nothing was added: the link to add a recipe could not be read.',
+    );
+  });
 });
