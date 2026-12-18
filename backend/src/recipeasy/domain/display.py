@@ -61,10 +61,11 @@ must be the typed form of `quantity` and `unit` (see `ranges`): its numbers are 
   is shown as times the batch, "3×", to 0.01 with trailing zeros
   dropped ("2.5×", "0.75×", "<0.01×"), and never converted: a batch is not a count, so 0.75× must
   not round to 1.
-- A unit the table does not know ("cans") is shown only once scaling has scaled it, which it does
-  for a sub-recipe line in its sub-recipe's own yield unit ("6 cookies" of 24 cookies, x 1.5 ->
-  "9 cookies"): the number is rounded as a count (whole or ½) and the unit kept as typed. Unscaled,
-  such a line raises UnknownUnitError: its typed text is still current, so show that.
+- A unit the table does not know ("cans", "sprigs", or a sub-recipe's own yield unit, "6 cookies" of
+  24 cookies) is shown only once scaling has scaled it: "2 cans" x 2 -> "4 cans", "2-3 sprigs" x 1.5
+  -> "3–4½ sprigs". The number is rounded as a count (whole or ½), like any amount a cook counts out,
+  never converted, and the unit kept as typed. Unscaled, such a line raises UnknownUnitError: its
+  typed text is still current, so show that.
 - Count first (`display_count_first`): an ingredient bought by the piece (eggs) reads better as a count,
   so under metric weight a line of it entered as a count shows the count as entered with its grams beside
   it, "3 large eggs (150 g)". The count is rounded as a count (whole or ½), the grams as any weight, both
@@ -260,8 +261,7 @@ def display_line(
     A line that is not a range is shown exactly as `display_quantity` shows its quantity, with the same
     conversion arguments. A sub-recipe multiple is shown as "3×". A unit the unit table does not know
     ("cans") raises UnknownUnitError while the line is unscaled (its typed text is still current); once
-    scaled, which happens only to a sub-recipe line in its sub-recipe's yield unit, it is shown as a
-    count in that unit ("9 cookies").
+    scaled, it is shown as a count in that unit ("4 cans", "9 cookies").
     """
     if line.quantity is None:
         return None
@@ -273,7 +273,12 @@ def display_line(
     except UnknownUnitError:
         if line.scaled_by == 1:
             raise
-        return _free_text_range(line) or _format_free_text(line.quantity, line.unit.strip())
+        if (shown := _free_text_range(line)) is not None:
+            return shown
+        shown = _format_free_text(line.quantity, line.unit.strip())
+        low_end = scaled_low_end(line.quantity_text, line.quantity, line.scaled_by)
+        # As for a known unit: a range shown by its high end alone says so.
+        return replace(shown, note=DisplayNote.UNREADABLE_RANGE) if low_end is not None else shown
     high = _format(*_convert(Quantity(line.quantity, unit), preference, density, weight_per_item, weight_unknown))
     low_end = scaled_low_end(line.quantity_text, line.quantity, line.scaled_by)
     if low_end is not None and math.isnan(low_end):

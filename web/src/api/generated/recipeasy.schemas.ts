@@ -553,7 +553,6 @@ export type FlagReason = (typeof FlagReason)[keyof typeof FlagReason];
 export const FlagReason = {
   fractional_count: 'fractional_count',
   leavening: 'leavening',
-  unknown_unit: 'unknown_unit',
   unreadable_range: 'unreadable_range',
   tin_size: 'tin_size',
   step_needs_review: 'step_needs_review',
@@ -1304,7 +1303,7 @@ export interface ScalingFlagOut {
   target: FlagTarget;
   /** A lowercase uuid */
   target_id: string;
-  /** fractional_count, leavening, unreadable_range: scaled, but check it (fractional_count on the recipe: its yield in a counted or free-text unit is not whole, e.g. 2.5 layers). unknown_unit: the line was left unscaled. tin_size, step_needs_review: unchanged, but may not fit the new batch. unknown_sub_recipe_factor: on a sub-recipe line whose factor cannot be worked out, or with no quantity ('as needed') in a scaled recipe; that sub-recipe is shown unscaled. portion_overused: the portions the method takes of a line or a step add up to more than the whole (at any factor) */
+  /** fractional_count, leavening, unreadable_range: scaled, but check it (fractional_count on the recipe: its yield in a counted or free-text unit is not whole, e.g. 2.5 layers; on a line: a count, or an amount in a free-text unit such as '2 cans', that is not whole). tin_size, step_needs_review: unchanged, but may not fit the new batch. unknown_sub_recipe_factor: on a sub-recipe line whose factor cannot be worked out, or with no quantity ('as needed') in a scaled recipe; that sub-recipe is shown unscaled. portion_overused: the portions the method takes of a line or a step add up to more than the whole (at any factor) */
   reason: FlagReason;
 }
 
@@ -1843,7 +1842,7 @@ export interface ShoppingPartView {
   item_size: ShoppingPartViewItemSize;
   /** Why the amount is not in the chosen units */
   note: DisplayNote | null;
-  /** Why it is not summed: 'unmeasured' (no amount), 'unknown_unit' (a free-text unit, never scaled), 'no_weight' (a count with no weight per item, or of unknown region), or 'sub_recipe_amount_unknown' (in a sub-recipe whose share is unknown: as written) */
+  /** Why it is not summed: 'unmeasured' (no amount), 'unknown_unit' (a free-text unit: scaled, but with no grams), 'no_weight' (a count with no weight per item, or of unknown region), or 'sub_recipe_amount_unknown' (in a sub-recipe whose share is unknown: as written) */
   excluded: Excluded;
   /** The recipe (or sub-recipe) the line is in */
   recipe_title: string;
