@@ -1,0 +1,110 @@
+"""How `recipeasy` serves: host and port, TLS for the mkcert fallback, and the scheme behind a proxy (#50).
+
+These start a real uvicorn server on a free port, because TLS and the forwarded-header handling are uvicorn's,
+not the app's: a TestClient would never exercise them.
+"""
+
+import ssl
+import threading
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from typing import Any
+
+import httpx
+import pytest
+import trustme
+import uvicorn
+
+from recipeasy.config import Settings
+from recipeasy.main import create_app, server_options
+
+
+@contextmanager
+def serving(options: dict[str, Any]) -> Iterator[int]:
+    """Serve the app with these uvicorn options, on a free port in place of theirs; yield the port."""
+    config = uvicorn.Config(create_app(), **{**options, 'port': 0, 'log_level': 'warning'})
+    server = uvicorn.Server(config)
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    deadline = time.monotonic() + 10
+    while not server.started:
+        if not thread.is_alive() or time.monotonic() > deadline:
+            raise RuntimeError('the server did not start')
+        time.sleep(0.02)
+    try:
+        yield server.servers[0].sockets[0].getsockname()[1]
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
+
+
+def test_by_default_only_this_machine_can_connect_over_plain_http(monkeypatch):
+    monkeypatch.delenv('RECIPEASY_HOST', raising=False)
+    monkeypatch.delenv('RECIPEASY_PORT', raising=False)
+    options = server_options(Settings(_env_file=None))
+    assert options['host'] == '127.0.0.1'
+    assert options['port'] == 8000
+    assert 'ssl_certfile' not in options
+    assert 'ssl_keyfile' not in options
+
+
+def test_host_and_port_come_from_the_environment(monkeypatch):
+    monkeypatch.setenv('RECIPEASY_HOST', '0.0.0.0')
+    monkeypatch.setenv('RECIPEASY_PORT', '8443')
+    options = server_options(Settings(_env_file=None))
+    assert (options['host'], options['port']) == ('0.0.0.0', 8443)
+
+
+def test_forwarded_headers_are_trusted_only_from_this_machine(monkeypatch):
+    # Even if FORWARDED_ALLOW_IPS is set in the environment: only a proxy on the host may say the scheme was https.
+    monkeypatch.setenv('FORWARDED_ALLOW_IPS', '*')
+    options = server_options(Settings(_env_file=None))
+    assert options['proxy_headers'] is True
+    assert options['forwarded_allow_ips'] == '127.0.0.1,::1'
+
+
+def test_tls_options_are_passed_when_a_certificate_is_set(monkeypatch, tmp_path):
+    monkeypatch.setenv('RECIPEASY_TLS_CERT', str(tmp_path / 'cert.pem'))
+    monkeypatch.setenv('RECIPEASY_TLS_KEY', str(tmp_path / 'key.pem'))
+    options = server_options(Settings(_env_file=None))
+    assert options['ssl_certfile'] == str(tmp_path / 'cert.pem')
+    assert options['ssl_keyfile'] == str(tmp_path / 'key.pem')
+
+
+def test_behind_a_local_proxy_the_app_sees_https():
+    # tailscale serve (and Caddy) set X-Forwarded-Proto: https when they proxy to 127.0.0.1. A redirect is absolute,
+    # so the trailing-slash redirect shows the scheme the app saw: http here would be mixed content on the phone.
+    with serving(server_options(Settings(_env_file=None))) as port:
+        base = f'http://127.0.0.1:{port}'
+        proxied = httpx.get(f'{base}/api/recipes/', headers={'X-Forwarded-Proto': 'https'}, follow_redirects=False)
+        direct = httpx.get(f'{base}/api/recipes/', follow_redirects=False)
+    assert proxied.status_code == 307
+    assert proxied.headers['location'].startswith('https://')
+    assert direct.headers['location'].startswith('http://')
+
+
+def test_with_a_certificate_set_the_app_serves_https(monkeypatch, tmp_path):
+    # The mkcert fallback is configuration only: a certificate and key in .env, no code change. A test CA stands in
+    # for mkcert's; its leaf covers the names mkcert would be asked for.
+    ca = trustme.CA()
+    leaf = ca.issue_cert('localhost', '127.0.0.1', 'recipeasy.home.arpa')
+    cert, key = tmp_path / 'cert.pem', tmp_path / 'key.pem'
+    leaf.cert_chain_pems[0].write_to_path(str(cert))
+    leaf.private_key_pem.write_to_path(str(key))
+    ca_file = tmp_path / 'ca.pem'
+    ca.cert_pem.write_to_path(str(ca_file))
+    monkeypatch.setenv('RECIPEASY_TLS_CERT', str(cert))
+    monkeypatch.setenv('RECIPEASY_TLS_KEY', str(key))
+    trusted = ssl.create_default_context(cafile=str(ca_file))
+
+    with serving(server_options(Settings(_env_file=None))) as port:
+        response = httpx.get(f'https://127.0.0.1:{port}/api/health', verify=trusted)
+        redirect = httpx.get(f'https://127.0.0.1:{port}/api/recipes/', verify=trusted, follow_redirects=False)
+        with pytest.raises(httpx.HTTPError):
+            # Plain HTTP to a TLS port is refused, not served.
+            httpx.get(f'http://127.0.0.1:{port}/api/health', timeout=5).raise_for_status()
+
+    assert response.status_code == 200
+    assert response.json() == {'status': 'ok'}
+    assert redirect.headers['location'].startswith('https://')

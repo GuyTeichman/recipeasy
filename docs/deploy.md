@@ -1,0 +1,290 @@
+# Running Recipeasy at home
+
+Recipeasy runs on one always-on machine at home, the PC or a Raspberry Pi ([ADR-0004](adr/0004-home-hosting.md)).
+This page covers setting it up on either, reaching it from the phone over HTTPS through Tailscale, the
+mkcert fallback that needs no Tailscale, updating to a release, and what to do if Tailscale goes away.
+
+## How it fits together
+
+```
+phone ──HTTPS──▶ tailscale serve (on the host) ──HTTP──▶ Recipeasy on 127.0.0.1:8321 ──▶ data dir, backups
+PC (the host) ─────────────────────────────────HTTP──▶ http://127.0.0.1:8321
+```
+
+- **One process.** `recipeasy` serves the API and the built web app (`web/dist`) together. Any path that
+  isn't a file or under `/api` gets the app's page, so `/recipes/12` opens directly; an unknown `/api/...`
+  path is a JSON 404, never the page.
+- **Only the host can connect to it by default.** It listens on `127.0.0.1` over plain HTTP, so the host
+  can always open it, with or without Tailscale.
+- **Tailscale gives the phone HTTPS.** The phone needs HTTPS for its offline copy, because browsers only
+  run service workers over HTTPS. `tailscale serve` handles the certificate (a real one that renews
+  itself) and passes requests on to `127.0.0.1`. Recipeasy itself has no certificate in this setup.
+- **Your data never goes through Tailscale.** The database, photos, import originals and backups stay in
+  the data dir and backup folder on the host ([backup.md](backup.md)). Tailscale only carries the
+  phone's requests. If Tailscale goes away, you [lose the phone's HTTPS, not your data](#if-tailscale-goes-away).
+
+This page uses port **8321** in its examples. Any free port works, but keep the host's port separate from
+the development server's 8000 if both run on the PC.
+
+## Settings
+
+Settings go in the `.env` file at the root of the host's checkout. It is gitignored: never commit it.
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `RECIPEASY_DATA_DIR` | `./data` | The library: database, photos, import originals. |
+| `RECIPEASY_HOST` | `127.0.0.1` | Where to listen. Change it only for the [mkcert fallback](#fallback-mkcert-no-tailscale). |
+| `RECIPEASY_PORT` | `8000` | The port. |
+| `RECIPEASY_WEB_DIR` | `./web/dist` | The built web app. Empty: serve the API only. |
+| `RECIPEASY_TLS_CERT`, `RECIPEASY_TLS_KEY` | unset | The certificate and key for the mkcert fallback. Set both or neither. |
+| `RECIPEASY_BACKUP_DIR` and the rest | | See [backup.md](backup.md). |
+
+Behind a proxy, Recipeasy trusts `X-Forwarded-Proto` and `X-Forwarded-For` only from the host itself
+(`127.0.0.1` and `::1`). `tailscale serve` connects from `127.0.0.1` and sets `X-Forwarded-Proto: https`,
+so the app knows the phone's request came over HTTPS. That matters for its redirects and, once there is
+a login (#47), for secure cookies. A device on the network can't spoof the header, because Recipeasy
+doesn't accept it from anyone else. This is fixed in code. `FORWARDED_ALLOW_IPS` doesn't change it.
+
+## Setting up the PC (Windows)
+
+Use a **separate checkout** for the running app, not your development one. Each then has its own `.env`,
+port and data dir, and updating the app never touches your work in progress.
+
+1. Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and [Git](https://git-scm.com/).
+2. Clone the code and check out the latest release:
+
+   ```powershell
+   git clone https://github.com/GuyTeichman/recipeasy C:\Recipeasy
+   cd C:\Recipeasy
+   git checkout (git tag --list 'v*.*.*' --sort=-v:refname | Select-Object -First 1)
+   ```
+
+3. Write `C:\Recipeasy\.env` (copy `.env.example`):
+
+   ```
+   RECIPEASY_DATA_DIR=D:\recipeasy-data
+   RECIPEASY_PORT=8321
+   RECIPEASY_BACKUP_DIR=E:\recipeasy-backups
+   ```
+
+   Only one running server may use a data dir. If your library is in your development checkout's
+   `data/`, stop that server and move the folder to `RECIPEASY_DATA_DIR`. Or export it and import it
+   into the new one, as the [README](../README.md#your-data-stays-out-of-this-repo) describes.
+4. Install the backend and the release's built web app. After this first time, the
+   [update script](#updating) does both:
+
+   ```powershell
+   cd backend; uv sync --locked --no-dev; cd ..
+   $tag = git describe --tags --exact-match
+   Invoke-WebRequest "https://github.com/GuyTeichman/recipeasy/releases/download/$tag/recipeasy-web-$tag.tar.gz" -OutFile web.tar.gz
+   mkdir web\dist; tar -xzf web.tar.gz -C web\dist; del web.tar.gz
+   ```
+
+   Or build it yourself with `npm ci; npm run build` in `web\`, which needs Node. Until the first
+   release that carries the web archive exists, do that: stay on `main` in step 2, and build.
+5. Try it: `cd backend; uv run recipeasy`, then open <http://127.0.0.1:8321>. Stop it with Ctrl+C.
+6. Run it as a service: a scheduled task that starts with Windows, before anyone signs in. From an
+   **elevated** PowerShell:
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File C:\Recipeasy\scripts\install-windows-task.ps1
+   ```
+
+   It runs `backend\.venv\Scripts\python.exe -m recipeasy` as you, without storing your password. That
+   means it can't reach network shares, so keep the backup folder on a local drive. Check it with
+   `Get-ScheduledTask Recipeasy` and <http://127.0.0.1:8321/api/health>. Stop or start it with
+   `Stop-ScheduledTask Recipeasy` and `Start-ScheduledTask Recipeasy`. Remove it with
+   `install-windows-task.ps1 -Remove`. The task has no console, so it keeps no log. To see an error,
+   stop the task and run `uv run recipeasy` in `backend\`.
+
+   You could use [NSSM](https://nssm.cc/) instead, pointed at the same `python.exe -m recipeasy`, if you
+   want a real Windows service with a log file. The scheduled task needs nothing extra installed.
+
+## Setting up the Raspberry Pi
+
+Use Raspberry Pi OS (64-bit). **The data dir goes on an SSD or USB drive, never the SD card.** SQLite's
+writes wear an SD card out, and a dead card would take the library with it. Backups go to yet another
+drive ([backup.md](backup.md#setting-it-up)).
+
+1. Mount the SSD at a fixed place, through `/etc/fstab`, by UUID (`lsblk -f` shows it):
+
+   ```
+   UUID=<ssd-uuid>  /mnt/ssd  ext4  defaults,noatime,nofail  0  2
+   ```
+
+   Then `sudo mkdir -p /mnt/ssd && sudo mount -a && sudo mkdir /mnt/ssd/recipeasy-data && sudo chown $USER /mnt/ssd/recipeasy-data`.
+2. Install uv (`curl -LsSf https://astral.sh/uv/install.sh | sh`), clone, and check out the latest release:
+
+   ```bash
+   git clone https://github.com/GuyTeichman/recipeasy ~/recipeasy
+   cd ~/recipeasy
+   git checkout "$(git tag --list 'v*.*.*' --sort=-v:refname | head -n 1)"
+   ```
+
+3. Write `~/recipeasy/.env`:
+
+   ```
+   RECIPEASY_DATA_DIR=/mnt/ssd/recipeasy-data
+   RECIPEASY_PORT=8321
+   RECIPEASY_BACKUP_DIR=/mnt/backup/recipeasy
+   ```
+
+4. Install the backend and the release's built web app. After this first time, the update script does both:
+
+   ```bash
+   (cd backend && uv sync --locked --no-dev)
+   tag=$(git describe --tags --exact-match)
+   mkdir -p web/dist
+   curl -fsSL "https://github.com/GuyTeichman/recipeasy/releases/download/$tag/recipeasy-web-$tag.tar.gz" | tar -xz -C web/dist
+   ```
+
+5. Install the service. The unit is a template: fill in your user, the checkout and the data dir. It
+   starts only after the SSD is mounted. Otherwise Recipeasy would create an empty data dir in the bare
+   mount point, on the SD card:
+
+   ```bash
+   sed "s|@USER@|$USER|g; s|@REPO@|$PWD|g; s|@DATA@|/mnt/ssd/recipeasy-data|g" scripts/recipeasy.service \
+     | sudo tee /etc/systemd/system/recipeasy.service
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now recipeasy
+   curl http://127.0.0.1:8321/api/health        # {"status":"ok"}
+   journalctl -u recipeasy -n 50                # its log
+   ```
+
+## HTTPS with Tailscale
+
+Tailscale's free Personal plan is enough. In the commands below, `<machine>.<tailnet>.ts.net` stands for
+your host's name on your tailnet.
+
+1. **Install Tailscale on the host** and sign in. On Windows, use the installer from
+   [tailscale.com/download](https://tailscale.com/download). Then turn on **Run unattended** in its tray
+   menu, so it keeps running while no one is signed in, as the scheduled task does. On the Pi:
+   `curl -fsSL https://tailscale.com/install.sh | sh`, then `sudo tailscale up`.
+2. **Turn on HTTPS for the tailnet:** in the admin console, under **DNS**, enable MagicDNS and **HTTPS
+   Certificates**.
+
+   A certificate's name is published in the public Certificate Transparency logs. Your machine and
+   tailnet names become public that way, though nothing behind them is reachable. So give the host a
+   name that says nothing about you before you serve.
+3. **Serve Recipeasy** over HTTPS on port 443, proxying to the app on localhost:
+
+   ```bash
+   tailscale serve --bg --https=443 http://127.0.0.1:8321
+   ```
+
+   On the Pi, use `sudo`. On Windows, use an elevated prompt. `--bg` keeps the setting across reboots
+   and restarts of Tailscale. Use `127.0.0.1`, not `localhost`: Tailscale proxies only to
+   `http://127.0.0.1`, and that is the address Recipeasy trusts proxy headers from. Check it with
+   `tailscale serve status`. Undo it with `tailscale serve --https=443 off`, or `tailscale serve reset`
+   to clear all of it. The first request can take a few seconds, while Tailscale gets the certificate.
+4. **On the phone:** install the Tailscale app, sign in to the same tailnet, and open
+   `https://<machine>.<tailnet>.ts.net`. Then use **Install app** or **Add to Home Screen**. The offline
+   copy works from here, because the page is HTTPS.
+
+The phone also reaches the host this way when it's away from home, whenever Tailscale is connected. The
+author has accepted this (#50). Nothing is published to the internet: that would be Tailscale *Funnel*,
+which this setup doesn't use.
+
+**Offline mode behind the proxy.** The app, its service worker and the API all share one origin, the
+`https://…ts.net` address. The worker's scope is `/`, and every request the app makes is a relative path.
+So nothing is fetched over plain HTTP, and there is no mixed content. Because Recipeasy trusts
+`tailscale serve`'s `X-Forwarded-Proto` header, it sees the scheme as `https`, so any redirect it sends
+stays on HTTPS.
+
+## Fallback: mkcert, no Tailscale
+
+This fallback runs the same app with no code change: Recipeasy serves HTTPS itself, using a certificate
+from [mkcert](https://github.com/FiloSottile/mkcert). mkcert is a local certificate authority (CA) that you
+install on the phone. Switching is three lines of `.env`, and switching back is removing them.
+
+1. On the host, install mkcert and create the CA and a certificate. Put the files outside the repo.
+   They are secrets, and the repo ignores `*.pem` and `*.key` anyway. Use the host's fixed LAN address
+   (reserve it in the router), plus `localhost` so the host can still open the app:
+
+   ```powershell
+   mkcert -install
+   mkdir C:\recipeasy-tls
+   mkcert -cert-file C:\recipeasy-tls\cert.pem -key-file C:\recipeasy-tls\key.pem 192.168.1.50 localhost 127.0.0.1
+   ```
+
+   Add a name too (`recipeasy.home.arpa`) if your router can give the host a DNS name.
+2. Add to `.env`:
+
+   ```
+   RECIPEASY_HOST=0.0.0.0
+   RECIPEASY_TLS_CERT=C:\recipeasy-tls\cert.pem
+   RECIPEASY_TLS_KEY=C:\recipeasy-tls\key.pem
+   ```
+
+   Then restart the service (`Stop-ScheduledTask Recipeasy; Start-ScheduledTask Recipeasy`, or
+   `sudo systemctl restart recipeasy`). With one of the two files set and not the other, Recipeasy
+   refuses to start rather than fall back to plain HTTP. On Windows, allow the port through the firewall
+   for the **Private** network profile only. The app now answers on every interface, so
+   anyone on the home network can reach it, as [ADR-0004](adr/0004-home-hosting.md) allows.
+3. **Trust the CA on the phone.** `mkcert -CAROOT` prints the folder holding `rootCA.pem`. Copy that
+   file to the phone, and never `rootCA-key.pem`, which must not leave the host.
+   - On Android: **Settings → Security → Encryption & credentials → Install a certificate → CA
+     certificate**.
+   - On iOS: open the file to install the profile, then turn it on under **Settings → General → About →
+     Certificate Trust Settings**.
+4. Open `https://192.168.1.50:8321` on the phone and install the app. On the host itself, the address is
+   now `https://localhost:8321`: still on the host, still no Tailscale. Only plain HTTP is gone while
+   TLS is on.
+
+mkcert certificates last about two years. Before then, run step 1's last command again and restart. The
+CA stays the same, so the phone needs nothing new.
+
+To go back to Tailscale, remove the three lines and restart.
+
+## Updating
+
+A release (see the `release` skill) attaches the built web app, `recipeasy-web-vX.Y.Z.tar.gz` and its
+checksum, to its GitHub Release. The host pulls it, along with the code. Nothing reaches into the home
+network. On the host's checkout:
+
+```powershell
+# PC, from an elevated PowerShell
+powershell -ExecutionPolicy Bypass -File C:\Recipeasy\scripts\update.ps1           # the newest release
+powershell -ExecutionPolicy Bypass -File C:\Recipeasy\scripts\update.ps1 v0.2.0    # a given one
+```
+
+```bash
+# Pi
+~/recipeasy/scripts/update.sh            # or: scripts/update.sh v0.2.0
+```
+
+The script does these steps in order:
+
+1. Refuses to start if the checkout has local changes.
+2. Fetches the tags and downloads the web app.
+3. Checks the download against its checksum, and stops if it doesn't match.
+4. Runs a backup when `RECIPEASY_BACKUP_DIR` is set. If the backup fails, it stops before changing
+   anything.
+5. Stops the service.
+6. Checks out the tag, runs `uv sync`, and swaps the new web app in.
+7. Starts the service again and waits until `/api/health` answers.
+
+The data dir isn't touched. On its next start, the new version brings the database up to date.
+
+**If an update goes wrong:** an older version refuses to open a database a newer one has migrated. So
+going back means restoring the backup the update just made ([backup.md](backup.md#restoring)), then
+running `update` with the previous tag.
+
+## If Tailscale goes away
+
+Tailscale might shut down, change its free plan, or you might just stop using it. Nothing in the library
+depends on it, so this is a change of how the phone connects, not a recovery:
+
+1. **Check that the data is all there, without Tailscale.** On the host, stop Tailscale (or uninstall it)
+   and open <http://127.0.0.1:8321>. Every recipe is there, because the app reads only the data dir on
+   this machine. **Back up now** in Settings still works. So does an export (`uv run recipeasy-export`).
+2. **Before switching, let the phone sync.** The phone's offline copy and any recipes it is holding to
+   upload are stored for the `…ts.net` address. A new address starts with an empty offline copy. So while
+   the old address still works, open the app once on the phone, so that whatever it is holding is
+   uploaded.
+3. **Switch the phone to the [mkcert fallback](#fallback-mkcert-no-tailscale)**, and install the app
+   again from the new address.
+4. Remove the Tailscale serve setting (`tailscale serve reset`), or uninstall Tailscale.
+
+The data dir, its backups and the off-site copy are never stored by Tailscale, never sent through it,
+and never changed by any of these steps.

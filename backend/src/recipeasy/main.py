@@ -1,11 +1,13 @@
+import logging
 import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 
 from fastapi import Depends, FastAPI
 
-from recipeasy import db, fetcher, imports, photos
+from recipeasy import db, fetcher, imports, photos, web
 from recipeasy.api import backup as backup_api
 from recipeasy.api import catalogue, derived_tags, recipe_view, recipes, search, shopping_list, units, variants
 from recipeasy.api import export as export_api
@@ -19,6 +21,8 @@ from recipeasy.repositories import imports as imports_repo
 from recipeasy.repositories import recipes as recipes_repo
 from recipeasy.repositories import resolved
 from recipeasy.services import export
+
+log = logging.getLogger(__name__)
 
 
 @asynccontextmanager
@@ -102,12 +106,37 @@ def create_app(data_dir: Path | None = None, *, schedule_backups: bool = True) -
     app.include_router(backup_api.router)
     app.include_router(export_api.router)
     install_error_handlers(app)
+    # The web app answers only where no route matched, and never under /api (recipeasy.web).
+    if settings.web_dir is not None and (settings.web_dir / 'index.html').is_file():
+        web.install(app, settings.web_dir)
 
     return app
+
+
+# Proxy headers (X-Forwarded-Proto) are believed only from this machine: tailscale serve, or Caddy, on the host. A
+# client on the network cannot claim it came in over HTTPS. Set here, so FORWARDED_ALLOW_IPS cannot widen it.
+TRUSTED_PROXIES = '127.0.0.1,::1'
+
+
+def server_options(settings: Settings) -> dict[str, Any]:
+    """uvicorn's options: where to listen, whose proxy headers to trust, and TLS when a certificate is set."""
+    options: dict[str, Any] = {
+        'host': settings.host,
+        'port': settings.port,
+        'proxy_headers': True,
+        'forwarded_allow_ips': TRUSTED_PROXIES,
+    }
+    if settings.tls_cert is not None and settings.tls_key is not None:
+        options['ssl_certfile'] = str(settings.tls_cert)
+        options['ssl_keyfile'] = str(settings.tls_key)
+    return options
 
 
 def run() -> None:
     import uvicorn
 
     settings = Settings()
-    uvicorn.run(create_app(), host=settings.host, port=settings.port)
+    if settings.web_dir is not None and not (settings.web_dir / 'index.html').is_file():
+        # Expected while developing (Vite serves the web app); on the home host it means a missing release download.
+        log.warning('No web app at %s; serving the API only (docs/deploy.md).', settings.web_dir)
+    uvicorn.run(create_app(), **server_options(settings))

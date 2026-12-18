@@ -23,7 +23,14 @@ at each **confirm** step for the author's go-ahead.
 4. **Tag** — **confirm** first. On the merged `main`:
    `git pull && git tag -a vX.Y.Z -m "vX.Y.Z" && git push origin vX.Y.Z`.
 5. **Verify.** `.github/workflows/release.yml` checks the tag matches `pyproject.toml`, runs the
-   tests, and creates the GitHub Release with label-grouped notes. Confirm the run succeeded and
+   tests, builds the web app, and creates the GitHub Release with label-grouped notes and the
+   deploy artifact attached: `recipeasy-web-vX.Y.Z.tar.gz` and its `.sha256`. Confirm the run succeeded and
    the release exists (`gh release view vX.Y.Z`); if the version check failed, delete the tag
    (local and remote) only with the author's OK, fix, and re-tag.
-6. **Deploy** — not automated yet; add a step here once hosting is chosen.
+6. **Deploy** — the author runs it on the home host; nothing reaches into the home network. On
+   the host's checkout: `scripts\update.ps1` (PC, elevated PowerShell) or `scripts/update.sh`
+   (Pi). It backs up, checks out the tag, syncs the backend, swaps in the release's web app,
+   restarts the service and checks `/api/health` ([`docs/deploy.md`](../../../docs/deploy.md#updating)).
+   Tell the author the command; never run it for them. If the new version fails to start, the way
+   back is the backup the script just made, not the old version (it cannot open a migrated
+   database): see `docs/backup.md`.
