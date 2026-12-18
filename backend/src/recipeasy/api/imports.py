@@ -17,6 +17,7 @@ from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from recipeasy import imports
+from recipeasy.api.auth import Owner
 from recipeasy.api.deps import Connection, DataDir
 from recipeasy.api.errors import CONFLICT, NOT_FOUND, ErrorMessage
 from recipeasy.api.recipes import RecipeIn, RecipeOut, TagKind
@@ -312,7 +313,13 @@ ImportFile = Annotated[
 # ---- capture ----
 
 
-@router.post('/url', status_code=201, responses=_TOO_MANY, max_body_size=MAX_URL_CHARS * 6 + _MULTIPART_OVERHEAD)
+@router.post(
+    '/url',
+    dependencies=[Owner],
+    status_code=201,
+    responses=_TOO_MANY,
+    max_body_size=MAX_URL_CHARS * 6 + _MULTIPART_OVERHEAD,
+)
 def create_import_from_url(request: Request, conn: Connection, data_dir: DataDir, body: UrlImportIn) -> ImportJobOut:
     """Fetch a public web page and store it as a new import's original.
 
@@ -348,6 +355,7 @@ def _import_url(request: Request, conn: Connection, data_dir: DataDir, body: Url
 
 @router.post(
     '/file',
+    dependencies=[Owner],
     status_code=201,
     responses=_TOO_LARGE | _UNSUPPORTED,
     # Refuses a larger body from its Content-Length, or while it streams in, before it is stored anywhere.
@@ -370,7 +378,7 @@ def create_import_from_file(conn: Connection, data_dir: DataDir, file: ImportFil
     return ImportJobOut.from_domain(imports_repo.get_job(conn, job_id))
 
 
-@router.post('/text', status_code=201, max_body_size=_MAX_TEXT_BODY)
+@router.post('/text', dependencies=[Owner], status_code=201, max_body_size=_MAX_TEXT_BODY)
 def create_import_from_text(conn: Connection, data_dir: DataDir, body: TextImportIn) -> ImportJobOut:
     """Store typed or pasted text (at most 100 000 characters) as a new import's original, and draft it. 422 if blank.
 
@@ -496,7 +504,7 @@ def _suggest_step_inputs(job_id: str, draft: dict, catalogue: list[CatalogueEntr
 # ---- review ----
 
 
-@router.get('')
+@router.get('', dependencies=[Owner])
 def list_imports(conn: Connection) -> list[ImportSummaryOut]:
     """List the imports in review, newest first."""
     return [
@@ -511,13 +519,13 @@ def list_imports(conn: Connection) -> list[ImportSummaryOut]:
     ]
 
 
-@router.get('/{job_id}', responses=NOT_FOUND)
+@router.get('/{job_id}', dependencies=[Owner], responses=NOT_FOUND)
 def get_import(conn: Connection, job_id: str) -> ImportJobOut:
     """Read one import, with its draft and any other imports of the same original or final URL."""
     return ImportJobOut.from_domain(imports_repo.get_job(conn, job_id))
 
 
-@router.get('/{job_id}/original', response_class=FileResponse, responses=_SERVED | NOT_FOUND)
+@router.get('/{job_id}/original', dependencies=[Owner], response_class=FileResponse, responses=_SERVED | NOT_FOUND)
 def get_import_original(conn: Connection, data_dir: DataDir, job_id: str) -> FileResponse:
     """Download an import's original. A fetched page is sent as plain text, never as HTML; 404 if its file is gone."""
     job = imports_repo.get_job(conn, job_id)
@@ -534,6 +542,7 @@ def get_import_original(conn: Connection, data_dir: DataDir, job_id: str) -> Fil
 
 @router.get(
     '/{job_id}/text',
+    dependencies=[Owner],
     response_class=PlainTextResponse,
     responses={200: {'content': {'text/plain': {'schema': {'type': 'string'}}}}} | NOT_FOUND,
 )
@@ -559,7 +568,7 @@ def get_import_text(conn: Connection, data_dir: DataDir, job_id: str) -> PlainTe
     return PlainTextResponse(draft_schema.clean_text(text[:MAX_TEXT_SHOWN]), headers=headers)
 
 
-@router.put('/{job_id}/draft', responses=NOT_FOUND | CONFLICT, max_body_size=_MAX_DRAFT_BODY)
+@router.put('/{job_id}/draft', dependencies=[Owner], responses=NOT_FOUND | CONFLICT, max_body_size=_MAX_DRAFT_BODY)
 def update_import_draft(conn: Connection, job_id: str, body: Draft) -> ImportJobOut:
     """Replace an import's draft with the reviewed one, which also drops any raw extractor output.
 
@@ -569,7 +578,7 @@ def update_import_draft(conn: Connection, job_id: str, body: Draft) -> ImportJob
     return ImportJobOut.from_domain(imports_repo.get_job(conn, job_id))
 
 
-@router.post('/{job_id}/save', status_code=201, responses=NOT_FOUND | CONFLICT)
+@router.post('/{job_id}/save', dependencies=[Owner], status_code=201, responses=NOT_FOUND | CONFLICT)
 def save_import(conn: Connection, job_id: str, body: RecipeIn) -> RecipeOut:
     """Save the reviewed import as a new recipe, the body exactly as `POST /api/recipes` takes it.
 
@@ -582,7 +591,7 @@ def save_import(conn: Connection, job_id: str, body: RecipeIn) -> RecipeOut:
     return RecipeOut.from_domain(imports_repo.save_job(conn, job_id, recipe, minted_ids=minted))
 
 
-@router.delete('/{job_id}', status_code=204, responses=NOT_FOUND | CONFLICT)
+@router.delete('/{job_id}', dependencies=[Owner], status_code=204, responses=NOT_FOUND | CONFLICT)
 def discard_import(conn: Connection, data_dir: DataDir, job_id: str) -> Response:
     """Discard an import in review: its job and its original are deleted. 409 once saved (it goes with its recipe)."""
     stored = imports_repo.discard_job(conn, job_id)

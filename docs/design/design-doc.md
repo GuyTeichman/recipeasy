@@ -462,12 +462,17 @@ The app is private by default, treats everything it imports as untrusted, and ne
 
 **Access**
 
-- **Now:** reachable only from the host itself (plain HTTP on `127.0.0.1`) and over HTTPS through Tailscale, from the author's devices on the tailnet, at home or away; nothing is exposed to the internet. No login: the tailnet is the access control while there is one user (ADR-0004, ADR-0005). The mkcert fallback serves HTTPS on the home network instead, with no Tailscale ([`docs/deploy.md`](../deploy.md)).
-- **Planned (#47, plan approved, not built):** a login before anyone else gets access.
-  - A few accounts the owner creates; no public sign-up. The first owner is created only on the server's terminal (`recipeasy-user`), never over the network. While no account exists the app works as now.
-  - Two roles: *owner* (everything, users included) and *reader* (read, search and the offline copy, and their own password). One shared library, not one per person.
-  - Passwords now (argon2id, at least 12 characters, rate-limited sign-in), passkeys later. Sessions in a `Secure`, `HttpOnly` cookie (which needs the HTTPS above), with CSRF checks on every write.
-  - Signing out clears the device's offline copy; local drafts are tagged with their user.
+- **Reach:** only from the host itself (plain HTTP on `127.0.0.1`) and over HTTPS through Tailscale, from devices on the tailnet, at home or away; nothing is exposed to the internet (ADR-0004, ADR-0005). The mkcert fallback serves HTTPS on the home network instead, with no Tailscale ([`docs/deploy.md`](../deploy.md)).
+- **Accounts (#47, built on the server; the web app's sign-in page and Users page follow in the same stack).** Before anyone else gets access, the owner creates accounts; there is no public sign-up.
+  - **No account, no login.** While the `app_user` table is empty, every route answers without a session, as before: the tailnet is the access control while there is one user. The first owner is created only on the server's terminal (`recipeasy-user add --owner`), never over the network, so nobody on the network can claim an empty install. From the next request on, every `/api` route needs a session. `RECIPEASY_REQUIRE_LOGIN=1` refuses to start with no account, and refuses every request if the accounts vanish, so a lost table fails closed. Start-up logs which mode is active.
+  - **Two roles:** *owner* (everything: recipes, catalogue, imports and the URL fetcher, settings, export and import, backups, accounts) and *reader* (read and search everything, photos and shopping lists included, the offline copy, and their own password). One shared library, not one per person. Every route declares `Owner`, `Reader` or `Public` (sign-in, the session's state, the health check); a test walks the route table and fails on a route with none, and calls every route as nobody, a reader and the owner.
+  - **Passwords:** argon2id (argon2-cffi, RFC 9106's low-memory profile: 64 MiB, t=3, p=4), 12 to 256 characters, no composition rules, not the username. An old hash is rehashed on sign-in. An unknown name costs a dummy verification and gets the same 401 as a wrong password. Sign-in is rate-limited in memory by name and by client address: after 5 failures in 15 minutes each further attempt waits double the last (30 s up to 15 minutes), answered 429 with `Retry-After` before any password is checked. A forgotten password is reset on the terminal (`recipeasy-user passwd`); there is no email.
+  - **Sessions:** a random 32-byte token in the cookie `__Host-recipeasy_session` (`Secure; HttpOnly; SameSite=Lax; Path=/`, no `Domain`), stored only as its sha256, so a copied database or backup can't be replayed. A new token on every sign-in (a planted cookie is ended, never adopted). 30 days from the last use (written at most hourly), 180 days at most. Signing out deletes it; changing your password ends your other sessions; a reset on the terminal ends them all.
+  - **CSRF:** every write (anything but GET, HEAD, OPTIONS) must be same-origin (`Sec-Fetch-Site` same-origin or absent, `Origin` absent or the server's own scheme, host and port) and carry the session's token in `X-CSRF-Token`, compared in constant time. SameSite=Lax alone would let a sibling site on the network post a multipart form. Sign-in checks the origin too. GET routes never change the library.
+  - **HTTPS:** a password is accepted only over HTTPS or from the host itself. Behind `tailscale serve` the app trusts `X-Forwarded-Proto` from localhost only. On the host's own `http://127.0.0.1`, Chromium and Firefox keep a `__Host-`/Secure cookie, since they count localhost as a secure context (checked on Chromium 145 and Firefox 146); Safari doesn't, which only matters on a Mac host.
+  - **Not exported:** accounts and sessions belong to one install, and an export (#49) is meant to be shared or restored anywhere, so it never carries them and an import leaves the target's accounts as they are. Backups (#48) copy the whole database, hashes included, so a restore brings the accounts back.
+  - **On the device (web, #47 PR B):** signing out clears the offline copy and the query cache; local drafts are tagged with their user.
+  - Passkeys are a later issue.
 
 **Imported content**
 
@@ -534,7 +539,7 @@ The build runs in five phases, each usable on its own. Open questions are tracke
 - [x] Which language is most comfortable: Python, TypeScript, or either? → Python (ADR-0001)
 - [x] Is there an always-on device at home, or should this run on a rented server? (#8) → at home: the author's PC or a Raspberry Pi (ADR-0004), reached over HTTPS through Tailscale, from home or away, with plain HTTP on the host itself and an mkcert fallback that needs no Tailscale (#50, ADR-0005)
 - [x] Does it need to work offline in the kitchen, or is a connection always available? (#9) → yes: the app and all recipes open offline (#51); a recipe written or edited offline is kept as a local draft on the device and uploaded by hand once the server answers, refused with a conflict view if the recipe was saved since (#106); see [Offline copy and local drafts](#offline-copy-and-local-drafts)
-- [x] Is anyone else going to use it, even read-only? (#10) → not for now: one user, from a PC and a phone. Later, a few accounts the owner creates, as owner or reader, behind a login (#47: plan approved, not built; see [Access](#security-backup-and-safety))
+- [x] Is anyone else going to use it, even read-only? (#10) → not for now: one user, from a PC and a phone. Later, a few accounts the owner creates, as owner or reader, behind a login (#47: built; see [Access](#security-backup-and-safety))
 - [x] Which diet and allergen tags matter enough to derive automatically? (#11) → see [Derived tags](#derived-tags)
 - [x] Should a variant be able to build on another variant? (#12) → not for now: a variant patches a base only (ADR-0003)
 - [x] Front end: SvelteKit or React? (#7) — **React** (TypeScript, Vite); see ADR-0001.
@@ -545,4 +550,4 @@ The build runs in five phases, each usable on its own. Open questions are tracke
 2. **Composition and variants.** Sub-recipe lines, patches, resolution, and stale-patch handling.
 3. **Search.** Resolved table, derived tags, full-text search, and filters.
 4. **Import.** Websites first, then PDFs and photos, with the review screen.
-5. **Hardening and extras.** Backups (#48), export (#49), the offline copy and local drafts (#51, #106), home deployment over Tailscale (#50) and the flow chart (#52) are built; the login (#47) is planned.
+5. **Hardening and extras.** Backups (#48), export (#49), the offline copy and local drafts (#51, #106), home deployment over Tailscale (#50), the flow chart (#52) and accounts with sign-in (#47) are built.

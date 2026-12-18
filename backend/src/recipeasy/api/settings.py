@@ -3,6 +3,7 @@
 from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, Field
 
+from recipeasy.api.auth import Owner, Reader
 from recipeasy.api.deps import Connection
 from recipeasy.domain.catalogue import RegionKey
 from recipeasy.repositories import settings
@@ -23,13 +24,13 @@ class KitchenRegionSetting(BaseModel):
     )
 
 
-@router.get('/settings/kitchen-region')
+@router.get('/settings/kitchen-region', dependencies=[Reader])
 def get_kitchen_region_setting(conn: Connection) -> KitchenRegionSetting:
     """Read the kitchen region."""
     return KitchenRegionSetting(region=settings.kitchen_region(conn))
 
 
-@router.put('/settings/kitchen-region')
+@router.put('/settings/kitchen-region', dependencies=[Owner])
 def put_kitchen_region_setting(conn: Connection, body: KitchenRegionSetting) -> KitchenRegionSetting:
     """Set or clear the kitchen region; it changes only how recipes are shown, never what is stored."""
     settings.set_kitchen_region(conn, body.region)

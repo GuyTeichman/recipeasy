@@ -35,6 +35,7 @@ import type {
   DeleteCategoryParams,
   DeleteRecipePhotoParams,
   DeleteStepPhotoParams,
+  DeniedOut,
   DerivedTagGuideOut,
   Draft,
   ErrorMessage,
@@ -53,6 +54,7 @@ import type {
   KitchenRegionSetting,
   KitniyotSetting,
   LookupIngredientParams,
+  PasswordChangeIn,
   PutRecipePhotoParams,
   QuantityReadingOut,
   ReadQuantityTextParams,
@@ -67,8 +69,10 @@ import type {
   ScaledRecipeOut,
   SearchHitOut,
   SearchRecipesParams,
+  SessionOut,
   SetRecipeRegionParams,
   ShoppingListView,
+  SignInIn,
   StepPhotoPatch,
   TagIn,
   TagMergeIn,
@@ -274,6 +278,447 @@ export function useHealth<
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+export const getGetSessionUrl = () => {
+  return `/api/session`;
+};
+
+/**
+ * Whether sign-in is needed, who is signed in here, and the CSRF token for their writes.
+ * @summary Get Session
+ */
+export const getSession = async (options?: RequestInit): Promise<SessionOut> => {
+  const res = await fetch(getGetSessionUrl(), {
+    ...options,
+    method: 'GET',
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: any; status?: number } = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: SessionOut = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export const getGetSessionQueryKey = () => {
+  const queryKey = [`/api/session`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getSession>>,
+    globalThis.Error & { info?: unknown; status?: number }
+  >;
+};
+
+export const getGetSessionQueryOptions = <
+  TData = Awaited<ReturnType<typeof getSession>>,
+  TError = globalThis.Error & { info?: unknown; status?: number },
+>(options?: {
+  query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getSession>>, TError, TData>>;
+  fetch?: RequestInit;
+}) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetSessionQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getSession>>> = ({ signal }) =>
+    getSession({ signal, ...fetchOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getSession>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSession>>, TError> };
+};
+
+export type GetSessionQueryResult = NonNullable<Awaited<ReturnType<typeof getSession>>>;
+export type GetSessionQueryError = globalThis.Error & { info?: unknown; status?: number };
+
+/**
+ * Whether sign-in is needed, who is signed in here, and the CSRF token for their writes.
+ * @summary Get Session
+ */
+export function useGetSession<
+  TData = Awaited<ReturnType<typeof getSession>>,
+  TError = globalThis.Error & { info?: unknown; status?: number },
+>(
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof getSession>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getSession>>,
+          TError,
+          Awaited<ReturnType<typeof getSession>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSession>>, TError>;
+};
+/**
+ * Whether sign-in is needed, who is signed in here, and the CSRF token for their writes.
+ * @summary Get Session
+ */
+export function useGetSession<
+  TData = Awaited<ReturnType<typeof getSession>>,
+  TError = globalThis.Error & { info?: unknown; status?: number },
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getSession>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getSession>>,
+          TError,
+          Awaited<ReturnType<typeof getSession>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSession>>, TError>;
+};
+/**
+ * Whether sign-in is needed, who is signed in here, and the CSRF token for their writes.
+ * @summary Get Session
+ */
+export function useGetSession<
+  TData = Awaited<ReturnType<typeof getSession>>,
+  TError = globalThis.Error & { info?: unknown; status?: number },
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getSession>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSession>>, TError>;
+};
+/**
+ * Whether sign-in is needed, who is signed in here, and the CSRF token for their writes.
+ * @summary Get Session
+ */
+export function useGetSession<
+  TData = Awaited<ReturnType<typeof getSession>>,
+  TError = globalThis.Error & { info?: unknown; status?: number },
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getSession>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSession>>, TError>;
+} {
+  const queryOptions = getGetSessionQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getSession>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getSignInUrl = () => {
+  return `/api/session`;
+};
+
+/**
+ * Sign in, starting a new session (any session the request carried is ended, never adopted).
+ * @summary Sign In
+ */
+export const signIn = async (signInIn: SignInIn, options?: RequestInit): Promise<SessionOut> => {
+  const res = await fetch(getSignInUrl(), {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(signInIn),
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: SessionOut; status?: number } = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: SessionOut = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export const getSignInMutationKey = () => ['signIn'] as const;
+
+export const getSignInMutationOptions = <
+  TError = globalThis.Error & { info?: DeniedOut | HTTPValidationError; status?: number },
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof signIn>>,
+    TError,
+    SignInMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof signIn>>,
+  TError,
+  SignInMutationVariables,
+  TContext
+> => {
+  const mutationKey = getSignInMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof signIn>>,
+    SignInMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return signIn(data, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SignInMutationResult = NonNullable<Awaited<ReturnType<typeof signIn>>>;
+export type SignInMutationBody = SignInIn;
+export type SignInMutationError = globalThis.Error & {
+  info?: DeniedOut | HTTPValidationError;
+  status?: number;
+};
+export type SignInMutationVariables = { data: SignInIn };
+
+/**
+ * Sign in, starting a new session (any session the request carried is ended, never adopted).
+ * @summary Sign In
+ */
+export const useSignIn = <
+  TError = globalThis.Error & { info?: DeniedOut | HTTPValidationError; status?: number },
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof signIn>>,
+      TError,
+      SignInMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof signIn>>,
+  TError,
+  SignInMutationVariables,
+  TContext
+> => {
+  return useMutation(getSignInMutationOptions(options), queryClient);
+};
+
+export const getSignOutUrl = () => {
+  return `/api/session`;
+};
+
+/**
+ * Sign out on this device: the session ends on the server and the cookie is cleared.
+ * @summary Sign Out
+ */
+export const signOut = async (options?: RequestInit): Promise<void> => {
+  const res = await fetch(getSignOutUrl(), {
+    ...options,
+    method: 'DELETE',
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: void; status?: number } = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: void = body ? JSON.parse(body) : undefined;
+  return data;
+};
+
+export const getSignOutMutationKey = () => ['signOut'] as const;
+
+export const getSignOutMutationOptions = <
+  TError = globalThis.Error & { info?: DeniedOut; status?: number },
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<Awaited<ReturnType<typeof signOut>>, TError, void, TContext>;
+  fetch?: RequestInit;
+}): UseMutationOptions<Awaited<ReturnType<typeof signOut>>, TError, void, TContext> => {
+  const mutationKey = getSignOutMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<Awaited<ReturnType<typeof signOut>>, void> = () => {
+    return signOut(fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SignOutMutationResult = NonNullable<Awaited<ReturnType<typeof signOut>>>;
+
+export type SignOutMutationError = globalThis.Error & { info?: DeniedOut; status?: number };
+
+/**
+ * Sign out on this device: the session ends on the server and the cookie is cleared.
+ * @summary Sign Out
+ */
+export const useSignOut = <
+  TError = globalThis.Error & { info?: DeniedOut; status?: number },
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<Awaited<ReturnType<typeof signOut>>, TError, void, TContext>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<Awaited<ReturnType<typeof signOut>>, TError, void, TContext> => {
+  return useMutation(getSignOutMutationOptions(options), queryClient);
+};
+
+export const getChangePasswordUrl = () => {
+  return `/api/session/password`;
+};
+
+/**
+ * Change your own password; every other session of yours ends, this one stays signed in.
+ * @summary Change Password
+ */
+export const changePassword = async (
+  passwordChangeIn: PasswordChangeIn,
+  options?: RequestInit,
+): Promise<void> => {
+  const res = await fetch(getChangePasswordUrl(), {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(passwordChangeIn),
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: void; status?: number } = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: void = body ? JSON.parse(body) : undefined;
+  return data;
+};
+
+export const getChangePasswordMutationKey = () => ['changePassword'] as const;
+
+export const getChangePasswordMutationOptions = <
+  TError = globalThis.Error & {
+    info?: DeniedOut | ErrorMessage | HTTPValidationError;
+    status?: number;
+  },
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof changePassword>>,
+    TError,
+    ChangePasswordMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof changePassword>>,
+  TError,
+  ChangePasswordMutationVariables,
+  TContext
+> => {
+  const mutationKey = getChangePasswordMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof changePassword>>,
+    ChangePasswordMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return changePassword(data, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ChangePasswordMutationResult = NonNullable<Awaited<ReturnType<typeof changePassword>>>;
+export type ChangePasswordMutationBody = PasswordChangeIn;
+export type ChangePasswordMutationError = globalThis.Error & {
+  info?: DeniedOut | ErrorMessage | HTTPValidationError;
+  status?: number;
+};
+export type ChangePasswordMutationVariables = { data: PasswordChangeIn };
+
+/**
+ * Change your own password; every other session of yours ends, this one stays signed in.
+ * @summary Change Password
+ */
+export const useChangePassword = <
+  TError = globalThis.Error & {
+    info?: DeniedOut | ErrorMessage | HTTPValidationError;
+    status?: number;
+  },
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof changePassword>>,
+      TError,
+      ChangePasswordMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof changePassword>>,
+  TError,
+  ChangePasswordMutationVariables,
+  TContext
+> => {
+  return useMutation(getChangePasswordMutationOptions(options), queryClient);
+};
 
 export const getListIngredientsUrl = () => {
   return `/api/ingredients`;

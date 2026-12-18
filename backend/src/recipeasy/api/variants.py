@@ -21,6 +21,7 @@ from fastapi import APIRouter, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from recipeasy import db
+from recipeasy.api.auth import Owner, Reader
 from recipeasy.api.deps import Connection
 from recipeasy.api.errors import CONFLICT, NOT_FOUND
 from recipeasy.api.recipe_view import Factor, RecipeView, YieldAmount, build_view
@@ -138,7 +139,7 @@ class VariantView(RecipeView):
 _AS_STORED = {'response_model_exclude_unset': True}
 
 
-@router.get('', responses=NOT_FOUND)
+@router.get('', dependencies=[Reader], responses=NOT_FOUND)
 def list_variants(conn: Connection, recipe_id: str) -> list[VariantSummaryOut]:
     """List a recipe's variants, ordered by name, each with its status and how many operations are stale now."""
     with db.read_snapshot(conn):  # the rows and their stale counts as of one moment
@@ -162,7 +163,7 @@ def list_variants(conn: Connection, recipe_id: str) -> list[VariantSummaryOut]:
     ]
 
 
-@router.post('', status_code=201, responses=NOT_FOUND | CONFLICT, **_AS_STORED)
+@router.post('', dependencies=[Owner], status_code=201, responses=NOT_FOUND | CONFLICT, **_AS_STORED)
 def create_variant(conn: Connection, recipe_id: str, body: VariantIn) -> VariantOut:
     """Add a variant to a recipe.
 
@@ -184,13 +185,13 @@ def _stored_operations(conn: Connection, recipe_id: str, operations: list[Operat
     )
 
 
-@router.get('/{variant_id}', responses=NOT_FOUND | CONFLICT, **_AS_STORED)
+@router.get('/{variant_id}', dependencies=[Reader], responses=NOT_FOUND | CONFLICT, **_AS_STORED)
 def get_variant(conn: Connection, recipe_id: str, variant_id: str) -> VariantOut:
     """Read one variant with its operations; 409 if it was written by a newer Recipeasy."""
     return VariantOut.from_domain(repo.get_variant(conn, variant_id, base_recipe_id=recipe_id))
 
 
-@router.put('/{variant_id}', responses=NOT_FOUND | CONFLICT, **_AS_STORED)
+@router.put('/{variant_id}', dependencies=[Owner], responses=NOT_FOUND | CONFLICT, **_AS_STORED)
 def update_variant(conn: Connection, recipe_id: str, variant_id: str, body: VariantReplace) -> VariantOut:
     """Replace a variant's name and operations; its status is worked out again from them.
 
@@ -207,7 +208,7 @@ def update_variant(conn: Connection, recipe_id: str, variant_id: str, body: Vari
     return VariantOut.from_domain(updated)
 
 
-@router.delete('/{variant_id}', status_code=204, responses=NOT_FOUND | CONFLICT)
+@router.delete('/{variant_id}', dependencies=[Owner], status_code=204, responses=NOT_FOUND | CONFLICT)
 def delete_variant(conn: Connection, recipe_id: str, variant_id: str) -> Response:
     """Delete a variant; 409 while a recipe line uses it, or another variant's patch switches to it.
 
@@ -218,7 +219,7 @@ def delete_variant(conn: Connection, recipe_id: str, variant_id: str) -> Respons
     return Response(status_code=204)
 
 
-@router.get('/{variant_id}/view', responses=NOT_FOUND | CONFLICT, **_AS_STORED)
+@router.get('/{variant_id}/view', dependencies=[Reader], responses=NOT_FOUND | CONFLICT, **_AS_STORED)
 def view_variant(
     conn: Connection,
     recipe_id: str,
@@ -248,7 +249,7 @@ def view_variant(
     )
 
 
-@router.get('/{variant_id}/resolved', responses=NOT_FOUND | CONFLICT)
+@router.get('/{variant_id}/resolved', dependencies=[Reader], responses=NOT_FOUND | CONFLICT)
 def get_resolved_variant(conn: Connection, recipe_id: str, variant_id: str) -> RecipeOut:
     """The variant resolved and unscaled, in the shape of a stored recipe (the base's id and title), for an editor.
 

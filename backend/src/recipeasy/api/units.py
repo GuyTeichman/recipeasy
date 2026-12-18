@@ -3,6 +3,7 @@
 from fastapi import APIRouter
 from pydantic import BaseModel, Field
 
+from recipeasy.api.auth import Reader
 from recipeasy.domain.units import UNITS, Dimension, System, Unit
 
 router = APIRouter(prefix='/api', tags=['units'])
@@ -32,7 +33,7 @@ class UnitOut(BaseModel):
         )
 
 
-@router.get('/units')
+@router.get('/units', dependencies=[Reader])
 def list_units() -> list[UnitOut]:
     """List every known unit in table order; US and UK cups, pints and fluid ounces are distinct units."""
     return [UnitOut.from_domain(unit) for unit in UNITS.values()]

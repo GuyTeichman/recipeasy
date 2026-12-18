@@ -7,6 +7,7 @@ authors = [
 ]
 requires-python = ">=3.13"
 dependencies = [
+    "argon2-cffi>=25.1.0",
     "fastapi>=0.168.0",
     "httpx>=0.29.0",
     "pillow>=13.0.0",
@@ -24,6 +25,7 @@ recipeasy-openapi = "recipeasy.openapi:main"
 recipeasy-rebuild = "recipeasy.rebuild:main"
 recipeasy-restore = "recipeasy.backup:restore_main"
 recipeasy-seed = "recipeasy.seed:main"
+recipeasy-user = "recipeasy.users_cli:main"
 
 [build-system]
 requires = ["uv_build>=0.13.14,<0.14.0"]

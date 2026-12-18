@@ -567,6 +567,14 @@ export interface CombinedShoppingListView {
 }
 
 /**
+ * A 401 or 403: why, and a code the web client acts on (`signed_out`: go to sign-in; `csrf`: refetch the token).
+ */
+export interface DeniedOut {
+  detail: string;
+  code: string;
+}
+
+/**
  * A derived tag: its label, the flags it reads, and whether it assumes suitably sourced ingredients.
  */
 export interface DerivedTagDefinitionOut {
@@ -1444,6 +1452,16 @@ export interface LineView {
   sub_recipe: SubRecipeView | null;
 }
 
+/**
+ * The current password, and the new one: 12 to 256 characters, not the username.
+ */
+export interface PasswordChangeIn {
+  /** @maxLength 1024 */
+  current: string;
+  /** @maxLength 1024 */
+  new: string;
+}
+
 export type PortionBodyKind = (typeof PortionBodyKind)[keyof typeof PortionBodyKind];
 
 export const PortionBodyKind = {
@@ -2194,6 +2212,34 @@ export interface SearchHitOut {
   derived_tags: DerivedTagsOut | null;
 }
 
+export type UserOutRole = (typeof UserOutRole)[keyof typeof UserOutRole];
+
+export const UserOutRole = {
+  owner: 'owner',
+  reader: 'reader',
+} as const;
+
+/**
+ * A signed-in account.
+ */
+export interface UserOut {
+  id: string;
+  username: string;
+  role: UserOutRole;
+}
+
+/**
+ * Whether sign-in is needed, and who is signed in on this device.
+ */
+export interface SessionOut {
+  /** False while no account exists: every route answers without a session */
+  auth_required: boolean;
+  /** The signed-in account; null when signed out, or no account exists */
+  user: UserOut | null;
+  /** Send it as X-CSRF-Token on every write; null when signed out */
+  csrf_token: string | null;
+}
+
 /**
  * Override the given metadata fields; one given as null clears it. Fields left out keep the base's value.
  *
@@ -2289,6 +2335,16 @@ export interface ShoppingListView {
   flagged: FlaggedSubRecipeView[];
   /** Every variant in the tree, the one listed included, with stale operations, worked out live: those operations are skipped, so the list may not be what the cook meant */
   needs_review: NeedsReviewView[];
+}
+
+/**
+ * A username and password.
+ */
+export interface SignInIn {
+  /** @maxLength 200 */
+  username: string;
+  /** @maxLength 1024 */
+  password: string;
 }
 
 /**

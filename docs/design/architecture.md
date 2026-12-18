@@ -22,7 +22,8 @@ Recipe → ingredient lines (ingredient *or* sub-recipe) and steps (with optiona
 ingredients with density, weight per item, plural name, how they are measured and diet/allergen flags,
 in a small category hierarchy; variants as patches; a resolved-recipe table rebuilt on change that search
 reads exclusively; import jobs keeping the original; app-wide settings (kitniyot, kitchen region) in a
-`setting` table. Each recipe has a revision for conditional saves. Terms: [`CONTEXT.md`](../../CONTEXT.md).
+`setting` table. Each recipe has a revision for conditional saves. Accounts (owner or reader) and their
+sessions, stored as hashes, in `app_user` and `user_session` (#47); never exported. Terms: [`CONTEXT.md`](../../CONTEXT.md).
 Not stored: a shopping list across several recipes is worked out per request from the chosen recipes, which
 the web app keeps in its URL and the browser (no table); the flow chart (#52) and the recipe matrix (#97)
 are views of what is stored; display units are a per-device choice in the browser.
@@ -34,11 +35,11 @@ are views of what is stored; display units are a per-device choice in the browse
 3. **Search** — resolved table, derived tags, full-text search, filters.
 4. **Import** — websites (schema.org) first, then PDFs and photos, with the review screen.
 5. **Hardening and extras** — backups, export, offline copy and local drafts, home deployment over
-   Tailscale and the flow chart are built; the login (#47) is planned.
+   Tailscale, the flow chart and accounts with sign-in (#47) are built.
 
 ## Explicitly out of scope for now
 
 Public access, public sign-up, or separate libraries per person (a few accounts the owner creates,
-owner and reader, sharing one library, are planned in #47; passkeys after passwords); meal planning (shopping lists, for one recipe or across several, are in:
+owner and reader, sharing one library, are built in #47; passkeys after passwords); meal planning (shopping lists, for one recipe or across several, are in:
 #66), nutrition; a native mobile app; variants of variants; automatic detection of sub-recipes
 on import. Don't build these unless asked.

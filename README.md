@@ -6,8 +6,8 @@ resolved result of both.
 
 Status: pre-1.0, under active development. Built: recipes, sub-recipes, variants, units and scaling,
 search with derived diet tags, import from web pages and text, shopping lists, a flow chart, an offline
-copy with local drafts, backups and export. Planned: a login for a few accounts (#47) and model extraction
-for PDFs and photos (#45).
+copy with local drafts, backups and export, and accounts with sign-in for a few people (#47). Planned: model
+extraction for PDFs and photos (#45).
 
 ## Layout
 

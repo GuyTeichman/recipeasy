@@ -6,6 +6,7 @@ from fastapi import APIRouter, Query
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, Field
 
+from recipeasy.api.auth import Reader
 from recipeasy.api.deps import Connection
 from recipeasy.api.derived_tags import DerivedTagsOut
 from recipeasy.api.recipes import MAX_DURATION_S, TagOut
@@ -69,7 +70,7 @@ class SearchHitOut(BaseModel):
         )
 
 
-@router.get('/search')
+@router.get('/search', dependencies=[Reader])
 def search_recipes(
     conn: Connection,
     q: Annotated[
