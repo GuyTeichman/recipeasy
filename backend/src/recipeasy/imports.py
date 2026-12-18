@@ -173,8 +173,8 @@ def remove(data_dir: Path, stored: str) -> None:
         log.warning('not deleting %r: not a stored import path', stored)
         return
     try:
-        with locks.files_lock:  # waits while a backup copies the files its database copy refers to
-            (Path(data_dir) / stored).unlink(missing_ok=True)
+        # Queued, not done, while a backup copies the files its database copy refers to.
+        locks.remove_file(Path(data_dir) / stored)
     except OSError:
         # Called after the database commit, so the request has succeeded; the file is only an orphan, which
         # the next start-up's sweep removes.
@@ -201,7 +201,7 @@ def sweep(data_dir: Path, referenced: Collection[str], *, grace_s: float = SWEEP
         return []
     cutoff = time.time() - grace_s
     removed = []
-    with locks.files_lock:  # never while a backup copies the files
+    with locks.hold():  # never while a backup copies the files
         for path in folder.iterdir():
             stored = f'{IMPORTS_DIR}/{path.name}'
             orphan = is_stored_path(stored) and stored not in referenced

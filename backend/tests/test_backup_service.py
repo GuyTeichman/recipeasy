@@ -220,48 +220,63 @@ def test_back_up_now_while_a_backup_runs_starts_no_second(tmp_path, monkeypatch)
     assert runs == [1]
 
 
-# ---- deletes wait for a backup's copy ----
+# ---- deletes wait for a backup's copy, without blocking ----
 
 
-def test_a_photo_delete_waits_while_a_backup_holds_the_files_lock(tmp_path):
+def test_a_photo_delete_during_a_backup_returns_at_once_and_happens_after_it(tmp_path):
     data_dir = tmp_path / 'data'
     stored = photos.save(data_dir, photos.PreparedPhoto(b'invented', 'jpg', 'image/jpeg'))
     path = data_dir / stored
 
-    with locks.files_lock:
+    with locks.hold():
         deleter = threading.Thread(target=photos.remove, args=(data_dir, stored))
         deleter.start()
-        deleter.join(0.2)
-        assert deleter.is_alive()
-        assert path.exists()
-    deleter.join(5)
+        deleter.join(5)
+        assert not deleter.is_alive()  # the request is not held up
+        assert path.exists()  # but the file stays until the backup's copy is done
     assert not path.exists()
 
 
-def test_an_original_delete_waits_while_a_backup_holds_the_files_lock(tmp_path):
+def test_an_original_delete_during_a_backup_happens_after_it(tmp_path):
     data_dir = tmp_path / 'data'
     stored = imports.save(data_dir, imports.prepare_text('invented'))
     path = data_dir / stored
 
-    with locks.files_lock:
-        deleter = threading.Thread(target=imports.remove, args=(data_dir, stored))
-        deleter.start()
-        deleter.join(0.2)
-        assert deleter.is_alive()
+    with locks.hold():
+        imports.remove(data_dir, stored)
         assert path.exists()
-    deleter.join(5)
     assert not path.exists()
 
 
-def test_the_sweeps_wait_for_the_files_lock_too(tmp_path):
+def test_a_delete_with_no_backup_running_is_immediate(tmp_path):
+    data_dir = tmp_path / 'data'
+    stored = photos.save(data_dir, photos.PreparedPhoto(b'invented', 'jpg', 'image/jpeg'))
+    photos.remove(data_dir, stored)
+    assert not (data_dir / stored).exists()
+
+
+def test_deletes_queued_from_many_threads_are_all_done(tmp_path):
+    data_dir = tmp_path / 'data'
+    stored = [photos.save(data_dir, photos.PreparedPhoto(b'x', 'jpg', 'image/jpeg')) for _ in range(20)]
+    with locks.hold():
+        threads = [threading.Thread(target=photos.remove, args=(data_dir, name)) for name in stored]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(5)
+    assert list((data_dir / 'photos').iterdir()) == []
+
+
+def test_the_sweeps_wait_for_the_files_lock(tmp_path):
     data_dir = tmp_path / 'data'
     (data_dir / 'photos').mkdir(parents=True)
-    with locks.files_lock:
+    with locks.hold():
         sweeper = threading.Thread(target=photos.sweep, args=(data_dir, set()))
         sweeper.start()
         sweeper.join(0.2)
         assert sweeper.is_alive()
     sweeper.join(5)
+    assert not sweeper.is_alive()
 
 
 def test_a_backup_holds_the_files_lock_from_the_database_copy_to_the_last_file(tmp_path, monkeypatch):
@@ -286,3 +301,31 @@ def test_a_backup_holds_the_files_lock_from_the_database_copy_to_the_last_file(t
     assert BackupService(data_dir, backup_dir, allow_same_device=True, clock=Clock()).run() is True
     assert held == [('database', True), ('file', True)]
     assert not locks.files_lock.locked()
+
+
+# ---- the status file, hand-damaged ----
+
+
+def test_a_status_field_of_the_wrong_type_reads_as_unknown(tmp_path):
+    data_dir = tmp_path / 'data'
+    write_status(
+        data_dir,
+        last_success_at='yesterday',
+        files='x',
+        bytes=-1,
+        snapshots=True,
+        last_error=42,
+        last_snapshot='2026-12-18T030000Z',
+    )
+    app = create_app(data_dir=data_dir)
+    status = TestClient(app).get('/api/backup/status')
+    assert status.status_code == 200
+    body = status.json()
+    assert (body['last_success_at'], body['files'], body['bytes'], body['snapshots'], body['last_error']) == (
+        None,
+        None,
+        None,
+        None,
+        None,
+    )
+    assert body['last_snapshot'] == '2026-12-18T030000Z'

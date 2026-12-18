@@ -201,8 +201,8 @@ def remove(data_dir: Path, stored: str) -> None:
         log.warning('not deleting %r: not a stored photo path', stored)
         return
     try:
-        with locks.files_lock:  # waits while a backup copies the files its database copy refers to
-            (Path(data_dir) / stored).unlink(missing_ok=True)
+        # Queued, not done, while a backup copies the files its database copy refers to.
+        locks.remove_file(Path(data_dir) / stored)
     except OSError:
         # Called after the database commit, so the request has succeeded; an undeletable file (open
         # elsewhere on Windows, say) is only an orphan on disk, not a reason to report failure.
@@ -226,7 +226,7 @@ def sweep(data_dir: Path, referenced: Collection[str], *, grace_s: float = SWEEP
         return []
     cutoff = time.time() - grace_s
     removed = []
-    with locks.files_lock:  # never while a backup copies the files
+    with locks.hold():  # never while a backup copies the files
         for path in folder.iterdir():
             stored = f'{PHOTOS_DIR}/{path.name}'
             orphan = _STORED_NAME.fullmatch(stored) is not None and stored not in referenced

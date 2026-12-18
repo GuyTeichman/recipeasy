@@ -179,7 +179,7 @@ def test_a_snapshot_holds_the_database_the_files_and_a_manifest(library, data_di
     assert check.execute('PRAGMA integrity_check').fetchone()[0] == 'ok'
     check.close()
     # Nothing is left behind from the run: no temp or verify dirs.
-    assert sorted(path.name for path in backup_dir.iterdir()) == [name, 'latest.txt']
+    assert sorted(path.name for path in backup_dir.iterdir()) == ['.recipeasy-backup.lock', name, 'latest.txt']
 
 
 def test_temp_files_of_an_upload_in_progress_are_not_backed_up(library, data_dir, backup_dir):
@@ -452,7 +452,7 @@ def test_a_backup_dir_on_the_same_drive_as_the_data_is_refused(library, data_dir
     assert backups.run() is False
 
     error = backups.status()['last_error']
-    assert error.startswith('The backup folder is on the same drive as the data')
+    assert error.startswith('The backup folder is on the same drive (volume) as the data')
     assert 'RECIPEASY_BACKUP_ALLOW_SAME_DEVICE' in error
     assert snapshot_dirs(backup_dir) == []
 
@@ -619,8 +619,60 @@ def test_two_folders_with_the_same_device_id_are_the_same_drive(library, data_di
     backups = BackupService(data_dir, other_folder, clock=Clock())
 
     assert backups.run() is False
-    assert backups.status()['last_error'].startswith('The backup folder is on the same drive as the data')
+    assert backups.status()['last_error'].startswith('The backup folder is on the same drive (volume) as the data')
 
 
 def test_the_device_of_a_path_is_its_st_dev(tmp_path):
     assert backup.device_of(tmp_path) == os.stat(tmp_path).st_dev
+
+
+def test_a_second_run_into_the_same_folder_is_refused_while_one_runs(library, data_dir, backup_dir):
+    # As if `recipeasy-backup` ran by hand while the server's own backup is in progress.
+    with backup._exclusive(backup_dir):
+        backups = service(data_dir, backup_dir)
+        assert backups.run() is False
+    assert backups.status()['last_error'].startswith(f'Another backup into {backup_dir} is running')
+    assert snapshot_dirs(backup_dir) == []
+    assert backups.run() is True  # free again once the other finishes
+
+
+def test_a_backup_dir_inside_the_code_folder_is_refused(library, data_dir, monkeypatch, tmp_path):
+    repo = tmp_path / 'checkout'
+    (repo / 'backups').mkdir(parents=True)
+    monkeypatch.setattr(backup, 'REPO_ROOT', repo.resolve())
+    backups = service(data_dir, repo / 'backups')
+    assert backups.run() is False
+    assert 'inside the Recipeasy code folder' in backups.status()['last_error']
+
+
+@pytest.mark.parametrize('name', ['photos/nul.jpg', 'imports/CON', 'photos/com1.txt', 'photos/a:b'])
+def test_a_manifest_naming_a_device_or_a_stream_is_refused(library, data_dir, backup_dir, tmp_path, name):
+    assert service(data_dir, backup_dir).run() is True
+    snapshot = backup_dir / latest(backup_dir)
+    manifest_path = snapshot / 'MANIFEST.json'
+    manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+    manifest['files'].append({'path': name, 'size': 1, 'sha256': '0' * 64})
+    manifest_path.write_text(json.dumps(manifest), encoding='utf-8')
+
+    with pytest.raises(BackupError, match='not a file a backup holds'):
+        backup.restore(snapshot, tmp_path / 'restored')
+
+
+def test_retention_stops_listing_a_snapshot_it_could_not_fully_delete(library, data_dir, backup_dir, monkeypatch):
+    clock = Clock()
+    backups = service(data_dir, backup_dir, clock)
+    assert backups.run() is True
+    old = latest(backup_dir)
+    real_remove = backup._remove_tree
+
+    def stuck(path):  # as if a file in the old snapshot were held open on Windows
+        return False if path.name == old else real_remove(path)
+
+    monkeypatch.setattr(backup, '_remove_tree', stuck)
+    clock.advance(hours=1)  # the same day: retention drops the older of the two
+
+    assert backups.run() is True
+
+    assert (backup_dir / old).is_dir()  # left behind
+    assert not (backup_dir / old / 'MANIFEST.json').exists()  # but no longer a snapshot
+    assert backup.list_snapshots(backup_dir) == [latest(backup_dir)]

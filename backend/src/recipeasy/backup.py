@@ -11,12 +11,15 @@ linked, so nothing in a backup shares a file with the data dir.
 One run:
 1. Copy the database into `.tmp-<name>/`, switch the copy out of WAL into a single file, check its integrity.
 2. Copy or link every file in `photos/` and `imports/`; every one the copy refers to must be there. Steps 1-2
-   hold `locks.files_lock`, which every photo and original delete takes too, so no file the copy refers to
-   can be deleted before it is copied.
+   hold `locks.files_lock`; a photo or original deleted meanwhile is deleted only once they are done, so no
+   file the copy refers to can go before it is copied.
 3. Write the manifest, then **restore the snapshot into a temp folder** exactly as `recipeasy-restore` would,
    and fail unless every file matches its hash, the database passes its integrity check, opens with the
    migration runner, and holds the same counts.
 4. Rename `.tmp-<name>` to `<name>`, point `latest.txt` at it, apply retention.
+
+The whole run holds a lock file in the backup folder (`.recipeasy-backup.lock`, an OS lock released if the
+process dies), so two runs into one folder (the server's and `recipeasy-backup` by hand) never meet.
 
 A failure at any step leaves the earlier snapshots as they were; its temp folders are removed straight away,
 or by the next run if the process died. The backup folder itself is never created, so an unplugged drive
@@ -32,6 +35,7 @@ runs one when the last success is 24 h old.
 """
 
 import argparse
+import contextlib
 import errno
 import hashlib
 import json
@@ -43,7 +47,7 @@ import sqlite3
 import sys
 import tempfile
 import threading
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from importlib import metadata
@@ -51,7 +55,7 @@ from pathlib import Path
 from typing import Any
 
 from recipeasy import db, imports, locks, photos
-from recipeasy.config import Settings
+from recipeasy.config import REPO_ROOT, Settings
 from recipeasy.repositories import imports as imports_repo
 from recipeasy.repositories import recipes as recipes_repo
 from recipeasy.repositories import resolved
@@ -59,6 +63,7 @@ from recipeasy.repositories import resolved
 MANIFEST = 'MANIFEST.json'
 MANIFEST_FORMAT = 1
 LATEST = 'latest.txt'
+LOCK_FILENAME = '.recipeasy-backup.lock'
 STATUS_FILENAME = 'backup-status.json'
 # A run is due once the last success is this old; the scheduler looks every CHECK_INTERVAL_S.
 DUE_AFTER = timedelta(hours=24)
@@ -77,18 +82,21 @@ _LEFTOVER = re.compile(r'\.tmp-\d{4}-\d{2}-\d{2}T\d{6}Z(?:-\d+)?(?:\.verify)?')
 # A file name a snapshot may hold under photos/ or imports/: no separators, nothing Windows refuses.
 _PLAIN_NAME = re.compile(r'[^/\\:*?"<>|\x00-\x1f]+')
 _SHA256 = re.compile(r'[0-9a-f]{64}')
+# Names Windows opens as a device, not a file, with any extension: a manifest naming one is refused.
+_WINDOWS_DEVICE = re.compile(r'(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(\..*)?', re.IGNORECASE)
 _COUNTS = ('recipes', 'variants', 'photos', 'originals')
 _CHUNK = 1024 * 1024
-STATUS_FIELDS = (
-    'last_attempt_at',
-    'last_success_at',
-    'failing_since',
-    'last_snapshot',
-    'last_error',
-    'files',
-    'bytes',
-    'snapshots',
-)
+# The status file's fields and their types; times are ISO strings.
+STATUS_FIELDS: dict[str, type] = {
+    'last_attempt_at': datetime,
+    'last_success_at': datetime,
+    'failing_since': datetime,
+    'last_snapshot': str,
+    'last_error': str,
+    'files': int,
+    'bytes': int,
+    'snapshots': int,
+}
 
 Clock = Callable[[], datetime]
 
@@ -125,6 +133,15 @@ def utc_now() -> datetime:
 def iso(moment: datetime) -> str:
     """A time as the status file and the manifest write it: UTC, to the second, with a Z."""
     return moment.astimezone(UTC).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+
+def _typed(value: object, kind: type) -> object:
+    """`value` if it is of the field's type (a time: an ISO string), else None."""
+    if kind is datetime:
+        return value if _parse_iso(value) is not None else None
+    if kind is int:
+        return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+    return value if isinstance(value, kind) else None
 
 
 def _parse_iso(value: object) -> datetime | None:
@@ -210,7 +227,14 @@ def apply_retention(backup_dir: Path, *, protect: str) -> int:
     for name in names:
         if name in keep:
             continue
-        if _remove_tree(Path(backup_dir) / name):
+        snapshot = Path(backup_dir) / name
+        try:
+            # First, so a folder that cannot be fully removed (a file held open on Windows) is no longer a snapshot.
+            (snapshot / MANIFEST).unlink()
+        except OSError:
+            log.warning('backup retention: could not remove the manifest of %s; keeping it', name, exc_info=True)
+            continue
+        if _remove_tree(snapshot):
             left -= 1
             log.info('backup retention: removed snapshot %s', name)
     return left
@@ -228,6 +252,11 @@ def make_snapshot(
     if not database.is_file():
         raise BackupError(f'There is no Recipeasy database in {data_dir}.')
     _check_target(data_dir, backup_dir, allow_same_device=allow_same_device)
+    with _exclusive(backup_dir):
+        return _make_snapshot(data_dir, backup_dir, database, now=now)
+
+
+def _make_snapshot(data_dir: Path, backup_dir: Path, database: Path, *, now: datetime) -> SnapshotResult:
     _remove_leftovers(backup_dir)
     name = _free_name(backup_dir, snapshot_name(now))
     work = backup_dir / f'.tmp-{name}'
@@ -235,7 +264,7 @@ def make_snapshot(
     previous = _previous_files(backup_dir)
     try:
         work.mkdir()
-        with locks.files_lock:
+        with locks.hold():
             _snapshot_database(database, work / db.DATABASE_FILENAME)
             referenced = _referenced(work / db.DATABASE_FILENAME)
             missing = sorted(path for path in referenced if not (data_dir / path).is_file())
@@ -267,8 +296,47 @@ def make_snapshot(
     return SnapshotResult(name, files, total, snapshots)
 
 
+@contextlib.contextmanager
+def _exclusive(backup_dir: Path) -> Iterator[None]:
+    """Hold the backup folder's lock file for the block; BackupError at once if another run holds it."""
+    descriptor = os.open(backup_dir / LOCK_FILENAME, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        try:
+            _lock_file(descriptor)
+        except OSError as exc:
+            raise BackupError(
+                f'Another backup into {backup_dir} is running; this one was not started. Try again once it finishes.'
+            ) from exc
+        try:
+            yield
+        finally:
+            _unlock_file(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+if os.name == 'nt':
+    import msvcrt
+
+    def _lock_file(descriptor: int) -> None:
+        msvcrt.locking(descriptor, msvcrt.LK_NBLCK, 1)
+
+    def _unlock_file(descriptor: int) -> None:
+        os.lseek(descriptor, 0, os.SEEK_SET)
+        msvcrt.locking(descriptor, msvcrt.LK_UNLCK, 1)
+
+else:
+    import fcntl
+
+    def _lock_file(descriptor: int) -> None:
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    def _unlock_file(descriptor: int) -> None:
+        fcntl.flock(descriptor, fcntl.LOCK_UN)
+
+
 def _check_target(data_dir: Path, backup_dir: Path, *, allow_same_device: bool) -> None:
-    """Refuse a backup folder that is missing, inside the data dir, or (unless allowed) on its drive."""
+    """Refuse a backup folder that is missing, inside the data dir or the repo, or (unless allowed) on its drive."""
     if not backup_dir.is_dir():
         raise BackupError(f"The backup folder isn't there ({backup_dir} not found). Is the backup drive connected?")
     data_real, target_real = data_dir.resolve(), backup_dir.resolve()
@@ -277,10 +345,15 @@ def _check_target(data_dir: Path, backup_dir: Path, *, allow_same_device: bool) 
             f'The backup folder ({backup_dir}) is inside the data folder ({data_dir}). '
             'Choose a folder on a second drive.'
         )
+    if target_real == REPO_ROOT or target_real.is_relative_to(REPO_ROOT):
+        # The code folder is a public git repository: a backup there is one `git add` away from publishing it.
+        raise BackupError(
+            f'The backup folder ({backup_dir}) is inside the Recipeasy code folder. Choose a folder on a second drive.'
+        )
     if not allow_same_device and device_of(data_dir) == device_of(backup_dir):
         raise BackupError(
-            f'The backup folder is on the same drive as the data ({backup_dir}), so a failing drive would take both. '
-            'Choose a folder on a second drive, or set RECIPEASY_BACKUP_ALLOW_SAME_DEVICE=1 to allow it.'
+            f'The backup folder is on the same drive (volume) as the data ({backup_dir}), so a failing drive would '
+            'take both. Choose a folder on a second drive, or set RECIPEASY_BACKUP_ALLOW_SAME_DEVICE=1 to allow it.'
         )
 
 
@@ -372,7 +445,7 @@ def _data_files(data_dir: Path) -> list[str]:
         for entry in entries:
             if entry.name.startswith('.tmp-') or not entry.is_file(follow_symlinks=False):
                 continue
-            if not _PLAIN_NAME.fullmatch(entry.name):
+            if not _is_backup_path(f'{folder}/{entry.name}'):
                 log.warning('backup: skipping %s/%r, a name a backup cannot hold', folder, entry.name)
                 continue
             found.append(f'{folder}/{entry.name}')
@@ -475,7 +548,12 @@ def _is_backup_path(relative: str) -> bool:
     if relative == db.DATABASE_FILENAME:
         return True
     folder, _, name = relative.partition('/')
-    return folder in _FILE_DIRS and name not in ('', '.', '..') and _PLAIN_NAME.fullmatch(name) is not None
+    return (
+        folder in _FILE_DIRS
+        and name not in ('', '.', '..')
+        and _PLAIN_NAME.fullmatch(name) is not None
+        and _WINDOWS_DEVICE.fullmatch(name) is None
+    )
 
 
 def restore(snapshot_dir: Path, data_dir: Path, *, replace: bool = False, now: Clock = utc_now) -> RestoreResult:
@@ -690,7 +768,8 @@ class BackupService:
     def status(self) -> dict[str, Any]:
         """The status file's fields, with the state, the target and whether a backup is running."""
         stored = read_status(self.data_dir)
-        status = {field: stored.get(field) for field in STATUS_FIELDS}
+        # A field of the wrong type (a hand edit, a half-restored data dir) reads as unknown, never as a 500.
+        status = {field: _typed(stored.get(field), kind) for field, kind in STATUS_FIELDS.items()}
         status['state'] = backup_state(stored, configured=self.configured, now=self.clock())
         status['target'] = str(self.backup_dir) if self.backup_dir is not None else None
         status['running'] = self.running

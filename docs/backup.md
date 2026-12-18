@@ -11,7 +11,10 @@ everyone, never in a cloud folder that syncs in plain text, and never in this re
 ## Setting it up
 
 Pick a folder on a **second drive**, so that one failing drive can't take both the data and its
-backups. Then set `RECIPEASY_BACKUP_DIR` in the `.env` file at the repo root (never commit it), and
+backups. Recipeasy compares volumes: on Windows each drive letter, on Linux each mounted filesystem.
+A second partition of the *same* physical disk passes that check but doesn't protect against the disk
+failing, so use a separate disk. The backup folder can't be inside the data folder or inside the
+Recipeasy code folder (a public git repository). Then set `RECIPEASY_BACKUP_DIR` in the `.env` file at the repo root (never commit it), and
 restart Recipeasy.
 
 **PC (Windows), a second hard drive in the same PC.** This is the usual setup. The second drive has
@@ -35,7 +38,7 @@ SSD, not the SD card), mounted at a fixed place:
 RECIPEASY_BACKUP_DIR=/mnt/backup/recipeasy
 ```
 
-**Only one drive.** A folder on the same drive as the data is refused. To allow it anyway, for
+**Only one drive.** A folder on the same drive (volume) as the data is refused. To allow it anyway, for
 example when the off-site copy is your only copy off the machine, also set
 `RECIPEASY_BACKUP_ALLOW_SAME_DEVICE=1`.
 
@@ -48,9 +51,12 @@ cd backend
 uv run recipeasy-backup
 ```
 
-The command exits with a non-zero code when the backup fails. Prefer the app's button while the
-server is running: the command runs outside the server, so in the rare case where a photo is deleted
-at the same moment, the command fails, naming the photo, and you run it again.
+The command exits with a non-zero code when the backup fails. Only one backup runs into a folder at
+a time: a second one, say the command while the server's own backup is running, is refused straight
+away (`.recipeasy-backup.lock` in the backup folder is how they tell, and the operating system
+releases it if a process dies). Prefer the app's button while the server is running. The command
+runs outside the server, so in the rare case where a photo is deleted at the same moment, it fails,
+naming the photo, and you run it again.
 
 ## What's in the backup folder
 
@@ -61,6 +67,7 @@ E:\recipeasy-backups\
     photos\…   imports\…
     MANIFEST.json            size and sha256 of every file, counts, schema version
   latest.txt                 the newest verified snapshot
+  .recipeasy-backup.lock     held while a backup runs
 ```
 
 - **Snapshots are plain folders**, so you can read them without any tool.
