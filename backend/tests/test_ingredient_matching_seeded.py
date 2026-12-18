@@ -98,3 +98,19 @@ def test_a_new_ingredient_is_matched_once_the_cook_adds_it(tmp_path):
         assert IngredientIndex(repo.catalogue_entries(conn)).match('dragon fruits').ingredient_id == added.id
     finally:
         conn.close()
+
+
+def test_a_stored_plural_reaches_matching(tmp_path):
+    # The plural the cook stored (#124) is read with the catalogue, so an import naming it finds the ingredient.
+    conn = db.connect(tmp_path / 'plural.db')
+    try:
+        db.migrate(conn)
+        added = repo.create_ingredient(
+            conn, Ingredient(id=str(uuid.uuid4()), name='Loaf of bread', plural_name='Loaves of bread')
+        )
+        (entry,) = [e for e in repo.catalogue_entries(conn) if e.ingredient_id == added.id]
+        assert entry.plural_name == 'Loaves of bread'
+        match = IngredientIndex(repo.catalogue_entries(conn)).match('loaves of bread')
+        assert (match.ingredient_id, match.confidence) == (added.id, Confidence.HIGH)
+    finally:
+        conn.close()

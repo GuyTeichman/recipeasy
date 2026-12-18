@@ -97,6 +97,7 @@ as `null` (or `false`, `[]`, `{}` for the fields that default to those).
 | `default_item_size` | `each` `s` `m` `l` `xl` \| null | The size a counted line with none means. |
 | `leavening` | boolean | |
 | `display_as_count` | boolean | Shown as a count (eggs). |
+| `plural_name` | string \| null | The plural a counted line shows ("loaves of bread"), as stored; at most 200 characters, and not another ingredient's name or alias. Null, or left out (an export from before it), reads the plural by rule. |
 | `aliases` | list of strings | Other names it is looked up by. |
 | `flags` | object | Flag key → `"yes"` or `"no"`. **A flag with no entry is unknown**, never no. Keys: `meat`, `fish`, `shellfish`, `slaughter_byproduct`, `animal_derived`, `dairy`, `egg`, `gluten`, `peanut`, `tree_nut`, `soy`, `sesame`, `alcohol`, `not_kosher`, `not_halal`, `chametz`, `kitniyot`. An animal flag recorded yes makes an unknown `animal_derived` yes on import, as a save does. |
 | `item_weights` | list | `{size, region, weight_g, source}`: grams per item of a size. `region` null means every region; `"us"` or `"eu"` that region's recipes only. At most one per size and region. No entry: the weight is unknown. |

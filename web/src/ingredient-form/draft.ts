@@ -89,6 +89,8 @@ export interface IngredientDraft {
   flags: Record<string, boolean>;
   leavening: boolean;
   displayAsCount: boolean;
+  /** As typed; blank sends null, which reads the plural by rule. */
+  pluralName: string;
 }
 
 /** A flag as the form shows it. */
@@ -106,6 +108,7 @@ export function emptyIngredientDraft(): IngredientDraft {
     flags: {},
     leavening: false,
     displayAsCount: false,
+    pluralName: '',
   };
 }
 
@@ -154,6 +157,7 @@ export function draftFromIngredient(ingredient: IngredientOut): IngredientDraft 
     flags: sortedFlags(ingredient.flags),
     leavening: ingredient.leavening,
     displayAsCount: ingredient.display_as_count,
+    pluralName: ingredient.plural_name ?? '',
   };
 }
 
@@ -279,6 +283,7 @@ export function ingredientRequest(draft: IngredientDraft): IngredientReplace {
     flags: { ...draft.flags },
     leavening: draft.leavening,
     display_as_count: draft.displayAsCount,
+    plural_name: draft.pluralName.trim() === '' ? null : draft.pluralName,
   };
 }
 
@@ -290,6 +295,7 @@ const TOP_FIELDS = new Set([
   'default_item_size',
   'leavening',
   'display_as_count',
+  'plural_name',
 ]);
 
 /**
@@ -362,5 +368,6 @@ export function recipeEffects(initial: IngredientDraft, draft: IngredientDraft):
     effects.push('their grams are recalculated');
   if (differ('flags')) effects.push('their diet and allergen tags are worked out again');
   if (differ('name', 'aliases')) effects.push('search finds them by the new names');
+  if (differ('plural_name')) effects.push('their counted lines show the new plural');
   return effects;
 }

@@ -1,0 +1,93 @@
+"""English plurals of ingredient names, and how a name reads inside an ingredient line (#124).
+
+A count followed directly by the name ("3 large eggs", "2 lemons") takes the plural above 1, the
+amount as shown (after rounding and scaling) deciding: "1 egg", "½ egg", "<½ egg", "1½ eggs". Only the
+last word of a name is inflected ("egg yolks"), by these rules in order:
+
+- a small table of irregular nouns (leaf → leaves, potato → potatoes);
+- a word already ending in s stays ("Walnuts", "Rolled oats": plural mass nouns);
+- consonant + y → ies (berry → berries); s, x, z, ch, sh → +es (peach → peaches); otherwise +s;
+- a word not in the Latin script (Hebrew) is never inflected.
+
+An ingredient's stored plural, when it has one, replaces the rules and is used exactly as stored.
+
+`singulars` reads plurals back for matching (#43); the irregulars table feeds both directions, so a
+plural shown is always read back as its singular.
+
+The case rule (`line_name`): inside a line, a name whose first word is plain sentence case ("Egg",
+"Garlic clove") and has no later capital starts lower case, so a list does not mix "200 g butter" with
+"3 large Egg". "Granny Smith apple" and "UHT milk" keep theirs. Headings, pickers and the catalogue keep
+the stored name.
+"""
+
+import unicodedata
+
+__all__ = ['IRREGULAR_PLURALS', 'counted_name', 'line_name', 'plural', 'singulars']
+
+IRREGULAR_PLURALS: dict[str, str] = {
+    'leaf': 'leaves',
+    'loaf': 'loaves',
+    'half': 'halves',
+    'knife': 'knives',
+    'potato': 'potatoes',
+    'tomato': 'tomatoes',
+    'mango': 'mangoes',
+}
+_IRREGULAR_SINGULARS = {plural_: singular for singular, plural_ in IRREGULAR_PLURALS.items()}
+
+
+def plural(word: str) -> str:
+    """The English plural of one word, its first letter's case kept; unchanged if it ends in s or is not Latin."""
+    if not word or not _latin(word):
+        return word
+    lower = word.lower()
+    if lower in IRREGULAR_PLURALS:
+        found = IRREGULAR_PLURALS[lower]
+        return found.upper() if word.isupper() and len(word) > 1 else word[0] + found[1:]
+    if lower.endswith('s'):
+        return word
+    suffix = 'S' if word.isupper() and len(word) > 1 else 's'
+    if lower.endswith('y') and len(lower) > 1 and lower[-2] not in 'aeiou':
+        return word[:-1] + ('IE' if suffix == 'S' else 'ie') + suffix
+    if lower.endswith(('x', 'z', 'ch', 'sh')):
+        return word + ('E' if suffix == 'S' else 'e') + suffix
+    return word + suffix
+
+
+def singulars(word: str) -> list[str]:
+    """The singular forms an English plural `word` may have (none if it does not look like one)."""
+    if word.lower() in _IRREGULAR_SINGULARS:
+        return [_IRREGULAR_SINGULARS[word.lower()]]
+    if len(word) <= 3 or not word.endswith('s') or word.endswith(('ss', 'us', 'is')):
+        return []
+    forms = [word[:-1]]  # eggs, cherries -> cherrie (harmless)
+    if word.endswith('es') and word[:-2].endswith(('s', 'x', 'z', 'ch', 'sh', 'o')):
+        forms.append(word[:-2])  # tomatoes, peaches, boxes
+    if word.endswith('ies') and len(word) > 4:
+        forms.append(word[:-3] + 'y')  # raspberries
+    if word.endswith('ves'):
+        forms.append(word[:-3] + 'f')  # leaves, halves, loaves
+    return forms
+
+
+def line_name(name: str) -> str:
+    """The name as an ingredient line shows it: a plain sentence-case first word starts lower case."""
+    first, _, rest = name.partition(' ')
+    plain = first[:1].isupper() and first[1:] == first[1:].lower() and rest == rest.lower()
+    return first[0].lower() + name[1:] if plain else name
+
+
+def counted_name(name: str, plural_name: str | None, amount: float) -> str:
+    """The name after a count shown as `amount`: singular at 1 or less, else the stored plural or the rule's."""
+    if amount <= 1:
+        return line_name(name)
+    if plural_name is not None:
+        return plural_name
+    head, space, last = line_name(name).rpartition(' ')
+    return head + space + plural(last)
+
+
+def _latin(word: str) -> bool:
+    """Whether every letter of `word` is in the Latin script (an English rule has nothing to say otherwise)."""
+    letters = [ch for ch in word if ch.isalpha()]
+    return bool(letters) and all(unicodedata.name(ch, '').startswith('LATIN') for ch in letters)

@@ -108,3 +108,11 @@ def test_fixtures_are_never_edited():
 
 
 PINNED = {'v1.zip': '8dd5b30706af3f7a40e6f15391a76b299e72b7fcb49280b9aa0e5139dac8a70a'}
+
+
+def test_a_fixture_from_before_plurals_imports_every_plural_as_null(imported):
+    # v1 predates #124: no ingredient carries `plural_name`, so each reads its plural by rule.
+    client, _, _ = imported
+    ingredients = get(client, '/api/ingredients')
+    assert ingredients
+    assert {i['plural_name'] for i in ingredients} == {None}
