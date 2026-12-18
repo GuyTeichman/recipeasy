@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # backend/src/recipeasy/config.py -> repo root. Paths in settings are anchored here so running from
@@ -15,8 +15,16 @@ class Settings(BaseSettings):
 
     # Holds the SQLite database, photos, and import originals. Gitignored; never committed.
     data_dir: Path = REPO_ROOT / 'data'
+    # Only this machine can connect by default: Tailscale (or another proxy on the host) is the way in from the
+    # phone (docs/deploy.md). 0.0.0.0 is for the mkcert fallback, with TLS set below.
     host: str = '127.0.0.1'
     port: int = 8000
+    # The built web app (`npm run build`, or the release's web archive), served beside the API. Empty: API only.
+    web_dir: Path | None = REPO_ROOT / 'web' / 'dist'
+    # The mkcert fallback (docs/deploy.md): serve HTTPS directly with this certificate and key. Both or neither.
+    # Never in the repo: they live outside it, like the data dir.
+    tls_cert: Path | None = None
+    tls_key: Path | None = None
     # Where nightly backups go (#48): a folder on a second drive. Unset or empty: backups are off.
     backup_dir: Path | None = None
     # A backup folder on the same drive as the data is refused unless this is set (for tests, or a
@@ -32,12 +40,21 @@ class Settings(BaseSettings):
     def _anchor_relative_to_repo_root(cls, value: Path) -> Path:
         return value if value.is_absolute() else REPO_ROOT / value
 
-    @field_validator('backup_dir', 'offsite_repo', 'offsite_password_file', mode='before')
+    @field_validator(
+        'backup_dir', 'offsite_repo', 'offsite_password_file', 'web_dir', 'tls_cert', 'tls_key', mode='before'
+    )
     @classmethod
     def _empty_is_unset(cls, value: object) -> object:
         return None if isinstance(value, str) and not value.strip() else value
 
-    @field_validator('backup_dir')
+    @field_validator('backup_dir', 'web_dir', 'tls_cert', 'tls_key')
     @classmethod
-    def _anchor_backup_dir(cls, value: Path | None) -> Path | None:
+    def _anchor_optional_paths(cls, value: Path | None) -> Path | None:
         return value if value is None or value.is_absolute() else REPO_ROOT / value
+
+    @model_validator(mode='after')
+    def _tls_needs_both(self) -> 'Settings':
+        # Half a TLS setup would start on plain HTTP, and the phone would quietly lose its offline copy.
+        if (self.tls_cert is None) != (self.tls_key is None):
+            raise ValueError('set both RECIPEASY_TLS_CERT and RECIPEASY_TLS_KEY, or neither')
+        return self

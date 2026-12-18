@@ -27,7 +27,22 @@ jobs:
       - name: Tests
         working-directory: backend
         run: uv sync --locked && uv run pytest -q
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: web/.nvmrc
+      # The deploy artifact (#50): the built web app, which scripts/update.* on the home host download beside the
+      # tagged checkout, so the host needs no Node. Pulled by the host; nothing here reaches into the home network.
+      - name: Build the web app
+        working-directory: web
+        run: npm ci && npm test && npm run build
+      - name: Package the web app
+        run: |
+          archive="recipeasy-web-${GITHUB_REF_NAME}.tar.gz"
+          tar -czf "${archive}" -C web/dist .
+          sha256sum "${archive}" > "${archive}.sha256"
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "${GITHUB_REF_NAME}" --generate-notes --verify-tag
+        run: |
+          gh release create "${GITHUB_REF_NAME}" --generate-notes --verify-tag \
+            "recipeasy-web-${GITHUB_REF_NAME}.tar.gz" "recipeasy-web-${GITHUB_REF_NAME}.tar.gz.sha256"

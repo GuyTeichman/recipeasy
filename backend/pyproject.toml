@@ -34,6 +34,7 @@ dev = [
     "httpx>=0.29.0",
     "pytest>=9.2.0",
     "ruff>=0.17.7",
+    "trustme>=1.2.1",
 ]
 
 [tool.pytest.ini_options]
