@@ -192,6 +192,8 @@ class Recipe:
     tags: tuple[Tag, ...] = ()  # manual tags only; diet tags are derived, never stored
     created_at: str | None = None  # ISO 8601 UTC, set by the database
     updated_at: str | None = None
+    # Which state of the recipe this is: one more with each write to its own data (#106), 1 when new.
+    revision: int = 1
 
     def __post_init__(self) -> None:
         # Same rule as the schema: a yield quantity means nothing without its unit, and vice versa.

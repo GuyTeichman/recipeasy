@@ -12,7 +12,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validat
 
 from recipeasy import imports, photos
 from recipeasy.api.deps import Connection, DataDir
-from recipeasy.api.errors import CONFLICT, NOT_FOUND, TOO_LARGE, UNSUPPORTED
+from recipeasy.api.errors import CONFLICT, ID_TAKEN, NOT_FOUND, TOO_LARGE, UNSUPPORTED, ErrorMessage
 from recipeasy.domain.catalogue import ItemSize, RegionKey, Tag
 from recipeasy.domain.display import whole_servings
 from recipeasy.domain.errors import InvalidFieldError, NotFoundError
@@ -66,6 +66,20 @@ REGION_INFERRED = (
     '(cups, °F: US; grams, millilitres, °C: EU/UK); it stays null, still marked inferred, when they '
     'disagree or say nothing. A region sent with it is stored as sent'
 )
+# A recipe's revision (#106): 1 when created, one more with each write to its own data. Bounded like any INTEGER.
+REVISION_DESCRIPTION = (
+    "Which state of the recipe this is: 1 when created, one more with each write to the recipe's own data (a save, "
+    'its region, its photo, a step photo added, changed or removed). Not changed by edits elsewhere, such as an '
+    'ingredient or a sub-recipe. Send it back as `expected_revision` to save only if nothing changed meanwhile'
+)
+EXPECTED_REVISION = (
+    'Write only if the recipe is still at this revision; otherwise 409 `revision_changed`, with the recipe as it is '
+    'now, and nothing is written. Omitted, the write is unconditional'
+)
+Revision = Annotated[int, Field(ge=1, le=2**63 - 1)]
+ExpectedRevision = Annotated[Revision | None, Query(description=EXPECTED_REVISION)]
+# A lowercase uuid4, as `uuid.uuid4()` writes one: version 4, and the RFC 4122 variant.
+UUID4 = r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
 SERVINGS_LOW = 'How many it serves; alone it is one number ("Serves 8"), with `servings_high` a range'
 SERVINGS_HIGH = 'The high end of a range ("Serves 8-10"); needs `servings_low`, and is at least it'
 MEASURED_WEIGHT = (
@@ -459,6 +473,17 @@ def _portions(
     return tuple(portions)
 
 
+class RecipeCreate(RecipeIn):
+    """A new recipe (POST), optionally under an id the client minted."""
+
+    id: Annotated[str, Field(pattern=UUID4)] | None = Field(
+        default=None,
+        description='An id the client minted for it, a lowercase uuid4: a device saves a recipe away from the '
+        'server under it, so retrying a create whose answer was lost is refused (409 `id_taken`), never stored '
+        'twice. Omitted, the server mints one',
+    )
+
+
 class RecipeReplace(RecipeIn):
     """The full replacement for a stored recipe (PUT): every field is required.
 
@@ -485,6 +510,7 @@ class RecipeReplace(RecipeIn):
     lines: list[LineReplace]
     steps: list[StepReplace]
     tags: list[TagIn]
+    expected_revision: Revision | None = Field(default=None, description=EXPECTED_REVISION)
 
 
 class RecipeSummaryOut(BaseModel):
@@ -549,6 +575,7 @@ class RecipeOut(RecipeSummaryOut):
 
     source: str | None
     notes: str | None
+    revision: int = Field(description=REVISION_DESCRIPTION)
     lines: list[LineOut]
     steps: list[StepOut]
     warnings: list['ScalingFlagOut'] = Field(
@@ -568,6 +595,7 @@ class RecipeOut(RecipeSummaryOut):
             **dict(summary),
             source=recipe.source,
             notes=recipe.notes,
+            revision=recipe.revision,
             lines=[
                 LineOut(
                     id=line.id,
@@ -605,6 +633,23 @@ class RecipeOut(RecipeSummaryOut):
             ],
             warnings=[flag_out(flag) for flag in overuse_flags(recipe)],
         )
+
+
+class RevisionChangedOut(BaseModel):
+    """A 409 for a write that expected a revision the recipe no longer has: the recipe as it is now."""
+
+    detail: str
+    code: Literal['revision_changed']
+    current: RecipeOut = Field(description='The recipe as stored now, with its revision; nothing was written')
+
+
+# A route that takes `expected_revision`: its 409 is that, or (the full PUT) one of the usual conflicts.
+REVISION_CONFLICT = {
+    409: {
+        'model': RevisionChangedOut | ErrorMessage,
+        'description': '`revision_changed` (the recipe was saved since `expected_revision`), or another conflict',
+    }
+}
 
 
 class QuantityReadingOut(BaseModel):
@@ -716,10 +761,13 @@ def list_recipes(conn: Connection) -> list[RecipeSummaryOut]:
     return [RecipeSummaryOut.from_domain(r) for r in repo.list_recipes(conn)]
 
 
-@router.post('/recipes', status_code=201)
-def create_recipe(conn: Connection, body: RecipeIn) -> RecipeOut:
-    """Add a recipe; lines and steps get new ids, and each line's normalised quantity is computed."""
-    recipe, minted = body.to_domain(str(uuid.uuid4()))
+@router.post('/recipes', status_code=201, responses=ID_TAKEN)
+def create_recipe(conn: Connection, body: RecipeCreate) -> RecipeOut:
+    """Add a recipe; lines and steps get new ids, and each line's normalised quantity is computed.
+
+    The recipe takes the `id` the client proposed, if any; 409 `id_taken` if a recipe already has it.
+    """
+    recipe, minted = body.to_domain(body.id or str(uuid.uuid4()))
     return RecipeOut.from_domain(repo.create_recipe(conn, recipe, minted_ids=minted))
 
 
@@ -755,15 +803,18 @@ def get_scaled_recipe(
     return ScaledRecipeOut.from_domain(tree)
 
 
-@router.put('/recipes/{recipe_id}', responses=NOT_FOUND | CONFLICT)
+@router.put('/recipes/{recipe_id}', responses=NOT_FOUND | REVISION_CONFLICT)
 def update_recipe(conn: Connection, data_dir: DataDir, recipe_id: str, body: RecipeReplace) -> RecipeOut:
     """Replace a recipe with the full body. A step kept by its id keeps its photos; a step left out loses them.
 
     409 if a sub-recipe would make it contain itself, or if another recipe takes an amount of it that
-    its new yield cannot be converted to.
+    its new yield cannot be converted to. With `expected_revision`, 409 `revision_changed` if the recipe was
+    saved since, checked before anything else about the body.
     """
+    # A stale edit hears that first: fixing the body of an edit that would then conflict is wasted work.
+    repo.check_revision(conn, recipe_id, body.expected_revision)
     recipe, minted = body.to_domain(recipe_id)
-    saved = repo.update_recipe(conn, recipe, minted_ids=minted)
+    saved = repo.update_recipe(conn, recipe, minted_ids=minted, expected_revision=body.expected_revision)
     for stored in saved.removed_photos:  # the photos of steps left out, only now that the edit has committed
         photos.remove(data_dir, stored)
     return RecipeOut.from_domain(saved.recipe)
@@ -777,15 +828,18 @@ class RegionIn(BaseModel):
     region: RegionKey = Field(description="'us', or 'eu' (EU and UK)")
 
 
-@router.put('/recipes/{recipe_id}/region', responses=NOT_FOUND | CONFLICT)
-def set_recipe_region(conn: Connection, recipe_id: str, body: RegionIn) -> RecipeOut:
+@router.put('/recipes/{recipe_id}/region', responses=NOT_FOUND | REVISION_CONFLICT)
+def set_recipe_region(
+    conn: Connection, recipe_id: str, body: RegionIn, expected_revision: ExpectedRevision = None
+) -> RecipeOut:
     """Set a recipe's region by hand (`region_inferred` false), and weigh its counted items in it again.
 
     Everything else is kept as stored. Confirming an inferred region is setting it to the same one.
     """
     stored = repo.get_recipe(conn, recipe_id)
     recipe = replace(stored, region=body.region, region_inferred=False)
-    return RecipeOut.from_domain(repo.update_recipe(conn, recipe, minted_ids=()).recipe)
+    saved = repo.update_recipe(conn, recipe, minted_ids=(), expected_revision=expected_revision)
+    return RecipeOut.from_domain(saved.recipe)
 
 
 @router.delete('/recipes/{recipe_id}', status_code=204, responses=NOT_FOUND | CONFLICT)
@@ -836,11 +890,13 @@ def _serve(data_dir: Path, stored: str | None, missing: str) -> FileResponse:
 
 @router.put(
     '/recipes/{recipe_id}/photo',
-    responses=NOT_FOUND | TOO_LARGE | UNSUPPORTED,
+    responses=NOT_FOUND | REVISION_CONFLICT | TOO_LARGE | UNSUPPORTED,
     # Refuses a larger body from its Content-Length, or while it streams in, before it is stored anywhere.
     max_body_size=photos.MAX_PHOTO_BYTES + _MULTIPART_OVERHEAD,
 )
-def put_recipe_photo(conn: Connection, data_dir: DataDir, recipe_id: str, file: PhotoFile) -> RecipeOut:
+def put_recipe_photo(
+    conn: Connection, data_dir: DataDir, recipe_id: str, file: PhotoFile, expected_revision: ExpectedRevision = None
+) -> RecipeOut:
     """Upload or replace a recipe's photo.
 
     The type is read from the content, not the file name. The image is stored upright, at most 2048 px on
@@ -848,9 +904,10 @@ def put_recipe_photo(conn: Connection, data_dir: DataDir, recipe_id: str, file: 
     large, 415 if not a JPEG, PNG or WebP image.
     """
     repo.get_photo(conn, recipe_id)  # an unknown recipe is a cheap 404, before the image is examined
+    repo.check_revision(conn, recipe_id, expected_revision)  # and a stale one a cheap 409
     stored = _store_upload(data_dir, file)
     try:
-        previous = repo.set_photo(conn, recipe_id, stored)
+        previous = repo.set_photo(conn, recipe_id, stored, expected_revision=expected_revision)
     except BaseException:
         photos.remove(data_dir, stored)  # the database never pointed at it: no orphan
         raise
@@ -865,10 +922,12 @@ def get_recipe_photo(conn: Connection, data_dir: DataDir, recipe_id: str) -> Fil
     return _serve(data_dir, repo.get_photo(conn, recipe_id), f'recipe {recipe_id} has no photo')
 
 
-@router.delete('/recipes/{recipe_id}/photo', status_code=204, responses=NOT_FOUND)
-def delete_recipe_photo(conn: Connection, data_dir: DataDir, recipe_id: str) -> Response:
-    """Remove a recipe's photo; 204 also when it had none."""
-    previous = repo.set_photo(conn, recipe_id, None)
+@router.delete('/recipes/{recipe_id}/photo', status_code=204, responses=NOT_FOUND | REVISION_CONFLICT)
+def delete_recipe_photo(
+    conn: Connection, data_dir: DataDir, recipe_id: str, expected_revision: ExpectedRevision = None
+) -> Response:
+    """Remove a recipe's photo; 204 also when it had none, which writes nothing (the revision stays)."""
+    previous = repo.set_photo(conn, recipe_id, None, expected_revision=expected_revision)
     if previous is not None:
         photos.remove(data_dir, previous)  # only now that the change has committed
     return Response(status_code=204)
@@ -895,7 +954,7 @@ _STEP_PHOTO = '/recipes/{recipe_id}/steps/{step_id}/photos/{photo_id}'
 @router.post(
     '/recipes/{recipe_id}/steps/{step_id}/photos',
     status_code=201,
-    responses=NOT_FOUND | CONFLICT | TOO_LARGE | UNSUPPORTED,
+    responses=NOT_FOUND | REVISION_CONFLICT | TOO_LARGE | UNSUPPORTED,
     max_body_size=photos.MAX_PHOTO_BYTES + _MULTIPART_OVERHEAD,
 )
 def add_step_photo(
@@ -905,6 +964,7 @@ def add_step_photo(
     step_id: str,
     file: PhotoFile,
     caption: Annotated[str | None, Form(max_length=MAX_CAPTION, description='Optional; blank means none')] = None,
+    expected_revision: ExpectedRevision = None,
 ) -> RecipeOut:
     """Add a photo after a step's others, as a recipe photo is stored (upright, at most 2048 px, metadata stripped).
 
@@ -912,9 +972,11 @@ def add_step_photo(
     PNG or WebP image.
     """
     repo.check_step_photo_room(conn, recipe_id, step_id)  # cheap 404/409, before the image is examined
+    repo.check_revision(conn, recipe_id, expected_revision)
     stored = _store_upload(data_dir, file)
     try:
-        repo.add_step_photo(conn, recipe_id, step_id, StepPhoto(str(uuid.uuid4()), stored, caption))
+        photo = StepPhoto(str(uuid.uuid4()), stored, caption)
+        repo.add_step_photo(conn, recipe_id, step_id, photo, expected_revision=expected_revision)
     except BaseException:
         photos.remove(data_dir, stored)  # the database never pointed at it: no orphan
         raise
@@ -928,8 +990,15 @@ def get_step_photo(conn: Connection, data_dir: DataDir, recipe_id: str, step_id:
     return _serve(data_dir, stored, f'step photo {photo_id} has no file')
 
 
-@router.patch(_STEP_PHOTO, responses=NOT_FOUND)
-def update_step_photo(conn: Connection, recipe_id: str, step_id: str, photo_id: str, body: StepPhotoPatch) -> RecipeOut:
+@router.patch(_STEP_PHOTO, responses=NOT_FOUND | REVISION_CONFLICT)
+def update_step_photo(
+    conn: Connection,
+    recipe_id: str,
+    step_id: str,
+    photo_id: str,
+    body: StepPhotoPatch,
+    expected_revision: ExpectedRevision = None,
+) -> RecipeOut:
     """Change a step photo's caption and/or move it to `position`, shifting the step's other photos.
 
     422 on `position` if it is past the last photo.
@@ -939,13 +1008,20 @@ def update_step_photo(conn: Connection, recipe_id: str, step_id: str, photo_id: 
         changes['caption'] = body.caption
     if body.position is not None:
         changes['position'] = body.position
-    repo.update_step_photo(conn, recipe_id, step_id, photo_id, **changes)
+    repo.update_step_photo(conn, recipe_id, step_id, photo_id, expected_revision=expected_revision, **changes)
     return RecipeOut.from_domain(repo.get_recipe(conn, recipe_id))
 
 
-@router.delete(_STEP_PHOTO, status_code=204, responses=NOT_FOUND)
-def delete_step_photo(conn: Connection, data_dir: DataDir, recipe_id: str, step_id: str, photo_id: str) -> Response:
+@router.delete(_STEP_PHOTO, status_code=204, responses=NOT_FOUND | REVISION_CONFLICT)
+def delete_step_photo(
+    conn: Connection,
+    data_dir: DataDir,
+    recipe_id: str,
+    step_id: str,
+    photo_id: str,
+    expected_revision: ExpectedRevision = None,
+) -> Response:
     """Remove a step photo and its file; the step's later photos move up one place."""
-    stored = repo.delete_step_photo(conn, recipe_id, step_id, photo_id)
+    stored = repo.delete_step_photo(conn, recipe_id, step_id, photo_id, expected_revision=expected_revision)
     photos.remove(data_dir, stored)  # only now that the delete has committed
     return Response(status_code=204)

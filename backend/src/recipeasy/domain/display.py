@@ -442,7 +442,9 @@ def _spoon(millilitres: float | None) -> DisplayQuantity | None:
         return None
     teaspoons = millilitres / _TSP.factor
     best = min(_SPOONS, key=lambda c: abs(float(c) - teaspoons))
-    if abs(float(best) - teaspoons) > SPOON_TOLERANCE * teaspoons:
+    # The tolerance is inclusive; the small slack keeps an amount exactly on it (⅝ tsp, reached through a density)
+    # from missing by a float error.
+    if abs(float(best) - teaspoons) > SPOON_TOLERANCE * teaspoons * (1 + 1e-9):
         return None
     if best == 3:
         return _make(1.0, _TBSP, _fraction_text, None, value=Fraction(1))
