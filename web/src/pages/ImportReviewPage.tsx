@@ -1,0 +1,491 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router';
+import {
+  discardImport,
+  getGetImportQueryKey,
+  getListImportsQueryKey,
+  saveImport,
+  useGetImport,
+  useGetImportText,
+  useListIngredients,
+  useListUnits,
+} from '../api/generated/recipeasy';
+import type { ImportJobOut, RecipeReplace, UnitOut } from '../api/generated/recipeasy.schemas';
+import {
+  activeMarks,
+  type ImportedLine,
+  externalLink,
+  markLabel,
+  markText,
+  reviewErrors,
+  reviewFromImport,
+  tied,
+} from '../import-review/review';
+import { type LineDraft, type LineItem, type RecipeDraft, sentence } from '../recipe-form/draft';
+import { createFailure } from '../recipe-form/createFailure';
+import type { Catalogue } from '../recipe-form/IngredientPicker';
+import { readQuantity } from '../recipe-form/readQuantity';
+import { type FieldNote, RecipeForm } from '../recipe-form/RecipeForm';
+import { useCatalogue } from '../recipe-form/useCatalogue';
+import { useUnsavedChangesWarning } from '../recipe-form/useUnsavedChangesWarning';
+import type { SavedState } from './RecipeViewPage';
+
+export const DISCARD_IMPORT_QUESTION =
+  'Discard this import? Its draft and its original will be deleted, and nothing is saved.';
+
+const NO_UNITS: UnitOut[] = [];
+
+/** /imports/:importId: the draft in the recipe form, beside the original; save it as a recipe or discard it. */
+export function ImportReviewPage() {
+  const { importId = '' } = useParams();
+  const job = useGetImport(importId);
+  const ingredients = useListIngredients();
+  const units = useListUnits({ query: { staleTime: Infinity } });
+  // Matches and candidates carry only an id; the catalogue names them, as it is now.
+  const names = useMemo(
+    () => new Map((ingredients.data ?? []).map((i) => [i.id, i.name])),
+    [ingredients.data],
+  );
+
+  if (job.isError) {
+    return job.error.status === 404 ? (
+      <>
+        <h1>Import not found</h1>
+        <p>
+          <Link to="/imports">All imports</Link>
+        </p>
+      </>
+    ) : (
+      <p role="alert" className="error">
+        Could not load the import. Check that the server is running, then reload.
+      </p>
+    );
+  }
+  if (ingredients.isError) {
+    return (
+      <p role="alert" className="error">
+        Could not load the ingredients to match against. Check that the server is running, then
+        reload.
+      </p>
+    );
+  }
+  if (job.isPending || ingredients.isPending || units.isPending) {
+    return <p role="status">Loading import…</p>;
+  }
+  if (job.data.status === 'saved') {
+    return (
+      <>
+        <p className="back">
+          <Link to="/imports">All imports</Link>
+        </p>
+        <h1>Import saved</h1>
+        <p>
+          This import has been saved as a recipe.{' '}
+          {job.data.recipe_id && <Link to={`/recipes/${job.data.recipe_id}`}>Open the recipe</Link>}
+        </p>
+      </>
+    );
+  }
+  return (
+    <ImportReview
+      // Another import's review starts afresh.
+      key={importId}
+      job={job.data}
+      names={names}
+      units={units.data ?? NO_UNITS}
+      unitsFailed={units.isError}
+    />
+  );
+}
+
+function ImportReview({
+  job,
+  names,
+  units,
+  unitsFailed,
+}: {
+  job: ImportJobOut;
+  names: ReadonlyMap<string, string>;
+  units: readonly UnitOut[];
+  unitsFailed: boolean;
+}) {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const catalogue = useCatalogue();
+  // Built once: the form keeps its own draft, and lines are known by the keys made here.
+  const [{ draft: initial, review }] = useState(() => reviewFromImport(job.draft, names));
+  const [current, setCurrent] = useState<RecipeDraft>(initial);
+  const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
+  const [dirty, setDirty] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
+  const [discardError, setDiscardError] = useState<string | null>(null);
+  const allowLeaving = useUnsavedChangesWarning(dirty);
+
+  const active = activeMarks(review.marks, initial, current, checked);
+  const notes: Record<string, FieldNote> = {};
+  for (const [path, level] of Object.entries(active)) {
+    const [section, key = ''] = path.split('.');
+    const nameUnsure = section === 'lines' && (review.lines[key]?.nameUnsure ?? false);
+    notes[path] = {
+      text: markText(path, level, nameUnsure),
+      action: (
+        <button
+          type="button"
+          className="link-button"
+          aria-label={`Mark ${markLabel(path, current)} as checked`}
+          onClick={() => {
+            setChecked((was) => new Set([...was, path]));
+            // The button goes with its note: focus moves to the input the note was about.
+            focusInput(path);
+          }}
+        >
+          Mark as checked
+        </button>
+      ),
+    };
+  }
+  // The region the import inferred, while it stands: say what it was inferred from.
+  if (
+    initial.regionInferred &&
+    current.region === initial.region &&
+    current.regionInferred &&
+    review.regionClues.length > 0
+  ) {
+    notes.region = { text: `Inferred by the import from: ${review.regionClues.join(', ')}.` };
+  }
+
+  const onSubmit = async (body: RecipeReplace) => {
+    let saved;
+    try {
+      saved = await saveImport(job.id, body);
+    } catch (error) {
+      // Saved already (another tab): show that, rather than a form that can no longer save.
+      if ((error as { status?: number }).status === 409) {
+        void queryClient.invalidateQueries({ queryKey: getGetImportQueryKey(job.id) });
+      }
+      throw error;
+    }
+    allowLeaving();
+    const state: SavedState = {
+      recipeId: saved.id,
+      overused: saved.warnings.filter((flag) => flag.reason === 'portion_overused'),
+    };
+    // Leave first: refreshed now, this import would read as saved and replace the page mid-way.
+    navigate(`/recipes/${saved.id}`, { state });
+    void queryClient.invalidateQueries();
+  };
+
+  const discard = async () => {
+    if (!window.confirm(DISCARD_IMPORT_QUESTION)) return;
+    setDiscarding(true);
+    setDiscardError(null);
+    try {
+      await discardImport(job.id);
+    } catch (error) {
+      // Already gone is what was asked for; anything else leaves the import as it was.
+      if ((error as { status?: number }).status !== 404) {
+        const detail = (error as { info?: { detail?: unknown } }).info?.detail;
+        setDiscardError(
+          typeof detail === 'string'
+            ? `Could not discard it: ${sentence(detail)}`
+            : 'Could not discard the import. Check that the server is running, then try again.',
+        );
+        setDiscarding(false);
+        return;
+      }
+    }
+    await queryClient.invalidateQueries({ queryKey: getListImportsQueryKey() });
+    allowLeaving();
+    navigate('/imports');
+  };
+
+  const image = externalLink(job.draft?.image_url);
+  return (
+    <>
+      <p className="back">
+        <Link to="/imports">All imports</Link>
+      </p>
+      <h1>Review the import</h1>
+      <Duplicates job={job} />
+      {job.draft_problem && <p className="save-notice">{sentence(job.draft_problem)}</p>}
+      {job.draft_raw !== null && (
+        <details className="raw-draft">
+          <summary>What was read, which could not be used</summary>
+          <pre className="original-text">{job.draft_raw}</pre>
+        </details>
+      )}
+      {unitsFailed && (
+        <p role="alert" className="inline-error">
+          Could not load the list of units: type units by hand, or reload to try again.
+        </p>
+      )}
+      <div className="import-review">
+        <Original job={job} image={image} />
+        <div className="import-form">
+          <RecipeForm
+            initial={initial}
+            units={units}
+            catalogue={catalogue}
+            readQuantity={readQuantity}
+            onSubmit={onSubmit}
+            submitLabel="Save recipe"
+            onDirtyChange={setDirty}
+            onDraftChange={setCurrent}
+            fieldNotes={notes}
+            validate={(draft) => reviewErrors(activeMarks(review.marks, initial, draft, checked))}
+            lineHint={(line, choose) => {
+              const imported = review.lines[line.key];
+              return imported ? (
+                <LineMatch line={line} imported={imported} choose={choose} catalogue={catalogue} />
+              ) : null;
+            }}
+            cancel={
+              <button type="button" disabled={discarding} onClick={() => void discard()}>
+                {discarding ? 'Discarding…' : 'Discard import'}
+              </button>
+            }
+          />
+          {discardError && (
+            <p role="alert" className="inline-error">
+              {discardError}
+            </p>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
+
+/** Focus the input a form path names (the recipe form's ids), or the button beside a picked item. */
+function focusInput(path: string) {
+  const element = document.getElementById(`f-${path.replace(/\./g, '-')}`);
+  const target = element?.matches('input, select, textarea')
+    ? element
+    : element?.parentElement?.querySelector<HTMLElement>('button, input');
+  target?.focus();
+}
+
+/** Other imports of the same original or page: flagged, never refused. */
+function Duplicates({ job }: { job: ImportJobOut }) {
+  if (job.duplicates.length === 0) return null;
+  return (
+    <div className="save-notice">
+      <p>Also imported as:</p>
+      <ul>
+        {job.duplicates.map((other) => (
+          <li key={other.id}>
+            {other.status === 'saved' && other.recipe_id ? (
+              <Link to={`/recipes/${other.recipe_id}`}>the recipe it was saved as</Link>
+            ) : (
+              <Link to={`/imports/${other.id}`}>another import waiting for review</Link>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/**
+ * The original beside the form: a page's readable text or typed text as plain text, a photo, or a
+ * PDF to download. Never the page's markup, and nothing that would contact another site.
+ */
+function Original({ job, image }: { job: ImportJobOut; image: ReturnType<typeof externalLink> }) {
+  const isText = job.media_type !== 'application/pdf' && !job.media_type.startsWith('image/');
+  const text = useGetImportText(job.id, { query: { enabled: isText, staleTime: Infinity } });
+  const page = externalLink(job.final_url ?? job.source_url);
+  return (
+    <section className="original" aria-labelledby="original-heading">
+      <h2 id="original-heading">Original</h2>
+      {page && (
+        <p>
+          From{' '}
+          <a href={page.href} target="_blank" rel="noopener noreferrer">
+            {page.host}
+          </a>
+        </p>
+      )}
+      {job.original_name && <p className="muted">{job.original_name}</p>}
+      {isText ? (
+        text.isPending ? (
+          <p role="status">Loading the original…</p>
+        ) : text.isError ? (
+          <p role="alert" className="error">
+            Could not load the original’s text.
+          </p>
+        ) : (
+          <pre className="original-text" tabIndex={0} aria-label="The original’s text">
+            {text.data}
+          </pre>
+        )
+      ) : job.media_type === 'application/pdf' ? (
+        <p>
+          <a href={job.original_url} download>
+            Download the PDF
+          </a>
+        </p>
+      ) : (
+        <img className="original-photo" src={job.original_url} alt="The original photo" />
+      )}
+      {image && (
+        <p className="muted small">
+          The page’s picture is at{' '}
+          <a href={image.href} target="_blank" rel="noopener noreferrer">
+            {image.host}
+          </a>
+          . It is not shown here, so reviewing never contacts that site.
+        </p>
+      )}
+    </section>
+  );
+}
+
+/**
+ * An imported line's match: the line as written, what it matched, and while nothing is picked, the
+ * candidates to pick with one tap and the new ingredient it proposes, created only on request.
+ */
+function LineMatch({
+  line,
+  imported,
+  choose,
+  catalogue,
+}: {
+  line: LineDraft;
+  imported: ImportedLine;
+  choose: (item: LineItem) => void;
+  catalogue: Catalogue;
+}) {
+  const name = imported.name ?? imported.text;
+  // A candidate's button goes once it is picked: focus moves to what the line now says.
+  const status = useRef<HTMLParagraphElement>(null);
+  const pickedHere = useRef(false);
+  useEffect(() => {
+    if (!pickedHere.current || line.item === null) return;
+    pickedHere.current = false;
+    status.current?.focus();
+  });
+  const pick = (item: LineItem) => {
+    pickedHere.current = true;
+    choose(item);
+  };
+  return (
+    <div className="line-match">
+      <p>
+        <span className="muted">As written: </span>
+        <span className="as-written">{imported.text}</span>
+      </p>
+      {line.item === null ? (
+        <>
+          {imported.unparsed ? (
+            <p>Not read: fill in the amount and the ingredient from the line as written.</p>
+          ) : imported.candidates.length === 0 ? (
+            <p className="muted">No ingredient in the catalogue by that name, or one like it.</p>
+          ) : tied(imported.candidates) ? (
+            <p>
+              “{name}” matches each of these equally once spelling is set aside (case, accents,
+              punctuation, plurals, or words such as “chopped” or “large”), so none was picked for
+              you:
+            </p>
+          ) : (
+            <p>No ingredient by that name. Similar ones, most alike first:</p>
+          )}
+          {imported.candidates.length > 0 && (
+            <ul className="candidates" aria-label={`Ingredients for “${name}”`}>
+              {imported.candidates.map((candidate) => (
+                <li key={candidate.id}>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      pick({ kind: 'ingredient', id: candidate.id, name: candidate.name })
+                    }
+                  >
+                    {candidate.name}
+                    {candidate.score < 1 && (
+                      <span className="muted"> · {Math.floor(candidate.score * 100)}% alike</span>
+                    )}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {imported.newIngredientName !== null && (
+            <NewIngredient
+              lineKey={line.key}
+              proposed={imported.newIngredientName}
+              catalogue={catalogue}
+              choose={pick}
+            />
+          )}
+        </>
+      ) : line.item.kind === 'ingredient' && line.item.id === imported.matchedId ? (
+        <p className="muted">Matched by the import.</p>
+      ) : (
+        <p ref={status} tabIndex={-1} className="muted">
+          Picked by you.
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** The ingredient the import proposes, by a name the cook may change; created only when asked. */
+function NewIngredient({
+  lineKey,
+  proposed,
+  catalogue,
+  choose,
+}: {
+  lineKey: string;
+  proposed: string;
+  catalogue: Catalogue;
+  choose: (item: LineItem) => void;
+}) {
+  const [name, setName] = useState(proposed);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const id = `new-ingredient-${lineKey}`;
+
+  const create = async () => {
+    if (name.trim() === '') return;
+    setBusy(true);
+    setError(null);
+    try {
+      choose(await catalogue.createIngredient(name.trim()));
+    } catch (failure) {
+      setError(createFailure(failure));
+      setBusy(false);
+    }
+  };
+  // Enter here creates the ingredient; it must not submit the whole recipe.
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    void create();
+  };
+
+  return (
+    <div className="new-ingredient">
+      <label htmlFor={id}>Or create a new ingredient</label>
+      <span className="inline-inputs">
+        <input
+          id={id}
+          type="text"
+          value={name}
+          aria-invalid={error !== null || undefined}
+          aria-describedby={error !== null ? `${id}-error` : undefined}
+          onChange={(event) => setName(event.target.value)}
+          onKeyDown={onKeyDown}
+        />
+        <button type="button" disabled={busy || name.trim() === ''} onClick={() => void create()}>
+          {busy ? 'Creating…' : 'Create'}
+        </button>
+      </span>
+      {error && (
+        <span id={`${id}-error`} role="alert" className="field-error">
+          {error}
+        </span>
+      )}
+    </div>
+  );
+}

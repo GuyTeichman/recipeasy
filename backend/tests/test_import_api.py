@@ -327,6 +327,22 @@ def test_the_list_holds_jobs_in_review_newest_first_with_a_title(client):
     assert all(job['created_at'] for job in listed)
 
 
+def test_the_list_counts_each_jobs_duplicates(app, client):
+    # Two copies of one text, a page fetched twice under two typed URLs, and one text of its own.
+    first = import_text(client, 'abc')
+    second = import_text(client, 'abc')
+    by_url = client.post('/api/imports/url', json={'url': 'http://example.com/r'}).json()
+    app.state.fetch_page = fake_fetch(
+        handler=lambda request: httpx.Response(
+            200, headers={'content-type': 'text/html'}, stream=httpx.ByteStream(b'<p>new</p>')
+        )
+    )
+    again = client.post('/api/imports/url', json={'url': 'https://example.com/recipe'}).json()
+    alone = import_text(client, 'abd')
+    counts = {job['id']: job['duplicates'] for job in client.get('/api/imports').json()}
+    assert counts == {first['id']: 1, second['id']: 1, by_url['id']: 1, again['id']: 1, alone['id']: 0}
+
+
 def test_an_unknown_job_is_404(client):
     missing = str(uuid.uuid4())
     assert client.get(f'/api/imports/{missing}').status_code == 404

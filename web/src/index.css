@@ -1969,3 +1969,138 @@ h3 {
   margin: 0;
   font-size: 0.8125rem;
 }
+
+/* ---- import ---- */
+
+.small {
+  font-size: 0.875rem;
+}
+
+.import-start {
+  margin-bottom: 1.5rem;
+}
+
+.import-list ul {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0;
+  list-style: none;
+}
+
+.import-list .flag {
+  margin-left: 0.5rem;
+}
+
+/* A field the import is unsure of, or something to know about it (where a region came from). */
+.review-note {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.5rem;
+  align-items: center;
+  margin: 0.25rem 0 0.5rem;
+  padding: 0.25rem 0.5rem;
+  border-left: 4px solid var(--flag-border);
+  border-radius: 0.25rem;
+  font-size: 0.875rem;
+  color: var(--flag-ink);
+  background: var(--flag-bg);
+}
+
+.recipe-form .review-note .link-button {
+  min-height: 2.25rem;
+  color: var(--flag-ink);
+}
+
+/* A narrow input with a note under it widens, so the note reads as lines, not a word a line. */
+.field:has(> .narrow):has(> .review-note) {
+  flex-basis: 16rem;
+}
+
+.import-review {
+  display: grid;
+  gap: 1rem 2rem;
+}
+
+.original {
+  min-width: 0;
+  padding: 0.25rem 1rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--card);
+}
+
+/* Imported text is shown as text: wrapped as written, scrolled within its box. */
+.original-text {
+  max-height: 40vh;
+  margin: 0;
+  overflow: auto;
+  font: inherit;
+  font-size: 0.9375rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.original-photo {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+@media (min-width: 64rem) {
+  .page:has(.import-review) {
+    max-width: 90rem;
+  }
+
+  .import-review {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    align-items: start;
+  }
+
+  .original {
+    position: sticky;
+    top: 1rem;
+  }
+
+  .original-text {
+    max-height: calc(100dvh - 12rem);
+  }
+}
+
+.line-match {
+  margin: 0.25rem 0 0.5rem;
+  font-size: 0.875rem;
+}
+
+.line-match p {
+  margin: 0.25rem 0;
+}
+
+.as-written {
+  overflow-wrap: anywhere;
+  font-style: italic;
+}
+
+.candidates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.25rem 0 0.5rem;
+  padding: 0;
+  list-style: none;
+}
+
+.new-ingredient {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  max-width: 28rem;
+}
+
+.new-ingredient label {
+  font-weight: 600;
+}
+
+.raw-draft {
+  margin: 0 0 1rem;
+}

@@ -77,8 +77,24 @@ export interface RecipeFormProps {
     label: string,
     onChange: (variantId: string | undefined) => void,
   ) => ReactNode;
-  /** Extra words under a line, such as "scaled ×1.5 in this variant". */
-  lineHint?: (line: LineDraft) => ReactNode;
+  /**
+   * Extra words under a line, such as "scaled ×1.5 in this variant"; `choose` picks what the line
+   * uses, as its ingredient picker would (an import's review offers its candidates this way).
+   */
+  lineHint?: (line: LineDraft, choose: (item: LineItem) => void) => ReactNode;
+  /**
+   * A note on an input, by error path ("title", "lines.<key>.unit", "lines.<key>" for the whole
+   * line, "region"): shown under it and read with it, such as how sure an import is of the value.
+   */
+  fieldNotes?: Readonly<Record<string, FieldNote>>;
+  /** Checks of the page's own, run with the form's on submit; their errors also stop the save. */
+  validate?: (draft: RecipeDraft) => FieldErrors;
+}
+
+/** A note on an input: words that describe it, and a control to act on the note. */
+export interface FieldNote {
+  text: ReactNode;
+  action?: ReactNode;
 }
 
 const SIZE_LABELS: Record<ItemSize, string> = {
@@ -166,6 +182,8 @@ export function RecipeForm({
   canMove,
   subRecipeVariant,
   lineHint,
+  fieldNotes = {},
+  validate,
 }: RecipeFormProps) {
   const [draft, setDraft] = useState(initial);
   const [errors, setErrors] = useState<FieldErrors>({});
@@ -178,6 +196,22 @@ export function RecipeForm({
 
   useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
   useEffect(() => onDraftChange?.(draft), [draft, onDraftChange]);
+
+  // An error about a noted input goes with its note: a page's check ("not read: fill it in, or
+  // mark it checked") is answered once the note is gone, so it no longer stands until the next save.
+  const noteKeys = Object.keys(fieldNotes).join('\n');
+  const shownNotes = useRef(noteKeys);
+  useEffect(() => {
+    const now = new Set(noteKeys.split('\n'));
+    const gone = shownNotes.current.split('\n').filter((path) => path !== '' && !now.has(path));
+    shownNotes.current = noteKeys;
+    if (gone.length === 0) return;
+    setErrors((current) =>
+      gone.some((path) => path in current)
+        ? Object.fromEntries(Object.entries(current).filter(([path]) => !gone.includes(path)))
+        : current,
+    );
+  }, [noteKeys]);
 
   // After a move the moved item's button keeps focus; after a failed save the first error gets it.
   useEffect(() => {
@@ -231,19 +265,37 @@ export function RecipeForm({
         : inputId(`${section}.${neighbour.key}.${FIRST_FIELD[section]}`);
   };
 
+  /** The ids that describe an input: its error, then its note. */
+  const describedBy = (path: string) =>
+    [path in errors && `${inputId(path)}-error`, path in fieldNotes && `${inputId(path)}-note`]
+      .filter(Boolean)
+      .join(' ') || undefined;
   const field = (path: string) => ({
     id: inputId(path),
     ...(readOnlyFields?.has(path) && { readOnly: true }),
     'aria-invalid': path in errors || undefined,
-    'aria-describedby': path in errors ? `${inputId(path)}-error` : undefined,
+    'aria-describedby': describedBy(path),
   });
-  const describedBy = (path: string) => (path in errors ? `${inputId(path)}-error` : undefined);
-  const errorFor = (path: string) =>
-    errors[path] ? (
-      <span id={`${inputId(path)}-error`} className="field-error">
-        {errors[path]}
-      </span>
-    ) : null;
+  const noteFor = (path: string) => {
+    const note = fieldNotes[path];
+    return note === undefined ? null : (
+      <div className="review-note">
+        <span id={`${inputId(path)}-note`}>{note.text}</span>
+        {note.action}
+      </div>
+    );
+  };
+  /** Under an input: its error, then its note. */
+  const errorFor = (path: string) => (
+    <>
+      {errors[path] && (
+        <span id={`${inputId(path)}-error`} className="field-error">
+          {errors[path]}
+        </span>
+      )}
+      {noteFor(path)}
+    </>
+  );
 
   const text = (path: string, name: keyof RecipeDraft, label: string, props: object = {}) => (
     <div className="field">
@@ -281,6 +333,30 @@ export function RecipeForm({
       `tags.${key}`,
     );
 
+  /** Pick what a line uses, from its picker or from the page (`lineHint`). */
+  const chooseItem = (line: LineDraft, item: LineItem) =>
+    updateLine(
+      line.key,
+      {
+        item: pickedItem(line.item, item),
+        itemSize: item.kind === 'ingredient' ? line.itemSize : null,
+        // A known quantity was read for the other kind of line (a sub-recipe line refuses ranges),
+        // so the server reads the text afresh.
+        known: item.kind === line.item?.kind ? line.known : undefined,
+        // "× the recipe" means nothing for an ingredient. A recipe picked with no unit keeps none:
+        // the server stores a bare number as a multiple, and refuses text naming a unit ("400 g")
+        // rather than guess, which a "×" set here would hide.
+        unit:
+          item.kind === 'ingredient' && line.unit !== null && isMultiple(line.unit)
+            ? null
+            : line.unit,
+      },
+      'item',
+      'item_size',
+      'unit',
+      'quantity_text', // a range may be fine on an ingredient line, not on a recipe one
+    );
+
   const move = (section: 'lines' | 'steps', index: number, delta: number, key: string) => {
     const items = draft[section] as { key: string }[];
     // Errors follow their item by key; only "uses a later step", which a move may fix, is cleared.
@@ -301,7 +377,8 @@ export function RecipeForm({
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    const found = validateDraft(draft);
+    // The form's own message wins on an input both check.
+    const found = { ...validate?.(draft), ...validateDraft(draft) };
     setErrors(found);
     if (Object.keys(found).length > 0) {
       focusTarget.current = 'first-error';
@@ -471,6 +548,8 @@ export function RecipeForm({
           draft={draft}
           disabled={readOnlyFields?.has('region') ?? false}
           onChange={(choice) => update(chooseRegion(draft, initial, choice), 'region')}
+          note={noteFor('region')}
+          describedBy={describedBy('region')}
         />
         {weighNudge && (
           // A weight lets other recipes take this one by amount ("400 g"), which a counted yield cannot give.
@@ -512,9 +591,7 @@ export function RecipeForm({
                       value={line.unit}
                       allowMultiple={line.item?.kind === 'recipe'}
                       invalid={`${path}.unit` in errors}
-                      describedBy={
-                        `${path}.unit` in errors ? `${inputId(`${path}.unit`)}-error` : undefined
-                      }
+                      describedBy={describedBy(`${path}.unit`)}
                       onChange={(unit) => updateLine(line.key, { unit }, 'unit')}
                     />
                   </div>
@@ -529,35 +606,8 @@ export function RecipeForm({
                       value={line.item}
                       catalogue={catalogue}
                       invalid={`${path}.item` in errors}
-                      describedBy={
-                        `${path}.item` in errors ? `${inputId(`${path}.item`)}-error` : undefined
-                      }
-                      onChange={(item) =>
-                        updateLine(
-                          line.key,
-                          {
-                            item: pickedItem(line.item, item),
-                            itemSize: item.kind === 'ingredient' ? line.itemSize : null,
-                            // A known quantity was read for the other kind of line (a sub-recipe
-                            // line refuses ranges), so the server reads the text afresh.
-                            known: item.kind === line.item?.kind ? line.known : undefined,
-                            // "× the recipe" means nothing for an ingredient. A recipe picked
-                            // with no unit keeps none: the server stores a bare number as a
-                            // multiple, and refuses text naming a unit ("400 g") rather than
-                            // guess, which a "×" set here would hide.
-                            unit:
-                              item.kind === 'ingredient' &&
-                              line.unit !== null &&
-                              isMultiple(line.unit)
-                                ? null
-                                : line.unit,
-                          },
-                          'item',
-                          'item_size',
-                          'unit',
-                          'quantity_text', // a range may be fine on an ingredient line, not on a recipe one
-                        )
-                      }
+                      describedBy={describedBy(`${path}.item`)}
+                      onChange={(item) => chooseItem(line, item)}
                     />
                   </div>
                 </div>
@@ -587,7 +637,7 @@ export function RecipeForm({
                       'item',
                     );
                   })}
-                {lineHint?.(line)}
+                {lineHint?.(line, (item) => chooseItem(line, item))}
                 <div className="line-extras">
                   <div className="field">
                     <label htmlFor={inputId(`${path}.prep_note`)}>Prep note</label>
@@ -962,10 +1012,14 @@ function RegionPicker({
   draft,
   disabled,
   onChange,
+  note,
+  describedBy,
 }: {
   draft: RecipeDraft;
   disabled: boolean;
   onChange: (choice: RegionChoice) => void;
+  note: ReactNode;
+  describedBy?: string;
 }) {
   const choice = regionChoice(draft);
   const hint = disabled
@@ -976,7 +1030,11 @@ function RegionPicker({
         ? 'Inferred from the recipe; saving keeps it. Pick a region to set it yourself, or Unknown to have it worked out again.'
         : 'Egg sizes weigh differently in US and EU/UK recipes.';
   return (
-    <fieldset className="region-picker" aria-describedby="region-hint">
+    <fieldset
+      id="f-region"
+      className="region-picker"
+      aria-describedby={['region-hint', describedBy].filter(Boolean).join(' ')}
+    >
       <legend>Region (what egg sizes mean)</legend>
       <div className="segmented">
         {REGION_CHOICES.map(([value, label]) => (
@@ -996,6 +1054,7 @@ function RegionPicker({
       <p id="region-hint" className="field-hint">
         {hint}
       </p>
+      {note}
     </fieldset>
   );
 }

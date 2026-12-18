@@ -593,6 +593,8 @@ export interface ImportSummaryOut {
   /** The draft's title, else the file name, else the site's host name */
   title: string | null;
   created_at: string;
+  /** How many other imports, saved ones too, have the same original or final URL */
+  duplicates: number;
 }
 
 /**

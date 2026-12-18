@@ -4600,6 +4600,11 @@
           "created_at": {
             "type": "string",
             "title": "Created At"
+          },
+          "duplicates": {
+            "type": "integer",
+            "title": "Duplicates",
+            "description": "How many other imports, saved ones too, have the same original or final URL"
           }
         },
         "type": "object",
@@ -4607,7 +4612,8 @@
           "id",
           "source_kind",
           "title",
-          "created_at"
+          "created_at",
+          "duplicates"
         ],
         "title": "ImportSummaryOut",
         "description": "A job in review, as the list shows it."

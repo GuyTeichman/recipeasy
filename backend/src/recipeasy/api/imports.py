@@ -254,6 +254,7 @@ class ImportSummaryOut(BaseModel):
     source_kind: SourceKind
     title: str | None = Field(description="The draft's title, else the file name, else the site's host name")
     created_at: str
+    duplicates: int = Field(description='How many other imports, saved ones too, have the same original or final URL')
 
 
 # ---- requests ----
@@ -418,7 +419,13 @@ def _match_ingredients(conn: Connection, job_id: str, draft: dict) -> dict:
 def list_imports(conn: Connection) -> list[ImportSummaryOut]:
     """List the imports in review, newest first."""
     return [
-        ImportSummaryOut(id=job.id, source_kind=job.source_kind, title=job.title, created_at=job.created_at)
+        ImportSummaryOut(
+            id=job.id,
+            source_kind=job.source_kind,
+            title=job.title,
+            created_at=job.created_at,
+            duplicates=job.duplicates,
+        )
         for job in imports_repo.list_jobs(conn)
     ]
 
