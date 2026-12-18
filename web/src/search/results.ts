@@ -1,0 +1,118 @@
+import type {
+  CategoryOut,
+  DerivedTagGuideOut,
+  DerivedTagsOut,
+  DerivedTagsOutKosherLabel,
+  SearchHitOut,
+} from '../api/generated/recipeasy.schemas';
+
+export type BadgeValue = 'yes' | 'no' | 'unknown';
+
+/** One derived tag as a result shows it. */
+export interface DerivedBadge {
+  key: string;
+  label: string;
+  value: BadgeValue;
+  /** No only because of optional lines ("contains optional tree nuts"). */
+  optionalOnly: boolean;
+  /** Kosher, Passover, Halal: shown with the sourcing note. */
+  assumesSourcing: boolean;
+}
+
+const VALUES = new Set<string>(['yes', 'no', 'unknown']);
+
+/**
+ * A result's derived tags as badges, or null when they are hidden. Each says exactly what the API
+ * says (CLAUDE.md rule 7): a value this app does not recognise reads unknown, never yes.
+ */
+export function derivedBadges(
+  derived: DerivedTagsOut | null,
+  guide: DerivedTagGuideOut,
+): DerivedBadge[] | null {
+  if (derived === null) return null;
+  const definitions = new Map(guide.tags.map((tag) => [tag.key, tag]));
+  return derived.tags.map((tag) => {
+    const definition = definitions.get(tag.key);
+    // A tag the guide doesn't describe (a stale guide) can't show its sourcing caveat, so it
+    // claims nothing: unknown, as an unrecognised value is.
+    const value: BadgeValue =
+      definition !== undefined && VALUES.has(tag.value) ? tag.value : 'unknown';
+    return {
+      key: tag.key,
+      label: definition?.label ?? tag.key,
+      value,
+      optionalOnly: value === 'no' && tag.optional_only,
+      assumesSourcing: definition?.assumes_sourcing ?? false,
+    };
+  });
+}
+
+/** The one line a closed result shows: the yes tags by name, the others counted. */
+export function summarizeBadges(badges: DerivedBadge[]) {
+  return {
+    yes: badges
+      .filter((badge) => badge.value === 'yes')
+      // The sourcing caveat travels with the name, so a closed card makes no plain claim.
+      .map((badge) => (badge.assumesSourcing ? `${badge.label}*` : badge.label)),
+    no: badges.filter((badge) => badge.value === 'no').length,
+    unknown: badges.filter((badge) => badge.value === 'unknown').length,
+  };
+}
+
+/** The kosher label in words; unknown says so rather than guessing parve. */
+export const KOSHER_LABELS: Record<DerivedTagsOutKosherLabel, string> = {
+  meat: 'meat',
+  dairy: 'dairy',
+  parve: 'parve',
+  meat_and_dairy: 'meat and dairy',
+  unknown: 'unknown',
+};
+
+/** A base recipe and those of its variants that a search found. */
+export interface HitGroup {
+  recipeId: string;
+  title: string;
+  /** The base's own hit; null when only its variants matched. */
+  base: SearchHitOut | null;
+  variants: SearchHitOut[];
+}
+
+/** Hits grouped under their base recipe, each group placed where its best hit ranked. */
+export function groupHits(hits: SearchHitOut[]): HitGroup[] {
+  const groups = new Map<string, HitGroup>();
+  for (const hit of hits) {
+    let group = groups.get(hit.recipe_id);
+    if (group === undefined) {
+      group = { recipeId: hit.recipe_id, title: hit.title, base: null, variants: [] };
+      groups.set(hit.recipe_id, group);
+    }
+    if (hit.variant_id === null) group.base = hit;
+    else group.variants.push(hit);
+  }
+  return [...groups.values()];
+}
+
+/** Something a filter offers: its id and the name to show. */
+export interface Choice {
+  id: string;
+  label: string;
+}
+
+/** "Nuts / Tree nuts": each category after the ones above it, so nested names read clearly. */
+export function categoryPaths(categories: CategoryOut[]): Choice[] {
+  const byId = new Map(categories.map((category) => [category.id, category]));
+  function path(category: CategoryOut, seen: Set<string>): string {
+    const parent = category.parent_id === null ? undefined : byId.get(category.parent_id);
+    // A cycle can't be stored, but a label is no place to loop forever if one ever were.
+    if (parent === undefined || seen.has(parent.id)) return category.name;
+    return `${path(parent, new Set([...seen, parent.id]))} / ${category.name}`;
+  }
+  return categories
+    .map((category) => ({ id: category.id, label: path(category, new Set([category.id])) }))
+    .sort((a, b) => a.label.localeCompare(b.label));
+}
+
+/** A badge's value in words, as a screen reader hears it: "no, optional ingredients only" too. */
+export function valueWords(badge: DerivedBadge): string {
+  return badge.optionalOnly ? 'no, optional ingredients only' : badge.value;
+}
