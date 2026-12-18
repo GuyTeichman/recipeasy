@@ -49,7 +49,7 @@ def test_0014_upgrades_a_version_13_database_and_keeps_its_data(tmp_path):
     line = conn.execute('SELECT quantity_text, quantity, ingredient_id FROM ingredient_line').fetchone()
     assert tuple(line) == ('175 g', 175, SUGAR)
     assert conn.execute('SELECT count(*) FROM import_job').fetchone()[0] == 0
-    assert db.schema_version(conn) >= 14
+    assert db.schema_version(conn) == len(db.load_migrations())
     conn.close()
 
 
