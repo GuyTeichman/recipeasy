@@ -908,6 +908,31 @@ def test_a_typed_amount_names_its_unit_once(typed, unit, expected):
 
 
 @pytest.mark.parametrize(
+    ('typed', 'unit', 'quantity', 'expected'),
+    [
+        # The parser stores the typed words with the unit table's id: the words already name it, so they stand alone.
+        ('1 cup', 'us_cup', 1, '1 cup'),
+        ('2 tablespoons', 'us_tbsp', 2, '2 tablespoons'),
+        ('2 oz.', 'oz', 2, '2 oz.'),  # its full stop aside
+        ('2 fl oz', 'us_fl_oz', 2, '2 fl oz'),  # "fl oz" is the volume, not "oz" the weight
+        ('150 g', 'g', 150, '150 g'),
+        ('1 cup', 'uk_cup', 1, '1 cup'),  # a cup, as the cook wrote it: the line's own unit says which
+        # A number alone takes the unit's label, never its id: singular at 1 or less, else plural.
+        ('1', 'us_cup', 1, '1 cup'),
+        ('2', 'us_cup', 2, '2 cups'),
+        ('1/2', 'uk_cup', 0.5, '1/2 UK cup'),
+        ('2-3', 'us_tbsp', 3, '2-3 tbsp'),
+        ('250', 'g', 250, '250 g'),
+        # A bracketed amount in another unit does not name the line's own.
+        ('1 (113 g)', 'stick', 1, '1 (113 g) stick'),
+        ('2 (sprigs)', 'sprigs', 2, '2 (sprigs)'),  # free text in brackets, its brackets aside
+    ],
+)
+def test_a_typed_amount_names_a_known_unit_once_by_its_label(typed, unit, quantity, expected):
+    assert typed_amount(typed, unit, quantity) == expected
+
+
+@pytest.mark.parametrize(
     ('line', 'factor', 'expected'),
     [
         (ingredient(2, 'sprigs', '2 sprigs'), 1.5, '3 sprigs'),  # 2 x 1.5 = 3, rebuilt from the number

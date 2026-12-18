@@ -465,7 +465,7 @@ def _amount(
     except UnknownUnitError:
         # A free-text unit ("sprigs") at scaled_by 1: its quantity is the typed one, so the typed text is current.
         # The text may already name the unit ("2 sprigs"): it is then not named twice (#148).
-        return typed_amount(line.quantity_text or _number(line.quantity), line.unit), None, None
+        return typed_amount(line.quantity_text or _number(line.quantity), line.unit, line.quantity), None, None
     if shown is None:
         return None, None, None
     follows = None if ingredient is None or not named else name_follows_count(shown, ingredient.name)

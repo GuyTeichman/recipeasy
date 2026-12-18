@@ -420,20 +420,56 @@ def display_free_text(amount: float, unit_text: str) -> DisplayQuantity:
     return replace(shown, text=f'{shown.text.split(" ", 1)[0]} {unit_text}')
 
 
-def typed_amount(typed: str, unit: str | None) -> str:
-    """The typed amount followed by its unit, unless the text already ends in the unit's word ("2 sprigs", #148).
+def typed_amount(typed: str, unit: str | None, quantity: float | None = None) -> str:
+    """The typed amount followed by its unit, unless the text already names it ("2 sprigs", "1 cup"; #148).
 
-    The API takes an amount typed with its unit ("2 sprigs", unit "sprigs"), so the unit is added only when the
-    typed text does not end in it, compared as `fold_unit` folds a free-text unit: case and plural ("1 sprig" of a
-    "sprigs" line, "2 bay leaves" of a "bay leaf" one).
+    The API takes an amount typed with its unit ("2 sprigs", unit "sprigs"; the parser stores "1 cup" with the unit
+    `us_cup`), so the unit is added only when the typed text does not say it already:
+
+    - a free-text unit when the text ends in its word, compared as `fold_unit` folds it: case and plural ("1 sprig"
+      of a "sprigs" line, "2 bay leaves" of a "bay leaf" one), brackets and a full stop aside;
+    - a known unit when a word or two of the text name a unit of the same kind ("2 tablespoons" of `us_tbsp`, "2 fl
+      oz" of `us_fl_oz`, "1 cup" of `uk_cup`: the cook's word, the line's unit saying which cup). Otherwise its
+      label follows, never its id: "2 cups", singular when `quantity` is 1 or less ("1/2 UK cup").
     """
     if unit is None or not unit.strip():
         return typed
-    words, unit_words = typed.split(), unit.split()
-    tail = words[-len(unit_words) :]
-    if len(tail) == len(unit_words) and fold_unit(' '.join(tail)) == fold_unit(unit):
+    words = [word.strip('().,') for word in typed.split()]
+    try:
+        known = get_unit(unit)
+    except UnknownUnitError:
+        unit_words = unit.split()
+        tail = words[-len(unit_words) :]
+        if len(tail) == len(unit_words) and fold_unit(' '.join(tail)) == fold_unit(unit):
+            return typed
+        return f'{typed} {unit.strip()}'
+    if any(_names_unit_like(span, known) for span in _spans(words, 3)):
         return typed
-    return f'{typed} {unit.strip()}'
+    labels = _LABELS.get(known.name)
+    if labels is None:
+        return f'{typed} {unit.strip()}'
+    return f'{typed} {labels[0] if quantity is not None and quantity <= 1 else labels[1]}'
+
+
+def _spans(words: list[str], longest: int) -> list[str]:
+    """Every run of up to `longest` consecutive words, joined by a space."""
+    return [' '.join(words[i : i + n]) for n in range(1, longest + 1) for i in range(len(words) - n + 1)]
+
+
+def _names_unit_like(text: str, unit: Unit) -> bool:
+    """Whether `text` is `unit`, or its US or UK twin ("cup" for a UK cup): the cook's word for the line's unit."""
+    try:
+        named = get_unit(text)
+    except UnknownUnitError:
+        return False
+    if named == unit:
+        return True
+    named_label, unit_label = _LABELS.get(named.name), _LABELS.get(unit.name)
+    return (
+        named_label is not None
+        and unit_label is not None
+        and named_label[0].removeprefix('UK ') == unit_label[0].removeprefix('UK ')
+    )
 
 
 def _require_amount(amount: float) -> None:
