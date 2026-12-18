@@ -72,6 +72,9 @@ def singulars(word: str) -> list[str]:
 
 # Hebrew letters that take another shape at the end of a word: what is left of לימונים is לימונ, read as לימון.
 _FINAL_FORMS = {'כ': 'ך', 'מ': 'ם', 'נ': 'ן', 'פ': 'ף', 'צ': 'ץ'}
+# Irregular plurals the regular rules would read as another kitchen word: פירות (fruit, of פרי) is not פירה
+# (mashed potatoes). Matches by the rules are only medium anyway, for the cook to check; these are never made.
+_NOT_FOLDED = frozenset({'פירות'})
 
 
 def hebrew_singulars(word: str) -> list[str]:
@@ -82,7 +85,7 @@ def hebrew_singulars(word: str) -> list[str]:
     or more, so the ending is never most of the word (מים is water, and תות, a strawberry, is not the plural
     of תה, tea). An irregular plural (ביצים, of ביצה) needs a stored plural or alias. Never used for display.
     """
-    if len(word) < 4 or not all('א' <= ch <= 'ת' for ch in word):
+    if len(word) < 4 or word in _NOT_FOLDED or not all('א' <= ch <= 'ת' for ch in word):
         return []
     stem = word[:-2]
     if word.endswith('ים'):

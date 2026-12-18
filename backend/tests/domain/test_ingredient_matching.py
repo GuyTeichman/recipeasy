@@ -324,10 +324,12 @@ def test_plurals_are_read_back_by_the_rules_the_view_writes_them_with():
 APPLE_HE, LEMON_HE, TOMATO_HE, TEA_HE, STRAWBERRY_HE, WATER_HE, OLIVE_HE, OLIVES_PICKLED = (
     _id(n) for n in range(93, 101)
 )
+MASH_HE, FRUIT_HE, MATZO_A, MATZO_B = (_id(n) for n in range(101, 105))
 
 
-def test_a_hebrew_plural_matches_its_singular_and_the_other_way_round():
+def test_a_hebrew_plural_matches_its_singular_and_the_other_way_round_for_the_cook_to_check():
     # Worked by hand: תפוחים less ים is תפוח; לימונים less ים is לימונ, final ן; עגבניות less ות, plus ה.
+    # Medium, not high: a rule this blunt can turn an irregular plural into another word (#179 review).
     index = IngredientIndex(
         [
             CatalogueEntry(APPLE_HE, 'תפוח'),
@@ -336,10 +338,11 @@ def test_a_hebrew_plural_matches_its_singular_and_the_other_way_round():
             CatalogueEntry(OLIVE_HE, 'זיתים'),  # a catalogue name in the plural folds too
         ]
     )
-    assert index.match('תפוחים') == IngredientMatch(APPLE_HE, HIGH, (), None)
-    assert index.match('לימונים') == IngredientMatch(LEMON_HE, HIGH, (), None)
-    assert index.match('עגבניות') == IngredientMatch(TOMATO_HE, HIGH, (), None)
-    assert index.match('זית') == IngredientMatch(OLIVE_HE, HIGH, (), None)
+    assert index.match('תפוחים') == IngredientMatch(APPLE_HE, MEDIUM, (), None)
+    assert index.match('לימונים') == IngredientMatch(LEMON_HE, MEDIUM, (), None)
+    assert index.match('עגבניות') == IngredientMatch(TOMATO_HE, MEDIUM, (), None)
+    assert index.match('זית') == IngredientMatch(OLIVE_HE, MEDIUM, (), None)
+    assert index.match('תפוח') == IngredientMatch(APPLE_HE, HIGH, (), None)  # its own name: still high
     # Only the last word folds, as in English: "מיץ לימונים" is "מיץ לימון", not a lemon.
     assert index.match('מיץ לימונים').ingredient_id is None
 
@@ -351,7 +354,7 @@ def test_a_hebrew_false_friend_is_never_folded_into_a_match():
         [CatalogueEntry(TEA_HE, 'תה'), CatalogueEntry(STRAWBERRY_HE, 'תות'), CatalogueEntry(WATER_HE, 'מים')]
     )
     assert index.match('תות') == IngredientMatch(STRAWBERRY_HE, HIGH, (), None)
-    assert index.match('תותים') == IngredientMatch(STRAWBERRY_HE, HIGH, (), None)
+    assert index.match('תותים') == IngredientMatch(STRAWBERRY_HE, MEDIUM, (), None)
     assert index.match('מים') == IngredientMatch(WATER_HE, HIGH, (), None)
     assert index.match('מ').ingredient_id is None
 
@@ -365,6 +368,29 @@ def test_a_hebrew_word_whose_folded_and_unfolded_forms_name_two_ingredients_is_n
     assert {c.ingredient_id for c in found.candidates} == {OLIVE_HE, OLIVES_PICKLED}
     # And the singular, which the plural ingredient's name also folds to.
     assert index.match('זית').ingredient_id is None
+
+
+def test_a_known_irregular_plural_is_not_folded_into_another_word():
+    # פירות is fruit (plural of פרי); the ות rule would read it as פירה, mashed potatoes.
+    index = IngredientIndex([CatalogueEntry(MASH_HE, 'פירה'), CatalogueEntry(FRUIT_HE, 'פרי', plural_name='פירות')])
+    assert index.match('פירות') == IngredientMatch(FRUIT_HE, HIGH, (), None)
+    assert index.match('פירה') == IngredientMatch(MASH_HE, HIGH, (), None)
+    assert IngredientIndex([CatalogueEntry(MASH_HE, 'פירה')]).match('פירות').ingredient_id is None
+
+
+def test_hebrew_names_differing_only_in_punctuation_are_not_tied_by_the_plural_check():
+    # Only a Hebrew fold joins names in the check, not punctuation: each exact name is its own (#179 review).
+    index = IngredientIndex([CatalogueEntry(MATZO_A, 'קמח-מצה'), CatalogueEntry(MATZO_B, 'קמח מצה')])
+    assert index.match('קמח-מצה') == IngredientMatch(MATZO_A, HIGH, (), None)
+    assert index.match('קמח מצה') == IngredientMatch(MATZO_B, HIGH, (), None)
+
+
+def test_a_hebrew_name_spelled_like_one_ingredient_and_folding_to_another_is_not_matched():
+    # "זיתים," is זיתים by spelling (tier 2) and זית once folded: two ingredients, so neither.
+    index = IngredientIndex([CatalogueEntry(OLIVE_HE, 'זית'), CatalogueEntry(OLIVES_PICKLED, 'זיתים')])
+    found = index.match('זיתים,')
+    assert found.ingredient_id is None
+    assert {c.ingredient_id for c in found.candidates} == {OLIVE_HE, OLIVES_PICKLED}
 
 
 def test_a_stored_hebrew_plural_still_matches_as_stored():

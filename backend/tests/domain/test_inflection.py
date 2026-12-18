@@ -147,6 +147,7 @@ def test_hebrew_singulars_folds_the_regular_endings(word, expected):
         'תפוחי',  # construct form: not folded
         'apples',  # not Hebrew: the English rules read it
         'תפוחיםx',  # mixed scripts
+        'פירות',  # fruit: irregular (of פרי), and the rule would make it פירה, mashed potatoes
         '',
     ],
 )

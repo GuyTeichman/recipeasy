@@ -7,9 +7,10 @@ decides:
    (#124): *high*.
 2. **Spelling**, the same name once folded: apostrophes removed, any other punctuation read as a space, and the
    last word's plural or singular taken as the same word (eggs and egg, tomatoes, raspberries, bay leaves; by
-   English rules of `inflection.singulars`, applied to both sides; a Hebrew word's regular ים and ות endings by
-   `inflection.hebrew_singulars`, #179): *high*. A Hebrew name is matched only if its folded and unfolded forms
-   find one ingredient, even when it is some ingredient's name exactly (rule 7).
+   English rules of `inflection.singulars`, applied to both sides): *high*. A Hebrew last word's regular ים and
+   ות endings (`inflection.hebrew_singulars`, #179), on either side, match only *medium*: a rule that blunt can
+   make an irregular plural another word, so the cook checks. A Hebrew name a fold joins to an ingredient other
+   than the one its spelling finds is matched to neither, even when it is that one's name exactly (rule 7).
 3. **Accents**, the same once accents and other marks are dropped too: *medium* ("rose" may not be "Rosé").
 4. **Harmless modifiers** dropped from the name (never from the catalogue), first the preparation words
    ("chopped", "softened"), then the ripeness and size words ("ripe", "large"): *medium*, for the cook to check.
@@ -107,16 +108,17 @@ def fold(name: str, *, marks: bool = False) -> str:
 
 
 def name_forms(folded: str) -> set[str]:
-    """A folded name and the forms of it with its last word made singular (by English or Hebrew rules)."""
+    """A folded name and the forms of it with its last word made singular by English rules."""
     head, _, last = folded.rpartition(' ')
     prefix = f'{head} ' if head else ''
-    return {folded} | {prefix + form for form in (*singulars(last), *hebrew_singulars(last))}
+    return {folded} | {prefix + form for form in singulars(last)}
 
 
-def _hebrew(folded: str) -> bool:
-    """Whether a folded name's last word is Hebrew, so its plural may fold by the Hebrew rules."""
-    last = folded.rpartition(' ')[2]
-    return bool(last) and any('א' <= ch <= 'ת' for ch in last)
+def hebrew_forms(folded: str) -> set[str]:
+    """The forms of a folded name with its last word made singular by the Hebrew rules (#179); often none."""
+    head, _, last = folded.rpartition(' ')
+    prefix = f'{head} ' if head else ''
+    return {prefix + form for form in hebrew_singulars(last)}
 
 
 def _trigrams(folded: str) -> frozenset[str]:
@@ -136,6 +138,7 @@ class IngredientIndex:
         self._exact: dict[str, str] = {}
         self._spelled: dict[str, set[str]] = {}  # punctuation and plurals folded, marks kept
         self._folded: dict[str, set[str]] = {}  # and marks dropped
+        self._hebrew: dict[str, set[str]] = {}  # spelled, then the last word's Hebrew plural folded (#179)
         # Every name and alias's trigrams, by position: which ingredient, how many trigrams; and for each
         # trigram the positions holding it, so scoring a name only visits the names sharing one with it.
         self._keys: list[tuple[str, int]] = []
@@ -149,8 +152,11 @@ class IngredientIndex:
                 if not key:
                     continue
                 self._exact.setdefault(key, entry.ingredient_id)
-                for form in name_forms(fold(name, marks=True)):
+                spelled = fold(name, marks=True)
+                for form in name_forms(spelled):
                     self._spelled.setdefault(form, set()).add(entry.ingredient_id)
+                for form in hebrew_forms(spelled):
+                    self._hebrew.setdefault(form, set()).add(entry.ingredient_id)
                 folded = fold(name)
                 for form in name_forms(folded):
                     self._folded.setdefault(form, set()).add(entry.ingredient_id)
@@ -170,12 +176,9 @@ class IngredientIndex:
         if key in self._exact:
             exact = self._exact[key]
             # A Hebrew word one ingredient names and another folds to (זיתים, and זית) is neither (#179).
-            spelled = fold(name, marks=True)
-            if _hebrew(spelled):
-                found = {exact}.union(*(self._spelled.get(form, ()) for form in name_forms(spelled)))
-                if len(found) > 1:
-                    tied = tuple(Candidate(i, 1.0) for i in sorted(found, key=self._order))
-                    return IngredientMatch(None, Confidence.LOW, tied[:MAX_CANDIDATES], None)
+            found = {exact} | self._hebrew_links(fold(name, marks=True))
+            if len(found) > 1:
+                return self._tie(found)
             return IngredientMatch(exact, Confidence.HIGH, (), None)
         words = folded.split()
         # Accents are kept for a high match: "rose" is not "Rosé" unless the cook says so.
@@ -191,6 +194,11 @@ class IngredientIndex:
                 continue
             tried.add((attempt, confidence))
             found = set().union(*(forms.get(form, ()) for form in name_forms(attempt)))
+            if forms is self._spelled and (links := self._hebrew_links(attempt) - found):
+                # Joined by a Hebrew fold: medium alone, and no match beside another the spelling finds.
+                if found or len(links) > 1:
+                    return self._tie(found | links)
+                return IngredientMatch(links.pop(), Confidence.MEDIUM, (), None)
             if len(found) == 1:
                 return IngredientMatch(found.pop(), confidence, (), None)
             if found:
@@ -198,6 +206,17 @@ class IngredientIndex:
                 return IngredientMatch(None, Confidence.LOW, tied[:MAX_CANDIDATES], None)
         plain = tries[3][0] or folded
         return IngredientMatch(None, Confidence.LOW, self._similar(plain), _proposed_name(name))
+
+    def _hebrew_links(self, spelled: str) -> set[str]:
+        """The ingredients a Hebrew plural fold joins a spelled name to, either way round (#179)."""
+        mine = hebrew_forms(spelled)
+        theirs = set().union(*(self._hebrew.get(form, ()) for form in mine | name_forms(spelled)))
+        return theirs.union(*(self._spelled.get(form, ()) for form in mine))
+
+    def _tie(self, found: set[str]) -> IngredientMatch:
+        """No match, the ingredients found offered as candidates instead."""
+        tied = tuple(Candidate(i, 1.0) for i in sorted(found, key=self._order))
+        return IngredientMatch(None, Confidence.LOW, tied[:MAX_CANDIDATES], None)
 
     def _order(self, ingredient_id: str) -> tuple[str, str]:
         return self._sort_key[ingredient_id], ingredient_id
