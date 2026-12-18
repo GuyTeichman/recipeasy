@@ -2090,6 +2090,52 @@ h3 {
   list-style: none;
 }
 
+/* A step's suggested inputs (#46): dashed, since none is used until the cook taps it. */
+.step-suggestions {
+  margin: 0.25rem 0 0.5rem;
+}
+
+.step-suggestions p {
+  margin: 0;
+}
+
+.chips li.suggestion {
+  flex-wrap: wrap;
+  padding-left: 0;
+  border: 1px dashed var(--muted);
+  background: var(--card);
+}
+
+.chips li.suggestion.unsure {
+  border-color: var(--flag-border);
+  background: var(--flag-bg);
+}
+
+.chip-use {
+  min-height: 2.75rem; /* a comfortable touch target */
+  padding: 0 0.25rem 0 0.75rem;
+  border: none;
+  border-radius: 999px;
+  font: inherit;
+  text-align: left;
+  color: var(--ink);
+  background: none;
+  cursor: pointer;
+}
+
+.chip-use:hover {
+  text-decoration: underline;
+}
+
+.suggestion-question {
+  padding-left: 0.75rem;
+}
+
+.suggestions-note {
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
 .new-ingredient {
   display: flex;
   flex-direction: column;

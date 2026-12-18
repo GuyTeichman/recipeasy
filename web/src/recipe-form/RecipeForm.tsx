@@ -83,6 +83,19 @@ export interface RecipeFormProps {
    */
   lineHint?: (line: LineDraft, choose: (item: LineItem) => void) => ReactNode;
   /**
+   * Extra content under a step, before its photos (an import's review shows its suggested inputs
+   * this way). `change` replaces the step's own fields, as its controls would; `lineLabel` names a
+   * line by its key as the step's "Uses" list does.
+   */
+  stepHint?: (
+    step: StepDraft,
+    stepNumber: number,
+    tools: {
+      change: (patch: Partial<StepDraft>) => void;
+      lineLabel: (lineKey: string) => string;
+    },
+  ) => ReactNode;
+  /**
    * A note on an input, by error path ("title", "lines.<key>.unit", "lines.<key>" for the whole
    * line, "region"): shown under it and read with it, such as how sure an import is of the value.
    */
@@ -182,6 +195,7 @@ export function RecipeForm({
   canMove,
   subRecipeVariant,
   lineHint,
+  stepHint,
   fieldNotes = {},
   validate,
 }: RecipeFormProps) {
@@ -891,6 +905,14 @@ export function RecipeForm({
                     {errorFor(`${path}.input_steps`)}
                   </StepInputs>
                 )}
+                {stepHint?.(step, index + 1, {
+                  change: (patch) => updateStep(step.key, patch, 'input_lines', 'input_steps'),
+                  lineLabel: (lineKey) => {
+                    const lineIndex = draft.lines.findIndex((l) => l.key === lineKey);
+                    const line = draft.lines[lineIndex];
+                    return line === undefined ? '' : lineLabel(line, lineIndex);
+                  },
+                })}
                 {stepPhotos?.(step, index + 1)}
                 {itemErrors('steps', step.key)}
                 <ItemActions

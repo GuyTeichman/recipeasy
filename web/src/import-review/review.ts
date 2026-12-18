@@ -45,6 +45,22 @@ export interface ImportedLine {
   newIngredientName: string | null;
 }
 
+/**
+ * A line a step's text seems to use, for the cook to confirm or remove (#46): one line, or two or
+ * more to choose between when the text could mean any of them ("sugar" beside two sugars).
+ */
+export interface StepSuggestion {
+  key: string;
+  /** By the lines' form keys. */
+  lineKeys: string[];
+  /** The step's words that named it. */
+  mention: string;
+  /** A fraction the text says ("half the butter"), else null: the whole, or what is left. */
+  portion: string | null;
+  /** How sure the import is; low is a choice between lines. */
+  confidence: 'high' | 'medium' | 'low';
+}
+
 export interface Review {
   /** Marks by form path ("title", "lines.<key>.unit", "steps.<key>.text"). */
   marks: Record<string, Level>;
@@ -52,6 +68,8 @@ export interface Review {
   lines: Record<string, ImportedLine>;
   /** What an inferred region was inferred from ("cups", "°F"). */
   regionClues: string[];
+  /** By the step's form key: only steps with any. None is an input until the cook confirms it. */
+  suggestions: Record<string, StepSuggestion[]>;
 }
 
 /** A draft's recipe fields as the form names them (the form's error paths). */
@@ -110,7 +128,7 @@ export function reviewFromImport(
   imported: Draft | null | undefined,
   ingredientNames: ReadonlyMap<string, string>,
 ): { draft: RecipeDraft; review: Review } {
-  const review: Review = { marks: {}, lines: {}, regionClues: [] };
+  const review: Review = { marks: {}, lines: {}, regionClues: [], suggestions: {} };
   if (!imported) return { draft: emptyDraft(), review };
 
   for (const path of RECIPE_PATHS) mark(review.marks, path, below(imported.confidence?.[path]));
@@ -123,6 +141,22 @@ export function reviewFromImport(
       const field = STEP_PATHS[part];
       if (field) mark(review.marks, `steps.${key}.${field}`, below(level));
     }
+    const suggestions = (step.suggested_inputs ?? []).flatMap((suggested): StepSuggestion[] => {
+      // By index into the draft's lines: one the draft does not have names nothing.
+      const lineKeys = suggested.lines.flatMap((index) => lines[index]?.key ?? []);
+      return lineKeys.length === suggested.lines.length
+        ? [
+            {
+              key: newKey(),
+              lineKeys,
+              mention: suggested.mention,
+              portion: suggested.portion ?? null,
+              confidence: suggested.confidence ?? 'high',
+            },
+          ]
+        : [];
+    });
+    if (suggestions.length > 0) review.suggestions[key] = suggestions;
     return {
       key,
       text: step.text,
@@ -221,6 +255,43 @@ function importLine(
     optional: line.optional ?? false,
     prepNote: text(line.prep_note),
   };
+}
+
+/**
+ * A step's inputs and portions once `lineKey` is confirmed as one of its inputs, as ticking the line
+ * in the form would make them, with the suggested portion as its "how much" unless one is typed.
+ */
+export function confirmedInputs(
+  step: StepDraft,
+  lineKey: string,
+  portion: string | null,
+): Pick<StepDraft, 'inputLineKeys' | 'portions'> {
+  const typed = (step.portions[lineKey] ?? '').trim() !== '';
+  return {
+    inputLineKeys: step.inputLineKeys.includes(lineKey)
+      ? step.inputLineKeys
+      : [...step.inputLineKeys, lineKey],
+    portions: portion === null || typed ? step.portions : { ...step.portions, [lineKey]: portion },
+  };
+}
+
+/**
+ * A step's suggestions still to show: each without the lines removed since, and none that is
+ * settled, because one of its lines is already an input of the step (confirmed, or ticked by hand).
+ */
+export function openSuggestions(
+  suggestions: Readonly<Record<string, StepSuggestion[]>>,
+  draft: RecipeDraft,
+  stepKey: string,
+): StepSuggestion[] {
+  const step = draft.steps.find((s) => s.key === stepKey);
+  if (step === undefined) return [];
+  const lineKeys = new Set(draft.lines.map((line) => line.key));
+  return (suggestions[stepKey] ?? []).flatMap((suggestion) => {
+    if (suggestion.lineKeys.some((key) => step.inputLineKeys.includes(key))) return [];
+    const kept = suggestion.lineKeys.filter((key) => lineKeys.has(key));
+    return kept.length === 0 ? [] : [{ ...suggestion, lineKeys: kept }];
+  });
 }
 
 /** Whether the candidates tie: several that fold to the very same text as the line's name. */
