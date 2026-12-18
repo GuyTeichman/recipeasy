@@ -170,11 +170,15 @@ def test_amount_line_scales_as_an_amount():
     assert result.flags_for('l-cream') == ()
 
 
-def test_x_on_an_ingredient_line_is_still_an_unknown_unit():
-    recipe = replace(layer_cake(), lines=(ingredient('l-jam', 0, 2, 'x', 'jam'),))
+def test_x_on_an_ingredient_line_is_a_free_text_unit():
+    recipe = replace(layer_cake(), lines=(ingredient('l-jam', 0, 2.5, 'x', 'jam'),))
     result = scale(recipe, 2, leavening_ingredient_ids=LEAVENERS)
-    assert result.recipe.lines == recipe.lines  # unchanged: only a sub-recipe has multiples
-    assert result.flags_for('l-jam') == (ScalingFlag(FlagTarget.LINE, 'l-jam', FlagReason.UNKNOWN_UNIT),)
+    # Only a sub-recipe has multiples: "x" here is free text, scaled as a count, 2.5 x 2 = 5.
+    assert result.recipe.lines[0].quantity == approx(5)
+    assert result.flags_for('l-jam') == ()
+    # 2.5 x 1.5 = 3.75: not whole, so flagged as a count is (a multiple never would be).
+    halves = scale(recipe, 1.5, leavening_ingredient_ids=LEAVENERS)
+    assert halves.flags_for('l-jam') == (ScalingFlag(FlagTarget.LINE, 'l-jam', FlagReason.FRACTIONAL_COUNT),)
 
 
 def cookies() -> Recipe:
@@ -195,11 +199,27 @@ def test_free_text_amount_of_the_sub_recipes_own_yield_unit_scales():
     assert result.flags == ()
 
 
-def test_free_text_amount_in_another_unit_is_still_unknown():
+def test_a_share_of_the_sub_recipes_yield_is_not_flagged_as_a_count():
+    tray = Recipe(id='r-tray', title='Cookie tray', lines=(sub('t-cookies', 0, 6, 'cookies', cookies()),))
+    result = scale_tree(tray, 1.25, {'r-cookies': cookies()}.__getitem__, leavening_ingredient_ids=LEAVENERS)
+    # 6 cookies x 1.25 = 7.5 cookies, a share of the batch: 7.5 / 24 = 0.3125 of it, not half a cookie to fix.
+    assert result.recipe.lines[0].quantity == approx(7.5)
+    assert result.sub_recipes[0].factor == approx(0.3125)
+    assert flags_on(result, 't-cookies') == ()
+    # The cookies' 2 eggs x 0.3125 = 0.625 eggs: flagged there, in the sub-recipe.
+    assert flags_on(result.sub_recipes[0], 'k-eggs') == (
+        ScalingFlag(FlagTarget.LINE, 'k-eggs', FlagReason.FRACTIONAL_COUNT),
+    )
+
+
+def test_free_text_amount_in_another_unit_scales_but_its_sub_recipe_is_unknown():
     tray = Recipe(id='r-tray', title='Cookie tray', lines=(sub('t-cookies', 0, 2, 'trays', cookies()),))
-    result = scale(tray, 2, leavening_ingredient_ids=LEAVENERS)
-    assert result.recipe.lines == tray.lines
-    assert result.flags == (ScalingFlag(FlagTarget.LINE, 't-cookies', FlagReason.UNKNOWN_UNIT),)
+    result = scale_tree(tray, 2, {'r-cookies': cookies()}.__getitem__, leavening_ingredient_ids=LEAVENERS)
+    # "2 trays" x 2 = 4 trays, as any free-text amount; how many cookies a tray is stays unknown, so the
+    # cookies are shown as stored and the line says so.
+    assert result.recipe.lines[0].quantity == approx(4)
+    assert result.sub_recipes[0].factor is None
+    assert result.flags == (ScalingFlag(FlagTarget.LINE, 't-cookies', FlagReason.UNKNOWN_SUB_RECIPE_FACTOR),)
 
 
 def test_normalised_quantity_scales_with_the_line():

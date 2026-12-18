@@ -1,6 +1,11 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { LineView, RecipeView, StepView } from '../api/generated/recipeasy.schemas';
+import type {
+  LineView,
+  RecipeView,
+  StepView,
+  SubRecipeView,
+} from '../api/generated/recipeasy.schemas';
 import { reportReachable } from '../offline/connection';
 import { PIN_LIMIT } from '../offline/policy';
 import { getOfflineState, reloadOfflineState } from '../offline/store';
@@ -118,7 +123,7 @@ function scaledBiscuits(): RecipeView {
       l.id === 'egg'
         ? { ...l, text: '2½ eggs', flags: ['fractional_count'] }
         : l.id === 'thyme'
-          ? { ...l, flags: ['unknown_unit'] }
+          ? { ...l, text: '2½ sprigs', flags: ['fractional_count'] }
           : l,
     ),
     steps: base.steps.map((s) => ({ ...s, flags: ['step_needs_review'] })),
@@ -432,9 +437,8 @@ describe('recipe view', () => {
     expect(egg).toHaveTextContent('Not a whole number');
     const flour = screen.getByText('250 g').closest('li')!;
     expect(within(flour).queryByRole('list')).not.toBeInTheDocument();
-    expect(screen.getByText('2 sprigs').closest('li')).toHaveTextContent(
-      'Not scaled: the unit is free text',
-    );
+    // A free-text unit scales as a count: 2 sprigs x 1.25 = 2½, flagged like the eggs.
+    expect(screen.getByText('2½ sprigs').closest('li')).toHaveTextContent('Not a whole number');
     const steps = [
       screen.getByText('Rub the butter into the flour.'),
       screen.getByText('Bake until golden.'),
@@ -972,5 +976,150 @@ describe('pinning a recipe for offline use', () => {
     expect(
       screen.getByText(`${PIN_LIMIT} recipes are pinned: unpin one to pin this one.`),
     ).toBeVisible();
+  });
+});
+
+describe('recipe view: flow chart', () => {
+  /** The biscuits with a sub-recipe: a curd made from the juice, spooned onto the baked biscuits. */
+  function withCurd(): RecipeView {
+    const recipe = biscuits();
+    const curd: SubRecipeView = {
+      id: 'r-curd',
+      title: 'Lemon curd',
+      factor: 0.5,
+      factor_text: '½×',
+      has_flags: false,
+      yield_text: '200 g',
+      tin_size: null,
+      flags: [],
+      lines: [
+        line({ id: 'c-yolk', name: 'Egg yolk', text: '2' }),
+        line({ id: 'c-juice', name: 'Lemon juice', text: '50 ml' }),
+      ],
+      steps: [
+        {
+          ...recipe.steps[0]!,
+          id: 'c1',
+          text: 'Whisk over simmering water until thick.',
+          duration_s: 600,
+          input_line_ids: ['c-yolk', 'c-juice'],
+        },
+      ],
+    };
+    return {
+      ...recipe,
+      lines: [
+        ...recipe.lines,
+        line({
+          id: 'curd',
+          name: 'Lemon curd',
+          text: '½×',
+          ingredient_id: null,
+          sub_recipe_id: 'r-curd',
+          sub_recipe: curd,
+        }),
+      ],
+      steps: [
+        ...recipe.steps,
+        {
+          ...recipe.steps[0]!,
+          id: 's3',
+          text: 'Spoon on the curd.',
+          duration_s: null,
+          input_line_ids: ['curd'],
+          input_step_ids: ['s2'],
+        },
+      ],
+    };
+  }
+
+  it('switches to a table of ingredients and steps, kept in the URL', async () => {
+    stubView();
+    const { router } = renderApp('/recipes/r1');
+
+    fireEvent.click(await screen.findByRole('radio', { name: 'Flow chart' }));
+
+    const table = await screen.findByRole('table');
+    expect(router.state.location.search).toBe('?view=chart');
+    const rows = within(table).getAllByRole('rowheader');
+    // The flour is used first; the lines no step records come after it, in list order.
+    expect(rows.map((row) => row.textContent)).toEqual([
+      '250 g Spelt flour',
+      '2 eggs large Duck egg',
+      'a pinch Flaky salt',
+      '2–3 tbsp Lemon juice',
+      '2 sprigs Lemon thyme (optional)',
+    ]);
+    const bake = within(table).getByText('Bake until golden.').closest('td')!;
+    expect(bake).toHaveTextContent('Step 2');
+    expect(bake).toHaveTextContent('180 °C');
+    // A step cell is headed by Steps; its rows' headers are reached by moving along them.
+    const stepsHeader = within(table).getByRole('columnheader', { name: 'Steps' });
+    expect(bake).toHaveAttribute('headers', stepsHeader.id);
+    const rub = within(table).getByText('Rub the butter into the flour.').closest('td')!;
+    expect(rub).toHaveTextContent('5 min');
+    expect(screen.queryByRole('region', { name: 'Ingredients' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('radio', { name: 'List' }));
+    expect(await screen.findByRole('region', { name: 'Ingredients' })).toBeInTheDocument();
+    expect(router.state.location.search).toBe('');
+  });
+
+  it('shows the scaled amounts and flags, as the list does', async () => {
+    const fetchMock = stubView((url) =>
+      url.searchParams.get('factor') === '1.25' ? scaledBiscuits() : biscuits(),
+    );
+    renderApp('/recipes/r1?view=chart&factor=1.25');
+
+    const table = await screen.findByRole('table');
+    expect(viewRequests(fetchMock).at(-1)?.get('factor')).toBe('1.25');
+    expect(within(table).getByText('2½ eggs').closest('th')).toHaveTextContent(
+      'Not a whole number',
+    );
+    expect(within(table).getByText('Bake until golden.').closest('td')).toHaveTextContent(
+      'Check times, heat and any amounts in this step',
+    );
+  });
+
+  it('opens a sub-recipe row into its own ingredients and steps', async () => {
+    stubView(() => withCurd());
+    renderApp('/recipes/r1?view=chart');
+
+    const table = await screen.findByRole('table');
+    expect(within(table).queryByText('Egg yolk')).not.toBeInTheDocument();
+    const open = within(table).getByRole('button', { name: 'Show steps of Lemon curd' });
+    expect(open).toHaveAttribute('aria-expanded', 'false');
+
+    fireEvent.click(open);
+
+    const rows = within(table)
+      .getAllByRole('rowheader')
+      .map((row) => row.textContent);
+    expect(rows.slice(0, 4)).toEqual([
+      '250 g Spelt flour',
+      expect.stringContaining('Lemon curd'),
+      '2 Egg yolk',
+      '50 ml Lemon juice',
+    ]);
+    const whisk = within(table).getByText('Whisk over simmering water until thick.').closest('td')!;
+    expect(whisk).toHaveTextContent('Lemon curd, step 1');
+    const spoon = within(table).getByText('Spoon on the curd.').closest('td')!;
+    // The last step spans the flour's work and the whole curd: four rows.
+    expect(spoon).toHaveAttribute('rowspan', '4');
+
+    fireEvent.click(within(table).getByRole('button', { name: 'Hide steps of Lemon curd' }));
+    expect(within(table).queryByText('Egg yolk')).not.toBeInTheDocument();
+  });
+
+  it('shows the written recipe when no step records what it uses', async () => {
+    stubView(() => ({
+      ...biscuits(),
+      steps: biscuits().steps.map((s) => ({ ...s, input_line_ids: [], input_step_ids: [] })),
+    }));
+    renderApp('/recipes/r1?view=chart');
+
+    expect(await screen.findByText(/no chart: here is the written recipe/)).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Method' })).toHaveTextContent('Bake until golden.');
   });
 });

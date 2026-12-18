@@ -384,8 +384,8 @@ def test_the_tree_flags_overused_lines_and_steps_at_any_scale():
     assert doubled.flags.index(overused[0]) < doubled.flags.index(overused[1])
 
 
-def test_an_amount_of_a_line_left_unscaled_stays_as_it_is():
-    # "2 cans" is free text, so scaling leaves the line at 2 cans; 1 can of it stays 1 can, not 2.
+def test_an_amount_of_a_free_text_line_scales_with_it():
+    # "2 cans" x 2 = 4 cans, so the step's 1 can of it is 1 x 2 = 2 cans.
     cans = line('l-cans', quantity=2.0, unit='cans', quantity_text='2')
     grams = line('l-jam')
     slice_ = recipe(
@@ -400,8 +400,8 @@ def test_an_amount_of_a_line_left_unscaled_stays_as_it_is():
         ],
     )
     scaled = scale(slice_, 2.0, leavening_ingredient_ids=()).recipe
-    # the jam does scale: 50 g x 2 = 100 g
-    assert scaled.steps[0].portions == (('l-cans', Portion('amount', 1.0)), ('l-jam', Portion('amount', 100.0)))
+    # and the jam as always: 50 g x 2 = 100 g
+    assert scaled.steps[0].portions == (('l-cans', Portion('amount', 2.0)), ('l-jam', Portion('amount', 100.0)))
 
 
 # ---- portion text round-trips exactly ----

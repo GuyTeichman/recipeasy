@@ -5,6 +5,7 @@ is settled or sharpened.
 
 | Term | Meaning |
 |---|---|
+| **Free-text unit** | A line's unit the units table does not know ("cans", "sprigs", "bunch"), kept as typed. It never converts to grams or millilitres, so the line has no normalised quantity, but scaling multiplies it like a count ("2 cans" ×2 is "4 cans"; whole or ½, flagged when not whole). An amount with no number ("a pinch") has no quantity, so nothing scales. |
 | **Recipe** | A stored, editable recipe: title, yield, ingredient lines, steps, tags, metadata. Also called the *base* when it has variants. |
 | **Yield** | What a recipe makes: a quantity + unit (`1 kg`, `24 cookies`) or a label. Composition and scaling depend on it. |
 | **Ingredient line** | One line of a recipe: the quantity and unit as entered, the normalised quantity, and *either* an ingredient *or* a sub-recipe. Has a stable id. Typed quantity text that reads as a number or range must agree with the quantity (a range ends at it), or, in text that is no range and holds one bracketed amount, give it as that amount in the line's unit ("1 stick (113 g)" stored as 113 g, a **dual unit**). A bracketed amount comparable with the line's unit must agree with it, within 10 % across units since printed conversions are rounded ("2 cups (475 ml)" stored as 2 cups is fine; "(113 g)" stored as 200 g is stale); free text ("a pinch") is kept as is. A number typed with no quantity is a missing quantity. |
