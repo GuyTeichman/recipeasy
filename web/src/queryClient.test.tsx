@@ -1,7 +1,7 @@
 import { screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { createQueryClient, shouldRetry } from './queryClient';
-import { renderApp, stubFetch } from './test/render';
+import { renderApp, requestedUrls, stubFetch } from './test/render';
 
 describe('shouldRetry', () => {
   it('never retries a 4xx answer', () => {
@@ -24,6 +24,11 @@ describe('the app query client', () => {
     renderApp('/recipes/missing', createQueryClient());
 
     expect(await screen.findByRole('heading', { name: 'Recipe not found' })).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    // The recipe once; the backup banner's status (also a 404 here) is a request of its own.
+    const asked = requestedUrls(fetchMock).map((url) => url.pathname);
+    expect(asked.filter((path) => path !== '/api/backup/status')).toEqual([
+      '/api/recipes/missing/view',
+    ]);
+    expect(asked.filter((path) => path === '/api/backup/status')).toHaveLength(1);
   });
 });

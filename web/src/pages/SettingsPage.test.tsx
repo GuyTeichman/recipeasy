@@ -43,6 +43,8 @@ describe('settings', () => {
     fakeApi({
       'GET /api/settings/kitchen-region': () => [200, { region: 'us' }],
       'PUT /api/settings/kitchen-region': () => [500, { detail: 'boom' }],
+      // Backups read fine, so the only alert on the page is the kitchen region's.
+      'GET /api/backup/status': () => [200, { state: 'not_configured', running: false }],
     });
     renderApp('/settings');
 

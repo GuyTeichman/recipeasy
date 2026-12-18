@@ -619,6 +619,7 @@ h3 {
 
 .recipe-form button:disabled,
 .photo-editor button:disabled,
+.button-link:disabled,
 .photo-input:disabled + label {
   cursor: default;
   opacity: 0.45;
@@ -1644,6 +1645,40 @@ h3 {
   margin: 0;
   padding: 0;
   border: none;
+}
+
+.backup-banner {
+  margin: 0 0 1rem;
+  padding: 0.5rem 0.75rem;
+  border-left: 4px solid #8a1c12;
+  border-radius: 0.25rem;
+  color: #8a1c12;
+  background: #f7dcd6;
+}
+
+.backup-banner a {
+  color: inherit;
+  font-weight: 600;
+}
+
+.backup-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 1rem;
+  margin: 0 0 1rem;
+}
+
+.backup-facts dt {
+  font-weight: 600;
+}
+
+.backup-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere; /* a long folder path wraps on a phone */
+}
+
+.backup-error {
+  color: #8a1c12;
 }
 
 .settings-choice {
