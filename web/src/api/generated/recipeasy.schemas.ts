@@ -717,6 +717,8 @@ export interface IngredientIn {
   leavening?: boolean;
   /** Bought by the piece (eggs): in metric weight a line entered as a count is shown count first, with its grams after the name ('3 large eggs (150 g)') */
   display_as_count?: boolean;
+  /** The plural a counted line shows ('loaves of bread'), exactly as stored; null reads it by the English rules ('3 eggs', '2 bay leaves'). It must not be another ingredient's name or alias */
+  plural_name?: string | null;
 }
 
 export type IngredientOutFlags = { [key: string]: boolean };
@@ -738,6 +740,8 @@ export interface IngredientOut {
   flags: IngredientOutFlags;
   leavening: boolean;
   display_as_count: boolean;
+  /** The plural a counted line shows ('loaves of bread'), exactly as stored; null reads it by the English rules ('3 eggs', '2 bay leaves'). It must not be another ingredient's name or alias */
+  plural_name: string | null;
   /** A lowercase uuid */
   id: string;
 }
@@ -764,6 +768,8 @@ export interface IngredientReplace {
   flags: IngredientReplaceFlags;
   leavening: boolean;
   display_as_count: boolean;
+  /** The plural a counted line shows ('loaves of bread'), exactly as stored; null reads it by the English rules ('3 eggs', '2 bay leaves'). It must not be another ingredient's name or alias */
+  plural_name: string | null;
 }
 
 /**
@@ -930,12 +936,14 @@ export const TranslationViewItemSize = {
 } as const;
 
 /**
- * A line in the cook's own eggs: show '≈ 3 medium Egg (150 g)', the original on hover or tap.
+ * A line in the cook's own eggs: show '≈ 3 medium eggs (150 g)', the original on hover or tap.
  */
 export interface TranslationView {
   /** A whole count of the kitchen region's items, within 5 % of the recipe's grams */
   count: number;
   item_size: TranslationViewItemSize;
+  /** The ingredient's name for this count ('eggs' after 3, 'egg' after 1) */
+  display_name: string;
   /** The recipe's own grams, to show in brackets ('150 g') */
   weight_text: string;
 }
@@ -964,6 +972,8 @@ export interface PortionView {
   value: number;
   /** A fraction ('½', 'all'), or an amount in the chosen units ('120 ml') */
   text: string;
+  /** The input's name to show after the text: an amount's own ('1 egg'), a fraction's as its line shows it ('½ of the eggs'); null for a step's output */
+  display_name: string | null;
   /** For a fraction of a measured line: the amount it comes to, in the chosen units ('300 g'); null for a step's output, an unmeasured line, or a multiple of a sub-recipe */
   amount_text: string | null;
 }
@@ -1032,14 +1042,16 @@ export interface LineView {
   /** A lowercase uuid */
   id: string;
   group_label: string | null;
-  /** The amount and unit to show ('1½ cups', '3–4½ tbsp'); null if unmeasured */
+  /** The amount and unit to show ('1½ cups', '3–4½ tbsp'); only the number when the name follows it ('3' of '3 large eggs'); null if unmeasured */
   text: string | null;
-  /** For a line shown count first (an ingredient shown as a count, entered as a count, in metric weight): its grams, to show in brackets after the name ('3 large Egg (150 g)'), `text` then holding the count. Null for any other line */
+  /** For a line shown count first (an ingredient shown as a count, entered as a count, in metric weight): its grams, to show in brackets after the name ('3 large eggs (150 g)'), `text` then holding the count. Null for any other line */
   weight_text: string | null;
   /** As typed; shown for an unmeasured line ('a pinch') */
   quantity_text: string | null;
-  /** The ingredient, or the sub-recipe title */
+  /** The ingredient as the catalogue names it, or the sub-recipe title */
   name: string | null;
+  /** The name as the line shows it: plural after a count above 1 ('eggs'), lower case unless it is a proper name ('butter', 'Granny Smith apple'); a sub-recipe's title as it is */
+  display_name: string | null;
   ingredient_id: string | null;
   sub_recipe_id: string | null;
   item_size: LineViewItemSize;

@@ -181,7 +181,8 @@ function LineLabel({ line }: { line: LineView }) {
   const tag = line.region_tag && `(${REGION_LABELS[line.region_tag]})`;
   const sized = [size, tag].filter(Boolean).join(' ');
   const weight = translation ? translation.weight_text : line.weight_text;
-  const name = lineName(line);
+  // A translated count names its own number of items: "≈ 1 medium egg" for "2 small eggs".
+  const name = translation ? translation.display_name : lineName(line);
   return (
     <span className="flow-line">
       {amount && <span className="amount">{amount}</span>} {sized && `${sized} `}
@@ -244,8 +245,9 @@ function Oven({ step }: { step: StepView }) {
   return oven.length > 0 && <span className="flow-oven">{oven.join(' · ')}</span>;
 }
 
+/** The name as the line shows it: "3 duck eggs", "200 g butter" (#124); a sub-recipe's title as is. */
 function lineName(line: LineView): string {
-  return line.name ?? 'Unnamed';
+  return line.display_name ?? line.name ?? 'Unnamed';
 }
 
 /** "step 2", or "step 2 of Caramel" inside an opened sub-recipe. */
@@ -256,8 +258,10 @@ function stepName(number: number, recipe: string | null): string {
 /** "½ cup Milk", "½ of the filling (≈ 200 g)", or "The rest of Milk" for no portion. */
 function portionOf(portion: PortionView | null, name: string): string {
   if (portion === null) return `The rest of ${name}`;
-  if (portion.kind === 'amount') return `${portion.text} ${name}`;
-  return `${portion.text} of ${name}${portion.amount_text ? ` (≈ ${portion.amount_text})` : ''}`;
+  // The portion names its input as its amount reads ("1 egg"), as the list does (#124).
+  const shown = portion.display_name ?? name;
+  if (portion.kind === 'amount') return `${portion.text} ${shown}`;
+  return `${portion.text} of ${shown}${portion.amount_text ? ` (≈ ${portion.amount_text})` : ''}`;
 }
 
 /**

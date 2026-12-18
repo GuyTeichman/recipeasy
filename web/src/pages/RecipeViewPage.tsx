@@ -646,7 +646,8 @@ function Line({ line, mark }: { line: LineView; mark?: Mark }) {
   // An unmeasured line shows its typed text ("a pinch"); `text` is the backend's display string.
   const amount = line.text ?? line.quantity_text;
   const size = itemSizeLabel(line.item_size);
-  const name = line.name ?? 'Unnamed';
+  // The name as the line shows it: "3 large eggs", "200 g butter" (#124); a sub-recipe's title as is.
+  const name = line.display_name ?? line.name ?? 'Unnamed';
   // A removed line is the base's, shown struck through; it opens nothing.
   const sub = mark === 'removed' ? null : line.sub_recipe;
   // "(US)" after the size: a count from another region than the kitchen's (no whole count of the
@@ -655,6 +656,8 @@ function Line({ line, mark }: { line: LineView; mark?: Mark }) {
   const sized = [size, tag].filter(Boolean).join(' ');
   const translation = line.translation;
   const original = [amount, sized, name].filter(Boolean).join(' ');
+  // A translated count names its own number of items: "≈ 1 medium egg" for "2 small eggs".
+  const shownName = translation ? translation.display_name : name;
   const content = (
     <>
       {translation ? (
@@ -673,9 +676,9 @@ function Line({ line, mark }: { line: LineView; mark?: Mark }) {
       {line.sub_recipe_id && mark !== 'removed' ? (
         <Link to={`/recipes/${line.sub_recipe_id}`}>{name}</Link>
       ) : (
-        name
+        shownName
       )}
-      {/* Count first ("3 large Egg (150 g)"): the backend sends the count as `text` and its grams here.
+      {/* Count first ("3 large eggs (150 g)"): the backend sends the count as `text` and its grams here.
           A translated line keeps the recipe's grams in the brackets. */}
       {translation ? (
         <span> ({translation.weight_text})</span>
@@ -854,7 +857,10 @@ function Portions({
     const portion = step.portions[id];
     if (portion === undefined) return [];
     const line = lines.find((l) => l.id === id);
-    const name = line ? (line.name ?? 'Unnamed') : `step ${numbers.get(id) ?? '?'}`;
+    // The input as the portion names it ("1 egg", "½ of the eggs"), else as its line does.
+    const name = line
+      ? (portion.display_name ?? line.display_name ?? line.name ?? 'Unnamed')
+      : `step ${numbers.get(id) ?? '?'}`;
     const text =
       portion.kind === 'amount'
         ? `${portion.text} ${name}`

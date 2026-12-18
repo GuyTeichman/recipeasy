@@ -15,6 +15,7 @@ import { renderApp, requestedUrls, stubApi, withoutVariants } from '../test/rend
 
 function line(fields: Partial<LineView> & Pick<LineView, 'id' | 'name'>): LineView {
   return {
+    display_name: null, // the page then shows `name`
     group_label: null,
     text: null,
     weight_text: null,
@@ -201,13 +202,21 @@ describe('recipe view', () => {
       ...recipe.steps[0]!,
       input_line_ids: ['flour', 'juice', 'egg'],
       portions: {
-        flour: { kind: 'fraction', value: 0.5, text: '½', amount_text: '125 g' },
-        juice: { kind: 'amount', value: 1, text: '1 tbsp', amount_text: null },
+        flour: {
+          kind: 'fraction',
+          value: 0.5,
+          text: '½',
+          display_name: null,
+          amount_text: '125 g',
+        },
+        juice: { kind: 'amount', value: 1, text: '1 tbsp', display_name: null, amount_text: null },
       },
     };
     const bakeStep: StepView = {
       ...recipe.steps[1]!,
-      portions: { s1: { kind: 'fraction', value: 1 / 3, text: '⅓', amount_text: null } },
+      portions: {
+        s1: { kind: 'fraction', value: 1 / 3, text: '⅓', display_name: null, amount_text: null },
+      },
     };
     stubView(() => ({ ...recipe, steps: [rubStep, bakeStep] }));
     renderApp('/recipes/r1');
@@ -294,13 +303,28 @@ describe('recipe view', () => {
     ]);
   });
 
-  it('shows a line counted first with its grams in brackets after the name', async () => {
+  it('shows a line counted first with its grams in brackets after the name as the line says it', async () => {
     stubView(() => ({
       ...biscuits(),
       lines: [
-        line({ id: 'egg', name: 'Egg', text: '3', weight_text: '150 g', item_size: 'l' }),
-        line({ id: 'yolk', name: 'Egg yolk', text: '2', weight_text: '34 g', prep_note: 'beaten' }),
-        line({ id: 'white', name: 'Egg white', text: '150 g' }),
+        line({
+          id: 'egg',
+          name: 'Egg',
+          display_name: 'eggs',
+          text: '3',
+          weight_text: '150 g',
+          item_size: 'l',
+        }),
+        line({
+          id: 'yolk',
+          name: 'Egg yolk',
+          display_name: 'egg yolks',
+          text: '2',
+          weight_text: '34 g',
+          prep_note: 'beaten',
+        }),
+        line({ id: 'white', name: 'Egg white', display_name: 'egg white', text: '150 g' }),
+        line({ id: 'half', name: 'Egg', display_name: 'egg', text: '½', weight_text: '25 g' }),
       ],
     }));
     renderApp('/recipes/r1');
@@ -308,9 +332,10 @@ describe('recipe view', () => {
     const ingredients = await screen.findByRole('region', { name: 'Ingredients' });
     const lines = within(ingredients).getAllByRole('listitem');
     expect(lines.map((li) => li.textContent)).toEqual([
-      '3 large Egg (150 g)',
-      '2 Egg yolk (34 g), beaten',
-      '150 g Egg white', // typed in grams: no brackets
+      '3 large eggs (150 g)',
+      '2 egg yolks (34 g), beaten',
+      '150 g egg white', // typed in grams: no brackets
+      '½ egg (25 g)',
     ]);
   });
 
@@ -325,13 +350,15 @@ describe('recipe view', () => {
           weight_text: '150 g',
           item_size: 'l',
           region_tag: 'us',
-          translation: { count: 3, item_size: 'm', weight_text: '150 g' },
+          display_name: 'eggs',
+          translation: { count: 3, item_size: 'm', display_name: 'eggs', weight_text: '150 g' },
         }),
         line({
           id: 'grams',
           name: 'Egg',
           text: '300 g',
-          translation: { count: 5, item_size: 'l', weight_text: '300 g' },
+          display_name: 'egg',
+          translation: { count: 5, item_size: 'l', display_name: 'eggs', weight_text: '300 g' },
         }),
         line({
           id: 'xl',
@@ -349,24 +376,53 @@ describe('recipe view', () => {
     const lines = within(ingredients).getAllByRole('listitem');
     const [first, second] = [lines[0]!, lines[1]!];
     expect(lines.map((li) => li.textContent)).toEqual([
-      '≈ 3 medium Egg (150 g)',
-      '≈ 5 large Egg (300 g)',
+      '≈ 3 medium eggs (150 g)',
+      '≈ 5 large eggs (300 g)',
       // No whole count fits: as entered, saying whose eggs these are.
       '2 extra large (US) Egg (112 g)',
     ]);
 
     // Hover shows the original; a tap (or Enter) shows it in the line, for touch and keyboard.
     const translated = within(first).getByRole('button', { name: /3 medium/ });
-    expect(translated).toHaveAttribute('title', 'Recipe says: 3 large (US) Egg');
+    expect(translated).toHaveAttribute('title', 'Recipe says: 3 large (US) eggs');
     expect(translated).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(translated);
     expect(translated).toHaveAttribute('aria-expanded', 'true');
-    expect(first).toHaveTextContent('Recipe says: 3 large (US) Egg');
+    expect(first).toHaveTextContent('Recipe says: 3 large (US) eggs');
     fireEvent.click(translated);
     expect(first).not.toHaveTextContent('Recipe says');
 
     fireEvent.click(within(second).getByRole('button', { name: /5 large/ }));
-    expect(lines[1]).toHaveTextContent('Recipe says: 300 g Egg');
+    expect(lines[1]).toHaveTextContent('Recipe says: 300 g egg');
+  });
+
+  it('names a portion as the backend says it, singular for one', async () => {
+    const recipe = biscuits();
+    const eggs = line({ id: 'eggs', name: 'Egg', display_name: 'eggs', text: '4' });
+    const step: StepView = {
+      ...recipe.steps[0]!,
+      input_line_ids: ['eggs', 'flour'],
+      portions: {
+        eggs: { kind: 'amount', value: 1, text: '1', display_name: 'egg', amount_text: null },
+        flour: {
+          kind: 'fraction',
+          value: 0.5,
+          text: '½',
+          display_name: 'spelt flour',
+          amount_text: '125 g',
+        },
+      },
+    };
+    stubView(() => ({ ...recipe, lines: [eggs, ...recipe.lines], steps: [step] }));
+    renderApp('/recipes/r1');
+
+    const method = await screen.findByRole('region', { name: 'Method' });
+    const portions = within(method).getByRole('list', { name: 'How much it uses' });
+    expect(
+      within(portions)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['1 egg', '½ of spelt flour (≈ 125 g)']);
   });
 
   it('shows the steps in order with their time and heat, and the metadata', async () => {
@@ -1109,6 +1165,51 @@ describe('recipe view: flow chart', () => {
 
     fireEvent.click(within(table).getByRole('button', { name: 'Hide steps of Lemon curd' }));
     expect(within(table).queryByText('Egg yolk')).not.toBeInTheDocument();
+  });
+
+  it('names a counted line as the list does: its plural, and a portion by its own count', async () => {
+    const base = biscuits();
+    // Three eggs: step 1 takes two, step 2 the last one. The backend names each as its count reads.
+    stubView(() => ({
+      ...base,
+      lines: [
+        line({ id: 'egg', name: 'Egg', display_name: 'eggs', text: '3', item_size: 'l' }),
+        line({
+          id: 'grams',
+          name: 'Egg',
+          display_name: 'egg',
+          text: '300 g',
+          translation: { count: 5, item_size: 'l', display_name: 'eggs', weight_text: '300 g' },
+        }),
+      ],
+      steps: [
+        {
+          ...base.steps[0]!,
+          input_line_ids: ['egg', 'grams'],
+          portions: {
+            egg: { kind: 'amount', value: 2, text: '2', display_name: 'eggs', amount_text: null },
+          },
+        },
+        {
+          ...base.steps[1]!,
+          input_line_ids: ['egg'],
+          portions: {
+            egg: { kind: 'amount', value: 1, text: '1', display_name: 'egg', amount_text: null },
+          },
+        },
+      ],
+    }));
+    renderApp('/recipes/r1?view=chart');
+
+    const table = await screen.findByRole('table');
+    const rows = within(table)
+      .getAllByRole('rowheader')
+      .map((row) => row.textContent);
+    expect(rows[0]).toContain('3 large eggs');
+    // The translated line names its own count: five eggs, not "egg" from the 300 g.
+    expect(rows).toContain('≈ 5 large eggs (300 g)');
+    // Step 2's own row for the egg it takes: "1 egg", not "1 eggs".
+    expect(rows).toContain('1 egg');
   });
 
   it('shows the written recipe when no step records what it uses', async () => {

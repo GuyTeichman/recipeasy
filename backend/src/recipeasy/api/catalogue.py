@@ -34,6 +34,11 @@ REGIONAL_ITEM_WEIGHTS = (
     "items take its region's weight, else the one in `item_weights`; never another region's"
 )
 
+PLURAL_NAME = (
+    "The plural a counted line shows ('loaves of bread'), exactly as stored; null reads it by the English rules "
+    "('3 eggs', '2 bay leaves'). It must not be another ingredient's name or alias"
+)
+
 
 class ItemWeightModel(BaseModel):
     """The weight of one item of a size, and where the figure came from."""
@@ -68,6 +73,7 @@ class IngredientIn(BaseModel):
         description='Bought by the piece (eggs): in metric weight a line entered as a count is shown count first, '
         "with its grams after the name ('3 large eggs (150 g)')",
     )
+    plural_name: str | None = Field(default=None, max_length=200, description=PLURAL_NAME)
 
     def to_domain(self, ingredient_id: str) -> Ingredient:
         """Build the domain ingredient this body describes."""
@@ -88,6 +94,7 @@ class IngredientIn(BaseModel):
             flags=self.flags,
             leavening=self.leavening,
             display_as_count=self.display_as_count,
+            plural_name=self.plural_name,
         )
 
 
@@ -108,6 +115,7 @@ class IngredientReplace(IngredientIn):
     flags: dict[str, bool]
     leavening: bool
     display_as_count: bool
+    plural_name: str | None = Field(max_length=200, description=PLURAL_NAME)
 
 
 class IngredientOut(IngredientReplace):
@@ -135,6 +143,7 @@ class IngredientOut(IngredientReplace):
             flags=dict(ingredient.flags),
             leavening=ingredient.leavening,
             display_as_count=ingredient.display_as_count,
+            plural_name=ingredient.plural_name,
         )
 
 

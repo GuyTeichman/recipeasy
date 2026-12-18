@@ -15,6 +15,7 @@ function line(id: string, fields: Partial<LineView> = {}): LineView {
     weight_text: null,
     quantity_text: null,
     name: id,
+    display_name: null,
     ingredient_id: 'i-' + id,
     sub_recipe_id: null,
     item_size: null,
@@ -83,8 +84,20 @@ function grid(chart: FlowChart): string[][] {
   return rows;
 }
 
-const HALF: PortionView = { kind: 'fraction', value: 0.5, text: '½', amount_text: null };
-const HALF_CUP: PortionView = { kind: 'amount', value: 0.5, text: '½ cup', amount_text: null };
+const HALF: PortionView = {
+  kind: 'fraction',
+  value: 0.5,
+  text: '½',
+  amount_text: null,
+  display_name: null,
+};
+const HALF_CUP: PortionView = {
+  kind: 'amount',
+  value: 0.5,
+  text: '½ cup',
+  amount_text: null,
+  display_name: null,
+};
 
 describe('layoutFlowChart', () => {
   it('lays a linear recipe out as a staircase, ingredients in order of first use', () => {

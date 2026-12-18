@@ -101,6 +101,7 @@ function lineView(id: string, name: string, text: string): LineView {
     weight_text: null,
     quantity_text: text,
     name,
+    display_name: null,
     ingredient_id: `i-${id}`,
     sub_recipe_id: null,
     item_size: null,
