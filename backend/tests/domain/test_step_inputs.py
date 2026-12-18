@@ -303,3 +303,13 @@ def test_a_line_used_again_through_a_shared_name_loses_its_portion():
 )
 def test_a_name_after_a_determiner_or_a_colon_is_not_read_as_a_verb(text, expected):
     assert suggest(SPONGE, text) == expected
+
+
+def test_a_stored_plural_names_its_line_as_an_alias_does():
+    # #124: an ingredient's stored plural ("loaves of test bread") is a name the cook may write, as ingredient
+    # matching reads it. The line's own parsed name ("test bread") says nothing of "loaves", so only the plural
+    # can name the line from "the loaves of test bread": high, as its name or an alias would be.
+    loaf = _id(9)
+    catalogue = [*CATALOGUE, CatalogueEntry(loaf, 'Test loaf of bread', plural_name='loaves of test bread')]
+    lines = [line('test bread', loaf)]
+    assert suggest(lines, 'Slice the loaves of test bread thinly.', catalogue) == [s([0], 'loaves of test bread')]

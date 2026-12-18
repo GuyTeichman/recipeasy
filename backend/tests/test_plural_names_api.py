@@ -258,3 +258,27 @@ def test_a_fraction_of_a_line_typed_in_its_own_noun_keeps_the_noun_in_its_amount
     shown = view(client, body['id'], units='as_entered')
     portion = shown['steps'][0]['portions'][shown['lines'][0]['id']]
     assert (portion['text'], portion['display_name'], portion['amount_text']) == ('½', 'eggs', '3 eggs')
+
+
+@pytest.mark.parametrize(
+    ('body', 'field'),
+    [
+        ({'name': 'Loaves of test bread'}, ['name']),  # the other's plural, by name key: case folded
+        ({'name': 'Test bap', 'aliases': ['test cob', 'LOAVES OF TEST BREAD']}, ['aliases', 1]),
+    ],
+)
+def test_a_name_or_alias_that_is_another_ingredients_plural_is_refused(client, body, field):
+    # The other direction of the check above: a word must find one ingredient, so a name or alias may not be
+    # what another ingredient stores as its plural.
+    loaf = post(client, '/api/ingredients', {'name': 'Test loaf of bread', 'plural_name': 'loaves of test bread'})
+    response = client.post('/api/ingredients', json=body)
+    assert response.status_code == 422, response.text
+    (error,) = response.json()['detail']
+    assert error['loc'][-len(field) :] == field
+    assert 'Test loaf of bread' in error['msg']
+    # Renaming another ingredient to it is refused the same way; its own plural may still be its name (above).
+    bun = post(client, '/api/ingredients', {'name': 'Test bun'})
+    put = {key: value for key, value in bun.items() if key != 'id'} | body
+    assert client.put(f'/api/ingredients/{bun["id"]}', json=put).status_code == 422
+    own = {key: value for key, value in loaf.items() if key != 'id'} | {'aliases': ['loaves of test bread']}
+    assert client.put(f'/api/ingredients/{loaf["id"]}', json=own).status_code == 200

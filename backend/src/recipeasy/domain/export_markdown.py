@@ -2,7 +2,8 @@
 
 Markdown is for people, never read back: `recipeasy.json` is the export's data. A file shows what the cook wrote,
 resolved for a variant (its patch applied to its base): the title, what it makes, servings, times, complexity, tin,
-region, source and manual tags; the lines as typed, with their grams in brackets where known; a sub-recipe line
+region, source and manual tags; the lines as typed, with their grams in brackets where known, each ingredient named
+as the recipe view names it (#124: "4 eggs", "200 g butter"); a sub-recipe line
 linking to that recipe's (or variant's) file; numbered steps, with their photos as relative links into the zip's
 `photos/`; then the description and notes.
 
@@ -20,7 +21,16 @@ import unicodedata
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
-from recipeasy.domain.display import DisplayPreference, display_line, display_quantity, display_servings, typed_amount
+from recipeasy.domain.display import (
+    DisplayNote,
+    DisplayPreference,
+    display_line,
+    display_quantity,
+    display_servings,
+    name_follows_count,
+    typed_amount,
+)
+from recipeasy.domain.inflection import counted_name, line_name
 from recipeasy.domain.patch import StaleOperation, StaleReason
 from recipeasy.domain.recipe import IngredientLine, Recipe, Step, asks_for_multiple
 from recipeasy.domain.units import GRAM, Dimension, Quantity, UnknownUnitError, get_unit
@@ -146,11 +156,13 @@ def recipe_markdown(
     *,
     links: Mapping[tuple[str, str | None], tuple[str, str | None]],
     densities: Mapping[str, float | None],
+    plurals: Mapping[str, str | None] | None = None,
 ) -> str:
     """One recipe's or variant's file.
 
     `links` maps (recipe id, variant id or None) to the title a sub-recipe line shows and its file (None when the
-    variant has no file); `densities` gives each ingredient's density, to weigh a line measured by volume.
+    variant has no file); `densities` gives each ingredient's density, to weigh a line measured by volume; `plurals`
+    each ingredient's stored plural, for a name that follows a count above 1 (none: the English rule's).
     """
     recipe = page.recipe
     out = [f'# {_inline(recipe.title)}' + (f': {_inline(page.variant_name)}' if page.variant_name else '')]
@@ -177,7 +189,7 @@ def recipe_markdown(
                 if group:
                     out += ['', f'### {_inline(group)}']
                 out.append('')
-            out.append(f'- {_start(_line(line, links, densities))}')
+            out.append(f'- {_start(_line(line, links, densities, plurals or {}))}')
     if recipe.steps:
         out += ['', '## Steps', '']
         for number, step in enumerate(recipe.steps, start=1):
@@ -220,17 +232,26 @@ def _line(
     line: IngredientLine,
     links: Mapping[tuple[str, str | None], tuple[str, str | None]],
     densities: Mapping[str, float | None],
+    plurals: Mapping[str, str | None],
 ) -> str:
+    counted = None
     if line.sub_recipe_id is not None:
         title, file = links[(line.sub_recipe_id, line.sub_recipe_variant_id)]
         name = f'[{_inline(title)}]({file})' if file else _inline(title)
     else:
-        name = _inline(line.ingredient_name or '')
+        stored = line.ingredient_name or ''
+        counted = _name_follows_count(line, stored)
+        if counted is None:
+            name = _inline(line_name(stored))
+        else:
+            plural = plurals.get(line.ingredient_id) if line.ingredient_id is not None else None
+            name = _inline(counted_name(stored, plural, counted[1]))
     if asks_for_multiple(line) and line.quantity is not None:
         text = f'{_number(line.quantity)}× {name}'
     else:
         size = _SIZES.get(line.item_size or 'each', '')
-        amount = ' '.join(part for part in (_amount(line), size) if part)
+        shown = _inline(counted[0]) if counted is not None else _amount(line)
+        amount = ' '.join(part for part in (shown, size) if part)
         text = f'{amount} {name}' if amount else name
     if line.prep_note:
         text += f', {_inline(line.prep_note)}'
@@ -240,6 +261,30 @@ def _line(
     if line.optional:
         text += ' (optional)'
     return text
+
+
+def _name_follows_count(line: IngredientLine, name: str) -> tuple[str, float] | None:
+    """The count a line's name follows directly, as the app shows it ("4", "1–2"), and the amount deciding its number.
+
+    As the recipe view reads it (`display.name_follows_count`): a bare count, `piece`, or a count unit that is the
+    name's own noun ("2 eggs" of Egg reads "2 eggs", not "2 egg Egg"). None for any other line, which keeps its
+    amount as typed. An unscaled bare count keeps its typed text too ("1/2", "about 2-3"), since it has no unit word
+    to drop; a count unit's text holds the word, so it is shown from the number unless its range cannot be read.
+    """
+    if not name or line.quantity is None:
+        return None
+    try:
+        shown = display_line(line, DisplayPreference.AS_ENTERED)
+    except (UnknownUnitError, ValueError):
+        return None
+    follows = None if shown is None else name_follows_count(shown, name)
+    if shown is None or follows is None:
+        return None
+    if line.scaled_by == 1 and (line.unit is None or not line.unit.strip()) and line.quantity_text:
+        return line.quantity_text, follows[1]
+    if shown.note is DisplayNote.UNREADABLE_RANGE:
+        return None  # "about 2-3 eggs" as typed, not its high end alone
+    return follows[0].text, follows[1]
 
 
 def _amount(line: IngredientLine) -> str:

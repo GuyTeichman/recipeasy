@@ -206,6 +206,8 @@ def _check_ingredient(conn: sqlite3.Connection, ingredient: Ingredient) -> None:
     if not key:
         raise InvalidFieldError(('name',), 'name must not be blank')
     _check_name_free(conn, ingredient.id, key, ingredient.name)
+    plurals = _other_plurals(conn, ingredient.id)
+    _check_not_a_plural(plurals, ('name',), key, ingredient.name)
     seen = {key}
     for index, alias in enumerate(ingredient.aliases):
         alias_key = name_key(alias)
@@ -218,6 +220,7 @@ def _check_ingredient(conn: sqlite3.Connection, ingredient: Ingredient) -> None:
             raise InvalidFieldError(loc, f'alias {alias!r} is listed twice')
         seen.add(alias_key)
         _check_name_free(conn, ingredient.id, alias_key, alias)
+        _check_not_a_plural(plurals, loc, alias_key, alias)
     if ingredient.plural_name is not None:
         _check_plural(conn, ingredient, key)
     if ingredient.category_id is not None and not _exists(conn, 'ingredient_category', ingredient.category_id):
@@ -239,6 +242,19 @@ def _check_plural(conn: sqlite3.Connection, ingredient: Ingredient, key: str) ->
         _check_name_free(conn, ingredient.id, plural_key, ingredient.plural_name or '')
     except NameTakenError as error:
         raise InvalidFieldError(loc, str(error)) from error
+
+
+def _other_plurals(conn: sqlite3.Connection, own_id: str) -> dict[str, str]:
+    """Every other ingredient's stored plural, by its name key, to the name of the ingredient it belongs to."""
+    # Plurals have no key column: they are few (most names use the English rule), so they are keyed here.
+    rows = conn.execute('SELECT name, plural_name FROM ingredient WHERE plural_name IS NOT NULL AND id <> ?', (own_id,))
+    return {name_key(plural): name for name, plural in rows}
+
+
+def _check_not_a_plural(plurals: dict[str, str], loc: tuple[str | int, ...], key: str, typed: str) -> None:
+    """Refuse a name or alias that is another ingredient's stored plural, the other way round from `_check_plural`."""
+    if key in plurals:
+        raise InvalidFieldError(loc, f'{typed!r} is already the plural of ingredient {plurals[key]!r}')
 
 
 def _check_name_free(conn: sqlite3.Connection, own_id: str, key: str, typed: str) -> None:

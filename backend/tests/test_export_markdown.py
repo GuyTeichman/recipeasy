@@ -176,23 +176,24 @@ def test_lines_show_as_typed_with_their_grams(library):
     files = entries(client)
     pound = files[f'markdown/pound-cake-{lib["pound"]["id"][:8]}.md']
     # 1 US cup is 236.588 ml: sugar at 0.845 g/ml is 199.9 g, flour at 0.528 is 249.8 g, butter at 0.95 is 224.8 g;
-    # 4 large US eggs at 50 g are 200 g.
+    # 4 large US eggs at 50 g are 200 g. Names read as the recipe view shows them (#124): a plain sentence-case name
+    # starts lower case, and one that follows its count is plural above 1 ("4 large eggs", not "4 large Egg").
     assert (
         '## Ingredients\n\n'
-        '- 1 cup Granulated sugar (200 g)\n'
-        '- 2 cups All-purpose flour (250 g)\n'
-        '- 1 cup Butter (225 g)\n'
-        '- 4 large Egg (200 g)\n'
+        '- 1 cup granulated sugar (200 g)\n'
+        '- 2 cups all-purpose flour (250 g)\n'
+        '- 1 cup butter (225 g)\n'
+        '- 4 large eggs (200 g)\n'
     ) in pound
     assert '- Region: US (inferred)\n' in pound
     assert '1. Bake for an hour. (350 °F)\n' in pound
     cream = files[f'markdown/buttercream-{lib["cream"]["id"][:8]}.md']
     # Grouped lines, a line typed in grams (no brackets), an unmeasured optional line, and a step photo.
-    assert '### Base\n\n- 250 g Butter\n' in cream
-    assert '- a pinch Mystery spice, ground (optional)\n' in cream
+    assert '### Base\n\n- 250 g butter\n' in cream
+    assert '- a pinch mystery spice, ground (optional)\n' in cream
     assert '1. Beat the butter until pale. (5 min)\n   ![Pale and fluffy](../photos/' in cream
     hazelnut = files[f'markdown/buttercream-hazelnut-{lib["hazelnut"]["id"][:8]}.md']
-    assert '- 200 g Hazelnut paste\n' in hazelnut
+    assert '- 200 g hazelnut paste\n' in hazelnut
     assert '- Tags: Picnic\n' in hazelnut
     assert 'Needs review' not in hazelnut
 
@@ -265,9 +266,9 @@ def test_a_rescaled_line_shows_its_new_amount_not_the_bases_typed_one(library):
     )
     page = entries(client)[f'markdown/pound-cake-bigger-{double["id"][:8]}.md']
     # 2 US cups of sugar at 0.845 g/ml: 399.8 g; 6 large US eggs at 50 g: 300 g. The base's "1" and "4" are stale.
-    assert '- 2 cups Granulated sugar (400 g)\n' in page
-    assert '- 6 large Egg (300 g)\n' in page
-    assert '- 2 cups All-purpose flour (250 g)\n' in page  # untouched: as typed
+    assert '- 2 cups granulated sugar (400 g)\n' in page
+    assert '- 6 large eggs (300 g)\n' in page
+    assert '- 2 cups all-purpose flour (250 g)\n' in page  # untouched: as typed
 
 
 def test_a_line_taking_an_unreadable_variant_does_not_fail_the_export(library):
@@ -363,13 +364,90 @@ def test_an_amount_typed_with_its_free_text_unit_names_the_unit_once():
     )
     page = recipe_markdown(RecipeFile(recipe), links={}, densities={})
     assert (
-        '- 2 sprigs Sample thyme\n'
-        '- 3 handfuls Sample parsley\n'
-        '- 1 sprig Sample sage\n'
-        '- 2-3 sprigs Sample mint\n'
-        '- 2 sprigs Sample dill\n'
-        '- 3 sprigs Sample basil\n'
-        '- 1 cup Sample milk\n'
-        '- 2 tablespoons Sample oil\n'
-        '- 2 cups Sample stock\n'
+        '- 2 sprigs sample thyme\n'
+        '- 3 handfuls sample parsley\n'
+        '- 1 sprig sample sage\n'
+        '- 2-3 sprigs sample mint\n'
+        '- 2 sprigs sample dill\n'
+        '- 3 sprigs sample basil\n'
+        '- 1 cup sample milk\n'
+        '- 2 tablespoons sample oil\n'
+        '- 2 cups sample stock\n'
     ) in page
+
+
+def test_a_line_names_its_ingredient_as_the_recipe_view_does():
+    # #124, worked out by hand: a count followed by the name takes the plural above 1, the stored plural when there
+    # is one; a unit that is the name's own noun is not said twice ("2 eggs" of Egg reads "2 eggs", not "2 egg Egg");
+    # a name after any other amount stays singular, in line case; a proper name keeps its capitals.
+    def counted(position, ingredient_id, name, text, quantity, unit=None, scaled_by=1.0):
+        return IngredientLine(
+            id=f'l{position}',
+            position=position,
+            ingredient_id=ingredient_id,
+            ingredient_name=name,
+            quantity_text=text,
+            quantity=quantity,
+            unit=unit,
+            scaled_by=scaled_by,
+        )
+
+    recipe = Recipe(
+        id='r',
+        title='Sample picnic',
+        lines=(
+            counted(0, 'i-egg', 'Egg', '4', 4.0),
+            counted(1, 'i-egg', 'Egg', '2 eggs', 2.0, 'egg'),
+            counted(2, 'i-egg', 'Egg', '1', 1.0),
+            counted(3, 'i-loaf', 'Test loaf of bread', '2', 2.0),
+            counted(4, 'i-loaf', 'Test loaf of bread', '1', 1.0),
+            counted(5, 'i-garlic', 'Garlic clove', '3 cloves', 3.0, 'clove'),
+            counted(6, 'i-apple', 'Granny Smith apple', '2', 2.0),
+            counted(7, 'i-flour', 'Plain flour', '200 g', 200.0, 'g'),
+            # A patch rescaled 2 eggs by 1.5: 3, plural.
+            counted(8, 'i-egg', 'Egg', '2', 3.0, scaled_by=1.5),
+            # The same rescaled by 0.25: 0.5, "½ egg".
+            counted(9, 'i-egg', 'Egg', '2', 0.5, scaled_by=0.25),
+            # Unscaled bare counts keep their typed text, the name inflected by the count: ½ is singular, and an
+            # unreadable range by its high end, 3.
+            counted(10, 'i-egg', 'Egg', '1/2', 0.5),
+            counted(11, 'i-egg', 'Egg', 'about 2-3', 3.0),
+        ),
+    )
+    page = recipe_markdown(
+        RecipeFile(recipe),
+        links={},
+        densities={},
+        plurals={'i-loaf': 'loaves of test bread', 'i-egg': None},
+    )
+    assert (
+        '- 4 eggs\n'
+        '- 2 eggs\n'
+        '- 1 egg\n'
+        '- 2 loaves of test bread\n'
+        '- 1 test loaf of bread\n'
+        '- 3 garlic cloves\n'
+        '- 2 Granny Smith apples\n'
+        '- 200 g plain flour\n'
+        '- 3 eggs\n'
+        '- ½ egg\n'
+        '- 1/2 egg\n'
+        '- about 2-3 eggs\n'
+    ) in page
+
+
+def test_the_export_names_a_counted_line_by_its_stored_plural(tmp_path):
+    with TestClient(create_app(data_dir=tmp_path / 'data')) as client:
+        loaf = ok(
+            client.post('/api/ingredients', json={'name': 'Test loaf of bread', 'plural_name': 'loaves of test bread'}),
+            201,
+        )
+        picnic = ok(
+            client.post(
+                '/api/recipes',
+                json={'title': 'Sample picnic', 'lines': [{'ingredient_id': loaf['id'], 'quantity_text': '2'}]},
+            ),
+            201,
+        )
+        page = entries(client)[f'markdown/sample-picnic-{picnic["id"][:8]}.md']
+    assert '## Ingredients\n\n- 2 loaves of test bread\n' in page
