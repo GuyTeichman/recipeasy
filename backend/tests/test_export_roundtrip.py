@@ -100,7 +100,7 @@ def test_the_export_holds_the_library_by_value(source):
         'variants',
         'files',
     ]
-    assert (doc['format'], doc['format_version'], doc['schema_version']) == ('recipeasy-export', 1, 17)
+    assert (doc['format'], doc['format_version'], doc['schema_version']) == ('recipeasy-export', 1, 18)
     assert doc['settings'] == {'kitniyot': 'off', 'kitchen_region': 'eu'}
 
     ingredients = {i['name']: i for i in doc['ingredients']}
@@ -430,3 +430,45 @@ def test_measured_as_goes_out_and_comes_back(tmp_path):
         assert ok(client.get(f'/api/ingredients/{oat["id"]}'))['measured_as'] == 'pour'
         assert ok(client.get(f'/api/ingredients/{EGG}'))['measured_as'] == 'count'
         assert ok(client.get(f'/api/ingredients/{BUTTER}'))['measured_as'] == 'weigh'
+
+
+# ---- revision (#106) ----
+
+
+def test_a_recipes_revision_goes_out_and_comes_back(tmp_path):
+    # A restore must not take a recipe back to an earlier revision: a device's unsent edit that started from
+    # revision 1 would then match it again and overwrite the two saves made since without a conflict.
+    with TestClient(create_app(data_dir=tmp_path / 'source')) as client:
+        scone = ok(client.post('/api/recipes', json={'title': 'Scone'}), 201)  # 1
+        keep = {k: v for k, v in scone.items() if k in ('region', 'region_inferred')}
+        body = {
+            'description': None,
+            'yield_quantity': None,
+            'yield_unit': None,
+            'yield_label': None,
+            'work_time_s': None,
+            'total_time_s': None,
+            'complexity': None,
+            'tin_size': None,
+            'servings_low': None,
+            'servings_high': None,
+            'measured_weight_g': None,
+            'source': None,
+            'notes': None,
+            'lines': [],
+            'steps': [],
+            'tags': [],
+        } | keep
+        ok(client.put(f'/api/recipes/{scone["id"]}', json=body | {'title': 'Cheese scone'}))  # 2
+        ok(client.put(f'/api/recipes/{scone["id"]}', json=body | {'title': 'Cheese scones'}))  # 3
+        data = client.get('/api/export').content
+    doc, _ = read_export(data)
+    assert [r['revision'] for r in doc['recipes']] == [3]
+
+    with TestClient(create_app(data_dir=tmp_path / 'target')) as client:
+        response = client.post('/api/export/import', files={'file': ('export.zip', data, 'application/zip')})
+        assert response.status_code == 201, response.text
+        restored = ok(client.get(f'/api/recipes/{scone["id"]}'))
+        assert (restored['title'], restored['revision']) == ('Cheese scones', 3)
+        stale = client.put(f'/api/recipes/{scone["id"]}', json=body | {'title': 'Scone', 'expected_revision': 1})
+        assert stale.status_code == 409

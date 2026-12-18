@@ -692,8 +692,9 @@ def test_set_photo_stores_the_path_and_returns_the_previous_one(conn, quince):
     assert stored.photo == PHOTO_B
     assert repo.get_photo(conn, tart.id) == PHOTO_B
     assert stored.updated_at >= tart.updated_at
-    # Only the photo (and updated_at) changed: everything else is as created.
-    assert replace(stored, photo=None, updated_at=tart.updated_at) == tart
+    # Only the photo (and updated_at, and the revision, once a write) changed: everything else is as created.
+    assert stored.revision == tart.revision + 2
+    assert replace(stored, photo=None, updated_at=tart.updated_at, revision=tart.revision) == tart
 
 
 def test_set_photo_to_none_clears_it(conn):

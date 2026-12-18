@@ -1,7 +1,7 @@
 """Domain errors as HTTP responses: 404 not found, 409 conflict, 413/415 refused photo or import, 422 invalid field."""
 
 import email.message
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import FastAPI, Request
 from fastapi.encoders import jsonable_encoder
@@ -9,7 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from recipeasy.domain.errors import ConflictError, InvalidFieldError, NotFoundError
+from recipeasy.domain.errors import ConflictError, IdTakenError, InvalidFieldError, NotFoundError, RevisionChangedError
 from recipeasy.imports import OriginalTooLargeError, UnsupportedOriginalError
 from recipeasy.photos import ImageTooLargeError, UnsupportedImageError
 from recipeasy.services.library_import import ImportTooLargeError
@@ -29,6 +29,16 @@ CONFLICT = {
         'description': 'Name taken, entity in use, a cycle, or a stored row this version cannot read',
     }
 }
+
+
+class IdTakenOut(BaseModel):
+    """A 409 for a create under an id that is already stored."""
+
+    detail: str
+    code: Literal['id_taken']
+
+
+ID_TAKEN = {409: {'model': IdTakenOut, 'description': '`id_taken`: a recipe already has the proposed id'}}
 TOO_LARGE = {413: {'model': ErrorMessage, 'description': 'More bytes or pixels than the limit'}}
 UNSUPPORTED = {415: {'model': ErrorMessage, 'description': 'Not a readable JPEG, PNG or WebP image'}}
 
@@ -133,6 +143,22 @@ def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(ConflictError)
     async def _conflict(request: Request, exc: ConflictError) -> JSONResponse:
         return JSONResponse(status_code=409, content={'detail': str(exc)})
+
+    @app.exception_handler(IdTakenError)
+    async def _id_taken(request: Request, exc: IdTakenError) -> JSONResponse:
+        return JSONResponse(status_code=409, content={'detail': str(exc), 'code': 'id_taken'})
+
+    @app.exception_handler(RevisionChangedError)
+    async def _revision_changed(request: Request, exc: RevisionChangedError) -> JSONResponse:
+        # Imported here: the recipe routes import this module for its response descriptions.
+        from recipeasy.api.recipes import RecipeOut
+
+        content = {
+            'detail': str(exc),
+            'code': 'revision_changed',
+            'current': RecipeOut.from_domain(exc.current).model_dump(mode='json'),
+        }
+        return JSONResponse(status_code=409, content=content)
 
     @app.exception_handler(ImageTooLargeError)
     @app.exception_handler(OriginalTooLargeError)

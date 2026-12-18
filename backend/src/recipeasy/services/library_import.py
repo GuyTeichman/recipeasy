@@ -337,6 +337,7 @@ def _recipe(
             notes=doc.notes,
             created_at=doc.created_at,
             updated_at=doc.updated_at,
+            revision=doc.revision,
             tags=tuple(sorted((tags[tag_id] for tag_id in doc.tag_ids), key=lambda tag: tag.name_key)),
             lines=tuple(_line(line, yield_units) for line in doc.lines),
             steps=tuple(

@@ -83,6 +83,7 @@ function shortbread(): RecipeOut {
     tags: [{ id: 't-biscuit', name: 'Biscuit', kind: 'type' }],
     created_at: '2026-12-01T10:00:00Z',
     updated_at: '2026-12-01T10:00:00Z',
+    revision: 1,
     source: null,
     notes: null,
     lines: [

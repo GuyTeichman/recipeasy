@@ -134,6 +134,7 @@ as `null` (or `false`, `[]`, `{}` for the fields that default to those).
 | `source` | string \| null | Where it came from (a URL). |
 | `notes` | string \| null | |
 | `created_at`, `updated_at` | timestamp | |
+| `revision` | whole number ≥ 1 | Which state of the recipe this is: one more with each save of it (#106). Restored as exported, so a device's edit that started from an earlier revision still conflicts after a restore. Left out by an export from before it: 1. |
 | `tag_ids` | list of uuids | Its manual tags. |
 | `lines` | list | Its ingredient lines, in order. |
 | `steps` | list | Its steps, in order. |

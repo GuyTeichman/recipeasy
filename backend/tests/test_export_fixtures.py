@@ -128,3 +128,10 @@ def test_a_fixture_from_before_measured_as_reads_it_from_display_as_count_and_th
     assert {'Whole milk', 'Water', 'Vanilla extract', 'Olive oil', 'Lemon juice', 'Almond extract'} <= poured
     assert len(poured) == 15
     assert (ingredients['Honey']['measured_as'], ingredients['Butter']['measured_as']) == ('weigh', 'weigh')
+
+
+def test_a_fixture_from_before_revisions_imports_every_recipe_at_revision_1(imported):
+    # v1 (schema 14) predates #106: no recipe carries `revision`, so each starts at 1, as 0018 starts stored ones.
+    client, _, _ = imported
+    revisions = {get(client, f'/api/recipes/{r["id"]}')['revision'] for r in get(client, '/api/recipes')}
+    assert revisions == {1}

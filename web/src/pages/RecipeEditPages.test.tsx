@@ -28,6 +28,7 @@ function sodaBread(): RecipeOut {
     tags: [],
     created_at: '2026-01-01T00:00:00Z',
     updated_at: '2026-01-01T00:00:00Z',
+    revision: 1,
     source: null,
     warnings: [],
     notes: null,

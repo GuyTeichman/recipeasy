@@ -37,8 +37,13 @@ def test_0016_upgrades_a_version_15_database_and_its_lines_read_by_rule(tmp_path
         "VALUES (?, ?, 0, '3', 3, ?, 'l')",
         (ids['line'], ids['quiche'], EGG),
     )
+    # By the columns each had: a later migration adds some (0018's recipe.revision).
+    columns = {
+        table: ', '.join(row['name'] for row in conn.execute(f'PRAGMA table_info({table})'))
+        for table in ('recipe', 'ingredient_line', 'ingredient')
+    }
     before = {
-        table: [tuple(row) for row in conn.execute(f'SELECT * FROM {table} ORDER BY id')]
+        table: [tuple(row) for row in conn.execute(f'SELECT {columns[table]} FROM {table} ORDER BY id')]
         for table in ('recipe', 'ingredient_line', 'ingredient')
     }
     before_columns = conn.execute('PRAGMA table_info(ingredient)').fetchall()
@@ -47,7 +52,8 @@ def test_0016_upgrades_a_version_15_database_and_its_lines_read_by_rule(tmp_path
 
     assert conn.execute('PRAGMA foreign_key_check').fetchall() == []
     for table in ('recipe', 'ingredient_line'):
-        assert [tuple(row) for row in conn.execute(f'SELECT * FROM {table} ORDER BY id')] == before[table], table
+        found = conn.execute(f'SELECT {columns[table]} FROM {table} ORDER BY id')
+        assert [tuple(row) for row in found] == before[table], table
     # Every ingredient keeps its columns and reads its plural by rule. Compared by name: 0017 (#169) later replaces
     # display_as_count with measured_as.
     after = conn.execute('SELECT * FROM ingredient ORDER BY id').fetchall()
