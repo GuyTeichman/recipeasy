@@ -791,7 +791,8 @@ h3 {
 
 .button-link,
 .recipe-form button,
-.photo-editor button {
+.photo-editor button,
+.conflict-actions button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -807,7 +808,8 @@ h3 {
 }
 
 .button-link.primary,
-.recipe-form button.primary {
+.recipe-form button.primary,
+.conflict-actions button.primary {
   border-color: var(--accent);
   font-weight: 600;
   color: #fff;
@@ -816,6 +818,7 @@ h3 {
 
 .recipe-form button:disabled,
 .photo-editor button:disabled,
+.conflict-actions button:disabled,
 .button-link:disabled,
 .file-input:disabled + label {
   cursor: default;
@@ -2561,4 +2564,93 @@ h3 {
   .shopping-item {
     break-inside: avoid;
   }
+}
+
+/* ---- a save that met a newer version (#106) ---- */
+
+.conflict-intro {
+  padding: 0.5rem 0.75rem;
+  border-left: 4px solid var(--flag-border);
+  border-radius: 0.25rem;
+  color: var(--flag-ink);
+  background: var(--flag-bg);
+}
+
+.conflict-fields {
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.conflict-field {
+  margin-bottom: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--card);
+}
+
+.conflict-field h2 {
+  margin: 0 0 0.25rem;
+  font-size: 1rem;
+}
+
+/* Three rows on a phone, three columns where there is room. */
+.conflict-field dl {
+  display: grid;
+  grid-template-columns: minmax(7rem, auto) 1fr;
+  gap: 0.125rem 0.75rem;
+  margin: 0;
+}
+
+.conflict-field dt {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.conflict-field dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.conflict-field dd.conflict-changed {
+  font-weight: 600;
+}
+
+.conflict-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.conflict-help {
+  padding-left: 1.25rem;
+  font-size: 0.875rem;
+}
+
+.your-changes {
+  margin-bottom: 1rem;
+  padding: 0.5rem 0.75rem;
+  border-left: 4px solid var(--flag-border);
+  border-radius: 0.25rem;
+  background: var(--flag-bg);
+}
+
+.your-changes h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.your-changes dl {
+  margin: 0.25rem 0 0;
+}
+
+.your-changes dt {
+  font-weight: 600;
+}
+
+.your-changes dd {
+  margin: 0 0 0.25rem;
+  overflow-wrap: anywhere;
 }
