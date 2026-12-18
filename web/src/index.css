@@ -553,6 +553,125 @@ h3 {
   white-space: pre-line;
 }
 
+/* ---- the flow chart: ingredients down the side, steps to the right ---- */
+
+/* A wide chart scrolls sideways inside its box on a phone, never the whole page. */
+.flow-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--card);
+}
+
+.flow-scroll:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.flow-chart {
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.9375rem;
+}
+
+.flow-chart th,
+.flow-chart td {
+  padding: 0.375rem 0.5rem;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  text-align: start;
+  vertical-align: middle;
+}
+
+.flow-chart thead th {
+  font-size: 0.8125rem;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--muted);
+  background: var(--card);
+}
+
+/* The ingredient column stays put while the steps scroll past it. */
+.flow-chart th:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  font-weight: 400;
+  background: var(--card);
+}
+
+.flow-chart tbody th:first-child {
+  box-shadow: 2px 0 0 var(--line);
+}
+
+.flow-chart .sub-recipe-toggle {
+  min-height: 2.75rem; /* a comfortable touch target */
+  padding: 0;
+}
+
+.flow-nested th:first-child {
+  border-left: 3px solid var(--line);
+}
+
+.flow-ref {
+  font-style: italic;
+}
+
+/* Table cells ignore max-width, so a block inside each caps it: on a phone the sticky ingredient
+   column stays narrow enough to leave room for the steps. */
+.flow-chart th:first-child .flow-cell {
+  width: 8.5rem;
+}
+
+@media (min-width: 40rem) {
+  .flow-chart th:first-child .flow-cell {
+    width: 12rem;
+  }
+}
+
+.flow-step .flow-cell {
+  min-width: 8rem;
+  max-width: 15rem;
+}
+
+.flow-step {
+  background: #fff;
+}
+
+.flow-sub {
+  background: #fbf1e5;
+}
+
+.flow-step .flow-cell > span {
+  display: block;
+}
+
+.flow-step-number {
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.flow-oven {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.flow-empty {
+  min-width: 1rem;
+}
+
+.flow-method {
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+.flow-method .flow-oven {
+  display: block;
+}
+
 .inline-error {
   margin: 0 0 1rem;
   padding: 0.5rem 0.75rem;
