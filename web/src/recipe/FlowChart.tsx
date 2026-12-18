@@ -176,7 +176,7 @@ function SubRecipeFacts({ sub }: { sub: SubRecipeView }) {
 /** "2 large Egg (100 g), beaten": the line as the ingredient list shows it, in short. */
 function LineLabel({ line }: { line: LineView }) {
   const translation = line.translation;
-  const amount = translation ? `≈ ${translation.count}` : (line.text ?? line.quantity_text);
+  const amount = translation ? `≈ ${translation.count_text}` : (line.text ?? line.quantity_text);
   const size = itemSizeLabel(translation ? translation.item_size : line.item_size);
   const tag = line.region_tag && `(${REGION_LABELS[line.region_tag]})`;
   const sized = [size, tag].filter(Boolean).join(' ');

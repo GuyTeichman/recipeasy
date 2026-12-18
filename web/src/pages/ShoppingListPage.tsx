@@ -17,6 +17,7 @@ import {
   needsReviewTitle,
   PROBLEM_LABELS,
   partText,
+  assumedText,
   totalText,
   untranslatedText,
 } from '../shopping/format';
@@ -232,6 +233,7 @@ function Amounts({
               {totalText(total)}
             </span>
             {total.note && <span className="line-note"> {NOTE_LABELS[total.note]}</span>}
+            {total.assumed && <span className="line-note"> ({assumedText(total)})</span>}
           </span>
         );
       })}

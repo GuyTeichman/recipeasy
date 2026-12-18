@@ -16,8 +16,10 @@ class KitchenRegionSetting(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
     region: RegionKey | None = Field(
-        description="'us' or 'eu' (EU/UK); null for unset. Display only: under metric weight, egg lines "
-        "show as the kitchen's own eggs when a whole count is within 5 % ('≈ 3 medium')"
+        description="'us' or 'eu' (EU/UK); null for unset. Stored grams never change. Under metric weight, egg "
+        "lines show as the kitchen's own eggs when a whole count is within 5 % ('≈ 3 medium'), and shopping-list "
+        "egg totals to the nearest half or tenth where no whole count fits ('≈ 1½ medium'). On a shopping list, "
+        'eggs of a recipe with no region are also taken as its sizes and summed in, the total saying so'
     )
 
 

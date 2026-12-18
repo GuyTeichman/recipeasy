@@ -51,7 +51,7 @@ def shown(line):
 
 def translated(count, size, grams, name='eggs'):
     """A translation as the view sends it; `name` is the seeded name inflected for the count (#124)."""
-    return {'count': count, 'item_size': size, 'display_name': name, 'weight_text': grams}
+    return {'count': count, 'count_text': str(count), 'item_size': size, 'display_name': name, 'weight_text': grams}
 
 
 @pytest.fixture

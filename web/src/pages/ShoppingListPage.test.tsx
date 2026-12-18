@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cakeList } from '../shopping/fixtures';
+import { cakeList, total } from '../shopping/fixtures';
 import { renderApp, requestedUrls, stubApi } from '../test/render';
 
 beforeEach(() => {
@@ -53,6 +53,39 @@ describe('shopping list', () => {
     expect(nuts).toHaveTextContent('Optional: 100 g+ 150 g (Sample praline');
     expect(screen.getByRole('region', { name: 'Needs checking' })).toHaveTextContent(
       'Sample mystery sauce: it has no ingredients listed, so what it needs is unknown',
+    );
+  });
+
+  it("shows eggs merged into the kitchen's own as a fraction, saying which were assumed", async () => {
+    const list = cakeList();
+    list.items[0] = {
+      ...list.items[0]!,
+      required: {
+        totals: [
+          total({
+            text: '220 g',
+            translation: {
+              count: 3.5,
+              count_text: '3½',
+              item_size: 'l',
+              display_name: 'eggs',
+              weight_text: '220 g',
+            },
+            assumed: { count: 2, text: '2', region: 'eu' },
+          }),
+        ],
+        others: [],
+      },
+    };
+    stubApi(() => [200, list]);
+    renderApp('/recipes/r1/shopping-list');
+
+    const items = await screen.findAllByRole('listitem');
+    const egg = items.find((li) => li.textContent?.startsWith('Egg'))!;
+    expect(egg).toHaveTextContent('≈ 3½ large (220 g) (2 assumed to be EU/UK sizes)');
+    expect(within(egg).getByText('≈ 3½ large (220 g)')).toHaveAttribute(
+      'title',
+      'Recipe says: 220 g',
     );
   });
 

@@ -13,6 +13,7 @@ export function total(fields: Partial<ShoppingTotalView> & Pick<ShoppingTotalVie
     note: null,
     region_tag: null,
     translation: null,
+    assumed: null,
     has_range: false,
     not_scaled: false,
     ...fields,

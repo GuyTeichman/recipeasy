@@ -351,14 +351,26 @@ describe('recipe view', () => {
           item_size: 'l',
           region_tag: 'us',
           display_name: 'eggs',
-          translation: { count: 3, item_size: 'm', display_name: 'eggs', weight_text: '150 g' },
+          translation: {
+            count: 3,
+            count_text: '3',
+            item_size: 'm',
+            display_name: 'eggs',
+            weight_text: '150 g',
+          },
         }),
         line({
           id: 'grams',
           name: 'Egg',
           text: '300 g',
           display_name: 'egg',
-          translation: { count: 5, item_size: 'l', display_name: 'eggs', weight_text: '300 g' },
+          translation: {
+            count: 5,
+            count_text: '5',
+            item_size: 'l',
+            display_name: 'eggs',
+            weight_text: '300 g',
+          },
         }),
         line({
           id: 'xl',
@@ -1179,7 +1191,13 @@ describe('recipe view: flow chart', () => {
           name: 'Egg',
           display_name: 'egg',
           text: '300 g',
-          translation: { count: 5, item_size: 'l', display_name: 'eggs', weight_text: '300 g' },
+          translation: {
+            count: 5,
+            count_text: '5',
+            item_size: 'l',
+            display_name: 'eggs',
+            weight_text: '300 g',
+          },
         }),
       ],
       steps: [
