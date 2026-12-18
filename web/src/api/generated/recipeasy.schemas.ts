@@ -127,6 +127,27 @@ export interface AddTag {
   tag_id: string;
 }
 
+/**
+ * The kitchen's region, whose sizes they are taken as
+ */
+export type AssumedViewRegion = (typeof AssumedViewRegion)[keyof typeof AssumedViewRegion];
+
+export const AssumedViewRegion = {
+  us: 'us',
+  eu: 'eu',
+} as const;
+
+/**
+ * Items of recipes with no region that a total takes as the kitchen region's own: an assumption, to show.
+ */
+export interface AssumedView {
+  count: number;
+  /** The count as read ('2', '1½', '0.8') */
+  text: string;
+  /** The kitchen's region, whose sizes they are taken as */
+  region: AssumedViewRegion;
+}
+
 export interface BodyAddStepPhoto {
   /** A JPEG, PNG or WebP image: at most 10 MiB, and 120 megapixels (JPEG) or 40 (PNG, WebP) */
   file: Blob | File;
@@ -540,7 +561,6 @@ export type Excluded = (typeof Excluded)[keyof typeof Excluded];
 
 export const Excluded = {
   unmeasured: 'unmeasured',
-  unknown_unit: 'unknown_unit',
   sub_recipe_amount_unknown: 'sub_recipe_amount_unknown',
 } as const;
 
@@ -932,8 +952,10 @@ export const TranslationViewItemSize = {
  * A line in the cook's own eggs: show '≈ 3 medium Egg (150 g)', the original on hover or tap.
  */
 export interface TranslationView {
-  /** A whole count of the kitchen region's items, within 5 % of the recipe's grams */
+  /** A count of the kitchen region's items: whole for a recipe line, within 5 % of its grams; on a shopping list a total may be a half, or one decimal where no half is within 5 % */
   count: number;
+  /** The count as read: '3', '1½', '1.8' */
+  count_text: string;
   item_size: TranslationViewItemSize;
   /** The recipe's own grams, to show in brackets ('150 g') */
   weight_text: string;
@@ -1799,7 +1821,7 @@ export const ShoppingTotalViewRegionTag = {
 
 /**
  * Parts of one ingredient added up, ready to show as a recipe line is: '563 g', '6 large Egg (300 g)', a count
- * with no weight per item ('7.5'), or an amount word ('2 pinches').
+ * with no weight per item ('7.5'), a free-text unit ('6 cans'), or an amount word ('2 pinches').
  */
 export interface ShoppingTotalView {
   /** The amount to show ('563 g', '3 tbsp', '2 pinches'); for a count shown count first, the count */
@@ -1812,8 +1834,10 @@ export interface ShoppingTotalView {
   note: DisplayNote | null;
   /** The region a count's size means, when a kitchen region is set and differs from it */
   region_tag: ShoppingTotalViewRegionTag;
-  /** Under metric weight with a kitchen region set: the total in the kitchen's own items, to show instead of `text`. Null when it stays as summed */
+  /** Under metric weight with a kitchen region set: the total in the kitchen's own items, to show instead of `text`: a whole count if one is within 5 %, else to the nearest half, else to one decimal. Null when it stays as summed (already the kitchen's eggs, a range, or no egg) */
   translation: TranslationView | null;
+  /** Eggs of recipes with no region this total takes as the kitchen region's sizes: say so beside it ('2 assumed to be EU/UK sizes'). Null when none are */
+  assumed: AssumedView | null;
   /** A part is a typed range ('2-3 eggs'), counted at its high end: the total is the most needed */
   has_range: boolean;
   /** Amount words ('a pinch') added up by word: counted as written, as scaling leaves them */
@@ -1844,7 +1868,7 @@ export interface ShoppingPartView {
   item_size: ShoppingPartViewItemSize;
   /** Why the amount is not in the chosen units */
   note: DisplayNote | null;
-  /** Why it is not summed: 'unmeasured' (no amount, or none of the amount words: 'to taste'), 'unknown_unit' (a free-text unit: scaled, but with no grams), or 'sub_recipe_amount_unknown' (in a sub-recipe whose share is unknown: as written) */
+  /** Why it is not summed: 'unmeasured' (no amount, or none of the amount words: 'to taste'), or 'sub_recipe_amount_unknown' (in a sub-recipe whose share is unknown: as written) */
   excluded: Excluded;
   /** The recipe (or sub-recipe) the line is in */
   recipe_title: string;

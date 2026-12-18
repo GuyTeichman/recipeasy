@@ -191,7 +191,7 @@ def test_kitchen_region_translates_the_summed_eggs(client, cake):
     body = shopping(client, f'/api/recipes/{cake["cake"]["id"]}', factor=1.5)
     # 6 US large eggs are 300 g: 5 EU large eggs of 60 g, exactly.
     (eggs,) = item(body, 'Egg')['required']['totals']
-    assert eggs['translation'] == {'count': 5, 'item_size': 'l', 'weight_text': '300 g'}
+    assert eggs['translation'] == {'count': 5, 'count_text': '5', 'item_size': 'l', 'weight_text': '300 g'}
     assert eggs['region_tag'] == 'us'
 
 
@@ -249,8 +249,9 @@ def test_parts_that_cannot_be_summed_are_listed_beside_the_totals(client, pantry
     )
     assert others(body, 'Sample lemon') == []
     assert others(body, 'Sample vanilla') == [(None, 'to taste', 'unmeasured', 'Sample tart')]
-    # A free-text unit is scaled, 2 x 2 = 4 cans, but has no grams to add up.
-    assert others(body, 'Sample tomatoes') == [('4 cans', '2', 'unknown_unit', 'Sample tart')]
+    # A free-text unit is scaled as a count, 2 x 2 = 4 cans, and summed by unit, never in grams.
+    assert totals(body, 'Sample tomatoes') == ['4 cans']
+    assert others(body, 'Sample tomatoes') == []
 
 
 def test_optional_lines_are_their_own_total(client, pantry):
@@ -382,7 +383,8 @@ def test_counts_with_no_weight_are_summed_as_counts(client):
     assert totals(body, 'Sample garlic') == ['3½ cloves']
 
 
-def test_eggs_partly_of_unknown_region_are_counted_with_no_grams(client):
+def flan(client):
+    """Sample flan (US): 2 large eggs, and a custard of no region with 1 large egg."""
     egg = seeded(client, 'Egg')  # US large 50 g, EU large 60 g: regional only
     custard = post(
         client,
@@ -394,7 +396,7 @@ def test_eggs_partly_of_unknown_region_are_counted_with_no_grams(client):
             'lines': [{'ingredient_id': egg, 'quantity': 1}],
         },
     )
-    flan = post(
+    return post(
         client,
         '/api/recipes',
         {
@@ -406,13 +408,106 @@ def test_eggs_partly_of_unknown_region_are_counted_with_no_grams(client):
             ],
         },
     )
+
+
+def test_eggs_of_unknown_region_are_taken_as_the_kitchens_and_said_to_be(client):
+    recipe = flan(client)
     assert client.put('/api/settings/kitchen-region', json={'region': 'eu'}).status_code == 200
-    # 2 US large (100 g) + 1 large of no region (no grams) = 3 large eggs, with no grams: 100 g is only part of them.
-    (eggs,) = item(shopping(client, f'/api/recipes/{flan["id"]}'), 'Egg')['required']['totals']
-    assert (eggs['text'], eggs['weight_text'], eggs['item_size'], eggs['note']) == ('3', None, 'l', 'region_unknown')
-    # Never translated into the kitchen's eggs: that needs grams.
+    # 2 US large = 100 g; the custard's large egg, of no region, is taken as an EU large, 60 g: 160 g. In EU eggs:
+    # L 2.67 -> 3 = 180 g (+12.5 %), M 3.14 -> 3 = 153 g (-4.4 %): 3 medium. The assumption is said.
+    (eggs,) = item(shopping(client, f'/api/recipes/{recipe["id"]}'), 'Egg')['required']['totals']
+    assert (eggs['text'], eggs['weight_text'], eggs['item_size'], eggs['note']) == ('160 g', None, None, None)
+    assert eggs['translation'] == {'count': 3, 'count_text': '3', 'item_size': 'm', 'weight_text': '160 g'}
+    assert eggs['assumed'] == {'count': 1, 'text': '1', 'region': 'eu'}
+
+
+def test_with_no_kitchen_region_eggs_of_unknown_region_are_counted_apart(client):
+    recipe = flan(client)
+    # No kitchen region: nothing to take the custard's egg as. 2 US large (100 g), and 1 large of unknown region with
+    # no grams beside it, never folded into the US eggs.
+    found = item(shopping(client, f'/api/recipes/{recipe["id"]}'), 'Egg')['required']['totals']
+    assert [(t['text'], t['weight_text'], t['item_size'], t['note'], t['assumed']) for t in found] == [
+        ('2', '100 g', 'l', None, None),
+        ('1', None, 'l', 'region_unknown', None),
+    ]
+    assert [t['translation'] for t in found] == [None, None]
+
+
+def test_eggs_of_two_regions_merge_into_a_half_or_one_decimal_of_the_kitchens(client):
+    egg = seeded(client, 'Egg')
+    brioche = post(
+        client,
+        '/api/recipes',
+        {
+            'title': 'Sample brioche',
+            'region': 'eu',
+            'yield_quantity': 1,
+            'yield_unit': 'loaf',
+            'lines': [{'ingredient_id': egg, 'quantity': 1}],
+        },
+    )
+    half = post(
+        client,
+        '/api/recipes',
+        {
+            'title': 'Sample pancakes',
+            'region': 'us',
+            'lines': [{'ingredient_id': egg, 'quantity': 1}, {'ingredient_id': egg, 'quantity': 25, 'unit': 'g'}],
+        },
+    )
+    tenth = post(
+        client,
+        '/api/recipes',
+        {
+            'title': 'Sample buns',
+            'region': 'us',
+            'lines': [
+                {'ingredient_id': egg, 'quantity': 1},
+                {'sub_recipe_id': brioche['id'], 'quantity': 1, 'unit': 'x'},
+            ],
+        },
+    )
+    assert client.put('/api/settings/kitchen-region', json={'region': 'eu'}).status_code == 200
+    # 1 US large (50 g) + 25 g = 75 g. No whole EU egg within 5 % (1 L 60 g, 1 M 51 g); 1½ M = 76.5 g (+2 %).
+    (eggs,) = item(shopping(client, f'/api/recipes/{half["id"]}'), 'Egg')['required']['totals']
+    assert eggs['translation'] == {'count': 1.5, 'count_text': '1½', 'item_size': 'm', 'weight_text': '75 g'}
+    # 1 US large (50 g) + 1 EU large (60 g) = 110 g. 2 L is +9.1 %, 2 M -7.3 %, and a half rounds to those same
+    # counts: one decimal, 1.8 L (108 g).
+    (eggs,) = item(shopping(client, f'/api/recipes/{tenth["id"]}'), 'Egg')['required']['totals']
+    assert eggs['translation'] == {'count': 1.8, 'count_text': '1.8', 'item_size': 'l', 'weight_text': '110 g'}
+    # Not under other units: the cook asked for those.
+    (eggs,) = item(shopping(client, f'/api/recipes/{tenth["id"]}', units='as_entered'), 'Egg')['required']['totals']
     assert eggs['translation'] is None
-    assert eggs['region_tag'] is None
+
+
+def test_free_text_units_are_summed_by_unit(client):
+    beans = ingredient(client, 'Sample beans')
+    chili = post(
+        client,
+        '/api/recipes',
+        {
+            'title': 'Sample chili',
+            'yield_quantity': 1,
+            'yield_unit': 'pot',
+            'lines': [{'ingredient_id': beans, 'quantity_text': '2', 'quantity': 2, 'unit': 'Cans'}],
+        },
+    )
+    party = post(
+        client,
+        '/api/recipes',
+        {
+            'title': 'Sample party',
+            'lines': [
+                {'ingredient_id': beans, 'quantity_text': '2', 'quantity': 2, 'unit': 'cans'},
+                {'sub_recipe_id': chili['id'], 'quantity': 2, 'unit': 'x'},
+                {'ingredient_id': beans, 'quantity_text': '1', 'quantity': 1, 'unit': 'jar'},
+            ],
+        },
+    )
+    # 2 cans + 2 x 2 Cans = 6 cans, one unit whatever the case; the jar is another: 1 jar.
+    body = shopping(client, f'/api/recipes/{party["id"]}')
+    assert totals(body, 'Sample beans') == ['6 cans', '1 jar']
+    assert others(body, 'Sample beans') == []
 
 
 def test_amount_words_are_summed_by_word_and_never_scaled(client):

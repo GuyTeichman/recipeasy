@@ -50,7 +50,7 @@ def shown(line):
 
 
 def translated(count, size, grams):
-    return {'count': count, 'item_size': size, 'weight_text': grams}
+    return {'count': count, 'count_text': str(count), 'item_size': size, 'weight_text': grams}
 
 
 @pytest.fixture

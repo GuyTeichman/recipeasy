@@ -33,7 +33,7 @@ from recipeasy.domain.portions import fraction_text, portion_share
 from recipeasy.domain.recipe import IngredientLine, Portion, Recipe, asks_for_multiple
 from recipeasy.domain.regions import infer_region
 from recipeasy.domain.scaling import FlagReason, FlagTarget, ScaledTree, ScalingError, scale_to_yield
-from recipeasy.domain.translation import region_tag, translate_line
+from recipeasy.domain.translation import count_text, region_tag, translate_line
 from recipeasy.domain.units import Quantity, UnknownUnitError, get_unit
 from recipeasy.domain.variant import Variant
 from recipeasy.repositories import catalogue as catalogue_repo
@@ -52,7 +52,11 @@ MIN_FACTOR = 1 / MAX_FACTOR
 class TranslationView(BaseModel):
     """A line in the cook's own eggs: show '≈ 3 medium Egg (150 g)', the original on hover or tap."""
 
-    count: int = Field(description="A whole count of the kitchen region's items, within 5 % of the recipe's grams")
+    count: float = Field(
+        description="A count of the kitchen region's items: whole for a recipe line, within 5 % of its grams; on a "
+        'shopping list a total may be a half, or one decimal where no half is within 5 %'
+    )
+    count_text: str = Field(description="The count as read: '3', '1½', '1.8'")
     item_size: Literal['each', 's', 'm', 'l', 'xl']
     weight_text: str = Field(description="The recipe's own grams, to show in brackets ('150 g')")
 
@@ -484,7 +488,9 @@ def translation_view(
     grams = weight_text or text
     if found is None or grams is None:
         return None
-    return TranslationView(count=found.count, item_size=found.size.value, weight_text=grams)
+    return TranslationView(
+        count=found.count, count_text=count_text(found.count), item_size=found.size.value, weight_text=grams
+    )
 
 
 def yield_text_of(recipe: Recipe) -> str | None:

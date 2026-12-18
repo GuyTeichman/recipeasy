@@ -10,7 +10,14 @@ import pytest
 
 from recipeasy.domain.catalogue import Ingredient, ItemSize, ItemWeight
 from recipeasy.domain.recipe import IngredientLine
-from recipeasy.domain.translation import Translation, region_tag, translate_count, translate_line
+from recipeasy.domain.translation import (
+    Translation,
+    count_text,
+    region_tag,
+    translate_count,
+    translate_line,
+    translate_total,
+)
 
 S, M, L, XL, EACH = ItemSize.S, ItemSize.M, ItemSize.L, ItemSize.XL, ItemSize.EACH
 
@@ -229,3 +236,48 @@ def test_an_ingredient_with_no_weight_for_the_kitchens_region_is_not_translated(
 def test_a_tie_between_two_non_default_sizes_goes_to_the_smaller_and_each_comes_last():
     # 60 g: S 30 x 2 = 60 and EACH 20 x 3 = 60 are both exact; no L. The sized egg wins.
     assert translate_count(60, {EACH: 20.0, S: 30.0}, default_size=L) == Translation(2, S, 60)
+
+
+# --- translate_total: a summed total, whole first, then a half, then one decimal (#66) -------------
+
+
+@pytest.mark.parametrize(
+    ('grams', 'expected'),
+    [
+        # A whole count that fits wins, as for a line: 150 g is 3 M (153 g, +2 %), never 2½ L (150 g, 0 %).
+        (150, Translation(3, M, 153)),
+        # 75 g: whole L 1.25 -> 1 = 60 (-20 %), M 1.47 -> 1 = 51 (-32 %): none. Halves: L 1.25 -> 1½ = 90 (+20 %),
+        # M 1.47 -> 1½ = 76.5 (+2 %): 1½ M.
+        (75, Translation(1.5, M, 76.5, per_item=2)),
+        # 94 g: whole L 1.57 -> 2 = 120 (+28 %), M 1.84 -> 2 = 102 (+8.5 %): none. Halves: L 1.57 -> 1½ = 90
+        # (-4.3 %) fits, and L is the default: 1½ L (M 1.84 -> 2 is +8.5 % anyway).
+        (94, Translation(1.5, L, 90, per_item=2)),
+        # 220 g: whole L 3.67 -> 4 = 240 (+9.1 %), M 4.31 -> 4 = 204 (-7.3 %): none. Halves: L 3.67 -> 3½ = 210
+        # (-4.5 %): 3½ L.
+        (220, Translation(3.5, L, 210, per_item=2)),
+        # 110 g: whole L 1.83 -> 2 = 120 (+9.1 %), M 2.16 -> 2 = 102 (-7.3 %); halves give the same 2 L and 2 M,
+        # so no half fits. One decimal: L 1.83 -> 1.8 = 108 (-1.8 %), the default size: 1.8 L.
+        (110, Translation(1.8, L, 108, per_item=10)),
+        # 20 g: no whole egg; halves L 0.33 -> ½ = 30 (+50 %), M 0.39 -> ½ = 25.5 (+28 %). One decimal is shown
+        # whatever its error, the grams beside it: L 0.33 -> 0.3 = 18.
+        (20, Translation(0.3, L, 18, per_item=10)),
+    ],
+)
+def test_a_total_is_a_whole_count_else_a_half_else_one_decimal(grams, expected):
+    found = translate_total(grams, EU_EGG, default_size=L)
+    assert found == expected
+    assert found.weight_g == pytest.approx(expected.weight_g)
+
+
+def test_a_total_too_small_for_a_tenth_of_an_egg_is_not_translated():
+    # 2 g: L 0.033 and M 0.039 both round to 0.0 eggs.
+    assert translate_total(2, EU_EGG, default_size=L) is None
+    assert translate_total(150, {}, default_size=L) is None
+
+
+@pytest.mark.parametrize(
+    ('count', 'text'),
+    [(3, '3'), (3.0, '3'), (1.5, '1\u00bd'), (0.5, '\u00bd'), (1.8, '1.8'), (0.3, '0.3'), (12.5, '12\u00bd')],
+)
+def test_a_count_reads_as_a_whole_a_half_or_one_decimal(count, text):
+    assert count_text(count) == text
