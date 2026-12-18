@@ -2,6 +2,8 @@ import type { ReactNode } from 'react';
 import type { RouteObject } from 'react-router';
 import { Layout } from './Layout';
 import { OfflineLock } from './offline/OfflineParts';
+import { ImportReviewPage } from './pages/ImportReviewPage';
+import { ImportStartPage } from './pages/ImportStartPage';
 import { EditIngredientPage, NewIngredientPage } from './pages/IngredientEditPages';
 import { IngredientListPage } from './pages/IngredientListPage';
 import { NotFoundPage } from './pages/NotFoundPage';
@@ -11,6 +13,7 @@ import { RecipeMatrixPage } from './pages/RecipeMatrixPage';
 import { RecipeViewPage } from './pages/RecipeViewPage';
 import { SearchPage } from './pages/SearchPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { ShoppingListPage } from './pages/ShoppingListPage';
 import { EditVariantPage, NewVariantPage } from './pages/VariantEditPages';
 
 /** A page that saves to the server: read-only while offline. */
@@ -29,12 +32,19 @@ export const routes: RouteObject[] = [
       { path: 'recipes/new', element: editor(<NewRecipePage />) },
       { path: 'recipes/:recipeId', element: <RecipeViewPage /> },
       { path: 'recipes/:recipeId/edit', element: editor(<EditRecipePage />) },
+      { path: 'recipes/:recipeId/shopping-list', element: <ShoppingListPage /> },
       { path: 'recipes/:recipeId/variants/new', element: editor(<NewVariantPage />) },
       { path: 'recipes/:recipeId/variants/:variantId', element: <RecipeViewPage /> },
       { path: 'recipes/:recipeId/variants/:variantId/edit', element: editor(<EditVariantPage />) },
+      {
+        path: 'recipes/:recipeId/variants/:variantId/shopping-list',
+        element: <ShoppingListPage />,
+      },
       { path: 'ingredients', element: <IngredientListPage /> },
       { path: 'ingredients/new', element: editor(<NewIngredientPage />) },
       { path: 'ingredients/:ingredientId', element: editor(<EditIngredientPage />) },
+      { path: 'imports', element: editor(<ImportStartPage />) },
+      { path: 'imports/:importId', element: editor(<ImportReviewPage />) },
       { path: '*', element: <NotFoundPage /> },
     ],
   },

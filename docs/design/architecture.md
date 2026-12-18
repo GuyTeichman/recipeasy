@@ -27,5 +27,6 @@ keeping the original. Terms: [`CONTEXT.md`](../../CONTEXT.md).
 
 ## Explicitly out of scope for now
 
-Multiple users or sharing; meal planning, shopping lists, nutrition; a native mobile app;
-variants of variants; automatic detection of sub-recipes on import. Don't build these unless asked.
+Multiple users or sharing; meal planning, shopping lists across recipes (one recipe's own list is
+in, #66), nutrition; a native mobile app; variants of variants; automatic detection of sub-recipes
+on import. Don't build these unless asked.

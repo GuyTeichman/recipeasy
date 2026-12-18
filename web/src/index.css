@@ -2047,3 +2047,259 @@ h3 {
   margin: 0;
   font-size: 0.8125rem;
 }
+
+/* ---- import ---- */
+
+.small {
+  font-size: 0.875rem;
+}
+
+.import-start {
+  margin-bottom: 1.5rem;
+}
+
+.import-list ul {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0;
+  list-style: none;
+}
+
+.import-list .flag {
+  margin-left: 0.5rem;
+}
+
+/* A field the import is unsure of, or something to know about it (where a region came from). */
+.review-note {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 0.5rem;
+  align-items: center;
+  margin: 0.25rem 0 0.5rem;
+  padding: 0.25rem 0.5rem;
+  border-left: 4px solid var(--flag-border);
+  border-radius: 0.25rem;
+  font-size: 0.875rem;
+  color: var(--flag-ink);
+  background: var(--flag-bg);
+}
+
+.recipe-form .review-note .link-button {
+  min-height: 2.25rem;
+  color: var(--flag-ink);
+}
+
+/* A narrow input with a note under it widens, so the note reads as lines, not a word a line. */
+.field:has(> .narrow):has(> .review-note) {
+  flex-basis: 16rem;
+}
+
+.import-review {
+  display: grid;
+  gap: 1rem 2rem;
+}
+
+.original {
+  min-width: 0;
+  padding: 0.25rem 1rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--card);
+}
+
+/* Imported text is shown as text: wrapped as written, scrolled within its box. */
+.original-text {
+  max-height: 40vh;
+  margin: 0;
+  overflow: auto;
+  font: inherit;
+  font-size: 0.9375rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.original-photo {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+@media (min-width: 64rem) {
+  .page:has(.import-review) {
+    max-width: 90rem;
+  }
+
+  .import-review {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    align-items: start;
+  }
+
+  .original {
+    position: sticky;
+    top: 1rem;
+  }
+
+  .original-text {
+    max-height: calc(100dvh - 12rem);
+  }
+}
+
+.line-match {
+  margin: 0.25rem 0 0.5rem;
+  font-size: 0.875rem;
+}
+
+.line-match p {
+  margin: 0.25rem 0;
+}
+
+.as-written {
+  overflow-wrap: anywhere;
+  font-style: italic;
+}
+
+.candidates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.25rem 0 0.5rem;
+  padding: 0;
+  list-style: none;
+}
+
+/* A step's suggested inputs (#46): dashed, since none is used until the cook taps it. */
+.step-suggestions {
+  margin: 0.25rem 0 0.5rem;
+}
+
+.step-suggestions p {
+  margin: 0;
+}
+
+.chips li.suggestion {
+  flex-wrap: wrap;
+  max-width: 100%;
+  padding-left: 0;
+  border: 1px dashed var(--muted);
+  /* Not a pill: a choice between lines wraps onto more rows on a phone. */
+  border-radius: 1.375rem;
+  background: var(--card);
+}
+
+.chips li.suggestion.unsure {
+  border-color: var(--flag-border);
+  background: var(--flag-bg);
+}
+
+/* Over the form's own button look: chips are text on the chip, not boxed buttons. */
+.recipe-form .step-suggestions button {
+  border: none;
+  border-radius: 1.375rem;
+  background: none;
+}
+
+.recipe-form .step-suggestions button.chip-use {
+  display: inline-block;
+  padding: 0.25rem 0.25rem 0.25rem 0.75rem;
+  text-align: left;
+}
+
+.recipe-form .step-suggestions button.chip-use:hover {
+  text-decoration: underline;
+}
+
+.recipe-form .step-suggestions button.chip-remove {
+  padding: 0;
+}
+
+.suggestion-question {
+  padding-left: 0.75rem;
+}
+
+.suggestions-note {
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.new-ingredient {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  max-width: 28rem;
+}
+
+.new-ingredient label {
+  font-weight: 600;
+}
+
+.raw-draft {
+  margin: 0 0 1rem;
+}
+
+/* ---- shopping list ---- */
+
+.recipe-actions,
+.shopping-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: flex-end;
+}
+
+.shopping-list h1 {
+  margin: 0.5rem 0 0.75rem;
+}
+
+.shopping-flagged {
+  margin: 0 0 1rem;
+}
+
+.shopping-items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shopping-item {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.125rem 1rem;
+  justify-content: space-between;
+  padding: 0.625rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.shopping-name {
+  font-weight: 600;
+}
+
+.shopping-amounts {
+  flex: 1 1 12rem;
+  text-align: right;
+}
+
+.shopping-amounts .line-note {
+  display: inline;
+}
+
+.shopping-others {
+  margin: 0.125rem 0 0;
+  padding: 0;
+  font-size: 0.9375rem;
+  list-style: none;
+}
+
+/* A shopping list goes on paper as the list itself: no header, navigation or controls. */
+@media print {
+  .app-header,
+  .shopping-list .recipe-nav,
+  .shopping-list .controls,
+  .shopping-list .no-print {
+    display: none;
+  }
+
+  .shopping-item {
+    break-inside: avoid;
+  }
+}

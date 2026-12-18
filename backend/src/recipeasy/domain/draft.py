@@ -39,9 +39,15 @@ CONFIDENCE_LEVELS = tuple(level.value for level in Confidence)
 LINE_STATUSES = tuple(status.value for status in ParseStatus)
 ITEM_SIZES = tuple(size.value for size in ItemSize)
 TEMPERATURE_UNITS = ('C', 'F')
-# The ingredient-line parser's parts, which a line's confidence is keyed by.
-LINE_PARTS = ('quantity', 'unit', 'item_size', 'name', 'prep_note', 'optional')
+# The ingredient-line parser's parts, and `ingredient`: how sure the match to the catalogue is (#43).
+LINE_PARTS = ('quantity', 'unit', 'item_size', 'name', 'prep_note', 'optional', 'ingredient')
+MAX_CANDIDATES = 5
 STEP_PARTS = ('text', 'duration_s', 'temperature', 'temperature_unit')
+# A step's suggested inputs (#46): at most this many a step, each naming at most this many lines to pick from.
+MAX_SUGGESTIONS = 100
+MAX_CHOICES = 5
+# The fractions a suggestion's portion may be: only those a step's text can say in words ("half the butter").
+SUGGESTED_PORTIONS = ('½', '⅓', '⅔', '¼', '¾')
 
 # C0 and C1 controls (and DEL) except tab and newline; the explicit bidi embeddings and overrides (LRE, RLE,
 # PDF, LRO, RLO), which let text visually reorder what follows it. LRM, RLM and the isolates are kept: Hebrew
@@ -162,12 +168,14 @@ def _confidence(parts: tuple[str, ...]) -> Check:
     return check
 
 
-def _list(item: Check, limit: int) -> Check:
+def _list(item: Check, limit: int, *, least: int = 0) -> Check:
     def check(value: Any, loc: Loc) -> list:
         if not isinstance(value, list):
             raise DraftError(loc, 'must be a list')
         if len(value) > limit:
             raise DraftError(loc, f'must hold at most {limit} items')
+        if len(value) < least:
+            raise DraftError(loc, f'must hold at least {least} item{"s" if least > 1 else ""}')
         return [item(element, (*loc, index)) for index, element in enumerate(value)]
 
     return check
@@ -211,6 +219,22 @@ def _object(fields: dict[str, _Field]) -> Check:
 
 _TEXT, _NAME = _text(MAX_TEXT), _text(MAX_NAME)
 
+
+def _score(value: Any, loc: Loc) -> float | int:
+    value = _number()(value, loc)
+    if value > 1:
+        raise DraftError(loc, 'must be at most 1')
+    return value
+
+
+# An ingredient offered for a line's name that matched none: how alike the names are, 0 to 1 (#43).
+_CANDIDATE = _object(
+    {
+        'ingredient_id': _Field(_id, _REQUIRED, nullable=False),
+        'score': _Field(_score, _REQUIRED, nullable=False),
+    }
+)
+
 _LINE = _object(
     {
         'text': _Field(_text(MAX_LINE_LENGTH), _REQUIRED, nullable=False),
@@ -222,10 +246,24 @@ _LINE = _object(
         'item_size': _Field(_choice(ITEM_SIZES)),
         'name': _Field(_NAME),
         'ingredient_id': _Field(_id),
+        'candidates': _Field(_list(_CANDIDATE, MAX_CANDIDATES), list, nullable=False),
+        'new_ingredient_name': _Field(_NAME),
         'sub_recipe_id': _Field(_id),
         'optional': _Field(_flag, False, nullable=False),
         'prep_note': _Field(_TEXT),
         'confidence': _Field(_confidence(LINE_PARTS), dict, nullable=False),
+    }
+)
+
+# A line the step's text seems to use (#46), for the cook to confirm: by its index in the draft's `lines`. Two or
+# more are choices, one of which the text means ("sugar" in a recipe with brown and white sugar); `mention` is the
+# text that named it, and `portion` a fraction the text says ("half the butter").
+_SUGGESTED_INPUT = _object(
+    {
+        'lines': _Field(_list(_whole, MAX_CHOICES, least=1), _REQUIRED, nullable=False),
+        'mention': _Field(_NAME, _REQUIRED, nullable=False),
+        'portion': _Field(_choice(SUGGESTED_PORTIONS)),
+        'confidence': _Field(_choice(CONFIDENCE_LEVELS), Confidence.HIGH.value, nullable=False),
     }
 )
 
@@ -236,6 +274,7 @@ _STEP = _object(
         'temperature': _Field(_number(negative=True)),  # a freezer is below zero
         'temperature_unit': _Field(_choice(TEMPERATURE_UNITS)),
         'confidence': _Field(_confidence(STEP_PARTS), dict, nullable=False),
+        'suggested_inputs': _Field(_list(_SUGGESTED_INPUT, MAX_SUGGESTIONS), list, nullable=False),
     }
 )
 
@@ -283,9 +322,25 @@ _DRAFT = _object(
 def validate_draft(document: Any) -> dict[str, Any]:
     """The draft `document` checked against version 1 and cleaned, with every field present; DraftError if not."""
     draft = _DRAFT(document, ())
+    _check_suggested_lines(draft)
     if len(dump_draft(draft)) > MAX_DRAFT_CHARS:
         raise DraftError((), 'the draft is larger than 1 MiB')
     return draft
+
+
+def _check_suggested_lines(draft: dict[str, Any]) -> None:
+    """Every line a step's suggestion names is one of the draft's, and named once."""
+    count = len(draft['lines'])
+    for s, step in enumerate(draft['steps']):
+        for i, suggestion in enumerate(step['suggested_inputs']):
+            seen = set()
+            for j, line in enumerate(suggestion['lines']):
+                loc = ('steps', s, 'suggested_inputs', i, 'lines', j)
+                if line >= count:
+                    raise DraftError(loc, 'is not a line of this draft')
+                if line in seen:
+                    raise DraftError(loc, 'names a line twice')
+                seen.add(line)
 
 
 def parse_draft_text(text: str) -> dict[str, Any]:
