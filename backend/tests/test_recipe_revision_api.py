@@ -313,3 +313,10 @@ def test_a_put_takes_no_id(client):
     recipe = post_recipe(client)
     response = client.put(f'/api/recipes/{recipe["id"]}', json=replace_body(recipe, id=PROPOSED))
     assert response.status_code == 422
+
+
+def test_a_step_photo_patch_that_changes_nothing_writes_nothing(client):
+    recipe = post_recipe(client, steps=[{'text': 'Bake.'}])  # 1
+    url = f'/api/recipes/{recipe["id"]}/steps/{recipe["steps"][0]["id"]}/photos'
+    photo_id = ok(client.post(url, files=photo_file()), 201)['steps'][0]['photos'][0]['id']  # 2
+    assert ok(client.patch(f'{url}/{photo_id}', json={}))['revision'] == 2

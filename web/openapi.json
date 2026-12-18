@@ -849,7 +849,7 @@
           "recipes"
         ],
         "summary": "Update Recipe",
-        "description": "Replace a recipe with the full body. A step kept by its id keeps its photos; a step left out loses them.\n\n409 if a sub-recipe would make it contain itself, or if another recipe takes an amount of it that\nits new yield cannot be converted to. With `expected_revision`, 409 `revision_changed` if the recipe was\nsaved since, checked before anything else about the body.",
+        "description": "Replace a recipe with the full body. A step kept by its id keeps its photos; a step left out loses them.\n\n409 if a sub-recipe would make it contain itself, or if another recipe takes an amount of it that\nits new yield cannot be converted to. With `expected_revision`, 409 `revision_changed` if the recipe was\nsaved since: checked once the body has its schema's shape (types, fields), before any other check of it.",
         "operationId": "update_recipe",
         "parameters": [
           {
@@ -1080,7 +1080,7 @@
               "anyOf": [
                 {
                   "type": "integer",
-                  "maximum": 9223372036854775807,
+                  "maximum": 9007199254740992,
                   "minimum": 1
                 },
                 {
@@ -1181,7 +1181,7 @@
               "anyOf": [
                 {
                   "type": "integer",
-                  "maximum": 9223372036854775807,
+                  "maximum": 9007199254740992,
                   "minimum": 1
                 },
                 {
@@ -1364,7 +1364,7 @@
               "anyOf": [
                 {
                   "type": "integer",
-                  "maximum": 9223372036854775807,
+                  "maximum": 9007199254740992,
                   "minimum": 1
                 },
                 {
@@ -1457,7 +1457,7 @@
               "anyOf": [
                 {
                   "type": "integer",
-                  "maximum": 9223372036854775807,
+                  "maximum": 9007199254740992,
                   "minimum": 1
                 },
                 {
@@ -1678,7 +1678,7 @@
               "anyOf": [
                 {
                   "type": "integer",
-                  "maximum": 9223372036854775807,
+                  "maximum": 9007199254740992,
                   "minimum": 1
                 },
                 {
@@ -1795,7 +1795,7 @@
               "anyOf": [
                 {
                   "type": "integer",
-                  "maximum": 9223372036854775807,
+                  "maximum": 9007199254740992,
                   "minimum": 1
                 },
                 {
@@ -8755,7 +8755,7 @@
             "anyOf": [
               {
                 "type": "integer",
-                "maximum": 9.223372036854776e+18,
+                "maximum": 9007199254740992.0,
                 "minimum": 1.0
               },
               {
