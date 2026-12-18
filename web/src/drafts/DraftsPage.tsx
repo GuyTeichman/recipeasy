@@ -1,0 +1,203 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router';
+import { createRecipe, getRecipe, updateRecipe } from '../api/generated/recipeasy';
+import { useOffline } from '../offline/connection';
+import { asNewRecipe, useDrafts } from './start';
+import { deleteDraft, DRAFT_FORMAT, type LocalDraft, putDraft } from './store';
+import { isUploading, type UploadApi, uploadDraft } from './upload';
+
+const API: UploadApi = {
+  create: (body) => createRecipe(body),
+  replace: (recipeId, body) => updateRecipe(recipeId, body),
+  get: (recipeId) => getRecipe(recipeId),
+};
+
+const DISCARD_QUESTION = 'Discard this draft? It is deleted from this device, and not uploaded.';
+
+const titleOf = (draft: LocalDraft) => draft.form.title.trim() || 'Untitled recipe';
+
+/** What a draft is and where it stands, in words. */
+function stateText(draft: LocalDraft): string {
+  switch (draft.state) {
+    case 'unsent':
+      return 'Not uploaded yet.';
+    case 'uploading':
+      return isUploading(draft.id)
+        ? 'Uploading…'
+        : 'An upload was cut off: upload it again (it cannot be saved twice).';
+    case 'photos_pending':
+      return 'Saved, but some photos are not uploaded yet.';
+    case 'conflict':
+      return 'The recipe was saved elsewhere since this edit began: compare and choose what to keep.';
+    case 'refused':
+      if (draft.problem?.status === 404) return 'Its recipe has been deleted from the server.';
+      if (draft.problem?.status === 422)
+        return 'The server refused it: open it to see what to fix, then upload again.';
+      return `The server refused it${reason(draft)}.`;
+  }
+}
+
+function reason(draft: LocalDraft): string {
+  const detail = (draft.problem?.detail as { detail?: unknown } | null)?.detail;
+  return typeof detail === 'string' ? `: ${detail}` : '';
+}
+
+const when = (iso: string) =>
+  new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+
+/**
+ * /drafts: the recipe drafts kept on this device, each with where it stands. Nothing is uploaded on
+ * its own: each draft has its own Upload button, enabled while the server answers.
+ */
+export function DraftsPage() {
+  const drafts = useDrafts();
+  const offline = useOffline();
+  const queryClient = useQueryClient();
+  const [uploaded, setUploaded] = useState<{ id: string; title: string } | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [persisted, setPersisted] = useState(true);
+
+  useEffect(() => {
+    let current = true;
+    void navigator.storage
+      ?.persisted?.()
+      .then((kept) => current && setPersisted(kept))
+      .catch(() => undefined);
+    return () => {
+      current = false;
+    };
+  }, []);
+
+  const upload = async (draft: LocalDraft) => {
+    setUploaded(null);
+    setFailed(null);
+    const outcome = await uploadDraft(draft.id, API);
+    if (outcome.kind === 'sent') {
+      await queryClient.invalidateQueries();
+      setUploaded({ id: outcome.recipe.id, title: outcome.recipe.title });
+    } else if (outcome.kind === 'kept' && outcome.draft.state === 'unsent') {
+      setFailed('Could not reach the server: the draft is kept. Try again when it answers.');
+    }
+  };
+
+  const discard = async (draft: LocalDraft) => {
+    if (window.confirm(DISCARD_QUESTION)) await deleteDraft(draft.id);
+  };
+
+  return (
+    <>
+      <h1>Drafts on this device</h1>
+      <p className="muted">
+        Recipes written or edited here while the server was out of reach. They are not saved to the
+        server until you upload them.
+      </p>
+      {!persisted && drafts !== undefined && drafts.length > 0 && (
+        <p className="offline-lock-note">
+          This browser may clear drafts when the device runs low on storage: upload them when you
+          can.
+        </p>
+      )}
+      {offline && drafts !== undefined && drafts.length > 0 && (
+        <p className="offline-lock-note" role="status">
+          The server is out of reach: drafts can be opened and edited, and uploaded once it answers.
+        </p>
+      )}
+      <p role="status" className="live-status">
+        {uploaded && (
+          <>
+            Uploaded: <Link to={`/recipes/${uploaded.id}`}>{uploaded.title}</Link>
+          </>
+        )}
+      </p>
+      {failed !== null && (
+        <p role="alert" className="inline-error">
+          {failed}
+        </p>
+      )}
+      {drafts === undefined ? (
+        <p role="status">Loading drafts…</p>
+      ) : drafts.length === 0 ? (
+        <p>No drafts on this device.</p>
+      ) : (
+        <ul className="draft-list">
+          {drafts.map((draft) => (
+            <DraftItem
+              key={draft.id}
+              draft={draft}
+              offline={offline}
+              onUpload={() => void upload(draft)}
+              onDiscard={() => void discard(draft)}
+            />
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+function DraftItem({
+  draft,
+  offline,
+  onUpload,
+  onDiscard,
+}: {
+  draft: LocalDraft;
+  offline: boolean;
+  onUpload: () => void;
+  onDiscard: () => void;
+}) {
+  const readable = draft.format === DRAFT_FORMAT;
+  const gone = draft.state === 'refused' && draft.problem?.status === 404;
+  const title = titleOf(draft);
+  return (
+    <li className={`draft-item draft-${draft.state}`}>
+      <h2>{readable ? <Link to={`/drafts/${draft.id}`}>{title}</Link> : title}</h2>
+      <p className="muted">
+        {draft.kind === 'new' ? 'New recipe' : `Edit of ${draft.base?.title ?? 'a recipe'}`} ·
+        changed {when(draft.updatedAt)}
+      </p>
+      <p className="draft-state">
+        {readable
+          ? stateText(draft)
+          : 'Kept by a newer version of the app: update the app to open or upload it.'}
+      </p>
+      {readable && (
+        <div className="draft-actions">
+          {draft.state === 'conflict' ? (
+            <Link to={`/drafts/${draft.id}/conflict`} className="button-link primary">
+              Compare
+            </Link>
+          ) : gone ? (
+            <button
+              type="button"
+              className="primary"
+              onClick={() => void putDraft(asNewRecipe(draft))}
+            >
+              Keep it as a new recipe
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="primary"
+              disabled={offline || isUploading(draft.id)}
+              onClick={onUpload}
+              aria-label={`Upload ${title}`}
+            >
+              {isUploading(draft.id) ? 'Uploading…' : 'Upload'}
+            </button>
+          )}
+          <Link to={`/drafts/${draft.id}`} className="button-link" aria-label={`Open ${title}`}>
+            Open
+          </Link>
+          <button type="button" onClick={onDiscard} aria-label={`Discard ${title}`}>
+            Discard
+          </button>
+        </div>
+      )}
+      {offline && readable && !gone && draft.state !== 'conflict' && (
+        <p className="muted hint">Upload needs the server.</p>
+      )}
+    </li>
+  );
+}

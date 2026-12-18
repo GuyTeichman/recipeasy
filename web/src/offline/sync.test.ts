@@ -32,6 +32,11 @@ const SERVER: Record<string, unknown> = {
   '/api/recipes/r1/photo?v=1': 'jpeg-r1',
   '/api/recipes/r1/steps/s1/photos/p1?v=a': 'jpeg-p1',
   '/api/recipes/r2/photo?v=1': 'jpeg-r2',
+  // What a draft's form needs offline (#106): each recipe as stored, the ingredients and units.
+  '/api/recipes/r1': { id: 'r1', revision: 4 },
+  '/api/recipes/r2': { id: 'r2', revision: 1 },
+  '/api/ingredients': [{ id: 'i1', name: 'Invented flour' }],
+  '/api/units': [{ name: 'g' }],
 };
 
 function server(overrides: Record<string, number | 'down' | 'offline'> = {}) {
@@ -68,7 +73,11 @@ const deps = (
 });
 
 const EVERY_DEFAULT = [
+  '/api/ingredients',
   '/api/recipes',
+  '/api/recipes/r1',
+  '/api/recipes/r2',
+  '/api/units',
   '/api/recipes/r1/variants',
   '/api/recipes/r1/variants/v1',
   '/api/recipes/r1/variants/v1/view?units=metric_weight',

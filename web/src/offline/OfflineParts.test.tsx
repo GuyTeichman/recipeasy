@@ -26,12 +26,12 @@ describe('OfflineBanner', () => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
-  it("says it is offline, how old the device's copy is, and that editing needs a connection", () => {
+  it("says it is offline, how old the device's copy is, and that edits are kept as drafts", () => {
     updateOfflineState(() => ({ ...EMPTY_STATE, syncedAt: Date.now() - 2 * 60 * MINUTE }));
     reportReachable(false);
     render(<OfflineBanner />);
     expect(screen.getByRole('status')).toHaveTextContent(
-      'Offline. Showing the copy saved on this device 2 h ago. Editing needs a connection.',
+      'Offline. Showing the copy saved on this device 2 h ago. A recipe written or edited now is kept as a draft on this device, to upload later.',
     );
   });
 
@@ -92,7 +92,8 @@ describe('OfflineLock', () => {
     expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
   });
 
-  it.each(['/recipes/new', '/recipes/r1/edit', '/ingredients/new', '/settings'])(
+  // A recipe's own editors are not locked: offline they start a draft (#106).
+  it.each(['/ingredients/new', '/settings'])(
     'locks the editor at %s while offline',
     async (path) => {
       stubFetch(200, []);
@@ -109,11 +110,13 @@ describe('OfflineLock', () => {
 });
 
 describe('the recipe list offline', () => {
-  it('greys out "New recipe"', async () => {
+  it('keeps "New recipe", which starts a draft on the device', async () => {
     stubFetch(200, []);
     reportReachable(false);
     renderApp('/');
-    expect(await screen.findByText('New recipe')).toHaveAttribute('aria-disabled', 'true');
-    expect(screen.queryByRole('link', { name: 'New recipe' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'New recipe' })).toHaveAttribute(
+      'href',
+      '/recipes/new',
+    );
   });
 });

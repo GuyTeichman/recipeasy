@@ -156,7 +156,9 @@ export function RecipeViewPage() {
         {view.error.status === 409 && variantId === undefined && (
           // Its sub-recipes can't be followed (nested too deep, too many): the fix is in the editor.
           <p>
-            <EditLink to={`/recipes/${recipeId}/edit`}>Edit the recipe</EditLink>
+            <EditLink to={`/recipes/${recipeId}/edit`} draftable>
+              Edit the recipe
+            </EditLink>
           </p>
         )}
       </div>
@@ -213,7 +215,7 @@ export function RecipeViewPage() {
           >
             Add to shopping list
           </Link>
-          <EditLink to={editPath} className="button-link">
+          <EditLink to={editPath} className="button-link" draftable={!asVariant}>
             {asVariant ? 'Edit variant' : 'Edit'}
           </EditLink>
         </span>

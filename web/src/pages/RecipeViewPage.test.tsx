@@ -962,17 +962,16 @@ describe('recipe view offline', () => {
     return fetchMock;
   }
 
-  it('says it is offline and that editing needs a connection', async () => {
+  it('says it is offline and that an edit is kept as a draft', async () => {
     await openOffline();
     expect(screen.getByText(/Offline\./).closest('p')).toHaveTextContent(
-      'Editing needs a connection.',
+      'A recipe written or edited now is kept as a draft on this device, to upload later.',
     );
   });
 
-  it('greys out the editor link instead of following it', async () => {
+  it('keeps the editor link, which edits a draft on the device (#106)', async () => {
     await openOffline();
-    expect(screen.queryByRole('link', { name: 'Edit' })).not.toBeInTheDocument();
-    expect(screen.getByText('Edit')).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('link', { name: 'Edit' })).toHaveAttribute('href', '/recipes/r1/edit');
   });
 
   it('disables the units, which the copy holds one of, and says which scales open', async () => {

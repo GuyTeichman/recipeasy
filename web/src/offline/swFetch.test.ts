@@ -20,13 +20,16 @@ function setup(saved?: unknown) {
 }
 
 describe('isOfflinePath', () => {
-  it('admits recipe paths only, never imports, settings, ingredients or search', () => {
+  it('admits recipe paths and the ingredient and unit lists, never imports, settings or search', () => {
     expect(isOfflinePath('/api/recipes')).toBe(true);
     expect(isOfflinePath('/api/recipes/r1/view')).toBe(true);
     expect(isOfflinePath('/api/recipes/r1/photo')).toBe(true);
     expect(isOfflinePath('/api/imports/j1/original')).toBe(false);
     expect(isOfflinePath('/api/settings/kitchen-region')).toBe(false);
-    expect(isOfflinePath('/api/ingredients')).toBe(false);
+    // The lists a draft's form picks from offline (#106), but no ingredient's own page.
+    expect(isOfflinePath('/api/ingredients')).toBe(true);
+    expect(isOfflinePath('/api/units')).toBe(true);
+    expect(isOfflinePath('/api/ingredients/i1')).toBe(false);
     expect(isOfflinePath('/api/search')).toBe(false);
     expect(isOfflinePath('/api/recipesx')).toBe(false);
   });

@@ -1,0 +1,187 @@
+/**
+ * Recipe drafts kept on this device (#106): a new recipe or an edit, written while the server could
+ * not be reached (or kept on purpose), and uploaded to it later, only when the cook says so. They
+ * live in IndexedDB, so a reload, an app restart or a lost connection loses nothing.
+ */
+import { type DBSchema, type IDBPDatabase, openDB } from 'idb';
+import { useSyncExternalStore } from 'react';
+import type { RecipeOut } from '../api/generated/recipeasy.schemas';
+import type { FieldChange } from '../recipe-form/conflict';
+import type { RecipeDraft } from '../recipe-form/draft';
+
+export const DRAFTS_DB = 'recipeasy-drafts';
+/** The shape this code writes. A draft of any other format is shown read-only, never written over. */
+export const DRAFT_FORMAT = 1;
+
+/**
+ * - `unsent`: not uploaded yet (or an upload that never reached the server).
+ * - `uploading`: an upload is on its way; a second one is refused.
+ * - `photos_pending`: the recipe is saved, some of its photos are not.
+ * - `conflict`: the recipe was saved elsewhere since the edit began; the cook chooses.
+ * - `refused`: the server refused it (`problem` says why); fixed in the form, or discarded.
+ */
+export type DraftState = 'unsent' | 'uploading' | 'photos_pending' | 'conflict' | 'refused';
+
+/** The server's last refusal, as it answered. */
+export interface DraftProblem {
+  status: number;
+  detail: unknown;
+}
+
+export interface LocalDraft {
+  /** A uuid4 minted here; a new recipe is created under it, so a retried upload cannot store it twice. */
+  id: string;
+  format: number;
+  /** The account it belongs to (#47); null while there are none. */
+  userId: string | null;
+  kind: 'new' | 'edit';
+  /** The recipe it edits; for a new one, its id once created. */
+  recipeId: string | null;
+  /** An edit: the revision it started from, which the upload expects. */
+  baseRevision: number | null;
+  /** An edit: the recipe as it was then, to show what changed on each side. */
+  base: RecipeOut | null;
+  /** The recipe form's working copy, as is. */
+  form: RecipeDraft;
+  state: DraftState;
+  problem: DraftProblem | null;
+  /** After "Edit on top" of a conflict: the cook's own changes, to copy in by hand. */
+  yours?: FieldChange[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** A photo waiting in a draft (PR D of #106 fills this store). */
+export interface DraftPhoto {
+  id: string;
+  draftId: string;
+  target: { kind: 'recipe' } | { kind: 'step'; stepKey: string };
+  position: number;
+  caption: string | null;
+  /**
+   * The photo as taken, as bytes rather than a Blob: every browser's IndexedDB stores an ArrayBuffer
+   * (Blobs have failed in some, and in tests), and the server checks the bytes on upload anyway.
+   */
+  bytes: ArrayBuffer;
+  /** Its media type, as the picker gave it. */
+  type: string;
+}
+
+interface DraftsSchema extends DBSchema {
+  drafts: { key: string; value: LocalDraft };
+  draft_photos: { key: string; value: DraftPhoto; indexes: { draftId: string } };
+}
+
+let opened: Promise<IDBPDatabase<DraftsSchema>> | null = null;
+
+function database(): Promise<IDBPDatabase<DraftsSchema>> {
+  opened ??= openDB<DraftsSchema>(DRAFTS_DB, 1, {
+    upgrade(db) {
+      db.createObjectStore('drafts', { keyPath: 'id' });
+      db.createObjectStore('draft_photos', { keyPath: 'id' }).createIndex('draftId', 'draftId');
+    },
+    // Another tab opened a newer version: let it, and open again when next asked.
+    blocking() {
+      void opened?.then((db) => db.close());
+      opened = null;
+    },
+  });
+  return opened;
+}
+
+// ---- change notifications, for the pages that list or show drafts ----
+
+let version = 0;
+const listeners = new Set<() => void>();
+
+function changed() {
+  version += 1;
+  for (const listener of listeners) listener();
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+/** A number that changes whenever a draft is written or deleted here. */
+export function useDraftsVersion(): number {
+  return useSyncExternalStore(
+    subscribe,
+    () => version,
+    () => version,
+  );
+}
+
+// ---- reading and writing ----
+
+/** A new draft id: a lowercase uuid4, as the server takes for a new recipe. */
+export function newDraftId(): string {
+  return crypto.randomUUID();
+}
+
+export async function getDraft(id: string): Promise<LocalDraft | undefined> {
+  return (await database()).get('drafts', id);
+}
+
+/** Every draft on this device, the most recently changed first. */
+export async function listDrafts(): Promise<LocalDraft[]> {
+  const all = await (await database()).getAll('drafts');
+  return all.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+let persistAsked = false;
+
+/** Store a draft (replacing the one with its id). The first save asks the browser to keep the data. */
+export async function putDraft(draft: LocalDraft): Promise<void> {
+  if (draft.format !== DRAFT_FORMAT) throw new Error('a draft of another format is never written');
+  await (await database()).put('drafts', draft);
+  if (!persistAsked) {
+    persistAsked = true;
+    void navigator.storage?.persist?.().catch(() => false);
+  }
+  changed();
+}
+
+/** Delete a draft with its photos, in one transaction. */
+export async function deleteDraft(id: string): Promise<void> {
+  const db = await database();
+  const tx = db.transaction(['drafts', 'draft_photos'], 'readwrite');
+  const photos = tx.objectStore('draft_photos');
+  const keys = await photos.index('draftId').getAllKeys(id);
+  await Promise.all([
+    ...keys.map((key) => photos.delete(key)),
+    tx.objectStore('drafts').delete(id),
+    tx.done,
+  ]);
+  changed();
+}
+
+/** Close the database and forget it, for tests that start from an empty one. */
+export async function closeDrafts(): Promise<void> {
+  const db = await opened;
+  db?.close();
+  opened = null;
+  persistAsked = false;
+}
+
+/** The unsent draft of an edit of this recipe, if the device has one. */
+export async function draftOfRecipe(recipeId: string): Promise<LocalDraft | undefined> {
+  return (await listDrafts()).find((d) => d.kind === 'edit' && d.recipeId === recipeId);
+}
+
+/** A draft as first stored, now. */
+export function freshDraft(
+  fields: Pick<LocalDraft, 'id' | 'kind' | 'recipeId' | 'baseRevision' | 'base' | 'form'>,
+  now = new Date().toISOString(),
+): LocalDraft {
+  return {
+    ...fields,
+    format: DRAFT_FORMAT,
+    userId: null,
+    state: 'unsent',
+    problem: null,
+    createdAt: now,
+    updatedAt: now,
+  };
+}

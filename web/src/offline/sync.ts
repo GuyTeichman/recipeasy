@@ -1,5 +1,8 @@
 import {
+  getGetRecipeUrl,
   getGetVariantUrl,
+  getListIngredientsUrl,
+  getListUnitsUrl,
   getListRecipesUrl,
   getListVariantsUrl,
   getViewRecipeUrl,
@@ -210,6 +213,8 @@ export async function syncAll(deps: SyncDeps): Promise<SyncResult> {
       const url = defaultView(recipe.id, units);
       const view = await fetcher.keep<RecipeView>(url);
       if (view) views.set(url, view);
+      // The recipe as stored, which an edit made offline starts its draft from (#106).
+      await fetcher.keep(getGetRecipeUrl(recipe.id));
       const variants = await fetcher.keep<VariantSummaryOut[]>(getListVariantsUrl(recipe.id));
       if (variants !== null) {
         variantIds.set(recipe.id, new Set(variants.map((v) => v.id)));
@@ -224,6 +229,9 @@ export async function syncAll(deps: SyncDeps): Promise<SyncResult> {
       const scale = state.scales[key];
       if (scale) for (const url of scaledUrls(key, scale, units)) await fetcher.keep(url);
     }
+    // What the recipe form picks from while editing a draft offline (#106).
+    await fetcher.keep(getListIngredientsUrl());
+    await fetcher.keep(getListUnitsUrl());
   } catch (error) {
     if (isQuotaError(error)) {
       // The views are not all in, so only what is certainly unwanted goes: recipes the server no
@@ -259,6 +267,7 @@ export async function savePage(deps: SyncDeps, key: PageKey): Promise<{ storageF
   try {
     const base = await fetcher.keep<RecipeView>(defaultView(recipeId, units));
     if (base) views.set(defaultView(recipeId, units), base);
+    await fetcher.keep(getGetRecipeUrl(recipeId));
     if (variantId !== undefined) {
       await fetcher.keep(getListVariantsUrl(recipeId));
       const view = await fetcher.keepVariant(recipeId, variantId);

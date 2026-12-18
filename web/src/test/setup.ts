@@ -1,11 +1,19 @@
 import '@testing-library/jest-dom/vitest';
+import 'fake-indexeddb/auto';
 import { cleanup } from '@testing-library/react';
 import { afterEach, vi } from 'vitest';
+import { closeDrafts, DRAFTS_DB } from '../drafts/store';
 import { resetConnection } from '../offline/connection';
 import { reloadOfflineState } from '../offline/store';
 
-afterEach(() => {
+afterEach(async () => {
   cleanup();
+  // Each test starts with no drafts on the device.
+  await closeDrafts();
+  await new Promise((done) => {
+    const request = indexedDB.deleteDatabase(DRAFTS_DB);
+    request.onsuccess = request.onerror = request.onblocked = done;
+  });
   vi.unstubAllGlobals();
   // Each test starts online, with no pins or recent pages.
   resetConnection();

@@ -13,6 +13,7 @@ import {
   regionChoice,
   removeLine,
   removeStep,
+  reserveKeys,
   toRequest,
   validateDraft,
   wantsMeasuredWeight,
@@ -744,5 +745,18 @@ describe('step input portions', () => {
       'steps.s-bake.portion.l-flour': "'0.5 cup' is in 'cup', which can't be converted.",
       'steps.s-cream': 'No such portion.',
     });
+  });
+});
+
+describe('reserveKeys', () => {
+  it('makes new keys pass every new-N key of a kept draft', () => {
+    const kept = {
+      ...emptyDraft(),
+      lines: [{ ...emptyLine(), key: 'new-9000' }],
+      steps: [{ ...emptyStep(), key: 'new-9002' }],
+    };
+    reserveKeys(kept);
+    const next = Number(emptyLine().key.slice('new-'.length));
+    expect(next).toBeGreaterThan(9002);
   });
 });
