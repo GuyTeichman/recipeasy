@@ -9,7 +9,6 @@ import {
 } from '../api/generated/recipeasy';
 import {
   DisplayPreference,
-  type FlagReason,
   type LineView,
   type RecipeView,
   type RegionClueOut,
@@ -31,8 +30,9 @@ import { DeleteVariant, NeedsReview, VariantSwitcher } from '../variant/VariantP
 import { RecipePhoto } from '../recipe/RecipePhoto';
 import { StepPhotos } from '../recipe/StepPhotos';
 import { ScaleControl } from '../recipe/ScaleControl';
+import { Flags } from '../recipe/Flags';
+import { FlowChart } from '../recipe/FlowChart';
 import {
-  FLAG_LABELS,
   formatDuration,
   formatFactor,
   formatTemperature,
@@ -43,9 +43,14 @@ import {
   sourceUrl,
   UNIT_LABELS,
 } from '../recipe/format';
-import { scaleFromParams, scaleToParams, scaleToQuery } from '../recipe/scale';
+import { type Scale, scaleFromParams, scaleToParams, viewParams } from '../recipe/scale';
 import { useUnitPreference } from '../recipe/useUnitPreference';
 import { useWakeLock } from '../recipe/useWakeLock';
+import { useOffline } from '../offline/connection';
+import { noteViewed } from '../offline/controller';
+import { EditLink, PinControl } from '../offline/OfflineParts';
+import { pageKey } from '../offline/policy';
+import { useOfflineState } from '../offline/store';
 
 /** What a save hands the recipe view through the router: what the method uses more than all of. */
 export interface SavedState {
@@ -70,10 +75,12 @@ export function RecipeViewPage() {
   const { recipeId = '', variantId } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const scale = scaleFromParams(searchParams);
+  // The flow chart is a second view of the same recipe, kept in the URL with the scale.
+  const asChart = searchParams.get('view') === 'chart';
   const [units, setUnits] = useUnitPreference();
   const saved = useSaveNotice();
   useWakeLock();
-  const params = { ...scaleToQuery(scale), units };
+  const params = viewParams(scale, units);
   // Keep showing the recipe while a new scale or unit loads, instead of flashing "Loading"; but
   // never another recipe's (or variant's) data: the first key part is its path.
   const keepFrom =
@@ -103,6 +110,21 @@ export function RecipeViewPage() {
   const recipe =
     view.data ??
     (lastShown?.id === recipeId && shownVariant(lastShown) === variantId ? lastShown : undefined);
+  const offline = useOffline();
+  const page = pageKey(recipeId, variantId);
+  const { scales } = useOfflineState();
+  // Each loaded page is offered to the offline copy at its scale (the copy skips it when offline).
+  const loaded = view.data !== undefined && !view.isPlaceholderData;
+  const scaleKind = scale?.kind;
+  const scaleValue = scale?.value;
+  useEffect(() => {
+    if (!loaded) return;
+    const shown: Scale | null =
+      scaleKind === undefined || scaleValue === undefined
+        ? null
+        : { kind: scaleKind, value: scaleValue };
+    noteViewed(page, shown);
+  }, [loaded, page, scaleKind, scaleValue]);
 
   if (recipe === undefined) {
     if (!view.isError) return <p role="status">Loading recipe…</p>;
@@ -118,7 +140,7 @@ export function RecipeViewPage() {
     }
     return (
       <div role="alert" className="error">
-        <p>{failureText(view.error)}</p>
+        <p>{failureText(view.error, offline)}</p>
         {scale !== null && (
           <p>
             <Link to={pagePath(recipeId, variantId)}>Show it unscaled</Link>
@@ -132,7 +154,7 @@ export function RecipeViewPage() {
         {view.error.status === 409 && variantId === undefined && (
           // Its sub-recipes can't be followed (nested too deep, too many): the fix is in the editor.
           <p>
-            <Link to={`/recipes/${recipeId}/edit`}>Edit the recipe</Link>
+            <EditLink to={`/recipes/${recipeId}/edit`}>Edit the recipe</EditLink>
           </p>
         )}
       </div>
@@ -162,6 +184,12 @@ export function RecipeViewPage() {
   const editPath = asVariant
     ? `/recipes/${recipe.id}/variants/${asVariant.variant.id}/edit`
     : `/recipes/${recipe.id}/edit`;
+  const body = (
+    <div className="recipe-body">
+      <Ingredients lines={lines} marks={marks.lines} />
+      <Steps steps={steps} lines={lines} marks={marks.steps} />
+    </div>
+  );
   const scaleQuery = scaleToParams(scale, new URLSearchParams()).toString();
   const shoppingPath = `${pagePath(recipe.id, asVariant?.variant.id)}/shopping-list${scaleQuery ? `?${scaleQuery}` : ''}`;
 
@@ -170,13 +198,14 @@ export function RecipeViewPage() {
       <p className="back recipe-nav">
         <Link to="/">All recipes</Link>
         <span className="recipe-actions">
+          <PinControl page={page} />
           {/* At the scale shown: the list reads the same ?factor or ?yield. */}
           <Link to={shoppingPath} className="button-link">
             Shopping list
           </Link>
-          <Link to={editPath} className="button-link">
+          <EditLink to={editPath} className="button-link">
             {asVariant ? 'Edit variant' : 'Edit'}
-          </Link>
+          </EditLink>
         </span>
       </p>
       <h1>{title}</h1>
@@ -203,7 +232,7 @@ export function RecipeViewPage() {
         removedTags={removedTags}
       />
       <RegionUnknown recipe={recipe} />
-      <section className="controls" aria-label="Scale and units">
+      <section className="controls" aria-label="Scale, units and view">
         <ScaleControl
           // A new recipe starts its own control state.
           key={recipe.id}
@@ -213,7 +242,8 @@ export function RecipeViewPage() {
           initialKind={scale?.kind}
           onChange={(next) => setSearchParams(scaleToParams(next, searchParams), { replace: true })}
         />
-        <fieldset className="units-control">
+        {/* Offline, the copy holds each recipe in the units it was saved in only. */}
+        <fieldset className="units-control" disabled={offline}>
           <legend>Units</legend>
           <div className="segmented">
             {Object.values(DisplayPreference).map((preference) => (
@@ -230,10 +260,32 @@ export function RecipeViewPage() {
             ))}
           </div>
         </fieldset>
+        <fieldset className="view-control">
+          <legend>View</legend>
+          <div className="segmented">
+            {VIEWS.map(({ value, label }) => (
+              <label key={value}>
+                <input
+                  type="radio"
+                  name="view"
+                  value={value}
+                  checked={(asChart ? 'chart' : 'list') === value}
+                  onChange={() =>
+                    setSearchParams(viewToParams(value, searchParams), { replace: true })
+                  }
+                />
+                {label}
+              </label>
+            ))}
+          </div>
+        </fieldset>
       </section>
+      {offline && (
+        <p className="muted offline-note">{offlineScales(scales[page], recipe.yield_unit)}</p>
+      )}
       {view.isError && (
         <p role="alert" className="inline-error">
-          {failureText(view.error)} Showing the recipe as last loaded.
+          {failureText(view.error, offline)} Showing the recipe as last loaded.
         </p>
       )}
       {recipe.factor !== 1 && (
@@ -246,10 +298,19 @@ export function RecipeViewPage() {
           Marked lines and steps differ from {recipe.title}: changed, added or removed.
         </p>
       )}
-      <div className="recipe-body">
-        <Ingredients lines={lines} marks={marks.lines} />
-        <Steps steps={steps} lines={lines} marks={marks.steps} />
-      </div>
+      {asChart ? (
+        // The resolved recipe only: a variant's removed lines and steps are not part of its flow.
+        // A new recipe or variant starts with its sub-recipes closed.
+        <FlowChart
+          key={pagePath(recipe.id, asVariant?.variant.id)}
+          lines={recipe.lines}
+          steps={recipe.steps}
+        >
+          {body}
+        </FlowChart>
+      ) : (
+        body
+      )}
       {recipe.notes && (
         <section>
           <h2>Notes</h2>
@@ -265,6 +326,21 @@ export function RecipeViewPage() {
       )}
     </article>
   );
+}
+
+type View = 'list' | 'chart';
+
+const VIEWS: { value: View; label: string }[] = [
+  { value: 'list', label: 'List' },
+  { value: 'chart', label: 'Flow chart' },
+];
+
+/** Search params showing a view, keeping the others (the scale); the list is the default, so none. */
+function viewToParams(view: View, current: URLSearchParams): URLSearchParams {
+  const next = new URLSearchParams(current);
+  if (view === 'chart') next.set('view', 'chart');
+  else next.delete('view');
+  return next;
 }
 
 function isVariantView(view: RecipeView | VariantView): view is VariantView {
@@ -412,7 +488,9 @@ function useSetRegion(recipeId: string) {
     </p>
   ) : null;
   const set = (region: Region) => mutation.mutate({ recipeId, data: { region } });
-  return { set, pending: mutation.isPending, error };
+  // Offline it could not be saved: the buttons stay, disabled, with the banner saying why.
+  const offline = useOffline();
+  return { set, pending: mutation.isPending || offline, error };
 }
 
 /**
@@ -793,22 +871,28 @@ function Portions({
   );
 }
 
-function Flags({ flags }: { flags: FlagReason[] }) {
-  if (flags.length === 0) return null;
-  return (
-    <ul className="flags">
-      {flags.map((flag) => (
-        <li key={flag} className="flag">
-          <span aria-hidden="true">⚠ </span>
-          {FLAG_LABELS[flag]}
-        </li>
-      ))}
-    </ul>
-  );
+/**
+ * What scales open offline: the unscaled view is saved for every recipe, and a pinned or recent
+ * page's last scale too. Scaling is worked out by the server, so nothing else can be shown.
+ */
+function offlineScales(saved: Scale | undefined, yieldUnit: string | null): string {
+  const also =
+    saved === undefined
+      ? ''
+      : saved.kind === 'factor'
+        ? ` and at ${formatFactor(saved.value)}`
+        : ` and for ${saved.value}${yieldUnit ? ` ${yieldUnit}` : ''}`;
+  return `Offline: saved on this device unscaled${also}. Other scales and units need a connection.`;
 }
 
-/** What went wrong, in words: the backend's reason for a refused scale, else a generic failure. */
-function failureText(error: { status?: number; info?: unknown }): string {
+/**
+ * What went wrong, in words: the backend's reason for a refused scale, else a generic failure.
+ * Offline, a request with no answer is one the offline copy does not hold.
+ */
+function failureText(error: { status?: number; info?: unknown }, offline: boolean): string {
+  if (offline && error.status === undefined) {
+    return 'This is not saved on this device, and the server cannot be reached.';
+  }
   if (error.status === 409) {
     // Sub-recipes nested too deep or too many to follow, or an amount out of range.
     const detail = (error.info as { detail?: unknown } | undefined)?.detail;

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
+import { EditLink } from '../offline/OfflineParts';
 import { useListIngredients } from '../api/generated/recipeasy';
 import { searchKey } from '../recipe-form/useCatalogue';
 
@@ -20,9 +21,9 @@ export function IngredientListPage() {
     <>
       <div className="page-heading">
         <h1>Ingredients</h1>
-        <Link to="/ingredients/new" className="button-link primary">
+        <EditLink to="/ingredients/new" className="button-link primary">
           New ingredient
-        </Link>
+        </EditLink>
       </div>
       <div className="field ingredient-search">
         <label htmlFor="ingredient-search">Search ingredients</label>

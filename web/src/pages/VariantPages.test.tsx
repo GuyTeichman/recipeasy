@@ -292,6 +292,41 @@ describe('switching between the base and its variants', () => {
 });
 
 describe('variant view', () => {
+  it('charts the resolved variant: its own lines and steps, none of the removed ones', async () => {
+    const view = veganView();
+    const [mix, bake] = view.steps as [StepView, StepView];
+    api({
+      'GET /api/recipes/r1/variants/v-vegan/view': () => [
+        200,
+        {
+          ...view,
+          steps: [
+            { ...mix, input_line_ids: ['flour', 'butter'] },
+            {
+              ...bake,
+              duration_s: 1500,
+              temperature: 160,
+              temperature_unit: 'C',
+              input_step_ids: ['a-mix'],
+            },
+          ],
+        },
+      ],
+    });
+    renderApp('/recipes/r1/variants/v-vegan?view=chart');
+
+    const table = await screen.findByRole('table');
+    expect(
+      within(table)
+        .getAllByRole('rowheader')
+        .map((row) => row.textContent),
+    ).toEqual(['200 g Spelt flour', '90 g Coconut oil']);
+    expect(within(table).getByText('Bake until pale gold.').closest('td')).toHaveTextContent(
+      'Step 2Bake until pale gold.25 min · 160 °C',
+    );
+    expect(within(table).queryByText(/Caster sugar|Rub the butter/)).not.toBeInTheDocument();
+  });
+
   it('names the variant with its base and links back to the base', async () => {
     api();
     renderApp('/recipes/r1/variants/v-vegan');
