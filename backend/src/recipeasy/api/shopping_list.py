@@ -28,6 +28,7 @@ from recipeasy import db
 from recipeasy.api.deps import Connection
 from recipeasy.api.errors import CONFLICT, NOT_FOUND
 from recipeasy.api.recipe_view import (
+    BAKER_UNITS,
     MAX_FACTOR,
     MIN_FACTOR,
     Factor,
@@ -87,7 +88,7 @@ class ShoppingTotalView(BaseModel):
         description="The amount to show ('563 g', '3 tbsp', '2 pinches'); for a count shown count first, the count"
     )
     weight_text: str | None = Field(
-        description='For a count shown count first (eggs, under metric weight): its grams, to show in brackets after '
+        description='For a count shown count first (eggs, under metric weight or imperial): its weight, to show after '
         "the name ('6 large Egg (300 g)'). Null otherwise, and always for a count some part of which has no grams"
     )
     item_size: ItemSizeKey | None = Field(description='For a count of one size: that size; null otherwise')
@@ -96,7 +97,8 @@ class ShoppingTotalView(BaseModel):
         description="The region a count's size means, when a kitchen region is set and differs from it"
     )
     translation: TranslationView | None = Field(
-        description="Under metric weight with a kitchen region set: the total in the kitchen's own items, to show "
+        description="Under metric weight or imperial with a kitchen region set: the total in the kitchen's own items, "
+        'to show '
         'instead of `text`: a whole count if one is within 5 %, else to the nearest half, else to one decimal. Null '
         "when it stays as summed (already the kitchen's eggs, a range, or no egg)"
     )
@@ -593,7 +595,7 @@ def _total_view(
     amount = line_amount(line, units, ingredient, region, spoons=spoons)
     text, weight_text = amount.text, amount.weight_text
     assert text is not None  # a total always has an amount
-    translated = total.kitchen if units is DisplayPreference.METRIC_WEIGHT else None
+    translated = total.kitchen if units in BAKER_UNITS else None
     return ShoppingTotalView(
         text=text,
         weight_text=weight_text,
@@ -636,7 +638,9 @@ def _count_view(
         ingredient_id=None if ingredient is None else ingredient.id,
     )
     # No weight per item is passed: some part has none, so any grams would be only part of the count.
-    shown = display_line(line, units, weight_unknown=total.weight_unknown)
+    # In Metric or Imperial a count with no weight is as Metric shows it: as entered, with the note saying why.
+    preference = DisplayPreference.METRIC_WEIGHT if units in BAKER_UNITS else units
+    shown = display_line(line, preference, weight_unknown=total.weight_unknown)
     assert shown is not None  # a count always has an amount
     return ShoppingTotalView(
         text=shown.text,
