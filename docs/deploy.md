@@ -82,7 +82,7 @@ port and data dir, and updating the app never touches your work in progress.
 
    Or build it yourself with `npm ci; npm run build` in `web\`, which needs Node. Until the first
    release that carries the web archive exists, do that: stay on `main` in step 2, and build.
-5. Try it: `cd backend; uv run recipeasy`, then open <http://127.0.0.1:8321>. Stop it with Ctrl+C.
+5. Try it: `cd backend; uv run --no-dev recipeasy`, then open <http://127.0.0.1:8321>. Stop it with Ctrl+C.
 6. Run it as a service: a scheduled task that starts with Windows, before anyone signs in. From an
    **elevated** PowerShell:
 
@@ -92,10 +92,17 @@ port and data dir, and updating the app never touches your work in progress.
 
    It runs `backend\.venv\Scripts\python.exe -m recipeasy` as you, without storing your password. That
    means it can't reach network shares, so keep the backup folder on a local drive. Check it with
-   `Get-ScheduledTask Recipeasy` and <http://127.0.0.1:8321/api/health>. Stop or start it with
-   `Stop-ScheduledTask Recipeasy` and `Start-ScheduledTask Recipeasy`. Remove it with
-   `install-windows-task.ps1 -Remove`. The task has no console, so it keeps no log. To see an error,
-   stop the task and run `uv run recipeasy` in `backend\`.
+   `Get-ScheduledTask Recipeasy` and <http://127.0.0.1:8321/api/health>.
+
+   The task also tries to start every 5 minutes, so a crashed server comes back within 5 minutes. One
+   that is already running is left alone. Because of that, a stopped task starts again too.
+   - To restart it: `Stop-ScheduledTask Recipeasy; Start-ScheduledTask Recipeasy`.
+   - To keep it stopped: `Disable-ScheduledTask Recipeasy; Stop-ScheduledTask Recipeasy`. Bring it back
+     with `Enable-ScheduledTask Recipeasy; Start-ScheduledTask Recipeasy`.
+   - To remove it: `install-windows-task.ps1 -Remove`.
+
+   The task has no console, so it keeps no log. To see an error, keep it stopped (as above) and run
+   `uv run --no-dev recipeasy` in `backend\`.
 
    You could use [NSSM](https://nssm.cc/) instead, pointed at the same `python.exe -m recipeasy`, if you
    want a real Windows service with a log file. The scheduled task needs nothing extra installed.
@@ -173,8 +180,8 @@ your host's name on your tailnet.
    ```
 
    On the Pi, use `sudo`. On Windows, use an elevated prompt. `--bg` keeps the setting across reboots
-   and restarts of Tailscale. Use `127.0.0.1`, not `localhost`: Tailscale proxies only to
-   `http://127.0.0.1`, and that is the address Recipeasy trusts proxy headers from. Check it with
+   and restarts of Tailscale. Use `127.0.0.1`, not `localhost`, which may resolve to `::1`, where Recipeasy
+   isn't listening. Check it with
    `tailscale serve status`. Undo it with `tailscale serve --https=443 off`, or `tailscale serve reset`
    to clear all of it. The first request can take a few seconds, while Tailscale gets the certificate.
 4. **On the phone:** install the Tailscale app, sign in to the same tailnet, and open
@@ -263,6 +270,9 @@ The script does these steps in order:
 5. Stops the service.
 6. Checks out the tag, runs `uv sync`, and swaps the new web app in.
 7. Starts the service again and waits until `/api/health` answers.
+
+If the checkout or `uv sync` fails at step 6, the script puts the previous version back and starts it,
+then reports the error. The web app is swapped only once both have succeeded.
 
 The data dir isn't touched. On its next start, the new version brings the database up to date.
 

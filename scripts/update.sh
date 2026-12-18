@@ -25,7 +25,8 @@ main() {
         return 1
     fi
     git fetch --tags --quiet origin
-    tag=${1:-$(git tag --list 'v*.*.*' --sort=-v:refname | head -n 1)}
+    # Releases only: a pre-release tag (v1.0.0-rc1) is never picked as the newest.
+    tag=${1:-$(git tag --list 'v*.*.*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1)}
     if ! [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || ! git rev-parse -q --verify "refs/tags/$tag^{commit}" >/dev/null; then
         echo "update: no release tag '$tag'" >&2
         return 1
@@ -42,7 +43,9 @@ main() {
     rm "web/dist.new/$archive" "web/dist.new/$archive.sha256"
     test -f web/dist.new/index.html
 
-    # Exit code 2: no backup folder is set. Anything else that fails stops the update before it changes anything.
+    # Backed up while the server still runs, so the (possibly slow) off-site upload adds no downtime; a save made
+    # in the seconds after it is not in this snapshot. Exit code 2: no backup folder is set. Anything else that
+    # fails stops the update before it changes anything.
     local status=0
     backend/.venv/bin/recipeasy-backup || status=$?
     if [ "$status" -eq 2 ]; then
@@ -52,9 +55,19 @@ main() {
         return 1
     fi
 
+    local previous
+    previous=$(git rev-parse HEAD)
     sudo systemctl stop "$service"
-    git checkout --quiet --detach "$tag"
-    (cd backend && uv sync --locked --no-dev --quiet)
+    # Only once the code and its environment are both in place is the web app swapped; if either fails, the
+    # previous version is put back and started, so a failed update never leaves Recipeasy down or half-updated.
+    if ! { git checkout --quiet --detach "$tag" && (cd backend && uv sync --locked --no-dev --quiet); }; then
+        echo "update: could not install $tag; going back to $previous" >&2
+        git checkout --quiet --force --detach "$previous"
+        (cd backend && uv sync --locked --no-dev --quiet) || echo "update: uv sync of the previous version failed too; run it in backend/ before starting" >&2
+        rm -rf web/dist.new
+        sudo systemctl start "$service"
+        return 1
+    fi
     rm -rf web/dist.old
     if [ -d web/dist ]; then mv web/dist web/dist.old; fi
     mv web/dist.new web/dist

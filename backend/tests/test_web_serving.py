@@ -138,6 +138,9 @@ def test_only_get_and_head_get_the_shell(client):
     assert client.post('/recipes/12').status_code in (404, 405)
 
 
-@pytest.mark.parametrize('path', ['/%00', '/assets/a%00.js', '/' + 'x' * 5000, '/con', '/aux.js'])
+# A NUL byte, a path over the cap, and one 300-byte name (too long for Linux, under the cap): each found on CI.
+@pytest.mark.parametrize(
+    'path', ['/%00', '/assets/a%00.js', '/' + 'x' * 5000, '/' + 'y' * 300 + '.js', '/con', '/aux.js']
+)
 def test_a_path_the_file_system_cannot_take_is_not_a_server_error(client, path):
     assert client.get(path).status_code in (200, 404)

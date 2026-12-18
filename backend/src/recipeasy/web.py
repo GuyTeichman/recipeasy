@@ -30,6 +30,8 @@ _MEDIA_TYPES = {
 # the service worker, the manifest, icons) keeps its name across releases and must be revalidated.
 _IMMUTABLE = {'Cache-Control': 'public, max-age=31536000, immutable'}
 _REVALIDATE = {'Cache-Control': 'no-cache'}
+# No page or file of the app has a path this long; a longer one is refused before it reaches the file system.
+_MAX_PATH = 1024
 
 
 def install(app: FastAPI, dist: Path) -> None:
@@ -38,10 +40,16 @@ def install(app: FastAPI, dist: Path) -> None:
     index = dist / 'index.html'
 
     def response_for(path: str) -> FileResponse:
-        if _BACKEND.match(path):
+        # A NUL byte, or a name too long for the file system, is no file and no page of the app.
+        if _BACKEND.match(path) or '\x00' in path or len(path) > _MAX_PATH:
             raise HTTPException(status_code=404, detail='Not Found')
-        file = (dist / path).resolve()
-        if path and file.is_relative_to(dist) and file.is_file():
+        try:
+            file = (dist / path).resolve()
+            found = bool(path) and file.is_relative_to(dist) and file.is_file()
+        except OSError:
+            # Any other name this file system refuses (a part over 255 bytes on Linux): not a file here.
+            found = False
+        if found:
             headers = _IMMUTABLE if file.is_relative_to(dist / 'assets') else _REVALIDATE
             return FileResponse(file, media_type=_MEDIA_TYPES.get(file.suffix.lower()), headers=headers)
         if Path(path).suffix:

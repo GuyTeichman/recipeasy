@@ -30,8 +30,6 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: web/.nvmrc
-          cache: npm
-          cache-dependency-path: web/package-lock.json
       # The deploy artifact (#50): the built web app, which scripts/update.* on the home host download beside the
       # tagged checkout, so the host needs no Node. Pulled by the host; nothing here reaches into the home network.
       - name: Build the web app

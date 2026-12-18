@@ -28,11 +28,18 @@ if (-not (Test-Path $python)) {
 }
 
 $action = New-ScheduledTaskAction -Execute $python -Argument '-m recipeasy' -WorkingDirectory $repo
-$trigger = New-ScheduledTaskTrigger -AtStartup
+# At start-up, and every 5 minutes after registering: Task Scheduler restarts a task that fails to launch, not a
+# server that exits later, so the repeat brings a crashed server back. One that is running is left alone
+# (MultipleInstances IgnoreNew); scripts/update.ps1 disables the task while it updates.
+$trigger = @(
+    New-ScheduledTaskTrigger -AtStartup
+    New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 5)
+)
 $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType S4U -RunLevel Limited
-# No time limit (the default stops a task after 3 days); restart a crashed server; start on battery too.
-$settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) `
-    -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) `
+# No time limit (the default stops a task after 3 days); retry a failed launch; normal priority (a task's
+# default, 7, is below normal, with low I/O priority); start on battery too.
+$settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew `
+    -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) -Priority 5 `
     -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
 Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Principal $principal `
     -Settings $settings -Description 'Recipeasy recipe database (docs/deploy.md)' -Force | Out-Null
