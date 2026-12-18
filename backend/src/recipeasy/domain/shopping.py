@@ -1,0 +1,262 @@
+"""The shopping list: every ingredient a scaled recipe tree needs, summed across its sub-recipes (#66).
+
+A recipe, or one of its variants, is resolved and scaled first (``resolution.resolve`` and
+``scaling.scale_resolved``); this walks the scaled tree, every sub-recipe in turn with the variant its
+line chooses, and gathers each ingredient line as a **part** of that ingredient's item. Parts are summed
+only where the data supports a total (CLAUDE.md rule 7):
+
+- A part is summed from its normalised quantity (grams or millilitres, already scaled). Parts of one
+  kind add up; grams and millilitres of one ingredient add up through its density, the same bridge
+  display uses; with no density they stay two totals ("100 g" and "200 ml"), never one guessed.
+- A part with no normalised quantity is listed beside the totals with why (``Excluded``), never
+  dropped and never converted: an unmeasured line ("to taste"), a free-text unit ("2 cans", which
+  scaling leaves as written), a count with no weight per item (or of unknown region).
+- A sub-recipe whose share cannot be worked out, or whose line asks for no amount ("as needed"), is
+  shown as stored by scaling; its lines are listed, unsummed, and the sub-recipe is flagged. So is a
+  sub-recipe with no lines, whose contents are unknown rather than nothing.
+- An optional line, or any line under an optional sub-recipe line, is a part of the item's optional
+  amounts, summed by the same rules but kept out of the main total: a cook decides whether to buy
+  it, and an optional garnish would otherwise inflate what the recipe needs.
+- A typed range ("2-3 eggs") is summed at its high end, the most you'll need, and the total says it
+  includes a range.
+
+A total also records how its parts were entered when they all share a unit (and, for counted items,
+a size and region): 6 large US eggs stay a count, which display shows count first, and 3 tbsp of
+milk can be shown as entered. Items are listed alphabetically by name key.
+"""
+
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import Literal
+
+from recipeasy.domain.catalogue import Ingredient, ItemSize, Region
+from recipeasy.domain.names import name_key
+from recipeasy.domain.ranges import scaled_low_end
+from recipeasy.domain.recipe import IngredientLine
+from recipeasy.domain.scaling import ScaledTree
+from recipeasy.domain.units import Dimension, UnknownUnitError, get_unit
+
+__all__ = [
+    'Amounts',
+    'Entered',
+    'Excluded',
+    'FlaggedSubRecipe',
+    'ShoppingItem',
+    'ShoppingList',
+    'ShoppingPart',
+    'SubRecipeProblem',
+    'Total',
+    'shopping_list',
+]
+
+
+class Excluded(StrEnum):
+    """Why a part is listed beside a total rather than added to it."""
+
+    UNMEASURED = 'unmeasured'  # no quantity: "to taste"
+    UNKNOWN_UNIT = 'unknown_unit'  # a free-text unit ("2 cans"): no grams, and not scaled
+    NO_WEIGHT = 'no_weight'  # a count with no weight per item, or of a recipe whose region is unknown
+    SUB_RECIPE_AMOUNT_UNKNOWN = 'sub_recipe_amount_unknown'  # in a sub-recipe shown as stored
+
+
+class SubRecipeProblem(StrEnum):
+    """Why a sub-recipe in the tree is flagged on the list."""
+
+    AMOUNT_UNKNOWN = 'amount_unknown'  # its share cannot be worked out, or its line asks for none
+    NO_LINES = 'no_lines'  # its contents are unknown, not nothing
+
+
+@dataclass(frozen=True)
+class ShoppingPart:
+    """One ingredient line of the tree, as scaled, and the recipe it is in."""
+
+    line: IngredientLine
+    recipe_title: str
+    region: Region | None  # its recipe's region, which its counts are weighed in
+    excluded: Excluded | None  # None when it is in a total
+
+
+@dataclass(frozen=True)
+class Entered:
+    """How every part of a total was entered: one unit (canonical name; None for a bare count), and for a count
+    one item size and region; `amount` is the total in that unit."""
+
+    unit: str | None
+    item_size: ItemSize | None
+    region: Region | None
+    amount: float
+
+
+@dataclass(frozen=True)
+class Total:
+    """Parts added up, in grams or millilitres."""
+
+    amount: float
+    unit: Literal['g', 'ml']
+    entered: Entered | None  # None when the parts were entered in different units, sizes or regions
+    has_range: bool  # a part is a typed range, counted at its high end
+
+
+@dataclass(frozen=True)
+class Amounts:
+    """What one ingredient comes to: its totals (grams first, then millilitres) and every part, in tree order."""
+
+    totals: tuple[Total, ...]
+    parts: tuple[ShoppingPart, ...]
+
+
+@dataclass(frozen=True)
+class ShoppingItem:
+    """One ingredient on the list: what the recipe needs, and what it may add (optional lines)."""
+
+    ingredient_id: str
+    name: str
+    required: Amounts
+    optional: Amounts
+
+
+@dataclass(frozen=True)
+class FlaggedSubRecipe:
+    """A sub-recipe the list cannot fully account for, by the line asking for it."""
+
+    line_id: str
+    title: str
+    problem: SubRecipeProblem
+
+
+@dataclass(frozen=True)
+class ShoppingList:
+    """Every ingredient of a scaled tree, alphabetically, and the sub-recipes it could not account for."""
+
+    items: tuple[ShoppingItem, ...]
+    flagged: tuple[FlaggedSubRecipe, ...]
+
+
+IngredientOf = Callable[[str], Ingredient | None]
+
+
+@dataclass(frozen=True)
+class _Found:
+    part: ShoppingPart
+    optional: bool
+
+
+def shopping_list(tree: ScaledTree, ingredient: IngredientOf) -> ShoppingList:
+    """The shopping list of a scaled tree (``scaling.scale_resolved``); `ingredient` looks one up by id."""
+    flagged: list[FlaggedSubRecipe] = []
+    by_ingredient: dict[str, list[_Found]] = {}
+    for found in _walk(tree, ingredient, optional=False, amount_known=True, flagged=flagged):
+        assert found.part.line.ingredient_id is not None  # _walk yields ingredient lines only
+        by_ingredient.setdefault(found.part.line.ingredient_id, []).append(found)
+    items = [_item(ingredient_id, found, ingredient(ingredient_id)) for ingredient_id, found in by_ingredient.items()]
+    items.sort(key=lambda item: (name_key(item.name), item.ingredient_id))
+    return ShoppingList(items=tuple(items), flagged=tuple(flagged))
+
+
+def _walk(
+    node: ScaledTree, ingredient: IngredientOf, *, optional: bool, amount_known: bool, flagged: list[FlaggedSubRecipe]
+) -> Iterator[_Found]:
+    """Every ingredient line under `node`, depth first in line order, each sub-recipe where its line stands."""
+    subs = {sub.line_id: sub for sub in node.sub_recipes}
+    for line in node.recipe.lines:
+        is_optional = optional or line.optional
+        if line.id in subs:
+            child = subs[line.id]
+            # Flagged where the amount is lost, not again for every sub-recipe below it.
+            if child.factor is None and amount_known:
+                flagged.append(FlaggedSubRecipe(line.id, child.recipe.title, SubRecipeProblem.AMOUNT_UNKNOWN))
+            if not child.recipe.lines:
+                flagged.append(FlaggedSubRecipe(line.id, child.recipe.title, SubRecipeProblem.NO_LINES))
+            yield from _walk(
+                child, ingredient, optional=is_optional, amount_known=child.factor is not None, flagged=flagged
+            )
+        elif line.ingredient_id is not None:
+            excluded = Excluded.SUB_RECIPE_AMOUNT_UNKNOWN if not amount_known else _excluded(line)
+            part = ShoppingPart(line, node.recipe.title, node.recipe.region, excluded)
+            yield _Found(part, is_optional)
+
+
+def _excluded(line: IngredientLine) -> Excluded | None:
+    """Why a line of a known amount cannot be summed, or None when it can."""
+    if line.quantity is None:
+        return Excluded.UNMEASURED
+    if line.normalised_quantity is not None and line.normalised_unit is not None:
+        return None
+    if line.unit is not None and line.unit.strip():
+        try:
+            get_unit(line.unit)
+        except UnknownUnitError:
+            return Excluded.UNKNOWN_UNIT
+    # A known unit with no grams is a count with no weight per item: mass and volume always normalise.
+    return Excluded.NO_WEIGHT
+
+
+def _item(ingredient_id: str, found: list[_Found], ingredient: Ingredient | None) -> ShoppingItem:
+    name = ingredient.name if ingredient is not None else (found[0].part.line.ingredient_name or '')
+    required = [f.part for f in found if not f.optional]
+    optional = [f.part for f in found if f.optional]
+    return ShoppingItem(ingredient_id, name, _amounts(required, ingredient), _amounts(optional, ingredient))
+
+
+def _amounts(parts: list[ShoppingPart], ingredient: Ingredient | None) -> Amounts:
+    summed = [part for part in parts if part.excluded is None]
+    grams = [part for part in summed if part.line.normalised_unit == 'g']
+    millilitres = [part for part in summed if part.line.normalised_unit == 'ml']
+    density = ingredient.density_g_per_ml if ingredient is not None else None
+    totals = []
+    if grams and millilitres and density is not None:
+        # The density is the one bridge between the two (it converts the recipe view's lines too): no guess.
+        totals.append(_total(grams + millilitres, 'g', ingredient, density))
+    else:
+        if grams:
+            totals.append(_total(grams, 'g', ingredient, None))
+        if millilitres:
+            totals.append(_total(millilitres, 'ml', ingredient, None))
+    return Amounts(tuple(totals), tuple(parts))
+
+
+def _total(
+    parts: list[ShoppingPart], unit: Literal['g', 'ml'], ingredient: Ingredient | None, density: float | None
+) -> Total:
+    amount = 0.0
+    for part in parts:
+        assert part.line.normalised_quantity is not None
+        normalised = part.line.normalised_quantity
+        # Only millilitres joining grams get here with a density.
+        amount += normalised * density if density is not None and part.line.normalised_unit == 'ml' else normalised
+    has_range = any(
+        scaled_low_end(p.line.quantity_text, p.line.quantity, p.line.scaled_by) is not None
+        for p in parts
+        if p.line.quantity is not None
+    )
+    return Total(amount, unit, _entered(parts, ingredient), has_range)
+
+
+def _entered(parts: list[ShoppingPart], ingredient: Ingredient | None) -> Entered | None:
+    """How every part was entered, when they agree; None when they differ (or a unit cannot be read)."""
+    keys = {_entered_key(part, ingredient) for part in parts}
+    if len(keys) != 1 or None in keys:
+        return None
+    (key,) = keys
+    assert key is not None
+    unit, size, region = key
+    return Entered(unit, size, region, sum(part.line.quantity or 0.0 for part in parts))
+
+
+def _entered_key(
+    part: ShoppingPart, ingredient: Ingredient | None
+) -> tuple[str | None, ItemSize | None, Region | None] | None:
+    line = part.line
+    typed = line.unit.strip() if line.unit is not None else ''
+    try:
+        unit = get_unit(typed or 'piece')  # a bare number counts items, as in scaling
+    except UnknownUnitError:
+        return None
+    if unit.dimension is not Dimension.COUNT:
+        return (unit.name, None, None)
+    # A count's grams depend on its size, and on its recipe's region where the weight is regional: 2 US large
+    # and 2 EU large eggs are no one count, but garlic cloves weigh the same everywhere.
+    size = ingredient.size_of(line.item_size) if ingredient is not None else ItemSize(line.item_size or 'each')
+    regional = ingredient is not None and ingredient.regional_weight(size, part.region) is not None
+    return (unit.name if typed else None, size, part.region if regional else None)
