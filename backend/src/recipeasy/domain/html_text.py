@@ -109,6 +109,8 @@ class _HeadingParser(HTMLParser):
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag in _SKIPPED:
             self._skipping += 1
+        elif self._skipping:
+            return  # an <h1> in a template or a <title> in an svg is not the page's
         elif tag == 'h1' and not self.done_h1 or tag == 'title' and not self.done_title:
             self._inside = tag
 

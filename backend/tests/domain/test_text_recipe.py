@@ -197,6 +197,8 @@ def test_a_page_heading_is_its_h1_else_its_title():
     assert page_heading('<title>Blog | Cake</title><h1> Sample <b>cake</b></h1><h1>Other</h1>') == 'Sample cake'
     assert page_heading('<head><title>Sample cake</title></head><body><p>x</p></body>') == 'Sample cake'
     assert page_heading('<p>no heading</p><script><h1>not this</h1></script>') is None
+    assert page_heading('<template><h1></h1></template><h1>Real</h1>') == 'Real'
+    assert page_heading('<svg><title>Icon</title></svg><title>Page</title>') == 'Page'
 
 
 @pytest.mark.parametrize(
@@ -253,3 +255,70 @@ Working time:
     draft = text_draft(text).draft
     assert [line['text'] for line in draft['lines']] == ['4 eggs', '120 g sugar']
     assert text_draft('Stats:\n11 views\n3 comments\n').problem == NO_INGREDIENTS
+
+
+@pytest.mark.parametrize(
+    ('heading', 'label'),
+    [
+        ('לקרם:', 'קרם'),
+        ('לבסיס:', 'בסיס'),
+        ('לפבלובה:', 'פבלובה'),
+        ('לימון:', 'לימון'),  # a word that starts with ל keeps it
+        ('לחם:', 'לחם'),
+        ('לביבות:', 'לביבות'),
+        ('For the icing:', 'For the icing'),
+    ],
+)
+def test_a_hebrew_for_is_dropped_only_before_a_part_of_a_dish(heading, label):
+    draft = text_draft(f'{heading}\n1 cup sugar\n2 eggs\n').draft
+    assert {line['group_label'] for line in draft['lines']} == {label}
+
+
+@pytest.mark.parametrize(
+    'text', ['Ingredients\n2 cups flour\n11.4K views\n1 egg', 'Ingredients\n2 cups flour\n30 minutes\n1 egg']
+)
+def test_a_count_line_between_two_ingredients_is_not_kept(text):
+    assert [line['text'] for line in text_draft(text).draft['lines']] == ['2 cups flour']
+
+
+def test_each_part_may_have_its_own_method_after_its_ingredients():
+    text = """Cake
+For the base:
+2 cups flour
+1 egg
+Method
+Mix the base well and bake it.
+For the cream:
+200 g cream
+2 tbsp sugar
+Method
+Whip the cream until stiff peaks.
+"""
+    draft = text_draft(text).draft
+    assert [step['text'] for step in draft['steps']] == [
+        'Mix the base well and bake it.',
+        'Whip the cream until stiff peaks.',
+    ]
+    assert [line['group_label'] for line in draft['lines']] == ['For the base'] * 2 + ['For the cream'] * 2
+
+
+def test_numbered_steps_under_part_sub_headings_lose_their_numbers_and_may_restart():
+    text = """Ingredients
+2 cups flour
+1 egg
+Method
+For the base:
+1. Mix the flour and egg.
+2. Bake for twenty minutes.
+For the cream:
+1. Whip the cream well.
+2. Spread on the base.
+Notes:
+3. Not a step.
+"""
+    assert [step['text'] for step in text_draft(text).draft['steps']] == [
+        'Mix the flour and egg.',
+        'Bake for twenty minutes.',
+        'Whip the cream well.',
+        'Spread on the base.',
+    ]

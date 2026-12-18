@@ -152,3 +152,17 @@ def test_an_import_creates_no_ingredient(client):
     before = client.get('/api/ingredients').json()
     client.post('/api/imports/text', json={'text': HEBREW + '3 כפות קמח כוסמין\n'})
     assert client.get('/api/ingredients').json() == before
+
+
+def test_a_page_whose_text_cannot_be_read_keeps_the_job_with_a_reason(client, monkeypatch):
+    from recipeasy.api import imports
+
+    def broken(document):
+        raise RuntimeError('boom')
+
+    monkeypatch.setattr(imports, 'page_text', broken)
+    response = client.post('/api/imports/url', json={'url': 'https://example.com/lemon'})
+    assert response.status_code == 201
+    assert response.json()['draft_problem'] == (
+        'the text could not be read into a draft; fill the recipe in by hand beside the original'
+    )

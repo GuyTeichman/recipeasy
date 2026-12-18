@@ -372,18 +372,19 @@ Typed or pasted text, and the readable text of a page with no schema.org data, a
 - **Ingredients** are found in blocks:
   - after an ingredients heading (Ingredients, מצרכים, רכיבים, חומרים), or
   - after a short colon line with no digit ("For the icing:", "לקרם:") that is followed by a line with an amount.
-  - A colon line inside a block starts a new group, labelled by it; Hebrew's leading ל ("for") is dropped, so "לפבלובה:" is "פבלובה".
+  - A colon line inside a block starts a new group, labelled by it; Hebrew's leading ל ("for") is dropped before a word naming a part of a dish, so "לפבלובה:" is "פבלובה", but "לימון:" stays as written: a label has no confidence to flag a wrong cut.
   - A block runs while its lines have an amount (a number, an amount word or "to taste"). A line without one is kept only between two that have one ("zest of 1 lemon").
   - A line counting time, money or readers ("24 minutes", "22 שקלים", "11.4K views") has no amount here, so it starts no block.
-- **The method** comes after a method heading (Method, Instructions, Directions, אופן ההכנה, הוראות הכנה …) that follows the ingredients.
+- **The method** comes after a method heading (Method, Instructions, Directions, אופן ההכנה, הוראות הכנה …) that follows the ingredients. A recipe of parts may give each its own method after its own ingredients; each such section is read, in order.
   - Numbered steps are read in order from 1. A line between two numbered steps joins the one before. Nothing after the last is read.
   - Otherwise each line that reads as a sentence (it ends in a stop or has four words or more) is a step, up to the first that does not.
-  - A part's colon sub-heading is passed over. A notes or tips heading ends the method.
+  - A part's colon sub-heading is passed over, and numbering may restart at 1 after one. A notes or tips heading ends the method. Another colon heading under the method ("Storage:") is taken for a part, so its sentences become steps, marked medium like every step.
   - With no method heading, the lines straight after the last ingredient are read more strictly: each must end in a stop and have four words or more, up to 30 steps.
 - **The title** is the page's first `<h1>`, else its `<title>`. For typed text, it is the nearest line before the first ingredient that is short, with no digit, no heading and no closing stop, so a date or a view count is passed over.
 - **Unsure by construction.** Every field filled is marked medium, or low where the line parser says low or a step was cut to fit. The region is inferred as for schema.org data, and marked.
 - **Matching and step suggestions.** Lines are matched to the catalogue (#43) and steps get suggested inputs (#46), as for a schema.org draft.
 - **No ingredient block** gives no draft, and the job's problem says so.
+- **Not read:** a method written before the ingredients. The cook adds it from the original beside the form.
 - **Bounded.** At most 200 000 characters and 3 000 non-blank lines are read. Only lines of 200 characters or less are parsed as ingredients or headings. A test holds hostile inputs to a time bound.
 
 **Matching ingredients to the catalogue** *(decided in #43)*

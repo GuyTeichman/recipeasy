@@ -421,10 +421,14 @@ def _extract_page(conn: Connection, job_id: str, page: FetchedPage) -> None:
         return
     if draft is None:
         log.info('import %s: no schema.org Recipe data; reading its text', job_id)
-        document = schema_org.decode_page(page.body, page.charset)
-        _extract_text(
-            conn, job_id, page_text(document), title=page_heading(document), source=page.url, no_draft=NO_RECIPE_DATA
-        )
+        try:
+            document = schema_org.decode_page(page.body, page.charset)
+            text, title = page_text(document), page_heading(document)
+        except Exception:  # noqa: BLE001 - untrusted input; the stored original is still worth reviewing by hand
+            log.exception('import %s: reading the page text failed', job_id)
+            imports_repo.attach_problem(conn, job_id, NO_RECIPE_TEXT_READ)
+            return
+        _extract_text(conn, job_id, text, title=title, source=page.url, no_draft=NO_RECIPE_DATA)
         return
     log.info('import %s: schema.org Recipe with %d lines, %d steps', job_id, len(draft['lines']), len(draft['steps']))
     _attach_draft(conn, job_id, draft)

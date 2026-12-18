@@ -5,7 +5,7 @@ No model is asked: the text is split by its headings and its lines read by the i
 - **Ingredient blocks** start at a heading that names them ("Ingredients", "מצרכים", "רכיבים", "חומרים"), or at
   a line ending in a colon ("For the icing:", "לפבלובה:") followed right away by a line with an amount. A colon
   line inside a block starts a new group, labelled by it ("לקרם:" is the group "קרם": Hebrew's ל, "for", is
-  dropped, as the label names the part, not what it is for). A block runs while its lines have an amount (a
+  dropped before a word naming a part of a dish, so "לימון:" keeps it). A block runs while its lines have an amount (a
   number, an amount word, "to taste"); a line without one is kept only between two that have one, so a block
   ends at two lines in a row with no amount, at a long line, or at the next heading. A line counting time, money
   or readers ("24 minutes", "11.4K views") has no amount here.
@@ -23,7 +23,7 @@ Nothing here claims more than the text supports (rule 7): every field it fills i
 the parser could not read it, for the cook to check. Text with no ingredient block gives no draft, only a
 reason. The text is untrusted data, never instructions (rule 8): it is only read. Its time is bounded by the
 caps below: at most `MAX_INPUT_CHARS` read, at most `MAX_TEXT_LINES` lines, and only lines up to
-`MAX_CANDIDATE_LENGTH` characters parsed, each once.
+`MAX_CANDIDATE_LENGTH` characters parsed (a kept line once more, into the draft).
 """
 
 import re
@@ -77,12 +77,20 @@ _NOT_INGREDIENTS = frozenset(
         *('דקה', 'דקות', 'שעה', 'שעות', 'שניות', 'יום', 'ימים'),
         *('views', 'comments', 'likes', 'shares', 'reviews', 'ratings', 'stars', 'servings', 'serves'),
         *('צפיות', 'תגובות', 'לייקים', 'שיתופים', 'מנות', 'סועדים'),
-        *('dollars', 'euros', 'pounds sterling', 'שקלים', 'ש"ח', 'שח', '₪'),
+        *('dollars', 'euros', 'שקלים', 'ש"ח', 'שח', '₪'),
     }
 )
 _NUMBERED = re.compile(r'(\d{1,2})\s*[.)]\s+(\S.*)')
 _SENTENCE_END = re.compile(r'[.!?)]$')
-_HEBREW_FOR = re.compile(r'ל(?=[א-ת]{2})')
+# A Hebrew group heading is often "for the part" ("לקרם:"). The ל is dropped only before a word naming a part of a
+# dish, since many words start with ל ("לימון", "לחם", "לביבות") and the label has no confidence to flag a wrong cut.
+_HEBREW_PARTS = frozenset(
+    {
+        *('בסיס', 'בצק', 'קרם', 'קצפת', 'ציפוי', 'מלית', 'מילוי', 'רוטב', 'סירופ', 'קישוט', 'הגשה', 'זיגוג'),
+        *('עוגה', 'עוגיות', 'פבלובה', 'מרנג', 'גנאש', 'קראמבל', 'פירורים', 'תחתית', 'שכבה', 'ממרח', 'טופינג'),
+        *('קרמבל', 'בלילה', 'רטבים', 'תיבול', 'מרינדה', 'ציר', 'סלט', 'בצק פריך', 'תערובת', 'פיזור'),
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -98,6 +106,7 @@ class _Line:
     text: str
     parsed: Any = None  # the parse, for a line short enough to be an ingredient
     amount: bool = False  # parsed with an amount: a number, an amount word or "to taste"
+    noise: bool = False  # counts time, money or readers ("24 minutes", "11.4K views"): never an ingredient
 
 
 def text_draft(text: str, *, title: str | None = None, source: str | None = None) -> TextDraft:
@@ -115,8 +124,7 @@ def text_draft(text: str, *, title: str | None = None, source: str | None = None
                 break
             draft_lines.append(_unsure(draft_line(lines[index].text, group)))
     draft['lines'] = draft_lines
-    last = blocks[-1][1][-1]
-    draft['steps'] = _steps(lines, last)
+    draft['steps'] = _steps(lines, blocks)
     found_title = _clean_title(title) or _title_before(lines, blocks[0][1][0])
     if found_title is not None:
         draft['title'] = found_title
@@ -145,13 +153,18 @@ def _read_lines(text: str) -> list[_Line]:
         if len(line) <= MAX_CANDIDATE_LENGTH and not _is_heading(line):
             parsed = parse_ingredient_line(line)
             read.parsed = parsed
-            read.amount = (
-                parsed.status is ParseStatus.PARSED
-                and parsed.quantity_text is not None
-                and (parsed.name or '').casefold() not in _NOT_INGREDIENTS
-            )
+            read.noise = _counts_no_ingredient(parsed.name)
+            read.amount = parsed.status is ParseStatus.PARSED and parsed.quantity_text is not None and not read.noise
         lines.append(read)
     return lines
+
+
+def _counts_no_ingredient(name: str | None) -> bool:
+    """Whether a parsed name counts time, money or readers: "minutes", "views", or "K views" after "11.4"."""
+    words = (name or '').casefold().split()
+    if words[:1] in (['k'], ['m']):  # "11.4K views": a thousand, a million
+        words = words[1:]
+    return ' '.join(words) in _NOT_INGREDIENTS
 
 
 def _heading_words(line: str) -> str:
@@ -188,7 +201,8 @@ def _is_heading(line: str) -> bool:
 def _group_label(line: str) -> str | None:
     """A colon heading as a group label: "For the icing:" is "For the icing", "לקרם:" is "קרם"."""
     label = line.removesuffix(':').strip()
-    label = _HEBREW_FOR.sub('', label, count=1) if _HEBREW_FOR.match(label) else label
+    if label.startswith('ל') and (label[1:].split() or [''])[0] in _HEBREW_PARTS:
+        label = label[1:]
     return label or None
 
 
@@ -229,7 +243,12 @@ def _read_block(lines: list[_Line], index: int, group: str | None, blocks: list)
             blocks.append((_group_label(line.text), current))
         elif line.amount:
             current.append(index)
-        elif line.parsed is not None and line.parsed.status is ParseStatus.PARSED and _amount_at(lines, index + 1):
+        elif (
+            line.parsed is not None
+            and line.parsed.status is ParseStatus.PARSED
+            and not line.noise
+            and _amount_at(lines, index + 1)
+        ):
             current.append(index)  # "zest of 1 lemon": no amount, but between two lines that have one
         else:
             break
@@ -240,32 +259,57 @@ def _read_block(lines: list[_Line], index: int, group: str | None, blocks: list)
 # ---- the method ----
 
 
-def _steps(lines: list[_Line], last_ingredient: int) -> list[dict[str, Any]]:
-    """The method's steps: after its heading if one follows the ingredients, else after the last ingredient."""
-    start, headed = last_ingredient + 1, False
-    for index in range(last_ingredient + 1, len(lines)):
-        if _is_method_heading(lines[index].text):
-            start, headed = index + 1, True
-            break
-    texts = [line.text for line in lines[start:]]
-    if texts and _NUMBERED.fullmatch(texts[0]):
-        found = _numbered(texts)
-    else:
-        found = _paragraphs(texts, draft_schema.MAX_STEPS if headed else MAX_UNHEADED_STEPS, headed)
+def _steps(lines: list[_Line], blocks: list[tuple[str | None, list[int]]]) -> list[dict[str, Any]]:
+    """The method's steps: those under each method heading that follows a block, in order; else after the last one.
+
+    A recipe of parts may give each its own method after its own ingredients ("for the base … method … for the
+    cream … method"), so each gap between one block and the next is looked at for a heading.
+    """
+    found: list[str] = []
+    for number, (_, indexes) in enumerate(blocks):
+        end = blocks[number + 1][1][0] if number + 1 < len(blocks) else len(lines)
+        for index in range(indexes[-1] + 1, end):
+            if _is_method_heading(lines[index].text):
+                found += _method([line.text for line in lines[index + 1 : end]], headed=True)
+                break
+    if not found:
+        found = _method([line.text for line in lines[blocks[-1][1][-1] + 1 :]], headed=False)
     return [_step(text) for text in found[: draft_schema.MAX_STEPS]]
 
 
+def _method(texts: list[str], *, headed: bool) -> list[str]:
+    """The steps in one stretch of text after the ingredients: numbered, else sentences."""
+    first = next((text for text in texts if not (headed and _is_part_heading(text))), None)
+    if first is not None and _NUMBERED.fullmatch(first):
+        return _numbered(texts)
+    return _paragraphs(texts, draft_schema.MAX_STEPS if headed else MAX_UNHEADED_STEPS, headed)
+
+
+def _is_part_heading(text: str) -> bool:
+    """A part's sub-heading inside a method ("For the cream:"): passed over, unlike a notes heading."""
+    return _is_colon_heading(text) and not _is_notes_heading(text)
+
+
 def _numbered(texts: list[str]) -> list[str]:
-    """Numbered steps in order from 1; a line between two joins the one before; anything after the last is not read."""
+    """Numbered steps in order; a line between two joins the one before; anything after the last is not read.
+
+    A part's sub-heading is passed over, and numbering may start again at 1 after one.
+    """
     steps: list[str] = []
     pending: list[str] = []  # unnumbered lines since the last numbered one
+    counted = 0  # steps numbered since the last sub-heading
+    after_part = False
     for text in texts:
         numbered = _NUMBERED.fullmatch(text)
-        if numbered is not None and int(numbered[1]) == len(steps) + 1:
+        if numbered is not None and (int(numbered[1]) == counted + 1 or after_part and int(numbered[1]) == 1):
             if steps and pending:
                 steps[-1] = ' '.join([steps[-1], *pending])
             pending = []
+            counted = 1 if after_part and int(numbered[1]) == 1 else counted + 1
+            after_part = False
             steps.append(numbered[2])
+        elif _is_part_heading(text) and not pending:
+            after_part = True
         elif _is_heading(text) or len(pending) >= 3:
             break
         else:
@@ -286,7 +330,7 @@ def _paragraphs(texts: list[str], limit: int, headed: bool) -> list[str]:
         if len(steps) >= limit:
             break
         if _is_heading(text):
-            if headed and _is_colon_heading(text) and not _is_notes_heading(text):
+            if headed and _is_part_heading(text):
                 continue
             break
         if not _is_sentence(text, strict=not headed):
