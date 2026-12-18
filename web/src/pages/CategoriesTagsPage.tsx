@@ -171,7 +171,17 @@ function CategoryRow({
       return;
     }
     if (!window.confirm(`Delete the category ${category.name}?`)) return;
-    onError(await write('delete the category', () => deleteCategory(category.id)));
+    let refused = false;
+    const message = await write('delete the category', () =>
+      deleteCategory(category.id).catch((error: unknown) => {
+        // Not empty after all (the ingredient counts had not loaded, or changed since): ask where
+        // its contents go instead of only saying no.
+        refused = (error as { status?: number } | null)?.status === 409;
+        throw error;
+      }),
+    );
+    if (refused) onMode('delete');
+    else onError(message);
   };
 
   return (
@@ -308,7 +318,9 @@ function MoveContents({
 }) {
   const write = useWrite();
   const id = useId();
-  const [target, setTarget] = useState('');
+  // Its own parent by default: ingredients moved there stay inside every category above it, so a
+  // search leaving out one of those still leaves them out.
+  const [target, setTarget] = useState(category.parent_id ?? '');
   const [busy, setBusy] = useState(false);
   const held = [
     ingredients > 0 && plural(ingredients, 'ingredient'),
@@ -331,7 +343,10 @@ function MoveContents({
   return (
     <div className="manage-edit" role="group" aria-label={`Delete ${category.name}`}>
       <p>
-        {category.name} holds {held.join(' and ')}. Choose where they go before it is deleted.
+        {category.name}{' '}
+        {held.length > 0 ? `holds ${held.join(' and ')}` : 'still holds ingredients'}. Choose where
+        they go before it is deleted. With no category, its ingredients drop out of every category
+        search filter.
       </p>
       <div className="field">
         <label htmlFor={`${id}-target`}>Move them to</label>

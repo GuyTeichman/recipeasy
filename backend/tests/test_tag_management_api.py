@@ -161,6 +161,27 @@ def test_after_a_merge_search_finds_every_use_by_the_kept_tag_and_its_name(clien
     assert client.get('/api/search', params={'tag': [ids['pinic']]}).status_code == 422
 
 
+def test_a_merge_never_changes_whether_a_variant_has_the_tag(client, merge_lib):
+    ids = merge_lib
+    # Plum cake has both spellings. 'No typo' removes only Pinic, so it still has Picnic; 'Swap' adds Pinic and
+    # removes Picnic, so it has Pinic. Rewriting each op alone would leave both with neither.
+    no_typo = variant(client, ids['cake'], 'No typo', [{'op': 'remove_tag', 'tag_id': ids['pinic']}])
+    swap = variant(
+        client,
+        ids['loaf'],
+        'Swap',
+        [{'op': 'add_tag', 'tag_id': ids['pinic']}, {'op': 'remove_tag', 'tag_id': ids['picnic']}],
+    )
+
+    assert client.post(f'/api/tags/{ids["pinic"]}/merge', json={'into': ids['picnic']}).status_code == 200
+
+    assert ('Plum cake', 'No typo') in found(client, tag=[ids['picnic']])
+    assert ('Pear loaf', 'Swap') in found(client, tag=[ids['picnic']])
+    # Both bases now have Picnic themselves, so neither patch needs a tag operation at all.
+    assert operations(client, ids['cake'], no_typo['id']) == []
+    assert operations(client, ids['loaf'], swap['id']) == []
+
+
 def test_merge_refuses_itself_an_unknown_target_and_an_unknown_tag(client, merge_lib):
     ids = merge_lib
     itself = client.post(f'/api/tags/{ids["pinic"]}/merge', json={'into': ids['pinic']})

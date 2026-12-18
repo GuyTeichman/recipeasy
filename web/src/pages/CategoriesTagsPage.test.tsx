@@ -195,9 +195,33 @@ describe('categories', () => {
       expect(within(row('Test tree nuts')).getByText('2 ingredients')).toBeTruthy(),
     );
     fireEvent.click(screen.getByRole('button', { name: 'Delete Test tree nuts' }));
+    const target = within(row('Test tree nuts')).getByLabelText(
+      'Move them to',
+    ) as HTMLSelectElement;
+    // Its own parent by default, so its ingredients stay inside every category above it.
+    expect(target.value).toBe('c-pantry');
+    fireEvent.change(target, { target: { value: '' } });
     fireEvent.click(within(row('Test tree nuts')).getByRole('button', { name: 'Move and delete' }));
     await waitFor(() => expect(writes(calls)).toHaveLength(1));
     expect(queriesTo('/api/ingredient-categories/c-nuts')).toEqual(['?move_contents=true']);
+  });
+
+  it('asks where the contents go when a category that looked empty is refused as in use', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    api({
+      'GET /api/ingredients': () => [500, {}],
+      'DELETE /api/ingredient-categories/c-baking': () => [
+        409,
+        {
+          detail:
+            "category 'Test baking' still has 1 ingredient(s) and 0 subcategory(ies); move them first",
+        },
+      ],
+    });
+    renderApp(PATH);
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete Test baking' }));
+    expect(await within(row('Test baking')).findByLabelText('Move them to')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });
 
