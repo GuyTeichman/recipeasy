@@ -3265,6 +3265,101 @@
           }
         }
       }
+    },
+    "/api/export": {
+      "get": {
+        "tags": [
+          "export"
+        ],
+        "summary": "Export Library",
+        "description": "Download the whole library as a zip: `recipeasy.json` (every recipe, variant, ingredient, tag and setting) and\nthe photos. Import drafts and originals are not included. 500, naming it, if a photo's file is missing.",
+        "operationId": "export_library",
+        "responses": {
+          "200": {
+            "description": "The export zip",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "A photo a recipe refers to has no file in the data dir",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/export/import": {
+      "post": {
+        "tags": [
+          "export"
+        ],
+        "summary": "Import Library",
+        "description": "Restore an export into this library, which must hold no recipes yet (a fresh install): its recipes, variants,\ncatalogue, tags, settings and photos, with their ids. 409 if the library is not empty, 413 if the file is too\nlarge, 422 naming the place in the export that is invalid. A refused import changes nothing.",
+        "operationId": "import_library",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_import_library"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportCountsOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Name taken, entity in use, a cycle, or a stored row this version cannot read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The file, or its recipeasy.json, is over the limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -3434,6 +3529,22 @@
           "file"
         ],
         "title": "Body_create_import_from_file"
+      },
+      "Body_import_library": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "description": "An export zip from this Recipeasy or an older one, at most 2 GiB"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_import_library"
       },
       "Body_put_recipe_photo": {
         "properties": {
@@ -4332,6 +4443,40 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "ImportCountsOut": {
+        "properties": {
+          "recipes": {
+            "type": "integer",
+            "title": "Recipes"
+          },
+          "variants": {
+            "type": "integer",
+            "title": "Variants"
+          },
+          "ingredients": {
+            "type": "integer",
+            "title": "Ingredients"
+          },
+          "tags": {
+            "type": "integer",
+            "title": "Tags"
+          },
+          "photos": {
+            "type": "integer",
+            "title": "Photos"
+          }
+        },
+        "type": "object",
+        "required": [
+          "recipes",
+          "variants",
+          "ingredients",
+          "tags",
+          "photos"
+        ],
+        "title": "ImportCountsOut",
+        "description": "What an import stored."
       },
       "ImportJobOut": {
         "properties": {
