@@ -957,3 +957,11 @@ def test_a_share_of_only_weighed_counts_keeps_its_grams_when_the_whole_has_them(
         [('g', approx(140))],
         [('g', approx(70))],
     ]
+
+
+def test_a_weight_too_large_to_sum_is_listed_never_lost():
+    # 1e308 lb has no grams (too large for a float), and it is no count: it is listed, not dropped.
+    top = Recipe(id=uid(220), title='Silo', lines=(line(uid(221), 0, 1e308, 'lb', FLOUR, None),))
+    found = shop_more(top)
+    assert item(found, 'Flour').required.totals == ()
+    assert excluded(found, 'Flour') == [(Excluded.UNMEASURED, approx(1e308))]

@@ -74,7 +74,7 @@ __all__ = [
 class Excluded(StrEnum):
     """Why a part is listed beside a total rather than added to it."""
 
-    UNMEASURED = 'unmeasured'  # no quantity, and no amount word: "to taste"
+    UNMEASURED = 'unmeasured'  # no quantity and no amount word ("to taste"), or one too large to sum
     UNKNOWN_UNIT = 'unknown_unit'  # a free-text unit ("2 cans"): no grams, and not scaled
     SUB_RECIPE_AMOUNT_UNKNOWN = 'sub_recipe_amount_unknown'  # in a sub-recipe shown as stored
 
@@ -254,13 +254,14 @@ def _excluded(line: IngredientLine) -> Excluded | None:
         return None if amount_word(line.quantity_text) is not None else Excluded.UNMEASURED
     if line.normalised_quantity is not None and line.normalised_unit is not None:
         return None
-    if line.unit is not None and line.unit.strip():
-        try:
-            get_unit(line.unit)
-        except UnknownUnitError:
-            return Excluded.UNKNOWN_UNIT
-    # A known unit with no grams is a count with no weight per item (mass and volume always normalise): a count.
-    return None
+    typed = line.unit.strip() if line.unit is not None else ''
+    try:
+        unit = get_unit(typed or 'piece')  # a bare number counts items, as in scaling
+    except UnknownUnitError:
+        return Excluded.UNKNOWN_UNIT
+    # A count with no grams is summed as a count. A mass or volume with none is too large to sum (1e308 lb):
+    # listed as unmeasured, never lost from the list.
+    return None if unit.dimension is Dimension.COUNT else Excluded.UNMEASURED
 
 
 def _item(ingredient_id: str, found: list[_Found], ingredient: Ingredient | None) -> ShoppingItem:
