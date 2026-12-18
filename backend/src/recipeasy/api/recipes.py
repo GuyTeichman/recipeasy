@@ -10,7 +10,7 @@ from fastapi import APIRouter, File, Form, HTTPException, Query, Response, Uploa
 from fastapi.responses import FileResponse
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
-from recipeasy import imports, photos
+from recipeasy import db, imports, photos
 from recipeasy.api.deps import Connection, DataDir
 from recipeasy.api.errors import CONFLICT, ID_TAKEN, NOT_FOUND, TOO_LARGE, UNSUPPORTED, ErrorMessage
 from recipeasy.domain.catalogue import ItemSize, RegionKey, Tag
@@ -76,7 +76,7 @@ EXPECTED_REVISION = (
     'Write only if the recipe is still at this revision; otherwise 409 `revision_changed`, with the recipe as it is '
     'now, and nothing is written. Omitted, the write is unconditional'
 )
-Revision = Annotated[int, Field(ge=1, le=2**63 - 1)]
+Revision = Annotated[int, Field(ge=1, le=2**53)]  # as an export bounds it
 ExpectedRevision = Annotated[Revision | None, Query(description=EXPECTED_REVISION)]
 # A lowercase uuid4, as `uuid.uuid4()` writes one: version 4, and the RFC 4122 variant.
 UUID4 = r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
@@ -809,7 +809,7 @@ def update_recipe(conn: Connection, data_dir: DataDir, recipe_id: str, body: Rec
 
     409 if a sub-recipe would make it contain itself, or if another recipe takes an amount of it that
     its new yield cannot be converted to. With `expected_revision`, 409 `revision_changed` if the recipe was
-    saved since, checked before anything else about the body.
+    saved since: checked once the body has its schema's shape (types, fields), before any other check of it.
     """
     # A stale edit hears that first: fixing the body of an edit that would then conflict is wasted work.
     repo.check_revision(conn, recipe_id, body.expected_revision)
@@ -836,9 +836,11 @@ def set_recipe_region(
 
     Everything else is kept as stored. Confirming an inferred region is setting it to the same one.
     """
-    stored = repo.get_recipe(conn, recipe_id)
-    recipe = replace(stored, region=body.region, region_inferred=False)
-    saved = repo.update_recipe(conn, recipe, minted_ids=(), expected_revision=expected_revision)
+    # Read and written in one transaction: a save landing between the two would otherwise be overwritten.
+    with db.transaction(conn):
+        stored = repo.get_recipe(conn, recipe_id)
+        recipe = replace(stored, region=body.region, region_inferred=False)
+        saved = repo.update_recipe(conn, recipe, minted_ids=(), expected_revision=expected_revision)
     return RecipeOut.from_domain(saved.recipe)
 
 

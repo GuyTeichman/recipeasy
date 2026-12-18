@@ -315,7 +315,8 @@ def update_step_photo(
             order.remove(photo_id)
             order.insert(position, photo_id)
             _renumber(conn, step_id, order)
-        _touch(conn, recipe_id)
+        if caption is not _KEEP or position is not None:  # asked to change nothing, it writes nothing
+            _touch(conn, recipe_id)
 
 
 def delete_step_photo(

@@ -239,7 +239,8 @@ class RecipeDoc(_Model):
     created_at: Timestamp
     updated_at: Timestamp
     # Which state of the recipe this is (#106). Left out by an export from before it: 1, as migration 0018 starts one.
-    revision: Annotated[int, Field(ge=1, le=_INT64)] = 1
+    # At most 2**53, so a client's number still counts it exactly; 2**53 saves are out of reach anyway.
+    revision: Annotated[int, Field(ge=1, le=2**53)] = 1
     tag_ids: list[Id] = Field(default_factory=list)
     lines: list[LineDoc] = Field(default_factory=list)
     steps: list[StepDoc] = Field(default_factory=list)

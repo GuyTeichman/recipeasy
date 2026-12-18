@@ -423,3 +423,14 @@ def test_a_plural_may_be_its_own_name_or_alias(client, data_dir, export):
 
     response = post(client, with_document(export, own))
     assert response.status_code == 201, response.text
+
+
+def test_a_revision_past_2_to_the_53_is_refused():
+    # Past 2**53 a revision could no longer be counted exactly (by SQLite's REAL past 2**63, or a client's number).
+    from recipeasy.domain.export_format import RecipeDoc
+
+    fields = {'id': '3f2b8c1e-7d4a-4e9b-a6c2-5b1d0e8f9a47', 'title': 'Scone'}
+    stamps = {'created_at': '2026-01-01T00:00:00.000Z', 'updated_at': '2026-01-01T00:00:00.000Z'}
+    assert RecipeDoc(**fields, **stamps, revision=2**53).revision == 2**53
+    with pytest.raises(ValueError):
+        RecipeDoc(**fields, **stamps, revision=2**53 + 1)

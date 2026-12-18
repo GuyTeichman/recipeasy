@@ -2602,7 +2602,7 @@ export const getUpdateRecipeUrl = (recipeId: string) => {
  *
  * 409 if a sub-recipe would make it contain itself, or if another recipe takes an amount of it that
  * its new yield cannot be converted to. With `expected_revision`, 409 `revision_changed` if the recipe was
- * saved since, checked before anything else about the body.
+ * saved since: checked once the body has its schema's shape (types, fields), before any other check of it.
  * @summary Update Recipe
  */
 export const updateRecipe = async (
@@ -2686,7 +2686,7 @@ export type UpdateRecipeMutationVariables = { recipeId: string; data: RecipeRepl
  *
  * 409 if a sub-recipe would make it contain itself, or if another recipe takes an amount of it that
  * its new yield cannot be converted to. With `expected_revision`, 409 `revision_changed` if the recipe was
- * saved since, checked before anything else about the body.
+ * saved since: checked once the body has its schema's shape (types, fields), before any other check of it.
  * @summary Update Recipe
  */
 export const useUpdateRecipe = <
