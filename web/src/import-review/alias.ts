@@ -8,9 +8,19 @@ import type { IngredientOut, IngredientReplace } from '../api/generated/recipeas
 import type { LineItem } from '../recipe-form/draft';
 import type { ImportedLine } from './review';
 
-/** A name as the catalogue compares names, near enough to skip offering one it already has. */
-const key = (name: string) =>
-  name.normalize('NFKC').toLocaleLowerCase().split(/\s+/).join(' ').trim();
+/** Text with its invisible format characters (soft hyphen, zero-width space) dropped, spacing collapsed. */
+const visible = (text: string) =>
+  text
+    .replace(/\p{Cf}/gu, '')
+    .split(/\s+/)
+    .filter(Boolean)
+    .join(' ');
+
+/**
+ * A name as the server's name key reads it: NFKC, format characters dropped, case folded (upper then
+ * lower, not locale-dependent, so "ß" folds with "SS" as Python's casefold does), spacing collapsed.
+ */
+const key = (name: string) => visible(name.normalize('NFKC')).toUpperCase().toLowerCase();
 
 /**
  * The alias to offer for an imported line: its name, when the cook picked an ingredient the import
@@ -23,7 +33,7 @@ export function aliasOffer(
 ): string | null {
   if (item === null || item.kind !== 'ingredient' || item.id === imported.matchedId) return null;
   if (imported.unparsed || imported.name === null) return null;
-  const alias = imported.name.split(/\s+/).join(' ').trim();
+  const alias = visible(imported.name);
   if (!alias) return null;
   const known = ingredient ? [ingredient.name, ...ingredient.aliases] : [item.name];
   return known.some((name) => key(name) === key(alias)) ? null : alias;
@@ -35,9 +45,14 @@ export function aliasOffer(
  */
 export function withAlias(stored: IngredientOut, alias: string): IngredientReplace | null {
   if ([stored.name, ...stored.aliases].some((name) => key(name) === key(alias))) return null;
-  // No id, and no display_as_count, which measured_as replaced (#169).
+  const body = asReplace(stored);
+  return { ...body, aliases: [...body.aliases, alias] };
+}
+
+/** A stored ingredient as the PUT that stores it unchanged: no id, and no display_as_count (#169). */
+export function asReplace(stored: IngredientOut): IngredientReplace {
   const { id: _id, display_as_count: _count, ...body } = stored;
-  return { ...body, aliases: [...stored.aliases, alias] };
+  return body;
 }
 
 /** Why the server refused to save an alias, in its own words. */

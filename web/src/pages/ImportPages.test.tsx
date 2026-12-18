@@ -391,6 +391,75 @@ describe('import review page', () => {
     );
   });
 
+  it('drops a tick when the cook picks another ingredient for the line (#177 review)', async () => {
+    const calls = fakeApi(
+      reviewRoutes({ 'POST /api/imports/j1/save': () => [201, savedRecipe()] }),
+    );
+    const { router } = renderApp('/imports/j1');
+    await screen.findByLabelText('Title');
+    fireEvent.click(within(ingredient(2)).getByRole('button', { name: 'Pâte' }));
+    fireEvent.click(
+      within(ingredient(2)).getByRole('checkbox', { name: 'Remember “pate” as Pâte' }),
+    );
+    // Picked again: Pâté. The tick was for Pâte, so Pâté's offer starts unticked.
+    fireEvent.click(within(ingredient(2)).getByRole('button', { name: /^Change the ingredient/ }));
+    fireEvent.change(within(ingredient(2)).getByRole('searchbox'), { target: { value: 'pâté' } });
+    fireEvent.click(await within(ingredient(2)).findByRole('button', { name: 'Pâté' }));
+    expect(
+      within(ingredient(2)).getByRole('checkbox', { name: 'Remember “pate” as Pâté' }),
+    ).not.toBeChecked();
+    fireEvent.click(within(ingredient(3)).getByRole('button', { name: /^Caster sugar/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/recipes/r-new'));
+    expect(calls.some((c) => c.method === 'PUT')).toBe(false);
+  });
+
+  it('takes a saved alias back when the recipe itself is refused (#177 review)', async () => {
+    const stored = {
+      id: 'i-sugar',
+      name: 'Caster sugar',
+      aliases: [],
+      category_id: null,
+      density_g_per_ml: null,
+      density_source: null,
+      default_item_size: null,
+      item_weights: {},
+      regional_item_weights: {},
+      flags: {},
+      leavening: false,
+      measured_as: 'weigh',
+      display_as_count: false,
+      plural_name: null,
+    };
+    const calls = fakeApi(
+      reviewRoutes({
+        'GET /api/ingredients/i-sugar': () => [200, stored],
+        'PUT /api/ingredients/i-sugar': (body) => [200, { ...stored, ...(body as object) }],
+        'POST /api/imports/j1/save': () => [409, { detail: 'This import has been saved already' }],
+      }),
+    );
+    renderApp('/imports/j1');
+    await screen.findByLabelText('Title');
+    fireEvent.click(within(ingredient(2)).getByRole('button', { name: 'Pâte' }));
+    fireEvent.click(within(ingredient(3)).getByRole('button', { name: /^Caster sugar/ }));
+    fireEvent.click(
+      within(ingredient(3)).getByRole('checkbox', {
+        name: 'Remember “dragonfruit” as Caster sugar',
+      }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
+
+    await waitFor(() =>
+      expect(
+        calls.filter((c) => c.method === 'PUT' && c.path === '/api/ingredients/i-sugar'),
+      ).toHaveLength(2),
+    );
+    const [added, restored] = calls.filter((c) => c.method === 'PUT');
+    const { id: _id, display_as_count: _count, ...body } = stored;
+    expect(added!.body).toEqual({ ...body, aliases: ['dragonfruit'] });
+    expect(restored!.body).toEqual(body); // as it was: no alias
+  });
+
   it('never saves an alias left unticked', async () => {
     const calls = fakeApi(
       reviewRoutes({ 'POST /api/imports/j1/save': () => [201, savedRecipe()] }),

@@ -13,8 +13,13 @@ import {
   useListIngredients,
   useListUnits,
 } from '../api/generated/recipeasy';
-import type { ImportJobOut, RecipeReplace, UnitOut } from '../api/generated/recipeasy.schemas';
-import { aliasOffer, aliasRefusal, withAlias } from '../import-review/alias';
+import type {
+  ImportJobOut,
+  IngredientReplace,
+  RecipeReplace,
+  UnitOut,
+} from '../api/generated/recipeasy.schemas';
+import { aliasOffer, aliasRefusal, asReplace, withAlias } from '../import-review/alias';
 import {
   activeMarks,
   confirmedInputs,
@@ -41,6 +46,14 @@ export const DISCARD_IMPORT_QUESTION =
   'Discard this import? Its draft and its original will be deleted, and nothing is saved.';
 
 const NO_UNITS: UnitOut[] = [];
+
+/** An ingredient as it was before an alias was added to it, to put back if the recipe is not saved. */
+interface AliasUndo {
+  id: string;
+  body: IngredientReplace;
+  alias: string;
+  lineKey: string;
+}
 
 /** /imports/:importId: the draft in the recipe form, beside the original; save it as a recipe or discard it. */
 export function ImportReviewPage() {
@@ -142,8 +155,10 @@ function ImportReview({
       ...was,
       [stepKey]: (was[stepKey] ?? []).filter((suggestion) => suggestion.key !== key),
     }));
-  // Lines whose correction the cook asked to remember as an alias, and why the server refused any.
-  const [remember, setRemember] = useState<ReadonlySet<string>>(new Set());
+  // Lines whose correction the cook asked to remember as an alias, each with the ingredient it was
+  // ticked for: picking another ingredient leaves the new one unticked. And why the server refused any.
+  const [remember, setRemember] = useState<ReadonlyMap<string, string>>(new Map());
+  const ticked = (line: LineDraft) => line.item !== null && remember.get(line.key) === line.item.id;
   const [aliasErrors, setAliasErrors] = useState<Readonly<Record<string, string>>>({});
   const offerFor = (line: LineDraft) => {
     const imported = review.lines[line.key];
@@ -190,17 +205,25 @@ function ImportReview({
 
   /**
    * Save each alias the cook ticked, before the recipe: one the server refuses stops the save, with
-   * its reason beside the line, so the cook can untick it or pick another ingredient. One saved by
-   * an earlier try is not sent again.
+   * its reason beside the line, so the cook can untick it or pick another ingredient. One the
+   * ingredient already has is not sent again. Returns how to put back each ingredient changed, for
+   * a recipe save that then fails: an alias is kept only with the recipe it was ticked in.
    */
   const saveAliases = async (draft: RecipeDraft) => {
+    const undo: AliasUndo[] = [];
+    const putBack = () => restoreAliases(undo);
     for (const line of draft.lines) {
-      const alias = remember.has(line.key) ? offerFor(line) : null;
+      const alias = ticked(line) ? offerFor(line) : null;
       if (alias === null || line.item === null) continue;
       try {
-        const replaced = withAlias(await getIngredient(line.item.id), alias);
-        if (replaced !== null) await updateIngredient(line.item.id, replaced);
+        const stored = await getIngredient(line.item.id);
+        const replaced = withAlias(stored, alias);
+        if (replaced !== null) {
+          await updateIngredient(line.item.id, replaced);
+          undo.push({ id: line.item.id, body: asReplace(stored), alias, lineKey: line.key });
+        }
       } catch (error) {
+        await putBack();
         const reason = aliasRefusal(error).replace(/\.$/, '');
         setAliasErrors((was) => ({ ...was, [line.key]: `Not remembered: ${reason}.` }));
         throw {
@@ -212,14 +235,31 @@ function ImportReview({
       }
       setAliasErrors(({ [line.key]: _done, ...rest }) => rest);
     }
+    return putBack;
+  };
+
+  /** Put ingredients back as they were before their aliases were added, latest first. */
+  const restoreAliases = async (undo: readonly AliasUndo[]) => {
+    for (const { id, body, alias, lineKey } of [...undo].reverse()) {
+      try {
+        await updateIngredient(id, body);
+      } catch {
+        // Never silent: the cook sees it was kept, and can remove it from the ingredient.
+        setAliasErrors((was) => ({
+          ...was,
+          [lineKey]: `“${alias}” was saved as an alias, but the recipe was not, and it could not be taken back: remove it from the ingredient if it is wrong.`,
+        }));
+      }
+    }
   };
 
   const onSubmit = async (body: RecipeReplace, draft: RecipeDraft) => {
-    await saveAliases(draft);
+    const putBack = await saveAliases(draft);
     let saved;
     try {
       saved = await saveImport(job.id, body);
     } catch (error) {
+      await putBack();
       // Saved already (another tab): show that, rather than a form that can no longer save.
       if ((error as { status?: number }).status === 409) {
         void queryClient.invalidateQueries({ queryKey: getGetImportQueryKey(job.id) });
@@ -303,12 +343,15 @@ function ImportReview({
                   choose={choose}
                   catalogue={catalogue}
                   alias={offerFor(line)}
-                  remembered={remember.has(line.key)}
+                  remembered={ticked(line)}
                   aliasError={aliasErrors[line.key] ?? null}
                   toggleRemember={() => {
+                    const id = line.item?.id;
+                    if (id === undefined) return;
                     setRemember((was) => {
-                      const next = new Set(was);
-                      if (!next.delete(line.key)) next.add(line.key);
+                      const next = new Map(was);
+                      if (next.get(line.key) === id) next.delete(line.key);
+                      else next.set(line.key, id);
                       return next;
                     });
                     setAliasErrors(({ [line.key]: _dropped, ...rest }) => rest);
