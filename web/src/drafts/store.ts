@@ -75,6 +75,8 @@ export interface DraftPhoto {
   type: string;
   /** Why the server refused it, once it has; a refused photo is not sent again. */
   problem?: string | null;
+  /** Its upload has started and no answer is kept yet. */
+  sending?: boolean;
 }
 
 interface DraftsSchema extends DBSchema {
@@ -102,10 +104,13 @@ function database(): Promise<IDBPDatabase<DraftsSchema>> {
 // ---- change notifications, for the pages that list or show drafts ----
 
 let version = 0;
+/** Bumped by photo writes alone: typing in a draft must not re-read its photos' bytes. */
+let photoVersion = 0;
 const listeners = new Set<() => void>();
 
-function changed() {
+function changed(photos = false) {
   version += 1;
+  if (photos) photoVersion += 1;
   for (const listener of listeners) listener();
 }
 
@@ -120,6 +125,15 @@ export function useDraftsVersion(): number {
     subscribe,
     () => version,
     () => version,
+  );
+}
+
+/** A number that changes whenever a draft's photo is written or deleted here. */
+export function usePhotosVersion(): number {
+  return useSyncExternalStore(
+    subscribe,
+    () => photoVersion,
+    () => photoVersion,
   );
 }
 
@@ -164,7 +178,7 @@ export async function deleteDraft(id: string): Promise<void> {
     tx.objectStore('drafts').delete(id),
     tx.done,
   ]);
-  changed();
+  changed(true);
 }
 
 /** A draft's photos: the recipe's first, then each step's, in the order they were added. */
@@ -177,12 +191,27 @@ export async function listDraftPhotos(draftId: string): Promise<DraftPhoto[]> {
 /** Store a photo of a draft (replacing the one with its id). */
 export async function putDraftPhoto(photo: DraftPhoto): Promise<void> {
   await (await database()).put('draft_photos', photo);
-  changed();
+  changed(true);
+}
+
+/** Make `photo` the draft's only recipe photo, in one transaction: two quick picks leave one. */
+export async function replaceRecipePhoto(photo: DraftPhoto): Promise<void> {
+  const db = await database();
+  const tx = db.transaction('draft_photos', 'readwrite');
+  const others = await tx.store.index('draftId').getAll(photo.draftId);
+  await Promise.all([
+    ...others
+      .filter((other) => other.target.kind === 'recipe')
+      .map((other) => tx.store.delete(other.id)),
+    tx.store.put(photo),
+    tx.done,
+  ]);
+  changed(true);
 }
 
 export async function deleteDraftPhoto(id: string): Promise<void> {
   await (await database()).delete('draft_photos', id);
-  changed();
+  changed(true);
 }
 
 /** Close the database and forget it, for tests that start from an empty one. */
@@ -195,7 +224,10 @@ export async function closeDrafts(): Promise<void> {
 
 /** The unsent draft of an edit of this recipe, if the device has one. */
 export async function draftOfRecipe(recipeId: string): Promise<LocalDraft | undefined> {
-  return (await listDrafts()).find((d) => d.kind === 'edit' && d.recipeId === recipeId);
+  // Not one already saved with photos to go: the recipe is edited afresh.
+  return (await listDrafts()).find(
+    (d) => d.kind === 'edit' && d.recipeId === recipeId && d.state !== 'photos_pending',
+  );
 }
 
 /** A draft as first stored, now. */

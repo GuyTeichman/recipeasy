@@ -12,7 +12,7 @@ import {
   putDraft,
   putDraftPhoto,
 } from './store';
-import { conflictCurrent, type UploadApi, uploadDraft } from './upload';
+import { conflictCurrent, retryPhotos, type UploadApi, uploadDraft } from './upload';
 
 const ID = '3f2b8c1e-7d4a-4e9b-a6c2-5b1d0e8f9a47';
 
@@ -548,16 +548,71 @@ describe('a draft’s photos', () => {
     await uploadDraft(ID, calls);
     expect(calls.putPhoto).toHaveBeenCalledTimes(1);
   });
+});
 
-  it('the photos of a step removed from the form go with it', async () => {
-    await withPhotos();
-    const draft = (await getDraft(ID))!;
-    await putDraft({ ...draft, form: { ...draft.form, steps: draft.form.steps.slice(0, 1) } });
-    const calls = api({
-      create: vi.fn<UploadApi['create']>(async () => scone(1, { id: ID, steps: [twoSteps[0]!] })),
+describe('a draft’s photos, when things go wrong', () => {
+  const steps = [
+    {
+      id: 's-bake',
+      text: 'Bake.',
+      duration_s: null,
+      temperature: null,
+      temperature_unit: null,
+      input_line_ids: [],
+      input_step_ids: [],
+      portions: {},
+      photos: [],
+    },
+  ];
+
+  async function savedWithPhoto(target: DraftPhoto['target'], extra: Partial<DraftPhoto> = {}) {
+    const form = { ...draftFromRecipe(scone(1, { steps })), id: undefined };
+    await putDraft({
+      ...freshDraft({ id: ID, kind: 'new', recipeId: null, baseRevision: null, base: null, form }),
+      state: 'photos_pending',
+      saved: { recipeId: ID, title: 'Cheese scone', revision: 1, stepIds: { 's-bake': 's-bake' } },
     });
-    expect((await uploadDraft(ID, calls)).kind).toBe('sent');
+    await putDraftPhoto({
+      id: 'ph-1',
+      draftId: ID,
+      target,
+      position: 0,
+      caption: null,
+      bytes: new Uint8Array([7]).buffer,
+      type: 'image/jpeg',
+      ...extra,
+    });
+  }
+
+  it('a 502 from the proxy while the server is down is no refusal: the photo waits', async () => {
+    await savedWithPhoto({ kind: 'recipe' });
+    const calls = api({
+      putPhoto: vi.fn<UploadApi['putPhoto']>(async () => {
+        throw httpError(502, 'Bad Gateway');
+      }),
+    });
+    expect((await uploadDraft(ID, calls)).kind).toBe('kept');
+    const [photo] = await listDraftPhotos(ID);
+    expect([photo?.problem ?? null, photo?.sending]).toEqual([null, false]);
+  });
+
+  it('a photo whose upload was cut off is not sent again unasked; Try again sends it', async () => {
+    await savedWithPhoto({ kind: 'step', stepKey: 's-bake' }, { sending: true });
+    const calls = api();
+    await uploadDraft(ID, calls);
     expect(calls.addStepPhoto).not.toHaveBeenCalled();
-    expect(calls.putPhoto).toHaveBeenCalledTimes(1);
+    expect((await listDraftPhotos(ID))[0]?.problem).toMatch(/may already be on the server/);
+
+    await retryPhotos(ID);
+    expect((await uploadDraft(ID, calls)).kind).toBe('sent');
+    expect(calls.addStepPhoto).toHaveBeenCalledTimes(1);
+  });
+
+  it('a photo whose step is no longer in the draft is kept and listed, never dropped', async () => {
+    await savedWithPhoto({ kind: 'step', stepKey: 'new-7' });
+    const calls = api();
+    expect((await uploadDraft(ID, calls)).kind).toBe('kept');
+    expect(calls.addStepPhoto).not.toHaveBeenCalled();
+    expect((await listDraftPhotos(ID))[0]?.problem).toBe('Its step is no longer in this draft.');
   });
 });

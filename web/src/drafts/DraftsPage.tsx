@@ -11,7 +11,7 @@ import {
 import { useOffline } from '../offline/connection';
 import { asNewRecipe, useDraftPhotos, useDrafts } from './start';
 import { deleteDraft, DRAFT_FORMAT, type LocalDraft, putDraft } from './store';
-import { isUploading, type UploadApi, uploadDraft } from './upload';
+import { isUploading, retryPhotos, type UploadApi, uploadDraft } from './upload';
 
 const API: UploadApi = {
   create: (body) => createRecipe(body),
@@ -285,6 +285,16 @@ function PhotosItem({
             aria-label={`Upload the photos of ${saved.title}`}
           >
             {isUploading(draft.id) ? 'Uploading…' : 'Upload the photos'}
+          </button>
+        )}
+        {refused.length > 0 && (
+          <button
+            type="button"
+            disabled={offline || isUploading(draft.id)}
+            onClick={() => void retryPhotos(draft.id).then(onUpload)}
+            aria-label={`Try the refused photos of ${saved.title} again`}
+          >
+            Try again
           </button>
         )}
         <button

@@ -1,10 +1,19 @@
 import { useEffect, useId, useState } from 'react';
 import { PhotoPicker } from '../recipe-form/PhotoEditor';
-import { deleteDraftPhoto, type DraftPhoto, MAX_PHOTO_BYTES, putDraftPhoto } from './store';
+import {
+  deleteDraftPhoto,
+  type DraftPhoto,
+  getDraft,
+  MAX_PHOTO_BYTES,
+  putDraftPhoto,
+  replaceRecipePhoto,
+} from './store';
 
 const TOO_LARGE =
   'That photo is over 10 MiB, more than the server takes: choose a smaller one, or a lower camera resolution.';
 const NOT_KEPT = 'Could not keep the photo on this device: storage may be full.';
+const ALREADY_SAVED =
+  'This draft has been uploaded meanwhile: add the photo from the recipe page instead.';
 /** As the server allows (MAX_STEP_PHOTOS in the step photo editor). */
 const MAX_STEP_PHOTOS = 6;
 
@@ -17,7 +26,9 @@ function DraftThumbnail({ photo, alt }: { photo: DraftPhoto; alt: string }) {
     // oxlint-disable-next-line react/set-state-in-effect
     setUrl(made);
     return () => URL.revokeObjectURL(made);
-  }, [photo.bytes, photo.type]);
+    // Keyed on the photo, not its bytes: a re-read gives new buffers of the same photo.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [photo.id]);
   return url === null ? null : <img src={url} alt={alt} className="draft-thumbnail" />;
 }
 
@@ -28,7 +39,12 @@ async function keepPhoto(
 ): Promise<string | null> {
   if (file.size > MAX_PHOTO_BYTES) return TOO_LARGE;
   try {
-    await putDraftPhoto({
+    // An upload (from another tab) may have saved the recipe since this editor opened: a photo
+    // added now would go to a step the saved recipe may not have.
+    const draft = await getDraft(fields.draftId);
+    if (draft === undefined || draft.state === 'photos_pending') return ALREADY_SAVED;
+    const write = fields.target.kind === 'recipe' ? replaceRecipePhoto : putDraftPhoto;
+    await write({
       ...fields,
       id: crypto.randomUUID(),
       caption: null,
@@ -42,27 +58,36 @@ async function keepPhoto(
 }
 
 /** The draft's own photo: one, replaced by a new pick. Uploaded after the recipe is saved. */
-export function DraftRecipePhoto({ draftId, photos }: { draftId: string; photos: DraftPhoto[] }) {
+export function DraftRecipePhoto({
+  draftId,
+  photos,
+  onServer,
+}: {
+  draftId: string;
+  photos: DraftPhoto[];
+  /** An edit's recipe already has a photo on the server, which one added here replaces. */
+  onServer: boolean;
+}) {
   const headingId = useId();
   const [error, setError] = useState<string | null>(null);
   const current = photos.find((photo) => photo.target.kind === 'recipe');
   const pick = async (file: File) => {
-    const problem = await keepPhoto(file, { draftId, target: { kind: 'recipe' }, position: 0 });
-    setError(problem);
-    // The new one in, then the old one out: a failed pick never loses the photo there was.
-    if (problem === null && current) await deleteDraftPhoto(current.id);
+    // Stored in place of any other, in one go: a failed pick never loses the photo there was.
+    setError(await keepPhoto(file, { draftId, target: { kind: 'recipe' }, position: 0 }));
   };
   return (
     <section className="form-section photo-editor" aria-labelledby={headingId}>
       <h2 id={headingId}>Photo</h2>
       {current ? (
         <DraftThumbnail photo={current} alt="The recipe's photo, kept on this device" />
+      ) : onServer ? (
+        <p className="muted">The recipe has a photo on the server. One added here replaces it.</p>
       ) : (
         <p className="muted">No photo yet.</p>
       )}
       <div className="photo-actions">
         <PhotoPicker
-          label={current ? 'Replace photo' : 'Add a photo'}
+          label={current || onServer ? 'Replace photo' : 'Add a photo'}
           disabled={false}
           onPick={pick}
         />
@@ -90,11 +115,14 @@ export function DraftStepPhotos({
   stepKey,
   stepNumber,
   photos,
+  onServer,
 }: {
   draftId: string;
   stepKey: string;
   stepNumber: number;
   photos: DraftPhoto[];
+  /** How many photos the step already has on the server: they count toward its limit. */
+  onServer: number;
 }) {
   const labelId = useId();
   const [error, setError] = useState<string | null>(null);
@@ -127,7 +155,12 @@ export function DraftStepPhotos({
           ))}
         </ul>
       )}
-      {mine.length < MAX_STEP_PHOTOS && (
+      {onServer > 0 && (
+        <p className="muted hint">
+          {onServer === 1 ? 'One photo' : `${onServer} photos`} already on the server.
+        </p>
+      )}
+      {mine.length + onServer < MAX_STEP_PHOTOS && (
         <PhotoPicker label={`Add a photo to step ${stepNumber}`} disabled={false} onPick={pick} />
       )}
       {error !== null && (

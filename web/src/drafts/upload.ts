@@ -10,7 +10,6 @@ import {
   deleteDraft,
   deleteDraftPhoto,
   DRAFT_FORMAT,
-  type DraftPhoto,
   getDraft,
   listDraftPhotos,
   type LocalDraft,
@@ -217,24 +216,35 @@ async function sendPhotos(
   let revision = saved.revision;
   for (const photo of await listDraftPhotos(draft.id)) {
     if (photo.problem) continue;
+    // Sent before, with no answer kept (the app closed, or the answer was lost): the server may
+    // have it, and sending again would add it twice. The cook checks the recipe and chooses.
+    if (photo.sending) {
+      await putDraftPhoto({ ...photo, sending: false, problem: MAYBE_SENT });
+      continue;
+    }
+    const stepId = photo.target.kind === 'step' ? saved.stepIds[photo.target.stepKey] : null;
+    // Its step is no longer in the draft (its form was replaced by the server's, after a conflict):
+    // kept, and listed, rather than put on another step or dropped.
+    if (stepId === undefined) {
+      await putDraftPhoto({ ...photo, problem: NO_STEP });
+      continue;
+    }
+    await putDraftPhoto({ ...photo, sending: true });
     const file = new Blob([photo.bytes], { type: photo.type });
     try {
-      if (photo.target.kind === 'recipe') {
-        latest = await api.putPhoto(saved.recipeId, file, revision);
-      } else {
-        const stepId = saved.stepIds[photo.target.stepKey];
-        // Its step was removed from the form, as the editor warned: the photo goes with it.
-        if (stepId === undefined) {
-          await deleteDraftPhoto(photo.id);
-          continue;
-        }
-        latest = await api.addStepPhoto(saved.recipeId, stepId, file, photo.caption);
-      }
+      latest =
+        stepId === null
+          ? await api.putPhoto(saved.recipeId, file, revision)
+          : await api.addStepPhoto(saved.recipeId, stepId, file, photo.caption);
       revision = latest.revision;
       await deleteDraftPhoto(photo.id);
     } catch (error) {
-      if (failure(error).status === undefined) break;
-      await putDraftPhoto({ ...photo, problem: photoProblem(error) });
+      if (unanswered(error)) {
+        // Never reached the server, or the server is down behind its proxy: not sent, try later.
+        await putDraftPhoto({ ...photo, sending: false });
+        break;
+      }
+      await putDraftPhoto({ ...photo, sending: false, problem: photoProblem(error) });
     }
   }
   const left = await listDraftPhotos(draft.id);
@@ -245,16 +255,31 @@ async function sendPhotos(
   return keep(draft, { state: 'photos_pending', saved: { ...saved, revision } });
 }
 
+const MAYBE_SENT =
+  'Its upload was cut off, so it may already be on the server: check the recipe, then try again or forget it.';
+const NO_STEP = 'Its step is no longer in this draft.';
+
+/**
+ * An error that says nothing about the photo: no answer, or one from a proxy or a server that is
+ * down, busy or timing out. The photo is tried again later, never marked refused.
+ */
+function unanswered(error: unknown): boolean {
+  const { status } = failure(error);
+  return status === undefined || status >= 500 || status === 408 || status === 429;
+}
+
+/** Clear the refusals of a draft's photos, to send them again (Try again). */
+export async function retryPhotos(draftId: string): Promise<void> {
+  for (const photo of await listDraftPhotos(draftId)) {
+    if (photo.problem) await putDraftPhoto({ ...photo, problem: null });
+  }
+}
+
 function photoProblem(error: unknown): string {
   if (revisionConflict(error) !== null) {
     return 'The recipe was saved elsewhere meanwhile, so this photo was not set over it.';
   }
   return photoErrorText('upload', error);
-}
-
-/** A draft's photos the server refused, with why. */
-export function refusedPhotos(photos: DraftPhoto[]): DraftPhoto[] {
-  return photos.filter((photo) => Boolean(photo.problem));
 }
 
 /** The server's recipe a draft in conflict met. */

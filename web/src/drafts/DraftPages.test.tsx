@@ -429,6 +429,10 @@ describe('photos in a draft', () => {
     const item = (await screen.findByRole('link', { name: 'Oat biscuits' })).closest('li')!;
     expect(item).toHaveAttribute('class', expect.stringContaining('photos_pending'));
     expect(item).toHaveTextContent('Saved to the server.');
+    // The photos are read after the draft.
+    await within(item).findByRole('button', {
+      name: 'Try the refused photos of Oat biscuits again',
+    });
     expect(item).toHaveTextContent(
       'The recipe photo: Could not upload the photo: the file is too large.',
     );

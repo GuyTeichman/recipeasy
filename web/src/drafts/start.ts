@@ -13,6 +13,7 @@ import {
   newDraftId,
   putDraft,
   useDraftsVersion,
+  usePhotosVersion,
 } from './store';
 
 /** Store a new recipe's draft, blank or as typed so far; returns its id. */
@@ -91,7 +92,7 @@ export function onTopOf(draft: LocalDraft, current: RecipeOut, yours: FieldChang
 
 /** A draft's photos, kept current; undefined while first read (or if they cannot be read). */
 export function useDraftPhotos(draftId: string): DraftPhoto[] | undefined {
-  const version = useDraftsVersion();
+  const version = usePhotosVersion();
   const [photos, setPhotos] = useState<{ version: number; list: DraftPhoto[] }>();
   useEffect(() => {
     let current = true;
