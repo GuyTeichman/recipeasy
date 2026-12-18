@@ -186,7 +186,7 @@ _SIZES = {'small': ItemSize.S, 'medium': ItemSize.M, 'large': ItemSize.L}  # any
 
 # One word of a unit name ("fl.", "oz"); a unit name is at most three ("us fl oz"). A Hebrew abbreviation
 # carries a geresh or gershayim, ASCII or Hebrew ("ג'", "ק\"ג", "מ״ל").
-_WORD = re.compile(r'\s*([\u05d0-\u05ea]+["\'\u05f3\u05f4\u2019\u201d][\u05d0-\u05ea]*|[^\W\d_]+\.?)')
+_WORD = re.compile(r'\s*([\u05d0-\u05ea]+["\'\u05f3\u05f4\u2019\u201c\u201d][\u05d0-\u05ea]*|[^\W\d_]+\.?)')
 _MAX_UNIT_WORDS = 3
 
 # An amount that is no number: "a pinch of", "pinch of", "a handful".
@@ -290,11 +290,18 @@ class _Parser:
         name, alternative = _split_alternative(name)
         if alternative is not None:
             notes.insert(0, alternative)
+            alternative_named = True
+        else:
+            alternative_named = False
         if lead.quantity_text is None:
             name, notes, lead.quantity_text = _unmeasured(name, notes)
         if not name or name.endswith(':'):
             return None  # no ingredient, or a heading ("For the frosting:")
-        return self._parts(lead, name, notes, optional or note_optional)
+        parts = self._parts(lead, name, notes, optional or note_optional)
+        if alternative_named:
+            # "מים או חלב": the name is one of two, so a match to it (and its diet tags) is for the cook to confirm.
+            parts['confidence']['name'] = Confidence.MEDIUM
+        return parts
 
     def _lead(self) -> _Lead | None:
         """The amount and item size the line starts with; None when it starts with an amount it can't read."""
@@ -338,7 +345,7 @@ class _Parser:
         lead.end = pos
         return lead
 
-    def _hebrew_unit_lead(self) -> _Lead:
+    def _hebrew_unit_lead(self) -> _Lead | None:
         """A line starting with a Hebrew unit word in the singular is one of it ("כוס סוכר"), or 1½ ("כוס וחצי")."""
         unit = self._unit(0)
         if unit is None or self.line[: unit.end].strip() not in _HEBREW_SINGULAR_UNITS:
@@ -346,7 +353,9 @@ class _Parser:
         end, implied = unit.end, 1.0
         if (half := _AND_A_HALF.match(self.line, end)) is not None:
             end, implied = half.end(), 1.5
-        if not _has_name(self.line, end) or _COMPOUND.match(self.line, end):
+        if _COMPOUND.match(self.line, end):
+            return None  # "כוס או שתיים": a cup or two, neither alone the quantity
+        if not _has_name(self.line, end):
             return _Lead()
         lead = _Lead(has_number=True, unit=unit, implied=implied)
         text = self.line[:end]

@@ -111,6 +111,7 @@ HEBREW_ALIASES_0019: tuple[tuple[str, str], ...] = (
     ('קורנפלור', 'f530a322-7bd0-4051-a45b-de8dcb1c78e8'),
     ('עמילן תירס', 'f530a322-7bd0-4051-a45b-de8dcb1c78e8'),
     ('קמח תפו"א', '28628765-bcab-4414-aad0-59ab7c007279'),
+    ('קמח תפו״א', '28628765-bcab-4414-aad0-59ab7c007279'),  # the Hebrew gershayim: name keys keep it apart
     ('קמח תפוחי אדמה', '28628765-bcab-4414-aad0-59ab7c007279'),
     ('עמילן תפוחי אדמה', '28628765-bcab-4414-aad0-59ab7c007279'),
     ('שמנת מתוקה', 'e8e075d9-b207-4a01-82bf-67bdd0edde4e'),

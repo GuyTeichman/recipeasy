@@ -120,7 +120,8 @@ CASES = [
     ('רבע כוס סוכר', _expected('רבע כוס', 0.25, 'il_cup', 'סוכר')),
     ('שליש כוס שמן', _expected('שליש כוס', 1 / 3, 'il_cup', 'שמן')),
     ('שלושת רבעי כוס סוכר', _expected('שלושת רבעי כוס', 0.75, 'il_cup', 'סוכר')),
-    ('3 רבעי כוס סוכר', _expected('3 רבעי כוס', 0.75, 'il_cup', 'סוכר')),
+    ('3 רבעי עוף', _expected('3', 3.0, None, 'רבעי עוף')),  # three chicken quarters, never ¾ of a chicken
+    ('שלושה רבעי עוף', _expected('שלושה', 3.0, None, 'רבעי עוף')),
     ('שני שליש כוס מים', _expected('שני שליש כוס', 2 / 3, 'il_cup', 'מים')),
     ('חצי לימון', _expected('חצי', 0.5, None, 'לימון')),  # half a lemon: a bare count
     ('שתי ביצים', _expected('שתי', 2.0, None, 'ביצים')),
@@ -197,6 +198,9 @@ def test_a_parsed_hebrew_amount_saves_as_it_is_read(text, expected):
         ('כוס סוכר', 'quantity', Confidence.HIGH),  # one cup, as the singular says
         ('4 חלבונים', 'unit', Confidence.MEDIUM),  # a bare count, assumed
         ('קורט מלח', 'quantity', Confidence.HIGH),  # an amount, just no number
+        # One of two: a match to it, and the diet tags it brings, are for the cook to confirm.
+        ('1 כוס מים או חלב', 'name', Confidence.MEDIUM),
+        ('1 כוס מים', 'name', Confidence.HIGH),
     ],
 )
 def test_confidence_of_hebrew_parts(text, field, confidence):
@@ -207,6 +211,7 @@ def test_confidence_of_hebrew_parts(text, field, confidence):
     'text',
     [
         '2 או 3 ביצים',  # two amounts offered: neither alone is the quantity
+        'כוס או שתיים קמח',  # a cup or two
         '2 עד 3 ביצים',
         '1 כוס ועוד 2 כפות קמח',  # two amounts added
         'לפבלובה:',  # a heading
@@ -227,7 +232,9 @@ def test_a_hebrew_pinch_is_an_amount_word():
         ('חצי', 0.5),
         ('רבע כוס', 0.25),
         ('שני שליש כוס', 2 / 3),
-        ('שלושה רבעים', 0.75),
+        ('שלושה רבעים', 3.0),  # three quarters, counted: the number word alone, never ¾
+        ('חצי וחצי', 0.5),  # only a whole number takes "and a half": the חצי alone, never 1
+        ('שתיים וחצי', 2.5),
         ('2 וחצי', 2.5),
         ('אחת', 1.0),
         ('אחד', 1.0),
@@ -262,3 +269,17 @@ def test_hostile_hebrew_lines_are_parsed_in_bounded_time(text):
     started = time.perf_counter()
     parse_ingredient_line(text)
     assert time.perf_counter() - started < 0.5
+
+
+def test_hebrew_number_text_saved_before_181_still_saves_whatever_its_quantity():
+    # Hebrew number words were free text then: a stored "חצי כוס" of 120 ml was accepted, and still is, so older
+    # data and exports keep loading. The words are read for a line saved without a quantity, never checked.
+    assert quantity_text_problem('חצי כוס', 120, 'ml') is None
+    assert quantity_text_problem('2 וחצי', 2) is None
+    assert quantity_text_problem('שתי כפות', 30, 'g') is None
+    assert quantity_text_problem('2 כוסות', 3, 'il_cup') is not None  # a number is checked as before
+
+
+def test_a_curly_gershayim_names_the_unit_too():
+    parsed = parse_ingredient_line('200 מ“ל חלב')
+    assert (parsed.quantity, parsed.unit, parsed.name) == (200.0, 'ml', 'חלב')

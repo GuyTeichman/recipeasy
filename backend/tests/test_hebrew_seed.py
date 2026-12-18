@@ -40,6 +40,7 @@ EXPECTED = {
     'קורנפלור': 'Cornstarch',
     'עמילן תירס': 'Cornstarch',
     'קמח תפו"א': 'Potato starch',
+    'קמח תפו״א': 'Potato starch',
     'קמח תפוחי אדמה': 'Potato starch',
     'עמילן תפוחי אדמה': 'Potato starch',
     'שמנת מתוקה': 'Heavy cream',
