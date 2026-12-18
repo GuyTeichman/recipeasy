@@ -775,7 +775,7 @@ export const getCreateUserUrl = () => {
 };
 
 /**
- * Create an account; 409 if the name is taken.
+ * Create an account; 409 if the name is taken, or while there are no accounts (the terminal makes the first).
  * @summary Create User
  */
 export const createUser = async (
@@ -834,7 +834,7 @@ export type CreateUserMutationError = ErrorType<DeniedOut | ErrorMessage | HTTPV
 export type CreateUserMutationVariables = { data: UserCreate };
 
 /**
- * Create an account; 409 if the name is taken.
+ * Create an account; 409 if the name is taken, or while there are no accounts (the terminal makes the first).
  * @summary Create User
  */
 export const useCreateUser = <

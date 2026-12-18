@@ -81,10 +81,12 @@ describe('the Users page (#47)', () => {
         { detail: 'This is the only owner: make another account an owner first.' },
       ],
     });
+    vi.spyOn(window, 'confirm').mockReturnValueOnce(true);
     renderApp('/users');
     const dana = await row('Dana');
     fireEvent.click(within(dana).getByRole('button', { name: 'Make reader' }));
     expect(await within(dana).findByRole('alert')).toHaveTextContent('only owner');
+    vi.restoreAllMocks();
   });
 
   it('changes a role, disables, and resets a password', async () => {
@@ -138,7 +140,24 @@ describe('the Users page (#47)', () => {
     confirm.mockRestore();
   });
 
-  it('is for owners only, and linked from an owner’s Settings', async () => {
+  it('is not offered while there are no accounts (the first owner is made on the server)', async () => {
+    fakeApi({});
+    renderApp('/settings');
+    expect(await screen.findByRole('heading', { name: 'Categories and tags' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Manage accounts' })).not.toBeInTheDocument();
+  });
+
+  it('is linked from an owner’s Settings', async () => {
+    signedIn(DANA);
+    fakeApi({});
+    renderApp('/settings');
+    expect(await screen.findByRole('link', { name: 'Manage accounts' })).toHaveAttribute(
+      'href',
+      '/users',
+    );
+  });
+
+  it('is for owners only', async () => {
     signedIn(EZRA);
     const calls = fakeApi({});
     renderApp('/users');
@@ -158,9 +177,17 @@ describe('changing your own account', () => {
         { auth_required: true, user: { ...DANA, role: 'reader' }, csrf_token: 'token' },
       ],
     });
+    const confirm = vi
+      .spyOn(window, 'confirm')
+      .mockReturnValueOnce(false)
+      .mockReturnValueOnce(true);
     renderApp('/users');
-    fireEvent.click(within(await row('Dana')).getByRole('button', { name: 'Make reader' }));
+    const dana = await row('Dana');
+    fireEvent.click(within(dana).getByRole('button', { name: 'Make reader' }));
+    expect(calls.some((c) => c.method === 'PATCH')).toBe(false);
+    fireEvent.click(within(dana).getByRole('button', { name: 'Make reader' }));
     expect(await screen.findByRole('heading', { name: 'For owners only' })).toBeInTheDocument();
+    confirm.mockRestore();
     expect(calls.some((c) => c.path === '/api/session')).toBe(true);
   });
 });

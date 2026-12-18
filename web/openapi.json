@@ -267,7 +267,7 @@
           "users"
         ],
         "summary": "Create User",
-        "description": "Create an account; 409 if the name is taken.",
+        "description": "Create an account; 409 if the name is taken, or while there are no accounts (the terminal makes the first).",
         "operationId": "create_user",
         "requestBody": {
           "content": {

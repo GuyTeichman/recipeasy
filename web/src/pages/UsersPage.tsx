@@ -117,14 +117,34 @@ function AccountRow({ account }: { account: UserAccountOut }) {
         <button
           type="button"
           disabled={busy}
-          onClick={() => change({ role: account.role === 'owner' ? 'reader' : 'owner' })}
+          onClick={() => {
+            // Demoting yourself takes this page away at once: ask first.
+            if (
+              account.is_you &&
+              account.role === 'owner' &&
+              !window.confirm(
+                'Make yourself a reader? You will no longer be able to change anything.',
+              )
+            )
+              return;
+            change({ role: account.role === 'owner' ? 'reader' : 'owner' });
+          }}
         >
           {account.role === 'owner' ? 'Make reader' : 'Make owner'}
         </button>
         <button
           type="button"
           disabled={busy}
-          onClick={() => change({ disabled: !account.disabled })}
+          onClick={() => {
+            if (
+              account.is_you &&
+              !window.confirm(
+                'Disable your own account? Every device of yours is signed out, this one too.',
+              )
+            )
+              return;
+            change({ disabled: !account.disabled });
+          }}
         >
           {account.disabled ? 'Enable' : 'Disable'}
         </button>

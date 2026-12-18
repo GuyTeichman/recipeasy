@@ -134,3 +134,22 @@ def test_resetting_your_own_password_keeps_this_device_signed_in(app, owner):
         assert owner.patch(f'/api/users/{dana_id}', json={'password': 'a new kitchen password'}).status_code == 200
         assert laptop.get('/api/recipes').status_code == 401
     assert owner.get('/api/recipes').status_code == 200
+
+
+def test_with_no_accounts_nobody_can_make_one_over_the_network(tmp_path):
+    application = create_app(data_dir=tmp_path / 'empty')
+    with https_client(application) as anyone:
+        for role in ('owner', 'reader'):
+            response = anyone.post(
+                '/api/users', json={'username': 'Mallory', 'password': 'a long enough one', 'role': role}
+            )
+            assert response.status_code == 409, response.text
+            assert 'recipeasy-user' in response.json()['detail']
+        assert anyone.get('/api/session').json()['auth_required'] is False
+
+
+def test_an_empty_password_is_refused_not_ignored(owner):
+    ezra_id = by_name(owner)['Ezra']['id']
+    response = owner.patch(f'/api/users/{ezra_id}', json={'password': ''})
+    assert response.status_code == 422
+    assert response.json()['detail'][0]['loc'][-1] == 'password'

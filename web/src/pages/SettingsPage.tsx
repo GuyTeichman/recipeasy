@@ -13,7 +13,7 @@ import type {
   KitchenRegionSettingRegion,
 } from '../api/generated/recipeasy.schemas';
 import { AccountSettings } from '../auth/AccountSettings';
-import { useCanWrite } from '../auth/session';
+import { useCanWrite, useSession } from '../auth/session';
 import { BackupSettings } from '../backup/BackupSettings';
 import { EditLink } from '../offline/OfflineParts';
 import { REGION_LABELS } from '../recipe/format';
@@ -40,20 +40,24 @@ export function SettingsPage() {
 }
 
 function OwnerSettings() {
+  // With no accounts yet, the first owner is made on the server's terminal (deploy.md), never here.
+  const { authRequired } = useSession();
   return (
     <>
-      <section aria-labelledby="accounts-heading" className="settings-section">
-        <h2 id="accounts-heading">Accounts</h2>
-        <p className="muted">
-          Who can sign in, and whether they can change things: add accounts, reset a forgotten
-          password, sign someone out everywhere.
-        </p>
-        <p>
-          <EditLink to="/users" className="button-link">
-            Manage accounts
-          </EditLink>
-        </p>
-      </section>
+      {authRequired && (
+        <section aria-labelledby="accounts-heading" className="settings-section">
+          <h2 id="accounts-heading">Accounts</h2>
+          <p className="muted">
+            Who can sign in, and whether they can change things: add accounts, reset a forgotten
+            password, sign someone out everywhere.
+          </p>
+          <p>
+            <EditLink to="/users" className="button-link">
+              Manage accounts
+            </EditLink>
+          </p>
+        </section>
+      )}
       <KitchenRegion />
       <section aria-labelledby="catalogue-heading" className="settings-section">
         <h2 id="catalogue-heading">Categories and tags</h2>

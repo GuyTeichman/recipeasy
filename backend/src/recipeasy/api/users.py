@@ -11,7 +11,7 @@ from recipeasy.api.auth import COOKIE, DENIED, Principal, now_of, password_check
 from recipeasy.api.deps import Connection
 from recipeasy.api.errors import CONFLICT, NOT_FOUND
 from recipeasy.auth import passwords
-from recipeasy.domain.errors import InvalidFieldError
+from recipeasy.domain.errors import ConflictError, InvalidFieldError, NotFoundError
 from recipeasy.repositories import users
 from recipeasy.repositories.users import Role
 
@@ -78,8 +78,21 @@ def _out(activity: users.Activity, principal: Principal) -> UserAccountOut:
 
 
 def _one(request: Request, conn: Connection, user_id: str, principal: Principal) -> UserAccountOut:
-    [activity] = [a for a in users.list_activity(conn, now=now_of(request)) if a.user.id == user_id]
-    return _out(activity, principal)
+    found = [a for a in users.list_activity(conn, now=now_of(request)) if a.user.id == user_id]
+    if not found:  # deleted meanwhile by another owner
+        raise NotFoundError(f'No account with id {user_id}.')
+    return _out(found[0], principal)
+
+
+def _accounts_exist(conn: Connection) -> None:
+    """Refuse account changes while there are no accounts.
+
+    With none, every request counts as an owner's without a session, so without this anyone on the network could
+    make the first account (and lock the author out), or the author could make a reader first and leave no owner.
+    The first owner is made on the server's terminal only.
+    """
+    if not users.has_users(conn):
+        raise ConflictError('There are no accounts yet: create the first owner on the server with recipeasy-user.')
 
 
 def _checked_hash(request: Request, username: str, password: str) -> str:
@@ -97,7 +110,8 @@ def list_users(request: Request, conn: Connection, principal: OwnerPrincipal) ->
 
 @router.post('', status_code=201, responses=DENIED | CONFLICT)
 def create_user(request: Request, conn: Connection, body: UserCreate, principal: OwnerPrincipal) -> UserAccountOut:
-    """Create an account; 409 if the name is taken."""
+    """Create an account; 409 if the name is taken, or while there are no accounts (the terminal makes the first)."""
+    _accounts_exist(conn)
     username = users.clean_username(body.username)
     user = users.create_user(conn, username, _checked_hash(request, username, body.password), body.role)
     return _one(request, conn, user.id, principal)
@@ -108,9 +122,12 @@ def update_user(
     request: Request, conn: Connection, user_id: str, body: UserChange, principal: OwnerPrincipal
 ) -> UserAccountOut:
     """Change a role, disable or enable, or reset the password; 409 when it would leave no enabled owner."""
+    _accounts_exist(conn)
     target = users.user_by_id(conn, user_id)
     password_hash = (
-        _checked_hash(request, target.username, body.password) if target is not None and body.password else None
+        _checked_hash(request, target.username, body.password)
+        if target is not None and body.password is not None
+        else None
     )
     yours = principal.user is not None and principal.user.id == user_id
     users.update_user(
@@ -129,4 +146,5 @@ def update_user(
 @router.delete('/{user_id}', status_code=204, responses=DENIED | NOT_FOUND | CONFLICT)
 def delete_user(conn: Connection, user_id: str, principal: OwnerPrincipal) -> None:
     """Delete an account and sign it out everywhere; 409 for the last enabled owner."""
+    _accounts_exist(conn)
     users.delete_user(conn, user_id)
