@@ -17,6 +17,8 @@ dependencies = [
 
 [project.scripts]
 recipeasy = "recipeasy.main:run"
+recipeasy-export = "recipeasy.library_cli:export_main"
+recipeasy-import = "recipeasy.library_cli:import_main"
 recipeasy-openapi = "recipeasy.openapi:main"
 recipeasy-rebuild = "recipeasy.rebuild:main"
 recipeasy-seed = "recipeasy.seed:main"

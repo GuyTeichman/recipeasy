@@ -1,0 +1,78 @@
+"""`recipeasy-export <out.zip>` and `recipeasy-import <in.zip>`: the library's export and import (#49) from a shell.
+
+The same functions as the API's routes. Both take `--data-dir`, defaulting to the configured RECIPEASY_DATA_DIR.
+Export never creates a database: a dir with none is refused, so a typo cannot leave an empty one behind. Import
+creates one in a new dir (a fresh install is what it restores into), and refuses a library that holds recipes.
+"""
+
+import argparse
+import sqlite3
+import sys
+from pathlib import Path
+
+from recipeasy import db
+from recipeasy.config import Settings
+from recipeasy.domain.errors import ConflictError, InvalidFieldError
+from recipeasy.services import export, library_import
+
+
+def export_main(argv: list[str] | None = None) -> int:
+    """Run `recipeasy-export`; return the process exit code (argparse exits with 2 on bad arguments)."""
+    parser = argparse.ArgumentParser(prog='recipeasy-export', description='Export the whole library as a zip.')
+    parser.add_argument('out', type=Path, help='The zip to write, e.g. recipeasy-export.zip; replaced if it exists.')
+    parser.add_argument('--data-dir', type=Path, help='The data dir; defaults to the configured RECIPEASY_DATA_DIR.')
+    args = parser.parse_args(argv)
+    data_dir = args.data_dir if args.data_dir is not None else Settings().data_dir
+    if not (data_dir / db.DATABASE_FILENAME).is_file():
+        print(f'recipeasy-export: no Recipeasy database in {data_dir.resolve()}', file=sys.stderr)
+        return 1
+    try:
+        conn = db.open_database(data_dir)
+        try:
+            summary = export.write_export(conn, data_dir, args.out)
+        finally:
+            conn.close()
+    except (OSError, sqlite3.Error, db.MigrationError, export.MissingPhotoError, export.ExportTooLargeError) as exc:
+        print(f'recipeasy-export: {exc}', file=sys.stderr)
+        return 1
+    print(
+        f'Exported {summary.recipes} recipes, {summary.variants} variants and {summary.photos} photos '
+        f'to {args.out.resolve()}'
+    )
+    return 0
+
+
+def import_main(argv: list[str] | None = None) -> int:
+    """Run `recipeasy-import`; return the process exit code (argparse exits with 2 on bad arguments)."""
+    parser = argparse.ArgumentParser(
+        prog='recipeasy-import', description='Restore an export zip into a library with no recipes yet.'
+    )
+    parser.add_argument('file', type=Path, help='The export zip to import.')
+    parser.add_argument('--data-dir', type=Path, help='The data dir; defaults to the configured RECIPEASY_DATA_DIR.')
+    args = parser.parse_args(argv)
+    data_dir = args.data_dir if args.data_dir is not None else Settings().data_dir
+    try:
+        with args.file.open('rb') as file:
+            data_dir.mkdir(parents=True, exist_ok=True)
+            conn = db.open_database(data_dir)
+            try:
+                counts = library_import.import_library(conn, data_dir, file)
+            finally:
+                conn.close()
+    except InvalidFieldError as exc:
+        print(f'recipeasy-import: the export is invalid: {exc.message}', file=sys.stderr)
+        return 1
+    except (
+        OSError,
+        sqlite3.Error,
+        db.MigrationError,
+        ConflictError,
+        library_import.ImportTooLargeError,
+    ) as exc:
+        print(f'recipeasy-import: {exc}', file=sys.stderr)
+        return 1
+    print(
+        f'Imported {counts.recipes} recipes, {counts.variants} variants, {counts.ingredients} ingredients, '
+        f'{counts.tags} tags and {counts.photos} photos into {data_dir.resolve()}'
+    )
+    return 0

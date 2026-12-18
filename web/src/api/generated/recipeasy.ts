@@ -23,6 +23,7 @@ import type {
 import type {
   BodyAddStepPhoto,
   BodyCreateImportFromFile,
+  BodyImportLibrary,
   BodyPutRecipePhoto,
   CategoryIn,
   CategoryOut,
@@ -35,6 +36,7 @@ import type {
   GetVariantShoppingListParams,
   HTTPValidationError,
   Health200,
+  ImportCountsOut,
   ImportJobOut,
   ImportSummaryOut,
   IngredientIn,
@@ -8171,4 +8173,276 @@ export const useSaveImport = <
   TContext
 > => {
   return useMutation(getSaveImportMutationOptions(options), queryClient);
+};
+
+export const getExportLibraryUrl = () => {
+  return `/api/export`;
+};
+
+/**
+ * Download the whole library as a zip: `recipeasy.json` (every recipe, variant, ingredient, tag and setting) and
+ * the photos. Import drafts and originals are not included. 500, naming it, if a photo's file is missing.
+ * @summary Export Library
+ */
+export const exportLibrary = async (options?: RequestInit): Promise<Blob> => {
+  const res = await fetch(getExportLibraryUrl(), {
+    ...options,
+    method: 'GET',
+  });
+
+  if (!res.ok) {
+    const errorBody = [204, 205, 304].includes(res.status) ? null : await res.text();
+
+    const err: globalThis.Error & { info?: Blob; status?: number } = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = errorBody ? JSON.parse(errorBody) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const body = [204, 205, 304].includes(res.status) ? null : await res.blob();
+  const data: Blob = body as Blob;
+  return data;
+};
+
+export const getExportLibraryQueryKey = () => {
+  const queryKey = [`/api/export`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof exportLibrary>>,
+    globalThis.Error & { info?: ErrorMessage; status?: number }
+  >;
+};
+
+export const getExportLibraryQueryOptions = <
+  TData = Awaited<ReturnType<typeof exportLibrary>>,
+  TError = globalThis.Error & { info?: ErrorMessage; status?: number },
+>(options?: {
+  query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof exportLibrary>>, TError, TData>>;
+  fetch?: RequestInit;
+}) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getExportLibraryQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof exportLibrary>>> = ({ signal }) =>
+    exportLibrary({ signal, ...fetchOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof exportLibrary>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof exportLibrary>>, TError> };
+};
+
+export type ExportLibraryQueryResult = NonNullable<Awaited<ReturnType<typeof exportLibrary>>>;
+export type ExportLibraryQueryError = globalThis.Error & { info?: ErrorMessage; status?: number };
+
+/**
+ * Download the whole library as a zip: `recipeasy.json` (every recipe, variant, ingredient, tag and setting) and
+ * the photos. Import drafts and originals are not included. 500, naming it, if a photo's file is missing.
+ * @summary Export Library
+ */
+export function useExportLibrary<
+  TData = Awaited<ReturnType<typeof exportLibrary>>,
+  TError = globalThis.Error & { info?: ErrorMessage; status?: number },
+>(
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof exportLibrary>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof exportLibrary>>,
+          TError,
+          Awaited<ReturnType<typeof exportLibrary>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof exportLibrary>>, TError>;
+};
+/**
+ * Download the whole library as a zip: `recipeasy.json` (every recipe, variant, ingredient, tag and setting) and
+ * the photos. Import drafts and originals are not included. 500, naming it, if a photo's file is missing.
+ * @summary Export Library
+ */
+export function useExportLibrary<
+  TData = Awaited<ReturnType<typeof exportLibrary>>,
+  TError = globalThis.Error & { info?: ErrorMessage; status?: number },
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof exportLibrary>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof exportLibrary>>,
+          TError,
+          Awaited<ReturnType<typeof exportLibrary>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof exportLibrary>>, TError>;
+};
+/**
+ * Download the whole library as a zip: `recipeasy.json` (every recipe, variant, ingredient, tag and setting) and
+ * the photos. Import drafts and originals are not included. 500, naming it, if a photo's file is missing.
+ * @summary Export Library
+ */
+export function useExportLibrary<
+  TData = Awaited<ReturnType<typeof exportLibrary>>,
+  TError = globalThis.Error & { info?: ErrorMessage; status?: number },
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof exportLibrary>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof exportLibrary>>, TError>;
+};
+/**
+ * Download the whole library as a zip: `recipeasy.json` (every recipe, variant, ingredient, tag and setting) and
+ * the photos. Import drafts and originals are not included. 500, naming it, if a photo's file is missing.
+ * @summary Export Library
+ */
+export function useExportLibrary<
+  TData = Awaited<ReturnType<typeof exportLibrary>>,
+  TError = globalThis.Error & { info?: ErrorMessage; status?: number },
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof exportLibrary>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof exportLibrary>>, TError>;
+} {
+  const queryOptions = getExportLibraryQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof exportLibrary>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getImportLibraryUrl = () => {
+  return `/api/export/import`;
+};
+
+/**
+ * Restore an export into this library, which must hold no recipes yet (a fresh install): its recipes, variants,
+ * catalogue, tags, settings and photos, with their ids. 409 if the library is not empty, 413 if the file is too
+ * large, 422 naming the place in the export that is invalid. A refused import changes nothing.
+ * @summary Import Library
+ */
+export const importLibrary = async (
+  bodyImportLibrary: BodyImportLibrary,
+  options?: RequestInit,
+): Promise<ImportCountsOut> => {
+  const formData = new FormData();
+  formData.append(`file`, bodyImportLibrary.file);
+
+  const res = await fetch(getImportLibraryUrl(), {
+    ...options,
+    method: 'POST',
+    body: formData,
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: ImportCountsOut; status?: number } =
+      new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: ImportCountsOut = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export const getImportLibraryMutationKey = () => ['importLibrary'] as const;
+
+export const getImportLibraryMutationOptions = <
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof importLibrary>>,
+    TError,
+    ImportLibraryMutationVariables,
+    TContext
+  >;
+  fetch?: RequestInit;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof importLibrary>>,
+  TError,
+  ImportLibraryMutationVariables,
+  TContext
+> => {
+  const mutationKey = getImportLibraryMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof importLibrary>>,
+    ImportLibraryMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return importLibrary(data, fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ImportLibraryMutationResult = NonNullable<Awaited<ReturnType<typeof importLibrary>>>;
+export type ImportLibraryMutationBody = BodyImportLibrary;
+export type ImportLibraryMutationError = globalThis.Error & {
+  info?: ErrorMessage | HTTPValidationError;
+  status?: number;
+};
+export type ImportLibraryMutationVariables = { data: BodyImportLibrary };
+
+/**
+ * Restore an export into this library, which must hold no recipes yet (a fresh install): its recipes, variants,
+ * catalogue, tags, settings and photos, with their ids. 409 if the library is not empty, 413 if the file is too
+ * large, 422 naming the place in the export that is invalid. A refused import changes nothing.
+ * @summary Import Library
+ */
+export const useImportLibrary = <
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof importLibrary>>,
+      TError,
+      ImportLibraryMutationVariables,
+      TContext
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof importLibrary>>,
+  TError,
+  ImportLibraryMutationVariables,
+  TContext
+> => {
+  return useMutation(getImportLibraryMutationOptions(options), queryClient);
 };

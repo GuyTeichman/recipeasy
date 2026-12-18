@@ -1,0 +1,357 @@
+"""Export (#49): the cook's whole library as one zip, `recipeasy.json` plus the photos it refers to.
+
+The document is `domain.export_format`'s, and `docs/export-format.md` describes it. Everything is read inside one
+read snapshot, so a save made meanwhile cannot tear it. Its key order is fixed and every list is sorted (top-level
+lists by id; lines, steps and step photos in their order), so two exports of one library differ only in
+`exported_at`. Zip entries carry a fixed date for the same reason.
+
+Left out: import jobs, drafts and originals (an original is a copy of someone else's page or book, which a shared
+export would pass on), the resolved rows (derived; an import rebuilds them), name keys (recomputed), and the
+reference tables (regions, flags, tag kinds, schema versions), which every install has.
+
+A zip is written to a temp file beside its destination and renamed into place, so the destination never holds a
+partial export. A photo a recipe refers to whose file is gone fails the export, naming it: an export that cannot
+be restored is worse than none.
+"""
+
+import hashlib
+import importlib.metadata
+import json
+import logging
+import os
+import re
+import sqlite3
+import tempfile
+import time
+import uuid
+import zipfile
+from contextlib import suppress
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any, BinaryIO
+
+from recipeasy import db, photos
+from recipeasy.domain import export_format
+from recipeasy.repositories import settings
+
+EXPORTS_DIR = 'exports'
+# What `write_export` names a temp file while it writes, and what `export_to_data_dir` names the result.
+_TEMP_NAME = re.compile(r'\.tmp-[a-z0-9_]+\.part')
+_EXPORT_NAME = re.compile(r'recipeasy-export-\d{4}-\d{2}-\d{2}-[0-9a-f]{32}\.zip')
+# An export in the data dir is only there to be downloaded once; one older than this was abandoned.
+SWEEP_GRACE_S = 60 * 60
+# Zip timestamps are local times with no zone; one fixed date keeps two exports of one library alike.
+_ENTRY_DATE = (1980, 1, 1, 0, 0, 0)
+_CHUNK = 1024 * 1024
+
+README = """\
+This is an export of a Recipeasy recipe library.
+
+recipeasy.json   every recipe, variant, ingredient, category, tag and setting, as stored.
+                 Its format is documented in docs/export-format.md in the Recipeasy repository.
+photos/          the photos recipeasy.json refers to, as stored.
+
+Import it into a Recipeasy whose library is still empty (Settings, or `recipeasy-import`).
+It holds your own recipes: keep it private.
+"""
+
+log = logging.getLogger(__name__)
+
+
+class MissingPhotoError(Exception):
+    """A photo the library refers to has no file in the data dir, so the export could not be restored."""
+
+
+class ExportTooLargeError(Exception):
+    """The library's document is larger than an import reads, so the export could not be restored."""
+
+
+@dataclass(frozen=True)
+class ExportSummary:
+    """What an export holds."""
+
+    recipes: int
+    variants: int
+    photos: int
+
+
+def export_filename(now: datetime | None = None) -> str:
+    """The name an export is offered under: `recipeasy-export-<UTC date>.zip`."""
+    return f'recipeasy-export-{(now or datetime.now(UTC)).strftime("%Y-%m-%d")}.zip'
+
+
+def write_export(conn: sqlite3.Connection, data_dir: Path, out: Path) -> ExportSummary:
+    """Write the whole library as an export zip at `out`, atomically; raise MissingPhotoError if a photo is gone."""
+    out = Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, temp = tempfile.mkstemp(dir=out.parent, prefix='.tmp-', suffix='.part')
+    try:
+        with os.fdopen(descriptor, 'w+b') as file:
+            summary = _write(conn, Path(data_dir), file)
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(temp, out)
+    except BaseException:
+        with suppress(OSError):
+            os.unlink(temp)
+        raise
+    return summary
+
+
+def export_to_data_dir(conn: sqlite3.Connection, data_dir: Path) -> Path:
+    """Write an export under the data dir's `exports/` with a fresh name, for a download; return its path.
+
+    The caller deletes it once sent; `sweep` deletes one left behind.
+    """
+    sweep(data_dir)  # an abandoned download is cleared here too, not only at start-up
+    name = f'recipeasy-export-{datetime.now(UTC).strftime("%Y-%m-%d")}-{uuid.uuid4().hex}.zip'
+    path = Path(data_dir) / EXPORTS_DIR / name
+    write_export(conn, data_dir, path)
+    return path
+
+
+def sweep(data_dir: Path, *, grace_s: float = SWEEP_GRACE_S) -> list[str]:
+    """Delete exports and temp files under `exports/` older than `grace_s`; return their names.
+
+    Only names this module writes are considered, so nothing else in the folder is touched.
+    """
+    folder = Path(data_dir) / EXPORTS_DIR
+    if not folder.is_dir():
+        return []
+    cutoff = time.time() - grace_s
+    removed = []
+    for path in folder.iterdir():
+        if not (_EXPORT_NAME.fullmatch(path.name) or _TEMP_NAME.fullmatch(path.name)):
+            continue
+        try:
+            if not path.is_file() or path.stat().st_mtime > cutoff:
+                continue
+            path.unlink()
+        except OSError:
+            log.warning('could not sweep %s', path.name, exc_info=True)
+            continue
+        removed.append(path.name)
+    return removed
+
+
+def build_document(conn: sqlite3.Connection) -> dict[str, Any]:
+    """The library as an export document without its `files` (see `domain.export_format`), read in one snapshot."""
+    with db.read_snapshot(conn):
+        return {
+            'format': export_format.FORMAT,
+            'format_version': export_format.FORMAT_VERSION,
+            'schema_version': db.schema_version(conn),
+            'app_version': _app_version(),
+            'exported_at': datetime.now(UTC).strftime('%Y-%m-%dT%H:%M:%S.%f')[:-3] + 'Z',
+            'settings': {
+                'kitniyot': 'on' if settings.kitniyot(conn) else 'off',
+                'kitchen_region': settings.kitchen_region(conn),
+            },
+            'categories': _categories(conn),
+            'ingredients': _ingredients(conn),
+            'tags': [dict(row) for row in conn.execute('SELECT id, name, kind FROM tag ORDER BY id')],
+            'recipes': _recipes(conn),
+            'variants': _variants(conn),
+        }
+
+
+def _write(conn: sqlite3.Connection, data_dir: Path, file: BinaryIO) -> ExportSummary:
+    # The snapshot is held through the photo copy: a photo replaced meanwhile is still the one the rows name.
+    with db.read_snapshot(conn):
+        return _write_snapshot(conn, data_dir, file)
+
+
+def _write_snapshot(conn: sqlite3.Connection, data_dir: Path, file: BinaryIO) -> ExportSummary:
+    document = build_document(conn)
+    paths = sorted(
+        {r['photo'] for r in document['recipes'] if r['photo'] is not None}
+        | {p['path'] for r in document['recipes'] for s in r['steps'] for p in s['photos']}
+    )
+    files: dict[str, dict[str, Any]] = {}
+    with zipfile.ZipFile(file, 'w') as archive:
+        _write_entry(archive, 'README.txt', README.encode('utf-8'))
+        for stored in paths:
+            files[stored] = _copy_photo(archive, data_dir, stored)
+        document['files'] = files
+        body = json.dumps(document, ensure_ascii=False, indent=2).encode('utf-8') + b'\n'
+        if len(body) > export_format.MAX_JSON_BYTES:
+            raise ExportTooLargeError(
+                f'the library is {len(body):,} bytes of JSON; an import reads at most {export_format.MAX_JSON_BYTES:,}'
+            )
+        _write_entry(archive, export_format.JSON_NAME, body)
+    return ExportSummary(len(document['recipes']), len(document['variants']), len(files))
+
+
+def _write_entry(archive: zipfile.ZipFile, name: str, data: bytes) -> None:
+    info = zipfile.ZipInfo(name, date_time=_ENTRY_DATE)
+    info.compress_type = zipfile.ZIP_DEFLATED
+    archive.writestr(info, data)
+
+
+def _copy_photo(archive: zipfile.ZipFile, data_dir: Path, stored: str) -> dict[str, Any]:
+    """Stream one photo into the archive, uncompressed (it is compressed already); return its `files` entry."""
+    source = photos.locate(data_dir, stored)
+    if source is None:
+        raise MissingPhotoError(f'the photo {stored} is missing from the data dir, so the export could not be restored')
+    info = zipfile.ZipInfo(stored, date_time=_ENTRY_DATE)
+    info.compress_type = zipfile.ZIP_STORED
+    digest, size = hashlib.sha256(), 0
+    with source.open('rb') as src, archive.open(info, 'w', force_zip64=True) as dst:
+        while chunk := src.read(_CHUNK):
+            digest.update(chunk)
+            dst.write(chunk)
+            size += len(chunk)
+    return {'sha256': digest.hexdigest(), 'size': size}
+
+
+def _app_version() -> str:
+    try:
+        return importlib.metadata.version('recipeasy')
+    except importlib.metadata.PackageNotFoundError:
+        return 'unknown'
+
+
+def _categories(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    return [dict(row) for row in conn.execute('SELECT id, name, parent_id FROM ingredient_category ORDER BY id')]
+
+
+_SIZE_ORDER = {'each': 0, 's': 1, 'm': 2, 'l': 3, 'xl': 4}
+
+
+def _ingredients(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    aliases: dict[str, list[str]] = {}
+    for row in conn.execute('SELECT ingredient_id, alias FROM ingredient_alias ORDER BY rowid'):
+        aliases.setdefault(row['ingredient_id'], []).append(row['alias'])
+    flags: dict[str, dict[str, str]] = {}
+    for row in conn.execute('SELECT ingredient_id, flag, value FROM ingredient_flag ORDER BY ingredient_id, flag'):
+        flags.setdefault(row['ingredient_id'], {})[row['flag']] = row['value']
+    weights: dict[str, list[dict[str, Any]]] = {}
+    for row in conn.execute('SELECT ingredient_id, size, region, weight_g, source FROM ingredient_item_weight'):
+        weights.setdefault(row['ingredient_id'], []).append(
+            {'size': row['size'], 'region': row['region'], 'weight_g': row['weight_g'], 'source': row['source']}
+        )
+    for rows in weights.values():
+        rows.sort(key=lambda w: (_SIZE_ORDER[w['size']], w['region'] or ''))
+    return [
+        {
+            'id': row['id'],
+            'name': row['name'],
+            'category_id': row['category_id'],
+            'density_g_per_ml': row['density_g_per_ml'],
+            'density_source': row['density_source'],
+            'default_item_size': row['default_item_size'],
+            'leavening': bool(row['leavening']),
+            'display_as_count': bool(row['display_as_count']),
+            'plural_name': row['plural_name'],
+            'aliases': aliases.get(row['id'], []),
+            'flags': flags.get(row['id'], {}),
+            'item_weights': weights.get(row['id'], []),
+            'created_at': row['created_at'],
+            'updated_at': row['updated_at'],
+        }
+        for row in conn.execute('SELECT * FROM ingredient ORDER BY id')
+    ]
+
+
+_RECIPE_FIELDS = (
+    'id',
+    'title',
+    'description',
+    'yield_quantity',
+    'yield_unit',
+    'yield_label',
+    'servings_low',
+    'servings_high',
+    'measured_weight_g',
+    'work_time_s',
+    'total_time_s',
+    'complexity',
+    'tin_size',
+    'region',
+    'region_inferred',
+    'photo',
+    'source',
+    'notes',
+    'created_at',
+    'updated_at',
+)
+_LINE_FIELDS = (
+    'id',
+    'position',
+    'group_label',
+    'quantity_text',
+    'quantity',
+    'unit',
+    'item_size',
+    'normalised_quantity',
+    'normalised_unit',
+    'ingredient_id',
+    'sub_recipe_id',
+    'sub_recipe_variant_id',
+    'optional',
+    'prep_note',
+)
+_STEP_FIELDS = ('id', 'position', 'text', 'duration_s', 'temperature', 'temperature_unit')
+_BOOLEANS = {'region_inferred', 'optional'}
+
+
+def _fields(row: sqlite3.Row, names: tuple[str, ...]) -> dict[str, Any]:
+    return {name: bool(row[name]) if name in _BOOLEANS else row[name] for name in names}
+
+
+def _recipes(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    tags: dict[str, list[str]] = {}
+    for row in conn.execute('SELECT recipe_id, tag_id FROM recipe_tag ORDER BY recipe_id, tag_id'):
+        tags.setdefault(row['recipe_id'], []).append(row['tag_id'])
+    lines: dict[str, list[dict[str, Any]]] = {}
+    for row in conn.execute('SELECT * FROM ingredient_line ORDER BY recipe_id, position'):
+        lines.setdefault(row['recipe_id'], []).append(_fields(row, _LINE_FIELDS))
+    inputs: dict[str, list[dict[str, Any]]] = {}
+    # In the order a save wrote them (lines, then steps), which is the order reads return them in.
+    for row in conn.execute('SELECT * FROM step_input ORDER BY rowid'):
+        source = {'line_id': row['line_id']} if row['line_id'] is not None else {'from_step_id': row['from_step_id']}
+        inputs.setdefault(row['step_id'], []).append(
+            source | {'portion_kind': row['portion_kind'], 'portion_value': row['portion_value']}
+        )
+    step_photos: dict[str, list[dict[str, Any]]] = {}
+    rows = conn.execute(
+        'SELECT id, step_id, position, path, caption, created_at FROM step_photo ORDER BY step_id, position'
+    )
+    for row in rows:
+        step_photos.setdefault(row['step_id'], []).append(
+            {
+                'id': row['id'],
+                'position': row['position'],
+                'path': row['path'],
+                'caption': row['caption'],
+                'created_at': row['created_at'],
+            }
+        )
+    steps: dict[str, list[dict[str, Any]]] = {}
+    for row in conn.execute('SELECT * FROM step ORDER BY recipe_id, position'):
+        steps.setdefault(row['recipe_id'], []).append(
+            _fields(row, _STEP_FIELDS) | {'inputs': inputs.get(row['id'], []), 'photos': step_photos.get(row['id'], [])}
+        )
+    return [
+        _fields(row, _RECIPE_FIELDS)
+        | {'tag_ids': tags.get(row['id'], []), 'lines': lines.get(row['id'], []), 'steps': steps.get(row['id'], [])}
+        for row in conn.execute('SELECT * FROM recipe ORDER BY id')
+    ]
+
+
+def _variants(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    return [
+        {
+            'id': row['id'],
+            'base_recipe_id': row['base_recipe_id'],
+            'name': row['name'],
+            'format_version': row['format_version'],
+            # As stored, in its own format version: an import reads (and upgrades) it as a variant save does.
+            'operations': json.loads(row['operations']),
+            'status': row['status'],
+            'created_at': row['created_at'],
+            'updated_at': row['updated_at'],
+        }
+        for row in conn.execute('SELECT * FROM variant ORDER BY id')
+    ]

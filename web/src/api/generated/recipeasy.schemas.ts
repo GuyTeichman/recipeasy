@@ -139,6 +139,11 @@ export interface BodyCreateImportFromFile {
   file: Blob | File;
 }
 
+export interface BodyImportLibrary {
+  /** An export zip from this Recipeasy or an older one, at most 2 GiB */
+  file: Blob | File;
+}
+
 export interface BodyPutRecipePhoto {
   /** A JPEG, PNG or WebP image: at most 10 MiB, and 120 megapixels (JPEG) or 40 (PNG, WebP) */
   file: Blob | File;
@@ -604,6 +609,17 @@ export interface ValidationError {
 
 export interface HTTPValidationError {
   detail?: ValidationError[];
+}
+
+/**
+ * What an import stored.
+ */
+export interface ImportCountsOut {
+  recipes: number;
+  variants: number;
+  ingredients: number;
+  tags: number;
+  photos: number;
 }
 
 export type ImportJobOutStatus = (typeof ImportJobOutStatus)[keyof typeof ImportJobOutStatus];

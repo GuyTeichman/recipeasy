@@ -5,6 +5,7 @@ from fastapi import Depends, FastAPI
 
 from recipeasy import db, fetcher, imports, photos
 from recipeasy.api import catalogue, derived_tags, recipe_view, recipes, search, shopping_list, units, variants
+from recipeasy.api import export as export_api
 from recipeasy.api import imports as imports_api
 from recipeasy.api import settings as settings_api
 from recipeasy.api.errors import install_error_handlers, reject_lone_surrogates
@@ -12,6 +13,7 @@ from recipeasy.config import Settings
 from recipeasy.repositories import imports as imports_repo
 from recipeasy.repositories import recipes as recipes_repo
 from recipeasy.repositories import resolved
+from recipeasy.services import export
 
 
 def create_app(data_dir: Path | None = None) -> FastAPI:
@@ -37,6 +39,8 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
         # not yet deleted): nothing refers to them, so they would otherwise stay on disk for good.
         photos.sweep(data_dir, recipes_repo.photo_paths(conn))
         imports.sweep(data_dir, imports_repo.original_paths(conn))
+        # Exports written for a download that never finished.
+        export.sweep(data_dir)
         # Resolved rows built by another version (or never, after the migration that added them) are rebuilt
         # before serving, so search never reads rows the current rules did not make.
         resolved.ensure_current(conn)
@@ -62,6 +66,7 @@ def create_app(data_dir: Path | None = None) -> FastAPI:
     app.include_router(search.router)
     app.include_router(settings_api.router)
     app.include_router(imports_api.router)
+    app.include_router(export_api.router)
     install_error_handlers(app)
 
     return app

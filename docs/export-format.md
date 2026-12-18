@@ -1,0 +1,224 @@
+# Export format
+
+An export is the cook's whole library in a form that outlives the app: one zip a person can read and another
+Recipeasy can import (#49). This page documents version 1 of the format. The code that reads and checks it is
+`backend/src/recipeasy/domain/export_format.py`; where the two disagree, the code is right and this page is the bug.
+
+An export holds the cook's own recipes. It is private data: keep it out of the repository (CLAUDE.md rule 1).
+
+## The zip
+
+`recipeasy-export-<UTC date>.zip` holds:
+
+| Entry | What |
+|---|---|
+| `recipeasy.json` | The data, below. The only entry an import reads besides the photos. |
+| `photos/<name>` | Every photo a recipe or step refers to, its bytes as stored. |
+| `README.txt` | What this is, and where this page is. |
+
+An import ignores every other entry. It never uses an entry's name as a path: a photo is stored under a new name
+the server picks, and the rows that referred to it are rewritten to that name.
+
+## Making and restoring one
+
+- **Over the API:** `GET /api/export` downloads one; `POST /api/export/import` restores one (a multipart `file`).
+- **From a shell:** `uv run recipeasy-export <out.zip>` and `uv run recipeasy-import <in.zip>`, in `backend/`, each
+  with `--data-dir` to name a data dir other than the configured one.
+
+An import is a **restore, not a merge**: the target must hold no recipe, variant, tag or import job (409
+otherwise, before the file is read). A fresh install qualifies, though it holds the seeded catalogue. **The
+export's catalogue and settings replace the target's**, including any ingredient added or edited, and any setting
+changed, before the import.
+Everything is checked before anything is written, and a refused import changes nothing.
+
+## What is not in it
+
+- **Import jobs, drafts and originals.** A draft is unfinished work. An original (a fetched page, an uploaded PDF or
+  photo) is a copy of someone else's page or book, which a shared export would pass on. A saved recipe's `source`
+  (its URL) is exported as usual. Backups copy the whole data dir, so they cover jobs and originals.
+- **Derived data.** The resolved recipes, their derived diet and allergen tags and the search index are rebuilt by
+  an import; so are each line's normalised quantity and each variant's status, which the document carries only for a
+  reader's benefit. Name keys are recomputed.
+- **Reference tables** every install has: regions, flags, tag kinds, schema versions.
+
+## `recipeasy.json`
+
+UTF-8 JSON. Keys appear in a fixed order and every list is sorted (the top-level lists by id; lines, steps and step
+photos in their order), so two exports of one library differ only in `exported_at`.
+
+**Field names are the database's column names, and values the stored values**, with booleans as `true`/`false`.
+Ids are the app's stable ids: lowercase uuids, unchanged by export and import, each used once in the document.
+Timestamps are UTC, as `2026-12-18T10:00:00.000Z`. A field that may be `null` may also be left out, and then reads
+as `null` (or `false`, `[]`, `{}` for the fields that default to those).
+
+### Top level
+
+| Field | Type | Meaning |
+|---|---|---|
+| `format` | `"recipeasy-export"` | What this is. |
+| `format_version` | integer | This format's version: `1`. See [Versions](#versions). |
+| `schema_version` | integer | The database's migration number when exported (14 for Recipeasy 0.1.0). Informational, and read by the seed catch-up. |
+| `app_version` | string | The Recipeasy version that exported it. Informational. |
+| `exported_at` | timestamp | When. Informational. |
+| `settings` | object | The app settings. |
+| `categories` | list | The ingredient categories. |
+| `ingredients` | list | The whole catalogue, seeded entries as the cook left them. |
+| `tags` | list | The manual tags. |
+| `recipes` | list | Every recipe. |
+| `variants` | list | Every variant. |
+| `files` | object | Every photo in the zip, by its entry name. |
+
+### `settings`
+
+| Field | Type | Meaning |
+|---|---|---|
+| `kitniyot` | `"on"` \| `"off"` | Whether Kosher for Passover also excludes kitniyot. Left out: `"on"`. |
+| `kitchen_region` | `"us"` \| `"eu"` \| null | The eggs the cook buys; null when unset. |
+
+### `categories[]`
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | uuid | |
+| `name` | string | Not blank; no two share a name key. |
+| `parent_id` | uuid \| null | The category it sits under; no category ends up under itself. |
+
+### `ingredients[]`
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | uuid | A seeded ingredient keeps the seed's id. |
+| `name` | string | Not blank. Names and aliases share one namespace: no two share a name key. |
+| `category_id` | uuid \| null | |
+| `density_g_per_ml` | number > 0 \| null | Null: unknown, so volume and weight do not convert. |
+| `density_source` | string \| null | Where the density came from. |
+| `default_item_size` | `each` `s` `m` `l` `xl` \| null | The size a counted line with none means. |
+| `leavening` | boolean | |
+| `display_as_count` | boolean | Shown as a count (eggs). |
+| `plural_name` | string \| null | The plural a counted line shows ("loaves of bread"), as stored; at most 200 characters, and not another ingredient's name or alias. Null, or left out (an export from before it), reads the plural by rule. |
+| `aliases` | list of strings | Other names it is looked up by. |
+| `flags` | object | Flag key → `"yes"` or `"no"`. **A flag with no entry is unknown**, never no. Keys: `meat`, `fish`, `shellfish`, `slaughter_byproduct`, `animal_derived`, `dairy`, `egg`, `gluten`, `peanut`, `tree_nut`, `soy`, `sesame`, `alcohol`, `not_kosher`, `not_halal`, `chametz`, `kitniyot`. An animal flag recorded yes makes an unknown `animal_derived` yes on import, as a save does. |
+| `item_weights` | list | `{size, region, weight_g, source}`: grams per item of a size. `region` null means every region; `"us"` or `"eu"` that region's recipes only. At most one per size and region. No entry: the weight is unknown. |
+| `created_at`, `updated_at` | timestamp | |
+
+### `tags[]`
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | uuid | |
+| `name` | string | No two share a name key. |
+| `kind` | `type` `cuisine` `occasion` `other` | |
+
+### `recipes[]`
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | uuid | |
+| `title` | string | |
+| `description` | string \| null | |
+| `yield_quantity`, `yield_unit` | number > 0, string \| both null | What it makes ("1" "kg"). |
+| `yield_label` | string \| null | A yield in words, instead of a quantity. |
+| `servings_low`, `servings_high` | 1–10 000 \| null | "Serves 8", or 8 to 10. |
+| `measured_weight_g` | number > 0 \| null | What the whole recipe weighs. |
+| `work_time_s`, `total_time_s` | whole seconds, at most 366 days \| null | |
+| `complexity` | 1–10 \| null | |
+| `tin_size` | string \| null | |
+| `region` | `"us"` \| `"eu"` \| null | Where the text comes from, which says what its item sizes mean; null when unknown. |
+| `region_inferred` | boolean | Whether the app inferred `region` rather than the cook setting it. |
+| `photo` | photo name \| null | An entry of `files`. |
+| `source` | string \| null | Where it came from (a URL). |
+| `notes` | string \| null | |
+| `created_at`, `updated_at` | timestamp | |
+| `tag_ids` | list of uuids | Its manual tags. |
+| `lines` | list | Its ingredient lines, in order. |
+| `steps` | list | Its steps, in order. |
+
+**`lines[]`**, each naming exactly one of an ingredient and a sub-recipe:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | uuid | Patches and step inputs point at it. |
+| `position` | integer | Its place: 0, 1, 2, … in list order. |
+| `group_label` | string \| null | "For the filling". |
+| `quantity_text` | string \| null | As typed ("1½", "2-3", "a pinch"), at most 200 characters. |
+| `quantity` | number > 0 \| null | For a range, its high end; null when unmeasured. |
+| `unit` | string \| null | A unit name, or free text. `"x"` on a sub-recipe line is a multiple of that recipe ("2" × pound cake). |
+| `item_size` | `each` `s` `m` `l` `xl` \| null | For a counted ingredient. |
+| `normalised_quantity`, `normalised_unit` | number, `"g"` \| `"ml"` \| both null | The quantity in grams or millilitres, as the exporting app worked it out. An import works it out again. |
+| `ingredient_id` | uuid \| null | |
+| `sub_recipe_id` | uuid \| null | Another recipe of the export. |
+| `sub_recipe_variant_id` | uuid \| null | One of that sub-recipe's variants; null for the sub-recipe itself. |
+| `optional` | boolean | |
+| `prep_note` | string \| null | "softened". |
+
+**`steps[]`**:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | uuid | |
+| `position` | integer | 0, 1, 2, … in list order. |
+| `text` | string | |
+| `duration_s` | whole seconds, at most 366 days \| null | |
+| `temperature`, `temperature_unit` | number, `"C"` \| `"F"` \| both null | |
+| `inputs` | list | What the step uses: `{line_id}` (a line of this recipe) or `{from_step_id}` (an earlier step's output), each with `portion_kind` and `portion_value`. A portion is `"fraction"` (above 0, at most 1: "half the sugar") or `"amount"` (in the line's own unit); both null for the whole. |
+| `photos` | list | `{id, position, path, caption, created_at}`, at most 6, in order. `path` is an entry of `files`; `caption` at most 300 characters; `created_at` left out reads as the time of the import. |
+
+### `variants[]`
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | uuid | |
+| `base_recipe_id` | uuid | The recipe it patches. |
+| `name` | string | No two variants of one base share a name key. |
+| `format_version` | integer | The **patch** format's version (ADR-0003), not this document's. |
+| `operations` | list | The patch as stored, in that patch format version. An import reads and upgrades it as a variant save does; a patch it cannot read (from a newer Recipeasy) is kept as it was, its variant marked as needing review. |
+| `status` | `"ok"` \| `"needs_review"` | As the exporting app had it. An import works it out again. |
+| `created_at`, `updated_at` | timestamp | |
+
+### `files`
+
+An object from each photo's entry name (`photos/<32 hex>.jpg`, `.png` or `.webp`) to `{sha256, size}`: the hex
+SHA-256 and the byte count of the entry. Every photo a recipe or step refers to is listed once, and every file listed
+is referred to by exactly one recipe or step photo.
+
+## Versions
+
+`format_version` is this format's own number, independent of the database schema.
+
+- **An optional field added** (a nullable column, say) does not bump it: an older export simply lacks the field,
+  which then reads as its default.
+- **A breaking change** (a field renamed or its meaning changed) bumps it, and adds a step to `UPGRADES` in
+  `domain/export_format.py`: a pure function taking a version *n* document to version *n* + 1. An import runs the
+  steps one version at a time, as patches are upgraded.
+- An export of a **newer** version than the app reads is refused, never guessed at. So is an unknown field: data a
+  newer version wrote is never silently dropped.
+
+**The rule for migrations.** A migration that changes the meaning of stored data (as 0013's regions did) must come
+with an upgrade step in the same PR. A migration that seeds catalogue data must add its seed to `SEED_CATCH_UP` in
+`services/library_import.py`, which re-applies it, by the migration's own rule, to an export from before it (the
+export's catalogue replaces the target's, which would otherwise lose the seed). `backend/tests/fixtures/export/`
+holds one frozen export per format version, made from invented recipes and never edited; every build imports each
+and checks explicit values, so forgetting fails CI. A new format version adds its own fixture.
+
+**The rule for save rules.** An import checks each recipe and patch with the rules a save uses today, not the ones in
+force when it was exported. So a change that tightens a save rule, or changes what makes two names the same (the
+name key), must keep data that was valid before importing: keep it as the app keeps such data in the database
+(marked for review, as an unreadable patch is, or left as it is, as a line whose amount no longer converts is), or
+add an upgrade step. Add a case to the fixture's library for the rule, so CI checks it.
+
+## What an import checks
+
+The file is untrusted (CLAUDE.md rule 8). Before anything is written:
+
+- The upload is at most 2 GiB and a zip of at most 200 000 entries, whose directory is at most 32 MiB. `recipeasy.json` is read with a 64 MiB cap and
+  each photo with its declared size as the cap (at most 32 MiB), so a zip bomb stops at the cap. A photo's size and
+  SHA-256 must match `files`, and it must be a JPEG, PNG or WebP image within the upload's pixel limits, of the type
+  its name says. Its bytes are stored as exported, not re-encoded.
+- The document must be this format, of a version the app reads, with every field of the right type, every id a
+  lowercase uuid used once, every reference resolving inside the document, no two names sharing a name key where the
+  catalogue forbids it, and no recipe or variant containing itself.
+- Each recipe passes the rules a save checks, within the bounds a save enforces (times, servings, quantity text,
+  captions), and each patch's line bodies the rules a variant save checks. A photo must decode whole.
+
+An error is a 422 naming its place in the document: `recipes.3.lines.2.ingredient_id: names no ingredient in the
+export`. A library that is not empty is a 409, and a file over a limit a 413.

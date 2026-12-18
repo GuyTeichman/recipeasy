@@ -12,6 +12,7 @@ from pydantic import BaseModel
 from recipeasy.domain.errors import ConflictError, InvalidFieldError, NotFoundError
 from recipeasy.imports import OriginalTooLargeError, UnsupportedOriginalError
 from recipeasy.photos import ImageTooLargeError, UnsupportedImageError
+from recipeasy.services.library_import import ImportTooLargeError
 
 
 class ErrorMessage(BaseModel):
@@ -135,6 +136,7 @@ def install_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(ImageTooLargeError)
     @app.exception_handler(OriginalTooLargeError)
+    @app.exception_handler(ImportTooLargeError)
     async def _too_large(request: Request, exc: Exception) -> JSONResponse:
         return JSONResponse(status_code=413, content={'detail': str(exc)})
 

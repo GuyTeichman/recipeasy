@@ -2,7 +2,7 @@
 
 import json
 import sqlite3
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import replace
 
 from recipeasy import db
@@ -125,6 +125,44 @@ def delete_ingredient(conn: sqlite3.Connection, ingredient_id: str) -> None:
                 f'ingredient {name!r} is used by {lines.fetchone()[0]} recipe line(s); remove it from them first'
             ) from exc
         resolved.rebuild_all(conn)
+
+
+def replace_catalogue(
+    conn: sqlite3.Connection,
+    categories: Sequence[IngredientCategory],
+    ingredients: Sequence[tuple[Ingredient, str, str]],
+) -> None:
+    """Replace the whole catalogue with an export's (#49): its categories, and its ingredients with their timestamps.
+
+    Only for a library with no recipes, variants or import jobs, which is all that can refer to an ingredient; the
+    caller checks that, and the names, references and category cycles across the export. Ids are kept. Flags follow
+    the `animal_derived` rule a save applies. Resolved rows are not rebuilt.
+    """
+    with db.transaction(conn):
+        # Aliases, weights and flags go with their ingredient (ON DELETE CASCADE). One statement for the categories,
+        # so a parent and its children go together (NO ACTION is checked at the end of the statement).
+        conn.execute('DELETE FROM ingredient')
+        conn.execute('DELETE FROM ingredient_category')
+        placed: set[str] = set()
+        pending = list(categories)
+        while pending:  # parents first: a foreign key is checked as each row goes in
+            ready = [c for c in pending if c.parent_id is None or c.parent_id in placed]
+            if not ready:
+                raise CycleError('the categories place one another under themselves')
+            conn.executemany(
+                'INSERT INTO ingredient_category (id, name, name_key, parent_id) VALUES (?, ?, ?, ?)',
+                [(c.id, c.name, name_key(c.name), c.parent_id) for c in ready],
+            )
+            placed |= {c.id for c in ready}
+            pending = [c for c in pending if c.id not in placed]
+        for ingredient, created_at, updated_at in ingredients:
+            ingredient = replace(ingredient, flags=with_animal_derived(ingredient.flags))
+            conn.execute(
+                f'INSERT INTO ingredient ({_INGREDIENT_COLUMNS}, name_key, created_at, updated_at) '
+                'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                (*_ingredient_values(ingredient), name_key(ingredient.name), created_at, updated_at),
+            )
+            _insert_owned_rows(conn, ingredient)
 
 
 def _ingredient_values(ingredient: Ingredient) -> tuple:
