@@ -118,3 +118,103 @@ of any failure.
 
 Every nightly backup already runs this same restore into a temporary folder and fails if it
 wouldn't work. So a backup that counts as successful has already been restored once.
+
+## The off-site copy (Google Drive, encrypted)
+
+A second drive at home covers a failing disk, but not a fire or a theft. So after each verified
+backup, Recipeasy can upload that snapshot with [restic](https://restic.net/) to Google Drive
+(through [rclone](https://rclone.org/)).
+
+- **Encrypted:** restic encrypts everything before it leaves the machine, so Drive never holds a
+  readable recipe or photo.
+- **Only changes upload:** restic deduplicates, so each night sends only what changed.
+- **Same retention:** old copies are thinned to the local rule with
+  `restic forget --prune --keep-daily 7 --keep-weekly 4 --keep-monthly 12`, and
+  `restic check` runs once a week.
+- **When an upload fails,** the local backup still counts, but the banner says the off-site copy
+  is failing and why.
+
+**Keep the restic password somewhere other than this PC**, for example in a password manager.
+Without it, the copy on Drive can't be read by anyone, including you.
+
+### One-time setup
+
+1. **Install restic and rclone**, so both are on the `PATH` of the user that runs Recipeasy:
+   - Windows: `winget install restic.restic` and `winget install Rclone.Rclone`, then open a new
+     terminal.
+   - Raspberry Pi OS: `sudo apt install restic rclone`. If the packaged versions are old,
+     `sudo restic self-update` updates restic, and rclone's site has a current install script.
+2. **Connect rclone to Google Drive**: run `rclone config`, then answer:
+   - `n` (new remote), and name it `gdrive`;
+   - storage type: `drive` (Google Drive);
+   - `client_id` and `client_secret`: leave blank;
+   - scope: `drive.file`, so rclone sees only the files it creates itself, not the rest of your
+     Drive;
+   - `root_folder_id` and `service_account_file`: leave blank;
+   - edit advanced config: `n`;
+   - use auto config: `y`. A browser opens: sign in to Google and allow access. On a Pi with no
+     browser, answer `n` and follow the prompt: run `rclone authorize "drive"` on a computer that
+     has a browser, and paste the token it prints;
+   - shared drive: `n`. Then confirm with `y` and quit with `q`.
+
+   Check the remote with `rclone lsd gdrive:`.
+3. **Make the password file.** Put one long random line in a file **outside the Recipeasy
+   folder** (Recipeasy refuses a password file inside it), such as
+   `C:\recipeasy-secrets\restic-password.txt` or `/home/pi/.config/recipeasy/restic-password`.
+   On Linux, `chmod 600` it. Save the same password in your password manager.
+4. **Create the restic repository once.** In PowerShell:
+
+   ```powershell
+   $env:RESTIC_REPOSITORY = 'rclone:gdrive:recipeasy'
+   $env:RESTIC_PASSWORD_FILE = 'C:\recipeasy-secrets\restic-password.txt'
+   restic init
+   ```
+
+   On the Pi, the same with `export RESTIC_REPOSITORY=…` and `export RESTIC_PASSWORD_FILE=…`.
+5. **Tell Recipeasy.** Add to `.env` (never commit it), then restart Recipeasy:
+
+   ```
+   RECIPEASY_OFFSITE_REPO=rclone:gdrive:recipeasy
+   RECIPEASY_OFFSITE_PASSWORD_FILE=C:\recipeasy-secrets\restic-password.txt
+   ```
+
+   Leave both unset to turn the off-site copy off. Settings → Backups shows the off-site copy's
+   last upload, last check and last error. To try it straight away, use **Back up now**.
+
+**How it behaves:**
+
+- Both the server's nightly backup and `recipeasy-backup` upload. While an upload runs,
+  Settings shows the backup as running, and **Back up now** waits for it.
+- Each snapshot has a new folder name, so restic re-reads (but doesn't re-send) every photo each
+  night. That costs disk reads, not upload.
+- If restic saves a snapshot but couldn't read some files, that counts as a failure. The old
+  copies are then kept, and nothing is cleaned up that night.
+- If restic or rclone is stopped halfway (the server shut down, or a time limit was reached),
+  restic's lock can make the next night's clean-up fail. It clears itself within about half an
+  hour.
+
+Recipeasy never reads the password itself. restic gets the repository and the password file
+through `RESTIC_REPOSITORY` and `RESTIC_PASSWORD_FILE`, never on a command line, and neither
+appears in the log, the status or the API: restic's messages are shown with both replaced
+by placeholders.
+
+### Restoring from Google Drive
+
+1. On any machine with restic and rclone set up as above (step 2), and the password file
+   recreated from your password manager:
+
+   ```powershell
+   $env:RESTIC_REPOSITORY = 'rclone:gdrive:recipeasy'
+   $env:RESTIC_PASSWORD_FILE = 'C:\recipeasy-secrets\restic-password.txt'
+   restic snapshots --tag recipeasy          # lists the copies, newest last
+   restic restore latest --tag recipeasy --target D:\from-drive
+   ```
+
+2. restic recreates the snapshot's full original path under the target, for example
+   `D:\from-drive\E\recipeasy-backups\2026-12-18T030000Z`. Find the folder that holds
+   `MANIFEST.json`.
+3. Restore it with `recipeasy-restore` as above (Restoring, step 3):
+
+   ```bash
+   uv run recipeasy-restore D:\from-drive\E\recipeasy-backups\2026-12-18T030000Z --data-dir D:\recipeasy-data-restored
+   ```

@@ -15,6 +15,20 @@ router = APIRouter(prefix='/api/backup', tags=['backup'])
 BackupState = Literal['ok', 'stale', 'failing', 'not_configured']
 
 
+class OffsiteStatusOut(BaseModel):
+    """How the off-site copy (restic) is doing. Never names the repository or the password file."""
+
+    state: Literal['ok', 'stale', 'failing'] = Field(
+        description='ok; stale: no upload for 48 h (or ever); failing: the last upload failed'
+    )
+    last_attempt_at: datetime | None
+    last_success_at: datetime | None
+    failing_since: datetime | None
+    last_error: str | None = Field(description='Why the last upload failed, written for the cook')
+    last_check_at: datetime | None = Field(description='The last weekly `restic check` that passed')
+    last_snapshot: str | None = Field(description='The local snapshot last uploaded')
+
+
 class BackupStatusOut(BaseModel):
     """How the backups are doing. Any state but `ok` is worth a banner."""
 
@@ -32,6 +46,7 @@ class BackupStatusOut(BaseModel):
     files: int | None = Field(description='Photo and original files in the last snapshot')
     bytes: int | None = Field(description='Bytes in the last snapshot, the database included')
     snapshots: int | None = Field(description='Snapshots kept after the last success')
+    offsite: OffsiteStatusOut | None = Field(description='The off-site copy; null when it is off')
 
 
 def _service(request: Request) -> BackupService:

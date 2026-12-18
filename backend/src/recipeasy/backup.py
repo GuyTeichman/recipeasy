@@ -56,6 +56,7 @@ from typing import Any
 
 from recipeasy import db, imports, locks, photos
 from recipeasy.config import REPO_ROOT, Settings
+from recipeasy.offsite import Offsite, OffsiteError, check_due
 from recipeasy.repositories import imports as imports_repo
 from recipeasy.repositories import recipes as recipes_repo
 from recipeasy.repositories import resolved
@@ -86,6 +87,15 @@ _SHA256 = re.compile(r'[0-9a-f]{64}')
 _WINDOWS_DEVICE = re.compile(r'(CON|PRN|AUX|NUL|COM[0-9]|LPT[0-9])(\..*)?', re.IGNORECASE)
 _COUNTS = ('recipes', 'variants', 'photos', 'originals')
 _CHUNK = 1024 * 1024
+# The off-site part of the status file (under `offsite`), and its types.
+OFFSITE_FIELDS: dict[str, type] = {
+    'last_attempt_at': datetime,
+    'last_success_at': datetime,
+    'failing_since': datetime,
+    'last_error': str,
+    'last_check_at': datetime,
+    'last_snapshot': str,
+}
 # The status file's fields and their types; times are ISO strings.
 STATUS_FIELDS: dict[str, type] = {
     'last_attempt_at': datetime,
@@ -746,9 +756,17 @@ class BackupService:
     """Runs backups of one data dir, one at a time, and reports their status."""
 
     def __init__(
-        self, data_dir: Path, backup_dir: Path | None, *, allow_same_device: bool = False, clock: Clock = utc_now
+        self,
+        data_dir: Path,
+        backup_dir: Path | None,
+        *,
+        allow_same_device: bool = False,
+        clock: Clock = utc_now,
+        offsite: Offsite | None = None,
     ):
         self.data_dir = Path(data_dir)
+        # The off-site copy, or None when it is off (neither of its settings set).
+        self.offsite = offsite if offsite is not None and offsite.configured else None
         self.backup_dir = Path(backup_dir) if backup_dir is not None else None
         self.allow_same_device = allow_same_device
         self.clock = clock
@@ -771,6 +789,7 @@ class BackupService:
         # A field of the wrong type (a hand edit, a half-restored data dir) reads as unknown, never as a 500.
         status = {field: _typed(stored.get(field), kind) for field, kind in STATUS_FIELDS.items()}
         status['state'] = backup_state(stored, configured=self.configured, now=self.clock())
+        status['offsite'] = self._offsite_status(stored.get('offsite'))
         status['target'] = str(self.backup_dir) if self.backup_dir is not None else None
         status['running'] = self.running
         return status
@@ -845,7 +864,46 @@ class BackupService:
             status['last_error'] = error
             status['failing_since'] = status.get('failing_since') or iso(started)
         write_status(self.data_dir, status)
+        if result is not None and self.offsite is not None:
+            # The local snapshot already counts; an upload that fails shows as the off-site copy failing.
+            self._upload(self.backup_dir / result.name, result.name)
         return result is not None
+
+    def _upload(self, snapshot: Path, name: str) -> None:
+        started = self.clock()
+        stored = read_status(self.data_dir).get('offsite')
+        remote = dict(stored) if isinstance(stored, dict) else {}
+        check = check_due(_parse_iso(remote.get('last_check_at')), started)
+        uploaded = False
+        try:
+            outcome = self.offsite.upload(snapshot, check=check)
+        except OffsiteError as exc:
+            outcome, error, uploaded = None, str(exc), exc.uploaded
+            log.warning('off-site copy failed: %s', error)
+        except Exception as exc:  # noqa: BLE001 - reported in the status like any other failure
+            outcome, error = None, f'The off-site copy failed unexpectedly ({type(exc).__name__}); see the server log.'
+            log.exception('off-site copy failed')
+        remote['last_attempt_at'] = iso(started)
+        if outcome is not None:
+            remote.update(last_success_at=iso(started), last_snapshot=name, last_error=None, failing_since=None)
+            if outcome.checked:
+                remote['last_check_at'] = iso(started)
+        else:
+            if uploaded:  # the snapshot is in the repository; only the clean-up or the check failed
+                remote.update(last_success_at=iso(started), last_snapshot=name)
+            remote['last_error'] = error
+            remote['failing_since'] = remote.get('failing_since') or iso(started)
+        status = read_status(self.data_dir)
+        status['offsite'] = remote
+        write_status(self.data_dir, status)
+
+    def _offsite_status(self, stored: object) -> dict[str, Any] | None:
+        """The off-site part of the status with its state, or None when the off-site copy is off."""
+        if self.offsite is None:
+            return None
+        stored = stored if isinstance(stored, dict) else {}
+        remote = {field: _typed(stored.get(field), kind) for field, kind in OFFSITE_FIELDS.items()}
+        return {'state': backup_state(remote, configured=True, now=self.clock()), **remote}
 
 
 class BackupScheduler:
@@ -906,7 +964,12 @@ def backup_main(argv: list[str] | None = None) -> int:
     if backup_dir is None:
         print('recipeasy-backup: no backup folder: set RECIPEASY_BACKUP_DIR or pass --backup-dir', file=sys.stderr)
         return 2
-    service = BackupService(data_dir, backup_dir, allow_same_device=settings.backup_allow_same_device)
+    service = BackupService(
+        data_dir,
+        backup_dir,
+        allow_same_device=settings.backup_allow_same_device,
+        offsite=Offsite(settings.offsite_repo, settings.offsite_password_file),
+    )
     ok = service.run()
     status = service.status()
     if not ok:

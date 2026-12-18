@@ -140,6 +140,35 @@ export const BackupStatusOutState = {
 } as const;
 
 /**
+ * ok; stale: no upload for 48 h (or ever); failing: the last upload failed
+ */
+export type OffsiteStatusOutState =
+  (typeof OffsiteStatusOutState)[keyof typeof OffsiteStatusOutState];
+
+export const OffsiteStatusOutState = {
+  ok: 'ok',
+  stale: 'stale',
+  failing: 'failing',
+} as const;
+
+/**
+ * How the off-site copy (restic) is doing. Never names the repository or the password file.
+ */
+export interface OffsiteStatusOut {
+  /** ok; stale: no upload for 48 h (or ever); failing: the last upload failed */
+  state: OffsiteStatusOutState;
+  last_attempt_at: string | null;
+  last_success_at: string | null;
+  failing_since: string | null;
+  /** Why the last upload failed, written for the cook */
+  last_error: string | null;
+  /** The last weekly `restic check` that passed */
+  last_check_at: string | null;
+  /** The local snapshot last uploaded */
+  last_snapshot: string | null;
+}
+
+/**
  * How the backups are doing. Any state but `ok` is worth a banner.
  */
 export interface BackupStatusOut {
@@ -163,6 +192,8 @@ export interface BackupStatusOut {
   bytes: number | null;
   /** Snapshots kept after the last success */
   snapshots: number | null;
+  /** The off-site copy; null when it is off */
+  offsite: OffsiteStatusOut | null;
 }
 
 export interface BodyAddStepPhoto {

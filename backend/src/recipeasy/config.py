@@ -22,15 +22,19 @@ class Settings(BaseSettings):
     # A backup folder on the same drive as the data is refused unless this is set (for tests, or a
     # setup whose only copy off the machine is the off-site one).
     backup_allow_same_device: bool = False
+    # The off-site copy (#48): a restic repository (e.g. rclone:gdrive:recipeasy) and the absolute path of the
+    # file holding its password. Both unset: off. Never in the repo or the database.
+    offsite_repo: str | None = None
+    offsite_password_file: Path | None = None
 
     @field_validator('data_dir')
     @classmethod
     def _anchor_relative_to_repo_root(cls, value: Path) -> Path:
         return value if value.is_absolute() else REPO_ROOT / value
 
-    @field_validator('backup_dir', mode='before')
+    @field_validator('backup_dir', 'offsite_repo', 'offsite_password_file', mode='before')
     @classmethod
-    def _empty_backup_dir_is_unset(cls, value: object) -> object:
+    def _empty_is_unset(cls, value: object) -> object:
         return None if isinstance(value, str) and not value.strip() else value
 
     @field_validator('backup_dir')
