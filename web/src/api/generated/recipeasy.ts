@@ -21,6 +21,7 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  BackupStatusOut,
   BodyAddStepPhoto,
   BodyCreateImportFromFile,
   BodyPutRecipePhoto,
@@ -7740,4 +7741,233 @@ export const useSaveImport = <
   TContext
 > => {
   return useMutation(getSaveImportMutationOptions(options), queryClient);
+};
+
+export const getGetBackupStatusUrl = () => {
+  return `/api/backup/status`;
+};
+
+/**
+ * Read the backup status.
+ * @summary Get Backup Status
+ */
+export const getBackupStatus = async (options?: RequestInit): Promise<BackupStatusOut> => {
+  const res = await fetch(getGetBackupStatusUrl(), {
+    ...options,
+    method: 'GET',
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: any; status?: number } = new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: BackupStatusOut = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export const getGetBackupStatusQueryKey = () => {
+  const queryKey = [`/api/backup/status`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getBackupStatus>>,
+    globalThis.Error & { info?: unknown; status?: number }
+  >;
+};
+
+export const getGetBackupStatusQueryOptions = <
+  TData = Awaited<ReturnType<typeof getBackupStatus>>,
+  TError = globalThis.Error & { info?: unknown; status?: number },
+>(options?: {
+  query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getBackupStatus>>, TError, TData>>;
+  fetch?: RequestInit;
+}) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetBackupStatusQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getBackupStatus>>> = ({ signal }) =>
+    getBackupStatus({ signal, ...fetchOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getBackupStatus>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBackupStatus>>, TError> };
+};
+
+export type GetBackupStatusQueryResult = NonNullable<Awaited<ReturnType<typeof getBackupStatus>>>;
+export type GetBackupStatusQueryError = globalThis.Error & { info?: unknown; status?: number };
+
+/**
+ * Read the backup status.
+ * @summary Get Backup Status
+ */
+export function useGetBackupStatus<
+  TData = Awaited<ReturnType<typeof getBackupStatus>>,
+  TError = globalThis.Error & { info?: unknown; status?: number },
+>(
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof getBackupStatus>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getBackupStatus>>,
+          TError,
+          Awaited<ReturnType<typeof getBackupStatus>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBackupStatus>>, TError>;
+};
+/**
+ * Read the backup status.
+ * @summary Get Backup Status
+ */
+export function useGetBackupStatus<
+  TData = Awaited<ReturnType<typeof getBackupStatus>>,
+  TError = globalThis.Error & { info?: unknown; status?: number },
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getBackupStatus>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getBackupStatus>>,
+          TError,
+          Awaited<ReturnType<typeof getBackupStatus>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBackupStatus>>, TError>;
+};
+/**
+ * Read the backup status.
+ * @summary Get Backup Status
+ */
+export function useGetBackupStatus<
+  TData = Awaited<ReturnType<typeof getBackupStatus>>,
+  TError = globalThis.Error & { info?: unknown; status?: number },
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getBackupStatus>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBackupStatus>>, TError>;
+};
+/**
+ * Read the backup status.
+ * @summary Get Backup Status
+ */
+export function useGetBackupStatus<
+  TData = Awaited<ReturnType<typeof getBackupStatus>>,
+  TError = globalThis.Error & { info?: unknown; status?: number },
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getBackupStatus>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBackupStatus>>, TError>;
+} {
+  const queryOptions = getGetBackupStatusQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getBackupStatus>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getRunBackupUrl = () => {
+  return `/api/backup`;
+};
+
+/**
+ * Start a backup now, in the background; a backup already running is not started twice.
+ *
+ * 409 when no backup folder is set (RECIPEASY_BACKUP_DIR).
+ * @summary Run Backup
+ */
+export const runBackup = async (options?: RequestInit): Promise<BackupStatusOut> => {
+  const res = await fetch(getRunBackupUrl(), {
+    ...options,
+    method: 'POST',
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: BackupStatusOut; status?: number } =
+      new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: BackupStatusOut = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export const getRunBackupMutationKey = () => ['runBackup'] as const;
+
+export const getRunBackupMutationOptions = <
+  TError = globalThis.Error & { info?: ErrorMessage; status?: number },
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<Awaited<ReturnType<typeof runBackup>>, TError, void, TContext>;
+  fetch?: RequestInit;
+}): UseMutationOptions<Awaited<ReturnType<typeof runBackup>>, TError, void, TContext> => {
+  const mutationKey = getRunBackupMutationKey();
+  const { mutation: mutationOptions, fetch: fetchOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, fetch: undefined };
+
+  const mutationFn: MutationFunction<Awaited<ReturnType<typeof runBackup>>, void> = () => {
+    return runBackup(fetchOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type RunBackupMutationResult = NonNullable<Awaited<ReturnType<typeof runBackup>>>;
+
+export type RunBackupMutationError = globalThis.Error & { info?: ErrorMessage; status?: number };
+
+/**
+ * Start a backup now, in the background; a backup already running is not started twice.
+ *
+ * 409 when no backup folder is set (RECIPEASY_BACKUP_DIR).
+ * @summary Run Backup
+ */
+export const useRunBackup = <
+  TError = globalThis.Error & { info?: ErrorMessage; status?: number },
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<Awaited<ReturnType<typeof runBackup>>, TError, void, TContext>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<Awaited<ReturnType<typeof runBackup>>, TError, void, TContext> => {
+  return useMutation(getRunBackupMutationOptions(options), queryClient);
 };

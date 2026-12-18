@@ -29,3 +29,28 @@ def test_root_env_file_is_read_regardless_of_cwd(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path / '..')
     assert Settings(_env_file=env).data_dir == tmp_path / 'from-env'
     assert Path(Settings.model_config['env_file']) == REPO_ROOT / '.env'
+
+
+def test_backups_are_off_unless_a_backup_dir_is_set(monkeypatch):
+    monkeypatch.delenv('RECIPEASY_BACKUP_DIR', raising=False)
+    settings = Settings(_env_file=None)
+    assert settings.backup_dir is None
+    assert settings.backup_allow_same_device is False
+
+
+def test_an_empty_backup_dir_means_off(monkeypatch):
+    monkeypatch.setenv('RECIPEASY_BACKUP_DIR', '')
+    assert Settings(_env_file=None).backup_dir is None
+
+
+def test_a_relative_backup_dir_resolves_against_repo_root(monkeypatch):
+    monkeypatch.setenv('RECIPEASY_BACKUP_DIR', 'elsewhere/backups')
+    assert Settings(_env_file=None).backup_dir == REPO_ROOT / 'elsewhere' / 'backups'
+
+
+def test_the_same_device_check_can_be_turned_off(monkeypatch, tmp_path):
+    monkeypatch.setenv('RECIPEASY_BACKUP_DIR', str(tmp_path))
+    monkeypatch.setenv('RECIPEASY_BACKUP_ALLOW_SAME_DEVICE', '1')
+    settings = Settings(_env_file=None)
+    assert settings.backup_dir == tmp_path
+    assert settings.backup_allow_same_device is True
