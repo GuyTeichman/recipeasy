@@ -92,13 +92,13 @@ export function DraftsPage() {
         Recipes written or edited here while the server was out of reach. They are not saved to the
         server until you upload them.
       </p>
-      {!persisted && drafts !== undefined && drafts.length > 0 && (
+      {!persisted && drafts != null && drafts.length > 0 && (
         <p className="offline-lock-note">
           This browser may clear drafts when the device runs low on storage: upload them when you
           can.
         </p>
       )}
-      {offline && drafts !== undefined && drafts.length > 0 && (
+      {offline && drafts != null && drafts.length > 0 && (
         <p className="offline-lock-note" role="status">
           The server is out of reach: drafts can be opened and edited, and uploaded once it answers.
         </p>
@@ -117,6 +117,11 @@ export function DraftsPage() {
       )}
       {drafts === undefined ? (
         <p role="status">Loading drafts…</p>
+      ) : drafts === null ? (
+        <p role="alert" className="inline-error">
+          Could not read the drafts on this device. They are not deleted: reload the page to try
+          again.
+        </p>
       ) : drafts.length === 0 ? (
         <p>No drafts on this device.</p>
       ) : (

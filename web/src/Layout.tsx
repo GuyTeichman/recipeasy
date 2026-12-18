@@ -25,7 +25,7 @@ export function Layout() {
           <NavLink to="/imports">Import</NavLink>
           <NavLink to="/shopping-list">Shopping</NavLink>
           {/* Only while the device keeps some: they wait there to be uploaded (#106). */}
-          {drafts !== undefined && drafts.length > 0 && (
+          {drafts != null && drafts.length > 0 && (
             <NavLink to="/drafts">Drafts ({drafts.length})</NavLink>
           )}
         </nav>

@@ -12,7 +12,7 @@ import {
 import { ConflictView } from '../recipe-form/ConflictView';
 import { draftFromRecipe } from '../recipe-form/draft';
 import { onTopOf } from './start';
-import { deleteDraft, getDraft, type LocalDraft, putDraft } from './store';
+import { deleteDraft, DRAFT_FORMAT, getDraft, type LocalDraft, putDraft } from './store';
 import { conflictCurrent } from './upload';
 
 const KEEP_QUESTION = 'Keep the server’s version? This draft is deleted from this device.';
@@ -43,7 +43,7 @@ export function DraftConflictPage() {
 
   if (draft === undefined) return <p role="status">Loading draft…</p>;
   const current = draft === null ? null : conflictCurrent(draft);
-  if (draft === null || current === null || draft.base === null) {
+  if (draft === null || draft.format !== DRAFT_FORMAT || current === null || draft.base === null) {
     return (
       <>
         <h1>Nothing to compare</h1>

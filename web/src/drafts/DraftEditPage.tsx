@@ -100,7 +100,10 @@ function DraftEditor({ draft }: { draft: LocalDraft }) {
     if (JSON.stringify(stored.form) === JSON.stringify(latest.current)) return;
     const now = new Date().toISOString();
     try {
-      await putDraft({ ...stored, form: latest.current, updatedAt: now });
+      // A refused draft that is changed is the cook's fix: no longer refused, and the server's old
+      // errors (placed by line position) would point at the wrong inputs. A conflict stays one.
+      const fixed = stored.state === 'refused' ? { state: 'unsent' as const, problem: null } : {};
+      await putDraft({ ...stored, ...fixed, form: latest.current, updatedAt: now });
       setSavedAt(now);
       setWriteFailed(false);
     } catch {
@@ -108,12 +111,25 @@ function DraftEditor({ draft }: { draft: LocalDraft }) {
     }
   };
 
-  // Leaving writes at once what the pause had not written yet.
+  // Leaving the page, or the app going to the background (a phone may close it there), writes at
+  // once what the pause had not written yet.
   useEffect(
-    () => () => {
-      if (pending.current !== null) void write();
+    () => {
+      const flush = () => {
+        if (pending.current !== null) void write();
+      };
+      const hidden = () => {
+        if (document.visibilityState === 'hidden') flush();
+      };
+      window.addEventListener('pagehide', flush);
+      document.addEventListener('visibilitychange', hidden);
+      return () => {
+        window.removeEventListener('pagehide', flush);
+        document.removeEventListener('visibilitychange', hidden);
+        flush();
+      };
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- on leaving only
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once: write reads only refs
     [],
   );
 

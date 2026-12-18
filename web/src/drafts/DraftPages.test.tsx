@@ -319,3 +319,50 @@ describe('a draft that meets a newer version', () => {
     ]);
   });
 });
+
+describe('never losing what was typed', () => {
+  it('keeping an edit as a draft beside an older draft of the recipe makes a second one', async () => {
+    api();
+    await stored({
+      kind: 'edit',
+      recipeId: 'r-soda',
+      baseRevision: 3,
+      base: soda(),
+      form: { ...draftFromRecipe(soda()), notes: 'Older idea.' },
+    });
+    renderApp('/recipes/r-soda/edit');
+    // The online editor says the device has one.
+    expect(await screen.findByRole('link', { name: 'draft of this recipe' })).toHaveAttribute(
+      'href',
+      `/drafts/${ID}`,
+    );
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Brown soda bread' } });
+    act(() => reportReachable(false));
+    const keep = screen.getByRole('button', { name: 'Keep it as a draft' });
+    fireEvent.click(keep);
+    fireEvent.click(keep); // a second tap makes no third draft
+    await screen.findByText('On this device only: not saved to the server.');
+
+    const drafts = await listDrafts();
+    expect(drafts.map((draft) => draft.form.title).sort()).toEqual([
+      'Brown soda bread',
+      'Test soda bread',
+    ]);
+    expect((await getDraft(ID))?.form.notes).toBe('Older idea.');
+  });
+
+  it('a refused draft that is changed is no longer refused', async () => {
+    api();
+    await stored({
+      form: { ...emptyDraft(), title: 'Oat biscuits' },
+      state: 'refused',
+      problem: { status: 422, detail: { detail: [] } },
+    });
+    renderApp(`/drafts/${ID}`);
+    fireEvent.change(await screen.findByLabelText('Title'), {
+      target: { value: 'Oat and honey biscuits' },
+    });
+    await waitFor(async () => expect((await getDraft(ID))?.state).toBe('unsent'));
+    expect((await getDraft(ID))?.problem).toBeNull();
+  });
+});

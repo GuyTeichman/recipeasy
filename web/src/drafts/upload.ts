@@ -3,9 +3,9 @@
  * the cook presses Upload; nothing here runs on its own.
  */
 import type { RecipeCreate, RecipeOut, RecipeReplace } from '../api/generated/recipeasy.schemas';
-import { changedFields, revisionConflict } from '../recipe-form/conflict';
-import { draftFromRecipe, toRequest } from '../recipe-form/draft';
-import { deleteDraft, getDraft, type LocalDraft, putDraft } from './store';
+import { revisionConflict } from '../recipe-form/conflict';
+import { draftFromRecipe, type RecipeDraft, toRequest } from '../recipe-form/draft';
+import { deleteDraft, DRAFT_FORMAT, getDraft, type LocalDraft, putDraft } from './store';
 
 /** The API calls an upload makes; the page passes the generated client's. */
 export interface UploadApi {
@@ -37,21 +37,45 @@ export function isUploading(id: string): boolean {
 const failure = (error: unknown) =>
   (error ?? {}) as { status?: number; info?: { code?: unknown; detail?: unknown } };
 
+/**
+ * Mark the draft with what happened, on the draft as stored now: typing kept by an editor while the
+ * upload ran is not overwritten with the form it started from, and a draft discarded meanwhile is
+ * not brought back.
+ */
 async function keep(draft: LocalDraft, changes: Partial<LocalDraft>): Promise<UploadOutcome> {
-  const next = { ...draft, ...changes, updatedAt: new Date().toISOString() };
+  const stored = await getDraft(draft.id);
+  if (stored === undefined) return { kind: 'kept', draft: { ...draft, ...changes } };
+  const next = { ...stored, ...changes, updatedAt: new Date().toISOString() };
   await putDraft(next);
   return { kind: 'kept', draft: next };
 }
 
-/** Whether the server's recipe already is what the draft says (an earlier upload whose answer was lost). */
+/**
+ * What a form saves, as the request body says it, less what the server gives a save of its own:
+ * line and step ids (a new draft's have none yet; order and every other field still count), the
+ * quantity it reads from the text, and the region when it is the server's to infer.
+ */
+function savedBody(form: RecipeDraft, inferRegion: boolean): unknown {
+  const body = toRequest(form);
+  return {
+    ...body,
+    ...(inferRegion && { region: null, region_inferred: true }),
+    lines: body.lines.map(({ id: _id, quantity: _quantity, ...line }) => line),
+    steps: body.steps.map(({ id: _id, ...step }) => step),
+    tags: body.tags.map((tag) => JSON.stringify(tag)).sort(),
+  };
+}
+
+/**
+ * Whether the server's recipe already is exactly what the draft sends (an earlier upload whose
+ * answer was lost). Compared on the whole request body, not the conflict view's diff: a draft
+ * judged saved is deleted, so any difference at all must keep it.
+ */
 function alreadySaved(draft: LocalDraft, current: RecipeOut): boolean {
-  const server = draftFromRecipe(current);
-  // A draft with no region asked the server to infer one, so whatever it inferred is no difference.
-  const mine =
-    draft.form.region === null
-      ? { ...draft.form, region: server.region, regionInferred: server.regionInferred }
-      : draft.form;
-  return changedFields(server, mine, server).length === 0;
+  const infer = draft.form.region === null || draft.form.regionInferred;
+  const mine = savedBody(draft.form, infer);
+  const server = savedBody(draftFromRecipe(current), infer);
+  return JSON.stringify(mine) === JSON.stringify(server);
 }
 
 /**
@@ -66,16 +90,23 @@ export async function uploadDraft(id: string, api: UploadApi): Promise<UploadOut
   try {
     const found = await getDraft(id);
     if (found === undefined) return { kind: 'busy' };
-    // Marked before the request: a second tap, or another tab, sees it on its way.
+    // Never sent: a draft this version cannot read, or an edit that lost the revision it expects
+    // (sent without one, the save would overwrite whatever the server has).
+    if (found.format !== DRAFT_FORMAT) return { kind: 'busy' };
+    if (found.kind === 'edit' && (found.baseRevision === null || found.recipeId === null)) {
+      return keep(found, { state: 'refused', problem: { status: 0, detail: null } });
+    }
+    // Marked before the request, so the list shows it on its way; this page's `inFlight` stops a
+    // second tap (another tab's upload is caught by the id or the revision).
     const draft = { ...found, state: 'uploading' as const };
     await putDraft(draft);
     try {
       const saved =
         draft.kind === 'new'
           ? await api.create({ ...toRequest(draft.form), id: draft.id })
-          : await api.replace(draft.recipeId ?? '', {
+          : await api.replace(draft.recipeId!, {
               ...toRequest(draft.form),
-              expected_revision: draft.baseRevision ?? undefined,
+              expected_revision: draft.baseRevision!,
             });
       await deleteDraft(id);
       return { kind: 'sent', recipe: saved };

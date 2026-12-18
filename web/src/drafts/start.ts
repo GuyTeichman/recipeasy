@@ -23,15 +23,16 @@ export async function startNewDraft(form: RecipeDraft = emptyDraft()): Promise<s
 }
 
 /**
- * The draft of an edit of `recipe`: the one the device already has (one recipe, one draft), else a
- * new one starting from `form` (the recipe as stored, unless typed already). `revision` is the one
- * the edit started from; the upload expects it.
+ * The draft of an edit of `recipe`. Opening one reopens the draft the device already has of it.
+ * Keeping a `form` already typed always makes a new one: the device's other draft is left as it is,
+ * never replaced, and the upload of either expects its own revision, so neither overwrites the
+ * other unseen. `revision` is the one the edit started from.
  */
 export async function startEditDraft(
   recipe: RecipeOut,
   { form, revision }: { form?: RecipeDraft; revision?: number } = {},
 ): Promise<string> {
-  const existing = await draftOfRecipe(recipe.id);
+  const existing = form === undefined ? await draftOfRecipe(recipe.id) : undefined;
   if (existing !== undefined) return existing.id;
   const id = newDraftId();
   await putDraft(
@@ -86,15 +87,18 @@ export function onTopOf(draft: LocalDraft, current: RecipeOut, yours: FieldChang
   };
 }
 
-/** Every draft on the device, kept current; undefined while first read. */
-export function useDrafts(): LocalDraft[] | undefined {
+/**
+ * Every draft on the device, kept current; undefined while first read, and null when the device's
+ * storage cannot be read (never an empty list: that would say drafts that may exist are gone).
+ */
+export function useDrafts(): LocalDraft[] | null | undefined {
   const version = useDraftsVersion();
-  const [drafts, setDrafts] = useState<{ version: number; list: LocalDraft[] }>();
+  const [drafts, setDrafts] = useState<{ version: number; list: LocalDraft[] | null }>();
   useEffect(() => {
     let current = true;
     listDrafts().then(
       (list) => current && setDrafts({ version, list }),
-      () => current && setDrafts({ version, list: [] }),
+      () => current && setDrafts({ version, list: null }),
     );
     return () => {
       current = false;

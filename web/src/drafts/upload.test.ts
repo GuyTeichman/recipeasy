@@ -319,3 +319,91 @@ describe('uploading an edit', () => {
     expect((await getDraft(ID))?.problem?.status).toBe(404);
   });
 });
+
+describe('telling a lost answer from a real difference', () => {
+  const steps = [
+    {
+      id: 's-rub',
+      text: 'Rub in the butter.',
+      duration_s: null,
+      temperature: null,
+      temperature_unit: null,
+      input_line_ids: ['l-flour'],
+      input_step_ids: [],
+      portions: {},
+      photos: [],
+    },
+    {
+      id: 's-bake',
+      text: 'Bake.',
+      duration_s: 900,
+      temperature: 220,
+      temperature_unit: 'C' as const,
+      input_line_ids: [],
+      input_step_ids: ['s-rub'],
+      portions: {},
+      photos: [],
+    },
+  ];
+
+  it('a retried new recipe with lines and steps, found saved as sent, counts as sent', async () => {
+    // The draft as typed on the phone: no ids yet. The server stored it with ids of its own.
+    const typed = draftFromRecipe(scone(1, { steps }));
+    const form = {
+      ...typed,
+      lines: typed.lines.map(({ id: _id, ...line }) => line),
+      steps: typed.steps.map(({ id: _id, ...step }) => step),
+    };
+    await putDraft(
+      freshDraft({ id: ID, kind: 'new', recipeId: null, baseRevision: null, base: null, form }),
+    );
+    const onServer = scone(1, { id: ID, steps });
+    const outcome = await uploadDraft(
+      ID,
+      api({
+        create: vi.fn<UploadApi['create']>(async () => {
+          throw httpError(409, { detail: 'taken', code: 'id_taken' });
+        }),
+        get: vi.fn<UploadApi['get']>(async () => onServer),
+      }),
+    );
+    expect(outcome.kind).toBe('sent');
+    expect(await listDrafts()).toEqual([]);
+  });
+
+  it('an edit that only reorders steps is kept as a conflict, never taken as saved', async () => {
+    const base = scone(1, { steps });
+    const opened = draftFromRecipe(base);
+    await putDraft(
+      freshDraft({
+        id: ID,
+        kind: 'edit',
+        recipeId: base.id,
+        baseRevision: 1,
+        base,
+        form: { ...opened, steps: [...opened.steps].reverse() },
+      }),
+    );
+    // Only a photo was added on the PC meanwhile: same fields, a newer revision.
+    const current = scone(2, { steps });
+    const outcome = await uploadDraft(
+      ID,
+      api({
+        replace: vi.fn<UploadApi['replace']>(async () => {
+          throw httpError(409, { detail: 'changed', code: 'revision_changed', current });
+        }),
+      }),
+    );
+    expect(outcome.kind).toBe('kept');
+    expect((await getDraft(ID))?.state).toBe('conflict');
+  });
+
+  it('never sends an edit that has lost the revision it expects', async () => {
+    const draft = await storedEdit((base) => ({ ...base, notes: 'x' }));
+    await putDraft({ ...draft, baseRevision: null });
+    const calls = api();
+    await uploadDraft(ID, calls);
+    expect(calls.replace).not.toHaveBeenCalled();
+    expect((await getDraft(ID))?.state).toBe('refused');
+  });
+});

@@ -32,7 +32,7 @@ import { RecipeForm } from '../recipe-form/RecipeForm';
 import { useCatalogue } from '../recipe-form/useCatalogue';
 import { useUnsavedChangesWarning } from '../recipe-form/useUnsavedChangesWarning';
 import type { SavedState } from './RecipeViewPage';
-import { startEditDraft, startNewDraft } from '../drafts/start';
+import { startEditDraft, startNewDraft, useDrafts } from '../drafts/start';
 import { isOffline, useOffline } from '../offline/connection';
 import { editorOpened } from '../offline/update';
 import { SubRecipeVariantSelect } from '../variant/SubRecipeVariantSelect';
@@ -54,11 +54,17 @@ export function NewRecipePage() {
   const initial = useMemo(() => emptyDraft(), []);
   // Decided once, as the page opens: a connection dropping later offers to keep it as a draft.
   const [offlineAtStart] = useState(isOffline);
-  const opened = useDraftOpener();
+  const { open, failed } = useDraftOpener();
   useEffect(() => {
-    if (offlineAtStart) opened(() => startNewDraft());
-  }, [offlineAtStart, opened]);
-  if (offlineAtStart) return <p role="status">Starting a draft on this device…</p>;
+    if (offlineAtStart) open(() => startNewDraft());
+  }, [offlineAtStart, open]);
+  if (offlineAtStart) {
+    return failed ? (
+      <p role="alert">{NO_DRAFT}</p>
+    ) : (
+      <p role="status">Starting a draft on this device…</p>
+    );
+  }
   return (
     <RecipeEditor
       heading="New recipe"
@@ -80,15 +86,24 @@ export function NewRecipePage() {
 function useDraftOpener() {
   const navigate = useNavigate();
   const started = useRef(false);
-  return useCallback(
+  const [failed, setFailed] = useState(false);
+  const open = useCallback(
     (start: () => Promise<string>) => {
       if (started.current) return;
       started.current = true;
-      void start().then((id) => navigate(`/drafts/${id}`, { replace: true }));
+      start().then(
+        (id) => navigate(`/drafts/${id}`, { replace: true }),
+        () => setFailed(true),
+      );
     },
     [navigate],
   );
+  return { open, failed };
 }
+
+/** Said when the device's storage would not take a draft (private browsing, or full). */
+const NO_DRAFT =
+  'Could not keep a draft on this device: its storage is unavailable or full. Editing needs the server until then.';
 
 /** /recipes/:recipeId/edit: the stored recipe in the form; saving replaces it and opens it. */
 export function EditRecipePage() {
@@ -125,11 +140,12 @@ function EditRecipe({ recipeId }: { recipeId: string }) {
 /** Offline: an edit of the recipe as the offline copy holds it, kept as a draft on this device. */
 function StartEditDraft({ recipeId }: { recipeId: string }) {
   const recipe = useGetRecipe(recipeId);
-  const opened = useDraftOpener();
+  const { open, failed } = useDraftOpener();
   const data = recipe.data;
   useEffect(() => {
-    if (data !== undefined) opened(() => startEditDraft(data));
-  }, [data, opened]);
+    if (data !== undefined) open(() => startEditDraft(data));
+  }, [data, open]);
+  if (failed) return <p role="alert">{NO_DRAFT}</p>;
   if (recipe.isError) {
     return (
       <>
@@ -156,6 +172,8 @@ function OnlineEditRecipe({ recipeId }: { recipeId: string }) {
   );
   const [start, setStart] = useState<EditStart | null>(null);
   const [conflict, setConflict] = useState<Conflict | null>(null);
+  // A draft of this recipe kept on the device, which this edit would not include.
+  const localDraft = useDrafts()?.find((draft) => draft.recipeId === recipeId);
   // Photo changes saved while the form is open: each adds one to the revision (PhotoWriteContext).
   const photoWrites = useRef(0);
   const countPhotoWrite = useCallback(() => {
@@ -232,7 +250,18 @@ function OnlineEditRecipe({ recipeId }: { recipeId: string }) {
         submitLabel="Save changes"
         cancelTo={`/recipes/${recipeId}`}
         excludeRecipeId={recipeId}
-        before={<YourChangesNote changes={start.yours} />}
+        before={
+          <>
+            {localDraft && (
+              <p className="draft-note" role="note">
+                This device also has a{' '}
+                <Link to={`/drafts/${localDraft.id}`}>draft of this recipe</Link>, not uploaded yet.
+                Saving here leaves it as it is; its upload will then show a conflict.
+              </p>
+            )}
+            <YourChangesNote changes={start.yours} />
+          </>
+        }
         photo={<PhotoEditor recipeId={recipeId} title={stored.title} url={stored.photo_url} />}
         confirmRemoveStep={(step, stepNumber) => {
           // Its photos go with it when the edit is saved; say so, as removing one photo does.
@@ -405,6 +434,9 @@ function RecipeEditor({
   }, []);
   // A new version of the app waits for the editor to close before reloading the page.
   useEffect(() => editorOpened(), []);
+  // One draft per tap: a second tap while the first is kept would make a second recipe on upload.
+  const keeping = useRef(false);
+  const [keepFailed, setKeepFailed] = useState(false);
 
   if (units.isPending) return <p role="status">Loading…</p>;
 
@@ -443,13 +475,21 @@ function RecipeEditor({
             type="button"
             className="button-link primary"
             onClick={async () => {
-              const id = await keepAsDraft(typed.current);
-              allowLeaving();
-              navigate(`/drafts/${id}`);
+              if (keeping.current) return;
+              keeping.current = true;
+              try {
+                const id = await keepAsDraft(typed.current);
+                allowLeaving();
+                navigate(`/drafts/${id}`);
+              } catch {
+                keeping.current = false;
+                setKeepFailed(true);
+              }
             }}
           >
             Keep it as a draft
           </button>
+          {keepFailed && <p role="alert">{NO_DRAFT}</p>}
         </div>
       )}
       {before}
