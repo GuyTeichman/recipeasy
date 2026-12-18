@@ -4684,7 +4684,6 @@
         "enum": [
           "fractional_count",
           "leavening",
-          "unknown_unit",
           "unreadable_range",
           "tin_size",
           "step_needs_review",
@@ -8293,7 +8292,7 @@
           },
           "reason": {
             "$ref": "#/components/schemas/FlagReason",
-            "description": "fractional_count, leavening, unreadable_range: scaled, but check it (fractional_count on the recipe: its yield in a counted or free-text unit is not whole, e.g. 2.5 layers). unknown_unit: the line was left unscaled. tin_size, step_needs_review: unchanged, but may not fit the new batch. unknown_sub_recipe_factor: on a sub-recipe line whose factor cannot be worked out, or with no quantity ('as needed') in a scaled recipe; that sub-recipe is shown unscaled. portion_overused: the portions the method takes of a line or a step add up to more than the whole (at any factor)"
+            "description": "fractional_count, leavening, unreadable_range: scaled, but check it (fractional_count on the recipe: its yield in a counted or free-text unit is not whole, e.g. 2.5 layers; on a line: a count, or an amount in a free-text unit such as '2 cans', that is not whole). tin_size, step_needs_review: unchanged, but may not fit the new batch. unknown_sub_recipe_factor: on a sub-recipe line whose factor cannot be worked out, or with no quantity ('as needed') in a scaled recipe; that sub-recipe is shown unscaled. portion_overused: the portions the method takes of a line or a step add up to more than the whole (at any factor)"
           }
         },
         "type": "object",
@@ -8745,7 +8744,7 @@
           },
           "excluded": {
             "$ref": "#/components/schemas/Excluded",
-            "description": "Why it is not summed: 'unmeasured' (no amount), 'unknown_unit' (a free-text unit, never scaled), 'no_weight' (a count with no weight per item, or of unknown region), or 'sub_recipe_amount_unknown' (in a sub-recipe whose share is unknown: as written)"
+            "description": "Why it is not summed: 'unmeasured' (no amount), 'unknown_unit' (a free-text unit: scaled, but with no grams), 'no_weight' (a count with no weight per item, or of unknown region), or 'sub_recipe_amount_unknown' (in a sub-recipe whose share is unknown: as written)"
           },
           "recipe_title": {
             "type": "string",

@@ -364,11 +364,48 @@ def test_scale_to_yield_passes_leavening_on():
     assert ScalingFlag(FlagTarget.LINE, 'l-soda', FlagReason.LEAVENING) in result.flags
 
 
-def test_unknown_unit_is_left_unchanged_and_flagged():
-    recipe = replace(cookies(), steps=(), lines=(line('l-tomatoes', 0, 2, 'cans', 'tomatoes', text='2 cans'),))
+def one_line(free_text_line) -> Recipe:
+    return replace(cookies(), steps=(), lines=(free_text_line,))
+
+
+def test_a_free_text_unit_scales_like_a_count():
+    recipe = one_line(line('l-tomatoes', 0, 2, 'cans', 'tomatoes', text='2'))
     result = scale(recipe, 2, leavening_ingredient_ids=LEAVENERS)
-    assert result.recipe.lines == recipe.lines  # 2 cans stays 2 cans (scaled_by 1), not silently doubled
-    assert result.flags == (ScalingFlag(FlagTarget.LINE, 'l-tomatoes', FlagReason.UNKNOWN_UNIT),)
+    # 2 cans x 2 = 4 cans: whole, so nothing to flag. The typed text and unit word are kept.
+    assert result.recipe.lines == (replace(recipe.lines[0], quantity=4, scaled_by=2),)
+    assert result.recipe.lines[0].normalised_quantity is None  # still no grams: a can never converts (rule 7)
+    assert result.flags == ()
+
+
+def test_a_free_text_range_scales_at_both_ends_and_flags_a_fractional_end():
+    recipe = one_line(line('l-thyme', 0, 3, 'sprigs', 'thyme', text='2-3'))
+    result = scale(recipe, 1.5, leavening_ingredient_ids=LEAVENERS)
+    # 2-3 sprigs x 1.5: low 2 x 1.5 = 3, high 3 x 1.5 = 4.5, half a sprig: flagged as a count would be.
+    assert result.recipe.lines[0].quantity == approx(4.5)
+    assert result.recipe.lines[0].scaled_by == approx(1.5)
+    assert result.flags == (ScalingFlag(FlagTarget.LINE, 'l-thyme', FlagReason.FRACTIONAL_COUNT),)
+
+
+def test_half_a_free_text_unit_is_flagged():
+    result = scale(one_line(line('l-dill', 0, 1, 'bunch', 'dill', text='1')), 0.5, leavening_ingredient_ids=LEAVENERS)
+    assert result.recipe.lines[0].quantity == approx(0.5)  # 1 bunch x 0.5 = half a bunch
+    assert result.flags == (ScalingFlag(FlagTarget.LINE, 'l-dill', FlagReason.FRACTIONAL_COUNT),)
+
+
+def test_an_unreadable_free_text_range_is_scaled_and_flagged():
+    recipe = one_line(line('l-thyme', 0, 3, 'sprigs', 'thyme', text='about 2-3'))
+    result = scale(recipe, 2, leavening_ingredient_ids=LEAVENERS)
+    assert result.recipe.lines[0].quantity == approx(6)  # the high end, 3 x 2; the low end cannot be read
+    assert result.flags == (ScalingFlag(FlagTarget.LINE, 'l-thyme', FlagReason.UNREADABLE_RANGE),)
+
+
+def test_an_amount_word_with_no_number_stays_as_typed():
+    pinch = line('l-salt', 0, None, None, 'salt', text='a pinch')
+    handful = line('l-herbs', 1, None, 'handful', 'herbs', text='a handful')
+    recipe = replace(cookies(), steps=(), lines=(pinch, handful))
+    result = scale(recipe, 2, leavening_ingredient_ids=LEAVENERS)
+    assert result.recipe.lines == recipe.lines  # no quantity, nothing to multiply: still a pinch
+    assert result.flags == ()
 
 
 def test_tin_size_is_flagged_and_kept():
