@@ -412,6 +412,14 @@ def test_a_line_names_its_ingredient_as_the_recipe_view_does():
             # unreadable range by its high end, 3.
             counted(10, 'i-egg', 'Egg', '1/2', 0.5),
             counted(11, 'i-egg', 'Egg', 'about 2-3', 3.0),
+            # Typed with the unit that is the name's noun, unscaled: the typed text without that word, then the name,
+            # so the noun is said once ("about 2-3 eggs", "1 1/2 eggs", "3 garlic cloves").
+            counted(12, 'i-egg', 'Egg', 'about 2-3 eggs', 3.0, 'egg'),
+            counted(13, 'i-egg', 'Egg', '1 1/2 eggs', 1.5, 'egg'),
+            counted(14, 'i-garlic', 'Garlic clove', '3 cloves', 3.0, 'clove'),
+            # The same unreadable ranges rescaled by 2: the typed text is stale, so 3 x 2 = 6, by its number, plural.
+            counted(15, 'i-egg', 'Egg', 'about 2-3', 6.0, scaled_by=2.0),
+            counted(16, 'i-egg', 'Egg', 'about 2-3 eggs', 6.0, 'egg', scaled_by=2.0),
         ),
     )
     page = recipe_markdown(
@@ -433,6 +441,11 @@ def test_a_line_names_its_ingredient_as_the_recipe_view_does():
         '- ½ egg\n'
         '- 1/2 egg\n'
         '- about 2-3 eggs\n'
+        '- about 2-3 eggs\n'
+        '- 1 1/2 eggs\n'
+        '- 3 garlic cloves\n'
+        '- 6 eggs\n'
+        '- 6 eggs\n'
     ) in page
 
 
