@@ -2,13 +2,13 @@
 
 A suggestion is only ever offered, never saved on its own, and it claims no more than the text says (rule 7):
 
-- **Names.** A line is named by its parsed name, or its matched ingredient's name or an alias (*high*), compared as
-  ingredient matching folds names (`ingredient_matching.fold`: case, punctuation, accents, and the last word's
-  plural or singular). Less surely (*medium*) by that name without harmless modifiers ("finely chopped walnuts" as
-  "walnuts"), or by its last word alone ("caster sugar" as "sugar"), unless that word names something a recipe
-  makes ("soy sauce" is never "the sauce"), and only right after a determiner, a linking word, an amount, a harmless
-  modifier, or the sentence's first word: "lemon juice" is not the orange juice, "cocoa powder" not the baking powder.
-  At each place in the text the longest name wins, so "brown sugar" is not also "sugar".
+- **Names.** A line is named by its parsed name, or its matched ingredient's name, an alias or its stored plural
+  (#124) (*high*), compared as ingredient matching folds names (`ingredient_matching.fold`: case, punctuation,
+  accents, and the last word's plural or singular). Less surely (*medium*) by that name without harmless modifiers
+  ("finely chopped walnuts" as "walnuts"), or by its last word alone ("caster sugar" as "sugar"), unless that word
+  names something a recipe makes ("soy sauce" is never "the sauce"), and only right after a determiner, a linking
+  word, an amount, a harmless modifier, or the sentence's first word: "lemon juice" is not the orange juice, "cocoa
+  powder" not the baking powder. At each place in the text the longest name wins, so "brown sugar" is not also "sugar".
 - **Ambiguous names offer choices.** A name two or more lines answer to ("sugar" beside brown and white sugar, or
   the cake's sugar and the icing's) is offered as a choice between them, *low*: the cook picks one or none. More
   than `MAX_CHOICES` lines is no suggestion at all.
@@ -175,7 +175,8 @@ class StepInputSuggester:
             names = [line.get('name')]
             entry = entries.get(line.get('ingredient_id'))
             if entry is not None:
-                names += [entry.name, *entry.aliases]
+                # A stored plural ("loaves of bread") is a name the cook may write, as ingredient matching reads it.
+                names += [entry.name, *entry.aliases, *((entry.plural_name,) if entry.plural_name else ())]
             for name in names:
                 if name and len(name) <= MAX_NAME:
                     self._add_name(index, fold(name))
