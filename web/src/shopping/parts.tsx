@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react';
-import { Link } from 'react-router';
 import {
   DisplayPreference,
   type NeedsReviewView,
@@ -7,6 +6,7 @@ import {
   type ShoppingCategoryView,
   type SourcedAmountsView,
 } from '../api/generated/recipeasy.schemas';
+import { EditLink } from '../offline/OfflineParts';
 import { NOTE_LABELS, UNIT_LABELS } from '../recipe/format';
 import {
   assumedText,
@@ -118,9 +118,9 @@ export function NeedsReviewAlert({ stale }: { stale: NeedsReviewView[] }) {
         <p key={one.variant_id}>
           {needsReviewTitle(one)} needs review: some of its changes no longer apply, so this list
           may not be what you meant.{' '}
-          <Link to={`/recipes/${one.recipe_id}/variants/${one.variant_id}/edit`}>
+          <EditLink to={`/recipes/${one.recipe_id}/variants/${one.variant_id}/edit`}>
             Fix {needsReviewTitle(one)}
-          </Link>
+          </EditLink>
         </p>
       ))}
     </div>

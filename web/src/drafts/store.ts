@@ -6,6 +6,7 @@
 import { type DBSchema, type IDBPDatabase, openDB } from 'idb';
 import { useSyncExternalStore } from 'react';
 import type { RecipeOut } from '../api/generated/recipeasy.schemas';
+import { draftOwner, draftVisible } from '../auth/drafts';
 import type { FieldChange } from '../recipe-form/conflict';
 import type { RecipeDraft } from '../recipe-form/draft';
 
@@ -144,14 +145,23 @@ export function newDraftId(): string {
   return crypto.randomUUID();
 }
 
+/** A draft on this device, if the account signed in may see it (#47). */
 export async function getDraft(id: string): Promise<LocalDraft | undefined> {
-  return (await database()).get('drafts', id);
+  const draft = await (await database()).get('drafts', id);
+  return draft !== undefined && draftVisible(draft) ? draft : undefined;
 }
 
-/** Every draft on this device, the most recently changed first. */
+/** Every draft on this device the account signed in may see, the most recently changed first. */
 export async function listDrafts(): Promise<LocalDraft[]> {
   const all = await (await database()).getAll('drafts');
-  return all.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  return all
+    .filter((draft) => draftVisible(draft))
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+}
+
+/** Delete every draft the account signed in may see, with their photos: signing out (#47). */
+export async function deleteVisibleDrafts(): Promise<void> {
+  for (const draft of await listDrafts()) await deleteDraft(draft.id);
 }
 
 let persistAsked = false;
@@ -238,7 +248,7 @@ export function freshDraft(
   return {
     ...fields,
     format: DRAFT_FORMAT,
-    userId: null,
+    userId: draftOwner(),
     state: 'unsent',
     problem: null,
     createdAt: now,

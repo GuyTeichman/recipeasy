@@ -252,6 +252,12 @@ normally keep only over HTTPS. Chrome, Edge and Firefox treat `http://127.0.0.1`
 so signing in there works (checked on Chromium 145 and Firefox 146). Safari doesn't, which only matters on a Mac
 host. Sign-in over plain HTTP from another machine is refused, so a password never crosses the network unencrypted.
 
+**Phones and the offline copy.** Signing out (Settings → Account) deletes the device's offline copy and the
+account's drafts, after a warning if any draft isn't uploaded yet: upload them first from the Drafts page. If a phone
+is lost, reset its account's password with `recipeasy-user passwd` (or disable the account): the phone's session
+ends, and the first time the app reaches the server again it deletes its offline copy. A phone that never comes back
+online keeps its copy, which the phone's own lock protects.
+
 **Fail closed.** With `RECIPEASY_REQUIRE_LOGIN=1` in `.env`, Recipeasy refuses to start while no account exists,
 and refuses every request if the accounts vanish while it runs. Set it once you've created the first owner, so a
 lost or replaced database can't silently open the app: restoring a backup from before you made accounts, or

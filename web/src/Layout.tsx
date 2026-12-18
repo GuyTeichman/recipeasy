@@ -1,4 +1,5 @@
 import { Link, NavLink, Outlet } from 'react-router';
+import { useCanWrite } from './auth/session';
 import { BackupBanner } from './backup/BackupBanner';
 import { useDrafts } from './drafts/start';
 import { OfflineBanner } from './offline/OfflineParts';
@@ -9,6 +10,8 @@ import { OfflineBanner } from './offline/OfflineParts';
  */
 export function Layout() {
   const drafts = useDrafts();
+  // A reader (#47) changes nothing: no importing, no drafts, no backups to worry about.
+  const owner = useCanWrite();
   return (
     <>
       <header className="app-header">
@@ -22,10 +25,10 @@ export function Layout() {
           </NavLink>
           <NavLink to="/search">Search</NavLink>
           <NavLink to="/ingredients">Ingredients</NavLink>
-          <NavLink to="/imports">Import</NavLink>
+          {owner && <NavLink to="/imports">Import</NavLink>}
           <NavLink to="/shopping-list">Shopping</NavLink>
           {/* Only while the device keeps some: they wait there to be uploaded (#106). */}
-          {drafts != null && drafts.length > 0 && (
+          {owner && drafts != null && drafts.length > 0 && (
             <NavLink to="/drafts">Drafts ({drafts.length})</NavLink>
           )}
         </nav>
@@ -35,7 +38,7 @@ export function Layout() {
       </header>
       <OfflineBanner />
       <main className="page">
-        <BackupBanner />
+        {owner && <BackupBanner />}
         <Outlet />
       </main>
     </>

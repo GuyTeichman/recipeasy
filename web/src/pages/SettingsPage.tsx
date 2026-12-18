@@ -12,6 +12,8 @@ import type {
   ImportCountsOut,
   KitchenRegionSettingRegion,
 } from '../api/generated/recipeasy.schemas';
+import { AccountSettings } from '../auth/AccountSettings';
+import { useCanWrite } from '../auth/session';
 import { BackupSettings } from '../backup/BackupSettings';
 import { EditLink } from '../offline/OfflineParts';
 import { REGION_LABELS } from '../recipe/format';
@@ -26,9 +28,20 @@ const CHOICES: { value: Choice; label: string; hint: string }[] = [
 
 /** App-wide settings: the kitchen region (the eggs the cook buys), export and import, and backups. */
 export function SettingsPage() {
+  // A reader (#47) sees their account only: the rest changes the library, or exports it.
+  const owner = useCanWrite();
   return (
     <>
       <h1>Settings</h1>
+      <AccountSettings />
+      {owner && <OwnerSettings />}
+    </>
+  );
+}
+
+function OwnerSettings() {
+  return (
+    <>
       <KitchenRegion />
       <section aria-labelledby="catalogue-heading" className="settings-section">
         <h2 id="catalogue-heading">Categories and tags</h2>

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { EditLink } from '../offline/OfflineParts';
 import { useListIngredients } from '../api/generated/recipeasy';
+import { useCanWrite } from '../auth/session';
 import { searchKey } from '../recipe-form/useCatalogue';
 
 const count = (n: number) => (n === 1 ? '1 ingredient' : `${n} ingredients`);
@@ -9,6 +10,8 @@ const count = (n: number) => (n === 1 ? '1 ingredient' : `${n} ingredients`);
 /** /ingredients: the catalogue, by name, with a search over names and other names. */
 export function IngredientListPage() {
   const ingredients = useListIngredients();
+  // An ingredient's page is its editor: a reader (#47) sees the names only.
+  const writable = useCanWrite();
   const [query, setQuery] = useState('');
   const key = searchKey(query);
   const shown = (ingredients.data ?? []).filter(
@@ -57,7 +60,11 @@ export function IngredientListPage() {
           <ul className="ingredient-list">
             {shown.map((ingredient) => (
               <li key={ingredient.id}>
-                <Link to={`/ingredients/${ingredient.id}`}>{ingredient.name}</Link>
+                {writable ? (
+                  <Link to={`/ingredients/${ingredient.id}`}>{ingredient.name}</Link>
+                ) : (
+                  ingredient.name
+                )}
                 {ingredient.aliases.length > 0 && (
                   <span className="muted"> · {ingredient.aliases.join(', ')}</span>
                 )}
