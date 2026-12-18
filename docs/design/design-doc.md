@@ -21,7 +21,7 @@ A single-user recipe store built around a structured data model: recipes compose
 **Assumed out of scope for now**
 
 - Multiple users, sharing, or public access. Later, others on the home network may get access behind a login (#10, #47); public access stays out.
-- Meal planning, shopping lists, and nutrition data.
+- Meal planning, shopping lists across several recipes, and nutrition data. One recipe's own shopping list is in (#66).
 - A native mobile app; a web app installable on the phone covers access.
 
 ## Requirements
@@ -101,6 +101,13 @@ Every quantity is stored twice: as entered, and normalised to grams or millilitr
   shows what it comes to ("½ of the filling (≈ 200 g)"). An amount scales by its own line's ratio, so an amount of a
   line that does not scale (a free-text unit: "1 can" of "2 cans") stays as it is. Portions of a line that add up to
   more than the whole are flagged, not refused; an amount of a range is measured against its high end.
+
+**Shopping list** (#66)
+
+- From a recipe or variant page, at the scale and units shown: the resolved, scaled tree (every sub-recipe in the variant its line chooses) is walked and each ingredient's lines are added up from their normalised quantities, so 45 g + 120 g + 25 g butter is 190 g. Grams and millilitres of one ingredient add up through its density; without one they stay two totals.
+- Nothing is guessed (rule 7): a line with no normalised quantity (to taste, a free-text unit, a count with no weight per item or of unknown region) is listed beside the total with why, and so are the lines of a sub-recipe whose amount is unknown ("as needed", no yield), which is flagged, as is a sub-recipe with no lines.
+- Optional lines, and everything under an optional sub-recipe line, are a total of their own, kept out of what the recipe needs: whether to buy them is the cook's call. A range counts at its high end, the most needed.
+- Totals show as lines do: eggs count first when every part is one size from one region, translated into the kitchen region's eggs; no packaging. Alphabetical; grouping by category can follow. Copy as plain text or print.
 
 ## Variants and composition
 
@@ -333,12 +340,39 @@ Every source is turned into the same draft format and nothing is saved until it 
   - prep time as work time (medium: prep is the nearest schema.org has to hands-on time), total time, or prep + cook (medium) when no total is given. Only ISO 8601 durations of weeks, days, hours, minutes and seconds up to a year are read; anything else (years, months, "30 minutes") is left empty and marked low;
   - `recipeCategory` as type tags and `recipeCuisine` as cuisine tags (comma-separated values split). A value naming a derived tag (by its key or label, compared as name keys with hyphens and underscores read as spaces: "Vegan", "Gluten-Free", "dairy-free") is dropped, since diet and allergen tags are derived from the ingredients and never taken on a page's word;
   - `image` as an http(s) address in the draft's optional `image_url`, kept as text and never fetched;
-  - each ingredient through the line parser (#42), its parts' confidences below high carried over. A line with any low part, or an unparsed one, must be fixed by hand before it is saved. A line ending in a colon ("For the icing:") becomes the group label of the lines after it. Matching to the catalogue is #43's;
+  - each ingredient through the line parser (#42), its parts' confidences below high carried over. A line with any low part, or an unparsed one, must be fixed by hand before it is saved. A line ending in a colon ("For the icing:") becomes the group label of the lines after it. Each name is then matched to the catalogue (#43, below);
   - instructions as text (a line or block per step), `HowToStep`s, nested lists and `HowToSection`s, whose name heads their first step ("Icing: Beat the butter…");
   - the source is the final URL; the region is inferred from the lines, the steps and the ingredient names as the page writes them, and marked inferred.
 - **Untrusted.** Every string has its markup removed and its entities decoded, is cleaned like any draft string and is cut to its field's limit (a cut field is marked low); nothing a page names is fetched. JSON-LD is read up to 50 blocks and 2 MiB a page (a block past that is dropped, not cut), its walk up to depth 32 and 20 000 values; instructions up to depth 32 and 20 000 entries, a node already on the path (an `@id` cycle) skipped; microdata up to 256 nested elements, 1 000 items and 500 000 collected characters a page, with HTML's implied end tags (an unclosed `<li>` or `<p>`) honoured. Escaped markup (`&lt;p&gt;`) is removed as markup too. A block that is not JSON is skipped. A draft still over the 1 MiB limit is kept as raw text, as any extractor's output that fails validation.
 - **No Recipe data** keeps no draft, with the reason in the job's problem, for the cook to fill in by hand (or, later, model extraction, #45). Should the extractor itself fail, the job is kept the same way, with a different reason.
 - **Readable text.** `GET /api/imports/{id}/text` gives a page's title and body as plain text, without markup, scripts or styles (and typed text as typed), for the review to show beside the form.
+
+**Matching ingredients to the catalogue** *(decided in #43)*
+
+- **When.** Right after a page's draft is extracted, every parsed line that names an ingredient and has none chosen is matched against the catalogue as it is then; unparsed lines and sub-recipe lines are left alone. A draft the cook edits is not re-matched. The matcher is pure domain code (`domain/ingredient_matching.py`) over the catalogue's ids, names and aliases; the repository only reads them.
+- **Tiers.** The first tier that finds anything decides:
+  1. the same name key as a name or alias: *high*;
+  2. the same once spelling is folded: apostrophes removed, other punctuation read as a space, and the last word's English plural or singular taken as the same word (`-s`, `-es` after s, x, z, ch, sh or o, `-ies`/`-y`, `-ves`/`-f`; on both sides, so a catalogue's "Bitters" also takes "bitter"): *high*. This is how "eggs" finds Egg without a stored plural (#124);
+  3. the same once marks are dropped too (accents, Hebrew niqqud): *medium*, since "rose" may not be Rosé;
+  4. the same once harmless modifiers are left out of the line's name (never the catalogue's), first preparation words (chopped, diced, sliced, grated, melted, softened, sifted, beaten, cubed, halved, quartered, peeled, pitted, cooled, finely, roughly, coarsely, thinly, lightly, firmly, loosely, packed, freshly), then ripeness and size words (ripe, large, small, jumbo): *medium*, highlighted for review. Preparation words go first so "chopped fresh thyme" finds Fresh thyme.
+- **Words that are not harmless** (unsalted, salted, ground, minced (British for ground), dried, whole, toasted, crushed, frozen, fresh (fresh pasta and fresh yeast are other products), medium (medium-dry sherry), …) are never left out: whether "unsalted butter" is Butter is the catalogue's to say, with an alias (the seed's Butter has one) or an ingredient of its own.
+- **Never guessed** (rule 7). A tier that finds two or more ingredients ("pate" folds to both Pâte and Pâté) matches none of them. Below the tiers, ingredients whose name or an alias is only similar, by trigram Dice score (each word padded as `"  word "`, at least 0.4), are offered as candidates with their score, at most five, best first: a suggestion, never a match. An unmatched line's ingredient confidence is *low*; a match is no surer than the line's parsed name.
+- **New ingredients** are proposed, never created: an unmatched name proposes its own text, harmless modifiers left out and capitalised ("chopped dragonfruit" → "Dragonfruit"), for the cook to accept or change in the review.
+- **In the draft** (version 1, new optional fields): `ingredient_id` for a match, the line's `confidence.ingredient` (*medium* or *low*; none is high), `candidates` (`ingredient_id` and `score`, at most five) and `new_ingredient_name`. Reading a draft drops a candidate whose ingredient has since been deleted, and a deleted match reads as unmatched, *low*.
+- **Bounded.** A name over 200 characters (or over 400 once folded) is not read. Scoring visits only catalogue names sharing a trigram with the name; a draft of 500 hostile 200-character names against 6 000 names and aliases matches in about 1.5 s. Should matching fail, or leave a draft that no longer validates (matching adds to every line of a draft that may be near 1 MiB), the draft is kept unmatched.
+- **Not yet.** Corrections the cook makes are not learned as aliases, and Hebrew plurals are not folded (only the name key and niqqud apply).
+
+**Suggesting step inputs** *(decided in #46)*
+
+- **When.** Right after matching, every step of a page's draft is read for the lines it names. Pure domain code (`domain/step_inputs.py`) over the draft's lines and the matched ingredients' names and aliases. A draft the cook edits is not re-read. Should suggesting fail, or leave a draft that no longer validates, the steps are kept without suggestions.
+- **Names.** A line answers to its parsed name and its matched ingredient's name and aliases (*high*), compared as matching folds them (case, punctuation, accents, the last word's plural or singular), and less surely (*medium*) to that name without harmless modifiers ("walnuts" for "finely chopped walnuts") or to its last word alone ("sugar" for caster sugar), unless that word names something a recipe makes (mixture, batter, dough, filling, sauce, wash, glaze, syrup, paste, …: "soy sauce" is never "the sauce"). A name taken less surely counts only right after a determiner, a linking word, an amount or unit, a harmless modifier, or the sentence's first word: "lemon juice" is not the orange juice, "cocoa powder" not the baking powder. At each place in the text the longest name wins, so "brown sugar" is not also "sugar".
+- **Never guessed** (rule 7). A name two or more lines answer to (two sugars, or the cake's sugar and the icing's) is a choice between them, *low*, for the cook to pick one or none; more than five is no suggestion. A name that starts a sentence, or is followed by "the", "a", "an" or "your" with no determiner before it, is read as a verb ("Butter and flour a tin", "cream the butter", but not "add the eggs a little at a time"); one followed by a word for a made thing ("the egg mixture", "the egg wash") describes that thing. Neither is suggested.
+- **Portions.** A fraction is suggested as the input's portion only when it stands right before the name, with at most harmless modifiers between: "half the butter", "half of the softened butter", "a third of the sugar", "¼ of the milk" (½, ⅓, ⅔, ¼, ¾; hyphenated words and the fraction slash too: "two-thirds", "1⁄2"). "The remaining butter", "the other half of", an amount ("2 tbsp of the butter"), or a line named twice in the step ("half the butter … then the rest", also through a name it shares with another line) suggest the line with no portion: the whole, or whatever is left.
+- **Not suggested: an earlier step's output.** "Add to the egg mixture" names no step, and which step made it cannot be read reliably from the words, so step-to-step inputs are left to the cook.
+- **In the draft** (version 1, a new optional field): each step's `suggested_inputs`, at most 100, each with `lines` (indexes into the draft's lines, one to five, distinct, each one the draft has), `mention` (the words that named it), `portion` (one of the fractions above, or null) and `confidence`.
+- **In the review.** Each step shows its suggestions as chips under it; tapping one makes the line an input of the step, with the suggested fraction as its "how much" unless one is typed, exactly as ticking it would, so saving sends it in the same recipe body. × drops one, "Skip all suggestions" drops them all, and a step with none confirmed saves as plain text. A suggestion goes once tapped; otherwise it loses each line that is already an input of the step or that the cook removed, and goes when none is left. Focus moves to the next chip, or to the step's "Uses".
+- **Bounded.** One pass over each step's words, looking up only names that start with the word at hand (at most eight words long); a fraction is looked for in at most 120 characters before a name. A draft of near 1 MiB of hostile step text against 500 lines is read in under a second.
+
 
 ## Stack options
 
