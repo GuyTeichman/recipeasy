@@ -22,6 +22,11 @@ export default defineConfig({
           // Resolve to the response body itself; callers rarely need the status or headers of a success.
           includeHttpResponseReturnType: false,
         },
+        operations: {
+          // A read sent as a POST (its body is a list of recipes, each with its own scale): a query, cached by its body,
+          // not a mutation.
+          get_combined_shopping_list: { query: { useQuery: true, useMutation: false } },
+        },
       },
     },
   },

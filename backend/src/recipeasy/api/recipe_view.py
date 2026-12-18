@@ -369,12 +369,16 @@ def scale_factor(
     yield_amount: float | None,
     yield_unit: str | None,
     leaveners: Collection[str],
+    at: tuple[str | int, ...] = ('query',),
 ) -> float:
-    """The factor asked for, or the one giving the target yield; a bad combination is a 422 naming the parameter."""
+    """The factor asked for, or the one giving the target yield; a bad combination is a 422 naming the parameter.
+
+    `at` is where the parameters are in the request: the query, or a body entry such as ('body', 'recipes', 2).
+    """
     if factor is not None and yield_amount is not None:
-        raise _invalid('yield_amount', 'give a factor or a target yield, not both')
+        raise _invalid((*at, 'yield_amount'), 'give a factor or a target yield, not both')
     if yield_unit is not None and yield_amount is None:
-        raise _invalid('yield_unit', 'a yield unit needs a yield amount')
+        raise _invalid((*at, 'yield_unit'), 'a yield unit needs a yield amount')
     if yield_amount is None:
         return factor or 1.0
     try:
@@ -382,9 +386,9 @@ def scale_factor(
     # ScalingError: no yield or an incompatible unit. A plain ValueError: the factor underflowed to 0
     # (yield_amount=5e-324), which the factor bound below would refuse anyway.
     except ValueError as error:
-        raise _invalid('yield_amount', str(error)) from error
+        raise _invalid((*at, 'yield_amount'), str(error)) from error
     if not MIN_FACTOR <= result.factor <= MAX_FACTOR:
-        raise _invalid('yield_amount', f'the target is more than {MAX_FACTOR:g} times off')
+        raise _invalid((*at, 'yield_amount'), f'the target is more than {MAX_FACTOR:g} times off')
     return result.factor
 
 
@@ -514,6 +518,6 @@ def _number(value: float | None) -> str:
     return f'{value:.2f}'.rstrip('0').rstrip('.')
 
 
-def _invalid(parameter: str, message: str) -> RequestValidationError:
-    """A 422 in FastAPI's own validation-error shape, pointing at the query parameter."""
-    return RequestValidationError([{'type': 'value_error', 'loc': ('query', parameter), 'msg': message}])
+def _invalid(loc: tuple[str | int, ...], message: str) -> RequestValidationError:
+    """A 422 in FastAPI's own validation-error shape, pointing at the parameter at `loc`."""
+    return RequestValidationError([{'type': 'value_error', 'loc': loc, 'msg': message}])

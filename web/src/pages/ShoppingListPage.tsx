@@ -1,28 +1,21 @@
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { useGetShoppingList, useGetVariantShoppingList } from '../api/generated/recipeasy';
-import {
-  DisplayPreference,
-  type ShoppingAmountsView,
-  type ShoppingItemView,
-  type ShoppingListView,
-} from '../api/generated/recipeasy.schemas';
+import type { ShoppingItemView, ShoppingListView } from '../api/generated/recipeasy.schemas';
 import { ScaleControl } from '../recipe/ScaleControl';
-import { formatFactor, NOTE_LABELS, UNIT_LABELS } from '../recipe/format';
+import { formatFactor } from '../recipe/format';
 import { scaleFromParams, scaleToParams, scaleToQuery } from '../recipe/scale';
 import { useUnitPreference } from '../recipe/useUnitPreference';
+import { listText, PROBLEM_LABELS } from '../shopping/format';
 import {
-  excludedLabel,
-  listText,
-  needsReviewTitle,
-  PROBLEM_LABELS,
-  partText,
-  totalText,
-  untranslatedText,
-} from '../shopping/format';
+  CopyAndPrint,
+  CopyStatus,
+  NeedsReviewAlert,
+  ShoppingAmounts,
+  UnitsControl,
+} from '../shopping/parts';
+import { useCopy } from '../shopping/useCopy';
 import { variantTitle } from '../variant/changes';
-
-type CopyState = 'idle' | 'copied' | 'failed';
 
 /**
  * Everything to buy for a recipe or one of its variants (/recipes/:id[/variants/:vid]/shopping-list):
@@ -33,7 +26,6 @@ export function ShoppingListPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const scale = scaleFromParams(searchParams);
   const [units, setUnits] = useUnitPreference();
-  const [copy, setCopy] = useState<CopyState>('idle');
   const params = { ...scaleToQuery(scale), units };
   // Keep showing the list while a new scale or unit loads, but never another recipe's (or variant's).
   const keepFrom =
@@ -66,6 +58,10 @@ export function ShoppingListPage() {
     shown !== null && shown.id === recipeId && (shown.variant?.id ?? undefined) === variantId;
   const list = query.data ?? (sameList(lastShown) ? (lastShown ?? undefined) : undefined);
 
+  const titleOf = (shown: ShoppingListView) =>
+    shown.variant ? variantTitle(shown.title, shown.variant.name) : shown.title;
+  const [copy, copyText] = useCopy(() => (list === undefined ? '' : listText(list, titleOf(list))));
+
   if (list === undefined) {
     if (!query.isError) return <p role="status">Loading shopping list…</p>;
     return (
@@ -82,35 +78,16 @@ export function ShoppingListPage() {
     );
   }
 
-  const title = list.variant ? variantTitle(list.title, list.variant.name) : list.title;
-  const copyText = async () => {
-    try {
-      await navigator.clipboard.writeText(listText(list, title));
-      setCopy('copied');
-    } catch {
-      setCopy('failed');
-    }
-  };
+  const title = titleOf(list);
 
   return (
     <article className="shopping-list">
       <p className="back recipe-nav">
         <Link to={back}>Back to the recipe</Link>
-        <span className="shopping-actions">
-          <button type="button" className="button-link" onClick={copyText}>
-            Copy as text
-          </button>
-          <button type="button" className="button-link" onClick={() => window.print()}>
-            Print
-          </button>
-        </span>
+        <CopyAndPrint onCopy={copyText} />
       </p>
       <h1>Shopping list: {title}</h1>
-      {copy !== 'idle' && (
-        <p role="status" className={copy === 'failed' ? 'inline-error no-print' : 'muted no-print'}>
-          {copy === 'copied' ? 'Copied.' : 'Could not copy: select the list and copy it instead.'}
-        </p>
-      )}
+      <CopyStatus copy={copy} />
       <section className="controls" aria-label="Scale and units">
         <ScaleControl
           key={recipeId}
@@ -120,42 +97,14 @@ export function ShoppingListPage() {
           initialKind={scale?.kind}
           onChange={(next) => setSearchParams(scaleToParams(next, searchParams), { replace: true })}
         />
-        <fieldset className="units-control">
-          <legend>Units</legend>
-          <div className="segmented">
-            {Object.values(DisplayPreference).map((preference) => (
-              <label key={preference}>
-                <input
-                  type="radio"
-                  name="units"
-                  value={preference}
-                  checked={units === preference}
-                  onChange={() => setUnits(preference)}
-                />
-                {UNIT_LABELS[preference]}
-              </label>
-            ))}
-          </div>
-        </fieldset>
+        <UnitsControl units={units} onChange={setUnits} />
       </section>
       {query.isError && (
         <p role="alert" className="inline-error no-print">
           Could not update the list. Showing it as last loaded.
         </p>
       )}
-      {list.needs_review.length > 0 && (
-        <div role="alert" className="inline-error">
-          {list.needs_review.map((stale) => (
-            <p key={stale.variant_id}>
-              {needsReviewTitle(stale)} needs review: some of its changes no longer apply, so this
-              list may not be what you meant.{' '}
-              <Link to={`/recipes/${stale.recipe_id}/variants/${stale.variant_id}/edit`}>
-                Fix {needsReviewTitle(stale)}
-              </Link>
-            </p>
-          ))}
-        </div>
-      )}
+      <NeedsReviewAlert stale={list.needs_review} />
       <Summary list={list} />
       <Flagged list={list} />
       {/* A flagged sub-recipe's contents are unknown, not empty: never claim there is nothing to buy. */}
@@ -207,47 +156,8 @@ function Item({ item }: { item: ShoppingItemView }) {
   return (
     <li className="shopping-item">
       <span className="shopping-name">{item.name}</span>
-      {hasRequired && <Amounts amounts={item.required} />}
-      {hasOptional && <Amounts amounts={item.optional} optional />}
+      {hasRequired && <ShoppingAmounts amounts={item.required} />}
+      {hasOptional && <ShoppingAmounts amounts={item.optional} optional />}
     </li>
-  );
-}
-
-function Amounts({
-  amounts,
-  optional = false,
-}: {
-  amounts: ShoppingAmountsView;
-  optional?: boolean;
-}) {
-  return (
-    <div className={optional ? 'shopping-amounts optional' : 'shopping-amounts'}>
-      {optional && <span className="optional">Optional: </span>}
-      {amounts.totals.map((total, index) => {
-        const original = untranslatedText(total);
-        return (
-          <span key={index}>
-            {index > 0 && ' + '}
-            <span className="amount" title={original ? `Recipe says: ${original}` : undefined}>
-              {totalText(total)}
-            </span>
-            {total.note && <span className="line-note"> {NOTE_LABELS[total.note]}</span>}
-          </span>
-        );
-      })}
-      {amounts.others.length > 0 && (
-        <ul className="shopping-others" aria-label="Not added up">
-          {amounts.others.map((part, index) => (
-            <li key={index}>
-              {amounts.totals.length > 0 && '+ '}
-              <span className="amount">{partText(part)}</span>{' '}
-              <span className="muted">
-                ({part.recipe_title}: {excludedLabel(part)})
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
   );
 }

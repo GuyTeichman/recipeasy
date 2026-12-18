@@ -27,6 +27,8 @@ import type {
   CategoryIn,
   CategoryOut,
   CategoryReplace,
+  CombinedShoppingListIn,
+  CombinedShoppingListView,
   DerivedTagGuideOut,
   Draft,
   ErrorMessage,
@@ -5907,6 +5909,209 @@ export function useGetVariantShoppingList<
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getVariantShoppingList>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getGetCombinedShoppingListUrl = () => {
+  return `/api/shopping-list`;
+};
+
+/**
+ * One shopping list for several recipes and variants, each scaled by its own factor or target yield.
+ *
+ * A read, sent as a body because each recipe has several optional fields. Each ingredient is summed across them
+ * all by the one-recipe list's rules, with each recipe's share. The same recipe may be chosen more than once. 404
+ * if a recipe, or a variant of that recipe, is not found; 422 at the entry for a bad scale; 409 as for one recipe.
+ * @summary Get Combined Shopping List
+ */
+export const getCombinedShoppingList = async (
+  combinedShoppingListIn: CombinedShoppingListIn,
+  options?: RequestInit,
+): Promise<CombinedShoppingListView> => {
+  const res = await fetch(getGetCombinedShoppingListUrl(), {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(combinedShoppingListIn),
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: CombinedShoppingListView; status?: number } =
+      new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: CombinedShoppingListView = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export const getGetCombinedShoppingListQueryKey = (
+  combinedShoppingListIn?: CombinedShoppingListIn,
+) => {
+  const queryKey = ['POST', `/api/shopping-list`, combinedShoppingListIn] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getCombinedShoppingList>>,
+    globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number }
+  >;
+};
+
+export const getGetCombinedShoppingListQueryOptions = <
+  TData = Awaited<ReturnType<typeof getCombinedShoppingList>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  combinedShoppingListIn: CombinedShoppingListIn,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getCombinedShoppingList>>, TError, TData>
+    >;
+    fetch?: RequestInit;
+  },
+) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetCombinedShoppingListQueryKey(combinedShoppingListIn);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getCombinedShoppingList>>> = ({
+    signal,
+  }) => getCombinedShoppingList(combinedShoppingListIn, { signal, ...fetchOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getCombinedShoppingList>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getCombinedShoppingList>>, TError> };
+};
+
+export type GetCombinedShoppingListQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getCombinedShoppingList>>
+>;
+export type GetCombinedShoppingListQueryError = globalThis.Error & {
+  info?: ErrorMessage | HTTPValidationError;
+  status?: number;
+};
+
+/**
+ * One shopping list for several recipes and variants, each scaled by its own factor or target yield.
+ *
+ * A read, sent as a body because each recipe has several optional fields. Each ingredient is summed across them
+ * all by the one-recipe list's rules, with each recipe's share. The same recipe may be chosen more than once. 404
+ * if a recipe, or a variant of that recipe, is not found; 422 at the entry for a bad scale; 409 as for one recipe.
+ * @summary Get Combined Shopping List
+ */
+export function useGetCombinedShoppingList<
+  TData = Awaited<ReturnType<typeof getCombinedShoppingList>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  combinedShoppingListIn: CombinedShoppingListIn,
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getCombinedShoppingList>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getCombinedShoppingList>>,
+          TError,
+          Awaited<ReturnType<typeof getCombinedShoppingList>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getCombinedShoppingList>>, TError>;
+};
+/**
+ * One shopping list for several recipes and variants, each scaled by its own factor or target yield.
+ *
+ * A read, sent as a body because each recipe has several optional fields. Each ingredient is summed across them
+ * all by the one-recipe list's rules, with each recipe's share. The same recipe may be chosen more than once. 404
+ * if a recipe, or a variant of that recipe, is not found; 422 at the entry for a bad scale; 409 as for one recipe.
+ * @summary Get Combined Shopping List
+ */
+export function useGetCombinedShoppingList<
+  TData = Awaited<ReturnType<typeof getCombinedShoppingList>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  combinedShoppingListIn: CombinedShoppingListIn,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getCombinedShoppingList>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getCombinedShoppingList>>,
+          TError,
+          Awaited<ReturnType<typeof getCombinedShoppingList>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getCombinedShoppingList>>, TError>;
+};
+/**
+ * One shopping list for several recipes and variants, each scaled by its own factor or target yield.
+ *
+ * A read, sent as a body because each recipe has several optional fields. Each ingredient is summed across them
+ * all by the one-recipe list's rules, with each recipe's share. The same recipe may be chosen more than once. 404
+ * if a recipe, or a variant of that recipe, is not found; 422 at the entry for a bad scale; 409 as for one recipe.
+ * @summary Get Combined Shopping List
+ */
+export function useGetCombinedShoppingList<
+  TData = Awaited<ReturnType<typeof getCombinedShoppingList>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  combinedShoppingListIn: CombinedShoppingListIn,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getCombinedShoppingList>>, TError, TData>
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getCombinedShoppingList>>, TError>;
+};
+/**
+ * One shopping list for several recipes and variants, each scaled by its own factor or target yield.
+ *
+ * A read, sent as a body because each recipe has several optional fields. Each ingredient is summed across them
+ * all by the one-recipe list's rules, with each recipe's share. The same recipe may be chosen more than once. 404
+ * if a recipe, or a variant of that recipe, is not found; 422 at the entry for a bad scale; 409 as for one recipe.
+ * @summary Get Combined Shopping List
+ */
+export function useGetCombinedShoppingList<
+  TData = Awaited<ReturnType<typeof getCombinedShoppingList>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  combinedShoppingListIn: CombinedShoppingListIn,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getCombinedShoppingList>>, TError, TData>
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getCombinedShoppingList>>, TError>;
+} {
+  const queryOptions = getGetCombinedShoppingListQueryOptions(combinedShoppingListIn, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getCombinedShoppingList>>, TError>;
   };
 
   return withQueryKey(query, queryOptions.queryKey);

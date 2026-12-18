@@ -21,7 +21,7 @@ A single-user recipe store built around a structured data model: recipes compose
 **Assumed out of scope for now**
 
 - Multiple users, sharing, or public access. Later, others on the home network may get access behind a login (#10, #47); public access stays out.
-- Meal planning, shopping lists across several recipes, and nutrition data. One recipe's own shopping list is in (#66).
+- Meal planning and nutrition data. (Shopping lists, for one recipe or across several, are in: #66.)
 - A native mobile app; a web app installable on the phone covers access.
 
 ## Requirements
@@ -107,6 +107,8 @@ Every quantity is stored twice: as entered, and normalised to grams or millilitr
 - Nothing is guessed (rule 7): a line with no normalised quantity (to taste, a free-text unit, a count with no weight per item or of unknown region) is listed beside the total with why, and so are the lines of a sub-recipe whose amount is unknown ("as needed", no yield), which is flagged, as is a sub-recipe with no lines.
 - Optional lines, and everything under an optional sub-recipe line, are a total of their own, kept out of what the recipe needs: whether to buy them is the cook's call. A range counts at its high end, the most needed.
 - Totals show as lines do: eggs count first when every part is one size from one region, translated into the kitchen region's eggs; no packaging. Alphabetical; grouping by category can follow. Copy as plain text or print.
+- **Across several recipes** (`/shopping-list`, reached from the header's *Shopping* link): the cook picks recipes and variants, each with its own scale (a factor or a target yield), and gets one list summed by exactly the rules above, sub-recipes included. Each total names where it comes from ("Butter 475 g: Cake 375 g, Cookies 100 g"), each recipe's share summed by the same rules on its own lines; a line not added up says which chosen recipe (and sub-recipe) it is in, and so does a flag. The same recipe may be chosen twice, each at its own scale; a variant and its base may be chosen together. Variants needing review are listed once, wherever in any tree they are. At most 30 recipes (`POST /api/shopping-list`, 422 above): a read sent as a POST, because each chosen recipe is a record with optional fields that repeated query parameters would carry only as parallel lists.
+- **Nothing is stored on the server** (no schema): the selection lives in the page URL (`?r=<recipe>[_<variant>][_x<factor>|_y<yield>]`, repeated; bookmarkable), and the last one is remembered in the browser (localStorage), so the header link reopens it. A recipe or variant page's *Add to shopping list* adds it, at the scale shown, to that remembered list and says so, including when it was already on it (it is then on it twice, both added up) or the list is full. A saved, named menu would need a table and is not built.
 
 ## Variants and composition
 

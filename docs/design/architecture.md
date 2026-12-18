@@ -16,6 +16,8 @@ Recipe → ingredient lines (ingredient *or* sub-recipe) and steps (with optiona
 ingredients with density and diet/allergen flags in a small category hierarchy; variants as
 patches; a resolved-recipe table rebuilt on change that search reads exclusively; import jobs
 keeping the original. Terms: [`CONTEXT.md`](../../CONTEXT.md).
+Not stored: a shopping list across several recipes is worked out per request from the chosen recipes, which
+the web app keeps in its URL and the browser (no table).
 
 ## Build phases
 
@@ -27,6 +29,6 @@ keeping the original. Terms: [`CONTEXT.md`](../../CONTEXT.md).
 
 ## Explicitly out of scope for now
 
-Multiple users or sharing; meal planning, shopping lists across recipes (one recipe's own list is
-in, #66), nutrition; a native mobile app; variants of variants; automatic detection of sub-recipes
+Multiple users or sharing; meal planning (shopping lists, for one recipe or across several, are in:
+#66), nutrition; a native mobile app; variants of variants; automatic detection of sub-recipes
 on import. Don't build these unless asked.

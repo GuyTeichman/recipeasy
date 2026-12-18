@@ -4,9 +4,17 @@ The list is worked out in the domain (`domain.shopping`) from the same resolved,
 recipe view, and each total is shown with the view's own rules (`recipe_view.line_amount`): rounding,
 the chosen units, eggs count first, and the kitchen region's translation. A part that cannot be
 summed is shown beside the totals as the view would show its line.
+
+POST /api/shopping-list makes one list for several recipes and variants, each scaled on its own, summed
+by the same rules (`domain.shopping.combined_shopping_list`), each total with every recipe's share. It is a
+read sent as a POST: each chosen recipe is a small record with optional fields (variant, factor or target
+yield), which repeated query parameters could only carry as parallel lists that fall out of step when one
+is left out. Nothing is stored; the web app keeps the selection in its own URL.
 """
 
 import sqlite3
+from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query
@@ -16,6 +24,8 @@ from recipeasy import db
 from recipeasy.api.deps import Connection
 from recipeasy.api.errors import CONFLICT, NOT_FOUND
 from recipeasy.api.recipe_view import (
+    MAX_FACTOR,
+    MIN_FACTOR,
     Factor,
     TranslationView,
     YieldAmount,
@@ -30,8 +40,17 @@ from recipeasy.domain.display import DisplayNote, DisplayPreference
 from recipeasy.domain.errors import NotFoundError
 from recipeasy.domain.recipe import IngredientLine, Recipe
 from recipeasy.domain.resolution import ResolvedTree, resolve
-from recipeasy.domain.scaling import ScalingError, scale_resolved
-from recipeasy.domain.shopping import Amounts, Excluded, ShoppingPart, SubRecipeProblem, Total, shopping_list
+from recipeasy.domain.scaling import ScaledTree, ScalingError, scale_resolved
+from recipeasy.domain.shopping import (
+    Amounts,
+    Excluded,
+    Share,
+    ShoppingPart,
+    SubRecipeProblem,
+    Total,
+    combined_shopping_list,
+    shopping_list,
+)
 from recipeasy.domain.translation import region_tag
 from recipeasy.domain.variant import Variant, VariantStatus
 from recipeasy.repositories import catalogue as catalogue_repo
@@ -190,6 +209,179 @@ def get_variant_shopping_list(
         return _build(conn, recipe, variant, factor, yield_amount, yield_unit, units)
 
 
+# --- one list across several recipes --------------------------------------------------------------------
+
+combined_router = APIRouter(prefix='/api/shopping-list', tags=['recipes'])
+
+# The most recipes one list takes: a week's menu with room to spare, and a bound on the work one request asks for.
+MAX_CHOSEN = 30
+
+
+class ChosenRecipe(BaseModel):
+    """A recipe, or one of its variants, on a list across several, scaled on its own."""
+
+    recipe_id: Id
+    variant_id: Id | None = Field(default=None, description='One of its variants to list instead; null for the recipe')
+    factor: float | None = Field(default=None, ge=MIN_FACTOR, le=MAX_FACTOR, allow_inf_nan=False)
+    yield_amount: float | None = Field(
+        default=None, gt=0, allow_inf_nan=False, description='A target yield, instead of a factor'
+    )
+    yield_unit: str | None = Field(default=None, description="Default: the recipe's own yield unit")
+
+
+class CombinedShoppingListIn(BaseModel):
+    """The recipes to shop for, each with its own scale, and the units to show the amounts in."""
+
+    recipes: list[ChosenRecipe] = Field(min_length=1, max_length=MAX_CHOSEN)
+    units: DisplayPreference = DisplayPreference.METRIC_WEIGHT
+
+
+class ShoppingSourceView(BaseModel):
+    """A chosen recipe as listed: what it is, and the scale it was listed at."""
+
+    recipe_id: Id
+    title: str
+    variant: ShoppingVariantRef | None = Field(description='The variant listed; null for the recipe itself')
+    factor: float
+    yield_quantity: float | None = Field(description='Scaled; with `yield_unit`, what a target yield is scaled from')
+    yield_unit: str | None
+    yield_text: str | None = Field(description="What the scaled recipe makes ('24 cookies'); null if none")
+
+
+class SourcedPartView(ShoppingPartView):
+    """A line that could not be added to a total, and the chosen recipe it is under."""
+
+    source: int = Field(description='Its chosen recipe: an index into `sources`')
+
+
+class SourcedAmountsView(BaseModel):
+    """What an ingredient comes to across every chosen recipe: its totals, and the lines that could not be summed."""
+
+    totals: list[ShoppingTotalView]
+    others: list[SourcedPartView] = Field(description='Lines that could not be summed, listed beside the totals')
+
+
+class ShareView(BaseModel):
+    """One chosen recipe's share of an ingredient: its totals alone, summed by the same rules."""
+
+    source: int = Field(description='The chosen recipe: an index into `sources`')
+    required: list[ShoppingTotalView]
+    optional: list[ShoppingTotalView]
+
+
+class CombinedShoppingItemView(BaseModel):
+    """One ingredient on a list across several recipes."""
+
+    ingredient_id: Id
+    name: str
+    required: SourcedAmountsView
+    optional: SourcedAmountsView = Field(
+        description='Optional lines, and every line under an optional sub-recipe: summed apart, never in `required`'
+    )
+    by_source: list[ShareView] = Field(
+        description='Each chosen recipe with a part of it, in the order chosen: where the totals come from. A share '
+        'with no totals has only lines that could not be summed (in `others`)'
+    )
+
+
+class SourcedFlagView(FlaggedSubRecipeView):
+    """A sub-recipe the list cannot fully account for, and the chosen recipe it is under."""
+
+    source: int = Field(description='Its chosen recipe: an index into `sources`')
+
+
+class CombinedShoppingListView(BaseModel):
+    """One shopping list for several recipes, each scaled on its own, its amounts in `units`."""
+
+    units: DisplayPreference
+    sources: list[ShoppingSourceView] = Field(description='The chosen recipes, in the order asked for')
+    items: list[CombinedShoppingItemView] = Field(description='Alphabetical by name')
+    flagged: list[SourcedFlagView]
+    needs_review: list[NeedsReviewView] = Field(
+        description='Every variant in any chosen tree with stale operations, each once, worked out live: those '
+        'operations are skipped, so the list may not be what the cook meant'
+    )
+
+
+@combined_router.post('', responses=NOT_FOUND | CONFLICT)
+def get_combined_shopping_list(conn: Connection, body: CombinedShoppingListIn) -> CombinedShoppingListView:
+    """One shopping list for several recipes and variants, each scaled by its own factor or target yield.
+
+    A read, sent as a body because each recipe has several optional fields. Each ingredient is summed across them
+    all by the one-recipe list's rules, with each recipe's share. The same recipe may be chosen more than once. 404
+    if a recipe, or a variant of that recipe, is not found; 422 at the entry for a bad scale; 409 as for one recipe.
+    """
+    with db.read_snapshot(conn):
+        chosen: list[_Chosen] = []
+        sources: list[ShoppingSourceView] = []
+        for index, wanted in enumerate(body.recipes):
+            recipe = recipe_repo.get_recipe(conn, wanted.recipe_id)
+            variant = (
+                None
+                if wanted.variant_id is None
+                else variant_repo.get_variant(conn, wanted.variant_id, base_recipe_id=wanted.recipe_id)
+            )
+            scaled = _scaled(
+                conn, recipe, variant, wanted.factor, wanted.yield_amount, wanted.yield_unit, ('body', 'recipes', index)
+            )
+            chosen.append(scaled)
+            sources.append(
+                ShoppingSourceView(
+                    recipe_id=recipe.id,
+                    title=recipe.title,
+                    variant=_variant_ref(variant),
+                    factor=scaled.factor,
+                    yield_quantity=scaled.tree.recipe.yield_quantity,
+                    yield_unit=scaled.tree.recipe.yield_unit,
+                    yield_text=yield_text_of(scaled.tree.recipe),
+                )
+            )
+        ingredient = _ingredients(conn)
+        found = combined_shopping_list([c.tree for c in chosen], ingredient)
+        kitchen = settings_repo.kitchen_region(conn)
+        units = body.units
+
+        def amounts(of: Amounts, food: Ingredient | None) -> SourcedAmountsView:
+            return SourcedAmountsView(
+                totals=[_total_view(total, units, food, kitchen) for total in of.totals],
+                others=[
+                    SourcedPartView(**_part_view(part, units, food).model_dump(), source=part.source)
+                    for part in of.parts
+                    if part.excluded is not None
+                ],
+            )
+
+        def share(of: Share, food: Ingredient | None) -> ShareView:
+            return ShareView(
+                source=of.source,
+                required=[_total_view(total, units, food, kitchen) for total in of.required.totals],
+                optional=[_total_view(total, units, food, kitchen) for total in of.optional.totals],
+            )
+
+        items = []
+        for item in found.items:
+            food = ingredient(item.ingredient_id)
+            items.append(
+                CombinedShoppingItemView(
+                    ingredient_id=item.ingredient_id,
+                    name=item.name,
+                    required=amounts(item.required, food),
+                    optional=amounts(item.optional, food),
+                    by_source=[share(s, food) for s in item.by_source],
+                )
+            )
+        return CombinedShoppingListView(
+            units=units,
+            sources=sources,
+            items=items,
+            flagged=[
+                SourcedFlagView(line_id=f.line_id, title=f.title, problem=f.problem, source=f.source)
+                for f in found.flagged
+            ],
+            needs_review=_needs_review(conn, [c.resolved for c in chosen]),
+        )
+
+
 def _build(
     conn: sqlite3.Connection,
     recipe: Recipe,
@@ -199,25 +391,9 @@ def _build(
     yield_unit: str | None,
     units: DisplayPreference,
 ) -> ShoppingListView:
-    # A patch cannot change the yield, so the base's yield gives the factor for a variant too (as in the view).
-    top_factor = scale_factor(recipe, factor, yield_amount, yield_unit, catalogue_repo.leavening_ingredient_ids(conn))
-    try:
-        resolved = resolve(recipe, variant, resolution_repo.library(conn))
-        leaveners = catalogue_repo.leavening_ingredient_ids(conn)
-        tree = scale_resolved(resolved, top_factor, leavening_ingredient_ids=leaveners)
-    except ScalingError as error:
-        raise HTTPException(status_code=409, detail=str(error)) from error
-    ingredients: dict[str, Ingredient | None] = {}
-
-    def ingredient(ingredient_id: str) -> Ingredient | None:
-        if ingredient_id not in ingredients:
-            try:
-                ingredients[ingredient_id] = catalogue_repo.get_ingredient(conn, ingredient_id)
-            except NotFoundError:
-                ingredients[ingredient_id] = None
-        return ingredients[ingredient_id]
-
-    found = shopping_list(tree, ingredient)
+    chosen = _scaled(conn, recipe, variant, factor, yield_amount, yield_unit)
+    ingredient = _ingredients(conn)
+    found = shopping_list(chosen.tree, ingredient)
     kitchen = settings_repo.kitchen_region(conn)
 
     def amounts(of: Amounts, food: Ingredient | None) -> ShoppingAmountsView:
@@ -229,14 +405,12 @@ def _build(
     return ShoppingListView(
         id=recipe.id,
         title=recipe.title,
-        variant=None
-        if variant is None
-        else ShoppingVariantRef(id=variant.id, name=variant.name, status=variant.status),
-        factor=top_factor,
+        variant=_variant_ref(variant),
+        factor=chosen.factor,
         units=units,
-        yield_quantity=tree.recipe.yield_quantity,
-        yield_unit=tree.recipe.yield_unit,
-        yield_text=yield_text_of(tree.recipe),
+        yield_quantity=chosen.tree.recipe.yield_quantity,
+        yield_unit=chosen.tree.recipe.yield_unit,
+        yield_text=yield_text_of(chosen.tree.recipe),
         items=[
             ShoppingItemView(
                 ingredient_id=item.ingredient_id,
@@ -246,23 +420,76 @@ def _build(
             )
             for item in found.items
         ],
-        needs_review=_needs_review(conn, resolved),
+        needs_review=_needs_review(conn, [chosen.resolved]),
         flagged=[FlaggedSubRecipeView(line_id=f.line_id, title=f.title, problem=f.problem) for f in found.flagged],
     )
 
 
-def _needs_review(conn: sqlite3.Connection, tree: ResolvedTree) -> list[NeedsReviewView]:
-    """The variants in the resolved tree with stale operations, each once, top first."""
+@dataclass(frozen=True)
+class _Chosen:
+    """A recipe or variant resolved and scaled, with the factor it was scaled by."""
+
+    factor: float
+    resolved: ResolvedTree
+    tree: ScaledTree
+
+
+def _scaled(
+    conn: sqlite3.Connection,
+    recipe: Recipe,
+    variant: Variant | None,
+    factor: float | None,
+    yield_amount: float | None,
+    yield_unit: str | None,
+    at: tuple[str | int, ...] = ('query',),
+) -> _Chosen:
+    """Resolve and scale a recipe or variant as the recipe view does; 422 at `at` for a bad scale, 409 as the view."""
+    leaveners = catalogue_repo.leavening_ingredient_ids(conn)
+    # A patch cannot change the yield, so the base's yield gives the factor for a variant too (as in the view).
+    top_factor = scale_factor(recipe, factor, yield_amount, yield_unit, leaveners, at)
+    try:
+        resolved = resolve(recipe, variant, resolution_repo.library(conn))
+        tree = scale_resolved(resolved, top_factor, leavening_ingredient_ids=leaveners)
+    except ScalingError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    return _Chosen(top_factor, resolved, tree)
+
+
+def _ingredients(conn: sqlite3.Connection) -> Callable[[str], Ingredient | None]:
+    """Look an ingredient up by id, each once; None for one that is gone."""
+    found: dict[str, Ingredient | None] = {}
+
+    def ingredient(ingredient_id: str) -> Ingredient | None:
+        if ingredient_id not in found:
+            try:
+                found[ingredient_id] = catalogue_repo.get_ingredient(conn, ingredient_id)
+            except NotFoundError:
+                found[ingredient_id] = None
+        return found[ingredient_id]
+
+    return ingredient
+
+
+def _variant_ref(variant: Variant | None) -> ShoppingVariantRef | None:
+    return None if variant is None else ShoppingVariantRef(id=variant.id, name=variant.name, status=variant.status)
+
+
+def _needs_review(conn: sqlite3.Connection, trees: list[ResolvedTree]) -> list[NeedsReviewView]:
+    """The variants in the resolved trees with stale operations, each once, in tree order and top first."""
     found: dict[str, NeedsReviewView] = {}
-    nodes = [tree]
-    while nodes:
-        node = nodes.pop(0)
-        if node.variant_id is not None and node.stale and node.variant_id not in found:
-            name = variant_repo.get_variant(conn, node.variant_id).name
-            found[node.variant_id] = NeedsReviewView(
-                variant_id=node.variant_id, variant_name=name, recipe_id=node.recipe.id, recipe_title=node.recipe.title
-            )
-        nodes.extend(node.sub_recipes)
+    for tree in trees:
+        nodes = [tree]
+        while nodes:
+            node = nodes.pop(0)
+            if node.variant_id is not None and node.stale and node.variant_id not in found:
+                name = variant_repo.get_variant(conn, node.variant_id).name
+                found[node.variant_id] = NeedsReviewView(
+                    variant_id=node.variant_id,
+                    variant_name=name,
+                    recipe_id=node.recipe.id,
+                    recipe_title=node.recipe.title,
+                )
+            nodes.extend(node.sub_recipes)
     return list(found.values())
 
 

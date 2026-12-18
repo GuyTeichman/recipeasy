@@ -15,6 +15,7 @@ export function Layout() {
           </NavLink>
           <NavLink to="/search">Search</NavLink>
           <NavLink to="/ingredients">Ingredients</NavLink>
+          <NavLink to="/shopping-list">Shopping</NavLink>
         </nav>
         <Link to="/settings" className="app-settings">
           Settings

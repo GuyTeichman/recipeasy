@@ -44,6 +44,7 @@ import {
   UNIT_LABELS,
 } from '../recipe/format';
 import { scaleFromParams, scaleToParams, scaleToQuery } from '../recipe/scale';
+import { addPath } from '../shopping/selection';
 import { useUnitPreference } from '../recipe/useUnitPreference';
 import { useWakeLock } from '../recipe/useWakeLock';
 
@@ -173,6 +174,14 @@ export function RecipeViewPage() {
           {/* At the scale shown: the list reads the same ?factor or ?yield. */}
           <Link to={shoppingPath} className="button-link">
             Shopping list
+          </Link>
+          {/* Onto the list across several recipes, at the scale shown, keeping what is on it already. */}
+          <Link
+            to={addPath({ recipeId: recipe.id, variantId: asVariant?.variant.id ?? null, scale })}
+            state={{ title }}
+            className="button-link"
+          >
+            Add to shopping list
           </Link>
           <Link to={editPath} className="button-link">
             {asVariant ? 'Edit variant' : 'Edit'}

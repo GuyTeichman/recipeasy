@@ -19,6 +19,7 @@ from recipeasy.domain.shopping import (
     FlaggedSubRecipe,
     ShoppingList,
     SubRecipeProblem,
+    combined_shopping_list,
     shopping_list,
 )
 from recipeasy.domain.variant import Variant
@@ -531,3 +532,174 @@ def test_counts_weighed_the_same_everywhere_stay_one_count_across_regions():
     (total,) = item(found, 'Garlic').required.totals
     assert total.amount == approx(15)
     assert total.entered == Entered(unit='clove', item_size=ItemSize.EACH, region=None, amount=approx(3))
+
+
+# --- across several recipes ---------------------------------------------------------------------------
+
+# Ids for the recipes the cake is shopped with.
+COOKIES, DIP, V_COOKIES = uid(150), uid(151), uid(152)
+C_FLOUR, C_BUTTER, C_EGG, D_TOMATOES = uid(153), uid(154), uid(155), uid(156)
+
+
+def cookies() -> Recipe:
+    return Recipe(
+        id=COOKIES,
+        title='Cookies',
+        yield_quantity=12,
+        yield_unit='cookies',
+        region='us',
+        lines=(
+            line(C_FLOUR, 0, 100, 'g', FLOUR, 100),
+            line(C_BUTTER, 1, 50, 'g', BUTTER, 50),
+            line(C_EGG, 2, 1, None, EGG, 50),  # 1 US large egg of 50 g
+        ),
+    )
+
+
+def dip() -> Recipe:
+    return Recipe(
+        id=DIP,
+        title='Dip',
+        yield_quantity=1,
+        yield_unit='bowl',
+        lines=(line(D_TOMATOES, 0, 400, 'g', TOMATOES, 400),),
+    )
+
+
+def vegan_cookies() -> Variant:
+    return Variant(
+        id=V_COOKIES,
+        base_recipe_id=COOKIES,
+        name='Vegan',
+        operations=(
+            ReplaceLine.model_validate({'op': 'replace_line', 'line_id': C_BUTTER, 'line': body(40, 'ml', OIL)}),
+        ),
+    )
+
+
+def shop_many(*chosen: tuple[Recipe, float, Variant | None]) -> ShoppingList:
+    """Resolve, scale and list each chosen recipe, then merge them, as the endpoint does."""
+    recipes = (cookies(), dip(), glaze(), as_needed(), empty(), eu_cream(), pantry())
+    found = {r.id: r for r in (sponge(), buttercream(), cake(), *recipes)}
+    variants = {v.id: v for v in (vegan_sponge(), vegan_cake(), vegan_cookies())}
+    lib = Library(
+        recipe=found.get,
+        variant=variants.__getitem__,
+        ingredient=INGREDIENTS.get,
+        tags={},
+        variant_bases={v.id: v.base_recipe_id for v in variants.values()},
+    )
+    trees = [
+        scale_resolved(resolve(recipe, variant, lib), factor, leavening_ingredient_ids=())
+        for recipe, factor, variant in chosen
+    ]
+    return combined_shopping_list(trees, INGREDIENTS.get)
+
+
+def shares(found: ShoppingList, name: str) -> list[tuple[int, list[tuple[str, float]]]]:
+    """Each chosen recipe's required totals of an ingredient, by its place in the selection."""
+    return [
+        (share.source, [(t.unit, t.amount) for t in share.required.totals]) for share in item(found, name).by_source
+    ]
+
+
+def test_two_recipes_sharing_butter_at_different_scales():
+    found = shop_many((cake(), 1.5, None), (cookies(), 2.0, None))
+    # Butter: the cake x1.5 needs 562.5 g (worked out above); the cookies x2 need 2 x 50 g = 100 g. 662.5 g.
+    assert grams(found, 'Butter') == approx(662.5)
+    assert shares(found, 'Butter') == [(0, [('g', approx(562.5))]), (1, [('g', approx(100))])]
+    # Flour: 3 x 120 g = 360 g, and 2 x 100 g = 200 g: 560 g.
+    assert grams(found, 'Flour') == approx(560)
+    # Eggs: 6 US large from the cake and 2 x 1 = 2 from the cookies, all one size and region: 8 large, 400 g.
+    (eggs,) = item(found, 'Egg').required.totals
+    assert eggs.amount == approx(400)
+    assert eggs.entered == Entered(unit=None, item_size=ItemSize.L, region='us', amount=approx(8))
+    # Icing sugar is the cake's alone: 1.5 x 300 g, one share.
+    assert shares(found, 'Icing sugar') == [(0, [('g', approx(450))])]
+    # Every part says which chosen recipe it came from, and still which (sub-)recipe it is in.
+    parts = item(found, 'Butter').required.parts
+    assert [(p.source, p.recipe_title) for p in parts] == [
+        (0, 'Sponge'),
+        (0, 'Buttercream'),
+        (0, 'Layer cake'),
+        (1, 'Cookies'),
+    ]
+    assert found.flagged == ()
+
+
+def test_the_same_recipe_added_twice_is_summed_and_kept_apart_in_the_shares():
+    found = shop_many((cookies(), 1.0, None), (cookies(), 0.5, None))
+    # Butter: 50 g + 0.5 x 50 g = 25 g: 75 g. Flour: 100 g + 50 g = 150 g.
+    assert grams(found, 'Butter') == approx(75)
+    assert shares(found, 'Butter') == [(0, [('g', approx(50))]), (1, [('g', approx(25))])]
+    assert grams(found, 'Flour') == approx(150)
+    # Eggs: 1 + 0.5 = 1.5 large US eggs, 75 g.
+    (eggs,) = item(found, 'Egg').required.totals
+    assert eggs.amount == approx(75)
+    assert eggs.entered == Entered(unit=None, item_size=ItemSize.L, region='us', amount=approx(1.5))
+
+
+def test_a_variant_and_its_base_together():
+    found = shop_many((cookies(), 1.0, None), (cookies(), 2.0, vegan_cookies()))
+    # The vegan cookies swap the butter for 40 ml oil: butter is the base's alone, 50 g.
+    assert grams(found, 'Butter') == approx(50)
+    assert shares(found, 'Butter') == [(0, [('g', approx(50))])]
+    # Oil: 2 x 40 ml = 80 ml, the variant's alone, kept in millilitres.
+    assert shares(found, 'Sunflower oil') == [(1, [('ml', approx(80))])]
+    # Flour from both: 100 g + 2 x 100 g = 300 g. Eggs: 1 + 2 = 3 large US, 150 g.
+    assert grams(found, 'Flour') == approx(300)
+    assert shares(found, 'Flour') == [(0, [('g', approx(100))]), (1, [('g', approx(200))])]
+    (eggs,) = item(found, 'Egg').required.totals
+    assert eggs.entered == Entered(unit=None, item_size=ItemSize.L, region='us', amount=approx(3))
+
+
+def test_parts_that_cannot_be_converted_stay_beside_the_total_across_recipes():
+    found = shop_many((pantry(), 1.0, None), (cake(), 1.0, None), (dip(), 1.0, None))
+    # Butter: the tart's 100 g + its glaze's 2 tbsp (29.5735295625 ml x 0.911 = 26.9414854314375 g), joined by
+    # the density: 126.9414854314375 g; the cake's 2 x 100 + 150 + 25 = 375 g. 501.9414854314375 g.
+    (butter,) = item(found, 'Butter').required.totals
+    assert (butter.unit, butter.amount) == ('g', approx(501.9414854314375))
+    assert shares(found, 'Butter') == [(0, [('g', approx(126.9414854314375))]), (1, [('g', approx(375))])]
+    # Milk has no density: the glaze's 50 g stay grams; the tart's 100 ml and the buttercream's 2 tbsp
+    # (29.5735295625 ml) are 129.5735295625 ml, a second total, never one guessed.
+    totals = item(found, 'Milk').required.totals
+    assert [(t.unit, t.amount) for t in totals] == [('g', approx(50)), ('ml', approx(129.5735295625))]
+    assert shares(found, 'Milk') == [
+        (0, [('g', approx(50)), ('ml', approx(100))]),
+        (1, [('ml', approx(29.5735295625))]),
+    ]
+    # Eggs: the tart's range "2-3" at its high end (3, 150 g) and the cake's 2 x 2 = 4 (200 g): up to 7 large, 350 g.
+    (eggs,) = item(found, 'Egg').required.totals
+    assert eggs.amount == approx(350)
+    assert eggs.has_range
+    assert eggs.entered == Entered(unit=None, item_size=ItemSize.L, region='us', amount=approx(7))
+    # Only the tart's share holds the range.
+    assert [t.has_range for share in item(found, 'Egg').by_source for t in share.required.totals] == [True, False]
+    # The custard's egg (no region, so no grams) is listed beside the total, from the tart.
+    assert [(p.source, p.excluded) for p in item(found, 'Egg').required.parts if p.excluded] == [
+        (0, Excluded.NO_WEIGHT)
+    ]
+    # Tomatoes: the dip's 400 g is summed; the tart's "2 cans" (free text) is listed beside it, as written.
+    assert shares(found, 'Tinned tomatoes') == [(0, []), (2, [('g', approx(400))])]
+    (tomatoes,) = item(found, 'Tinned tomatoes').required.totals
+    assert tomatoes.amount == approx(400)
+    assert excluded(found, 'Tinned tomatoes') == [(Excluded.UNKNOWN_UNIT, approx(1 * 2))]
+    # Optional hazelnuts stay their own total: the tart's 50 g, out of the required 20 g.
+    hazelnuts = item(found, 'Hazelnuts')
+    assert [(t.unit, t.amount) for t in hazelnuts.required.totals] == [('g', approx(20))]
+    assert [(t.unit, t.amount) for t in hazelnuts.optional.totals] == [('g', approx(50))]
+    # The tart's flagged sub-recipes say they are the tart's (the first chosen).
+    assert found.flagged == (
+        FlaggedSubRecipe(uid(107), 'Candied hazelnuts', SubRecipeProblem.AMOUNT_UNKNOWN, source=0),
+        FlaggedSubRecipe(uid(108), 'Mystery sauce', SubRecipeProblem.NO_LINES, source=0),
+    )
+
+
+def test_a_flag_names_the_chosen_recipe_it_is_under():
+    found = shop_many((dip(), 1.0, None), (pantry(), 1.0, None))
+    assert [(f.title, f.source) for f in found.flagged] == [('Candied hazelnuts', 1), ('Mystery sauce', 1)]
+
+
+def test_one_recipe_has_one_share():
+    found = shop(cake(), 1.5)
+    assert shares(found, 'Butter') == [(0, [('g', approx(562.5))])]

@@ -1,0 +1,133 @@
+import { Link } from 'react-router';
+import {
+  DisplayPreference,
+  type NeedsReviewView,
+  type ShoppingAmountsView,
+  type SourcedAmountsView,
+} from '../api/generated/recipeasy.schemas';
+import { NOTE_LABELS, UNIT_LABELS } from '../recipe/format';
+import { excludedLabel, needsReviewTitle, partText, totalText, untranslatedText } from './format';
+import type { CopyState } from './useCopy';
+
+// The pieces both shopping lists share: one recipe's (/recipes/:id/shopping-list) and several's (/shopping-list).
+
+/** "Copy as text" and "Print". */
+export function CopyAndPrint({ onCopy }: { onCopy: () => void }) {
+  return (
+    <span className="shopping-actions">
+      <button type="button" className="button-link" onClick={onCopy}>
+        Copy as text
+      </button>
+      <button type="button" className="button-link" onClick={() => window.print()}>
+        Print
+      </button>
+    </span>
+  );
+}
+
+/** What became of the last copy. */
+export function CopyStatus({ copy }: { copy: CopyState }) {
+  if (copy === 'idle') return null;
+  return (
+    <p role="status" className={copy === 'failed' ? 'inline-error no-print' : 'muted no-print'}>
+      {copy === 'copied' ? 'Copied.' : 'Could not copy: select the list and copy it instead.'}
+    </p>
+  );
+}
+
+/** The units to show the amounts in. */
+export function UnitsControl({
+  units,
+  onChange,
+}: {
+  units: DisplayPreference;
+  onChange: (units: DisplayPreference) => void;
+}) {
+  return (
+    <fieldset className="units-control">
+      <legend>Units</legend>
+      <div className="segmented">
+        {Object.values(DisplayPreference).map((preference) => (
+          <label key={preference}>
+            <input
+              type="radio"
+              name="units"
+              value={preference}
+              checked={units === preference}
+              onChange={() => onChange(preference)}
+            />
+            {UNIT_LABELS[preference]}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+/** Every variant in the tree whose changes no longer all apply, each linked to its editor. */
+export function NeedsReviewAlert({ stale }: { stale: NeedsReviewView[] }) {
+  if (stale.length === 0) return null;
+  return (
+    <div role="alert" className="inline-error">
+      {stale.map((one) => (
+        <p key={one.variant_id}>
+          {needsReviewTitle(one)} needs review: some of its changes no longer apply, so this list
+          may not be what you meant.{' '}
+          <Link to={`/recipes/${one.recipe_id}/variants/${one.variant_id}/edit`}>
+            Fix {needsReviewTitle(one)}
+          </Link>
+        </p>
+      ))}
+    </div>
+  );
+}
+
+type Part = (ShoppingAmountsView | SourcedAmountsView)['others'][number];
+
+/**
+ * An item's totals, then the lines not added up beside them, each saying where it is from (`where`,
+ * by default the recipe it is in) and why; `shares` says where the totals come from.
+ */
+export function ShoppingAmounts({
+  amounts,
+  optional = false,
+  where = (part) => part.recipe_title,
+  shares = '',
+}: {
+  amounts: ShoppingAmountsView | SourcedAmountsView;
+  optional?: boolean;
+  where?: (part: Part) => string;
+  shares?: string;
+}) {
+  return (
+    <div className={optional ? 'shopping-amounts optional' : 'shopping-amounts'}>
+      {optional && <span className="optional">Optional: </span>}
+      {amounts.totals.map((total, index) => {
+        const original = untranslatedText(total);
+        return (
+          <span key={index}>
+            {index > 0 && ' + '}
+            <span className="amount" title={original ? `Recipe says: ${original}` : undefined}>
+              {totalText(total)}
+            </span>
+            {total.note && <span className="line-note"> {NOTE_LABELS[total.note]}</span>}
+          </span>
+        );
+      })}
+      {shares && <span className="shopping-shares">{shares}</span>}
+      {amounts.others.length > 0 && (
+        <ul className="shopping-others" aria-label="Not added up">
+          {amounts.others.map((part, index) => (
+            <li key={index}>
+              {amounts.totals.length > 0 && '+ '}
+              <span className="amount">{partText(part)}</span>{' '}
+              <span className="muted">
+                ({where(part)}: {excludedLabel(part)})
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}

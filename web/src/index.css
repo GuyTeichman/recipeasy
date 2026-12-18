@@ -2023,8 +2023,112 @@ h3 {
   list-style: none;
 }
 
+/* ---- shopping list across several recipes ---- */
+
+.chosen-list,
+.add-recipe {
+  flex: 1 1 100%;
+}
+
+.chosen-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--card);
+}
+
+.chosen-recipe {
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.chosen-recipe:last-child {
+  border-bottom: none;
+}
+
+.chosen-head {
+  display: flex;
+  gap: 0.5rem;
+  align-items: baseline;
+  justify-content: space-between;
+  font-weight: 600;
+}
+
+.chosen-head .button-link {
+  font-weight: normal;
+}
+
+.chosen-settings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+  align-items: baseline;
+  font-size: 0.9375rem;
+}
+
+.chosen-variant {
+  display: inline-flex;
+  gap: 0.375rem;
+  align-items: baseline;
+}
+
+.chosen-variant select {
+  min-height: 2.75rem; /* a comfortable touch target */
+}
+
+.chosen-scale summary {
+  padding: 0.625rem 0;
+  cursor: pointer;
+}
+
+/* Open, the scale control takes the row's whole width. */
+.chosen-scale[open] {
+  flex-basis: 100%;
+}
+
+.add-recipe {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: end;
+}
+
+.add-recipe label {
+  display: flex;
+  flex: 1 1 14rem;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.add-recipe select,
+.add-recipe button {
+  min-height: 2.75rem;
+}
+
+.add-recipe .field-hint {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+/* Where a total comes from: "Sample cake 375 g, Sample cookies 100 g". */
+.shopping-shares {
+  display: block;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.print-only {
+  display: none;
+}
+
 /* A shopping list goes on paper as the list itself: no header, navigation or controls. */
 @media print {
+  .print-only {
+    display: block;
+  }
+
   .app-header,
   .shopping-list .recipe-nav,
   .shopping-list .controls,
