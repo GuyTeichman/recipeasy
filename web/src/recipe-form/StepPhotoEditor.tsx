@@ -214,7 +214,7 @@ export function StepPhotoEditor({
         <p className="muted hint">A step can have up to {MAX_STEP_PHOTOS} photos.</p>
       )}
       {/* Always mounted: a live region added together with its text is often not announced. */}
-      <p role="status" className="photo-status">
+      <p role="status" className="live-status">
         {busy !== null ? STATUS[busy] : savingCaptions > 0 ? 'Saving the caption…' : ''}
       </p>
       {error !== null && (

@@ -28,7 +28,7 @@ from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 
-from recipeasy import photos
+from recipeasy import locks, photos
 
 IMPORTS_DIR = 'imports'
 MAX_PDF_BYTES = 20 * 1024 * 1024
@@ -173,7 +173,8 @@ def remove(data_dir: Path, stored: str) -> None:
         log.warning('not deleting %r: not a stored import path', stored)
         return
     try:
-        (Path(data_dir) / stored).unlink(missing_ok=True)
+        # Queued, not done, while a backup copies the files its database copy refers to.
+        locks.remove_file(Path(data_dir) / stored)
     except OSError:
         # Called after the database commit, so the request has succeeded; the file is only an orphan, which
         # the next start-up's sweep removes.
@@ -200,19 +201,20 @@ def sweep(data_dir: Path, referenced: Collection[str], *, grace_s: float = SWEEP
         return []
     cutoff = time.time() - grace_s
     removed = []
-    for path in folder.iterdir():
-        stored = f'{IMPORTS_DIR}/{path.name}'
-        orphan = is_stored_path(stored) and stored not in referenced
-        if not (orphan or _TEMP_NAME.fullmatch(path.name)):
-            continue
-        try:
-            if not path.is_file() or path.stat().st_mtime > cutoff:
+    with locks.hold():  # never while a backup copies the files
+        for path in folder.iterdir():
+            stored = f'{IMPORTS_DIR}/{path.name}'
+            orphan = is_stored_path(stored) and stored not in referenced
+            if not (orphan or _TEMP_NAME.fullmatch(path.name)):
                 continue
-            path.unlink()
-        except OSError:
-            log.warning('could not sweep %s', stored, exc_info=True)
-            continue
-        removed.append(stored)
+            try:
+                if not path.is_file() or path.stat().st_mtime > cutoff:
+                    continue
+                path.unlink()
+            except OSError:
+                log.warning('could not sweep %s', stored, exc_info=True)
+                continue
+            removed.append(stored)
     if removed:
         log.info('swept %d orphaned import original(s)', len(removed))
     return removed

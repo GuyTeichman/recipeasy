@@ -25,6 +25,8 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 
+from recipeasy import locks
+
 try:
     from PIL import ImageCms
 except ImportError:  # Pillow built without LittleCMS: profiles are dropped and pixels kept as they are
@@ -107,6 +109,35 @@ def prepare(data: bytes, *, max_edge: int = MAX_EDGE) -> PreparedPhoto:
     return PreparedPhoto(buffer.getvalue(), extension, media_type)
 
 
+def check(data: bytes, *, max_bytes: int = MAX_PHOTO_BYTES) -> PreparedPhoto:
+    """Check a photo read back from an export and return it to store as it is, its bytes unchanged.
+
+    The same signature and size checks an upload passes, its pixel count read from the header; it is not
+    re-encoded, because it was stored by `prepare` (an export holds photos as the app wrote them). `max_bytes`
+    bounds the file: re-encoding can leave a stored photo larger than its upload was. Raises as `prepare` does.
+    """
+    if len(data) > max_bytes:
+        raise ImageTooLargeError(f'the file is larger than {max_bytes // (1024 * 1024)} MiB')
+    fmt = sniff(data)
+    if fmt is None:
+        raise UnsupportedImageError('the file is not a JPEG, PNG or WebP image')
+    try:
+        with Image.open(io.BytesIO(data), formats=[fmt]) as image:
+            width, height = image.size
+            if width * height <= MAX_PIXELS[fmt]:
+                image.load()  # the whole image decodes: a damaged or truncated body is refused, not stored
+    except Image.DecompressionBombError as exc:
+        raise ImageTooLargeError(f'the image has more than {MAX_PIXELS[fmt]:,} pixels') from exc
+    except Exception as exc:  # untrusted bytes: any failure to read the header means the same
+        raise UnsupportedImageError('the file is not a readable JPEG, PNG or WebP image') from exc
+    if width * height > MAX_PIXELS[fmt]:
+        raise ImageTooLargeError(
+            f'the image is {width} × {height} = {width * height:,} pixels; the limit is {MAX_PIXELS[fmt]:,}'
+        )
+    extension, media_type = _FORMATS[fmt]
+    return PreparedPhoto(data, extension, media_type)
+
+
 def sniff(data: bytes) -> str | None:
     """The format the file's signature names, or None."""
     if data.startswith(b'\xff\xd8\xff'):
@@ -180,9 +211,14 @@ def save(data_dir: Path, photo: PreparedPhoto) -> str:
     return f'{PHOTOS_DIR}/{name}'
 
 
+def is_stored_path(stored: str) -> bool:
+    """Whether `stored` is a name `save` would write."""
+    return _STORED_NAME.fullmatch(stored) is not None
+
+
 def locate(data_dir: Path, stored: str) -> Path | None:
     """The file of a stored photo path, or None if it is not one `save` would write or the file is gone."""
-    if not _STORED_NAME.fullmatch(stored):
+    if not is_stored_path(stored):
         return None
     path = Path(data_dir) / stored
     return path if path.is_file() else None
@@ -194,7 +230,8 @@ def remove(data_dir: Path, stored: str) -> None:
         log.warning('not deleting %r: not a stored photo path', stored)
         return
     try:
-        (Path(data_dir) / stored).unlink(missing_ok=True)
+        # Queued, not done, while a backup copies the files its database copy refers to.
+        locks.remove_file(Path(data_dir) / stored)
     except OSError:
         # Called after the database commit, so the request has succeeded; an undeletable file (open
         # elsewhere on Windows, say) is only an orphan on disk, not a reason to report failure.
@@ -218,19 +255,20 @@ def sweep(data_dir: Path, referenced: Collection[str], *, grace_s: float = SWEEP
         return []
     cutoff = time.time() - grace_s
     removed = []
-    for path in folder.iterdir():
-        stored = f'{PHOTOS_DIR}/{path.name}'
-        orphan = _STORED_NAME.fullmatch(stored) is not None and stored not in referenced
-        if not (orphan or _TEMP_NAME.fullmatch(path.name)):
-            continue
-        try:
-            if not path.is_file() or path.stat().st_mtime > cutoff:
+    with locks.hold():  # never while a backup copies the files
+        for path in folder.iterdir():
+            stored = f'{PHOTOS_DIR}/{path.name}'
+            orphan = _STORED_NAME.fullmatch(stored) is not None and stored not in referenced
+            if not (orphan or _TEMP_NAME.fullmatch(path.name)):
                 continue
-            path.unlink()
-        except OSError:
-            log.warning('could not sweep %s', stored, exc_info=True)
-            continue
-        removed.append(stored)
+            try:
+                if not path.is_file() or path.stat().st_mtime > cutoff:
+                    continue
+                path.unlink()
+            except OSError:
+                log.warning('could not sweep %s', stored, exc_info=True)
+                continue
+            removed.append(stored)
     if removed:
         log.info('swept %d orphaned photo file(s)', len(removed))
     return removed

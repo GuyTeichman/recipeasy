@@ -31,6 +31,7 @@ from recipeasy.api.recipes import Id
 from recipeasy.domain.catalogue import Ingredient, Region, RegionKey
 from recipeasy.domain.display import DisplayNote, DisplayPreference, display_free_text, display_line
 from recipeasy.domain.errors import NotFoundError
+from recipeasy.domain.inflection import counted_name
 from recipeasy.domain.recipe import IngredientLine, Recipe
 from recipeasy.domain.resolution import ResolvedTree, resolve
 from recipeasy.domain.scaling import ScalingError, scale_resolved
@@ -330,7 +331,7 @@ def _total_view(
     line = _total_line(total, None if ingredient is None else ingredient.id)
     # A count is weighed in the region its parts share; grams and volumes have none.
     region = None if total.entered is None else total.entered.region
-    text, note, weight_text = line_amount(line, units, ingredient, region)
+    text, note, weight_text, _count = line_amount(line, units, ingredient, region)
     assert text is not None  # a total always has an amount
     translated = total.kitchen if units is DisplayPreference.METRIC_WEIGHT else None
     return ShoppingTotalView(
@@ -340,11 +341,13 @@ def _total_view(
         note=note,
         region_tag=None if ingredient is None else region_tag(line, ingredient, region, kitchen),
         translation=None
-        if translated is None
+        if translated is None or ingredient is None
         else TranslationView(
             count=translated.count,
             count_text=count_text(translated.count),
             item_size=translated.size.value,
+            # Named for its own count, as a line's translation is (#124): '1½ eggs', '½ egg'.
+            display_name=counted_name(ingredient.name, ingredient.plural_name, translated.count),
             # The summed grams: beside the count of a total shown count first, else the amount itself.
             weight_text=weight_text or text,
         ),
@@ -426,7 +429,7 @@ def _plural(word: str) -> str:
 
 def _part_view(part: ShoppingPart, units: DisplayPreference, ingredient: Ingredient | None) -> ShoppingPartView:
     assert part.excluded is not None
-    text, note, weight_text = line_amount(part.line, units, ingredient, part.region)
+    text, note, weight_text, _count = line_amount(part.line, units, ingredient, part.region)
     return ShoppingPartView(
         text=text,
         weight_text=weight_text,

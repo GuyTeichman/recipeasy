@@ -9,7 +9,7 @@ from recipeasy.domain.catalogue import REGIONS, Region
 # the other's functions only at call time, so either may be imported first.
 from recipeasy.repositories import resolved
 
-__all__ = ['kitchen_region', 'kitniyot', 'set_kitchen_region', 'set_kitniyot']
+__all__ = ['kitchen_region', 'kitniyot', 'restore_settings', 'set_kitchen_region', 'set_kitniyot']
 
 _KITNIYOT = 'kitniyot'
 _KITCHEN_REGION = 'kitchen_region'
@@ -57,3 +57,14 @@ def set_kitchen_region(conn: sqlite3.Connection, region: Region | None) -> None:
                 'INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value',
                 (_KITCHEN_REGION, region),
             )
+
+
+def restore_settings(conn: sqlite3.Connection, *, kitniyot: bool, kitchen_region: Region | None) -> None:
+    """Store every setting from an export (#49), in the caller's transaction; resolved rows are not rebuilt."""
+    if kitchen_region is not None and kitchen_region not in REGIONS:
+        raise ValueError(f'unknown region {kitchen_region!r}: use one of {sorted(REGIONS)}, or None')
+    with db.transaction(conn):
+        conn.execute('DELETE FROM setting WHERE key IN (?, ?)', (_KITNIYOT, _KITCHEN_REGION))
+        conn.execute('INSERT INTO setting (key, value) VALUES (?, ?)', (_KITNIYOT, 'on' if kitniyot else 'off'))
+        if kitchen_region is not None:
+            conn.execute('INSERT INTO setting (key, value) VALUES (?, ?)', (_KITCHEN_REGION, kitchen_region))
