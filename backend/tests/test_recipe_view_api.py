@@ -266,7 +266,7 @@ def test_no_yield_gives_no_yield_text(client):
         {'yield_amount': 24001},  # factor 1000.04: above the limit
         {'yield_amount': 0.01},  # factor 1/2400: below the limit
         {'yield_amount': 5e-324},  # the factor underflows to 0
-        {'units': 'us_customary'},  # imperial is a preference since #169; this is not,
+        {'units': 'us_customary'},  # imperial is a preference since #169; this is not
     ],
 )
 def test_invalid_parameters_are_422(client, biscuits, params):

@@ -253,3 +253,8 @@ def test_count_first_gives_the_weight_in_ounces():
     found = display_count_first(line(3, None, '3'), weight_per_item=50.0, preference=IMPERIAL)
     assert found is not None
     assert (found.count.text, found.weight.text) == ('3', '5.3 oz')
+
+
+def test_a_range_below_the_smallest_ounce_step_says_no_more_than_it():
+    # 1-3 g, no density: 0.035 oz -> "<0.1", 0.106 oz -> 0.1. Not "<0.1–0.1 oz": as display_line collapses it.
+    assert imperial(line(3, 'g', '1-3'), WEIGH) == ('0.1 oz', None, None)

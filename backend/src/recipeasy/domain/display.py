@@ -491,7 +491,7 @@ def _each_end(
     low = show(low_end * unit.factor)
     if low is None:
         return None
-    if low.text == high.text:
+    if low.text == high.text or (low.less_than and low.amount == high.amount):  # "<0.1–0.1 oz" says "0.1 oz"
         return DisplayRange(low=low, high=high, text=high.text)
     low_number, low_label = low.text.split(' ', 1)
     high_number, high_label = high.text.split(' ', 1)
@@ -522,7 +522,8 @@ def _spoon(millilitres: float | None) -> DisplayQuantity | None:
 def _ounces(grams: float | None) -> DisplayQuantity | None:
     """Grams as ounces to 0.1 (half up), "8.8 oz"; from 16 oz as pounds and ounces, "2 lb 3.3 oz"; None for None.
 
-    A tenth of an ounce (2.8 g) is what an imperial kitchen scale reads. A nonzero amount below it is "<0.1 oz".
+    A tenth of an ounce (2.8 g) is what an imperial kitchen scale reads. A nonzero amount that rounds to 0 (under
+    0.05 oz) is "<0.1 oz".
     """
     if grams is None:
         return None

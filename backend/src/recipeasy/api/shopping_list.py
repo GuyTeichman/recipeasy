@@ -638,7 +638,9 @@ def _count_view(
         ingredient_id=None if ingredient is None else ingredient.id,
     )
     # No weight per item is passed: some part has none, so any grams would be only part of the count.
-    shown = display_line(line, units, weight_unknown=total.weight_unknown)
+    # In Metric or Imperial a count with no weight is as Metric shows it: as entered, with the note saying why.
+    preference = DisplayPreference.METRIC_WEIGHT if units in BAKER_UNITS else units
+    shown = display_line(line, preference, weight_unknown=total.weight_unknown)
     assert shown is not None  # a count always has an amount
     return ShoppingTotalView(
         text=shown.text,
