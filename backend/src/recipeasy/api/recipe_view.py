@@ -54,6 +54,10 @@ MAX_FACTOR = 1000.0
 MIN_FACTOR = 1 / MAX_FACTOR
 
 
+BAKER_UNITS = frozenset({DisplayPreference.METRIC_WEIGHT, DisplayPreference.IMPERIAL})
+"""The units shown as a baker measures (`display_measured`): Metric (metric weight) and Imperial."""
+
+
 class TranslationView(BaseModel):
     """A line in the cook's own eggs: show '≈ 3 medium eggs (150 g)', the original on hover or tap."""
 
@@ -64,7 +68,7 @@ class TranslationView(BaseModel):
     count_text: str = Field(description="The count as read: '3', '1½', '1.8'")
     item_size: Literal['each', 's', 'm', 'l', 'xl']
     display_name: str = Field(description="The ingredient's name for this count ('eggs' after 3, 'egg' after 1)")
-    weight_text: str = Field(description="The recipe's own grams, to show in brackets ('150 g')")
+    weight_text: str = Field(description="The recipe's own weight, to show in brackets ('150 g'; in imperial '5.3 oz')")
 
 
 class LineView(BaseModel):
@@ -77,9 +81,10 @@ class LineView(BaseModel):
         "it ('3' of '3 large eggs'); null if unmeasured"
     )
     weight_text: str | None = Field(
-        description='In metric weight, the grams to show in brackets after the name: of a line shown count first '
-        "(an ingredient measured as a count, entered as a count: '3 large eggs (150 g)', `text` then holding the "
-        "count), or of a small amount shown as a spoon ('¾ tsp baking powder (3 g)'). Null for any other line"
+        description='In metric weight or imperial, the weight to show in brackets after the name: of a line shown '
+        "count first (an ingredient measured as a count, entered as a count: '3 large eggs (150 g)', in imperial "
+        "'(5.3 oz)', `text` then holding the count), or in metric weight of a small amount shown as a spoon ('¾ tsp "
+        "baking powder (3 g)'; imperial shows the spoon alone). Null for any other line"
     )
     quantity_text: str | None = Field(description="As typed; shown for an unmeasured line ('a pinch')")
     name: str | None = Field(description='The ingredient as the catalogue names it, or the sub-recipe title')
@@ -98,7 +103,8 @@ class LineView(BaseModel):
         "show it after the size ('2 extra large (US) Egg'). Null for grams, the kitchen's own eggs, or no kitchen"
     )
     translation: TranslationView | None = Field(
-        description="Under metric weight with a kitchen region set: the line as the kitchen's own items, to show "
+        description="Under metric weight or imperial with a kitchen region set: the line as the kitchen's own items, "
+        'to show '
         'instead of `text` (the original, then shown on hover or tap). Null when it stays as entered'
     )
     flags: list[FlagReason]
@@ -467,9 +473,9 @@ class LineAmount:
 
     text: str | None  # None when unmeasured
     note: DisplayNote | None = None  # why it is not in the chosen units, or lost its range
-    weight_text: str | None = None  # its grams, in brackets after the name: of a count shown first, or of a spoon
+    weight_text: str | None = None  # its weight, after the name: of a count shown first, or (metric) of a spoon
     count: float | None = None  # the count the name follows, when it follows the amount directly
-    small: bool = False  # in metric weight, under 1 tbsp: shown as a spoon where one fits
+    small: bool = False  # in metric weight or imperial, under 1 tbsp: shown as a spoon where one fits
 
 
 def _amount(
@@ -486,18 +492,24 @@ def _amount(
     The amount is None if unmeasured. The count is set only when the name follows the amount directly
     (`name_follows_count`) and `named` says the name will follow: the amount is then the number alone.
     `region` is the region of the recipe the line is in: a sub-recipe's lines are weighed in its own.
-    In metric weight it is shown as a baker measures it (`display_measured`): poured, weighed, or a small amount
-    as a spoon with its grams beside it, unless `spoons` is False.
+    In metric weight and imperial it is shown as a baker measures it (`display_measured`): poured, weighed, or a
+    small amount as a spoon (in metric with its grams beside it), unless `spoons` is False.
     """
     density = ingredient.density_g_per_ml if ingredient is not None else None
     weight = ingredient.weight_per_item(line.item_size, region) if ingredient is not None else None
     unknown = ingredient.unknown_weight_reason(line.item_size, region) if ingredient is not None else None
     grams, small = None, False
     try:
-        if units is DisplayPreference.METRIC_WEIGHT:
+        if units in BAKER_UNITS:
             measured_as = ingredient.measured_as if ingredient is not None else MeasuredAs.WEIGH
             measured = display_measured(
-                line, measured_as, density=density, weight_per_item=weight, weight_unknown=unknown, spoons=spoons
+                line,
+                measured_as,
+                density=density,
+                weight_per_item=weight,
+                weight_unknown=unknown,
+                spoons=spoons,
+                preference=units,
             )
             shown = None if measured is None else measured.shown
             if measured is not None:
@@ -525,9 +537,11 @@ def line_amount(
     *,
     spoons: bool = True,
 ) -> LineAmount:
-    """A line's amount as `_amount` gives it, or count first with its grams (eggs, in metric weight)."""
-    if units is DisplayPreference.METRIC_WEIGHT and ingredient is not None and ingredient.display_as_count:
-        count_first = display_count_first(line, weight_per_item=ingredient.weight_per_item(line.item_size, region))
+    """A line's amount as `_amount` gives it, or count first with its weight (eggs, in metric weight or imperial)."""
+    if units in BAKER_UNITS and ingredient is not None and ingredient.display_as_count:
+        count_first = display_count_first(
+            line, weight_per_item=ingredient.weight_per_item(line.item_size, region), preference=units
+        )
         if count_first is not None:
             count, weight = count_first.count, count_first.weight.text
             named = name_follows_count(count, ingredient.name)
@@ -592,8 +606,8 @@ def translation_view(
     text: str | None,
     weight_text: str | None,
 ) -> TranslationView | None:
-    """The line in the kitchen's own eggs, under metric weight only; its grams are those already shown."""
-    if units is not DisplayPreference.METRIC_WEIGHT or ingredient is None:
+    """The line in the kitchen's own eggs, under metric weight or imperial; its weight is the one already shown."""
+    if units not in BAKER_UNITS or ingredient is None:
         return None
     found = translate_line(line, ingredient, region, kitchen)
     # The recipe's grams: beside the count of a counted line, or the amount itself of a line in grams.
