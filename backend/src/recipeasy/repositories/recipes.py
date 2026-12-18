@@ -12,7 +12,7 @@ import json
 import math
 import sqlite3
 import uuid
-from collections.abc import Callable, Collection, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import NamedTuple
 
@@ -801,6 +801,68 @@ def ensure_tag(conn: sqlite3.Connection, name: str, kind: str) -> Tag:
         tag_id = _tag_id(conn, Tag(str(uuid.uuid4()), name, kind))
         row = conn.execute('SELECT id, name, kind FROM tag WHERE id = ?', (tag_id,)).fetchone()
     return Tag(row['id'], row['name'], row['kind'])
+
+
+# ---- restoring an export (#49) ----
+
+
+def restore_tags(conn: sqlite3.Connection, tags: Iterable[Tag]) -> None:
+    """Store manual tags from an export with their ids; the caller checked their name keys are distinct."""
+    conn.executemany(
+        'INSERT INTO tag (id, name, name_key, kind) VALUES (?, ?, ?, ?)',
+        [(tag.id, tag.name, name_key(tag.name), tag.kind) for tag in tags],
+    )
+
+
+def restore_recipes(
+    conn: sqlite3.Connection, recipes: Sequence[Recipe], *, step_photo_created: Mapping[str, str] | None = None
+) -> None:
+    """Store recipes from an export with their ids, timestamps, photo paths and step photos, as one transaction.
+
+    Every recipe row goes in first, so a line can name any of them as a sub-recipe; then each recipe's lines,
+    steps, step inputs and tags are written as a save writes them, sub-recipe multiples stored as 'x' and
+    normalised quantities worked out again from the catalogue. The caller has checked each recipe as a save
+    does (`validate_recipe`) and the references and cycles across the whole export. Lines are stored without
+    their sub-recipe variant, which need not exist yet: `restore_line_variants` sets them once the variants
+    do. Resolved rows are not rebuilt. `step_photo_created` gives step photos' timestamps by id; one not in it is
+    stamped now.
+    """
+    created = step_photo_created or {}
+    with db.transaction(conn):
+        columns = ', '.join(_WRITABLE)
+        conn.executemany(
+            f'INSERT INTO recipe (id, {columns}, photo, created_at, updated_at) '
+            f'VALUES (?, {", ".join("?" * len(_WRITABLE))}, ?, ?, ?)',
+            [
+                (recipe.id, *_recipe_values(recipe), recipe.photo, recipe.created_at, recipe.updated_at)
+                for recipe in recipes
+            ],
+        )
+        for recipe in recipes:
+            lines = tuple(replace(line, sub_recipe_variant_id=None) for line in recipe.lines)
+            _write_contents(conn, _with_multiples_normalised(conn, replace(recipe, lines=lines)))
+            conn.executemany(
+                'INSERT INTO step_photo (id, step_id, position, path, caption, created_at) '
+                "VALUES (?, ?, ?, ?, ?, coalesce(?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')))",
+                [
+                    (photo.id, step.id, position, photo.path, _caption(photo.caption), created.get(photo.id))
+                    for step in recipe.steps
+                    for position, photo in enumerate(step.photos)
+                ],
+            )
+
+
+def restore_line_variants(conn: sqlite3.Connection, recipes: Iterable[Recipe]) -> None:
+    """Set the sub-recipe variant of each restored line that has one; call it once the variants are stored."""
+    conn.executemany(
+        'UPDATE ingredient_line SET sub_recipe_variant_id = ? WHERE id = ?',
+        [
+            (line.sub_recipe_variant_id, line.id)
+            for recipe in recipes
+            for line in recipe.lines
+            if line.sub_recipe_variant_id is not None
+        ],
+    )
 
 
 # ---- writing ----

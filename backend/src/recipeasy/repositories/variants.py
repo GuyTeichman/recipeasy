@@ -110,6 +110,37 @@ def create_variant(conn: sqlite3.Connection, variant: Variant) -> Variant:
         return get_variant(conn, variant.id)
 
 
+def restore_variant(
+    conn: sqlite3.Connection,
+    variant: Variant,
+    *,
+    format_version: int = FORMAT_VERSION,
+    operations: list | None = None,
+) -> None:
+    """Store a variant from an export with its id and timestamps, in the caller's transaction (#49).
+
+    Its operations are written in the current format, unless `operations` gives the stored form to keep (with its
+    `format_version`): a patch this Recipeasy cannot read is kept as it was, for a newer version to read. The
+    caller has checked the patch as a save would. Its status is stored as 'ok': the caller works it out once every
+    variant is stored (`variant_review.recheck_variant_ids`). Resolved rows are not rebuilt.
+    """
+    stored = operations if operations is not None else dump_operations(variant.operations)
+    conn.execute(
+        'INSERT INTO variant (id, base_recipe_id, name, name_key, format_version, operations, status, created_at, '
+        "updated_at) VALUES (?, ?, ?, ?, ?, ?, 'ok', ?, ?)",
+        (
+            variant.id,
+            variant.base_recipe_id,
+            variant.name,
+            name_key(variant.name),
+            format_version,
+            json.dumps(stored),
+            variant.created_at,
+            variant.updated_at,
+        ),
+    )
+
+
 def update_variant(conn: sqlite3.Connection, variant: Variant) -> Variant:
     """Replace a stored variant's name and operations; return it as stored. Its base never changes.
 

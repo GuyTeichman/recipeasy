@@ -44,7 +44,6 @@ export function itemSizeLabel(size: LineViewItemSize): string | null {
 export const FLAG_LABELS: Record<FlagReason, string> = {
   fractional_count: 'Not a whole number: round as you see fit',
   leavening: 'Leavening does not scale evenly: check the amount',
-  unknown_unit: 'Not scaled: the unit is free text',
   unreadable_range: 'Range could not be read: showing the most you will need',
   tin_size: 'Check the tin size for the new amount',
   step_needs_review: 'Check times, heat and any amounts in this step',

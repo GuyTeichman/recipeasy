@@ -107,9 +107,11 @@ def test_unscaled_view_shows_lines_as_entered_with_no_flags(client, biscuits):
     assert body['units'] == 'as_entered'
     assert body['title'] == 'Lemon-thyme biscuits'
     assert body['yield_text'] == '24 biscuits'
-    # 250 g; ½ cup; 2 eggs; 1 tsp; 'a pinch' is unmeasured (null); 2-3 tbsp both ends; 2 sprigs is
-    # a free-text unit, shown as typed.
-    assert texts(body) == ['250 g', '½ cup', '2 eggs', '1 tsp', None, '2–3 tbsp', '2 sprigs']
+    # 250 g; ½ cup; 2 eggs, typed with the unit `egg`, which the name says instead ("2 duck eggs", not "2 eggs Duck
+    # egg", #124); 1 tsp; 'a pinch' is unmeasured (null); 2-3 tbsp both ends; 2 sprigs is a free-text unit, shown
+    # as typed.
+    assert texts(body) == ['250 g', '½ cup', '2', '1 tsp', None, '2–3 tbsp', '2 sprigs']
+    assert body['lines'][2]['display_name'] == 'duck eggs'
     assert [line['name'] for line in body['lines']] == [
         'Spelt flour',
         'Cultured butter',
@@ -144,9 +146,9 @@ def test_factor_scales_lines_and_flags_what_does_not_scale_cleanly(client, biscu
     assert body['factor'] == 1.5
     assert body['yield_text'] == '36 biscuits'  # 24 x 1.5
     # 375 g; 0.75 cup = ¾ cup; 3 eggs (whole: no flag); 1½ tsp; pinch; 3-4.5 tbsp -> "3–4½ tbsp";
-    # sprigs are free text: not scaled, flagged.
-    assert texts(body) == ['375 g', '¾ cup', '3 eggs', '1½ tsp', None, '3–4½ tbsp', '2 sprigs']
-    assert [line['flags'] for line in body['lines']] == [[], [], [], ['leavening'], [], [], ['unknown_unit']]
+    # sprigs are free text, scaled as a count: 2 x 1.5 = 3 sprigs, whole, so no flag.
+    assert texts(body) == ['375 g', '¾ cup', '3', '1½ tsp', None, '3–4½ tbsp', '3 sprigs']
+    assert [line['flags'] for line in body['lines']] == [[], [], [], ['leavening'], [], [], []]
     assert [step['flags'] for step in body['steps']] == [['step_needs_review'], ['step_needs_review']]
     assert body['flags'] == ['tin_size']
     assert body['tin_size'] == '2 flat trays'  # never rewritten
@@ -156,9 +158,12 @@ def test_fractional_egg_count_is_flagged(client, biscuits):
     body = view(client, biscuits['id'], factor=1.25, units='as_entered')
 
     # 2 x 1.25 = 2.5 eggs; 2-3 tbsp x 1.25 = 2.5-3.75 tbsp, and ¾ is a spoon size.
-    assert body['lines'][2]['text'] == '2½ eggs'
+    assert (body['lines'][2]['text'], body['lines'][2]['display_name']) == ('2½', 'duck eggs')
     assert body['lines'][2]['flags'] == ['fractional_count']
     assert body['lines'][5]['text'] == '2½–3¾ tbsp'
+    # 2 sprigs x 1.25 = 2.5 sprigs: a free-text unit is a count, so half a sprig is flagged too.
+    assert body['lines'][6]['text'] == '2½ sprigs'
+    assert body['lines'][6]['flags'] == ['fractional_count']
     assert body['yield_text'] == '30 biscuits'  # 24 x 1.25
 
 
@@ -204,7 +209,7 @@ def test_metric_volume_scaled(client, biscuits):
 
     # 375 g / 0.53 g/ml = 707.5 ml -> 708 ml. Eggs stay counts under metric volume.
     assert body['lines'][0]['text'] == '708 ml'
-    assert body['lines'][2]['text'] == '3 eggs'
+    assert (body['lines'][2]['text'], body['lines'][2]['display_name']) == ('3', 'duck eggs')
 
 
 def test_sub_recipe_line_is_named_by_the_sub_recipe(client, biscuits):
@@ -369,7 +374,7 @@ def test_sub_recipe_lines_carry_the_sub_recipe_at_its_share(client, layer_cake):
     assert made['tin_size'] == '20 cm round'
     assert made['flags'] == ['tin_size']
     # 200 g x 2; 3 eggs x 2; 1 tsp x 2 (leavening, flagged); ½ cup x 2 = 1 cup; 50 g of brown butter x 2.
-    assert [line['text'] for line in made['lines']] == ['400 g', '6 eggs', '2 tsp', '1 cup', '100 g']
+    assert [line['text'] for line in made['lines']] == ['400 g', '6', '2 tsp', '1 cup', '100 g']
     assert [line['flags'] for line in made['lines']] == [[], [], ['leavening'], [], []]
     assert [line['name'] for line in made['lines']][:2] == ['Hazelnut flour', 'Hen egg']
     assert [step['text'] for step in made['steps']] == ['Whisk and bake.']
@@ -411,7 +416,7 @@ def test_scaling_passes_down_and_flags_an_as_needed_sub_recipe(client, layer_cak
     made = sponge_line['sub_recipe']
     assert made['factor'] == 3  # 2 x 1.5
     assert made['yield_text'] == '2.7 kg'  # 900 g x 3
-    assert [line['text'] for line in made['lines']] == ['600 g', '9 eggs', '3 tsp', '1½ cups', '150 g']
+    assert [line['text'] for line in made['lines']] == ['600 g', '9', '3 tsp', '1½ cups', '150 g']
     assert made['lines'][4]['sub_recipe']['factor'] == 1.5  # 3 x (50 / 100)
     assert made['lines'][4]['sub_recipe']['lines'][0]['text'] == '180 g'  # 120 g x 1.5
     cream = cream_line['sub_recipe']
@@ -510,7 +515,7 @@ def test_target_yield_passes_its_factor_down(client, layer_cake):
     made = body['lines'][0]['sub_recipe']
     assert (made['factor'], made['factor_text'], made['yield_text']) == (1.5, '1.5\u00d7', '1.35 kg')  # 900 g x 1.5
     # 200 g x 1.5; 3 eggs x 1.5 = 4.5 (flagged); 1 tsp x 1.5 (leavening); ½ cup x 1.5 = ¾ cup; 50 g x 1.5.
-    assert [line['text'] for line in made['lines']] == ['300 g', '4\u00bd eggs', '1\u00bd tsp', '\u00be cup', '75 g']
+    assert [line['text'] for line in made['lines']] == ['300 g', '4\u00bd', '1\u00bd tsp', '\u00be cup', '75 g']
     assert [line['flags'] for line in made['lines']] == [[], ['fractional_count'], ['leavening'], [], []]
     browned = made['lines'][4]['sub_recipe']
     assert (browned['factor'], browned['lines'][0]['text']) == (0.75, '90 g')  # 1.5 x 50/100; 120 g x 0.75

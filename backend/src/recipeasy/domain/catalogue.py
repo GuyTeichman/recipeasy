@@ -87,6 +87,8 @@ class Ingredient:
     # Bought by the piece (eggs): under metric weight a line entered as a count is shown count first,
     # "3 large eggs (150 g)". Display only; grams, scaling and totals do not change.
     display_as_count: bool = False
+    # The plural a counted line shows ("loaves of bread"), as stored; None reads it by rule (domain.inflection).
+    plural_name: str | None = None
 
     # Equal by value, but deliberately unhashable: the read-only mappings below are not hashable,
     # and an ingredient is identified by `id` wherever a key is needed.
