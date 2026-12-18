@@ -28,7 +28,9 @@ the server picks, and the rows that referred to it are rewritten to that name.
   with `--data-dir` to name a data dir other than the configured one.
 
 An import is a **restore, not a merge**: the target must hold no recipe, variant, tag or import job (409
-otherwise). A fresh install qualifies, though it holds the seeded catalogue: the export's catalogue replaces it.
+otherwise, before the file is read). A fresh install qualifies, though it holds the seeded catalogue. **The
+export's catalogue and settings replace the target's**, including any ingredient added or edited, and any setting
+changed, before the import.
 Everything is checked before anything is written, and a refused import changes nothing.
 
 ## What is not in it
@@ -117,9 +119,9 @@ as `null` (or `false`, `[]`, `{}` for the fields that default to those).
 | `description` | string \| null | |
 | `yield_quantity`, `yield_unit` | number > 0, string \| both null | What it makes ("1" "kg"). |
 | `yield_label` | string \| null | A yield in words, instead of a quantity. |
-| `servings_low`, `servings_high` | whole numbers \| null | "Serves 8", or 8 to 10. |
+| `servings_low`, `servings_high` | 1–10 000 \| null | "Serves 8", or 8 to 10. |
 | `measured_weight_g` | number > 0 \| null | What the whole recipe weighs. |
-| `work_time_s`, `total_time_s` | whole seconds \| null | |
+| `work_time_s`, `total_time_s` | whole seconds, at most 366 days \| null | |
 | `complexity` | 1–10 \| null | |
 | `tin_size` | string \| null | |
 | `region` | `"us"` \| `"eu"` \| null | Where the text comes from, which says what its item sizes mean; null when unknown. |
@@ -139,7 +141,7 @@ as `null` (or `false`, `[]`, `{}` for the fields that default to those).
 | `id` | uuid | Patches and step inputs point at it. |
 | `position` | integer | Its place: 0, 1, 2, … in list order. |
 | `group_label` | string \| null | "For the filling". |
-| `quantity_text` | string \| null | As typed ("1½", "2-3", "a pinch"). |
+| `quantity_text` | string \| null | As typed ("1½", "2-3", "a pinch"), at most 200 characters. |
 | `quantity` | number > 0 \| null | For a range, its high end; null when unmeasured. |
 | `unit` | string \| null | A unit name, or free text. `"x"` on a sub-recipe line is a multiple of that recipe ("2" × pound cake). |
 | `item_size` | `each` `s` `m` `l` `xl` \| null | For a counted ingredient. |
@@ -157,10 +159,10 @@ as `null` (or `false`, `[]`, `{}` for the fields that default to those).
 | `id` | uuid | |
 | `position` | integer | 0, 1, 2, … in list order. |
 | `text` | string | |
-| `duration_s` | whole seconds \| null | |
+| `duration_s` | whole seconds, at most 366 days \| null | |
 | `temperature`, `temperature_unit` | number, `"C"` \| `"F"` \| both null | |
 | `inputs` | list | What the step uses: `{line_id}` (a line of this recipe) or `{from_step_id}` (an earlier step's output), each with `portion_kind` and `portion_value`. A portion is `"fraction"` (above 0, at most 1: "half the sugar") or `"amount"` (in the line's own unit); both null for the whole. |
-| `photos` | list | `{id, position, path, caption}`, at most 6, in order. `path` is an entry of `files`. |
+| `photos` | list | `{id, position, path, caption, created_at}`, at most 6, in order. `path` is an entry of `files`; `caption` at most 300 characters; `created_at` left out reads as the time of the import. |
 
 ### `variants[]`
 
@@ -218,18 +220,25 @@ export's catalogue replaces the target's, which would otherwise lose the seed). 
 holds one frozen export per format version, made from invented recipes and never edited; every build imports each
 and checks explicit values, so forgetting fails CI. A new format version adds its own fixture.
 
+**The rule for save rules.** An import checks each recipe and patch with the rules a save uses today, not the ones in
+force when it was exported. So a change that tightens a save rule, or changes what makes two names the same (the
+name key), must keep data that was valid before importing: keep it as the app keeps such data in the database
+(marked for review, as an unreadable patch is, or left as it is, as a line whose amount no longer converts is), or
+add an upgrade step. Add a case to the fixture's library for the rule, so CI checks it.
+
 ## What an import checks
 
 The file is untrusted (CLAUDE.md rule 8). Before anything is written:
 
-- The upload is at most 2 GiB and a zip of at most 200 000 entries. `recipeasy.json` is read with a 64 MiB cap and
+- The upload is at most 2 GiB and a zip of at most 200 000 entries, whose directory is at most 32 MiB. `recipeasy.json` is read with a 64 MiB cap and
   each photo with its declared size as the cap (at most 32 MiB), so a zip bomb stops at the cap. A photo's size and
   SHA-256 must match `files`, and it must be a JPEG, PNG or WebP image within the upload's pixel limits, of the type
   its name says. Its bytes are stored as exported, not re-encoded.
 - The document must be this format, of a version the app reads, with every field of the right type, every id a
   lowercase uuid used once, every reference resolving inside the document, no two names sharing a name key where the
   catalogue forbids it, and no recipe or variant containing itself.
-- Each recipe passes the rules a save checks, and each patch's line bodies the rules a variant save checks.
+- Each recipe passes the rules a save checks, within the bounds a save enforces (times, servings, quantity text,
+  captions), and each patch's line bodies the rules a variant save checks. A photo must decode whole.
 
 An error is a 422 naming its place in the document: `recipes.3.lines.2.ingredient_id: names no ingredient in the
 export`. A library that is not empty is a 409, and a file over a limit a 413.

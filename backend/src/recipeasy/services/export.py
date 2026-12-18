@@ -106,6 +106,7 @@ def export_to_data_dir(conn: sqlite3.Connection, data_dir: Path) -> Path:
 
     The caller deletes it once sent; `sweep` deletes one left behind.
     """
+    sweep(data_dir)  # an abandoned download is cleared here too, not only at start-up
     name = f'recipeasy-export-{datetime.now(UTC).strftime("%Y-%m-%d")}-{uuid.uuid4().hex}.zip'
     path = Path(data_dir) / EXPORTS_DIR / name
     write_export(conn, data_dir, path)
@@ -162,9 +163,15 @@ def _document(conn: sqlite3.Connection) -> dict[str, Any]:
 
 
 def _write(conn: sqlite3.Connection, data_dir: Path, file: BinaryIO) -> ExportSummary:
-    with db.read_snapshot(conn):  # the data and its Markdown, as of one moment
-        document = _document(conn)
-        markdown = markdown_files(conn)
+    # One snapshot for the data, its Markdown and the photo copy: a photo replaced meanwhile is still the one the
+    # rows name, and the Markdown describes the same library as recipeasy.json.
+    with db.read_snapshot(conn):
+        return _write_snapshot(conn, data_dir, file)
+
+
+def _write_snapshot(conn: sqlite3.Connection, data_dir: Path, file: BinaryIO) -> ExportSummary:
+    document = _document(conn)
+    markdown = markdown_files(conn)
     paths = sorted(
         {r['photo'] for r in document['recipes'] if r['photo'] is not None}
         | {p['path'] for r in document['recipes'] for s in r['steps'] for p in s['photos']}
@@ -317,9 +324,18 @@ def _recipes(conn: sqlite3.Connection) -> list[dict[str, Any]]:
             source | {'portion_kind': row['portion_kind'], 'portion_value': row['portion_value']}
         )
     step_photos: dict[str, list[dict[str, Any]]] = {}
-    for row in conn.execute('SELECT id, step_id, position, path, caption FROM step_photo ORDER BY step_id, position'):
+    rows = conn.execute(
+        'SELECT id, step_id, position, path, caption, created_at FROM step_photo ORDER BY step_id, position'
+    )
+    for row in rows:
         step_photos.setdefault(row['step_id'], []).append(
-            {'id': row['id'], 'position': row['position'], 'path': row['path'], 'caption': row['caption']}
+            {
+                'id': row['id'],
+                'position': row['position'],
+                'path': row['path'],
+                'caption': row['caption'],
+                'created_at': row['created_at'],
+            }
         )
     steps: dict[str, list[dict[str, Any]]] = {}
     for row in conn.execute('SELECT * FROM step ORDER BY recipe_id, position'):

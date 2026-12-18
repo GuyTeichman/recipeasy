@@ -50,6 +50,9 @@ from recipeasy.repositories import catalogue, recipes, resolved, settings, varia
 MAX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024
 # Far past any library (one entry per photo), but it bounds the zip's central directory, which is read whole.
 MAX_ENTRIES = 200_000
+# What ZipFile reads whole into memory before any entry can be counted: bounded too, since it parses the directory
+# by its size, whatever count the end record gives. 200 000 entries of an export's names take under 30 MiB.
+MAX_DIRECTORY_BYTES = 32 * 1024 * 1024
 
 SeedCatchUp = Callable[[sqlite3.Connection], None]
 SEED_CATCH_UP: Sequence[tuple[int, SeedCatchUp]] = ()
@@ -86,22 +89,29 @@ def import_library(conn: sqlite3.Connection, data_dir: Path, file: BinaryIO) -> 
     InvalidFieldError for an unreadable or invalid export, LibraryNotEmptyError (a ConflictError) for a library
     with recipes, ImportTooLargeError past the size limits.
     """
+    require_empty(conn)  # cheap, before the file is read at all; checked again inside the write
     archive = _open(file)
-    with archive:
-        document = export_format.validate(_read_json(archive))
-        plan = _Plan.of(document)
-        require_empty(conn)  # cheap, before any photo is read; checked again inside the write
-        saved: dict[str, str] = {}
-        try:
-            for name, declared in sorted(document.files.items()):
-                saved[name] = _store_photo(archive, data_dir, name, declared)
-            with db.transaction(conn):
-                require_empty(conn)
-                plan.write(conn, saved)
-        except BaseException:
-            for stored in saved.values():
-                photos.remove(data_dir, stored)  # rolled back, or never written: nothing refers to them
-            raise
+    try:
+        with archive:
+            entries = _index(archive)
+            document = export_format.validate(_read_json(archive, entries))
+            plan = _Plan.of(document)
+            saved: dict[str, str] = {}
+            try:
+                for name, declared in sorted(document.files.items()):
+                    saved[name] = _store_photo(archive, entries, data_dir, name, declared)
+                with db.transaction(conn):
+                    require_empty(conn)
+                    plan.write(conn, saved)
+            except BaseException:
+                for stored in saved.values():
+                    photos.remove(data_dir, stored)  # rolled back, or never written: nothing refers to them
+                raise
+    except RecursionError:
+        # JSON nested deeper than Python recurses (the parser reads deeper): no export is, wherever it sits.
+        raise InvalidFieldError(
+            ('file',), f'{export_format.JSON_NAME} nests deeper than any Recipeasy export'
+        ) from None
     return ImportCounts(
         recipes=len(document.recipes),
         variants=len(document.variants),
@@ -137,15 +147,29 @@ def _open(file: BinaryIO) -> zipfile.ZipFile:
         end = zipfile._EndRecData(file)  # the end record only; ZipFile reads the whole central directory
         if end is not None and end[zipfile._ECD_ENTRIES_TOTAL] > MAX_ENTRIES:
             raise ImportTooLargeError(f'the file lists more than {MAX_ENTRIES:,} entries; no export holds that many')
+        if end is not None and end[zipfile._ECD_SIZE] > MAX_DIRECTORY_BYTES:
+            raise ImportTooLargeError(f'the zip directory is larger than {MAX_DIRECTORY_BYTES:,} bytes')
         file.seek(0)
-        return zipfile.ZipFile(file)
+        archive = zipfile.ZipFile(file)
     except (zipfile.BadZipFile, zipfile.LargeZipFile, OSError, EOFError, ValueError) as exc:
         raise InvalidFieldError(('file',), 'the file is not a zip archive, so not a Recipeasy export') from exc
+    if len(archive.filelist) > MAX_ENTRIES:  # the end record's count is not what ZipFile reads by
+        archive.close()
+        raise ImportTooLargeError(f'the file lists more than {MAX_ENTRIES:,} entries; no export holds that many')
+    return archive
 
 
-def _entry(archive: zipfile.ZipFile, name: str) -> zipfile.ZipInfo:
+def _index(archive: zipfile.ZipFile) -> dict[str, list[zipfile.ZipInfo]]:
+    """The archive's entries by name, built once: looking each photo up in the whole list would be quadratic."""
+    entries: dict[str, list[zipfile.ZipInfo]] = {}
+    for info in archive.infolist():
+        entries.setdefault(info.filename, []).append(info)
+    return entries
+
+
+def _entry(entries: dict[str, list[zipfile.ZipInfo]], name: str) -> zipfile.ZipInfo:
     """The one entry named `name`; refused when it is missing, or listed twice (which one is meant is unclear)."""
-    found = [info for info in archive.infolist() if info.filename == name]
+    found = entries.get(name, [])
     if not found:
         raise InvalidFieldError(('file',), f'the archive has no {name}, so it is not a Recipeasy export')
     if len(found) > 1:
@@ -163,8 +187,8 @@ def _read(archive: zipfile.ZipFile, info: zipfile.ZipInfo, cap: int) -> bytes:
         raise InvalidFieldError(('file',), f'{info.filename} cannot be read from the archive: {exc}') from exc
 
 
-def _read_json(archive: zipfile.ZipFile) -> Any:
-    data = _read(archive, _entry(archive, export_format.JSON_NAME), export_format.MAX_JSON_BYTES)
+def _read_json(archive: zipfile.ZipFile, entries: dict[str, list[zipfile.ZipInfo]]) -> Any:
+    data = _read(archive, _entry(entries, export_format.JSON_NAME), export_format.MAX_JSON_BYTES)
     if len(data) > export_format.MAX_JSON_BYTES:
         raise ImportTooLargeError(f'{export_format.JSON_NAME} is larger than {export_format.MAX_JSON_BYTES:,} bytes')
     try:
@@ -178,10 +202,16 @@ def _no_constant(name: str) -> None:
     raise ValueError(f'{name} is not a JSON number')
 
 
-def _store_photo(archive: zipfile.ZipFile, data_dir: Path, name: str, declared: export_format.FileDoc) -> str:
+def _store_photo(
+    archive: zipfile.ZipFile,
+    entries: dict[str, list[zipfile.ZipInfo]],
+    data_dir: Path,
+    name: str,
+    declared: export_format.FileDoc,
+) -> str:
     """Read one listed photo, check it is what `files` declares and a real image, and store it; return its new path."""
     loc = ('files', name)
-    data = _read(archive, _entry(archive, name), declared.size)
+    data = _read(archive, _entry(entries, name), declared.size)
     if len(data) != declared.size:
         raise invalid(loc, f'the entry holds {"more" if len(data) > declared.size else "fewer"} bytes than declared')
     if hashlib.sha256(data).hexdigest() != declared.sha256:
@@ -231,7 +261,14 @@ class _Plan:
         )
         recipes.restore_tags(conn, (Tag(t.id, t.name, t.kind) for t in doc.tags))
         renamed = tuple(_renamed(recipe, photo_names) for recipe in self.recipes)
-        recipes.restore_recipes(conn, renamed)
+        photo_times = {
+            photo.id: photo.created_at
+            for recipe in doc.recipes
+            for step in recipe.steps
+            for photo in step.photos
+            if photo.created_at is not None
+        }
+        recipes.restore_recipes(conn, renamed, step_photo_created=photo_times)
         for variant, format_version, kept in self.variants:
             variants.restore_variant(conn, variant, format_version=format_version, operations=kept)
         recipes.restore_line_variants(conn, renamed)

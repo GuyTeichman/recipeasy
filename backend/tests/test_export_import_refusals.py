@@ -287,6 +287,80 @@ def test_a_zip_listing_too_many_entries_is_refused_before_reading_them(client, d
     assert 'more than 3 entries' in refused(client, data_dir, export, 413)
 
 
+def test_a_zip_whose_end_record_understates_its_entries_is_still_refused(client, data_dir, export, monkeypatch):
+    # ZipFile parses the central directory by its size, not by the count the end record gives.
+    end = export.rindex(b'PK\x05\x06')
+    lying = export[: end + 8] + (1).to_bytes(2, 'little') * 2 + export[end + 12 :]
+    monkeypatch.setattr(library_import, 'MAX_ENTRIES', 3)
+    assert 'more than 3 entries' in refused(client, data_dir, lying, 413)
+
+
+def test_a_zip_directory_past_its_byte_limit_is_refused_before_it_is_read(client, data_dir, export, monkeypatch):
+    monkeypatch.setattr(library_import, 'MAX_DIRECTORY_BYTES', 100)
+    assert 'zip directory is larger than 100 bytes' in refused(client, data_dir, export, 413)
+
+
+def test_a_library_with_recipes_is_refused_before_the_file_is_read(client, data_dir):
+    assert client.post('/api/recipes', json={'title': 'Invented toast'}).status_code == 201
+    assert refused(client, data_dir, b'not even a zip', 409).startswith('the library already holds 1 recipe(s)')
+
+
+@pytest.mark.parametrize(
+    ('path', 'value', 'message'),
+    [
+        (('servings_low',), 10_001, 'servings_low: Input should be less than or equal to 10000'),
+        (('work_time_s',), 366 * 86400 + 1, 'work_time_s: Input should be less than or equal to 31622400'),
+        (('steps', 0, 'duration_s'), 2**40, 'steps.0.duration_s: Input should be less than or equal to 31622400'),
+        (('lines', 0, 'quantity_text'), '1' * 201, 'lines.0.quantity_text: String should have at most 200 characters'),
+        (('created_at',), '\u0662\u0660\u0662\u0666-01-01T00:00:00Z', 'created_at: String should match pattern'),
+    ],
+)
+def test_a_value_past_what_a_save_allows_is_refused(client, data_dir, export, path, value, message):
+    def change(doc):
+        target = next(r for r in doc['recipes'] if r['title'] == 'Pound cake')
+        for key in path[:-1]:
+            target = target[key]
+        target[path[-1]] = value
+
+    found = refused(client, data_dir, with_document(export, change))
+    assert found.startswith('recipes.') and message in found
+
+
+@pytest.mark.parametrize('bad', [[], {}, 7])
+def test_a_patch_id_that_is_not_a_string_is_refused_not_a_crash(client, data_dir, export, bad):
+    def change(doc):
+        doc['variants'][0]['operations'].append(
+            {'op': 'add_line', 'after_line_id': None, 'line': {'id': str(uuid.uuid4()), 'sub_recipe_id': bad}}
+        )
+
+    assert refused(client, data_dir, with_document(export, change)) == (
+        'variants.0.operations.2.line.sub_recipe_id: names no recipe in the export'
+    )
+
+
+def test_json_nested_deeper_than_python_recurses_is_refused(client, data_dir, export):
+    def nest(doc):
+        # In a patch, which the document's model holds as any JSON for the patch format to read.
+        doc['variants'][0]['operations'].append(json.loads('[' * 950 + ']' * 950))
+
+    assert refused(client, data_dir, with_document(export, nest)) == (
+        'recipeasy.json nests deeper than any Recipeasy export'
+    )
+
+
+def test_a_photo_whose_body_does_not_decode_is_refused(client, data_dir, export):
+    name = photo_name(export)
+    cut = png('olive', (64, 64))[:-30]  # the signature and header intact, the image data cut short
+
+    def swap(doc):
+        doc['files'][name] = {'sha256': hashlib.sha256(cut).hexdigest(), 'size': len(cut)}
+        return {name: cut}
+
+    assert refused(client, data_dir, with_document(export, swap)) == (
+        f'files.{name}: the file is not a readable JPEG, PNG or WebP image'
+    )
+
+
 def test_an_unused_file_is_refused(client, data_dir, export):
     extra = 'photos/' + 'a' * 32 + '.png'
 

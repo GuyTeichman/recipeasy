@@ -31,6 +31,7 @@ from recipeasy.domain.catalogue import RegionKey, with_animal_derived
 from recipeasy.domain.derived_tags import FLAG_KEYS
 from recipeasy.domain.errors import InvalidFieldError
 from recipeasy.domain.names import name_key
+from recipeasy.domain.patch import Seconds, Servings
 
 __all__ = [
     'FORMAT',
@@ -69,8 +70,10 @@ PHOTO_NAME = re.compile(r'photos/[0-9a-f]{32}\.(jpg|png|webp)')
 
 _UUID = r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
 # As the database's default writes it: strftime('%Y-%m-%dT%H:%M:%fZ', 'now').
-_TIMESTAMP = r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$'
+_TIMESTAMP = r'^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?Z$'  # \d is any script's
 _INT64 = 2**63 - 1  # an SQLite INTEGER
+MAX_QUANTITY_TEXT = 200  # as the API's QuantityText: the text is read with regular expressions
+MAX_CAPTION = 300  # as the API's step photo caption
 
 
 def _not_blank(text: str) -> str:
@@ -86,6 +89,10 @@ Name = Annotated[str, AfterValidator(_not_blank)]
 Positive = Annotated[float, Field(gt=0, allow_inf_nan=False)]
 Finite = Annotated[float, Field(allow_inf_nan=False)]
 Whole = Annotated[int, Field(ge=0, le=_INT64)]
+# The bounds a save enforces (Seconds and Servings are `domain.patch`'s, which the API's match), so an import
+# stores nothing a save could not.
+QuantityText = Annotated[str, Field(max_length=MAX_QUANTITY_TEXT)]
+Caption = Annotated[str, Field(max_length=MAX_CAPTION)]
 Position = Annotated[int, Field(ge=0, le=_INT64)]
 Size = Literal['each', 's', 'm', 'l', 'xl']
 
@@ -141,7 +148,7 @@ class LineDoc(_Model):
     id: Id
     position: Position
     group_label: str | None = None
-    quantity_text: str | None = None
+    quantity_text: QuantityText | None = None
     quantity: Positive | None = None
     unit: str | None = None
     item_size: Size | None = None
@@ -174,14 +181,15 @@ class StepPhotoDoc(_Model):
     id: Id
     position: Position
     path: str
-    caption: str | None = None
+    caption: Caption | None = None
+    created_at: Timestamp | None = None  # left out: the time of the import
 
 
 class StepDoc(_Model):
     id: Id
     position: Position
     text: str
-    duration_s: Whole | None = None
+    duration_s: Seconds | None = None
     temperature: Finite | None = None
     temperature_unit: Literal['C', 'F'] | None = None
     inputs: list[StepInputDoc] = Field(default_factory=list)
@@ -195,11 +203,11 @@ class RecipeDoc(_Model):
     yield_quantity: Positive | None = None
     yield_unit: str | None = None
     yield_label: str | None = None
-    servings_low: Annotated[int, Field(gt=0, le=_INT64)] | None = None
-    servings_high: Annotated[int, Field(gt=0, le=_INT64)] | None = None
+    servings_low: Servings | None = None
+    servings_high: Servings | None = None
     measured_weight_g: Positive | None = None
-    work_time_s: Whole | None = None
-    total_time_s: Whole | None = None
+    work_time_s: Seconds | None = None
+    total_time_s: Seconds | None = None
     complexity: Annotated[int, Field(ge=1, le=10)] | None = None
     tin_size: str | None = None
     region: RegionKey | None = None
@@ -277,6 +285,8 @@ def upgrade(document: Any, *, steps: Mapping[int, Callable[[dict[str, Any]], dic
             f'export format version {version} is newer than this Recipeasy reads ({FORMAT_VERSION}); '
             'upgrade Recipeasy to import it',
         )
+    if version == FORMAT_VERSION:
+        return document  # nothing to do, and a copy of a large document is costly
     document = copy.deepcopy(document)  # step functions may build on their input; the caller's stays as it was
     for step in range(version, FORMAT_VERSION):
         document = steps[step](document)
@@ -286,20 +296,38 @@ def upgrade(document: Any, *, steps: Mapping[int, Callable[[dict[str, Any]], dic
 
 def validate(document: Any) -> ExportDocument:
     """Upgrade a decoded `recipeasy.json` and check it whole; InvalidFieldError at the first problem, by its path."""
-    _check_text(document)
-    upgraded = upgrade(document)
     try:
-        parsed = ExportDocument.model_validate(upgraded)
-    except ValidationError as error:
-        first = error.errors()[0]
-        raise invalid(tuple(first['loc']), first['msg']) from None
-    _Checks(parsed).run()
+        _check_text(document)
+        upgraded = upgrade(document)
+        try:
+            parsed = ExportDocument.model_validate(upgraded)
+        except ValidationError as error:
+            first = error.errors()[0]
+            raise invalid(tuple(first['loc']), first['msg']) from None
+        _Checks(parsed).run()
+    except RecursionError:  # JSON nested deeper than any export, which the parser still read
+        raise invalid((), 'nests deeper than any Recipeasy export') from None
     return parsed
 
 
 def _check_text(document: Any) -> None:
     """Refuse a string (a key or a value) holding a lone surrogate: JSON may escape one, but it is no text to store."""
-    # An explicit stack, not recursion: the JSON parser accepts nesting deeper than the recursion limit.
+    # An explicit stack, not recursion: the JSON parser accepts nesting deeper than the recursion limit. A first
+    # pass holds values only; paths, which cost a tuple per value, are built only to name a bad string.
+    values: list[Any] = [document]
+    while values:
+        value = values.pop()
+        if isinstance(value, str):
+            if not _is_text(value):
+                break
+        elif isinstance(value, dict):
+            if not all(_is_text(key) for key in value):
+                break
+            values.extend(value.values())
+        elif isinstance(value, list):
+            values.extend(value)
+    else:
+        return
     stack: list[tuple[Any, Loc]] = [(document, ())]
     while stack:
         value, loc = stack.pop()
@@ -468,7 +496,7 @@ class _Checks:
                     ('sub_recipe_id', self.recipes, 'recipe'),
                 ):
                     value = body.get(field)
-                    if value is not None and value not in known:
+                    if value is not None and (not isinstance(value, str) or value not in known):
                         raise invalid((*loc, 'operations', o, 'line', field), f'names no {what} in the export')
 
     def _photos(self) -> None:
@@ -515,10 +543,11 @@ class _Checks:
                 if not isinstance(op, dict):
                     continue
                 body = op.get('line')
+                # Only ids can be edges; anything else in a patch is for parsing it to refuse.
                 if op.get('op') in ('add_line', 'replace_line') and isinstance(body, dict):
-                    edges[variant.id].append(body.get('sub_recipe_id'))
-                if op.get('op') == 'switch_sub_variant':
-                    edges[variant.id].append(op.get('variant_id'))
+                    edges[variant.id] += [x for x in (body.get('sub_recipe_id'),) if isinstance(x, str)]
+                if op.get('op') == 'switch_sub_variant' and isinstance(op.get('variant_id'), str):
+                    edges[variant.id].append(op['variant_id'])
         # Depth-first, iteratively; grey nodes are on the current path, so meeting one again closes a cycle.
         state: dict[str, int] = {}  # 1 on the path, 2 done
         for start in edges:

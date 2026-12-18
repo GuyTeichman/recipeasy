@@ -12,7 +12,7 @@ import json
 import math
 import sqlite3
 import uuid
-from collections.abc import Callable, Collection, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import NamedTuple
 
@@ -814,7 +814,9 @@ def restore_tags(conn: sqlite3.Connection, tags: Iterable[Tag]) -> None:
     )
 
 
-def restore_recipes(conn: sqlite3.Connection, recipes: Sequence[Recipe]) -> None:
+def restore_recipes(
+    conn: sqlite3.Connection, recipes: Sequence[Recipe], *, step_photo_created: Mapping[str, str] | None = None
+) -> None:
     """Store recipes from an export with their ids, timestamps, photo paths and step photos, as one transaction.
 
     Every recipe row goes in first, so a line can name any of them as a sub-recipe; then each recipe's lines,
@@ -822,8 +824,10 @@ def restore_recipes(conn: sqlite3.Connection, recipes: Sequence[Recipe]) -> None
     normalised quantities worked out again from the catalogue. The caller has checked each recipe as a save
     does (`validate_recipe`) and the references and cycles across the whole export. Lines are stored without
     their sub-recipe variant, which need not exist yet: `restore_line_variants` sets them once the variants
-    do. Resolved rows are not rebuilt.
+    do. Resolved rows are not rebuilt. `step_photo_created` gives step photos' timestamps by id; one not in it is
+    stamped now.
     """
+    created = step_photo_created or {}
     with db.transaction(conn):
         columns = ', '.join(_WRITABLE)
         conn.executemany(
@@ -838,9 +842,10 @@ def restore_recipes(conn: sqlite3.Connection, recipes: Sequence[Recipe]) -> None
             lines = tuple(replace(line, sub_recipe_variant_id=None) for line in recipe.lines)
             _write_contents(conn, _with_multiples_normalised(conn, replace(recipe, lines=lines)))
             conn.executemany(
-                'INSERT INTO step_photo (id, step_id, position, path, caption) VALUES (?, ?, ?, ?, ?)',
+                'INSERT INTO step_photo (id, step_id, position, path, caption, created_at) '
+                "VALUES (?, ?, ?, ?, ?, coalesce(?, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')))",
                 [
-                    (photo.id, step.id, position, photo.path, _caption(photo.caption))
+                    (photo.id, step.id, position, photo.path, _caption(photo.caption), created.get(photo.id))
                     for step in recipe.steps
                     for position, photo in enumerate(step.photos)
                 ],
