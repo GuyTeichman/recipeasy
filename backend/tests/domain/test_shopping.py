@@ -739,3 +739,11 @@ def test_counts_and_pinches_in_a_sub_recipe_of_unknown_amount_are_not_summed():
     assert excluded(found, 'Lemon') == [(Excluded.SUB_RECIPE_AMOUNT_UNKNOWN, approx(2))]
     assert item(found, 'Salt').required.totals == ()
     assert excluded(found, 'Salt') == [(Excluded.SUB_RECIPE_AMOUNT_UNKNOWN, None)]
+
+
+def test_a_weight_too_large_to_sum_is_listed_never_lost():
+    # 1e308 lb has no grams (too large for a float), and it is no count: it is listed, not dropped.
+    top = Recipe(id=uid(220), title='Silo', lines=(line(uid(221), 0, 1e308, 'lb', FLOUR, None),))
+    found = shop_more(top)
+    assert item(found, 'Flour').required.totals == ()
+    assert excluded(found, 'Flour') == [(Excluded.UNMEASURED, approx(1e308))]
