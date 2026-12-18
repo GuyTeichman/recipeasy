@@ -35,7 +35,7 @@ describe('totalText', () => {
       item_size: 'l',
       weight_text: '300 g',
       region_tag: 'us',
-      translation: { count: 5, item_size: 'l', weight_text: '300 g' },
+      translation: { count: 5, item_size: 'l', display_name: 'eggs', weight_text: '300 g' },
     });
     expect(totalText(translated)).toBe('≈ 5 large (300 g)');
     expect(untranslatedText(translated)).toBe('6 large (US) (300 g)');

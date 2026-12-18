@@ -3,6 +3,8 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { deleteVariant, useListVariants } from '../api/generated/recipeasy';
 import type { StaleOperationOut } from '../api/generated/recipeasy.schemas';
+import { EditLink } from '../offline/OfflineParts';
+import { useOffline } from '../offline/connection';
 import { describeStale } from './changes';
 import { useNames } from './useNames';
 
@@ -62,9 +64,9 @@ export function VariantSwitcher({
           );
         })}
         <li>
-          <Link to={`/recipes/${recipeId}/variants/new`} className="new-variant">
+          <EditLink to={`/recipes/${recipeId}/variants/new`} className="new-variant">
             New variant
-          </Link>
+          </EditLink>
         </li>
       </ul>
       {variants.isError && (
@@ -102,9 +104,9 @@ export function NeedsReview({
         ))}
       </ul>
       <p>
-        <Link to={editPath} className="button-link">
+        <EditLink to={editPath} className="button-link">
           Fix in the editor
-        </Link>
+        </EditLink>
       </p>
     </section>
   );
@@ -124,6 +126,7 @@ export function DeleteVariant({
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const offline = useOffline();
 
   const remove = async () => {
     if (!window.confirm(`Delete the variant “${name}”? This cannot be undone.`)) return;
@@ -147,7 +150,7 @@ export function DeleteVariant({
 
   return (
     <section className="delete-variant" aria-label="Delete variant">
-      <button type="button" className="danger" onClick={remove} disabled={deleting}>
+      <button type="button" className="danger" onClick={remove} disabled={deleting || offline}>
         {deleting ? 'Deleting…' : 'Delete variant'}
       </button>
       {error && (

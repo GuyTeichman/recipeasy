@@ -64,6 +64,7 @@ function line(id: string, group_label: string | null): LineView {
     weight_text: null,
     quantity_text: null,
     name: id,
+    display_name: null,
     ingredient_id: null,
     sub_recipe_id: null,
     item_size: null,

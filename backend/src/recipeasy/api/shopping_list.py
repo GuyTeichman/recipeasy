@@ -313,7 +313,7 @@ def _total_view(
     line = _total_line(total, None if ingredient is None else ingredient.id)
     # A count is weighed in the region its parts share; grams and volumes have none.
     region = None if total.entered is None else total.entered.region
-    text, note, weight_text = line_amount(line, units, ingredient, region)
+    text, note, weight_text, _count = line_amount(line, units, ingredient, region)
     assert text is not None  # a total always has an amount
     return ShoppingTotalView(
         text=text,
@@ -379,7 +379,7 @@ def _plural(word: str) -> str:
 
 def _part_view(part: ShoppingPart, units: DisplayPreference, ingredient: Ingredient | None) -> ShoppingPartView:
     assert part.excluded is not None
-    text, note, weight_text = line_amount(part.line, units, ingredient, part.region)
+    text, note, weight_text, _count = line_amount(part.line, units, ingredient, part.region)
     return ShoppingPartView(
         text=text,
         weight_text=weight_text,

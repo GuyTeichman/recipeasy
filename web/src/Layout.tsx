@@ -1,6 +1,11 @@
 import { Link, NavLink, Outlet } from 'react-router';
+import { BackupBanner } from './backup/BackupBanner';
+import { OfflineBanner } from './offline/OfflineParts';
 
-/** The frame around every page: the app name, the main sections and the settings link, then the page. */
+/**
+ * The frame around every page: the app name, the main sections and the settings link, a warning while
+ * backups are not working, then the page.
+ */
 export function Layout() {
   return (
     <>
@@ -21,7 +26,9 @@ export function Layout() {
           Settings
         </Link>
       </header>
+      <OfflineBanner />
       <main className="page">
+        <BackupBanner />
         <Outlet />
       </main>
     </>

@@ -1,12 +1,21 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { LineView, RecipeView, StepView } from '../api/generated/recipeasy.schemas';
+import type {
+  LineView,
+  RecipeView,
+  StepView,
+  SubRecipeView,
+} from '../api/generated/recipeasy.schemas';
+import { reportReachable } from '../offline/connection';
+import { PIN_LIMIT } from '../offline/policy';
+import { getOfflineState, reloadOfflineState } from '../offline/store';
 import { UNIT_PREFERENCE_KEY } from '../recipe/useUnitPreference';
 import { fakeApi } from '../test/fakeApi';
 import { renderApp, requestedUrls, stubApi, withoutVariants } from '../test/render';
 
 function line(fields: Partial<LineView> & Pick<LineView, 'id' | 'name'>): LineView {
   return {
+    display_name: null, // the page then shows `name`
     group_label: null,
     text: null,
     weight_text: null,
@@ -193,13 +202,21 @@ describe('recipe view', () => {
       ...recipe.steps[0]!,
       input_line_ids: ['flour', 'juice', 'egg'],
       portions: {
-        flour: { kind: 'fraction', value: 0.5, text: '½', amount_text: '125 g' },
-        juice: { kind: 'amount', value: 1, text: '1 tbsp', amount_text: null },
+        flour: {
+          kind: 'fraction',
+          value: 0.5,
+          text: '½',
+          display_name: null,
+          amount_text: '125 g',
+        },
+        juice: { kind: 'amount', value: 1, text: '1 tbsp', display_name: null, amount_text: null },
       },
     };
     const bakeStep: StepView = {
       ...recipe.steps[1]!,
-      portions: { s1: { kind: 'fraction', value: 1 / 3, text: '⅓', amount_text: null } },
+      portions: {
+        s1: { kind: 'fraction', value: 1 / 3, text: '⅓', display_name: null, amount_text: null },
+      },
     };
     stubView(() => ({ ...recipe, steps: [rubStep, bakeStep] }));
     renderApp('/recipes/r1');
@@ -286,13 +303,28 @@ describe('recipe view', () => {
     ]);
   });
 
-  it('shows a line counted first with its grams in brackets after the name', async () => {
+  it('shows a line counted first with its grams in brackets after the name as the line says it', async () => {
     stubView(() => ({
       ...biscuits(),
       lines: [
-        line({ id: 'egg', name: 'Egg', text: '3', weight_text: '150 g', item_size: 'l' }),
-        line({ id: 'yolk', name: 'Egg yolk', text: '2', weight_text: '34 g', prep_note: 'beaten' }),
-        line({ id: 'white', name: 'Egg white', text: '150 g' }),
+        line({
+          id: 'egg',
+          name: 'Egg',
+          display_name: 'eggs',
+          text: '3',
+          weight_text: '150 g',
+          item_size: 'l',
+        }),
+        line({
+          id: 'yolk',
+          name: 'Egg yolk',
+          display_name: 'egg yolks',
+          text: '2',
+          weight_text: '34 g',
+          prep_note: 'beaten',
+        }),
+        line({ id: 'white', name: 'Egg white', display_name: 'egg white', text: '150 g' }),
+        line({ id: 'half', name: 'Egg', display_name: 'egg', text: '½', weight_text: '25 g' }),
       ],
     }));
     renderApp('/recipes/r1');
@@ -300,9 +332,10 @@ describe('recipe view', () => {
     const ingredients = await screen.findByRole('region', { name: 'Ingredients' });
     const lines = within(ingredients).getAllByRole('listitem');
     expect(lines.map((li) => li.textContent)).toEqual([
-      '3 large Egg (150 g)',
-      '2 Egg yolk (34 g), beaten',
-      '150 g Egg white', // typed in grams: no brackets
+      '3 large eggs (150 g)',
+      '2 egg yolks (34 g), beaten',
+      '150 g egg white', // typed in grams: no brackets
+      '½ egg (25 g)',
     ]);
   });
 
@@ -317,13 +350,15 @@ describe('recipe view', () => {
           weight_text: '150 g',
           item_size: 'l',
           region_tag: 'us',
-          translation: { count: 3, item_size: 'm', weight_text: '150 g' },
+          display_name: 'eggs',
+          translation: { count: 3, item_size: 'm', display_name: 'eggs', weight_text: '150 g' },
         }),
         line({
           id: 'grams',
           name: 'Egg',
           text: '300 g',
-          translation: { count: 5, item_size: 'l', weight_text: '300 g' },
+          display_name: 'egg',
+          translation: { count: 5, item_size: 'l', display_name: 'eggs', weight_text: '300 g' },
         }),
         line({
           id: 'xl',
@@ -341,24 +376,53 @@ describe('recipe view', () => {
     const lines = within(ingredients).getAllByRole('listitem');
     const [first, second] = [lines[0]!, lines[1]!];
     expect(lines.map((li) => li.textContent)).toEqual([
-      '≈ 3 medium Egg (150 g)',
-      '≈ 5 large Egg (300 g)',
+      '≈ 3 medium eggs (150 g)',
+      '≈ 5 large eggs (300 g)',
       // No whole count fits: as entered, saying whose eggs these are.
       '2 extra large (US) Egg (112 g)',
     ]);
 
     // Hover shows the original; a tap (or Enter) shows it in the line, for touch and keyboard.
     const translated = within(first).getByRole('button', { name: /3 medium/ });
-    expect(translated).toHaveAttribute('title', 'Recipe says: 3 large (US) Egg');
+    expect(translated).toHaveAttribute('title', 'Recipe says: 3 large (US) eggs');
     expect(translated).toHaveAttribute('aria-expanded', 'false');
     fireEvent.click(translated);
     expect(translated).toHaveAttribute('aria-expanded', 'true');
-    expect(first).toHaveTextContent('Recipe says: 3 large (US) Egg');
+    expect(first).toHaveTextContent('Recipe says: 3 large (US) eggs');
     fireEvent.click(translated);
     expect(first).not.toHaveTextContent('Recipe says');
 
     fireEvent.click(within(second).getByRole('button', { name: /5 large/ }));
-    expect(lines[1]).toHaveTextContent('Recipe says: 300 g Egg');
+    expect(lines[1]).toHaveTextContent('Recipe says: 300 g egg');
+  });
+
+  it('names a portion as the backend says it, singular for one', async () => {
+    const recipe = biscuits();
+    const eggs = line({ id: 'eggs', name: 'Egg', display_name: 'eggs', text: '4' });
+    const step: StepView = {
+      ...recipe.steps[0]!,
+      input_line_ids: ['eggs', 'flour'],
+      portions: {
+        eggs: { kind: 'amount', value: 1, text: '1', display_name: 'egg', amount_text: null },
+        flour: {
+          kind: 'fraction',
+          value: 0.5,
+          text: '½',
+          display_name: 'spelt flour',
+          amount_text: '125 g',
+        },
+      },
+    };
+    stubView(() => ({ ...recipe, lines: [eggs, ...recipe.lines], steps: [step] }));
+    renderApp('/recipes/r1');
+
+    const method = await screen.findByRole('region', { name: 'Method' });
+    const portions = within(method).getByRole('list', { name: 'How much it uses' });
+    expect(
+      within(portions)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['1 egg', '½ of spelt flour (≈ 125 g)']);
   });
 
   it('shows the steps in order with their time and heat, and the metadata', async () => {
@@ -838,5 +902,325 @@ describe('recipe view: region', () => {
     expect(await within(flag).findByRole('alert')).toHaveTextContent(
       'Could not set the region. Check that the server is running, then try again.',
     );
+  });
+});
+
+describe('recipe view offline', () => {
+  /** Open the biscuits as if from the offline copy: the server is out of reach. */
+  async function openOffline() {
+    // The copy holds the unscaled view; anything else gets the network error a miss gives offline.
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = new URL(String(input), 'http://app.test');
+      if (url.searchParams.has('factor')) throw new TypeError('Failed to fetch');
+      const body = url.pathname.endsWith('/variants') ? [] : biscuits();
+      return new Response(JSON.stringify(body));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    reportReachable(false);
+    renderApp('/recipes/r1');
+    await screen.findByRole('heading', { level: 1, name: 'Lemon-thyme biscuits' });
+    return fetchMock;
+  }
+
+  it('says it is offline and that editing needs a connection', async () => {
+    await openOffline();
+    expect(screen.getByText(/Offline\./).closest('p')).toHaveTextContent(
+      'Editing needs a connection.',
+    );
+  });
+
+  it('greys out the editor link instead of following it', async () => {
+    await openOffline();
+    expect(screen.queryByRole('link', { name: 'Edit' })).not.toBeInTheDocument();
+    expect(screen.getByText('Edit')).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('disables the units, which the copy holds one of, and says which scales open', async () => {
+    await openOffline();
+    const units = screen.getByRole('group', { name: 'Units' });
+    for (const radio of within(units).getAllByRole('radio')) expect(radio).toBeDisabled();
+    expect(
+      screen.getByText(
+        'Offline: saved on this device unscaled. Other scales and units need a connection.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("names a kept page's saved scale too", async () => {
+    localStorage.setItem(
+      'recipeasy.offline',
+      JSON.stringify({ pinned: ['r1'], recent: [], scales: { r1: { kind: 'factor', value: 2 } } }),
+    );
+    reloadOfflineState();
+    await openOffline();
+    expect(screen.getByText(/saved on this device unscaled and at 2×\./)).toBeInTheDocument();
+  });
+
+  it('disables setting the region', async () => {
+    const base = biscuits();
+    // An egg line waiting on the region, so the "Region unknown" buttons show.
+    const waiting: RecipeView = {
+      ...base,
+      region: null,
+      region_suggestion: { region: 'us', clues: [] },
+      lines: base.lines.map((l) => (l.id === 'egg' ? { ...l, note: 'region_unknown' } : l)),
+    };
+    fakeApi({
+      'GET /api/recipes/r1/view': () => [200, waiting],
+      'GET /api/recipes/r1/variants': () => [200, []],
+    });
+    reportReachable(false);
+    renderApp('/recipes/r1');
+    const flag = await screen.findByRole('region', { name: 'Region unknown' });
+    const buttons = within(flag).getAllByRole('button');
+    expect(buttons).toHaveLength(2);
+    for (const button of buttons) expect(button).toBeDisabled();
+  });
+
+  it('explains a scale the copy does not hold, keeping the recipe on screen', async () => {
+    await openOffline();
+    fireEvent.click(screen.getByRole('button', { name: '2×' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This is not saved on this device, and the server cannot be reached. Showing the recipe as last loaded.',
+    );
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Lemon-thyme biscuits');
+  });
+});
+
+describe('pinning a recipe for offline use', () => {
+  it('pins and unpins the page, remembering it on this device', async () => {
+    stubView();
+    renderApp('/recipes/r1');
+    const pin = await screen.findByRole('button', { name: 'Pin offline' });
+    expect(pin).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(pin);
+    expect(screen.getByRole('button', { name: 'Pinned offline' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(getOfflineState().pinned).toEqual(['r1']);
+    fireEvent.click(screen.getByRole('button', { name: 'Pinned offline' }));
+    expect(getOfflineState().pinned).toEqual([]);
+  });
+
+  it('pins a variant page as its own page', async () => {
+    fakeApi({
+      'GET /api/recipes/r1/view': () => [200, biscuits()],
+      'GET /api/recipes/r1/variants': () => [200, []],
+      'GET /api/recipes/r1/variants/v1': () => [404, { detail: 'no variant' }],
+      'GET /api/recipes/r1/variants/v1/view': () => [
+        200,
+        {
+          ...biscuits(),
+          variant: { id: 'v1', name: 'Vegan', status: 'ok' },
+          stale_operations: [],
+        },
+      ],
+    });
+    renderApp('/recipes/r1/variants/v1');
+    fireEvent.click(await screen.findByRole('button', { name: 'Pin offline' }));
+    expect(getOfflineState().pinned).toEqual(['r1/v1']);
+  });
+
+  it(`refuses a pin past the limit, saying why`, async () => {
+    const full = Array.from({ length: PIN_LIMIT }, (_, i) => `p${i}`);
+    localStorage.setItem('recipeasy.offline', JSON.stringify({ pinned: full, recent: [] }));
+    reloadOfflineState();
+    stubView();
+    renderApp('/recipes/r1');
+    expect(await screen.findByRole('button', { name: 'Pin offline' })).toBeDisabled();
+    expect(
+      screen.getByText(`${PIN_LIMIT} recipes are pinned: unpin one to pin this one.`),
+    ).toBeVisible();
+  });
+});
+
+describe('recipe view: flow chart', () => {
+  /** The biscuits with a sub-recipe: a curd made from the juice, spooned onto the baked biscuits. */
+  function withCurd(): RecipeView {
+    const recipe = biscuits();
+    const curd: SubRecipeView = {
+      id: 'r-curd',
+      title: 'Lemon curd',
+      factor: 0.5,
+      factor_text: '½×',
+      has_flags: false,
+      yield_text: '200 g',
+      tin_size: null,
+      flags: [],
+      lines: [
+        line({ id: 'c-yolk', name: 'Egg yolk', text: '2' }),
+        line({ id: 'c-juice', name: 'Lemon juice', text: '50 ml' }),
+      ],
+      steps: [
+        {
+          ...recipe.steps[0]!,
+          id: 'c1',
+          text: 'Whisk over simmering water until thick.',
+          duration_s: 600,
+          input_line_ids: ['c-yolk', 'c-juice'],
+        },
+      ],
+    };
+    return {
+      ...recipe,
+      lines: [
+        ...recipe.lines,
+        line({
+          id: 'curd',
+          name: 'Lemon curd',
+          text: '½×',
+          ingredient_id: null,
+          sub_recipe_id: 'r-curd',
+          sub_recipe: curd,
+        }),
+      ],
+      steps: [
+        ...recipe.steps,
+        {
+          ...recipe.steps[0]!,
+          id: 's3',
+          text: 'Spoon on the curd.',
+          duration_s: null,
+          input_line_ids: ['curd'],
+          input_step_ids: ['s2'],
+        },
+      ],
+    };
+  }
+
+  it('switches to a table of ingredients and steps, kept in the URL', async () => {
+    stubView();
+    const { router } = renderApp('/recipes/r1');
+
+    fireEvent.click(await screen.findByRole('radio', { name: 'Flow chart' }));
+
+    const table = await screen.findByRole('table');
+    expect(router.state.location.search).toBe('?view=chart');
+    const rows = within(table).getAllByRole('rowheader');
+    // The flour is used first; the lines no step records come after it, in list order.
+    expect(rows.map((row) => row.textContent)).toEqual([
+      '250 g Spelt flour',
+      '2 eggs large Duck egg',
+      'a pinch Flaky salt',
+      '2–3 tbsp Lemon juice',
+      '2 sprigs Lemon thyme (optional)',
+    ]);
+    const bake = within(table).getByText('Bake until golden.').closest('td')!;
+    expect(bake).toHaveTextContent('Step 2');
+    expect(bake).toHaveTextContent('180 °C');
+    // A step cell is headed by Steps; its rows' headers are reached by moving along them.
+    const stepsHeader = within(table).getByRole('columnheader', { name: 'Steps' });
+    expect(bake).toHaveAttribute('headers', stepsHeader.id);
+    const rub = within(table).getByText('Rub the butter into the flour.').closest('td')!;
+    expect(rub).toHaveTextContent('5 min');
+    expect(screen.queryByRole('region', { name: 'Ingredients' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('radio', { name: 'List' }));
+    expect(await screen.findByRole('region', { name: 'Ingredients' })).toBeInTheDocument();
+    expect(router.state.location.search).toBe('');
+  });
+
+  it('shows the scaled amounts and flags, as the list does', async () => {
+    const fetchMock = stubView((url) =>
+      url.searchParams.get('factor') === '1.25' ? scaledBiscuits() : biscuits(),
+    );
+    renderApp('/recipes/r1?view=chart&factor=1.25');
+
+    const table = await screen.findByRole('table');
+    expect(viewRequests(fetchMock).at(-1)?.get('factor')).toBe('1.25');
+    expect(within(table).getByText('2½ eggs').closest('th')).toHaveTextContent(
+      'Not a whole number',
+    );
+    expect(within(table).getByText('Bake until golden.').closest('td')).toHaveTextContent(
+      'Check times, heat and any amounts in this step',
+    );
+  });
+
+  it('opens a sub-recipe row into its own ingredients and steps', async () => {
+    stubView(() => withCurd());
+    renderApp('/recipes/r1?view=chart');
+
+    const table = await screen.findByRole('table');
+    expect(within(table).queryByText('Egg yolk')).not.toBeInTheDocument();
+    const open = within(table).getByRole('button', { name: 'Show steps of Lemon curd' });
+    expect(open).toHaveAttribute('aria-expanded', 'false');
+
+    fireEvent.click(open);
+
+    const rows = within(table)
+      .getAllByRole('rowheader')
+      .map((row) => row.textContent);
+    expect(rows.slice(0, 4)).toEqual([
+      '250 g Spelt flour',
+      expect.stringContaining('Lemon curd'),
+      '2 Egg yolk',
+      '50 ml Lemon juice',
+    ]);
+    const whisk = within(table).getByText('Whisk over simmering water until thick.').closest('td')!;
+    expect(whisk).toHaveTextContent('Lemon curd, step 1');
+    const spoon = within(table).getByText('Spoon on the curd.').closest('td')!;
+    // The last step spans the flour's work and the whole curd: four rows.
+    expect(spoon).toHaveAttribute('rowspan', '4');
+
+    fireEvent.click(within(table).getByRole('button', { name: 'Hide steps of Lemon curd' }));
+    expect(within(table).queryByText('Egg yolk')).not.toBeInTheDocument();
+  });
+
+  it('names a counted line as the list does: its plural, and a portion by its own count', async () => {
+    const base = biscuits();
+    // Three eggs: step 1 takes two, step 2 the last one. The backend names each as its count reads.
+    stubView(() => ({
+      ...base,
+      lines: [
+        line({ id: 'egg', name: 'Egg', display_name: 'eggs', text: '3', item_size: 'l' }),
+        line({
+          id: 'grams',
+          name: 'Egg',
+          display_name: 'egg',
+          text: '300 g',
+          translation: { count: 5, item_size: 'l', display_name: 'eggs', weight_text: '300 g' },
+        }),
+      ],
+      steps: [
+        {
+          ...base.steps[0]!,
+          input_line_ids: ['egg', 'grams'],
+          portions: {
+            egg: { kind: 'amount', value: 2, text: '2', display_name: 'eggs', amount_text: null },
+          },
+        },
+        {
+          ...base.steps[1]!,
+          input_line_ids: ['egg'],
+          portions: {
+            egg: { kind: 'amount', value: 1, text: '1', display_name: 'egg', amount_text: null },
+          },
+        },
+      ],
+    }));
+    renderApp('/recipes/r1?view=chart');
+
+    const table = await screen.findByRole('table');
+    const rows = within(table)
+      .getAllByRole('rowheader')
+      .map((row) => row.textContent);
+    expect(rows[0]).toContain('3 large eggs');
+    // The translated line names its own count: five eggs, not "egg" from the 300 g.
+    expect(rows).toContain('≈ 5 large eggs (300 g)');
+    // Step 2's own row for the egg it takes: "1 egg", not "1 eggs".
+    expect(rows).toContain('1 egg');
+  });
+
+  it('shows the written recipe when no step records what it uses', async () => {
+    stubView(() => ({
+      ...biscuits(),
+      steps: biscuits().steps.map((s) => ({ ...s, input_line_ids: [], input_step_ids: [] })),
+    }));
+    renderApp('/recipes/r1?view=chart');
+
+    expect(await screen.findByText(/no chart: here is the written recipe/)).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Method' })).toHaveTextContent('Bake until golden.');
   });
 });

@@ -3,10 +3,11 @@
 A name is compared with every ingredient's name and aliases in tiers, and the first tier that finds anything
 decides:
 
-1. **Exact**, by name key (case, spacing, invisible characters): *high*.
+1. **Exact**, by name key (case, spacing, invisible characters), against each name, alias and stored plural
+   (#124): *high*.
 2. **Spelling**, the same name once folded: apostrophes removed, any other punctuation read as a space, and the
    last word's plural or singular taken as the same word (eggs and egg, tomatoes, raspberries, bay leaves; by
-   English rules, applied to both sides): *high*.
+   English rules of `inflection.singulars`, applied to both sides): *high*.
 3. **Accents**, the same once accents and other marks are dropped too: *medium* ("rose" may not be "Rosé").
 4. **Harmless modifiers** dropped from the name (never from the catalogue), first the preparation words
    ("chopped", "softened"), then the ripeness and size words ("ripe", "large"): *medium*, for the cook to check.
@@ -28,6 +29,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from recipeasy.domain.draft import MAX_CANDIDATES, MAX_NAME
+from recipeasy.domain.inflection import singulars
 from recipeasy.domain.ingredient_parser import Confidence
 from recipeasy.domain.names import name_key
 
@@ -53,11 +55,12 @@ _LEVELS = (Confidence.HIGH, Confidence.MEDIUM, Confidence.LOW)
 
 @dataclass(frozen=True)
 class CatalogueEntry:
-    """What matching reads of a catalogue ingredient: its id, name and aliases."""
+    """What matching reads of a catalogue ingredient: its id, name, aliases and stored plural (#124)."""
 
     ingredient_id: str
     name: str
     aliases: tuple[str, ...] = ()
+    plural_name: str | None = None
 
 
 @dataclass(frozen=True)
@@ -101,25 +104,11 @@ def fold(name: str, *, marks: bool = False) -> str:
     return unicodedata.normalize('NFC', ' '.join(''.join(out).split()))
 
 
-def _singulars(word: str) -> list[str]:
-    """The singular forms an English plural `word` may have (none if it does not look like one)."""
-    if len(word) <= 3 or not word.endswith('s') or word.endswith(('ss', 'us', 'is')):
-        return []
-    forms = [word[:-1]]  # eggs, cherries -> cherrie (harmless)
-    if word.endswith('es') and word[:-2].endswith(('s', 'x', 'z', 'ch', 'sh', 'o')):
-        forms.append(word[:-2])  # tomatoes, peaches, boxes
-    if word.endswith('ies') and len(word) > 4:
-        forms.append(word[:-3] + 'y')  # raspberries
-    if word.endswith('ves'):
-        forms.append(word[:-3] + 'f')  # leaves, halves, loaves
-    return forms
-
-
 def name_forms(folded: str) -> set[str]:
     """A folded name and the forms of it with its last word made singular."""
     head, _, last = folded.rpartition(' ')
     prefix = f'{head} ' if head else ''
-    return {folded} | {prefix + form for form in _singulars(last)}
+    return {folded} | {prefix + form for form in singulars(last)}
 
 
 def _trigrams(folded: str) -> frozenset[str]:
@@ -145,7 +134,9 @@ class IngredientIndex:
         self._postings: dict[str, list[int]] = {}
         for entry in entries:
             self._sort_key[entry.ingredient_id] = name_key(entry.name)
-            for name in (entry.name, *entry.aliases):
+            # A stored plural ("loaves of bread") is a name the cook may write, as an alias is.
+            plural = (entry.plural_name,) if entry.plural_name else ()
+            for name in (entry.name, *entry.aliases, *plural):
                 key = name_key(name)
                 if not key:
                     continue
