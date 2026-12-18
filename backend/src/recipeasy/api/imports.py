@@ -7,6 +7,7 @@ database lock is held during a fetch; a failed insert deletes the file again, an
 left by a crash in between.
 """
 
+import copy
 import logging
 import uuid
 from typing import Annotated, Literal
@@ -20,11 +21,13 @@ from recipeasy.api.deps import Connection, DataDir
 from recipeasy.api.errors import CONFLICT, NOT_FOUND, ErrorMessage
 from recipeasy.api.recipes import RecipeIn, RecipeOut, TagKind
 from recipeasy.domain import draft as draft_schema
-from recipeasy.domain import schema_org
+from recipeasy.domain import ingredient_matching, schema_org, step_inputs
 from recipeasy.domain.catalogue import ItemSize, RegionKey
 from recipeasy.domain.errors import InvalidFieldError, NotFoundError
 from recipeasy.domain.html_text import page_text
+from recipeasy.domain.ingredient_matching import CatalogueEntry, IngredientIndex
 from recipeasy.fetcher import FetchedPage, FetchError
+from recipeasy.repositories import catalogue as catalogue_repo
 from recipeasy.repositories import imports as imports_repo
 from recipeasy.repositories.imports import ImportJob
 
@@ -65,7 +68,7 @@ _SERVED = {
 
 SourceKind = Literal['url', 'file', 'text']
 Level = Literal['high', 'medium', 'low']
-LinePart = Literal['quantity', 'unit', 'item_size', 'name', 'prep_note', 'optional']
+LinePart = Literal['quantity', 'unit', 'item_size', 'name', 'prep_note', 'optional', 'ingredient']
 StepPart = Literal['text', 'duration_s', 'temperature', 'temperature_unit']
 RecipePart = Literal[
     'title', 'description', 'yield_quantity', 'yield_unit', 'yield_label', 'servings_low', 'servings_high',
@@ -79,6 +82,15 @@ _Whole = Annotated[int | None, Field(ge=0)]
 
 
 # ---- the draft, version 1 (domain/draft.py is the authority; these describe it for the API) ----
+
+
+class DraftCandidate(BaseModel):
+    """A catalogue ingredient offered for a line's name that matched none, with how alike the names are."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    ingredient_id: str
+    score: float = Field(ge=0, le=1, allow_inf_nan=False, description='0 to 1; a suggestion, never a match')
 
 
 class DraftLine(BaseModel):
@@ -96,11 +108,39 @@ class DraftLine(BaseModel):
     unit: _Name = None
     item_size: ItemSize | None = None
     name: _Name = Field(default=None, description='The ingredient as named in the source')
-    ingredient_id: str | None = Field(default=None, description='The catalogue ingredient it matched; null if none')
+    ingredient_id: str | None = Field(
+        default=None,
+        description='The catalogue ingredient it matched; null if none. How sure the match is: `confidence.ingredient`',
+    )
+    candidates: list[DraftCandidate] = Field(
+        default_factory=list,
+        max_length=draft_schema.MAX_CANDIDATES,
+        description='Ingredients to offer when the name matched none (several alike, or only similar), best first',
+    )
+    new_ingredient_name: _Name = Field(
+        default=None, description='The name proposed for a new ingredient when none matched; never created by itself'
+    )
     sub_recipe_id: str | None = None
     optional: bool = False
     prep_note: _Text = None
     confidence: dict[LinePart, Level] = Field(default_factory=dict, description='A part with no entry is high')
+
+
+class DraftSuggestedInput(BaseModel):
+    """A line a step's text seems to use (#46): one line, or two or more to choose between, by index in `lines`."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    lines: list[Annotated[int, Field(ge=0)]] = Field(
+        min_length=1,
+        max_length=draft_schema.MAX_CHOICES,
+        description="Indexes into the draft's `lines`; two or more when the text could mean any one of them",
+    )
+    mention: str = Field(max_length=draft_schema.MAX_NAME, description='The words of the step that named it')
+    portion: Literal['½', '⅓', '⅔', '¼', '¾'] | None = Field(
+        default=None, description='A fraction of the line the text says it uses ("half the butter"); null: the whole'
+    )
+    confidence: Level = Field(default='high', description='`low` for a choice between lines')
 
 
 class DraftStep(BaseModel):
@@ -113,6 +153,11 @@ class DraftStep(BaseModel):
     temperature: Annotated[float | None, Field(allow_inf_nan=False)] = None
     temperature_unit: Literal['C', 'F'] | None = None
     confidence: dict[StepPart, Level] = Field(default_factory=dict, description='A part with no entry is high')
+    suggested_inputs: list[DraftSuggestedInput] = Field(
+        default_factory=list,
+        max_length=draft_schema.MAX_SUGGESTIONS,
+        description='Lines the text seems to use, for the cook to confirm; none is an input until confirmed',
+    )
 
 
 class DraftTag(BaseModel):
@@ -231,6 +276,7 @@ class ImportSummaryOut(BaseModel):
     source_kind: SourceKind
     title: str | None = Field(description="The draft's title, else the file name, else the site's host name")
     created_at: str
+    duplicates: int = Field(description='How many other imports, saved ones too, have the same original or final URL')
 
 
 # ---- requests ----
@@ -368,7 +414,42 @@ def _extract_page(conn: Connection, job_id: str, page: FetchedPage) -> None:
         imports_repo.attach_problem(conn, job_id, NO_RECIPE_DATA)
         return
     log.info('import %s: schema.org Recipe with %d lines, %d steps', job_id, len(draft['lines']), len(draft['steps']))
-    imports_repo.attach_extraction(conn, job_id, draft)
+    try:
+        catalogue = catalogue_repo.catalogue_entries(conn)
+    except Exception:  # noqa: BLE001 - reading the catalogue may never cost the cook the draft
+        log.exception('import %s: reading the catalogue failed', job_id)
+        catalogue = []
+    draft = _match_ingredients(job_id, draft, catalogue)
+    imports_repo.attach_extraction(conn, job_id, _suggest_step_inputs(job_id, draft, catalogue))
+
+
+def _match_ingredients(job_id: str, draft: dict, catalogue: list[CatalogueEntry]) -> dict:
+    """The draft with its lines matched to the catalogue as it is now (#43); unmatched if matching fails.
+
+    The matched draft must still pass validation (matching adds to every line, and a draft near 1 MiB could go
+    over): one that does not is dropped for the unmatched one, so matching can never cost the cook the draft.
+    """
+    try:
+        matched = ingredient_matching.match_draft(copy.deepcopy(draft), IngredientIndex(catalogue))
+        draft_schema.validate_draft(matched)
+    except Exception:  # noqa: BLE001 - the draft is still worth reviewing, its names matched by hand
+        log.exception('import %s: matching ingredients failed', job_id)
+        return draft
+    return matched
+
+
+def _suggest_step_inputs(job_id: str, draft: dict, catalogue: list[CatalogueEntry]) -> dict:
+    """The draft with each step's suggested inputs (#46); without any if suggesting fails or overfills it.
+
+    Like matching, suggesting may never cost the cook the draft: the steps are then left as plain text.
+    """
+    try:
+        suggested = step_inputs.suggest_step_inputs(copy.deepcopy(draft), catalogue)
+        draft_schema.validate_draft(suggested)
+    except Exception:  # noqa: BLE001 - plain-text steps, linked by hand, are still a full review
+        log.exception('import %s: suggesting step inputs failed', job_id)
+        return draft
+    return suggested
 
 
 # ---- review ----
@@ -378,7 +459,13 @@ def _extract_page(conn: Connection, job_id: str, page: FetchedPage) -> None:
 def list_imports(conn: Connection) -> list[ImportSummaryOut]:
     """List the imports in review, newest first."""
     return [
-        ImportSummaryOut(id=job.id, source_kind=job.source_kind, title=job.title, created_at=job.created_at)
+        ImportSummaryOut(
+            id=job.id,
+            source_kind=job.source_kind,
+            title=job.title,
+            created_at=job.created_at,
+            duplicates=job.duplicates,
+        )
         for job in imports_repo.list_jobs(conn)
     ]
 

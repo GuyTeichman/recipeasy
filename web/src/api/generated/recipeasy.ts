@@ -32,6 +32,8 @@ import type {
   Draft,
   ErrorMessage,
   GetScaledRecipeParams,
+  GetShoppingListParams,
+  GetVariantShoppingListParams,
   HTTPValidationError,
   Health200,
   ImportJobOut,
@@ -53,6 +55,7 @@ import type {
   ScaledRecipeOut,
   SearchHitOut,
   SearchRecipesParams,
+  ShoppingListView,
   StepPhotoPatch,
   TagIn,
   TagOut,
@@ -5477,6 +5480,434 @@ export function useGetResolvedVariant<
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getResolvedVariant>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getGetShoppingListUrl = (recipeId: string, params?: GetShoppingListParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/recipes/${recipeId}/shopping-list?${stringifiedParams}`
+    : `/api/recipes/${recipeId}/shopping-list`;
+};
+
+/**
+ * The recipe's shopping list, scaled by `factor` or to a target yield (not both), in `units`.
+ *
+ * Every sub-recipe is followed with the variant its line names. 409 as for the recipe view.
+ * @summary Get Shopping List
+ */
+export const getShoppingList = async (
+  recipeId: string,
+  params?: GetShoppingListParams,
+  options?: RequestInit,
+): Promise<ShoppingListView> => {
+  const res = await fetch(getGetShoppingListUrl(recipeId, params), {
+    ...options,
+    method: 'GET',
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: ShoppingListView; status?: number } =
+      new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: ShoppingListView = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export const getGetShoppingListQueryKey = (recipeId: string, params?: GetShoppingListParams) => {
+  const queryKey = [`/api/recipes/${recipeId}/shopping-list`, ...(params ? [params] : [])] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getShoppingList>>,
+    globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number }
+  >;
+};
+
+export const getGetShoppingListQueryOptions = <
+  TData = Awaited<ReturnType<typeof getShoppingList>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  params?: GetShoppingListParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getShoppingList>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetShoppingListQueryKey(recipeId, params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getShoppingList>>> = ({ signal }) =>
+    getShoppingList(recipeId, params, { signal, ...fetchOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: recipeId !== null && recipeId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof getShoppingList>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getShoppingList>>, TError>;
+  };
+};
+
+export type GetShoppingListQueryResult = NonNullable<Awaited<ReturnType<typeof getShoppingList>>>;
+export type GetShoppingListQueryError = globalThis.Error & {
+  info?: ErrorMessage | HTTPValidationError;
+  status?: number;
+};
+
+/**
+ * The recipe's shopping list, scaled by `factor` or to a target yield (not both), in `units`.
+ *
+ * Every sub-recipe is followed with the variant its line names. 409 as for the recipe view.
+ * @summary Get Shopping List
+ */
+export function useGetShoppingList<
+  TData = Awaited<ReturnType<typeof getShoppingList>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  params: undefined | GetShoppingListParams,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof getShoppingList>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getShoppingList>>,
+          TError,
+          Awaited<ReturnType<typeof getShoppingList>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getShoppingList>>, TError>;
+};
+/**
+ * The recipe's shopping list, scaled by `factor` or to a target yield (not both), in `units`.
+ *
+ * Every sub-recipe is followed with the variant its line names. 409 as for the recipe view.
+ * @summary Get Shopping List
+ */
+export function useGetShoppingList<
+  TData = Awaited<ReturnType<typeof getShoppingList>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  params?: GetShoppingListParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getShoppingList>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getShoppingList>>,
+          TError,
+          Awaited<ReturnType<typeof getShoppingList>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getShoppingList>>, TError>;
+};
+/**
+ * The recipe's shopping list, scaled by `factor` or to a target yield (not both), in `units`.
+ *
+ * Every sub-recipe is followed with the variant its line names. 409 as for the recipe view.
+ * @summary Get Shopping List
+ */
+export function useGetShoppingList<
+  TData = Awaited<ReturnType<typeof getShoppingList>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  params?: GetShoppingListParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getShoppingList>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getShoppingList>>, TError>;
+};
+/**
+ * The recipe's shopping list, scaled by `factor` or to a target yield (not both), in `units`.
+ *
+ * Every sub-recipe is followed with the variant its line names. 409 as for the recipe view.
+ * @summary Get Shopping List
+ */
+export function useGetShoppingList<
+  TData = Awaited<ReturnType<typeof getShoppingList>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  params?: GetShoppingListParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getShoppingList>>, TError, TData>>;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getShoppingList>>, TError>;
+} {
+  const queryOptions = getGetShoppingListQueryOptions(recipeId, params, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getShoppingList>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getGetVariantShoppingListUrl = (
+  recipeId: string,
+  variantId: string,
+  params?: GetVariantShoppingListParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/recipes/${recipeId}/variants/${variantId}/shopping-list?${stringifiedParams}`
+    : `/api/recipes/${recipeId}/variants/${variantId}/shopping-list`;
+};
+
+/**
+ * The variant's shopping list, resolved, as the recipe's is (same parameters).
+ *
+ * A sub-recipe variant it switches to is the one listed. 409 as for the recipe view, or if the variant
+ * was written by a newer Recipeasy.
+ * @summary Get Variant Shopping List
+ */
+export const getVariantShoppingList = async (
+  recipeId: string,
+  variantId: string,
+  params?: GetVariantShoppingListParams,
+  options?: RequestInit,
+): Promise<ShoppingListView> => {
+  const res = await fetch(getGetVariantShoppingListUrl(recipeId, variantId, params), {
+    ...options,
+    method: 'GET',
+  });
+
+  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
+  if (!res.ok) {
+    const err: globalThis.Error & { info?: ShoppingListView; status?: number } =
+      new globalThis.Error();
+    err.status = res.status;
+    try {
+      err.info = body ? JSON.parse(body) : {};
+    } catch (cause) {
+      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
+    }
+    throw err;
+  }
+  const data: ShoppingListView = body ? JSON.parse(body) : {};
+  return data;
+};
+
+export const getGetVariantShoppingListQueryKey = (
+  recipeId: string,
+  variantId: string,
+  params?: GetVariantShoppingListParams,
+) => {
+  const queryKey = [
+    `/api/recipes/${recipeId}/variants/${variantId}/shopping-list`,
+    ...(params ? [params] : []),
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getVariantShoppingList>>,
+    globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number }
+  >;
+};
+
+export const getGetVariantShoppingListQueryOptions = <
+  TData = Awaited<ReturnType<typeof getVariantShoppingList>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  variantId: string,
+  params?: GetVariantShoppingListParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getVariantShoppingList>>, TError, TData>
+    >;
+    fetch?: RequestInit;
+  },
+) => {
+  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetVariantShoppingListQueryKey(recipeId, variantId, params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getVariantShoppingList>>> = ({ signal }) =>
+    getVariantShoppingList(recipeId, variantId, params, { signal, ...fetchOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      recipeId !== null && recipeId !== undefined && variantId !== null && variantId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof getVariantShoppingList>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getVariantShoppingList>>, TError>;
+  };
+};
+
+export type GetVariantShoppingListQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getVariantShoppingList>>
+>;
+export type GetVariantShoppingListQueryError = globalThis.Error & {
+  info?: ErrorMessage | HTTPValidationError;
+  status?: number;
+};
+
+/**
+ * The variant's shopping list, resolved, as the recipe's is (same parameters).
+ *
+ * A sub-recipe variant it switches to is the one listed. 409 as for the recipe view, or if the variant
+ * was written by a newer Recipeasy.
+ * @summary Get Variant Shopping List
+ */
+export function useGetVariantShoppingList<
+  TData = Awaited<ReturnType<typeof getVariantShoppingList>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  variantId: string,
+  params: undefined | GetVariantShoppingListParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getVariantShoppingList>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getVariantShoppingList>>,
+          TError,
+          Awaited<ReturnType<typeof getVariantShoppingList>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getVariantShoppingList>>, TError>;
+};
+/**
+ * The variant's shopping list, resolved, as the recipe's is (same parameters).
+ *
+ * A sub-recipe variant it switches to is the one listed. 409 as for the recipe view, or if the variant
+ * was written by a newer Recipeasy.
+ * @summary Get Variant Shopping List
+ */
+export function useGetVariantShoppingList<
+  TData = Awaited<ReturnType<typeof getVariantShoppingList>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  variantId: string,
+  params?: GetVariantShoppingListParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getVariantShoppingList>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getVariantShoppingList>>,
+          TError,
+          Awaited<ReturnType<typeof getVariantShoppingList>>
+        >,
+        'initialData'
+      >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getVariantShoppingList>>, TError>;
+};
+/**
+ * The variant's shopping list, resolved, as the recipe's is (same parameters).
+ *
+ * A sub-recipe variant it switches to is the one listed. 409 as for the recipe view, or if the variant
+ * was written by a newer Recipeasy.
+ * @summary Get Variant Shopping List
+ */
+export function useGetVariantShoppingList<
+  TData = Awaited<ReturnType<typeof getVariantShoppingList>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  variantId: string,
+  params?: GetVariantShoppingListParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getVariantShoppingList>>, TError, TData>
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getVariantShoppingList>>, TError>;
+};
+/**
+ * The variant's shopping list, resolved, as the recipe's is (same parameters).
+ *
+ * A sub-recipe variant it switches to is the one listed. 409 as for the recipe view, or if the variant
+ * was written by a newer Recipeasy.
+ * @summary Get Variant Shopping List
+ */
+export function useGetVariantShoppingList<
+  TData = Awaited<ReturnType<typeof getVariantShoppingList>>,
+  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+>(
+  recipeId: string,
+  variantId: string,
+  params?: GetVariantShoppingListParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getVariantShoppingList>>, TError, TData>
+    >;
+    fetch?: RequestInit;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getVariantShoppingList>>, TError>;
+} {
+  const queryOptions = getGetVariantShoppingListQueryOptions(recipeId, variantId, params, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getVariantShoppingList>>, TError>;
   };
 
   return withQueryKey(query, queryOptions.queryKey);

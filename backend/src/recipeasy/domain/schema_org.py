@@ -725,6 +725,7 @@ class _Draft:
             elif seconds is None:
                 confidence['duration_s'] = _LOW
         step['confidence'] = confidence
+        step['suggested_inputs'] = []  # filled in once the lines are matched (#46)
         steps.append(step)
 
     def _author_and_notes(self) -> None:
@@ -765,6 +766,8 @@ def _draft_line(text: str, group: str | None) -> dict[str, Any]:
         'status': parsed.status.value,
         'group_label': group,
         **dict.fromkeys(('quantity_text', 'quantity', 'unit', 'item_size', 'name', 'ingredient_id', 'sub_recipe_id')),
+        'candidates': [],  # matched to the catalogue by the import, after extraction (#43)
+        'new_ingredient_name': None,
         'optional': False,
         'prep_note': None,
         'confidence': {},

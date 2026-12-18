@@ -151,6 +151,15 @@ describe('recipe view', () => {
     );
   });
 
+  it('links to its shopping list at the scale shown', async () => {
+    stubView((url) => (url.searchParams.get('factor') === '1.25' ? scaledBiscuits() : biscuits()));
+    renderApp('/recipes/r1?factor=1.25');
+    expect(await screen.findByRole('link', { name: 'Shopping list' })).toHaveAttribute(
+      'href',
+      '/recipes/r1/shopping-list?factor=1.25',
+    );
+  });
+
   it('shows step photos under their step and enlarges one when tapped', async () => {
     const photo = { id: 'p1', url: '/api/recipes/r1/steps/s1/photos/p1?v=a', caption: 'Like sand' };
     stubView(() => ({

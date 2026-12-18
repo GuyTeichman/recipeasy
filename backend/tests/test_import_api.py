@@ -30,6 +30,16 @@ from recipeasy.repositories import imports as imports_repo
 ABC_SHA256 = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'
 SUGAR = '62172916-e38a-4e56-a9a8-ed8184544131'  # seeded by 0003
 FLOUR = '6739b077-67da-449a-8c97-5a0254029b13'  # seeded by 0003
+EGG = 'a3a6b963-6907-4629-95a0-320bde2fd067'  # seeded by 0003
+# What "flour" alone is offered from the seed, scored by hand in test_ingredient_matching_seeded.py: All-purpose
+# (as "AP flour"), rye, cake, bread and almond flour.
+FLOUR_CANDIDATES = [
+    (FLOUR, 0.8),
+    ('5dc57c83-4634-488d-a54e-8c8124b04bd3', 0.75),
+    ('71ebd429-28c7-464e-b8bc-46356e0dfd41', 0.71),
+    ('e3710840-4774-4b9f-adc0-640d6e334df5', 0.67),
+    ('bdcf2432-1546-42d9-997d-67d8d28d32be', 0.63),
+]
 # 74 bytes of markup around a 64-byte paragraph minus the 19 bytes counted with it, plus a newline:
 # '<html><body><h1>Lemon drizzle</h1><p>' is 37, the paragraph 64, '</p></body></html>' 18, '\n' 1: 120 bytes.
 PAGE = (
@@ -317,6 +327,22 @@ def test_the_list_holds_jobs_in_review_newest_first_with_a_title(client):
     assert all(job['created_at'] for job in listed)
 
 
+def test_the_list_counts_each_jobs_duplicates(app, client):
+    # Two copies of one text, a page fetched twice under two typed URLs, and one text of its own.
+    first = import_text(client, 'abc')
+    second = import_text(client, 'abc')
+    by_url = client.post('/api/imports/url', json={'url': 'http://example.com/r'}).json()
+    app.state.fetch_page = fake_fetch(
+        handler=lambda request: httpx.Response(
+            200, headers={'content-type': 'text/html'}, stream=httpx.ByteStream(b'<p>new</p>')
+        )
+    )
+    again = client.post('/api/imports/url', json={'url': 'https://example.com/recipe'}).json()
+    alone = import_text(client, 'abd')
+    counts = {job['id']: job['duplicates'] for job in client.get('/api/imports').json()}
+    assert counts == {first['id']: 1, second['id']: 1, by_url['id']: 1, again['id']: 1, alone['id']: 0}
+
+
 def test_an_unknown_job_is_404(client):
     missing = str(uuid.uuid4())
     assert client.get(f'/api/imports/{missing}').status_code == 404
@@ -385,7 +411,8 @@ def put_draft(client, job_id, draft):
 
 def test_a_draft_round_trips_with_exactly_its_values(client):
     job = import_text(client)
-    put_draft(client, job['id'], {'title': 'Lemon drizzle', 'lines': [LINE]})
+    offered = {'candidates': [{'ingredient_id': FLOUR, 'score': 0.5}], 'new_ingredient_name': 'Flour'}
+    put_draft(client, job['id'], {'title': 'Lemon drizzle', 'lines': [LINE | offered]})
     read = client.get(f'/api/imports/{job["id"]}').json()
     assert read['draft_version'] == 1
     assert read['draft']['title'] == 'Lemon drizzle'
@@ -400,6 +427,8 @@ def test_a_draft_round_trips_with_exactly_its_values(client):
         'item_size': None,
         'name': 'flour',
         'ingredient_id': None,
+        'candidates': [{'ingredient_id': FLOUR, 'score': 0.5}],
+        'new_ingredient_name': 'Flour',
         'sub_recipe_id': None,
         'optional': False,
         'prep_note': 'sifted',
@@ -415,6 +444,8 @@ def test_a_draft_round_trips_with_exactly_its_values(client):
         pytest.param({'lines': [LINE | {'confidence': {'unit': 'sure'}}]}, id='confidence sure'),
         pytest.param({'calories': 300}, id='an unknown field'),
         pytest.param({'lines': [LINE | {'ingredient_id': '../etc'}]}, id='an id that is not one'),
+        pytest.param({'lines': [LINE | {'candidates': [{'ingredient_id': FLOUR, 'score': 1.5}]}]}, id='score over 1'),
+        pytest.param({'lines': [LINE | {'candidates': [{'ingredient_id': FLOUR, 'score': 1}] * 6}]}, id='6 offered'),
     ],
 )
 def test_an_invalid_draft_is_refused_and_the_stored_one_kept(client, draft):
@@ -487,14 +518,25 @@ def test_an_ingredient_that_no_longer_exists_reads_as_unmatched(client):
     put_draft(
         client,
         job['id'],
-        {'lines': [LINE | {'ingredient_id': FLOUR}, LINE | {'ingredient_id': gone}, LINE | {'sub_recipe_id': gone}]},
+        {
+            'lines': [
+                LINE | {'ingredient_id': FLOUR},
+                LINE | {'ingredient_id': gone, 'confidence': {'unit': 'medium', 'ingredient': 'medium'}},
+                LINE | {'sub_recipe_id': gone},
+                LINE | {'candidates': [{'ingredient_id': gone, 'score': 0.9}, {'ingredient_id': FLOUR, 'score': 0.5}]},
+            ]
+        },
     )
     lines = client.get(f'/api/imports/{job["id"]}').json()['draft']['lines']
     assert [(line['ingredient_id'], line['sub_recipe_id']) for line in lines] == [
         (FLOUR, None),
         (None, None),
         (None, None),
+        (None, None),
     ]
+    # An ingredient matched and since deleted leaves the line unmatched, low; one offered is no longer offered.
+    assert [line['confidence'] for line in lines[:2]] == [{'unit': 'medium'}, {'unit': 'medium', 'ingredient': 'low'}]
+    assert lines[3]['candidates'] == [{'ingredient_id': FLOUR, 'score': 0.5}]
 
 
 def test_a_draft_from_a_newer_version_is_shown_raw_and_never_overwritten(client, data_dir):
@@ -670,7 +712,9 @@ def test_a_page_with_recipe_data_gets_its_draft(app, client):
     assert (job['draft_version'], job['draft_raw'], job['draft_problem']) == (1, None, None)
     no_line_part = {'item_size': None, 'ingredient_id': None, 'sub_recipe_id': None, 'optional': False}
     no_line_part |= {'prep_note': None, 'group_label': None, 'status': 'parsed'}
+    no_line_part |= {'candidates': [], 'new_ingredient_name': None}
     no_step_part = {'duration_s': None, 'temperature': None, 'temperature_unit': None, 'confidence': {}}
+    no_step_part |= {'suggested_inputs': []}  # the step names no line (#46)
     assert job['draft'] == {
         'title': 'עוגת לימון',
         'description': None,
@@ -691,18 +735,102 @@ def test_a_page_with_recipe_data_gets_its_draft(app, client):
         'region_clues': ['grams', '°C'],
         'tags': [],
         'lines': [
+            # Matched against the seeded catalogue (#43): "flour" alone is never guessed, only offered.
             no_line_part
             | {'text': '200 g flour', 'quantity_text': '200 g', 'quantity': 200, 'unit': 'g', 'name': 'flour'}
-            | {'confidence': {}},
+            | {'confidence': {'ingredient': 'low'}, 'new_ingredient_name': 'Flour'}
+            | {'candidates': [{'ingredient_id': i, 'score': s} for i, s in FLOUR_CANDIDATES]},
             no_line_part
             | {'text': '3 large eggs', 'quantity_text': '3', 'quantity': 3, 'unit': None, 'name': 'eggs'}
-            | {'item_size': 'l', 'confidence': {}},
+            | {'item_size': 'l', 'confidence': {}, 'ingredient_id': EGG},
         ],
         'steps': [no_step_part | {'text': 'Bake at 180°C for 40 minutes.'}],
         'confidence': {},
     }
     # The list shows the draft's title.
     assert [summary['title'] for summary in client.get('/api/imports').json()] == ['עוגת לימון']
+
+
+def test_a_matched_draft_that_fails_validation_is_kept_unmatched(app, client, monkeypatch):
+    # Matching adds to every line; should that ever break the draft, the cook still gets it, unmatched.
+    def breaks(draft, index):
+        for line in draft['lines']:
+            line['new_ingredient_name'] = 'x' * 201
+        return draft
+
+    monkeypatch.setattr(imports_api.ingredient_matching, 'match_draft', breaks)
+    app.state.fetch_page = fake_fetch(handler=recipe_site)
+    job = client.post('/api/imports/url', json={'url': 'https://example.com/lemon-cake'}).json()
+    assert job['draft_raw'] is None and job['draft_problem'] is None
+    assert [(line['name'], line['ingredient_id'], line['new_ingredient_name']) for line in job['draft']['lines']] == [
+        ('flour', None, None),
+        ('eggs', None, None),
+    ]
+
+
+# An invented sponge whose steps name its lines (#46): by name, by a shared last word, with a fraction.
+SPONGE_PAGE = (
+    b'<html><head><script type="application/ld+json">{"@context":"https://schema.org","@type":"Recipe",'
+    b'"name":"Invented sponge","recipeIngredient":["200 g butter","3 large eggs","100 g brown sugar",'
+    b'"100 g caster sugar"],"recipeInstructions":["Beat the butter with half the eggs.","Stir in the sugar.",'
+    b'"Bake for 30 minutes."]}</script></head><body></body></html>'
+)
+
+
+def sponge_site(request: httpx.Request) -> httpx.Response:
+    return httpx.Response(200, headers={'content-type': 'text/html'}, stream=httpx.ByteStream(SPONGE_PAGE))
+
+
+def test_a_pages_steps_get_suggested_inputs_for_the_cook_to_confirm(app, client):
+    app.state.fetch_page = fake_fetch(handler=sponge_site)
+    job = client.post('/api/imports/url', json={'url': 'https://example.com/sponge'}).json()
+    assert [step['suggested_inputs'] for step in job['draft']['steps']] == [
+        [
+            {'lines': [0], 'mention': 'butter', 'portion': None, 'confidence': 'high'},
+            {'lines': [1], 'mention': 'eggs', 'portion': '½', 'confidence': 'high'},
+        ],
+        # Two sugars: the cook picks one, or neither.
+        [{'lines': [2, 3], 'mention': 'sugar', 'portion': None, 'confidence': 'low'}],
+        [],
+    ]
+    # Nothing is an input until the cook confirms it: saving the reviewed form takes the inputs it sends.
+    body = {
+        'title': 'Invented sponge',
+        'lines': [
+            {'quantity_text': '3', 'unit': None, 'ingredient_id': job['draft']['lines'][1]['ingredient_id']},
+        ],
+        'steps': [{'text': 'Beat the eggs.', 'input_lines': [0], 'portions': [{'line': 0, 'text': '½'}]}],
+    }
+    recipe = client.post(f'/api/imports/{job["id"]}/save', json=body)
+    assert recipe.status_code == 201, recipe.text
+    step = recipe.json()['steps'][0]
+    assert step['input_line_ids'] == [recipe.json()['lines'][0]['id']]
+    assert step['portions'][step['input_line_ids'][0]]['text'] == '½'
+
+
+def test_a_catalogue_that_cannot_be_read_keeps_the_draft_unmatched(app, client, monkeypatch):
+    def fails(conn):
+        raise sqlite3.OperationalError('database is locked')
+
+    monkeypatch.setattr(imports_api.catalogue_repo, 'catalogue_entries', fails)
+    app.state.fetch_page = fake_fetch(handler=sponge_site)
+    response = client.post('/api/imports/url', json={'url': 'https://example.com/sponge'})
+    assert response.status_code == 201, response.text
+    job = response.json()
+    assert [line['ingredient_id'] for line in job['draft']['lines']] == [None] * 4
+    # Lines are still named by their parsed names, so the steps still get suggestions.
+    assert job['draft']['steps'][0]['suggested_inputs'][0]['lines'] == [0]
+
+
+def test_a_draft_whose_suggestions_fail_keeps_its_matches(app, client, monkeypatch):
+    def fails(draft, catalogue):
+        raise RuntimeError('boom')
+
+    monkeypatch.setattr(imports_api.step_inputs, 'suggest_step_inputs', fails)
+    app.state.fetch_page = fake_fetch(handler=sponge_site)
+    job = client.post('/api/imports/url', json={'url': 'https://example.com/sponge'}).json()
+    assert job['draft']['lines'][1]['ingredient_id'] == EGG
+    assert all(step['suggested_inputs'] == [] for step in job['draft']['steps'])
 
 
 def test_a_pages_readable_text_is_served_as_plain_text(app, client):
