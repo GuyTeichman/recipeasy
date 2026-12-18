@@ -141,3 +141,13 @@ def test_an_unmeasured_line_has_nothing_to_show():
 def test_a_sub_recipe_multiple_is_shown_as_times_the_batch(measured_as):
     sub_recipe = IngredientLine(id='l-1', position=0, quantity_text='2', quantity=2, unit='x', sub_recipe_id='r-2')
     assert shown(sub_recipe, measured_as) == ('2×', None, None)
+
+
+def test_a_spoon_exactly_at_the_tolerance_is_shown():
+    # ⅝ tsp is 20 % from both ½ and ¾ tsp: on the edge, so a spoon is shown, the smaller on the tie. Through a
+    # density (here a weight) the ratio may land a float error either side of 20 %: it is still on the edge.
+    assert shown(line(0.625, 'tsp', '0.625'), POUR, VANILLA)[0] == '½ tsp'
+    grams = 0.625 * 4.92892159375 * VANILLA
+    assert shown(line(grams, 'g', str(grams)), POUR, VANILLA)[0] == '½ tsp'
+    # Just past it, between ¼ and ½ tsp: 0.375 tsp is 33 % from either, so grams alone.
+    assert shown(line(0.375, 'tsp', '0.375'), POUR, VANILLA)[1] is None

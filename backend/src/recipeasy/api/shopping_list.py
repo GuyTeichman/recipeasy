@@ -387,7 +387,7 @@ def get_combined_shopping_list(conn: Connection, body: CombinedShoppingListIn) -
             )
 
         def share(of: Share, food: Ingredient | None, spoons: tuple[bool, bool]) -> ShareView:
-            # A share reads as its total does: in spoons only where the total is, so they can be added up.
+            # A share reads as its total does: as a small amount (a spoon where one fits) only where the total is one.
             return ShareView(
                 source=of.source,
                 required=[_total_view(t, units, food, kitchen, spoons=spoons[0]) for t in of.required.totals],

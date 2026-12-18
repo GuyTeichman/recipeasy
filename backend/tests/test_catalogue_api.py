@@ -170,6 +170,17 @@ def test_a_client_from_before_measured_as_still_saves_display_as_count(client):
     assert (off.json()['measured_as'], off.json()['display_as_count']) == ('weigh', False)
 
 
+def test_a_client_from_before_measured_as_keeps_a_poured_ingredient_poured(client):
+    # display_as_count false says only "not counted": a poured ingredient stays poured, a counted one is weighed.
+    created = post_ingredient(client, name='Oat milk', measured_as='pour')
+    old_put = {key: value for key, value in FULL_PUT.items() if key != 'measured_as'} | {'name': 'Oat milk'}
+    kept = client.put(f'/api/ingredients/{created["id"]}', json=old_put)
+    assert kept.status_code == 200, kept.text
+    assert (kept.json()['measured_as'], kept.json()['display_as_count']) == ('pour', False)
+    on = client.put(f'/api/ingredients/{created["id"]}', json=old_put | {'display_as_count': True})
+    assert on.json()['measured_as'] == 'count'
+
+
 def test_display_as_count_disagreeing_with_measured_as_is_422(client):
     response = client.post(
         '/api/ingredients', json={'name': 'Oat milk', 'measured_as': 'pour', 'display_as_count': True}
