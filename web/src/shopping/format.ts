@@ -15,15 +15,11 @@ import { variantTitle } from '../variant/changes';
 export const EXCLUDED_LABELS: Record<Excluded, string> = {
   unmeasured: 'no amount given',
   unknown_unit: 'as written: the unit is free text, so it is not scaled',
-  no_weight: 'no weight per item recorded, so it is not added up',
   sub_recipe_amount_unknown: 'as written: how much of its recipe is needed is unknown',
 };
 
-/** Why a part is not added up; a count whose weight depends on an unknown recipe region says so. */
+/** Why a part is not added up. */
 export function excludedLabel(part: ShoppingPartView): string {
-  if (part.excluded === 'no_weight' && part.note === 'region_unknown') {
-    return "its recipe's region is unknown, so its weight is too: not added up";
-  }
   return EXCLUDED_LABELS[part.excluded];
 }
 
@@ -41,7 +37,8 @@ export const PROBLEM_LABELS: Record<SubRecipeProblem, string> = {
 
 /**
  * A total as a cook reads it: "563 g", "6 large (300 g)", "≈ 5 large (300 g)" in the kitchen's own
- * eggs, "up to 6 large (300 g)" when a part is a range counted at its high end.
+ * eggs, "up to 6 large (300 g)" when a part is a range counted at its high end, a count with no
+ * weight alone ("7½"), and amount words as written at any scale: "2 pinches (not scaled)".
  */
 export function totalText(total: ShoppingTotalView): string {
   const translated = total.translation;
@@ -50,7 +47,14 @@ export function totalText(total: ShoppingTotalView): string {
   // A count from another region than the kitchen's, left as summed: "6 large (US)".
   const tag = !translated && total.region_tag ? `(${REGION_LABELS[total.region_tag]})` : null;
   const weight = translated ? translated.weight_text : total.weight_text;
-  return [total.has_range && 'up to', amount, size, tag, weight && `(${weight})`]
+  return [
+    total.has_range && 'up to',
+    amount,
+    size,
+    tag,
+    weight && `(${weight})`,
+    total.not_scaled && '(not scaled)',
+  ]
     .filter(Boolean)
     .join(' ');
 }

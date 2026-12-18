@@ -14,6 +14,7 @@ export function total(fields: Partial<ShoppingTotalView> & Pick<ShoppingTotalVie
     region_tag: null,
     translation: null,
     has_range: false,
+    not_scaled: false,
     ...fields,
   } satisfies ShoppingTotalView;
 }
@@ -80,8 +81,8 @@ export function cakeList(): ShoppingListView {
         ingredient_id: 'lemon',
         name: 'Sample lemon',
         required: {
-          totals: [],
-          others: [part({ text: '2', excluded: 'no_weight', recipe_title: 'Sample tart' })],
+          totals: [total({ text: '2', item_size: 'each', note: 'missing_weight_per_item' })],
+          others: [],
         },
         optional: NONE,
       },
@@ -91,6 +92,24 @@ export function cakeList(): ShoppingListView {
         required: {
           totals: [total({ text: '100 g' }), total({ text: '3 tbsp', note: 'missing_density' })],
           others: [],
+        },
+        optional: NONE,
+      },
+      {
+        ingredient_id: 'salt',
+        name: 'Sample salt',
+        required: {
+          totals: [
+            total({ text: '2 pinches', not_scaled: true }),
+            total({ text: '1 dash', not_scaled: true }),
+          ],
+          others: [
+            part({
+              quantity_text: 'to taste',
+              excluded: 'unmeasured',
+              recipe_title: 'Sample tart',
+            }),
+          ],
         },
         optional: NONE,
       },
