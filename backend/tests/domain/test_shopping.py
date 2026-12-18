@@ -1200,3 +1200,50 @@ def test_shares_are_not_given_in_the_kitchens_eggs_when_the_total_is_not():
     eggs = item(shop_recipes(egg_recipe(9, 'Cake', 2, 100, 'us'), ranged, kitchen='eu'), 'Egg')
     assert eggs.required.totals[0].kitchen is None
     assert [s.required.totals[0].kitchen for s in eggs.by_source] == [None, None]
+
+
+def test_eggs_all_the_kitchens_own_in_mixed_sizes_stay_in_grams():
+    # 2 EU large (120 g) and 1 EU medium (51 g), in an EU kitchen: the cook's own eggs already, in two sizes, so 171 g
+    # as summed, never re-sized into "3½ medium".
+    top = bake(egg_line(uid(470), 0, 2, 120), egg_line(uid(471), 1, 1, 51, item_size='m'), region='eu')
+    (eggs,) = item(shop_bake(top, kitchen='eu'), 'Egg').required.totals
+    assert (eggs.amount, eggs.entered, eggs.kitchen) == (approx(171), None, None)
+
+
+def test_free_text_units_of_different_sizes_stay_apart():
+    # "2 small cans" and "1 large can" are no one count: 2 small cans and 1 large can.
+    top = Recipe(
+        id=uid(472),
+        title='Stew',
+        lines=(
+            counted(uid(473), 0, 2, 'cans', ONION, item_size='s'),
+            counted(uid(474), 1, 1, 'can', ONION, item_size='l'),
+        ),
+    )
+    assert item(shop_more(top), 'Onion').required.totals == (
+        FreeTextTotal(approx(2), 'cans', has_range=False, item_size=ItemSize.S),
+        FreeTextTotal(approx(1), 'can', has_range=False, item_size=ItemSize.L),
+    )
+
+
+@pytest.mark.parametrize(
+    ('units', 'expected'),
+    [
+        # "1 can" + "1 can": 2, and no part spelled for more than one: the plain plural.
+        (('can', 'can'), '2 cans'),
+        (('box', 'box'), '2 boxes'),
+        (('bunch', 'Bunch'), '2 bunches'),
+        # A plural typed by a part is kept as typed.
+        (('can', 'Cans'), '3 Cans'),
+    ],
+)
+def test_a_free_text_total_of_more_than_one_reads_in_the_plural(units, expected):
+    first, second = units
+    quantity = 2 if second[0].isupper() and second.endswith('s') else 1
+    top = Recipe(
+        id=uid(475),
+        title='Stew',
+        lines=(counted(uid(476), 0, 1, first, ONION), counted(uid(477), 1, quantity, second, ONION)),
+    )
+    (total,) = item(shop_more(top), 'Onion').required.totals
+    assert f'{total.amount:g} {total.unit}' == expected

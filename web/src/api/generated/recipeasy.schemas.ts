@@ -1026,7 +1026,7 @@ export interface IngredientReplace {
 }
 
 /**
- * 'us' or 'eu' (EU/UK); null for unset. Display only: under metric weight, egg lines show as the kitchen's own eggs when a whole count is within 5 % ('≈ 3 medium')
+ * 'us' or 'eu' (EU/UK); null for unset. Stored grams never change. Under metric weight, egg lines show as the kitchen's own eggs when a whole count is within 5 % ('≈ 3 medium'), and shopping-list egg totals to the nearest half or tenth where no whole count fits ('≈ 1½ medium'). On a shopping list, eggs of a recipe with no region are also taken as its sizes and summed in, the total saying so
  */
 export type KitchenRegionSettingRegion =
   (typeof KitchenRegionSettingRegion)[keyof typeof KitchenRegionSettingRegion] | null;
@@ -1040,7 +1040,7 @@ export const KitchenRegionSettingRegion = {
  * The region of the eggs the cook buys; null when unset, and then nothing is translated.
  */
 export interface KitchenRegionSetting {
-  /** 'us' or 'eu' (EU/UK); null for unset. Display only: under metric weight, egg lines show as the kitchen's own eggs when a whole count is within 5 % ('≈ 3 medium') */
+  /** 'us' or 'eu' (EU/UK); null for unset. Stored grams never change. Under metric weight, egg lines show as the kitchen's own eggs when a whole count is within 5 % ('≈ 3 medium'), and shopping-list egg totals to the nearest half or tenth where no whole count fits ('≈ 1½ medium'). On a shopping list, eggs of a recipe with no region are also taken as its sizes and summed in, the total saying so */
   region: KitchenRegionSettingRegion;
 }
 
