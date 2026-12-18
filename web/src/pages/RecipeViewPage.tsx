@@ -9,7 +9,6 @@ import {
 } from '../api/generated/recipeasy';
 import {
   DisplayPreference,
-  type FlagReason,
   type LineView,
   type RecipeView,
   type RegionClueOut,
@@ -31,8 +30,9 @@ import { DeleteVariant, NeedsReview, VariantSwitcher } from '../variant/VariantP
 import { RecipePhoto } from '../recipe/RecipePhoto';
 import { StepPhotos } from '../recipe/StepPhotos';
 import { ScaleControl } from '../recipe/ScaleControl';
+import { Flags } from '../recipe/Flags';
+import { FlowChart } from '../recipe/FlowChart';
 import {
-  FLAG_LABELS,
   formatDuration,
   formatFactor,
   formatTemperature,
@@ -70,6 +70,8 @@ export function RecipeViewPage() {
   const { recipeId = '', variantId } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const scale = scaleFromParams(searchParams);
+  // The flow chart is a second view of the same recipe, kept in the URL with the scale.
+  const asChart = searchParams.get('view') === 'chart';
   const [units, setUnits] = useUnitPreference();
   const saved = useSaveNotice();
   useWakeLock();
@@ -162,6 +164,12 @@ export function RecipeViewPage() {
   const editPath = asVariant
     ? `/recipes/${recipe.id}/variants/${asVariant.variant.id}/edit`
     : `/recipes/${recipe.id}/edit`;
+  const body = (
+    <div className="recipe-body">
+      <Ingredients lines={lines} marks={marks.lines} />
+      <Steps steps={steps} lines={lines} marks={marks.steps} />
+    </div>
+  );
 
   return (
     <article className="recipe">
@@ -195,7 +203,7 @@ export function RecipeViewPage() {
         removedTags={removedTags}
       />
       <RegionUnknown recipe={recipe} />
-      <section className="controls" aria-label="Scale and units">
+      <section className="controls" aria-label="Scale, units and view">
         <ScaleControl
           // A new recipe starts its own control state.
           key={recipe.id}
@@ -222,6 +230,25 @@ export function RecipeViewPage() {
             ))}
           </div>
         </fieldset>
+        <fieldset className="view-control">
+          <legend>View</legend>
+          <div className="segmented">
+            {VIEWS.map(({ value, label }) => (
+              <label key={value}>
+                <input
+                  type="radio"
+                  name="view"
+                  value={value}
+                  checked={(asChart ? 'chart' : 'list') === value}
+                  onChange={() =>
+                    setSearchParams(viewToParams(value, searchParams), { replace: true })
+                  }
+                />
+                {label}
+              </label>
+            ))}
+          </div>
+        </fieldset>
       </section>
       {view.isError && (
         <p role="alert" className="inline-error">
@@ -238,10 +265,19 @@ export function RecipeViewPage() {
           Marked lines and steps differ from {recipe.title}: changed, added or removed.
         </p>
       )}
-      <div className="recipe-body">
-        <Ingredients lines={lines} marks={marks.lines} />
-        <Steps steps={steps} lines={lines} marks={marks.steps} />
-      </div>
+      {asChart ? (
+        // The resolved recipe only: a variant's removed lines and steps are not part of its flow.
+        // A new recipe or variant starts with its sub-recipes closed.
+        <FlowChart
+          key={pagePath(recipe.id, asVariant?.variant.id)}
+          lines={recipe.lines}
+          steps={recipe.steps}
+        >
+          {body}
+        </FlowChart>
+      ) : (
+        body
+      )}
       {recipe.notes && (
         <section>
           <h2>Notes</h2>
@@ -257,6 +293,21 @@ export function RecipeViewPage() {
       )}
     </article>
   );
+}
+
+type View = 'list' | 'chart';
+
+const VIEWS: { value: View; label: string }[] = [
+  { value: 'list', label: 'List' },
+  { value: 'chart', label: 'Flow chart' },
+];
+
+/** Search params showing a view, keeping the others (the scale); the list is the default, so none. */
+function viewToParams(view: View, current: URLSearchParams): URLSearchParams {
+  const next = new URLSearchParams(current);
+  if (view === 'chart') next.set('view', 'chart');
+  else next.delete('view');
+  return next;
 }
 
 function isVariantView(view: RecipeView | VariantView): view is VariantView {
@@ -780,20 +831,6 @@ function Portions({
     <ul className="portions" aria-label="How much it uses">
       {inputs.map(({ id, text }) => (
         <li key={id}>{text}</li>
-      ))}
-    </ul>
-  );
-}
-
-function Flags({ flags }: { flags: FlagReason[] }) {
-  if (flags.length === 0) return null;
-  return (
-    <ul className="flags">
-      {flags.map((flag) => (
-        <li key={flag} className="flag">
-          <span aria-hidden="true">⚠ </span>
-          {FLAG_LABELS[flag]}
-        </li>
       ))}
     </ul>
   );
