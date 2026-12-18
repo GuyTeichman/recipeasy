@@ -5,7 +5,8 @@ import { VitePWA } from 'vite-plugin-pwa';
 
 // The FastAPI backend (`uv run recipeasy` in backend/). The dev server forwards /api there, so the app
 // always calls same-origin paths, as it will when FastAPI serves the built files.
-const backend = 'http://127.0.0.1:8000';
+// RECIPEASY_API_URL points it at another backend, e.g. one on sample data beside a real one on 8000.
+const backend = process.env.RECIPEASY_API_URL ?? 'http://127.0.0.1:8000';
 // A regex key: only /api itself or /api/..., not a front-end path that merely starts with "/api" (/apiary).
 const proxy = { '^/api(/|$)': backend };
 
@@ -14,7 +15,13 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
+      // Our own worker (src/sw.ts), for the offline copy of recipes; the plugin adds the precache list.
+      strategies: 'injectManifest',
+      srcDir: 'src',
+      filename: 'sw.ts',
       registerType: 'autoUpdate',
+      // main.tsx registers it, so it can also start the offline copy.
+      injectRegister: false,
       includeAssets: ['favicon.svg', 'favicon.ico', 'apple-touch-icon-180x180.png'],
       manifest: {
         name: 'Recipeasy',
@@ -39,10 +46,9 @@ export default defineConfig({
           },
         ],
       },
-      workbox: {
-        // Backend paths (the API and FastAPI's schema and docs pages) are never answered with the cached
-        // app shell; offline data is a later decision (#9).
-        navigateFallbackDenylist: [/^\/api(\/|$)/, /^\/(docs|redoc|openapi\.json)(\/|$)/],
+      injectManifest: {
+        // The shell and its icons; recipes and photos are fetched into the offline copy at run time.
+        globPatterns: ['**/*.{js,css,html,svg,png,ico,webmanifest}'],
       },
     }),
   ],

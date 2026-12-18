@@ -1,10 +1,17 @@
 import { useQueryClient } from '@tanstack/react-query';
+import { type ChangeEvent, useId, useRef, useState } from 'react';
 import {
+  getExportLibraryUrl,
   getGetKitchenRegionSettingQueryKey,
+  importLibrary,
   useGetKitchenRegionSetting,
+  useListRecipes,
   usePutKitchenRegionSetting,
 } from '../api/generated/recipeasy';
-import type { KitchenRegionSettingRegion } from '../api/generated/recipeasy.schemas';
+import type {
+  ImportCountsOut,
+  KitchenRegionSettingRegion,
+} from '../api/generated/recipeasy.schemas';
 import { BackupSettings } from '../backup/BackupSettings';
 import { REGION_LABELS } from '../recipe/format';
 
@@ -16,15 +23,140 @@ const CHOICES: { value: Choice; label: string; hint: string }[] = [
   { value: 'eu', label: REGION_LABELS.eu, hint: 'A large egg is about 60 g, a medium one 51 g.' },
 ];
 
-/** App-wide settings: the kitchen region (the eggs the cook buys) and backups. */
+/** App-wide settings: the kitchen region (the eggs the cook buys), export and import, and backups. */
 export function SettingsPage() {
   return (
     <>
       <h1>Settings</h1>
       <KitchenRegion />
+      <ExportImport />
       <BackupSettings />
     </>
   );
+}
+
+/** The server's upload limit (`POST /api/export/import`); a larger file is refused before it is sent. */
+const MAX_IMPORT_BYTES = 2 * 1024 ** 3;
+
+const IMPORT_QUESTION =
+  "Import this export? Its ingredients, categories and settings replace this app's, " +
+  'and its recipes, variants and tags are added. This cannot be undone.';
+
+/**
+ * Download the whole library as one zip, and restore one into an empty library. Import is offered
+ * only while there are no recipes: the server restores into an empty library only, never merges.
+ */
+function ExportImport() {
+  const queryClient = useQueryClient();
+  const recipes = useListRecipes();
+  const inputId = useId();
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<ImportCountsOut | null>(null);
+
+  const pick = async (event: ChangeEvent<HTMLInputElement>) => {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    input.value = ''; // picking the same file again after a failure tries again
+    if (file === undefined) return;
+    setError(null);
+    if (file.size > MAX_IMPORT_BYTES) {
+      // Past it the server may drop the connection mid-upload, which reads as the server being down.
+      setError('Could not import: the file is too large.');
+      return;
+    }
+    if (!window.confirm(IMPORT_QUESTION)) return;
+    setBusy(true);
+    try {
+      const counts = await importLibrary({ file });
+      setDone(counts);
+      // The picker that had focus is gone; keep focus here, not at the top of the page.
+      headingRef.current?.focus();
+      // Every list, recipe and setting changed.
+      await queryClient.invalidateQueries();
+    } catch (failure) {
+      setError(importErrorText(failure));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const empty = recipes.data !== undefined && recipes.data.length === 0;
+  return (
+    <section aria-labelledby="export-heading" className="settings-section">
+      <h2 id="export-heading" ref={headingRef} tabIndex={-1}>
+        Export and import
+      </h2>
+      <p className="muted">
+        Everything in one zip: recipes, variants, ingredients, tags, settings and photos, with a
+        page per recipe you can read without the app. It holds your own recipes, so keep it private.
+      </p>
+      <p>
+        <a href={getExportLibraryUrl()} download className="button-link">
+          Export everything
+        </a>
+      </p>
+      {empty && done === null && (
+        <>
+          <p className="muted">
+            To move your recipes here from another Recipeasy, import its export. This works only
+            while this app has no recipes; its ingredients and settings are replaced by the
+            export's.
+          </p>
+          <input
+            id={inputId}
+            type="file"
+            className="sr-only file-input"
+            accept=".zip,application/zip"
+            disabled={busy}
+            onChange={pick}
+          />
+          <label htmlFor={inputId} className="button-link">
+            Import an export…
+          </label>
+        </>
+      )}
+      {/* Always mounted: a live region added together with its text is often not announced. */}
+      <p role="status" className="live-status">
+        {busy
+          ? 'Importing… a large library takes a while.'
+          : done !== null
+            ? `Imported ${plural(done.recipes, 'recipe')}, ${plural(done.variants, 'variant')}, ` +
+              `${plural(done.ingredients, 'ingredient')}, ${plural(done.tags, 'tag')} and ` +
+              `${plural(done.photos, 'photo')}.`
+            : ''}
+      </p>
+      {error !== null && (
+        <p role="alert" className="inline-error">
+          {error}
+        </p>
+      )}
+    </section>
+  );
+}
+
+function plural(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? '' : 's'}`;
+}
+
+/** Why an import was refused, in the server's words: they name the place in the file that is wrong. */
+function importErrorText(error: unknown): string {
+  const { status, info } = (error ?? {}) as { status?: number; info?: { detail?: unknown } };
+  const detail = info?.detail;
+  const message =
+    typeof detail === 'string'
+      ? detail
+      : Array.isArray(detail) && typeof detail[0]?.msg === 'string'
+        ? (detail[0].msg as string)
+        : null;
+  if (message !== null && message.trim() !== '') {
+    return `Could not import: ${message.trim().replace(/\.$/, '')}.`;
+  }
+  if (status === 413) return 'Could not import: the file is too large.';
+  if (status === undefined)
+    return 'Could not import. Check that the server is running, then try again.';
+  return 'Could not import. Try again.';
 }
 
 function KitchenRegion() {

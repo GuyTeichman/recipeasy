@@ -11,6 +11,10 @@ Derived diet and allergen tags (#35) are computed over the same flattened ingred
 ingredient's flags, unless the tree's derived tags are hidden (a stale operation anywhere in it): then
 the row has none, never the base's.
 
+Each row also records whether its contents are complete (#132): every recipe in the tree has a line
+and every sub-recipe line resolved. Only then may an exclusion ("without hazelnuts") claim something is
+absent; lines beside an empty sub-recipe are not the whole recipe.
+
 Each row also holds its search text (#36, ``domain.search``): its own title, variant name, tags,
 notes and steps, and the whole tree's ingredients (sub-recipe titles, ingredient names and aliases).
 
@@ -54,6 +58,7 @@ class ResolvedRow:
     total_time_s: int | None = None
     complexity: int | None = None
     derived_tags_hidden: bool
+    contents_complete: bool = False  # every recipe in the tree written down (#132); never on a problem row
     problem: Problem | None = None
     tag_ids: frozenset[str] = frozenset()
     ingredients: tuple[ResolvedIngredient, ...] = ()
@@ -71,10 +76,11 @@ def resolved_row(
     """The row for a resolved base (`variant_name` None) or named variant, its derived tags read from `ingredient`."""
     recipe = tree.recipe
     ingredients = flattened_ingredients(tree)
+    complete = _contents_known(tree)
     derived = None
     if not tree.derived_tags_hidden:
         flagged = [FlaggedIngredient(_flags(ingredient, found.ingredient_id), found.optional) for found in ingredients]
-        derived = derive(flagged, kitniyot=kitniyot, complete=_contents_known(tree))
+        derived = derive(flagged, kitniyot=kitniyot, complete=complete)
     return ResolvedRow(
         recipe_id=recipe.id,
         variant_id=tree.variant_id,
@@ -84,6 +90,7 @@ def resolved_row(
         total_time_s=recipe.total_time_s,
         complexity=recipe.complexity,
         derived_tags_hidden=tree.derived_tags_hidden,
+        contents_complete=complete,
         tag_ids=frozenset(tag.id for tag in recipe.tags),
         ingredients=ingredients,
         derived=derived,
@@ -135,7 +142,8 @@ def _contents_known(tree: ResolvedTree) -> bool:
     """False if some recipe in the tree has no lines, or a sub-recipe line has no resolved node.
 
     A sub-recipe with no lines is a recipe not yet written down, not one with nothing in it: what it
-    contains is unknown, so no derived tag of a recipe using it may read yes.
+    contains is unknown, so no derived tag of a recipe using it may read yes, and no exclusion may pass it.
+    An optional empty sub-recipe counts too: "without hazelnuts" is at least as strict as tree-nut free.
     """
     nodes = [tree]
     while nodes:

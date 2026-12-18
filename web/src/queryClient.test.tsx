@@ -1,5 +1,7 @@
+import { onlineManager } from '@tanstack/react-query';
 import { screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
+import { reportReachable, resetConnection } from './offline/connection';
 import { createQueryClient, shouldRetry } from './queryClient';
 import { renderApp, requestedUrls, stubFetch } from './test/render';
 
@@ -28,5 +30,25 @@ describe('the app query client', () => {
     expect(requestedUrls(fetchMock).map((url) => url.pathname)).toEqual([
       '/api/recipes/missing/view',
     ]);
+  });
+});
+
+describe('offline', () => {
+  afterEach(() => {
+    resetConnection();
+    onlineManager.setOnline(true);
+  });
+
+  it('does not retry a network failure while offline', () => {
+    reportReachable(false);
+    expect(shouldRetry(0, new TypeError('Failed to fetch'))).toBe(false);
+  });
+
+  it('still asks for a page when the browser says it is offline, so the offline copy can answer', async () => {
+    onlineManager.setOnline(false);
+    const fetchMock = stubFetch(404, { detail: 'no recipe' });
+    renderApp('/recipes/missing', createQueryClient());
+    expect(await screen.findByRole('heading', { name: 'Recipe not found' })).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalled();
   });
 });

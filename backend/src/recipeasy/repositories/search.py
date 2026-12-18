@@ -19,8 +19,8 @@ travel as JSON through ``json_each``), so nothing a client sends becomes SQL tex
   offers hazelnuts as optional is found by "hazelnuts" and dropped by "without hazelnuts". A category
   takes in every category under it, walked when searching, so moving a category needs no rebuild. An
   exclusion claims something is absent, so it never matches a row whose contents are uncertain: one
-  whose derived tags are hidden (a patch in its tree needs review), or one with no ingredient at all (a
-  recipe with no lines, or only empty sub-recipes: its contents are unknown, not none).
+  whose derived tags are hidden (a patch in its tree needs review), or one whose contents are incomplete
+  (a recipe in its tree has no lines, even under an optional line: its contents are unknown, not none).
 - Limits: work time, total time and complexity at most the value given; a row without the value never
   matches.
 - A row that could not be resolved holds only its names, so it matches no filter at all.
@@ -93,11 +93,9 @@ _CATEGORY_TREE = (
     'UNION SELECT sub.root, ic.id FROM ingredient_category ic JOIN sub ON ic.parent_id = sub.id) SELECT * FROM sub'
 )
 # An exclusion claims something is absent, so it needs the row's contents known: derived tags showing (no patch in
-# its tree needs review) and at least one ingredient (a recipe with no lines, or only empty sub-recipes, holds
-# unknown contents, not none).
-_CONTENTS_KNOWN = (
-    'r.derived_tags_hidden = 0 AND EXISTS (SELECT 1 FROM resolved_ingredient WHERE resolved_id = r.id) AND '
-)
+# its tree needs review) and its contents complete (every recipe in its tree has a line, #132). A complete row
+# always holds an ingredient: the leaves of a finite tree whose recipes all have lines are ingredient lines.
+_CONTENTS_KNOWN = 'r.derived_tags_hidden = 0 AND r.contents_complete = 1 AND '
 _CONDITIONS = {
     'tags': _ALL_OF.format(column='tag_id', table='resolved_tag'),
     'exclude_tags': _NONE_OF.format(column='tag_id', table='resolved_tag'),
