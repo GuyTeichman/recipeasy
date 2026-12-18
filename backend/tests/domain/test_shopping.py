@@ -24,6 +24,7 @@ from recipeasy.domain.shopping import (
     SubRecipeProblem,
     Total,
     WordTotal,
+    combined_shopping_list,
     shopping_list,
 )
 from recipeasy.domain.translation import Translation
@@ -589,15 +590,191 @@ def test_counts_weighed_the_same_everywhere_stay_one_count_across_regions():
     assert total.entered == Entered(unit='clove', item_size=ItemSize.EACH, region=None, amount=approx(3))
 
 
+# --- across several recipes ---------------------------------------------------------------------------
+
+# Ids for the recipes the cake is shopped with.
+COOKIES, DIP, V_COOKIES = uid(150), uid(151), uid(152)
+C_FLOUR, C_BUTTER, C_EGG, D_TOMATOES = uid(153), uid(154), uid(155), uid(156)
+
+
+def cookies() -> Recipe:
+    return Recipe(
+        id=COOKIES,
+        title='Cookies',
+        yield_quantity=12,
+        yield_unit='cookies',
+        region='us',
+        lines=(
+            line(C_FLOUR, 0, 100, 'g', FLOUR, 100),
+            line(C_BUTTER, 1, 50, 'g', BUTTER, 50),
+            line(C_EGG, 2, 1, None, EGG, 50),  # 1 US large egg of 50 g
+        ),
+    )
+
+
+def dip() -> Recipe:
+    return Recipe(
+        id=DIP,
+        title='Dip',
+        yield_quantity=1,
+        yield_unit='bowl',
+        lines=(line(D_TOMATOES, 0, 400, 'g', TOMATOES, 400),),
+    )
+
+
+def vegan_cookies() -> Variant:
+    return Variant(
+        id=V_COOKIES,
+        base_recipe_id=COOKIES,
+        name='Vegan',
+        operations=(
+            ReplaceLine.model_validate({'op': 'replace_line', 'line_id': C_BUTTER, 'line': body(40, 'ml', OIL)}),
+        ),
+    )
+
+
+def shop_many(*chosen: tuple[Recipe, float, Variant | None]) -> ShoppingList:
+    """Resolve, scale and list each chosen recipe, then merge them, as the endpoint does."""
+    recipes = (cookies(), dip(), glaze(), as_needed(), empty(), eu_cream(), pantry())
+    found = {r.id: r for r in (sponge(), buttercream(), cake(), *recipes)}
+    variants = {v.id: v for v in (vegan_sponge(), vegan_cake(), vegan_cookies())}
+    lib = Library(
+        recipe=found.get,
+        variant=variants.__getitem__,
+        ingredient=INGREDIENTS.get,
+        tags={},
+        variant_bases={v.id: v.base_recipe_id for v in variants.values()},
+    )
+    trees = [
+        scale_resolved(resolve(recipe, variant, lib), factor, leavening_ingredient_ids=())
+        for recipe, factor, variant in chosen
+    ]
+    return combined_shopping_list(trees, INGREDIENTS.get)
+
+
+def shares(found: ShoppingList, name: str) -> list[tuple[int, list[tuple[str, float]]]]:
+    """Each chosen recipe's required totals of an ingredient, by its place in the selection."""
+    return [
+        (share.source, [(t.unit, t.amount) for t in share.required.totals]) for share in item(found, name).by_source
+    ]
+
+
+def test_two_recipes_sharing_butter_at_different_scales():
+    found = shop_many((cake(), 1.5, None), (cookies(), 2.0, None))
+    # Butter: the cake x1.5 needs 562.5 g (worked out above); the cookies x2 need 2 x 50 g = 100 g. 662.5 g.
+    assert grams(found, 'Butter') == approx(662.5)
+    assert shares(found, 'Butter') == [(0, [('g', approx(562.5))]), (1, [('g', approx(100))])]
+    # Flour: 3 x 120 g = 360 g, and 2 x 100 g = 200 g: 560 g.
+    assert grams(found, 'Flour') == approx(560)
+    # Eggs: 6 US large from the cake and 2 x 1 = 2 from the cookies, all one size and region: 8 large, 400 g.
+    (eggs,) = item(found, 'Egg').required.totals
+    assert eggs.amount == approx(400)
+    assert eggs.entered == Entered(unit=None, item_size=ItemSize.L, region='us', amount=approx(8))
+    # Icing sugar is the cake's alone: 1.5 x 300 g, one share.
+    assert shares(found, 'Icing sugar') == [(0, [('g', approx(450))])]
+    # Every part says which chosen recipe it came from, and still which (sub-)recipe it is in.
+    parts = item(found, 'Butter').required.parts
+    assert [(p.source, p.recipe_title) for p in parts] == [
+        (0, 'Sponge'),
+        (0, 'Buttercream'),
+        (0, 'Layer cake'),
+        (1, 'Cookies'),
+    ]
+    assert found.flagged == ()
+
+
+def test_the_same_recipe_added_twice_is_summed_and_kept_apart_in_the_shares():
+    found = shop_many((cookies(), 1.0, None), (cookies(), 0.5, None))
+    # Butter: 50 g + 0.5 x 50 g = 25 g: 75 g. Flour: 100 g + 50 g = 150 g.
+    assert grams(found, 'Butter') == approx(75)
+    assert shares(found, 'Butter') == [(0, [('g', approx(50))]), (1, [('g', approx(25))])]
+    assert grams(found, 'Flour') == approx(150)
+    # Eggs: 1 + 0.5 = 1.5 large US eggs, 75 g.
+    (eggs,) = item(found, 'Egg').required.totals
+    assert eggs.amount == approx(75)
+    assert eggs.entered == Entered(unit=None, item_size=ItemSize.L, region='us', amount=approx(1.5))
+
+
+def test_a_variant_and_its_base_together():
+    found = shop_many((cookies(), 1.0, None), (cookies(), 2.0, vegan_cookies()))
+    # The vegan cookies swap the butter for 40 ml oil: butter is the base's alone, 50 g.
+    assert grams(found, 'Butter') == approx(50)
+    assert shares(found, 'Butter') == [(0, [('g', approx(50))])]
+    # Oil: 2 x 40 ml = 80 ml, the variant's alone, kept in millilitres.
+    assert shares(found, 'Sunflower oil') == [(1, [('ml', approx(80))])]
+    # Flour from both: 100 g + 2 x 100 g = 300 g. Eggs: 1 + 2 = 3 large US, 150 g.
+    assert grams(found, 'Flour') == approx(300)
+    assert shares(found, 'Flour') == [(0, [('g', approx(100))]), (1, [('g', approx(200))])]
+    (eggs,) = item(found, 'Egg').required.totals
+    assert eggs.entered == Entered(unit=None, item_size=ItemSize.L, region='us', amount=approx(3))
+
+
+def test_parts_that_cannot_be_converted_stay_beside_the_total_across_recipes():
+    found = shop_many((pantry(), 1.0, None), (cake(), 1.0, None), (dip(), 1.0, None))
+    # Butter: the tart's 100 g + its glaze's 2 tbsp (29.5735295625 ml x 0.911 = 26.9414854314375 g), joined by
+    # the density: 126.9414854314375 g; the cake's 2 x 100 + 150 + 25 = 375 g. 501.9414854314375 g.
+    (butter,) = item(found, 'Butter').required.totals
+    assert (butter.unit, butter.amount) == ('g', approx(501.9414854314375))
+    assert shares(found, 'Butter') == [(0, [('g', approx(126.9414854314375))]), (1, [('g', approx(375))])]
+    # Milk has no density: the glaze's 50 g stay grams; the tart's 100 ml and the buttercream's 2 tbsp
+    # (29.5735295625 ml) are 129.5735295625 ml, a second total, never one guessed.
+    totals = item(found, 'Milk').required.totals
+    assert [(t.unit, t.amount) for t in totals] == [('g', approx(50)), ('ml', approx(129.5735295625))]
+    assert shares(found, 'Milk') == [
+        (0, [('g', approx(50)), ('ml', approx(100))]),
+        (1, [('ml', approx(29.5735295625))]),
+    ]
+    # Eggs, all large, no kitchen region: the tart's range "2-3" at its high end (3 US, 150 g) and the cake's 2 x 2
+    # = 4 US (200 g) are 7 US large, 350 g. The custard's 1 has no region: with no kitchen region nothing to take it
+    # as, so it is a count of its own, never folded into the US eggs.
+    assert item(found, 'Egg').required.totals == (
+        Total(approx(350), 'g', Entered(None, ItemSize.L, 'us', approx(7)), has_range=True),
+        CountTotal(approx(1), None, ItemSize.L, None, UnknownWeight.REGION_UNKNOWN, has_range=False),
+    )
+    # Each share by the same rules: the tart up to 3 US large (150 g) and the custard's 1 apart; the cake 4 (200 g).
+    egg_shares = [(s.source, s.required.totals) for s in item(found, 'Egg').by_source]
+    assert [(source, [(type(t).__name__, t.amount, t.has_range) for t in of]) for source, of in egg_shares] == [
+        (0, [('Total', approx(150), True), ('CountTotal', approx(1), False)]),
+        (1, [('Total', approx(200), False)]),
+    ]
+    assert [(p.source, p.excluded) for p in item(found, 'Egg').required.parts if p.excluded] == []
+    # Tomatoes: the dip's 400 g is summed; the tart's "2 cans" (free text) is summed by its unit beside it.
+    assert shares(found, 'Tinned tomatoes') == [(0, [('cans', approx(2))]), (2, [('g', approx(400))])]
+    assert item(found, 'Tinned tomatoes').required.totals == (
+        Total(approx(400), 'g', Entered('g', None, None, approx(400)), has_range=False),
+        FreeTextTotal(approx(2), 'cans', has_range=False),
+    )
+    assert excluded(found, 'Tinned tomatoes') == []
+    # Optional hazelnuts stay their own total: the tart's 50 g, out of the required 20 g.
+    hazelnuts = item(found, 'Hazelnuts')
+    assert [(t.unit, t.amount) for t in hazelnuts.required.totals] == [('g', approx(20))]
+    assert [(t.unit, t.amount) for t in hazelnuts.optional.totals] == [('g', approx(50))]
+    # The tart's flagged sub-recipes say they are the tart's (the first chosen).
+    assert found.flagged == (
+        FlaggedSubRecipe(uid(107), 'Candied hazelnuts', SubRecipeProblem.AMOUNT_UNKNOWN, source=0),
+        FlaggedSubRecipe(uid(108), 'Mystery sauce', SubRecipeProblem.NO_LINES, source=0),
+    )
+
+
+def test_a_flag_names_the_chosen_recipe_it_is_under():
+    found = shop_many((dip(), 1.0, None), (pantry(), 1.0, None))
+    assert [(f.title, f.source) for f in found.flagged] == [('Candied hazelnuts', 1), ('Mystery sauce', 1)]
+
+
+def test_one_recipe_has_one_share():
+    found = shop(cake(), 1.5)
+    assert shares(found, 'Butter') == [(0, [('g', approx(562.5))])]
+
+
 # --- counts and amount words summed as they are -------------------------------------------------------
 
 # A pantry of invented ingredients with no weight per item.
-ONION = Ingredient(uid(150), 'Onion')
-GARLIC = Ingredient(uid(151), 'Garlic')
-SALT = Ingredient(uid(152), 'Salt')
-PEPPER = Ingredient(uid(153), 'Pepper')
+ONION = Ingredient(uid(300), 'Onion')
+GARLIC = Ingredient(uid(301), 'Garlic')
+SALT = Ingredient(uid(302), 'Salt')
+PEPPER = Ingredient(uid(303), 'Pepper')
 # Weighed in the US only (as seeded eggs are): a recipe with no region has no grams for it.
-LIME = Ingredient(uid(154), 'Lime', item_weights={(ItemSize.EACH, 'us'): ItemWeight(70)})
+LIME = Ingredient(uid(304), 'Lime', item_weights={(ItemSize.EACH, 'us'): ItemWeight(70)})
 MORE = {i.id: i for i in (ONION, GARLIC, SALT, PEPPER, LIME)}
 
 
@@ -625,20 +802,20 @@ def shop_more(top: Recipe, *subs: Recipe, factor: float = 1.0) -> ShoppingList:
 
 
 def curd(*lines: IngredientLine, region=None) -> Recipe:
-    return Recipe(id=uid(160), title='Curd', yield_quantity=1, yield_unit='jar', region=region, lines=lines)
+    return Recipe(id=uid(310), title='Curd', yield_quantity=1, yield_unit='jar', region=region, lines=lines)
 
 
 def test_three_and_four_and_a_half_lemons_are_seven_and_a_half():
     # The cake asks for 3 lemons; its curd 3 lemons, made 1.5 times: 4.5 lemons. 3 + 4.5 = 7.5 lemons.
     top = Recipe(
-        id=uid(161),
+        id=uid(311),
         title='Lemon cake',
         lines=(
-            line(uid(162), 0, 3, None, LEMON, None),
-            sub(uid(163), 1, 1.5, 'x', curd(line(uid(164), 0, 3, None, LEMON, None))),
+            line(uid(312), 0, 3, None, LEMON, None),
+            sub(uid(313), 1, 1.5, 'x', curd(line(uid(314), 0, 3, None, LEMON, None))),
         ),
     )
-    found = shop_more(top, curd(line(uid(164), 0, 3, None, LEMON, None)))
+    found = shop_more(top, curd(line(uid(314), 0, 3, None, LEMON, None)))
     (lemons,) = item(found, 'Lemon').required.totals
     assert isinstance(lemons, CountTotal)
     assert (lemons.amount, lemons.unit, lemons.item_size, lemons.has_range) == (approx(7.5), None, ItemSize.EACH, False)
@@ -648,19 +825,19 @@ def test_three_and_four_and_a_half_lemons_are_seven_and_a_half():
 
 def test_counts_of_different_sizes_or_units_stay_separate_counts():
     inner = curd(
-        counted(uid(171), 0, 1, None, ONION, item_size='l'),
-        counted(uid(172), 1, 1, 'clove', GARLIC),
+        counted(uid(321), 0, 1, None, ONION, item_size='l'),
+        counted(uid(322), 1, 1, 'clove', GARLIC),
     )
     top = Recipe(
-        id=uid(173),
+        id=uid(323),
         title='Stew',
         lines=(
-            counted(uid(174), 0, 3, None, ONION, item_size='l'),
-            counted(uid(175), 1, 2, None, ONION, item_size='s'),
-            sub(uid(176), 2, 2, 'x', inner),
-            counted(uid(177), 3, 2, 'cloves', GARLIC),  # "cloves" is the clove: one unit
-            counted(uid(178), 4, 1, None, GARLIC),  # a bare count is a piece (a head, say), not a clove
-            counted(uid(179), 5, 1, 'piece', GARLIC),  # the same unit as a bare count
+            counted(uid(324), 0, 3, None, ONION, item_size='l'),
+            counted(uid(325), 1, 2, None, ONION, item_size='s'),
+            sub(uid(326), 2, 2, 'x', inner),
+            counted(uid(327), 3, 2, 'cloves', GARLIC),  # "cloves" is the clove: one unit
+            counted(uid(328), 4, 1, None, GARLIC),  # a bare count is a piece (a head, say), not a clove
+            counted(uid(329), 5, 1, 'piece', GARLIC),  # the same unit as a bare count
         ),
     )
     found = shop_more(top, inner)
@@ -682,15 +859,15 @@ def test_a_count_weighed_in_one_region_only_keeps_its_grams_beside_a_count_of_un
     # Limes are weighed by region (US only), as eggs are. The cake (US) has 2 limes of 70 g = 140 g, and 50 g of lime
     # in grams (zest, say): 190 g. The curd (no region) has 1 lime, made twice: 2 limes with no grams, a count of
     # their own beside the grams, never folded into them. There is no kitchen region to take them as.
-    inner = curd(counted(uid(181), 0, 1, None, LIME))
+    inner = curd(counted(uid(331), 0, 1, None, LIME))
     top = Recipe(
-        id=uid(182),
+        id=uid(332),
         title='Lime cake',
         region='us',
         lines=(
-            counted(uid(183), 0, 2, None, LIME, 140),
-            sub(uid(184), 1, 2, 'x', inner),
-            counted(uid(185), 2, 50, 'g', LIME, 50),
+            counted(uid(333), 0, 2, None, LIME, 140),
+            sub(uid(334), 1, 2, 'x', inner),
+            counted(uid(335), 2, 50, 'g', LIME, 50),
         ),
     )
     found = shop_more(top, inner)
@@ -710,10 +887,10 @@ def test_a_count_weighed_in_one_region_only_keeps_its_grams_beside_a_count_of_un
 def test_counts_all_weighed_are_still_summed_in_grams():
     # Every lime has a weight: 2 x 70 g + 1 x 70 g = 210 g, entered as 3 limes (shown count first by display).
     top = Recipe(
-        id=uid(186),
+        id=uid(336),
         title='Lime tart',
         region='us',
-        lines=(counted(uid(187), 0, 2, None, LIME, 140), counted(uid(188), 1, 1, None, LIME, 70)),
+        lines=(counted(uid(337), 0, 2, None, LIME, 140), counted(uid(338), 1, 1, None, LIME, 70)),
     )
     (total,) = item(shop_more(top), 'Lime').required.totals
     assert isinstance(total, Total)
@@ -723,11 +900,11 @@ def test_counts_all_weighed_are_still_summed_in_grams():
 
 def test_two_pinches_are_two_pinches_at_any_scale():
     # "a pinch" in the soup and "pinch of" in its stock: 2 pinches. Made twice, still 2: a pinch is never scaled.
-    inner = curd(counted(uid(191), 0, None, None, SALT, text='pinch of'))
+    inner = curd(counted(uid(341), 0, None, None, SALT, text='pinch of'))
     top = Recipe(
-        id=uid(192),
+        id=uid(342),
         title='Soup',
-        lines=(counted(uid(193), 0, None, None, SALT, text='a pinch'), sub(uid(194), 1, 1, 'x', inner)),
+        lines=(counted(uid(343), 0, None, None, SALT, text='a pinch'), sub(uid(344), 1, 1, 'x', inner)),
     )
     found = shop_more(top, inner, factor=2.0)
     assert item(found, 'Salt').required.totals == (WordTotal(word='pinch', count=2),)
@@ -736,14 +913,14 @@ def test_two_pinches_are_two_pinches_at_any_scale():
 
 def test_a_pinch_and_a_dash_stay_apart():
     top = Recipe(
-        id=uid(195),
+        id=uid(345),
         title='Eggs',
         lines=(
-            counted(uid(196), 0, None, None, PEPPER, text='a pinch'),
-            counted(uid(197), 1, None, None, PEPPER, text='a dash'),
-            counted(uid(198), 2, None, None, PEPPER, text='A pinch'),
-            counted(uid(199), 3, None, None, PEPPER, text='to taste'),
-            counted(uid(200), 4, None, None, PEPPER, text=None),
+            counted(uid(346), 0, None, None, PEPPER, text='a pinch'),
+            counted(uid(347), 1, None, None, PEPPER, text='a dash'),
+            counted(uid(348), 2, None, None, PEPPER, text='A pinch'),
+            counted(uid(349), 3, None, None, PEPPER, text='to taste'),
+            counted(uid(350), 4, None, None, PEPPER, text=None),
         ),
     )
     found = shop_more(top)
@@ -754,11 +931,11 @@ def test_a_pinch_and_a_dash_stay_apart():
 
 def test_an_optional_pinch_is_summed_apart():
     top = Recipe(
-        id=uid(201),
+        id=uid(351),
         title='Salad',
         lines=(
-            counted(uid(202), 0, None, None, SALT, text='a pinch'),
-            counted(uid(203), 1, None, None, SALT, text='a pinch', optional=True),
+            counted(uid(352), 0, None, None, SALT, text='a pinch'),
+            counted(uid(353), 1, None, None, SALT, text='a pinch', optional=True),
         ),
     )
     salt = item(shop_more(top), 'Salt')
@@ -768,13 +945,46 @@ def test_an_optional_pinch_is_summed_apart():
 
 def test_counts_and_pinches_in_a_sub_recipe_of_unknown_amount_are_not_summed():
     # How much of the dressing is made is unknown, so its lemon and its pinch are listed as written.
-    inner = curd(line(uid(211), 0, 2, None, LEMON, None), counted(uid(212), 1, None, None, SALT, text='a pinch'))
-    top = Recipe(id=uid(213), title='Bowl', lines=(sub(uid(214), 0, None, None, inner),))
+    inner = curd(line(uid(361), 0, 2, None, LEMON, None), counted(uid(362), 1, None, None, SALT, text='a pinch'))
+    top = Recipe(id=uid(363), title='Bowl', lines=(sub(uid(364), 0, None, None, inner),))
     found = shop_more(top, inner)
     assert item(found, 'Lemon').required.totals == ()
     assert excluded(found, 'Lemon') == [(Excluded.SUB_RECIPE_AMOUNT_UNKNOWN, approx(2))]
     assert item(found, 'Salt').required.totals == ()
     assert excluded(found, 'Salt') == [(Excluded.SUB_RECIPE_AMOUNT_UNKNOWN, None)]
+
+
+def test_limes_across_two_recipes_with_each_share():
+    # Limes are weighed by region (US only). The cake (US) weighs its 3 limes, 70 g each: 210 g. The tart (no region)
+    # has 3 limes made 1.5 times: 4.5 with no grams, and no kitchen region to take them as: a count of their own,
+    # never folded into the cake's. Each share is summed by the same rules.
+    cake_ = Recipe(id=uid(370), title='Cake', region='us', lines=(counted(uid(371), 0, 3, None, LIME, 210),))
+    tart = Recipe(id=uid(372), title='Tart', lines=(counted(uid(373), 0, 3, None, LIME),))
+    lib = library(cake_, tart)
+    trees = [
+        scale_resolved(resolve(cake_, None, lib), 1.0, leavening_ingredient_ids=()),
+        scale_resolved(resolve(tart, None, lib), 1.5, leavening_ingredient_ids=()),
+    ]
+    found = combined_shopping_list(trees, {**INGREDIENTS, **MORE}.get)
+    lime = item(found, 'Lime')
+    weighed = Total(approx(210), 'g', Entered(None, ItemSize.EACH, 'us', approx(3)), has_range=False)
+    unweighed = CountTotal(approx(4.5), None, ItemSize.EACH, None, UnknownWeight.REGION_UNKNOWN, False)
+    assert lime.required.totals == (weighed, unweighed)
+    assert [(s.source, s.required.totals) for s in lime.by_source] == [(0, (weighed,)), (1, (unweighed,))]
+
+
+def test_a_share_of_only_weighed_counts_keeps_its_grams_when_the_whole_has_them():
+    # Both recipes are US and weigh their limes: 2 x 70 g + 1 x 70 g = 210 g, and each share stays in grams.
+    one = Recipe(id=uid(374), title='One', region='us', lines=(counted(uid(375), 0, 2, None, LIME, 140),))
+    two = Recipe(id=uid(376), title='Two', region='us', lines=(counted(uid(377), 0, 1, None, LIME, 70),))
+    lib = library(one, two)
+    trees = [scale_resolved(resolve(r, None, lib), 1.0, leavening_ingredient_ids=()) for r in (one, two)]
+    lime = item(combined_shopping_list(trees, {**INGREDIENTS, **MORE}.get), 'Lime')
+    assert [(t.unit, t.amount) for t in lime.required.totals] == [('g', approx(210))]
+    assert [[(t.unit, t.amount) for t in s.required.totals] for s in lime.by_source] == [
+        [('g', approx(140))],
+        [('g', approx(70))],
+    ]
 
 
 def test_a_weight_too_large_to_sum_is_listed_never_lost():
@@ -936,6 +1146,60 @@ def test_cans_and_cans_are_summed_and_a_jar_stays_apart():
         FreeTextTotal(approx(1), 'jar', has_range=False),
     )
     assert excluded(found, 'Onion') == []
+
+
+# --- shares of eggs in the kitchen's own, across recipes ------------------------------------------------------
+
+
+def shop_recipes(*recipes: Recipe, kitchen: str | None) -> ShoppingList:
+    lib = library(*recipes)
+    trees = [scale_resolved(resolve(r, None, lib), 1.0, leavening_ingredient_ids=()) for r in recipes]
+    return combined_shopping_list(trees, INGREDIENTS.get, kitchen)
+
+
+def egg_recipe(n: int, title: str, quantity: float, grams: float | None, region: str | None) -> Recipe:
+    return Recipe(id=uid(400 + n), title=title, region=region, lines=(egg_line(uid(450 + n), 0, quantity, grams),))
+
+
+def test_shares_of_merged_eggs_are_in_the_totals_size_and_add_up_to_it():
+    # EU kitchen. The cake (US) has 2 large = 100 g; the tart (no region) 2 large, taken as EU large = 120 g. Total
+    # 220 g: 3½ large (210 g), as worked above. Shares in halves of a 60 g egg: cake 100/30 = 3.33 halves, tart
+    # 120/30 = 4 halves; rounded down 3 + 4 = 7 halves = 3½: cake 1½ large (90 g), tart 2 large (120 g).
+    cake_ = egg_recipe(1, 'Cake', 2, 100, 'us')
+    tart = egg_recipe(2, 'Tart', 2, None, None)
+    eggs = item(shop_recipes(cake_, tart, kitchen='eu'), 'Egg')
+    (total,) = eggs.required.totals
+    assert (total.amount, total.kitchen, total.assumed) == (approx(220), Translation(3.5, L, 210, 2), Assumed(2, 'eu'))
+    by_share = [(s.source, s.required.totals) for s in eggs.by_source]
+    assert [(source, t.amount, t.kitchen, t.assumed) for source, (t,) in by_share] == [
+        (0, approx(100), Translation(1.5, L, 90, 2), None),
+        (1, approx(120), Translation(2, L, 120, 2), Assumed(2, 'eu')),
+    ]
+
+
+def test_shares_left_over_from_rounding_down_go_to_the_largest_remainders():
+    # EU kitchen, three US recipes with 1 large egg each, 50 g: 150 g in all, 3 medium (153 g, +2 %). Each share is
+    # 50/51 = 0.98 of a medium egg, rounded down to 0; the 3 eggs left go one each, so the shares are 1 + 1 + 1 = 3,
+    # never 0 + 0 + 0 nor each rounded on its own.
+    recipes = [egg_recipe(n, f'Bake {n}', 1, 50, 'us') for n in (3, 4, 5)]
+    eggs = item(shop_recipes(*recipes, kitchen='eu'), 'Egg')
+    (total,) = eggs.required.totals
+    assert total.kitchen == Translation(3, M, 153)
+    assert [s.required.totals[0].kitchen for s in eggs.by_source] == [Translation(1, M, 51)] * 3
+
+
+def test_shares_are_not_given_in_the_kitchens_eggs_when_the_total_is_not():
+    # No kitchen region: grams only, in the total and every share.
+    eggs = item(
+        shop_recipes(egg_recipe(6, 'Cake', 2, 100, 'us'), egg_recipe(7, 'Brioche', 1, 60, 'eu'), kitchen=None), 'Egg'
+    )
+    assert eggs.required.totals[0].kitchen is None
+    assert [s.required.totals[0].kitchen for s in eggs.by_source] == [None, None]
+    # A range in the total: not in the kitchen's eggs, so no share is either, though the cake alone has no range.
+    ranged = Recipe(id=uid(408), title='Omelette', region='us', lines=(egg_line(uid(458), 0, 3, 150, text='2-3'),))
+    eggs = item(shop_recipes(egg_recipe(9, 'Cake', 2, 100, 'us'), ranged, kitchen='eu'), 'Egg')
+    assert eggs.required.totals[0].kitchen is None
+    assert [s.required.totals[0].kitchen for s in eggs.by_source] == [None, None]
 
 
 def test_eggs_all_the_kitchens_own_in_mixed_sizes_stay_in_grams():

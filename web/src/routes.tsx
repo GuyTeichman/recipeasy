@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import type { RouteObject } from 'react-router';
 import { Layout } from './Layout';
 import { OfflineLock } from './offline/OfflineParts';
+import { CombinedShoppingListPage } from './pages/CombinedShoppingListPage';
 import { ImportReviewPage } from './pages/ImportReviewPage';
 import { ImportStartPage } from './pages/ImportStartPage';
 import { EditIngredientPage, NewIngredientPage } from './pages/IngredientEditPages';
@@ -29,6 +30,7 @@ export const routes: RouteObject[] = [
       { path: 'matrix', element: <RecipeMatrixPage /> },
       { path: 'search', element: <SearchPage /> },
       { path: 'settings', element: editor(<SettingsPage />) },
+      { path: 'shopping-list', element: <CombinedShoppingListPage /> },
       { path: 'recipes/new', element: editor(<NewRecipePage />) },
       { path: 'recipes/:recipeId', element: <RecipeViewPage /> },
       { path: 'recipes/:recipeId/edit', element: editor(<EditRecipePage />) },

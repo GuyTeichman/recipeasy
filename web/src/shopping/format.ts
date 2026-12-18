@@ -1,5 +1,10 @@
 import type {
+  CombinedShoppingItemView,
+  CombinedShoppingListView,
   NeedsReviewView,
+  ShareView,
+  ShoppingSourceView,
+  SourcedAmountsView,
   Excluded,
   ShoppingAmountsView,
   ShoppingItemView,
@@ -81,21 +86,25 @@ export function partText(part: ShoppingPartView): string {
   return [amount, size, part.weight_text && `(${part.weight_text})`].filter(Boolean).join(' ');
 }
 
-function amountsText(amounts: ShoppingAmountsView): string {
+function amountsText<A extends ShoppingAmountsView | SourcedAmountsView>(
+  amounts: A,
+  where: (part: A['others'][number]) => string = (part) => part.recipe_title,
+  shares = '',
+): string {
   return [
     // A total's note says why it is not in the chosen units ("No density recorded: shown as entered"),
     // or which of its eggs were taken as the kitchen's sizes.
-    ...amounts.totals.map((t) => {
+    ...amounts.totals.map((t, index) => {
       const notes = [t.note && NOTE_LABELS[t.note], assumedText(t)].filter(Boolean);
-      return notes.length > 0 ? `${totalText(t)} (${notes.join('; ')})` : totalText(t);
+      const text = notes.length > 0 ? `${totalText(t)} (${notes.join('; ')})` : totalText(t);
+      // Where the totals come from, after the last of them: "475 g (Cake 375 g, Cookies 100 g)".
+      return shares && index === amounts.totals.length - 1 ? `${text} (${shares})` : text;
     }),
-    ...amounts.others.map(
-      (part) => `${partText(part)} (${part.recipe_title}: ${excludedLabel(part)})`,
-    ),
+    ...amounts.others.map((part) => `${partText(part)} (${where(part)}: ${excludedLabel(part)})`),
   ].join(' + ');
 }
 
-function isEmpty(amounts: ShoppingAmountsView): boolean {
+function isEmpty(amounts: ShoppingAmountsView | SourcedAmountsView): boolean {
   return amounts.totals.length === 0 && amounts.others.length === 0;
 }
 
@@ -122,6 +131,114 @@ export function listText(list: ShoppingListView, title: string): string {
   if (list.flagged.length > 0) {
     lines.push('', 'Check:');
     lines.push(...list.flagged.map((f) => `- ${f.title}: ${PROBLEM_LABELS[f.problem]}`));
+  }
+  return lines.join('\n');
+}
+
+// --- a list across several recipes -----------------------------------------------------------------
+
+/** A chosen recipe's name: its title, and its variant's name ("Cookies · Vegan"). */
+function sourceTitle(source: ShoppingSourceView): string {
+  return source.variant ? variantTitle(source.title, source.variant.name) : source.title;
+}
+
+/**
+ * What each chosen recipe is called on the list: its name, or, for one chosen more than once, its
+ * name and scale ("Cookies (0.5×)"), numbered when even that is the same ("Cookies (0.5×, #3)").
+ */
+export function sourceLabels(sources: ShoppingSourceView[]): string[] {
+  const count = (labels: string[], label: string) => labels.filter((l) => l === label).length;
+  const names = sources.map(sourceTitle);
+  const scaled = sources.map((source, index) => {
+    const name = names[index]!;
+    return count(names, name) > 1 ? `${name} (${formatFactor(source.factor)})` : name;
+  });
+  return scaled.map((label, index) =>
+    count(scaled, label) > 1 ? `${label.slice(0, -1)}, #${index + 1})` : label,
+  );
+}
+
+/** A chosen recipe with its scale, as the list's heading names it: "Cookies · Vegan 2×". */
+export function scaledSourceLabel(source: ShoppingSourceView, label: string): string {
+  return source.factor === 1 ? label : `${label} ${formatFactor(source.factor)}`;
+}
+
+/**
+ * Where an item's totals come from: "Cake 375 g, Cookies 100 g", or just "Cake" when only one
+ * chosen recipe adds to them; empty when none does (its lines could not be added up).
+ */
+export function sharesText(
+  shares: ShareView[],
+  labels: string[],
+  which: 'required' | 'optional',
+): string {
+  const adding = shares.filter((share) => share[which].length > 0);
+  if (adding.length === 1) return labels[adding[0]!.source] ?? '';
+  return (
+    adding
+      // The total says once that amount words are not scaled; each share need not say it again.
+      .map(
+        (share) =>
+          `${labels[share.source]} ${share[which].map((t) => totalText({ ...t, not_scaled: false })).join(' + ')}`,
+      )
+      .join(', ')
+  );
+}
+
+/** Where a line that is not added up comes from: "Cake", or "Cake › Sponge" from a sub-recipe. */
+export function partSource(
+  part: { recipe_title: string; source: number },
+  sources: ShoppingSourceView[],
+  labels: string[],
+): string {
+  const label = labels[part.source] ?? '';
+  return sources[part.source]?.title === part.recipe_title
+    ? label
+    : `${label} › ${part.recipe_title}`;
+}
+
+/** One item of a list across several recipes as a line of plain text, with the shares of a shared total. */
+export function combinedItemText(
+  item: CombinedShoppingItemView,
+  list: CombinedShoppingListView,
+  labels: string[],
+): string {
+  const where = (part: { recipe_title: string; source: number }) =>
+    partSource(part, list.sources, labels);
+  // One recipe's share is the total itself: name the shares only when several add up.
+  const shares = (which: 'required' | 'optional') => {
+    const adding = item.by_source.filter((share) => share[which].length > 0);
+    return adding.length > 1 ? sharesText(item.by_source, labels, which) : '';
+  };
+  const required = isEmpty(item.required)
+    ? null
+    : amountsText(item.required, where, shares('required'));
+  const optional = isEmpty(item.optional)
+    ? null
+    : `optional: ${amountsText(item.optional, where, shares('optional'))}`;
+  return `${item.name}: ${[required, optional].filter(Boolean).join('; ')}`;
+}
+
+/** A list across several recipes as plain text, to paste into a note or a message. */
+export function combinedListText(list: CombinedShoppingListView): string {
+  const labels = sourceLabels(list.sources);
+  const named = list.sources.map((source, index) => scaledSourceLabel(source, labels[index]!));
+  const lines = [
+    `Shopping list: ${named.join(', ')}`,
+    ...list.needs_review.map(
+      (stale) =>
+        `${needsReviewTitle(stale)} needs review: some of its changes no longer apply, so check the list.`,
+    ),
+    '',
+    ...list.items.map((item) => `- ${combinedItemText(item, list, labels)}`),
+  ];
+  if (list.flagged.length > 0) {
+    lines.push('', 'Check:');
+    lines.push(
+      ...list.flagged.map(
+        (f) => `- ${labels[f.source]} › ${f.title}: ${PROBLEM_LABELS[f.problem]}`,
+      ),
+    );
   }
   return lines.join('\n');
 }

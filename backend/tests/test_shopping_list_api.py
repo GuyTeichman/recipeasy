@@ -350,6 +350,159 @@ def test_a_variant_needing_review_anywhere_in_the_tree_is_listed(client):
     assert shopping(client, f'/api/recipes/{cake["id"]}')['needs_review'] == stale
     # ...and on the variant's own list.
     assert shopping(client, f'/api/recipes/{sponge["id"]}/variants/{oily["id"]}')['needs_review'] == stale
+    # ...and once on a list across several recipes holding both, whichever way it is reached.
+    both = {'recipes': [{'recipe_id': cake['id']}, {'recipe_id': sponge['id'], 'variant_id': oily['id']}]}
+    response = client.post('/api/shopping-list', json=both)
+    assert response.status_code == 200, response.text
+    assert response.json()['needs_review'] == stale
+
+
+# --- POST /api/shopping-list: one list across several recipes -------------------------------------------
+
+
+def combined(client, *chosen, units=None):
+    body = {'recipes': list(chosen)} | ({} if units is None else {'units': units})
+    response = client.post('/api/shopping-list', json=body)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def shares(body, name, which='required'):
+    """Each chosen recipe's share of an item, as (its place in the selection, its totals' texts)."""
+    return [(s['source'], [t['text'] for t in s[which]]) for s in item(body, name)['by_source']]
+
+
+@pytest.fixture
+def cookies(client, cake):
+    """Sample cookies, sharing the cake's butter, flour and egg: 50 g butter, 100 g flour, 1 egg, for 12."""
+    return post(
+        client,
+        '/api/recipes',
+        {
+            'title': 'Sample cookies',
+            'region': 'us',
+            'yield_quantity': 12,
+            'yield_unit': 'cookies',
+            'lines': [
+                {'ingredient_id': seeded(client, 'Sample butter'), 'quantity': 50, 'unit': 'g'},
+                {'ingredient_id': seeded(client, 'Sample flour'), 'quantity': 100, 'unit': 'g'},
+                {'ingredient_id': seeded(client, 'Egg'), 'quantity': 1},
+            ],
+        },
+    )
+
+
+def test_two_recipes_sharing_butter_at_different_scales(client, cake, cookies):
+    body = combined(client, {'recipe_id': cake['cake']['id']}, {'recipe_id': cookies['id'], 'factor': 2})
+
+    assert body['units'] == 'metric_weight'
+    assert [(s['recipe_id'], s['title'], s['variant'], s['factor'], s['yield_text']) for s in body['sources']] == [
+        (cake['cake']['id'], 'Sample layer cake', None, 1, None),
+        (cookies['id'], 'Sample cookies', None, 2, '24 cookies'),  # 2 x 12 cookies
+    ]
+    # Butter: the cake's 2 x 100 g + 150 g + 25 g = 375 g, and the cookies' 2 x 50 g = 100 g: 475 g.
+    assert totals(body, 'Sample butter') == ['475 g']
+    assert shares(body, 'Sample butter') == [(0, ['375 g']), (1, ['100 g'])]
+    # Flour: 2 x 120 g = 240 g, and 2 x 100 g = 200 g: 440 g.
+    assert totals(body, 'Sample flour') == ['440 g']
+    # Eggs: 2 x 2 = 4 US large from the cake, 2 x 1 = 2 from the cookies: 6 large, 300 g, still a count.
+    (eggs,) = item(body, 'Egg')['required']['totals']
+    assert (eggs['text'], eggs['weight_text'], eggs['item_size']) == ('6', '300 g', 'l')
+    assert [(s['source'], [t['weight_text'] for t in s['required']]) for s in item(body, 'Egg')['by_source']] == [
+        (0, ['200 g']),
+        (1, ['100 g']),
+    ]
+    # Icing sugar is the cake's alone.
+    assert shares(body, 'Sample icing sugar') == [(0, ['300 g'])]
+    assert body['flagged'] == [] and body['needs_review'] == []
+
+
+def test_a_target_yield_scales_one_recipe_of_several(client, cake, cookies):
+    chosen = {'recipe_id': cookies['id'], 'yield_amount': 36}  # 36 cookies of a recipe for 12: x3
+    body = combined(client, chosen, {'recipe_id': cookies['id']})
+    assert [(s['factor'], s['yield_quantity'], s['yield_unit']) for s in body['sources']] == [
+        (3, 36, 'cookies'),
+        (1, 12, 'cookies'),
+    ]
+    # The same recipe twice: 3 x 50 g + 50 g = 200 g butter, each share apart.
+    assert totals(body, 'Sample butter') == ['200 g']
+    assert shares(body, 'Sample butter') == [(0, ['150 g']), (1, ['50 g'])]
+
+
+def test_a_variant_and_its_base_together(client, cake):
+    cake_id, vegan_id = cake['cake']['id'], cake['vegan']['id']
+    body = combined(client, {'recipe_id': cake_id}, {'recipe_id': cake_id, 'variant_id': vegan_id, 'factor': 2})
+    assert body['sources'][1]['variant'] == {'id': vegan_id, 'name': 'Vegan', 'status': 'ok'}
+    # Butter: the cake's 375 g; the vegan cake's sponges use oil, so 2 x (150 g + 25 g) = 350 g. 725 g.
+    assert totals(body, 'Sample butter') == ['725 g']
+    assert shares(body, 'Sample butter') == [(0, ['375 g']), (1, ['350 g'])]
+    # Eggs only from the base (the vegan sponge removes them): 4 large.
+    assert [s['source'] for s in item(body, 'Egg')['by_source']] == [0]
+    # Oil only from the variant: 2 x 2 sponges x ½ cup = 2 cups.
+    assert [s['source'] for s in item(body, 'Sample oil')['by_source']] == [1]
+    entered = combined(
+        client, {'recipe_id': cake_id}, {'recipe_id': cake_id, 'variant_id': vegan_id, 'factor': 2}, units='as_entered'
+    )
+    assert totals(entered, 'Sample oil') == ['2 cups']
+
+
+def test_unconvertible_parts_stay_beside_the_total_and_say_where_from(client, cake, pantry):
+    milk = seeded(client, 'Sample milk')
+    tomatoes = seeded(client, 'Sample tomatoes')
+    dip = post(
+        client,
+        '/api/recipes',
+        {
+            'title': 'Sample dip',
+            'lines': [
+                {'ingredient_id': tomatoes, 'quantity': 400, 'unit': 'g'},
+                {'ingredient_id': milk, 'quantity': 100, 'unit': 'g'},
+            ],
+        },
+    )
+    body = combined(client, {'recipe_id': pantry['id']}, {'recipe_id': dip['id']}, {'recipe_id': cake['cake']['id']})
+    # Tomatoes: the dip's 400 g is summed; the tart's "2 cans" (free text) is summed by its unit beside it, never
+    # converted, and is the tart's share.
+    assert totals(body, 'Sample tomatoes') == ['400 g', '2 cans']
+    assert shares(body, 'Sample tomatoes') == [(0, ['2 cans']), (1, ['400 g'])]
+    assert item(body, 'Sample tomatoes')['required']['others'] == []
+    # Milk has no density: the dip's 100 g and the cake's 2 tbsp stay two totals, never one guessed.
+    (grams, spoons) = item(body, 'Sample milk')['required']['totals']
+    assert (grams['text'], spoons['text'], spoons['note']) == ('100 g', '2 tbsp', 'missing_density')
+    # Optional hazelnuts are their own total, and the tart's flags say they are the tart's.
+    assert totals(body, 'Sample hazelnuts') == ['20 g']
+    assert totals(body, 'Sample hazelnuts', 'optional') == ['50 g']
+    assert shares(body, 'Sample hazelnuts', 'optional') == [(0, ['50 g'])]
+    assert [(f['title'], f['problem'], f['source']) for f in body['flagged']] == [
+        ('Sample praline', 'amount_unknown', 0),
+        ('Sample mystery sauce', 'no_lines', 0),
+    ]
+
+
+def test_too_many_or_no_recipes_are_refused(client, cookies):
+    one = {'recipe_id': cookies['id']}
+    assert client.post('/api/shopping-list', json={'recipes': [one] * 30}).status_code == 200
+    too_many = client.post('/api/shopping-list', json={'recipes': [one] * 31})
+    assert too_many.status_code == 422
+    assert too_many.json()['detail'][0]['loc'] == ['body', 'recipes']
+    assert client.post('/api/shopping-list', json={'recipes': []}).status_code == 422
+
+
+def test_a_bad_scale_is_refused_at_its_recipe(client, cookies):
+    one = {'recipe_id': cookies['id']}
+    both = {'recipe_id': cookies['id'], 'factor': 2, 'yield_amount': 24}
+    response = client.post('/api/shopping-list', json={'recipes': [one, both]})
+    assert response.status_code == 422
+    assert response.json()['detail'][0]['loc'] == ['body', 'recipes', 1, 'yield_amount']
+    huge = client.post('/api/shopping-list', json={'recipes': [{'recipe_id': cookies['id'], 'factor': 1001}]})
+    assert huge.status_code == 422
+
+
+def test_a_missing_recipe_or_a_variant_of_another_recipe_is_404(client, cake, cookies):
+    missing = {'recipe_id': '00000000-0000-4000-8000-000000000000'}
+    assert client.post('/api/shopping-list', json={'recipes': [missing]}).status_code == 404
+    elsewhere = {'recipe_id': cookies['id'], 'variant_id': cake['vegan']['id']}
+    assert client.post('/api/shopping-list', json={'recipes': [elsewhere]}).status_code == 404
 
 
 def test_counts_with_no_weight_are_summed_as_counts(client):
@@ -568,3 +721,54 @@ def test_amount_words_are_summed_by_word_and_never_scaled(client):
     ]
     # "To taste" is listed, never summed.
     assert others(body, 'Sample salt') == [(None, 'to taste', 'unmeasured', 'Sample soup')]
+
+
+def test_counts_and_pinches_across_recipes_with_each_share(client):
+    lemon = ingredient(client, 'Sample lemon')  # no weight per item
+    salt = ingredient(client, 'Sample salt')
+    cake = post(
+        client,
+        '/api/recipes',
+        {
+            'title': 'Sample cake',
+            'lines': [{'ingredient_id': lemon, 'quantity': 3}, {'ingredient_id': salt, 'quantity_text': 'a pinch'}],
+        },
+    )
+    tart = post(
+        client,
+        '/api/recipes',
+        {
+            'title': 'Sample tart',
+            'lines': [{'ingredient_id': lemon, 'quantity': 3}, {'ingredient_id': salt, 'quantity_text': 'a pinch'}],
+        },
+    )
+    body = combined(client, {'recipe_id': cake['id']}, {'recipe_id': tart['id'], 'factor': 1.5}, units='as_entered')
+    # 3 lemons + 1.5 x 3 = 4.5 lemons: 7.5, shown "7½"; each share a count: the cake 3, the tart 4½.
+    assert totals(body, 'Sample lemon') == ['7½']
+    assert shares(body, 'Sample lemon') == [(0, ['3']), (1, ['4½'])]
+    # A pinch each, as written whatever the tart's scale: 2 pinches, 1 each.
+    assert totals(body, 'Sample salt') == ['2 pinches']
+    assert shares(body, 'Sample salt') == [(0, ['1 pinch']), (1, ['1 pinch'])]
+
+
+def test_shares_of_eggs_in_the_kitchens_own_add_up_to_the_total(client):
+    egg = seeded(client, 'Egg')  # US large 50 g; EU medium 51 g, large 60 g
+    cake = post(
+        client,
+        '/api/recipes',
+        {'title': 'Sample cake', 'region': 'us', 'lines': [{'ingredient_id': egg, 'quantity': 2}]},
+    )
+    tart = post(client, '/api/recipes', {'title': 'Sample tart', 'lines': [{'ingredient_id': egg, 'quantity': 2}]})
+    assert client.put('/api/settings/kitchen-region', json={'region': 'eu'}).status_code == 200
+    body = combined(client, {'recipe_id': cake['id']}, {'recipe_id': tart['id']})
+    # 2 US large = 100 g; the tart has no region, so its 2 large are taken as EU large, 120 g, and said so: 220 g.
+    # No whole EU egg within 5 % (4 L +9.1 %, 4 M -7.3 %); 3½ large = 210 g (-4.5 %). The shares in halves of a 60 g
+    # egg: the cake 100/30 = 3.33 halves, the tart 120/30 = 4; rounded down, 3 + 4 = 7 halves: 1½ + 2 = 3½.
+    (eggs,) = item(body, 'Egg')['required']['totals']
+    assert (eggs['translation']['count_text'], eggs['translation']['item_size']) == ('3½', 'l')
+    assert eggs['assumed'] == {'count': 2, 'text': '2', 'region': 'eu'}
+    by_share = [(s['source'], s['required']) for s in item(body, 'Egg')['by_source']]
+    assert [
+        (source, t['translation']['count_text'], t['translation']['item_size'], t['translation']['weight_text'])
+        for source, (t,) in by_share
+    ] == [(0, '1½', 'l', '100 g'), (1, '2', 'l', '120 g')]

@@ -167,6 +167,11 @@ describe('recipe view', () => {
       'href',
       '/recipes/r1/shopping-list?factor=1.25',
     );
+    // Onto the list across several recipes, at the same scale.
+    expect(screen.getByRole('link', { name: 'Add to shopping list' })).toHaveAttribute(
+      'href',
+      '/shopping-list?add=r1_x1.25',
+    );
   });
 
   it('shows step photos under their step and enlarges one when tapped', async () => {

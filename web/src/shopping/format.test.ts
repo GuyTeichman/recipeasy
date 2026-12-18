@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import type { ShoppingItemView } from '../api/generated/recipeasy.schemas';
-import { cakeList, part, total } from './fixtures';
-import { assumedText, itemText, listText, partText, totalText, untranslatedText } from './format';
+import { cakeList, combinedList, part, source, total } from './fixtures';
+import {
+  assumedText,
+  combinedListText,
+  itemText,
+  listText,
+  partText,
+  sharesText,
+  sourceLabels,
+  totalText,
+  untranslatedText,
+} from './format';
 
 describe('totalText', () => {
   it('shows a plain amount as sent', () => {
@@ -207,5 +217,71 @@ describe('listText', () => {
     const text = listText({ ...cakeList(), factor: 1, flagged: [] }, 'Sample layer cake');
     expect(text.split('\n')[0]).toBe('Shopping list: Sample layer cake');
     expect(text).not.toContain('Check:');
+  });
+});
+
+describe('a list across several recipes', () => {
+  it('names each chosen recipe, telling the same one chosen twice apart by its scale', () => {
+    const list = combinedList();
+    expect(sourceLabels(list.sources)).toEqual([
+      'Sample cake',
+      'Sample cookies · Vegan',
+      'Sample tart',
+    ]);
+    const twice = [
+      source({ title: 'Cookies' }),
+      source({ title: 'Cookies', factor: 0.5 }),
+      source({ title: 'Cookies', factor: 0.5 }),
+      source({ title: 'Dip' }),
+    ];
+    expect(sourceLabels(twice)).toEqual([
+      'Cookies (1×)',
+      'Cookies (0.5×, #2)',
+      'Cookies (0.5×, #3)',
+      'Dip',
+    ]);
+  });
+
+  it("shows where an item's totals come from, each chosen recipe's share", () => {
+    const list = combinedList();
+    const labels = sourceLabels(list.sources);
+    const [butter, tomatoes, nuts] = list.items;
+    expect(sharesText(butter!.by_source, labels, 'required')).toBe(
+      'Sample cake 375 g, Sample cookies · Vegan 100 g',
+    );
+    // The tart's tomatoes are in a free-text unit, summed by that unit: a share of its own.
+    expect(sharesText(tomatoes!.by_source, labels, 'required')).toBe(
+      'Sample cake 400 g, Sample tart 2 cans',
+    );
+    // A total from one recipe alone names only that recipe.
+    expect(sharesText(nuts!.by_source, labels, 'required')).toBe('');
+    expect(sharesText(nuts!.by_source, labels, 'optional')).toBe('Sample tart');
+  });
+
+  it('shows the shares of a summed count and of amount words alike', () => {
+    const list = combinedList();
+    const labels = sourceLabels(list.sources);
+    const [, , , lemon, salt] = list.items;
+    expect(sharesText(lemon!.by_source, labels, 'required')).toBe('Sample cake 3, Sample tart 4½');
+    expect(sharesText(salt!.by_source, labels, 'required')).toBe(
+      'Sample cake 1 pinch, Sample tart 1 pinch',
+    );
+  });
+
+  it('copies as text with the shares of a total from several recipes, and where each unsummed line is from', () => {
+    expect(combinedListText(combinedList())).toBe(
+      [
+        'Shopping list: Sample cake 1.5×, Sample cookies · Vegan 2×, Sample tart',
+        '',
+        '- Sample butter: 475 g (Sample cake 375 g, Sample cookies · Vegan 100 g)',
+        '- Sample tomatoes: 400 g + 2 cans (Sample cake 400 g, Sample tart 2 cans) + to taste (Sample cake › Sample sauce: no amount given)',
+        '- Sample hazelnuts: optional: 50 g',
+        '- Sample lemon: 7½ (Sample cake 3, Sample tart 4½)',
+        '- Sample salt: 2 pinches (not scaled) (Sample cake 1 pinch, Sample tart 1 pinch)',
+        '',
+        'Check:',
+        '- Sample tart › Sample mystery sauce: it has no ingredients listed, so what it needs is unknown',
+      ].join('\n'),
+    );
   });
 });

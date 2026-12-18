@@ -1,5 +1,7 @@
 import type {
+  CombinedShoppingListView,
   ShoppingAmountsView,
+  ShoppingSourceView,
   ShoppingListView,
   ShoppingPartView,
   ShoppingTotalView,
@@ -131,6 +133,104 @@ export function cakeList(): ShoppingListView {
       },
     ],
     flagged: [{ line_id: 'l9', title: 'Sample mystery sauce', problem: 'no_lines' }],
+    needs_review: [],
+  };
+}
+
+/** A chosen recipe as the backend lists it, unscaled unless a test says otherwise. */
+export function source(fields: Partial<ShoppingSourceView> & Pick<ShoppingSourceView, 'title'>) {
+  return {
+    recipe_id: 'r1',
+    variant: null,
+    factor: 1,
+    yield_quantity: null,
+    yield_unit: null,
+    yield_text: null,
+    ...fields,
+  } satisfies ShoppingSourceView;
+}
+
+/** An invented list across a cake at 1.5×, the vegan variant of some cookies at 2× and a tart. */
+export function combinedList(): CombinedShoppingListView {
+  return {
+    units: 'metric_weight',
+    sources: [
+      source({ recipe_id: 'r1', title: 'Sample cake', factor: 1.5 }),
+      source({
+        recipe_id: 'r2',
+        title: 'Sample cookies',
+        variant: { id: 'v2', name: 'Vegan', status: 'ok' },
+        factor: 2,
+        yield_quantity: 24,
+        yield_unit: 'cookies',
+        yield_text: '24 cookies',
+      }),
+      source({ recipe_id: 'r3', title: 'Sample tart' }),
+    ],
+    items: [
+      {
+        ingredient_id: 'butter',
+        name: 'Sample butter',
+        required: { totals: [total({ text: '475 g' })], others: [] },
+        optional: { totals: [], others: [] },
+        by_source: [
+          { source: 0, required: [total({ text: '375 g' })], optional: [] },
+          { source: 1, required: [total({ text: '100 g' })], optional: [] },
+        ],
+      },
+      {
+        ingredient_id: 'tomatoes',
+        name: 'Sample tomatoes',
+        required: {
+          // The tart's "2 cans" is in a free-text unit: summed by its unit, beside the grams.
+          totals: [total({ text: '400 g' }), total({ text: '2 cans' })],
+          others: [
+            {
+              ...part({
+                quantity_text: 'to taste',
+                excluded: 'unmeasured',
+                recipe_title: 'Sample sauce',
+              }),
+              source: 0,
+            },
+          ],
+        },
+        optional: { totals: [], others: [] },
+        by_source: [
+          { source: 0, required: [total({ text: '400 g' })], optional: [] },
+          { source: 2, required: [total({ text: '2 cans' })], optional: [] },
+        ],
+      },
+      {
+        ingredient_id: 'nuts',
+        name: 'Sample hazelnuts',
+        required: { totals: [], others: [] },
+        optional: { totals: [total({ text: '50 g' })], others: [] },
+        by_source: [{ source: 2, required: [], optional: [total({ text: '50 g' })] }],
+      },
+      {
+        // 3 lemons in the cake + 4½ in the tart, with no weight per item: a count, as is each share.
+        ingredient_id: 'lemon',
+        name: 'Sample lemon',
+        required: { totals: [total({ text: '7½', item_size: 'each' })], others: [] },
+        optional: { totals: [], others: [] },
+        by_source: [
+          { source: 0, required: [total({ text: '3', item_size: 'each' })], optional: [] },
+          { source: 2, required: [total({ text: '4½', item_size: 'each' })], optional: [] },
+        ],
+      },
+      {
+        ingredient_id: 'salt',
+        name: 'Sample salt',
+        required: { totals: [total({ text: '2 pinches', not_scaled: true })], others: [] },
+        optional: { totals: [], others: [] },
+        by_source: [
+          { source: 0, required: [total({ text: '1 pinch', not_scaled: true })], optional: [] },
+          { source: 2, required: [total({ text: '1 pinch', not_scaled: true })], optional: [] },
+        ],
+      },
+    ],
+    flagged: [{ line_id: 'l9', title: 'Sample mystery sauce', problem: 'no_lines', source: 2 }],
     needs_review: [],
   };
 }
