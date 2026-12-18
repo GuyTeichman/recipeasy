@@ -76,8 +76,8 @@ class ShoppingPartView(BaseModel):
     item_size: ItemSizeKey | None
     note: DisplayNote | None = Field(description='Why the amount is not in the chosen units')
     excluded: Excluded = Field(
-        description="Why it is not summed: 'unmeasured' (no amount), 'unknown_unit' (a free-text unit, never "
-        "scaled), 'no_weight' (a count with no weight per item, or of unknown region), or "
+        description="Why it is not summed: 'unmeasured' (no amount), 'unknown_unit' (a free-text unit: "
+        "scaled, but with no grams), 'no_weight' (a count with no weight per item, or of unknown region), or "
         "'sub_recipe_amount_unknown' (in a sub-recipe whose share is unknown: as written)"
     )
     recipe_title: str = Field(description='The recipe (or sub-recipe) the line is in')
@@ -290,7 +290,7 @@ def _total_view(
     line = _total_line(total, None if ingredient is None else ingredient.id)
     # A count is weighed in the region its parts share; grams and volumes have none.
     region = None if total.entered is None else total.entered.region
-    text, note, weight_text = line_amount(line, units, ingredient, region)
+    text, note, weight_text, _count = line_amount(line, units, ingredient, region)
     assert text is not None  # a total always has an amount
     return ShoppingTotalView(
         text=text,
@@ -308,7 +308,7 @@ def _total_view(
 
 def _part_view(part: ShoppingPart, units: DisplayPreference, ingredient: Ingredient | None) -> ShoppingPartView:
     assert part.excluded is not None
-    text, note, weight_text = line_amount(part.line, units, ingredient, part.region)
+    text, note, weight_text, _count = line_amount(part.line, units, ingredient, part.region)
     return ShoppingPartView(
         text=text,
         weight_text=weight_text,

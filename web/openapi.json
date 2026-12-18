@@ -4795,7 +4795,6 @@
         "enum": [
           "fractional_count",
           "leavening",
-          "unknown_unit",
           "unreadable_range",
           "tin_size",
           "step_needs_review",
@@ -5235,6 +5234,19 @@
             "title": "Display As Count",
             "description": "Bought by the piece (eggs): in metric weight a line entered as a count is shown count first, with its grams after the name ('3 large eggs (150 g)')",
             "default": false
+          },
+          "plural_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plural Name",
+            "description": "The plural a counted line shows ('loaves of bread'), exactly as stored; null reads it by the English rules ('3 eggs', '2 bay leaves'). It must not be another ingredient's name or alias"
           }
         },
         "additionalProperties": false,
@@ -5349,6 +5361,19 @@
             "type": "boolean",
             "title": "Display As Count"
           },
+          "plural_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plural Name",
+            "description": "The plural a counted line shows ('loaves of bread'), exactly as stored; null reads it by the English rules ('3 eggs', '2 bay leaves'). It must not be another ingredient's name or alias"
+          },
           "id": {
             "type": "string",
             "title": "Id",
@@ -5369,6 +5394,7 @@
           "flags",
           "leavening",
           "display_as_count",
+          "plural_name",
           "id"
         ],
         "title": "IngredientOut",
@@ -5477,6 +5503,19 @@
           "display_as_count": {
             "type": "boolean",
             "title": "Display As Count"
+          },
+          "plural_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plural Name",
+            "description": "The plural a counted line shows ('loaves of bread'), exactly as stored; null reads it by the English rules ('3 eggs', '2 bay leaves'). It must not be another ingredient's name or alias"
           }
         },
         "additionalProperties": false,
@@ -5492,7 +5531,8 @@
           "regional_item_weights",
           "flags",
           "leavening",
-          "display_as_count"
+          "display_as_count",
+          "plural_name"
         ],
         "title": "IngredientReplace",
         "description": "The full replacement for a stored ingredient (PUT): every field is required.\n\nPUT replaces the whole ingredient, so a field left out would silently erase what is stored\n(its density, aliases, weights...). Requiring each field makes clearing one explicit: [], {} or null."
@@ -6172,7 +6212,7 @@
               }
             ],
             "title": "Text",
-            "description": "The amount and unit to show ('1½ cups', '3–4½ tbsp'); null if unmeasured"
+            "description": "The amount and unit to show ('1½ cups', '3–4½ tbsp'); only the number when the name follows it ('3' of '3 large eggs'); null if unmeasured"
           },
           "weight_text": {
             "anyOf": [
@@ -6184,7 +6224,7 @@
               }
             ],
             "title": "Weight Text",
-            "description": "For a line shown count first (an ingredient shown as a count, entered as a count, in metric weight): its grams, to show in brackets after the name ('3 large Egg (150 g)'), `text` then holding the count. Null for any other line"
+            "description": "For a line shown count first (an ingredient shown as a count, entered as a count, in metric weight): its grams, to show in brackets after the name ('3 large eggs (150 g)'), `text` then holding the count. Null for any other line"
           },
           "quantity_text": {
             "anyOf": [
@@ -6208,7 +6248,19 @@
               }
             ],
             "title": "Name",
-            "description": "The ingredient, or the sub-recipe title"
+            "description": "The ingredient as the catalogue names it, or the sub-recipe title"
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name",
+            "description": "The name as the line shows it: plural after a count above 1 ('eggs'), lower case unless it is a proper name ('butter', 'Granny Smith apple'); a sub-recipe's title as it is"
           },
           "ingredient_id": {
             "anyOf": [
@@ -6332,6 +6384,7 @@
           "weight_text",
           "quantity_text",
           "name",
+          "display_name",
           "ingredient_id",
           "sub_recipe_id",
           "item_size",
@@ -6821,6 +6874,18 @@
             "title": "Text",
             "description": "A fraction ('½', 'all'), or an amount in the chosen units ('120 ml')"
           },
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name",
+            "description": "The input's name to show after the text: an amount's own ('1 egg'), a fraction's as its line shows it ('½ of the eggs'); null for a step's output"
+          },
           "amount_text": {
             "anyOf": [
               {
@@ -6839,6 +6904,7 @@
           "kind",
           "value",
           "text",
+          "display_name",
           "amount_text"
         ],
         "title": "PortionView",
@@ -8438,7 +8504,7 @@
           },
           "reason": {
             "$ref": "#/components/schemas/FlagReason",
-            "description": "fractional_count, leavening, unreadable_range: scaled, but check it (fractional_count on the recipe: its yield in a counted or free-text unit is not whole, e.g. 2.5 layers). unknown_unit: the line was left unscaled. tin_size, step_needs_review: unchanged, but may not fit the new batch. unknown_sub_recipe_factor: on a sub-recipe line whose factor cannot be worked out, or with no quantity ('as needed') in a scaled recipe; that sub-recipe is shown unscaled. portion_overused: the portions the method takes of a line or a step add up to more than the whole (at any factor)"
+            "description": "fractional_count, leavening, unreadable_range: scaled, but check it (fractional_count on the recipe: its yield in a counted or free-text unit is not whole, e.g. 2.5 layers; on a line: a count, or an amount in a free-text unit such as '2 cans', that is not whole). tin_size, step_needs_review: unchanged, but may not fit the new batch. unknown_sub_recipe_factor: on a sub-recipe line whose factor cannot be worked out, or with no quantity ('as needed') in a scaled recipe; that sub-recipe is shown unscaled. portion_overused: the portions the method takes of a line or a step add up to more than the whole (at any factor)"
           }
         },
         "type": "object",
@@ -8890,7 +8956,7 @@
           },
           "excluded": {
             "$ref": "#/components/schemas/Excluded",
-            "description": "Why it is not summed: 'unmeasured' (no amount), 'unknown_unit' (a free-text unit, never scaled), 'no_weight' (a count with no weight per item, or of unknown region), or 'sub_recipe_amount_unknown' (in a sub-recipe whose share is unknown: as written)"
+            "description": "Why it is not summed: 'unmeasured' (no amount), 'unknown_unit' (a free-text unit: scaled, but with no grams), 'no_weight' (a count with no weight per item, or of unknown region), or 'sub_recipe_amount_unknown' (in a sub-recipe whose share is unknown: as written)"
           },
           "recipe_title": {
             "type": "string",
@@ -9979,6 +10045,11 @@
             ],
             "title": "Item Size"
           },
+          "display_name": {
+            "type": "string",
+            "title": "Display Name",
+            "description": "The ingredient's name for this count ('eggs' after 3, 'egg' after 1)"
+          },
           "weight_text": {
             "type": "string",
             "title": "Weight Text",
@@ -9989,10 +10060,11 @@
         "required": [
           "count",
           "item_size",
+          "display_name",
           "weight_text"
         ],
         "title": "TranslationView",
-        "description": "A line in the cook's own eggs: show '≈ 3 medium Egg (150 g)', the original on hover or tap."
+        "description": "A line in the cook's own eggs: show '≈ 3 medium eggs (150 g)', the original on hover or tap."
       },
       "UnitOut": {
         "properties": {

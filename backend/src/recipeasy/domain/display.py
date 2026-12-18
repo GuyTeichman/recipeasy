@@ -56,15 +56,18 @@ must be the typed form of `quantity` and `unit` (see `ranges`): its numbers are 
   note: an unconverted amount is visible from its unit, a dropped low end is not.
 - "1-1/2" is the US way of writing one and a half, not the range 1 to ½.
 - A bare count ("3 lemons", no unit) is shown as a number alone ("4½"); the ingredient name
-  supplies the noun. Converted to grams it gets its unit ("300 g").
+  supplies the noun. Converted to grams it gets its unit ("300 g"). So does a count whose unit is
+  `piece`, or the name's own noun ("2 eggs" of Egg, which would otherwise read "2 eggs Egg"), once
+  `name_follows_count` strips its unit's word (#124); the name is then inflected for the count.
 - A sub-recipe multiple (unit "x", any other spelling of it, or a bare number on a sub-recipe line)
   is shown as times the batch, "3×", to 0.01 with trailing zeros
   dropped ("2.5×", "0.75×", "<0.01×"), and never converted: a batch is not a count, so 0.75× must
   not round to 1.
-- A unit the table does not know ("cans") is shown only once scaling has scaled it, which it does
-  for a sub-recipe line in its sub-recipe's own yield unit ("6 cookies" of 24 cookies, x 1.5 ->
-  "9 cookies"): the number is rounded as a count (whole or ½) and the unit kept as typed. Unscaled,
-  such a line raises UnknownUnitError: its typed text is still current, so show that.
+- A unit the table does not know ("cans", "sprigs", or a sub-recipe's own yield unit, "6 cookies" of
+  24 cookies) is shown only once scaling has scaled it: "2 cans" x 2 -> "4 cans", "2-3 sprigs" x 1.5
+  -> "3–4½ sprigs". The number is rounded as a count (whole or ½), like any amount a cook counts out,
+  never converted, and the unit kept as typed. Unscaled, such a line raises UnknownUnitError: its
+  typed text is still current, so show that.
 - Count first (`display_count_first`): an ingredient bought by the piece (eggs) reads better as a count,
   so under metric weight a line of it entered as a count shows the count as entered with its grams beside
   it, "3 large eggs (150 g)". The count is rounded as a count (whole or ½), the grams as any weight, both
@@ -112,6 +115,7 @@ __all__ = [
     'display_multiple',
     'display_quantity',
     'display_servings',
+    'name_follows_count',
     'whole_servings',
 ]
 
@@ -260,8 +264,7 @@ def display_line(
     A line that is not a range is shown exactly as `display_quantity` shows its quantity, with the same
     conversion arguments. A sub-recipe multiple is shown as "3×". A unit the unit table does not know
     ("cans") raises UnknownUnitError while the line is unscaled (its typed text is still current); once
-    scaled, which happens only to a sub-recipe line in its sub-recipe's yield unit, it is shown as a
-    count in that unit ("9 cookies").
+    scaled, it is shown as a count in that unit ("4 cans", "9 cookies").
     """
     if line.quantity is None:
         return None
@@ -273,7 +276,12 @@ def display_line(
     except UnknownUnitError:
         if line.scaled_by == 1:
             raise
-        return _free_text_range(line) or _format_free_text(line.quantity, line.unit.strip())
+        if (shown := _free_text_range(line)) is not None:
+            return shown
+        shown = _format_free_text(line.quantity, line.unit.strip())
+        low_end = scaled_low_end(line.quantity_text, line.quantity, line.scaled_by)
+        # As for a known unit: a range shown by its high end alone says so.
+        return replace(shown, note=DisplayNote.UNREADABLE_RANGE) if low_end is not None else shown
     high = _format(*_convert(Quantity(line.quantity, unit), preference, density, weight_per_item, weight_unknown))
     low_end = scaled_low_end(line.quantity_text, line.quantity, line.scaled_by)
     if low_end is not None and math.isnan(low_end):
@@ -314,6 +322,34 @@ def display_count_first(line: IngredientLine, *, weight_per_item: float | None) 
     count = display_line(line, DisplayPreference.AS_ENTERED)
     assert weight is not None and count is not None  # measured, known count unit: never None
     return CountFirst(count=count, weight=weight)
+
+
+def name_follows_count(
+    shown: DisplayQuantity | DisplayRange, name: str
+) -> tuple[DisplayQuantity | DisplayRange, float] | None:
+    """`shown` without its unit's word, and the count that decides the name's number, when the name follows it.
+
+    The ingredient's name follows its count directly ("3 lemons", "2 large eggs") for a bare count, the unit
+    `piece`, or a count unit whose word is the name's last word ("2 eggs" of Egg, "3 cloves" of Garlic clove).
+    The count is the amount shown, a range's high end, "<½" counting as ½. None for any other amount
+    (grams, cups, a multiple, "3 cloves" of Garlic), whose unit carries its own plural.
+    """
+    high = shown.high if isinstance(shown, DisplayRange) else shown
+    unit = high.unit
+    if unit.dimension is not Dimension.COUNT or unit.name not in _LABELS:
+        return None
+    if unit != _PIECE and name.rpartition(' ')[2].casefold() not in {label.casefold() for label in _LABELS[unit.name]}:
+        return None
+    number = shown.text.split(' ', 1)[0]  # numbers never contain a space: "2", "1–2", "<½"
+    if isinstance(shown, DisplayRange):
+        bare = replace(shown, low=_number_only(shown.low), high=_number_only(shown.high), text=number)
+    else:
+        bare = _number_only(shown)
+    return bare, high.amount
+
+
+def _number_only(shown: DisplayQuantity) -> DisplayQuantity:
+    return replace(shown, text=shown.text.split(' ', 1)[0])
 
 
 def display_servings(low: float | None, high: float | None) -> str | None:

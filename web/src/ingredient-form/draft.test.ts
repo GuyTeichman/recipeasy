@@ -34,6 +34,7 @@ function duckEgg(): IngredientOut {
     flags: { egg: true, animal_derived: true, gluten: false },
     leavening: true,
     display_as_count: true,
+    plural_name: 'Duck eggs (test)',
   };
 }
 
@@ -56,6 +57,7 @@ describe('draftFromIngredient and ingredientRequest', () => {
       flags: { egg: true, animal_derived: true, gluten: false },
       leavening: true,
       display_as_count: true,
+      plural_name: 'Duck eggs (test)',
     });
   });
 
@@ -72,6 +74,7 @@ describe('draftFromIngredient and ingredientRequest', () => {
       flags: {},
       leavening: false,
       display_as_count: false,
+      plural_name: null,
     };
     expect(ingredientRequest(draftFromIngredient(stored))).toEqual({
       name: 'Duck egg',
@@ -85,7 +88,16 @@ describe('draftFromIngredient and ingredientRequest', () => {
       flags: {},
       leavening: false,
       display_as_count: false,
+      plural_name: null,
     });
+  });
+
+  it('sends a blank plural as null, which reads it by rule, and a typed one as typed', () => {
+    const draft = { ...emptyIngredientDraft(), name: 'Test loaf' };
+    expect(ingredientRequest({ ...draft, pluralName: '   ' }).plural_name).toBeNull();
+    expect(ingredientRequest({ ...draft, pluralName: 'loaves (test)' }).plural_name).toBe(
+      'loaves (test)',
+    );
   });
 
   it('lists weights for every region first, then US, then EU, each by size', () => {
@@ -112,6 +124,7 @@ describe('draftFromIngredient and ingredientRequest', () => {
       flags: {},
       leavening: false,
       display_as_count: false,
+      plural_name: null,
     });
   });
 
