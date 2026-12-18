@@ -2850,3 +2850,22 @@ h3 {
 .manage-new .field {
   flex: 1 1 12rem;
 }
+
+/* ---- shopping list groups by category (#178) ---- */
+
+.shopping-group + .shopping-group {
+  margin-top: 1rem;
+}
+
+.shopping-group-heading {
+  margin: 0;
+  padding-bottom: 0.25rem;
+  border-bottom: 2px solid var(--line);
+  font-size: 1rem;
+}
+
+@media print {
+  .shopping-group-heading {
+    break-after: avoid;
+  }
+}
