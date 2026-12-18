@@ -148,6 +148,75 @@ export interface AssumedView {
   region: AssumedViewRegion;
 }
 
+/**
+ * ok; stale: no success for 48 h (or ever); failing: the last attempt failed; not_configured: RECIPEASY_BACKUP_DIR is not set
+ */
+export type BackupStatusOutState = (typeof BackupStatusOutState)[keyof typeof BackupStatusOutState];
+
+export const BackupStatusOutState = {
+  ok: 'ok',
+  stale: 'stale',
+  failing: 'failing',
+  not_configured: 'not_configured',
+} as const;
+
+/**
+ * ok; stale: no upload for 48 h (or ever); failing: the last upload failed
+ */
+export type OffsiteStatusOutState =
+  (typeof OffsiteStatusOutState)[keyof typeof OffsiteStatusOutState];
+
+export const OffsiteStatusOutState = {
+  ok: 'ok',
+  stale: 'stale',
+  failing: 'failing',
+} as const;
+
+/**
+ * How the off-site copy (restic) is doing. Never names the repository or the password file.
+ */
+export interface OffsiteStatusOut {
+  /** ok; stale: no upload for 48 h (or ever); failing: the last upload failed */
+  state: OffsiteStatusOutState;
+  last_attempt_at: string | null;
+  last_success_at: string | null;
+  failing_since: string | null;
+  /** Why the last upload failed, written for the cook */
+  last_error: string | null;
+  /** The last weekly `restic check` that passed */
+  last_check_at: string | null;
+  /** The local snapshot last uploaded */
+  last_snapshot: string | null;
+}
+
+/**
+ * How the backups are doing. Any state but `ok` is worth a banner.
+ */
+export interface BackupStatusOut {
+  /** ok; stale: no success for 48 h (or ever); failing: the last attempt failed; not_configured: RECIPEASY_BACKUP_DIR is not set */
+  state: BackupStatusOutState;
+  /** Whether a backup is in progress */
+  running: boolean;
+  /** The backup folder; null when not configured */
+  target: string | null;
+  last_attempt_at: string | null;
+  last_success_at: string | null;
+  /** The first failed attempt since the last success */
+  failing_since: string | null;
+  /** The newest verified snapshot, e.g. 2026-12-18T030000Z */
+  last_snapshot: string | null;
+  /** Why the last attempt failed, written for the cook */
+  last_error: string | null;
+  /** Photo and original files in the last snapshot */
+  files: number | null;
+  /** Bytes in the last snapshot, the database included */
+  bytes: number | null;
+  /** Snapshots kept after the last success */
+  snapshots: number | null;
+  /** The off-site copy; null when it is off */
+  offsite: OffsiteStatusOut | null;
+}
+
 export interface BodyAddStepPhoto {
   /** A JPEG, PNG or WebP image: at most 10 MiB, and 120 megapixels (JPEG) or 40 (PNG, WebP) */
   file: Blob | File;
@@ -157,6 +226,11 @@ export interface BodyAddStepPhoto {
 
 export interface BodyCreateImportFromFile {
   /** A PDF (at most 20 MiB), or a JPEG, PNG or WebP photo (at most 10 MiB); HTML is never uploaded */
+  file: Blob | File;
+}
+
+export interface BodyImportLibrary {
+  /** An export zip from this Recipeasy or an older one, at most 2 GiB */
   file: Blob | File;
 }
 
@@ -255,7 +329,7 @@ export const TranslationViewItemSize = {
 } as const;
 
 /**
- * A line in the cook's own eggs: show '≈ 3 medium Egg (150 g)', the original on hover or tap.
+ * A line in the cook's own eggs: show '≈ 3 medium eggs (150 g)', the original on hover or tap.
  */
 export interface TranslationView {
   /** A count of the kitchen region's items: whole for a recipe line, within 5 % of its grams; on a shopping list a total may be a half, or one decimal where no half is within 5 % */
@@ -263,6 +337,8 @@ export interface TranslationView {
   /** The count as read: '3', '1½', '1.8' */
   count_text: string;
   item_size: TranslationViewItemSize;
+  /** The ingredient's name for this count ('eggs' after 3, 'egg' after 1) */
+  display_name: string;
   /** The recipe's own grams, to show in brackets ('150 g') */
   weight_text: string;
 }
@@ -865,6 +941,17 @@ export interface HTTPValidationError {
   detail?: ValidationError[];
 }
 
+/**
+ * What an import stored.
+ */
+export interface ImportCountsOut {
+  recipes: number;
+  variants: number;
+  ingredients: number;
+  tags: number;
+  photos: number;
+}
+
 export type ImportJobOutStatus = (typeof ImportJobOutStatus)[keyof typeof ImportJobOutStatus];
 
 export const ImportJobOutStatus = {
@@ -976,6 +1063,8 @@ export interface IngredientIn {
   leavening?: boolean;
   /** Bought by the piece (eggs): in metric weight a line entered as a count is shown count first, with its grams after the name ('3 large eggs (150 g)') */
   display_as_count?: boolean;
+  /** The plural a counted line shows ('loaves of bread'), exactly as stored; null reads it by the English rules ('3 eggs', '2 bay leaves'). It must not be another ingredient's name or alias */
+  plural_name?: string | null;
 }
 
 export type IngredientOutFlags = { [key: string]: boolean };
@@ -997,6 +1086,8 @@ export interface IngredientOut {
   flags: IngredientOutFlags;
   leavening: boolean;
   display_as_count: boolean;
+  /** The plural a counted line shows ('loaves of bread'), exactly as stored; null reads it by the English rules ('3 eggs', '2 bay leaves'). It must not be another ingredient's name or alias */
+  plural_name: string | null;
   /** A lowercase uuid */
   id: string;
 }
@@ -1023,6 +1114,8 @@ export interface IngredientReplace {
   flags: IngredientReplaceFlags;
   leavening: boolean;
   display_as_count: boolean;
+  /** The plural a counted line shows ('loaves of bread'), exactly as stored; null reads it by the English rules ('3 eggs', '2 bay leaves'). It must not be another ingredient's name or alias */
+  plural_name: string | null;
 }
 
 /**
@@ -1201,6 +1294,8 @@ export interface PortionView {
   value: number;
   /** A fraction ('½', 'all'), or an amount in the chosen units ('120 ml') */
   text: string;
+  /** The input's name to show after the text: an amount's own ('1 egg'), a fraction's as its line shows it ('½ of the eggs'); null for a step's output */
+  display_name: string | null;
   /** For a fraction of a measured line: the amount it comes to, in the chosen units ('300 g'); null for a step's output, an unmeasured line, or a multiple of a sub-recipe */
   amount_text: string | null;
 }
@@ -1269,14 +1364,16 @@ export interface LineView {
   /** A lowercase uuid */
   id: string;
   group_label: string | null;
-  /** The amount and unit to show ('1½ cups', '3–4½ tbsp'); null if unmeasured */
+  /** The amount and unit to show ('1½ cups', '3–4½ tbsp'); only the number when the name follows it ('3' of '3 large eggs'); null if unmeasured */
   text: string | null;
-  /** For a line shown count first (an ingredient shown as a count, entered as a count, in metric weight): its grams, to show in brackets after the name ('3 large Egg (150 g)'), `text` then holding the count. Null for any other line */
+  /** For a line shown count first (an ingredient shown as a count, entered as a count, in metric weight): its grams, to show in brackets after the name ('3 large eggs (150 g)'), `text` then holding the count. Null for any other line */
   weight_text: string | null;
   /** As typed; shown for an unmeasured line ('a pinch') */
   quantity_text: string | null;
-  /** The ingredient, or the sub-recipe title */
+  /** The ingredient as the catalogue names it, or the sub-recipe title */
   name: string | null;
+  /** The name as the line shows it: plural after a count above 1 ('eggs'), lower case unless it is a proper name ('butter', 'Granny Smith apple'); a sub-recipe's title as it is */
+  display_name: string | null;
   ingredient_id: string | null;
   sub_recipe_id: string | null;
   item_size: LineViewItemSize;

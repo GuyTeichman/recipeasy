@@ -94,4 +94,4 @@ def test_eggs_in_a_recipe_with_no_region_are_shown_as_typed_with_the_region_unkn
 
     lines, _, _ = _contents(tree, DisplayPreference.METRIC_WEIGHT, ingredient, None)
 
-    assert text_of(lines, uid(41)) == ('2 eggs', DisplayNote.REGION_UNKNOWN)
+    assert text_of(lines, uid(41)) == ('2', DisplayNote.REGION_UNKNOWN)  # the name says 'eggs' (#124)

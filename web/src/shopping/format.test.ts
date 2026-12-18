@@ -45,7 +45,13 @@ describe('totalText', () => {
       item_size: 'l',
       weight_text: '300 g',
       region_tag: 'us',
-      translation: { count: 5, count_text: '5', item_size: 'l', weight_text: '300 g' },
+      translation: {
+        count: 5,
+        count_text: '5',
+        item_size: 'l',
+        display_name: 'eggs',
+        weight_text: '300 g',
+      },
     });
     expect(totalText(translated)).toBe('≈ 5 large (300 g)');
     expect(untranslatedText(translated)).toBe('6 large (US) (300 g)');
@@ -55,13 +61,25 @@ describe('totalText', () => {
   it("shows eggs merged across regions as a half or one decimal of the kitchen's own", () => {
     const half = total({
       text: '75 g',
-      translation: { count: 1.5, count_text: '1½', item_size: 'm', weight_text: '75 g' },
+      translation: {
+        count: 1.5,
+        count_text: '1½',
+        item_size: 'm',
+        display_name: 'eggs',
+        weight_text: '75 g',
+      },
     });
     expect(totalText(half)).toBe('≈ 1½ medium (75 g)');
     expect(untranslatedText(half)).toBe('75 g');
     const tenth = total({
       text: '110 g',
-      translation: { count: 1.8, count_text: '1.8', item_size: 'l', weight_text: '110 g' },
+      translation: {
+        count: 1.8,
+        count_text: '1.8',
+        item_size: 'l',
+        display_name: 'eggs',
+        weight_text: '110 g',
+      },
     });
     expect(totalText(tenth)).toBe('≈ 1.8 large (110 g)');
   });
@@ -136,7 +154,13 @@ describe('itemText', () => {
         totals: [
           total({
             text: '160 g',
-            translation: { count: 3, count_text: '3', item_size: 'm', weight_text: '160 g' },
+            translation: {
+              count: 3,
+              count_text: '3',
+              item_size: 'm',
+              display_name: 'eggs',
+              weight_text: '160 g',
+            },
             assumed: { count: 1, text: '1', region: 'eu' },
           }),
         ],

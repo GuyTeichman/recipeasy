@@ -6,6 +6,7 @@ import type {
   ItemSize,
 } from '../api/generated/recipeasy.schemas';
 import { newKey } from '../recipe-form/draft';
+import { pluralByRule } from './plural';
 import {
   animalDerivedOnSave,
   emptyWeight,
@@ -180,6 +181,23 @@ export function IngredientForm({
               onChange={(event) => update({ ...draft, name: event.target.value }, 'name')}
             />
             {errorFor('name')}
+          </div>
+          <div className="field">
+            <label htmlFor={inputId('plural_name')}>Plural (optional)</label>
+            <p id="plural-hint" className="field-hint">
+              How a count of more than one reads, as in “3 eggs”. Leave it empty for the usual
+              English plural, shown greyed out.
+            </p>
+            <input
+              type="text"
+              {...field('plural_name', 'plural-hint')}
+              placeholder={pluralByRule(draft.name)}
+              value={draft.pluralName}
+              onChange={(event) =>
+                update({ ...draft, pluralName: event.target.value }, 'plural_name')
+              }
+            />
+            {errorFor('plural_name')}
           </div>
           <fieldset className="plain-fieldset">
             <legend className="field-label">Other names</legend>

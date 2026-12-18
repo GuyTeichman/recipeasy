@@ -290,3 +290,30 @@ def test_a_draft_gets_its_matches_and_still_validates(index):
     ]
     # Nothing else on a line changes.
     assert lines[0]['item_size'] == 'l' and lines[0]['name'] == 'eggs' and lines[0]['text'] == '3 large eggs'
+
+
+# ---- stored plurals (#124) ----
+
+LOAF, EGG_HE, KNIFE = _id(90), _id(91), _id(92)
+
+
+def test_a_stored_plural_matches_as_its_ingredient_with_high_confidence():
+    # "loaves of bread" ends in "bread": no English rule reads it back, only the stored plural does.
+    plain = IngredientIndex([CatalogueEntry(LOAF, 'Loaf of bread')])
+    assert plain.match('loaves of bread').ingredient_id is None
+    stored = IngredientIndex(
+        [
+            CatalogueEntry(LOAF, 'Loaf of bread', plural_name='Loaves of bread'),
+            CatalogueEntry(EGG_HE, 'ביצה', plural_name='ביצים'),
+        ]
+    )
+    assert stored.match('Loaves of bread') == IngredientMatch(LOAF, HIGH, (), None)
+    assert stored.match('loaves  of bread,') == IngredientMatch(LOAF, HIGH, (), None)
+    assert stored.match('ביצים') == IngredientMatch(EGG_HE, HIGH, (), None)
+    assert stored.match('loaf of bread') == IngredientMatch(LOAF, HIGH, (), None)
+
+
+def test_plurals_are_read_back_by_the_rules_the_view_writes_them_with():
+    # inflection's irregulars: "knives" is not "knive" + s, nor read as anything by the suffix rules alone.
+    index = IngredientIndex([CatalogueEntry(KNIFE, 'Palette knife')])
+    assert index.match('palette knives') == IngredientMatch(KNIFE, HIGH, (), None)

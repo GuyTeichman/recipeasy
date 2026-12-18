@@ -1,0 +1,413 @@
+"""Export and re-import (#49): the export holds the library by value, and an import restores it whole.
+
+The library is built through the API (`export_library.build_library`), exported, and imported into a fresh data
+dir. Expected values are worked out by hand from the invented recipes, in comments, not read from the code.
+"""
+
+import hashlib
+import io
+import json
+import zipfile
+
+import pytest
+from export_library import BUTTER, EGG, FLOUR, NUTS, SUGAR, build_library
+from fastapi.testclient import TestClient
+
+from recipeasy import db
+from recipeasy.main import create_app
+
+US_CUP_ML = 236.5882365  # the US cup, as the unit table defines it
+
+SEEDED_INGREDIENTS = 67  # migrations 0003 (39) and 0004 (28)
+
+
+def ok(response, status=200):
+    assert response.status_code == status, response.text
+    return response.json()
+
+
+def read_export(data: bytes) -> tuple[dict, zipfile.ZipFile]:
+    archive = zipfile.ZipFile(io.BytesIO(data))
+    return json.loads(archive.read('recipeasy.json')), archive
+
+
+def sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+@pytest.fixture(scope='module')
+def source(tmp_path_factory):
+    """The invented library, its export, and the photo bytes the app serves for it."""
+    data_dir = tmp_path_factory.mktemp('source')
+    with TestClient(create_app(data_dir=data_dir)) as client:
+        lib = build_library(client)
+        response = client.get('/api/export')
+        assert response.status_code == 200, response.text
+        layer, cream = lib['layer'], lib['cream']
+        lib['recipes'] = {
+            r['id']: r for r in (ok(client.get(f'/api/recipes/{x["id"]}')) for x in lib.values() if 'title' in x)
+        }
+        lib['layer_photo'] = client.get(f'/api/recipes/{layer["id"]}/photo').content
+        lib['step_photo'] = client.get(cream['steps'][0]['photos'][0]['url']).content
+        lib['export'] = response.content
+        lib['headers'] = response.headers
+        lib['data_dir'] = data_dir
+    return lib
+
+
+@pytest.fixture(scope='module')
+def target(source, tmp_path_factory):
+    """A fresh install the export was imported into, with the import's response."""
+    data_dir = tmp_path_factory.mktemp('target')
+    with TestClient(create_app(data_dir=data_dir)) as client:
+        response = client.post(
+            '/api/export/import', files={'file': ('export.zip', source['export'], 'application/zip')}
+        )
+        yield client, response, data_dir
+
+
+# ---- the export ----
+
+
+def test_the_export_is_a_zip_download_named_by_date(source):
+    assert source['headers']['content-type'] == 'application/zip'
+    assert source['headers']['content-disposition'].startswith('attachment; filename="recipeasy-export-')
+    doc, archive = read_export(source['export'])
+    photo_names = sorted(doc['files'])
+    markdown = sorted(name for name in archive.namelist() if name.startswith('markdown/'))
+    assert len(markdown) == 5  # three recipes, one variant, the index
+    assert 'markdown/index.md' in markdown
+    assert sorted(archive.namelist()) == sorted(['README.txt', 'recipeasy.json', *photo_names, *markdown])
+    # Written for the download, then deleted once sent.
+    assert list((source['data_dir'] / 'exports').iterdir()) == []
+
+
+def test_the_export_holds_the_library_by_value(source):
+    doc, archive = read_export(source['export'])
+    pound, cream, layer, hazelnut = source['pound'], source['cream'], source['layer'], source['hazelnut']
+    # No import job, draft or original, though one waits in review; no resolved rows; no name keys.
+    assert list(doc) == [
+        'format',
+        'format_version',
+        'schema_version',
+        'app_version',
+        'exported_at',
+        'settings',
+        'categories',
+        'ingredients',
+        'tags',
+        'recipes',
+        'variants',
+        'files',
+    ]
+    assert (doc['format'], doc['format_version'], doc['schema_version']) == ('recipeasy-export', 1, 16)
+    assert doc['settings'] == {'kitniyot': 'off', 'kitchen_region': 'eu'}
+
+    ingredients = {i['name']: i for i in doc['ingredients']}
+    assert len(ingredients) == SEEDED_INGREDIENTS + 2
+    assert ingredients['Butter']['id'] == BUTTER
+    assert ingredients['Butter']['density_g_per_ml'] == 0.95
+    assert {k: v for k, v in ingredients['Mystery spice'].items() if k not in ('id', 'created_at', 'updated_at')} == {
+        'name': 'Mystery spice',
+        'category_id': None,
+        'density_g_per_ml': None,
+        'density_source': None,
+        'default_item_size': None,
+        'leavening': False,
+        'display_as_count': False,
+        'plural_name': None,  # none given: read by rule
+        'aliases': ['spice X'],
+        'flags': {'gluten': 'no', 'tree_nut': 'yes'},
+        'item_weights': [
+            {'size': 'each', 'region': None, 'weight_g': 2.0, 'source': None},
+            {'size': 'l', 'region': 'eu', 'weight_g': 3.0, 'source': 'Weighed at home'},
+        ],
+    }
+    # The seeded egg keeps its seeded regional weights: the US large egg 50 g, the EU one 60 g.
+    egg_weights = {(w['size'], w['region']): w['weight_g'] for w in ingredients['Egg']['item_weights']}
+    assert egg_weights[('l', 'us')] == 50.0 and egg_weights[('l', 'eu')] == 60.0
+    categories = {c['name']: c for c in doc['categories']}
+    assert categories['Nut pastes']['parent_id'] == NUTS
+
+    assert sorted((t['name'], t['kind']) for t in doc['tags']) == [('Cake', 'type'), ('Picnic', 'occasion')]
+    recipes = {r['title']: r for r in doc['recipes']}
+    assert [r['id'] for r in doc['recipes']] == sorted(r['id'] for r in doc['recipes'])
+    first = recipes['Layer cake']['lines'][0]
+    assert (first['unit'], first['quantity'], first['quantity_text'], first['sub_recipe_id']) == (
+        'x',
+        2.0,
+        '2',
+        pound['id'],
+    )
+    second = recipes['Layer cake']['lines'][1]
+    assert (second['sub_recipe_id'], second['sub_recipe_variant_id'], second['quantity'], second['unit']) == (
+        cream['id'],
+        hazelnut['id'],
+        250.0,
+        'g',
+    )
+    assert (recipes['Pound cake']['region'], recipes['Pound cake']['region_inferred']) == ('us', True)
+    assert (recipes['Buttercream']['region'], recipes['Buttercream']['region_inferred']) == (None, False)
+    # 4 large eggs at the US large egg's 50 g.
+    eggs = recipes['Pound cake']['lines'][3]
+    assert (eggs['ingredient_id'], eggs['item_size'], eggs['normalised_quantity'], eggs['normalised_unit']) == (
+        EGG,
+        'l',
+        200.0,
+        'g',
+    )
+    beat, half = recipes['Buttercream']['steps']
+    assert half['inputs'] == [
+        {'line_id': cream['lines'][1]['id'], 'portion_kind': 'fraction', 'portion_value': 0.5},
+        {'from_step_id': beat['id'], 'portion_kind': None, 'portion_value': None},
+    ]
+    assert beat['photos'] == [
+        {
+            'id': cream['steps'][0]['photos'][0]['id'],
+            'position': 0,
+            'path': beat['photos'][0]['path'],
+            'caption': 'Pale and fluffy',
+            'created_at': beat['photos'][0]['created_at'],
+        }
+    ]
+    assert beat['photos'][0]['created_at'].startswith('20')  # stamped by the database when the photo was added
+
+    (variant,) = doc['variants']
+    assert (
+        variant['id'],
+        variant['base_recipe_id'],
+        variant['name'],
+        variant['format_version'],
+        variant['status'],
+    ) == (
+        hazelnut['id'],
+        cream['id'],
+        'Hazelnut',
+        1,
+        'ok',
+    )
+    assert variant['operations'] == [
+        {
+            'op': 'replace_line',
+            'line_id': cream['lines'][0]['id'],
+            'line': {'ingredient_id': source['paste']['id'], 'quantity': 200.0, 'unit': 'g'},
+        },
+        {'op': 'add_tag', 'tag_id': source['picnic']['id']},
+    ]
+
+    # The two photos, each listed once with the sha256 and size of the bytes the app serves.
+    layer_photo = recipes['Layer cake']['photo']
+    step_photo = beat['photos'][0]['path']
+    assert doc['files'] == {
+        layer_photo: {'sha256': sha256(source['layer_photo']), 'size': len(source['layer_photo'])},
+        step_photo: {'sha256': sha256(source['step_photo']), 'size': len(source['step_photo'])},
+    }
+    assert archive.read(layer_photo) == source['layer_photo']
+    assert archive.read(step_photo) == source['step_photo']
+    assert recipes['Layer cake']['id'] == layer['id']
+
+
+def test_two_exports_of_one_library_differ_only_in_exported_at(source):
+    with TestClient(create_app(data_dir=source['data_dir'])) as client:
+        again = client.get('/api/export').content
+    first, _ = read_export(source['export'])
+    second, _ = read_export(again)
+    assert first.pop('exported_at') != '' and second.pop('exported_at') != ''
+    assert first == second
+
+
+# ---- the import ----
+
+
+def test_the_import_reports_what_it_stored(target):
+    _, response, _ = target
+    assert response.status_code == 201, response.text
+    assert response.json() == {
+        'recipes': 3,
+        'variants': 1,
+        'ingredients': SEEDED_INGREDIENTS + 2,
+        'tags': 2,
+        'photos': 2,
+    }
+
+
+def test_the_import_keeps_ids_and_timestamps(source, target):
+    client, _, _ = target
+    for recipe_id, before in source['recipes'].items():
+        after = ok(client.get(f'/api/recipes/{recipe_id}'))
+        assert (after['title'], after['created_at'], after['updated_at']) == (
+            before['title'],
+            before['created_at'],
+            before['updated_at'],
+        )
+        assert [line['id'] for line in after['lines']] == [line['id'] for line in before['lines']]
+        assert [step['id'] for step in after['steps']] == [step['id'] for step in before['steps']]
+    # A step photo's time is the one the export holds, not the import's.
+    doc, _ = read_export(source['export'])
+    exported = doc['recipes'][[r['title'] for r in doc['recipes']].index('Buttercream')]['steps'][0]['photos'][0]
+    conn = db.connect(target[2] / db.DATABASE_FILENAME)
+    try:
+        stored = conn.execute('SELECT created_at FROM step_photo WHERE id = ?', (exported['id'],)).fetchone()[0]
+    finally:
+        conn.close()
+    assert stored == exported['created_at']
+    variant = ok(client.get(f'/api/recipes/{source["cream"]["id"]}/variants/{source["hazelnut"]["id"]}'))
+    assert (variant['name'], variant['status'], variant['created_at']) == (
+        'Hazelnut',
+        'ok',
+        source['hazelnut']['created_at'],
+    )
+
+
+def test_the_import_restores_catalogue_and_settings(source, target):
+    client, _, _ = target
+    assert ok(client.get(f'/api/ingredients/{BUTTER}'))['density_g_per_ml'] == 0.95
+    spice = ok(client.get('/api/ingredients/lookup', params={'name': 'Spice x'}))
+    assert spice['id'] == source['spice']['id']
+    assert spice['flags'] == {'tree_nut': True, 'gluten': False}
+    assert spice['item_weights'] == {'each': {'weight_g': 2.0, 'source': None}}
+    assert spice['regional_item_weights'] == {'eu': {'l': {'weight_g': 3.0, 'source': 'Weighed at home'}}}
+    category = ok(client.get(f'/api/ingredient-categories/{source["nut_pastes"]["id"]}'))
+    assert (category['name'], category['parent_id']) == ('Nut pastes', NUTS)
+    assert ok(client.get('/api/settings/kitniyot')) == {'on': False}
+    assert ok(client.get('/api/settings/kitchen-region')) == {'region': 'eu'}
+    # The import job stayed behind.
+    assert ok(client.get('/api/imports')) == []
+
+
+def test_the_layer_cake_scales_through_its_sub_recipes_as_before(source, target):
+    client, _, _ = target
+    tree = ok(client.get(f'/api/recipes/{source["layer"]["id"]}/scaled', params={'factor': 1}))
+    pound, cream = tree['sub_recipes']
+    # 2x pound cake: every line doubled. 1 cup sugar = 236.5882365 ml, so 473.176473 ml; 2 cups flour 946.352946 ml;
+    # 1 cup butter 473.176473 ml; 4 large US eggs at 50 g = 200 g, so 400 g.
+    assert pound['factor'] == 2
+    assert [
+        (line['ingredient_id'], line['normalised_quantity'], line['normalised_unit'])
+        for line in pound['recipe']['lines']
+    ] == [
+        (SUGAR, pytest.approx(2 * US_CUP_ML), 'ml'),
+        (FLOUR, pytest.approx(4 * US_CUP_ML), 'ml'),
+        (BUTTER, pytest.approx(2 * US_CUP_ML), 'ml'),
+        (EGG, 400.0, 'g'),
+    ]
+    # 250 g of the 500 g buttercream is half of it, as its Hazelnut variant: 100 g paste, 125 g sugar, the spice
+    # unmeasured.
+    assert cream['factor'] == 0.5
+    assert [(line['ingredient_id'], line['normalised_quantity']) for line in cream['recipe']['lines']] == [
+        (source['paste']['id'], 100.0),
+        (SUGAR, 125.0),
+        (source['spice']['id'], None),
+    ]
+
+
+def test_the_variant_resolves_as_before(source, target):
+    client, _, _ = target
+    resolved = ok(client.get(f'/api/recipes/{source["cream"]["id"]}/variants/{source["hazelnut"]["id"]}/resolved'))
+    # The butter line is replaced in place (same id, same place) by 200 g hazelnut paste.
+    assert [(line['id'], line['ingredient_id'], line['quantity'], line['unit']) for line in resolved['lines']] == [
+        (source['cream']['lines'][0]['id'], source['paste']['id'], 200.0, 'g'),
+        (source['cream']['lines'][1]['id'], SUGAR, 250.0, 'g'),
+        (source['cream']['lines'][2]['id'], source['spice']['id'], None, None),
+    ]
+    assert [tag['name'] for tag in resolved['tags']] == ['Picnic']
+
+
+def test_search_and_derived_tags_are_rebuilt(source, target):
+    client, _, _ = target
+    hits = ok(client.get('/api/search', params={'q': 'hazelnut'}))
+    # The layer cake holds the paste through its sub-recipe's variant.
+    assert sorted((hit['title'], hit['variant_name']) for hit in hits) == [
+        ('Buttercream', 'Hazelnut'),
+        ('Layer cake', None),
+    ]
+    everything = ok(client.get('/api/search'))
+    tree_nut_free = {
+        (hit['title'], hit['variant_name']): next(
+            (tag['value'], tag['optional_only']) for tag in hit['derived_tags']['tags'] if tag['key'] == 'tree_nut_free'
+        )
+        for hit in everything
+    }
+    # The base has only the optional spice (tree nut); the variant's paste is a tree nut and not optional.
+    assert tree_nut_free[('Buttercream', None)] == ('no', True)
+    assert tree_nut_free[('Buttercream', 'Hazelnut')] == ('no', False)
+
+
+def test_photos_are_stored_under_new_names_with_the_same_bytes(source, target):
+    client, _, data_dir = target
+    layer = ok(client.get(f'/api/recipes/{source["layer"]["id"]}'))
+    assert sha256(client.get(f'/api/recipes/{layer["id"]}/photo').content) == sha256(source['layer_photo'])
+    cream = ok(client.get(f'/api/recipes/{source["cream"]["id"]}'))
+    (photo,) = cream['steps'][0]['photos']
+    assert (photo['id'], photo['caption']) == (source['cream']['steps'][0]['photos'][0]['id'], 'Pale and fluffy')
+    assert sha256(client.get(photo['url']).content) == sha256(source['step_photo'])
+    doc, _ = read_export(source['export'])
+    conn = db.connect(data_dir / db.DATABASE_FILENAME)
+    try:
+        stored = {
+            row[0]
+            for row in conn.execute(
+                'SELECT photo FROM recipe WHERE photo IS NOT NULL UNION SELECT path FROM step_photo'
+            )
+        }
+    finally:
+        conn.close()
+    assert len(stored) == 2 and stored.isdisjoint(doc['files'])  # the server chose the names
+    assert sorted(f'photos/{p.name}' for p in (data_dir / 'photos').iterdir()) == sorted(stored)
+
+
+def test_normalised_quantities_come_out_as_exported(source, target):
+    client, _, _ = target
+    again, _ = read_export(client.get('/api/export').content)
+    before, _ = read_export(source['export'])
+
+    def normalised(doc):
+        return {
+            line['id']: (line['normalised_quantity'], line['normalised_unit'])
+            for recipe in doc['recipes']
+            for line in recipe['lines']
+        }
+
+    assert normalised(again) == normalised(before)
+    # And so is everything else, but the date and the photos' new names.
+    for doc in (again, before):
+        doc.pop('exported_at')
+        names = sorted(doc.pop('files').items())
+        for recipe in doc['recipes']:
+            recipe['photo'] = recipe['photo'] and 'photo'
+            for step in recipe['steps']:
+                for photo in step['photos']:
+                    photo['path'] = 'photo'
+        assert len(names) == 2
+    assert again == before
+
+
+# ---- plural names (#124) ----
+
+
+def test_a_stored_plural_goes_out_and_comes_back(tmp_path):
+    # "Loaf of bread" is one the English rules get wrong, so the cook stores its plural; a seeded ingredient has none.
+    with TestClient(create_app(data_dir=tmp_path / 'source')) as client:
+        body = {'name': 'Loaf of bread', 'plural_name': 'loaves of bread'}
+        loaf = ok(client.post('/api/ingredients', json=body), 201)
+        picnic = ok(
+            client.post(
+                '/api/recipes',
+                json={'title': 'Picnic', 'lines': [{'ingredient_id': loaf['id'], 'quantity_text': '3', 'quantity': 3}]},
+            ),
+            201,
+        )
+        data = client.get('/api/export').content
+    doc, _ = read_export(data)
+    exported = {i['id']: i for i in doc['ingredients']}
+    assert exported[loaf['id']]['plural_name'] == 'loaves of bread'
+    assert exported[BUTTER]['plural_name'] is None  # read by rule
+
+    with TestClient(create_app(data_dir=tmp_path / 'target')) as client:
+        response = client.post('/api/export/import', files={'file': ('export.zip', data, 'application/zip')})
+        assert response.status_code == 201, response.text
+        assert ok(client.get(f'/api/ingredients/{loaf["id"]}'))['plural_name'] == 'loaves of bread'
+        assert ok(client.get(f'/api/ingredients/{BUTTER}'))['plural_name'] is None
+        # 3 is above 1, so the line takes the stored plural as typed.
+        line = ok(client.get(f'/api/recipes/{picnic["id"]}/view', params={'units': 'as_entered'}))['lines'][0]
+        assert (line['text'], line['display_name']) == ('3', 'loaves of bread')

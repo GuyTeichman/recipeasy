@@ -1,4 +1,5 @@
 import { Link } from 'react-router';
+import { EditLink } from '../offline/OfflineParts';
 import { useListRecipes } from '../api/generated/recipeasy';
 import type { RecipeSummaryOut } from '../api/generated/recipeasy.schemas';
 import { RecipeThumbnail } from '../recipe/RecipePhoto';
@@ -12,9 +13,9 @@ export function RecipeListPage() {
       <div className="page-heading">
         <h1>Recipes</h1>
         <Link to="/matrix">Recipe matrix</Link>
-        <Link to="/recipes/new" className="button-link primary">
+        <EditLink to="/recipes/new" className="button-link primary">
           New recipe
-        </Link>
+        </EditLink>
       </div>
       {recipes.isPending ? (
         <p role="status">Loading recipes…</p>

@@ -44,7 +44,8 @@ __all__ = [
     'stored_derived_tags',
 ]
 
-BUILD_VERSION = 3  # 2: derived diet and allergen tags (#35); 3: full-text search text (#36)
+# 2: derived diet and allergen tags (#35); 3: full-text search text (#36); 4: contents_complete for exclusions (#132)
+BUILD_VERSION = 4
 """The build of the resolved rows this code writes; a stored one that differs is rebuilt at start-up."""
 
 
@@ -147,8 +148,8 @@ def _row(
 def _insert(conn: sqlite3.Connection, row: ResolvedRow) -> None:
     resolved_id = conn.execute(
         'INSERT INTO resolved_recipe (recipe_id, variant_id, title, variant_name, work_time_s, total_time_s, '
-        'complexity, derived_tags_hidden, problem, kosher_label, search_title, search_tags, search_ingredients, '
-        'search_notes, search_steps) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        'complexity, derived_tags_hidden, contents_complete, problem, kosher_label, search_title, search_tags, '
+        'search_ingredients, search_notes, search_steps) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         (
             row.recipe_id,
             row.variant_id,
@@ -158,6 +159,7 @@ def _insert(conn: sqlite3.Connection, row: ResolvedRow) -> None:
             row.total_time_s,
             row.complexity,
             int(row.derived_tags_hidden),
+            int(row.contents_complete),
             row.problem,
             None if row.derived is None else row.derived.kosher_label,
             row.search.title,

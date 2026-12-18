@@ -191,7 +191,13 @@ def test_kitchen_region_translates_the_summed_eggs(client, cake):
     body = shopping(client, f'/api/recipes/{cake["cake"]["id"]}', factor=1.5)
     # 6 US large eggs are 300 g: 5 EU large eggs of 60 g, exactly.
     (eggs,) = item(body, 'Egg')['required']['totals']
-    assert eggs['translation'] == {'count': 5, 'count_text': '5', 'item_size': 'l', 'weight_text': '300 g'}
+    assert eggs['translation'] == {
+        'count': 5,
+        'count_text': '5',
+        'item_size': 'l',
+        'display_name': 'eggs',
+        'weight_text': '300 g',
+    }
     assert eggs['region_tag'] == 'us'
 
 
@@ -570,7 +576,13 @@ def test_eggs_of_unknown_region_are_taken_as_the_kitchens_and_said_to_be(client)
     # L 2.67 -> 3 = 180 g (+12.5 %), M 3.14 -> 3 = 153 g (-4.4 %): 3 medium. The assumption is said.
     (eggs,) = item(shopping(client, f'/api/recipes/{recipe["id"]}'), 'Egg')['required']['totals']
     assert (eggs['text'], eggs['weight_text'], eggs['item_size'], eggs['note']) == ('160 g', None, None, None)
-    assert eggs['translation'] == {'count': 3, 'count_text': '3', 'item_size': 'm', 'weight_text': '160 g'}
+    assert eggs['translation'] == {
+        'count': 3,
+        'count_text': '3',
+        'item_size': 'm',
+        'display_name': 'eggs',
+        'weight_text': '160 g',
+    }
     assert eggs['assumed'] == {'count': 1, 'text': '1', 'region': 'eu'}
 
 
@@ -623,11 +635,23 @@ def test_eggs_of_two_regions_merge_into_a_half_or_one_decimal_of_the_kitchens(cl
     assert client.put('/api/settings/kitchen-region', json={'region': 'eu'}).status_code == 200
     # 1 US large (50 g) + 25 g = 75 g. No whole EU egg within 5 % (1 L 60 g, 1 M 51 g); 1½ M = 76.5 g (+2 %).
     (eggs,) = item(shopping(client, f'/api/recipes/{half["id"]}'), 'Egg')['required']['totals']
-    assert eggs['translation'] == {'count': 1.5, 'count_text': '1½', 'item_size': 'm', 'weight_text': '75 g'}
+    assert eggs['translation'] == {
+        'count': 1.5,
+        'count_text': '1½',
+        'item_size': 'm',
+        'display_name': 'eggs',
+        'weight_text': '75 g',
+    }
     # 1 US large (50 g) + 1 EU large (60 g) = 110 g. 2 L is +9.1 %, 2 M -7.3 %, and a half rounds to those same
     # counts: one decimal, 1.8 L (108 g).
     (eggs,) = item(shopping(client, f'/api/recipes/{tenth["id"]}'), 'Egg')['required']['totals']
-    assert eggs['translation'] == {'count': 1.8, 'count_text': '1.8', 'item_size': 'l', 'weight_text': '110 g'}
+    assert eggs['translation'] == {
+        'count': 1.8,
+        'count_text': '1.8',
+        'item_size': 'l',
+        'display_name': 'eggs',
+        'weight_text': '110 g',
+    }
     # Not under other units: the cook asked for those.
     (eggs,) = item(shopping(client, f'/api/recipes/{tenth["id"]}', units='as_entered'), 'Egg')['required']['totals']
     assert eggs['translation'] is None

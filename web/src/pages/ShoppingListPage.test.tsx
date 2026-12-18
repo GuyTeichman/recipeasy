@@ -64,7 +64,13 @@ describe('shopping list', () => {
         totals: [
           total({
             text: '220 g',
-            translation: { count: 3.5, count_text: '3½', item_size: 'l', weight_text: '220 g' },
+            translation: {
+              count: 3.5,
+              count_text: '3½',
+              item_size: 'l',
+              display_name: 'eggs',
+              weight_text: '220 g',
+            },
             assumed: { count: 2, text: '2', region: 'eu' },
           }),
         ],
