@@ -55,19 +55,18 @@ __all__ = [
 # group is atomic, so "1-1/2" is never backtracked into the range 1 to 1/2.
 _FRACTIONS = '\u00bc\u00bd\u00be\u2150-\u215e'
 _SLASH = '[/\u2044]'
-# Hebrew number words and phrases (#181), by the value each one names.
-_HEBREW_VALUES: dict[str, float] = {
+# Hebrew fractions (#181), by value. Only the construct forms: "3 רבעי עוף" and "שלושה רבעי עוף" are three chicken
+# quarters, not ¾ of a chicken, so they are not read.
+_HEBREW_FRACTIONS: dict[str, float] = {
     'חצי': 1 / 2,
     'רבע': 1 / 4,
     'שליש': 1 / 3,
     'שלושת רבעי': 3 / 4,
-    'שלושה רבעי': 3 / 4,
-    'שלושה רבעים': 3 / 4,
-    '3 רבעי': 3 / 4,
     'שני שליש': 2 / 3,
-    'שני שלישים': 2 / 3,
     'שני שלישי': 2 / 3,
-    '2 שליש': 2 / 3,
+}
+# Hebrew whole numbers, one to ten, masculine, feminine and construct; only these take "וחצי" (and a half).
+_HEBREW_WHOLES: dict[str, float] = {
     **dict.fromkeys(('אחד', 'אחת'), 1.0),
     **dict.fromkeys(('שניים', 'שתיים', 'שני', 'שתי'), 2.0),
     **dict.fromkeys(('שלוש', 'שלושה', 'שלושת'), 3.0),
@@ -79,14 +78,22 @@ _HEBREW_VALUES: dict[str, float] = {
     **dict.fromkeys(('תשע', 'תשעה', 'תשעת'), 9.0),
     **dict.fromkeys(('עשר', 'עשרה', 'עשרת'), 10.0),
 }
+_HEBREW_VALUES = _HEBREW_FRACTIONS | _HEBREW_WHOLES
 _AND_A_HALF = 'וחצי'
-# Longest first, so a phrase is tried before the word it starts with; never followed by another letter.
-_HEBREW_WORDS = '|'.join(word.replace(' ', r'\s+') for word in sorted(_HEBREW_VALUES, key=len, reverse=True))
+
+
+def _alternatives(words: dict[str, float]) -> str:
+    """The words as a regex alternation, longest first, so a phrase is tried before the word it starts with."""
+    return '|'.join(word.replace(' ', r'\s+') for word in sorted(words, key=len, reverse=True))
+
+
 _NOT_A_LETTER = r'(?![^\W\d_])'
 _HEBREW = (
-    rf'(?:{_HEBREW_WORDS})(?:\s+{_AND_A_HALF})?{_NOT_A_LETTER}'  # "חצי", "שתיים וחצי"
+    rf'(?:{_alternatives(_HEBREW_FRACTIONS)}){_NOT_A_LETTER}'  # "חצי", "שלושת רבעי"
+    rf'|(?:{_alternatives(_HEBREW_WHOLES)})(?:\s+{_AND_A_HALF})?{_NOT_A_LETTER}'  # "שתיים", "שתיים וחצי"
     rf'|\d+(?:[.,]\d+)?\s+{_AND_A_HALF}{_NOT_A_LETTER}'  # "2 וחצי"
 )
+_HEBREW_LETTER = re.compile('[\u05d0-\u05ea]')
 _MIXED_HYPHEN = rf'\d+-\d+{_SLASH}\d+'
 _NUMBER = (
     rf'(?>{_HEBREW}|{_MIXED_HYPHEN}|\d+\s+\d+{_SLASH}\d+|\d+{_SLASH}\d+'
@@ -257,6 +264,8 @@ def quantity_text_problem(quantity_text: str | None, quantity: float | None, uni
         return None
     try:
         match = _RANGE.match(quantity_text)
+        if match is not None and _is_hebrew_reading(match.group(0)):
+            return None
         if match is not None:
             lows, highs = _readings(match.group(1)), _readings(match.group(2))
             if all(h <= 0 for h in highs):
@@ -270,7 +279,7 @@ def quantity_text_problem(quantity_text: str | None, quantity: float | None, uni
         if range_low_end(quantity_text) is not None:
             return None  # looks like a range but can't be read: free text
         match = _LEADING_NUMBER.match(quantity_text)
-        if match is None:
+        if match is None or _is_hebrew_reading(match.group(1)):
             return None
         readings = _readings(match.group(1))
     except _TooLarge:
@@ -282,6 +291,15 @@ def quantity_text_problem(quantity_text: str | None, quantity: float | None, uni
     if _matching(readings, quantity) is None:
         return f'{quantity_text!r} reads {_or(readings)}, but {_the_quantity(quantity)}'
     return None
+
+
+def _is_hebrew_reading(number: str) -> bool:
+    """Whether a number was read from Hebrew words ("חצי", "2 וחצי").
+
+    Such text was free text before #181, accepted whatever the quantity: it still is, so a line saved or exported
+    then (a "חצי כוס" stored as 120 ml) still saves and imports. Its number is only read, never checked.
+    """
+    return _HEBREW_LETTER.search(number) is not None
 
 
 def _the_quantity(quantity: float | None) -> str:
