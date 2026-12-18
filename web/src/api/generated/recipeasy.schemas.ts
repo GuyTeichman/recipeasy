@@ -615,7 +615,6 @@ export type Excluded = (typeof Excluded)[keyof typeof Excluded];
 export const Excluded = {
   unmeasured: 'unmeasured',
   unknown_unit: 'unknown_unit',
-  no_weight: 'no_weight',
   sub_recipe_amount_unknown: 'sub_recipe_amount_unknown',
 } as const;
 
@@ -1896,12 +1895,13 @@ export const ShoppingTotalViewRegionTag = {
 } as const;
 
 /**
- * Parts of one ingredient added up, ready to show as a recipe line is: '563 g', '6 large Egg (300 g)'.
+ * Parts of one ingredient added up, ready to show as a recipe line is: '563 g', '6 large Egg (300 g)', a count
+ * with no weight per item ('7.5'), or an amount word ('2 pinches').
  */
 export interface ShoppingTotalView {
-  /** The amount to show ('563 g', '3 tbsp'); for a count shown count first, the count */
+  /** The amount to show ('563 g', '3 tbsp', '2 pinches'); for a count shown count first, the count */
   text: string;
-  /** For a count shown count first (eggs, under metric weight): its grams, to show in brackets after the name ('6 large Egg (300 g)'). Null otherwise */
+  /** For a count shown count first (eggs, under metric weight): its grams, to show in brackets after the name ('6 large Egg (300 g)'). Null otherwise, and always for a count some part of which has no grams */
   weight_text: string | null;
   /** For a count of one size: that size; null otherwise */
   item_size: ShoppingTotalViewItemSize;
@@ -1913,6 +1913,8 @@ export interface ShoppingTotalView {
   translation: TranslationView | null;
   /** A part is a typed range ('2-3 eggs'), counted at its high end: the total is the most needed */
   has_range: boolean;
+  /** Amount words ('a pinch') added up by word: counted as written, as scaling leaves them */
+  not_scaled: boolean;
 }
 
 export type ShoppingPartViewItemSize =
@@ -1939,7 +1941,7 @@ export interface ShoppingPartView {
   item_size: ShoppingPartViewItemSize;
   /** Why the amount is not in the chosen units */
   note: DisplayNote | null;
-  /** Why it is not summed: 'unmeasured' (no amount), 'unknown_unit' (a free-text unit: scaled, but with no grams), 'no_weight' (a count with no weight per item, or of unknown region), or 'sub_recipe_amount_unknown' (in a sub-recipe whose share is unknown: as written) */
+  /** Why it is not summed: 'unmeasured' (no amount, or none of the amount words: 'to taste'), 'unknown_unit' (a free-text unit: scaled, but with no grams), or 'sub_recipe_amount_unknown' (in a sub-recipe whose share is unknown: as written) */
   excluded: Excluded;
   /** The recipe (or sub-recipe) the line is in */
   recipe_title: string;

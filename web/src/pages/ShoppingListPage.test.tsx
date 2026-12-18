@@ -41,8 +41,12 @@ describe('shopping list', () => {
     const milk = items.find((li) => li.textContent?.startsWith('Sample milk'))!;
     expect(milk).toHaveTextContent('100 g + 3 tbsp No density recorded: shown as entered');
     const lemon = items.find((li) => li.textContent?.startsWith('Sample lemon'))!;
-    expect(within(lemon).getByRole('list', { name: 'Not added up' })).toHaveTextContent(
-      '2 (Sample tart: no weight per item recorded, so it is not added up)',
+    expect(lemon).toHaveTextContent('2 No weight per item recorded: shown as entered');
+    expect(within(lemon).queryByRole('list', { name: 'Not added up' })).toBeNull();
+    const salt = items.find((li) => li.textContent?.startsWith('Sample salt'))!;
+    expect(salt).toHaveTextContent('2 pinches (not scaled) + 1 dash (not scaled)');
+    expect(within(salt).getByRole('list', { name: 'Not added up' })).toHaveTextContent(
+      '+ to taste (Sample tart: no amount given)',
     );
     const nuts = items.find((li) => li.textContent?.startsWith('Sample hazelnuts'))!;
     expect(nuts).toHaveTextContent('40 g');

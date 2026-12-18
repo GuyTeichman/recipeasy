@@ -8,17 +8,20 @@ worked out by hand in a comment, never read back from the code.
 
 import pytest
 
-from recipeasy.domain.catalogue import Ingredient, ItemSize, ItemWeight
+from recipeasy.domain.catalogue import Ingredient, ItemSize, ItemWeight, UnknownWeight
 from recipeasy.domain.patch import ReplaceLine, SwitchSubVariant
 from recipeasy.domain.recipe import IngredientLine, Recipe
 from recipeasy.domain.resolution import Library, resolve
 from recipeasy.domain.scaling import scale_resolved
 from recipeasy.domain.shopping import (
+    CountTotal,
     Entered,
     Excluded,
     FlaggedSubRecipe,
     ShoppingList,
     SubRecipeProblem,
+    Total,
+    WordTotal,
     shopping_list,
 )
 from recipeasy.domain.variant import Variant
@@ -374,22 +377,39 @@ def excluded(found: ShoppingList, name: str, *, optional: bool = False) -> list[
     return [(p.excluded, p.line.quantity) for p in amounts.parts if p.excluded is not None]
 
 
-def test_a_count_with_no_weight_is_listed_beside_nothing_never_guessed():
+def test_counts_with_no_weight_are_summed_as_a_count_never_weighed():
     found = shop_pantry()
     lemon = item(found, 'Lemon')
-    assert lemon.required.totals == ()
-    # 2 x 1 lemon from the glaze and 2 x 1 from the tart, each listed as it is.
-    assert excluded(found, 'Lemon') == [(Excluded.NO_WEIGHT, approx(2)), (Excluded.NO_WEIGHT, approx(2))]
+    # 2 x 1 lemon from the glaze + 2 x 1 from the tart = 4 lemons: one unit, no conversion, no grams.
+    assert lemon.required.totals == (
+        CountTotal(
+            amount=approx(4),
+            unit=None,
+            item_size=ItemSize.EACH,
+            region=None,  # the tart is US, the glaze has no region: no one region
+            weight_unknown=UnknownWeight.MISSING_WEIGHT_PER_ITEM,
+            has_range=False,
+        ),
+    )
+    assert excluded(found, 'Lemon') == []
 
 
-def test_a_count_of_unknown_region_is_listed_beside_the_sum():
+def test_a_count_partly_of_unknown_region_is_summed_with_no_grams():
     found = shop_pantry()
-    # The tart's range "2-3" eggs is counted at its high end: 2 x 3 = 6 US large eggs, 6 x 50 g = 300 g.
-    (eggs,) = item(found, 'Egg').required.totals
-    assert eggs.amount == approx(300)
-    assert eggs.has_range
-    # The custard has no region, so its egg has no grams: listed beside the sum, not added to it.
-    assert excluded(found, 'Egg') == [(Excluded.NO_WEIGHT, approx(2))]
+    # The tart's range "2-3" eggs is counted at its high end: 2 x 3 = 6 US large eggs (300 g). The custard has no
+    # region, so its 2 x 1 large egg has no grams. Both are large eggs: 6 + 2 = 8 large, and no grams, since the
+    # 300 g would be only part of them.
+    assert item(found, 'Egg').required.totals == (
+        CountTotal(
+            amount=approx(8),
+            unit=None,
+            item_size=ItemSize.L,
+            region=None,  # US and unknown
+            weight_unknown=UnknownWeight.REGION_UNKNOWN,
+            has_range=True,
+        ),
+    )
+    assert excluded(found, 'Egg') == []
 
 
 def test_unmeasured_and_free_text_lines_are_listed_not_dropped():
@@ -531,3 +551,199 @@ def test_counts_weighed_the_same_everywhere_stay_one_count_across_regions():
     (total,) = item(found, 'Garlic').required.totals
     assert total.amount == approx(15)
     assert total.entered == Entered(unit='clove', item_size=ItemSize.EACH, region=None, amount=approx(3))
+
+
+# --- counts and amount words summed as they are -------------------------------------------------------
+
+# A pantry of invented ingredients with no weight per item.
+ONION = Ingredient(uid(150), 'Onion')
+GARLIC = Ingredient(uid(151), 'Garlic')
+SALT = Ingredient(uid(152), 'Salt')
+PEPPER = Ingredient(uid(153), 'Pepper')
+# Weighed in the US only (as seeded eggs are): a recipe with no region has no grams for it.
+LIME = Ingredient(uid(154), 'Lime', item_weights={(ItemSize.EACH, 'us'): ItemWeight(70)})
+MORE = {i.id: i for i in (ONION, GARLIC, SALT, PEPPER, LIME)}
+
+
+def counted(line_id, position, quantity, unit, food: Ingredient, normalised=None, text=None, **fields):
+    """A line of one of the ingredients above, as the repository reads it back."""
+    if text is None and quantity is not None:
+        text = f'{quantity:g}' if unit is None else f'{quantity:g} {unit}'
+    return IngredientLine(
+        id=line_id,
+        position=position,
+        quantity_text=text,
+        quantity=quantity,
+        unit=unit,
+        ingredient_id=food.id,
+        ingredient_name=food.name,
+        normalised_quantity=normalised,
+        normalised_unit=None if normalised is None else 'g',
+        **fields,
+    )
+
+
+def shop_more(top: Recipe, *subs: Recipe, factor: float = 1.0) -> ShoppingList:
+    tree = resolve(top, None, library(top, *subs))
+    return shopping_list(scale_resolved(tree, factor, leavening_ingredient_ids=()), {**INGREDIENTS, **MORE}.get)
+
+
+def curd(*lines: IngredientLine, region=None) -> Recipe:
+    return Recipe(id=uid(160), title='Curd', yield_quantity=1, yield_unit='jar', region=region, lines=lines)
+
+
+def test_three_and_four_and_a_half_lemons_are_seven_and_a_half():
+    # The cake asks for 3 lemons; its curd 3 lemons, made 1.5 times: 4.5 lemons. 3 + 4.5 = 7.5 lemons.
+    top = Recipe(
+        id=uid(161),
+        title='Lemon cake',
+        lines=(
+            line(uid(162), 0, 3, None, LEMON, None),
+            sub(uid(163), 1, 1.5, 'x', curd(line(uid(164), 0, 3, None, LEMON, None))),
+        ),
+    )
+    found = shop_more(top, curd(line(uid(164), 0, 3, None, LEMON, None)))
+    (lemons,) = item(found, 'Lemon').required.totals
+    assert isinstance(lemons, CountTotal)
+    assert (lemons.amount, lemons.unit, lemons.item_size, lemons.has_range) == (approx(7.5), None, ItemSize.EACH, False)
+    # Every part is in the total, none set aside.
+    assert [p.excluded for p in item(found, 'Lemon').required.parts] == [None, None]
+
+
+def test_counts_of_different_sizes_or_units_stay_separate_counts():
+    inner = curd(
+        counted(uid(171), 0, 1, None, ONION, item_size='l'),
+        counted(uid(172), 1, 1, 'clove', GARLIC),
+    )
+    top = Recipe(
+        id=uid(173),
+        title='Stew',
+        lines=(
+            counted(uid(174), 0, 3, None, ONION, item_size='l'),
+            counted(uid(175), 1, 2, None, ONION, item_size='s'),
+            sub(uid(176), 2, 2, 'x', inner),
+            counted(uid(177), 3, 2, 'cloves', GARLIC),  # "cloves" is the clove: one unit
+            counted(uid(178), 4, 1, None, GARLIC),  # a bare count is a piece (a head, say), not a clove
+            counted(uid(179), 5, 1, 'piece', GARLIC),  # the same unit as a bare count
+        ),
+    )
+    found = shop_more(top, inner)
+    # Onions: 3 large + 2 x 1 large = 5 large; 2 small apart, never one number of onions.
+    onions = item(found, 'Onion').required.totals
+    assert [(t.amount, t.unit, t.item_size) for t in onions] == [
+        (approx(5), None, ItemSize.L),
+        (approx(2), None, ItemSize.S),
+    ]
+    # Garlic: 2 x 1 clove + 2 cloves = 4 cloves; 1 bare + 1 piece = 2 pieces, a separate count.
+    garlic = item(found, 'Garlic').required.totals
+    assert [(t.amount, t.unit, t.item_size) for t in garlic] == [
+        (approx(4), 'clove', ItemSize.EACH),
+        (approx(2), None, ItemSize.EACH),
+    ]
+
+
+def test_a_count_weighed_in_one_recipe_only_is_counted_with_no_grams():
+    # The cake (US) has 2 limes of 70 g = 140 g; the curd (no region) 1 lime, made twice, with no grams.
+    # 2 + 2 = 4 limes, with no grams beside them: the 140 g is only part of them. The 50 g of lime in grams
+    # (zest, say) is its own total, untouched by the count.
+    inner = curd(counted(uid(181), 0, 1, None, LIME))
+    top = Recipe(
+        id=uid(182),
+        title='Lime cake',
+        region='us',
+        lines=(
+            counted(uid(183), 0, 2, None, LIME, 140),
+            sub(uid(184), 1, 2, 'x', inner),
+            counted(uid(185), 2, 50, 'g', LIME, 50),
+        ),
+    )
+    found = shop_more(top, inner)
+    grams_total, count = item(found, 'Lime').required.totals
+    assert isinstance(grams_total, Total)
+    assert (grams_total.amount, grams_total.unit) == (approx(50), 'g')
+    assert count == CountTotal(
+        amount=approx(4),
+        unit=None,
+        item_size=ItemSize.EACH,
+        region=None,
+        weight_unknown=UnknownWeight.REGION_UNKNOWN,
+        has_range=False,
+    )
+
+
+def test_counts_all_weighed_are_still_summed_in_grams():
+    # Every lime has a weight: 2 x 70 g + 1 x 70 g = 210 g, entered as 3 limes (shown count first by display).
+    top = Recipe(
+        id=uid(186),
+        title='Lime tart',
+        region='us',
+        lines=(counted(uid(187), 0, 2, None, LIME, 140), counted(uid(188), 1, 1, None, LIME, 70)),
+    )
+    (total,) = item(shop_more(top), 'Lime').required.totals
+    assert isinstance(total, Total)
+    assert (total.amount, total.unit) == (approx(210), 'g')
+    assert total.entered == Entered(unit=None, item_size=ItemSize.EACH, region='us', amount=approx(3))
+
+
+def test_two_pinches_are_two_pinches_at_any_scale():
+    # "a pinch" in the soup and "pinch of" in its stock: 2 pinches. Made twice, still 2: a pinch is never scaled.
+    inner = curd(counted(uid(191), 0, None, None, SALT, text='pinch of'))
+    top = Recipe(
+        id=uid(192),
+        title='Soup',
+        lines=(counted(uid(193), 0, None, None, SALT, text='a pinch'), sub(uid(194), 1, 1, 'x', inner)),
+    )
+    found = shop_more(top, inner, factor=2.0)
+    assert item(found, 'Salt').required.totals == (WordTotal(word='pinch', count=2),)
+    assert [p.excluded for p in item(found, 'Salt').required.parts] == [None, None]
+
+
+def test_a_pinch_and_a_dash_stay_apart():
+    top = Recipe(
+        id=uid(195),
+        title='Eggs',
+        lines=(
+            counted(uid(196), 0, None, None, PEPPER, text='a pinch'),
+            counted(uid(197), 1, None, None, PEPPER, text='a dash'),
+            counted(uid(198), 2, None, None, PEPPER, text='A pinch'),
+            counted(uid(199), 3, None, None, PEPPER, text='to taste'),
+            counted(uid(200), 4, None, None, PEPPER, text=None),
+        ),
+    )
+    found = shop_more(top)
+    # 2 pinches and 1 dash, in the order first met; "to taste" and the empty amount listed, never summed.
+    assert item(found, 'Pepper').required.totals == (WordTotal('pinch', 2), WordTotal('dash', 1))
+    assert excluded(found, 'Pepper') == [(Excluded.UNMEASURED, None), (Excluded.UNMEASURED, None)]
+
+
+def test_an_optional_pinch_is_summed_apart():
+    top = Recipe(
+        id=uid(201),
+        title='Salad',
+        lines=(
+            counted(uid(202), 0, None, None, SALT, text='a pinch'),
+            counted(uid(203), 1, None, None, SALT, text='a pinch', optional=True),
+        ),
+    )
+    salt = item(shop_more(top), 'Salt')
+    assert salt.required.totals == (WordTotal('pinch', 1),)
+    assert salt.optional.totals == (WordTotal('pinch', 1),)
+
+
+def test_counts_and_pinches_in_a_sub_recipe_of_unknown_amount_are_not_summed():
+    # How much of the dressing is made is unknown, so its lemon and its pinch are listed as written.
+    inner = curd(line(uid(211), 0, 2, None, LEMON, None), counted(uid(212), 1, None, None, SALT, text='a pinch'))
+    top = Recipe(id=uid(213), title='Bowl', lines=(sub(uid(214), 0, None, None, inner),))
+    found = shop_more(top, inner)
+    assert item(found, 'Lemon').required.totals == ()
+    assert excluded(found, 'Lemon') == [(Excluded.SUB_RECIPE_AMOUNT_UNKNOWN, approx(2))]
+    assert item(found, 'Salt').required.totals == ()
+    assert excluded(found, 'Salt') == [(Excluded.SUB_RECIPE_AMOUNT_UNKNOWN, None)]
+
+
+def test_a_weight_too_large_to_sum_is_listed_never_lost():
+    # 1e308 lb has no grams (too large for a float), and it is no count: it is listed, not dropped.
+    top = Recipe(id=uid(220), title='Silo', lines=(line(uid(221), 0, 1e308, 'lb', FLOUR, None),))
+    found = shop_more(top)
+    assert item(found, 'Flour').required.totals == ()
+    assert excluded(found, 'Flour') == [(Excluded.UNMEASURED, approx(1e308))]

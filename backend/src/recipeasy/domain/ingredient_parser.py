@@ -47,6 +47,7 @@ __all__ = [
     'ParseStatus',
     'ParsedAmount',
     'ParsedLine',
+    'amount_word',
     'parse_ingredient_line',
 ]
 
@@ -132,6 +133,14 @@ def parse_ingredient_line(text: str, *, customary: Customary | None = None) -> P
     return ParsedLine(text=text, status=ParseStatus.PARSED, **parts)
 
 
+def amount_word(quantity_text: str | None) -> str | None:
+    """The amount word a quantity is, lower case ('pinch' for "a pinch" or "Pinch of"); None for any other text."""
+    if quantity_text is None:
+        return None
+    found = _AMOUNT_WORD_ONLY.fullmatch(' '.join(quantity_text.split()))
+    return None if found is None else found.group('word').lower()
+
+
 # ---- vocabulary ----
 
 # Words that hold or bundle an ingredient, read as a free-text unit ("2 cans", "1 bunch"), which the
@@ -165,9 +174,12 @@ _WORD = re.compile(r'\s*([^\W\d_]+\.?)')
 _MAX_UNIT_WORDS = 3
 
 # An amount that is no number: "a pinch of", "pinch of", "a handful".
+_AMOUNT_WORDS = ('pinch', 'dash', 'handful', 'splash', 'knob', 'drizzle')
 _FREE_AMOUNT = re.compile(
-    r'(?P<amount>(?:an?\s+)?(?:pinch|dash|handful|splash|knob|drizzle))(?:\s+of\b|(?=\s))', re.IGNORECASE
+    rf'(?P<amount>(?:an?\s+)?(?P<word>{"|".join(_AMOUNT_WORDS)}))(?:\s+of\b|(?=\s))', re.IGNORECASE
 )
+# A saved quantity that is only such an amount: "a pinch", "pinch of".
+_AMOUNT_WORD_ONLY = re.compile(rf'(?:an?\s+)?(?P<word>{"|".join(_AMOUNT_WORDS)})(?:\s+of)?', re.IGNORECASE)
 # Said in place of an amount: "salt, to taste", "oil, as needed".
 _UNMEASURED = ('to taste', 'as needed')
 # Right after an amount, another is added or offered: "1 cup plus 2 tbsp", "2 or 3", "2 to about 3".

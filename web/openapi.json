@@ -4976,7 +4976,6 @@
         "enum": [
           "unmeasured",
           "unknown_unit",
-          "no_weight",
           "sub_recipe_amount_unknown"
         ],
         "title": "Excluded",
@@ -9266,7 +9265,7 @@
           },
           "excluded": {
             "$ref": "#/components/schemas/Excluded",
-            "description": "Why it is not summed: 'unmeasured' (no amount), 'unknown_unit' (a free-text unit: scaled, but with no grams), 'no_weight' (a count with no weight per item, or of unknown region), or 'sub_recipe_amount_unknown' (in a sub-recipe whose share is unknown: as written)"
+            "description": "Why it is not summed: 'unmeasured' (no amount, or none of the amount words: 'to taste'), 'unknown_unit' (a free-text unit: scaled, but with no grams), or 'sub_recipe_amount_unknown' (in a sub-recipe whose share is unknown: as written)"
           },
           "recipe_title": {
             "type": "string",
@@ -9292,7 +9291,7 @@
           "text": {
             "type": "string",
             "title": "Text",
-            "description": "The amount to show ('563 g', '3 tbsp'); for a count shown count first, the count"
+            "description": "The amount to show ('563 g', '3 tbsp', '2 pinches'); for a count shown count first, the count"
           },
           "weight_text": {
             "anyOf": [
@@ -9304,7 +9303,7 @@
               }
             ],
             "title": "Weight Text",
-            "description": "For a count shown count first (eggs, under metric weight): its grams, to show in brackets after the name ('6 large Egg (300 g)'). Null otherwise"
+            "description": "For a count shown count first (eggs, under metric weight): its grams, to show in brackets after the name ('6 large Egg (300 g)'). Null otherwise, and always for a count some part of which has no grams"
           },
           "item_size": {
             "anyOf": [
@@ -9367,6 +9366,11 @@
             "type": "boolean",
             "title": "Has Range",
             "description": "A part is a typed range ('2-3 eggs'), counted at its high end: the total is the most needed"
+          },
+          "not_scaled": {
+            "type": "boolean",
+            "title": "Not Scaled",
+            "description": "Amount words ('a pinch') added up by word: counted as written, as scaling leaves them"
           }
         },
         "type": "object",
@@ -9377,10 +9381,11 @@
           "note",
           "region_tag",
           "translation",
-          "has_range"
+          "has_range",
+          "not_scaled"
         ],
         "title": "ShoppingTotalView",
-        "description": "Parts of one ingredient added up, ready to show as a recipe line is: '563 g', '6 large Egg (300 g)'."
+        "description": "Parts of one ingredient added up, ready to show as a recipe line is: '563 g', '6 large Egg (300 g)', a count\nwith no weight per item ('7.5'), or an amount word ('2 pinches')."
       },
       "ShoppingVariantRef": {
         "properties": {
