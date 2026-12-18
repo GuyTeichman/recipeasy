@@ -268,7 +268,12 @@ function ImportReview({
               <StepSuggestions
                 stepNumber={stepNumber}
                 suggestions={openSuggestions(suggestions, current, step.key)}
-                lineLabel={lineLabel}
+                lineLabel={(lineKey) => {
+                  // A line with nothing picked yet is named as the original names it.
+                  const picked = current.lines.find((line) => line.key === lineKey)?.item;
+                  const name = picked ? null : review.lines[lineKey]?.name;
+                  return name ? `${lineLabel(lineKey)} ${name}` : lineLabel(lineKey);
+                }}
                 confirm={(lineKey, portion) => change(confirmedInputs(step, lineKey, portion))}
                 drop={(key) => dropSuggestion(step.key, key)}
               />
