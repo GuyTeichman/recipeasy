@@ -6,7 +6,18 @@ Read in the caller's snapshot, so the Markdown and `recipeasy.json` describe one
 import sqlite3
 
 from recipeasy.domain.errors import UnreadableError
-from recipeasy.domain.export_markdown import FOLDER, IndexEntry, RecipeFile, file_names, index_markdown, recipe_markdown
+from recipeasy.domain.export_markdown import (
+    FOLDER,
+    NEEDS_REVIEW,
+    OK,
+    UNREADABLE,
+    UNRESOLVABLE,
+    IndexEntry,
+    RecipeFile,
+    file_names,
+    index_markdown,
+    recipe_markdown,
+)
 from recipeasy.domain.names import name_key
 from recipeasy.domain.recipe import Recipe
 from recipeasy.domain.resolution import Library, ResolvedTree, resolve
@@ -65,11 +76,7 @@ def markdown_files(conn: sqlite3.Connection) -> dict[str, str]:
             recipe.title,
             names[recipe.id],
             tuple(
-                (
-                    row['name'],
-                    names[row['id']] if row['id'] in pages else None,
-                    bool(pages[row['id']].stale) if row['id'] in pages else False,
-                )
+                (row['name'], names[row['id']] if row['id'] in pages else None, _status(row['id'], pages, readable))
                 for row in rows
                 if row['base_recipe_id'] == recipe.id
             ),
@@ -81,11 +88,18 @@ def markdown_files(conn: sqlite3.Connection) -> dict[str, str]:
 
 
 def _resolve(recipe: Recipe, variant: Variant | None, library: Library) -> ResolvedTree | None:
-    """The recipe or variant resolved; None for a tree resolution refuses (deeper than its limits, say).
+    """The recipe or variant resolved; None for a tree resolution refuses.
 
-    Saving checks the same limits, so this is for data written some other way: the export goes on without it.
+    That is a tree past the limits a save checks, or one taking a variant whose patch cannot be read (a newer
+    Recipeasy's): the export, a backup, goes on without the page rather than fail.
     """
     try:
         return resolve(recipe, variant, library)
-    except ScalingError:
+    except (ScalingError, UnreadableError):
         return None
+
+
+def _status(variant_id: str, pages: dict[str, RecipeFile], readable: dict[str, Variant]) -> str:
+    if variant_id in pages:
+        return NEEDS_REVIEW if pages[variant_id].stale else OK
+    return UNRESOLVABLE if variant_id in readable else UNREADABLE
