@@ -4,14 +4,22 @@ import { Link, useNavigate, useParams } from 'react-router';
 import {
   discardImport,
   getGetImportQueryKey,
+  getIngredient,
   getListImportsQueryKey,
   saveImport,
+  updateIngredient,
   useGetImport,
   useGetImportText,
   useListIngredients,
   useListUnits,
 } from '../api/generated/recipeasy';
-import type { ImportJobOut, RecipeReplace, UnitOut } from '../api/generated/recipeasy.schemas';
+import type {
+  ImportJobOut,
+  IngredientReplace,
+  RecipeReplace,
+  UnitOut,
+} from '../api/generated/recipeasy.schemas';
+import { aliasOffer, aliasRefusal, asReplace, withAlias } from '../import-review/alias';
 import {
   activeMarks,
   confirmedInputs,
@@ -39,6 +47,14 @@ export const DISCARD_IMPORT_QUESTION =
 
 const NO_UNITS: UnitOut[] = [];
 
+/** An ingredient as it was before an alias was added to it, to put back if the recipe is not saved. */
+interface AliasUndo {
+  id: string;
+  body: IngredientReplace;
+  alias: string;
+  lineKey: string;
+}
+
 /** /imports/:importId: the draft in the recipe form, beside the original; save it as a recipe or discard it. */
 export function ImportReviewPage() {
   const { importId = '' } = useParams();
@@ -48,6 +64,11 @@ export function ImportReviewPage() {
   // Matches and candidates carry only an id; the catalogue names them, as it is now.
   const names = useMemo(
     () => new Map((ingredients.data ?? []).map((i) => [i.id, i.name])),
+    [ingredients.data],
+  );
+  // What each ingredient already answers to, so a correction offers only a name it lacks (#177).
+  const known = useMemo(
+    () => new Map((ingredients.data ?? []).map((i) => [i.id, i])),
     [ingredients.data],
   );
 
@@ -96,6 +117,7 @@ export function ImportReviewPage() {
       key={importId}
       job={job.data}
       names={names}
+      known={known}
       units={units.data ?? NO_UNITS}
       unitsFailed={units.isError}
     />
@@ -105,11 +127,13 @@ export function ImportReviewPage() {
 function ImportReview({
   job,
   names,
+  known,
   units,
   unitsFailed,
 }: {
   job: ImportJobOut;
   names: ReadonlyMap<string, string>;
+  known: ReadonlyMap<string, { name: string; aliases: readonly string[] }>;
   units: readonly UnitOut[];
   unitsFailed: boolean;
 }) {
@@ -131,6 +155,16 @@ function ImportReview({
       ...was,
       [stepKey]: (was[stepKey] ?? []).filter((suggestion) => suggestion.key !== key),
     }));
+  // Lines whose correction the cook asked to remember as an alias, each with the ingredient it was
+  // ticked for: picking another ingredient leaves the new one unticked. And why the server refused any.
+  const [remember, setRemember] = useState<ReadonlyMap<string, string>>(new Map());
+  const ticked = (line: LineDraft) => line.item !== null && remember.get(line.key) === line.item.id;
+  const [aliasErrors, setAliasErrors] = useState<Readonly<Record<string, string>>>({});
+  const offerFor = (line: LineDraft) => {
+    const imported = review.lines[line.key];
+    if (!imported || line.item === null) return null;
+    return aliasOffer(imported, line.item, known.get(line.item.id));
+  };
   const [dirty, setDirty] = useState(false);
   const [discarding, setDiscarding] = useState(false);
   const [discardError, setDiscardError] = useState<string | null>(null);
@@ -169,11 +203,63 @@ function ImportReview({
     notes.region = { text: `Inferred by the import from: ${review.regionClues.join(', ')}.` };
   }
 
-  const onSubmit = async (body: RecipeReplace) => {
+  /**
+   * Save each alias the cook ticked, before the recipe: one the server refuses stops the save, with
+   * its reason beside the line, so the cook can untick it or pick another ingredient. One the
+   * ingredient already has is not sent again. Returns how to put back each ingredient changed, for
+   * a recipe save that then fails: an alias is kept only with the recipe it was ticked in.
+   */
+  const saveAliases = async (draft: RecipeDraft) => {
+    const undo: AliasUndo[] = [];
+    const putBack = () => restoreAliases(undo);
+    for (const line of draft.lines) {
+      const alias = ticked(line) ? offerFor(line) : null;
+      if (alias === null || line.item === null) continue;
+      try {
+        const stored = await getIngredient(line.item.id);
+        const replaced = withAlias(stored, alias);
+        if (replaced !== null) {
+          await updateIngredient(line.item.id, replaced);
+          undo.push({ id: line.item.id, body: asReplace(stored), alias, lineKey: line.key });
+        }
+      } catch (error) {
+        await putBack();
+        const reason = aliasRefusal(error).replace(/\.$/, '');
+        setAliasErrors((was) => ({ ...was, [line.key]: `Not remembered: ${reason}.` }));
+        throw {
+          status: 409,
+          info: {
+            detail: `“${alias}” could not be remembered as ${line.item.name}. Untick it to save the recipe without it.`,
+          },
+        };
+      }
+      setAliasErrors(({ [line.key]: _done, ...rest }) => rest);
+    }
+    return putBack;
+  };
+
+  /** Put ingredients back as they were before their aliases were added, latest first. */
+  const restoreAliases = async (undo: readonly AliasUndo[]) => {
+    for (const { id, body, alias, lineKey } of [...undo].reverse()) {
+      try {
+        await updateIngredient(id, body);
+      } catch {
+        // Never silent: the cook sees it was kept, and can remove it from the ingredient.
+        setAliasErrors((was) => ({
+          ...was,
+          [lineKey]: `“${alias}” was saved as an alias, but the recipe was not, and it could not be taken back: remove it from the ingredient if it is wrong.`,
+        }));
+      }
+    }
+  };
+
+  const onSubmit = async (body: RecipeReplace, draft: RecipeDraft) => {
+    const putBack = await saveAliases(draft);
     let saved;
     try {
       saved = await saveImport(job.id, body);
     } catch (error) {
+      await putBack();
       // Saved already (another tab): show that, rather than a form that can no longer save.
       if ((error as { status?: number }).status === 409) {
         void queryClient.invalidateQueries({ queryKey: getGetImportQueryKey(job.id) });
@@ -251,7 +337,26 @@ function ImportReview({
             lineHint={(line, choose) => {
               const imported = review.lines[line.key];
               return imported ? (
-                <LineMatch line={line} imported={imported} choose={choose} catalogue={catalogue} />
+                <LineMatch
+                  line={line}
+                  imported={imported}
+                  choose={choose}
+                  catalogue={catalogue}
+                  alias={offerFor(line)}
+                  remembered={ticked(line)}
+                  aliasError={aliasErrors[line.key] ?? null}
+                  toggleRemember={() => {
+                    const id = line.item?.id;
+                    if (id === undefined) return;
+                    setRemember((was) => {
+                      const next = new Map(was);
+                      if (next.get(line.key) === id) next.delete(line.key);
+                      else next.set(line.key, id);
+                      return next;
+                    });
+                    setAliasErrors(({ [line.key]: _dropped, ...rest }) => rest);
+                  }}
+                />
               ) : null;
             }}
             sectionNotes={{
@@ -392,11 +497,20 @@ function LineMatch({
   imported,
   choose,
   catalogue,
+  alias,
+  remembered,
+  aliasError,
+  toggleRemember,
 }: {
   line: LineDraft;
   imported: ImportedLine;
   choose: (item: LineItem) => void;
   catalogue: Catalogue;
+  /** The line's name to offer as an alias of the ingredient picked for it, if any (#177). */
+  alias: string | null;
+  remembered: boolean;
+  aliasError: string | null;
+  toggleRemember: () => void;
 }) {
   const name = imported.name ?? imported.text;
   // A candidate's button goes once it is picked: focus moves to what the line now says.
@@ -463,9 +577,31 @@ function LineMatch({
       ) : line.item.kind === 'ingredient' && line.item.id === imported.matchedId ? (
         <p className="muted">Matched by the import.</p>
       ) : (
-        <p ref={status} tabIndex={-1} className="muted">
-          Picked by you.
-        </p>
+        <>
+          <p ref={status} tabIndex={-1} className="muted">
+            Picked by you.
+          </p>
+          {alias !== null && (
+            <>
+              {/* Off by default: a name is learnt only when the cook says so. */}
+              <label className="remember-alias">
+                <input type="checkbox" checked={remembered} onChange={toggleRemember} />
+                Remember “{alias}” as {line.item.name}
+              </label>
+              {remembered && aliasError === null && (
+                <p className="field-hint">
+                  Saved as an alias of {line.item.name} when the recipe is saved, so a later import
+                  matches it.
+                </p>
+              )}
+              {aliasError !== null && (
+                <p role="alert" className="inline-error">
+                  {aliasError}
+                </p>
+              )}
+            </>
+          )}
+        </>
       )}
     </div>
   );

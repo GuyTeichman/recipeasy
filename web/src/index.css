@@ -2335,6 +2335,14 @@ h3 {
   margin: 0.25rem 0;
 }
 
+/* An import correction the cook may remember as an alias (#177). */
+.remember-alias {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+
 .as-written {
   overflow-wrap: anywhere;
   font-style: italic;
