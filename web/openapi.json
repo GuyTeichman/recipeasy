@@ -2014,7 +2014,7 @@
           "recipes"
         ],
         "summary": "Get Recipe Photo",
-        "description": "Download a recipe's photo; 404 if the recipe has none.",
+        "description": "Download a recipe's photo; 404 if the recipe has none. Cached for good only at its `photo_url`.",
         "operationId": "get_recipe_photo",
         "parameters": [
           {
@@ -2025,6 +2025,24 @@
               "type": "string",
               "title": "Recipe Id"
             }
+          },
+          {
+            "name": "v",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The version the photo URL carries; only the current one may be cached for good",
+              "title": "V"
+            },
+            "description": "The version the photo URL carries; only the current one may be cached for good"
           }
         ],
         "responses": {
@@ -2292,7 +2310,7 @@
           "recipes"
         ],
         "summary": "Get Step Photo",
-        "description": "Download a step photo; 404 unless it is a photo of that step of that recipe.",
+        "description": "Download a step photo; 404 unless it is one of that step of that recipe. Cached for good only at its `url`.",
         "operationId": "get_step_photo",
         "parameters": [
           {
@@ -2321,6 +2339,24 @@
               "type": "string",
               "title": "Photo Id"
             }
+          },
+          {
+            "name": "v",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The version the photo URL carries; only the current one may be cached for good",
+              "title": "V"
+            },
+            "description": "The version the photo URL carries; only the current one may be cached for good"
           }
         ],
         "responses": {

@@ -39,8 +39,10 @@ import type {
   DerivedTagGuideOut,
   Draft,
   ErrorMessage,
+  GetRecipePhotoParams,
   GetScaledRecipeParams,
   GetShoppingListParams,
+  GetStepPhotoParams,
   GetVariantShoppingListParams,
   HTTPValidationError,
   Health200,
@@ -4138,26 +4140,39 @@ export const usePutRecipePhoto = <
   return useMutation(getPutRecipePhotoMutationOptions(options), queryClient);
 };
 
-export const getGetRecipePhotoUrl = (recipeId: string) => {
-  return `/api/recipes/${recipeId}/photo`;
+export const getGetRecipePhotoUrl = (recipeId: string, params?: GetRecipePhotoParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/recipes/${recipeId}/photo?${stringifiedParams}`
+    : `/api/recipes/${recipeId}/photo`;
 };
 
 /**
- * Download a recipe's photo; 404 if the recipe has none.
+ * Download a recipe's photo; 404 if the recipe has none. Cached for good only at its `photo_url`.
  * @summary Get Recipe Photo
  */
 export const getRecipePhoto = async (
   recipeId: string,
+  params?: GetRecipePhotoParams,
   options?: Parameters<typeof apiFetch>[1],
 ): Promise<Blob> => {
-  return apiFetch<Blob>(getGetRecipePhotoUrl(recipeId), {
+  return apiFetch<Blob>(getGetRecipePhotoUrl(recipeId, params), {
     ...options,
     method: 'GET',
   });
 };
 
-export const getGetRecipePhotoQueryKey = (recipeId: string) => {
-  const queryKey = [`/api/recipes/${recipeId}/photo`] as const;
+export const getGetRecipePhotoQueryKey = (recipeId: string, params?: GetRecipePhotoParams) => {
+  const queryKey = [`/api/recipes/${recipeId}/photo`, ...(params ? [params] : [])] as const;
   return queryKey as DataTag<
     typeof queryKey,
     Awaited<ReturnType<typeof getRecipePhoto>>,
@@ -4170,6 +4185,7 @@ export const getGetRecipePhotoQueryOptions = <
   TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
+  params?: GetRecipePhotoParams,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getRecipePhoto>>, TError, TData>>;
     request?: SecondParameter<typeof apiFetch>;
@@ -4177,10 +4193,10 @@ export const getGetRecipePhotoQueryOptions = <
 ) => {
   const { query: queryOptions, request: requestOptions } = options ?? {};
 
-  const queryKey = queryOptions?.queryKey ?? getGetRecipePhotoQueryKey(recipeId);
+  const queryKey = queryOptions?.queryKey ?? getGetRecipePhotoQueryKey(recipeId, params);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getRecipePhoto>>> = ({ signal }) =>
-    getRecipePhoto(recipeId, { signal, ...requestOptions });
+    getRecipePhoto(recipeId, params, { signal, ...requestOptions });
 
   return {
     queryKey,
@@ -4196,7 +4212,7 @@ export type GetRecipePhotoQueryResult = NonNullable<Awaited<ReturnType<typeof ge
 export type GetRecipePhotoQueryError = ErrorType<ErrorMessage | HTTPValidationError>;
 
 /**
- * Download a recipe's photo; 404 if the recipe has none.
+ * Download a recipe's photo; 404 if the recipe has none. Cached for good only at its `photo_url`.
  * @summary Get Recipe Photo
  */
 export function useGetRecipePhoto<
@@ -4204,6 +4220,7 @@ export function useGetRecipePhoto<
   TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
+  params: undefined | GetRecipePhotoParams,
   options: {
     query: Partial<UseQueryOptions<Awaited<ReturnType<typeof getRecipePhoto>>, TError, TData>> &
       Pick<
@@ -4221,7 +4238,7 @@ export function useGetRecipePhoto<
   queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getRecipePhoto>>, TError>;
 };
 /**
- * Download a recipe's photo; 404 if the recipe has none.
+ * Download a recipe's photo; 404 if the recipe has none. Cached for good only at its `photo_url`.
  * @summary Get Recipe Photo
  */
 export function useGetRecipePhoto<
@@ -4229,6 +4246,7 @@ export function useGetRecipePhoto<
   TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
+  params?: GetRecipePhotoParams,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getRecipePhoto>>, TError, TData>> &
       Pick<
@@ -4246,7 +4264,7 @@ export function useGetRecipePhoto<
   queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getRecipePhoto>>, TError>;
 };
 /**
- * Download a recipe's photo; 404 if the recipe has none.
+ * Download a recipe's photo; 404 if the recipe has none. Cached for good only at its `photo_url`.
  * @summary Get Recipe Photo
  */
 export function useGetRecipePhoto<
@@ -4254,6 +4272,7 @@ export function useGetRecipePhoto<
   TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
+  params?: GetRecipePhotoParams,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getRecipePhoto>>, TError, TData>>;
     request?: SecondParameter<typeof apiFetch>;
@@ -4263,7 +4282,7 @@ export function useGetRecipePhoto<
   queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getRecipePhoto>>, TError>;
 };
 /**
- * Download a recipe's photo; 404 if the recipe has none.
+ * Download a recipe's photo; 404 if the recipe has none. Cached for good only at its `photo_url`.
  * @summary Get Recipe Photo
  */
 export function useGetRecipePhoto<
@@ -4271,6 +4290,7 @@ export function useGetRecipePhoto<
   TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
+  params?: GetRecipePhotoParams,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getRecipePhoto>>, TError, TData>>;
     request?: SecondParameter<typeof apiFetch>;
@@ -4279,7 +4299,7 @@ export function useGetRecipePhoto<
 ): UseQueryResult<TData, TError> & {
   queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getRecipePhoto>>, TError>;
 } {
-  const queryOptions = getGetRecipePhotoQueryOptions(recipeId, options);
+  const queryOptions = getGetRecipePhotoQueryOptions(recipeId, params, options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getRecipePhoto>>, TError>;
@@ -4523,28 +4543,54 @@ export const useAddStepPhoto = <
   return useMutation(getAddStepPhotoMutationOptions(options), queryClient);
 };
 
-export const getGetStepPhotoUrl = (recipeId: string, stepId: string, photoId: string) => {
-  return `/api/recipes/${recipeId}/steps/${stepId}/photos/${photoId}`;
+export const getGetStepPhotoUrl = (
+  recipeId: string,
+  stepId: string,
+  photoId: string,
+  params?: GetStepPhotoParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/recipes/${recipeId}/steps/${stepId}/photos/${photoId}?${stringifiedParams}`
+    : `/api/recipes/${recipeId}/steps/${stepId}/photos/${photoId}`;
 };
 
 /**
- * Download a step photo; 404 unless it is a photo of that step of that recipe.
+ * Download a step photo; 404 unless it is one of that step of that recipe. Cached for good only at its `url`.
  * @summary Get Step Photo
  */
 export const getStepPhoto = async (
   recipeId: string,
   stepId: string,
   photoId: string,
+  params?: GetStepPhotoParams,
   options?: Parameters<typeof apiFetch>[1],
 ): Promise<Blob> => {
-  return apiFetch<Blob>(getGetStepPhotoUrl(recipeId, stepId, photoId), {
+  return apiFetch<Blob>(getGetStepPhotoUrl(recipeId, stepId, photoId, params), {
     ...options,
     method: 'GET',
   });
 };
 
-export const getGetStepPhotoQueryKey = (recipeId: string, stepId: string, photoId: string) => {
-  const queryKey = [`/api/recipes/${recipeId}/steps/${stepId}/photos/${photoId}`] as const;
+export const getGetStepPhotoQueryKey = (
+  recipeId: string,
+  stepId: string,
+  photoId: string,
+  params?: GetStepPhotoParams,
+) => {
+  const queryKey = [
+    `/api/recipes/${recipeId}/steps/${stepId}/photos/${photoId}`,
+    ...(params ? [params] : []),
+  ] as const;
   return queryKey as DataTag<
     typeof queryKey,
     Awaited<ReturnType<typeof getStepPhoto>>,
@@ -4559,6 +4605,7 @@ export const getGetStepPhotoQueryOptions = <
   recipeId: string,
   stepId: string,
   photoId: string,
+  params?: GetStepPhotoParams,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getStepPhoto>>, TError, TData>>;
     request?: SecondParameter<typeof apiFetch>;
@@ -4566,10 +4613,11 @@ export const getGetStepPhotoQueryOptions = <
 ) => {
   const { query: queryOptions, request: requestOptions } = options ?? {};
 
-  const queryKey = queryOptions?.queryKey ?? getGetStepPhotoQueryKey(recipeId, stepId, photoId);
+  const queryKey =
+    queryOptions?.queryKey ?? getGetStepPhotoQueryKey(recipeId, stepId, photoId, params);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getStepPhoto>>> = ({ signal }) =>
-    getStepPhoto(recipeId, stepId, photoId, { signal, ...requestOptions });
+    getStepPhoto(recipeId, stepId, photoId, params, { signal, ...requestOptions });
 
   return {
     queryKey,
@@ -4591,7 +4639,7 @@ export type GetStepPhotoQueryResult = NonNullable<Awaited<ReturnType<typeof getS
 export type GetStepPhotoQueryError = ErrorType<ErrorMessage | HTTPValidationError>;
 
 /**
- * Download a step photo; 404 unless it is a photo of that step of that recipe.
+ * Download a step photo; 404 unless it is one of that step of that recipe. Cached for good only at its `url`.
  * @summary Get Step Photo
  */
 export function useGetStepPhoto<
@@ -4601,6 +4649,7 @@ export function useGetStepPhoto<
   recipeId: string,
   stepId: string,
   photoId: string,
+  params: undefined | GetStepPhotoParams,
   options: {
     query: Partial<UseQueryOptions<Awaited<ReturnType<typeof getStepPhoto>>, TError, TData>> &
       Pick<
@@ -4618,7 +4667,7 @@ export function useGetStepPhoto<
   queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getStepPhoto>>, TError>;
 };
 /**
- * Download a step photo; 404 unless it is a photo of that step of that recipe.
+ * Download a step photo; 404 unless it is one of that step of that recipe. Cached for good only at its `url`.
  * @summary Get Step Photo
  */
 export function useGetStepPhoto<
@@ -4628,6 +4677,7 @@ export function useGetStepPhoto<
   recipeId: string,
   stepId: string,
   photoId: string,
+  params?: GetStepPhotoParams,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getStepPhoto>>, TError, TData>> &
       Pick<
@@ -4645,7 +4695,7 @@ export function useGetStepPhoto<
   queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getStepPhoto>>, TError>;
 };
 /**
- * Download a step photo; 404 unless it is a photo of that step of that recipe.
+ * Download a step photo; 404 unless it is one of that step of that recipe. Cached for good only at its `url`.
  * @summary Get Step Photo
  */
 export function useGetStepPhoto<
@@ -4655,6 +4705,7 @@ export function useGetStepPhoto<
   recipeId: string,
   stepId: string,
   photoId: string,
+  params?: GetStepPhotoParams,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getStepPhoto>>, TError, TData>>;
     request?: SecondParameter<typeof apiFetch>;
@@ -4664,7 +4715,7 @@ export function useGetStepPhoto<
   queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getStepPhoto>>, TError>;
 };
 /**
- * Download a step photo; 404 unless it is a photo of that step of that recipe.
+ * Download a step photo; 404 unless it is one of that step of that recipe. Cached for good only at its `url`.
  * @summary Get Step Photo
  */
 export function useGetStepPhoto<
@@ -4674,6 +4725,7 @@ export function useGetStepPhoto<
   recipeId: string,
   stepId: string,
   photoId: string,
+  params?: GetStepPhotoParams,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getStepPhoto>>, TError, TData>>;
     request?: SecondParameter<typeof apiFetch>;
@@ -4682,7 +4734,7 @@ export function useGetStepPhoto<
 ): UseQueryResult<TData, TError> & {
   queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getStepPhoto>>, TError>;
 } {
-  const queryOptions = getGetStepPhotoQueryOptions(recipeId, stepId, photoId, options);
+  const queryOptions = getGetStepPhotoQueryOptions(recipeId, stepId, photoId, params, options);
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getStepPhoto>>, TError>;
