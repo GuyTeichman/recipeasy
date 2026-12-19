@@ -3368,7 +3368,7 @@
           "imports"
         ],
         "summary": "Create Import From Text",
-        "description": "Store typed or pasted text (at most 100 000 characters) as a new import's original. 422 if blank.",
+        "description": "Store typed or pasted text (at most 100 000 characters) as a new import's original, and draft it. 422 if blank.\n\nThe draft is read from the text's headings and ingredient lines (#173), every field marked unsure; with no\ningredient list in the text there is no draft, and `draft_problem` says so.",
         "operationId": "create_import_from_text",
         "requestBody": {
           "content": {

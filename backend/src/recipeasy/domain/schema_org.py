@@ -54,7 +54,16 @@ from recipeasy.domain.names import name_key
 from recipeasy.domain.recipe import IngredientLine, Step
 from recipeasy.domain.regions import infer_region
 
-__all__ = ['FoundRecipe', 'decode_page', 'find_recipe', 'page_draft', 'parse_duration', 'recipe_draft']
+__all__ = [
+    'FoundRecipe',
+    'decode_page',
+    'draft_line',
+    'find_recipe',
+    'infer_draft_region',
+    'page_draft',
+    'parse_duration',
+    'recipe_draft',
+]
 
 # ---- limits: far past any real recipe page, small enough that a hostile one costs little ----
 
@@ -644,7 +653,7 @@ class _Draft:
             if text.endswith(':') and len(text) <= draft_schema.MAX_NAME and not any(ch.isdigit() for ch in text):
                 group = text[:-1].strip() or None  # "For the icing:" heads the lines after it
                 continue
-            lines.append(_draft_line(text, group))
+            lines.append(draft_line(text, group))
         self.draft['lines'] = lines
 
     # -- steps and notes --
@@ -741,23 +750,27 @@ class _Draft:
     # -- region --
 
     def _region(self) -> None:
-        d = self.draft
-        lines = [
-            IngredientLine(
-                id=f'line-{i}', position=i, quantity_text=line['quantity_text'], quantity=line['quantity'],
-                unit=line['unit'],
-            )
-            for i, line in enumerate(d['lines'])
-        ]  # fmt: skip
-        steps = [Step(id=f'step-{i}', position=i, text=step['text']) for i, step in enumerate(d['steps'])]
-        names = [line['name'] for line in d['lines'] if line['name']]
-        inference = infer_region(lines, steps, names)
-        d['region'] = inference.region
-        d['region_inferred'] = inference.region is not None
-        d['region_clues'] = [clue.text for clue in inference.clues][: draft_schema.MAX_CLUES]
+        infer_draft_region(self.draft)
 
 
-def _draft_line(text: str, group: str | None) -> dict[str, Any]:
+def infer_draft_region(d: dict[str, Any]) -> None:
+    """Set a draft's region, inferred from its lines, steps and ingredient names as the source writes them."""
+    lines = [
+        IngredientLine(
+            id=f'line-{i}', position=i, quantity_text=line['quantity_text'], quantity=line['quantity'],
+            unit=line['unit'],
+        )
+        for i, line in enumerate(d['lines'])
+    ]  # fmt: skip
+    steps = [Step(id=f'step-{i}', position=i, text=step['text']) for i, step in enumerate(d['steps'])]
+    names = [line['name'] for line in d['lines'] if line['name']]
+    inference = infer_region(lines, steps, names)
+    d['region'] = inference.region
+    d['region_inferred'] = inference.region is not None
+    d['region_clues'] = [clue.text for clue in inference.clues][: draft_schema.MAX_CLUES]
+
+
+def draft_line(text: str, group: str | None) -> dict[str, Any]:
     """One ingredient line of the draft: the text as written, and the parts the line parser read from it."""
     kept = text[:MAX_LINE_LENGTH]
     parsed = parse_ingredient_line(text)

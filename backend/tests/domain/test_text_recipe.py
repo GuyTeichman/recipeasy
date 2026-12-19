@@ -1,0 +1,324 @@
+"""Reading a recipe out of plain text (#173): typed text, or a page's readable text when it has no schema.org data.
+
+Every text here is invented. Expected parts are worked out by hand from the line parser's rules (an Israeli cup
+is `il_cup`, "חצי" is ½) and the headings each text has.
+"""
+
+import time
+
+import pytest
+
+from recipeasy.domain import draft as draft_schema
+from recipeasy.domain.html_text import page_heading
+from recipeasy.domain.text_recipe import MAX_INPUT_CHARS, MAX_UNHEADED_STEPS, NO_INGREDIENTS, text_draft
+
+ENGLISH = """Lemon Drizzle Loaf
+
+A bright loaf for an afternoon.
+
+Ingredients
+225 g butter, softened
+225 g caster sugar
+4 eggs
+zest of 1 lemon
+225 g self-raising flour
+
+For the drizzle:
+85 g caster sugar
+2 tbsp lemon juice
+
+Method
+1. Heat the oven to 180C and line a loaf tin.
+2. Beat the butter and sugar until pale,
+then add the eggs one at a time.
+3. Fold in the flour and zest, spoon into the tin and bake for 45 minutes.
+4. Mix the drizzle and pour it over the warm loaf.
+Thanks for reading!
+"""
+
+HEBREW = """עוגת שכבות לימון
+
+לבסיס:
+2 כוסות קמח
+חצי כוס סוכר
+200 גרם חמאה
+2 ביצים
+
+לקרם:
+1 כוס שמנת מתוקה
+רבע כוס אבקת סוכר
+1 כפית תמצית וניל (לא חובה)
+
+אופן ההכנה
+מחממים תנור ל-180 מעלות ומשמנים תבנית.
+מערבבים את הקמח, הסוכר והחמאה עד לקבלת פירורים, מוסיפים את הביצים ולשים לבצק.
+אופים כ-25 דקות ומצננים.
+מקציפים את השמנת עם אבקת הסוכר והווניל ומורחים על הבסיס.
+"""
+
+NOISY_PAGE = """Home
+Recipes
+About
+Chocolate Chip Cookies
+18.12.2026
+11.4K views
+Ingredients:
+250 g flour
+1 tsp baking soda
+200 g butter
+2 eggs
+300 g chocolate chips
+Instructions:
+Cream the butter with the sugar until light.
+Beat in the eggs, then fold in the flour and chips.
+Bake at 180°C for 12 minutes.
+Share this:
+Facebook
+12 comments
+Lovely recipe, I made these twice!
+5 stars from me
+"""
+
+
+def parts(line):
+    return (line['group_label'], line['quantity_text'], line['quantity'], line['unit'], line['name'])
+
+
+def test_an_english_recipe_with_headings():
+    found = text_draft(ENGLISH)
+    assert found.problem is None
+    draft = draft_schema.validate_draft(found.draft)
+    assert draft['title'] == 'Lemon Drizzle Loaf'  # the line before the ingredients that reads as a title
+    assert [parts(line) for line in draft['lines']] == [
+        (None, '225 g', 225.0, 'g', 'butter'),
+        (None, '225 g', 225.0, 'g', 'caster sugar'),
+        (None, '4', 4.0, None, 'eggs'),
+        (None, None, None, None, 'zest of 1 lemon'),  # no amount, kept between two lines that have one
+        (None, '225 g', 225.0, 'g', 'self-raising flour'),
+        ('For the drizzle', '85 g', 85.0, 'g', 'caster sugar'),
+        ('For the drizzle', '2 tbsp', 2.0, 'us_tbsp', 'lemon juice'),
+    ]
+    assert draft['lines'][0]['prep_note'] == 'softened'
+    # Numbered steps, a line between two joining the one before; nothing after the last is read.
+    assert [step['text'] for step in draft['steps']] == [
+        'Heat the oven to 180C and line a loaf tin.',
+        'Beat the butter and sugar until pale, then add the eggs one at a time.',
+        'Fold in the flour and zest, spoon into the tin and bake for 45 minutes.',
+        'Mix the drizzle and pour it over the warm loaf.',
+    ]
+
+
+def test_a_hebrew_recipe_with_two_sub_recipe_blocks_and_a_paragraph_method():
+    found = text_draft(HEBREW)
+    draft = draft_schema.validate_draft(found.draft)
+    assert draft['title'] == 'עוגת שכבות לימון'
+    # Hebrew's ל ("for") is dropped from each heading: the group is the part it names.
+    assert [parts(line) for line in draft['lines']] == [
+        ('בסיס', '2 כוסות', 2.0, 'il_cup', 'קמח'),
+        ('בסיס', 'חצי כוס', 0.5, 'il_cup', 'סוכר'),
+        ('בסיס', '200 גרם', 200.0, 'g', 'חמאה'),
+        ('בסיס', '2', 2.0, None, 'ביצים'),
+        ('קרם', '1 כוס', 1.0, 'il_cup', 'שמנת מתוקה'),
+        ('קרם', 'רבע כוס', 0.25, 'il_cup', 'אבקת סוכר'),
+        ('קרם', '1 כפית', 1.0, 'il_tsp', 'תמצית וניל'),
+    ]
+    assert draft['lines'][-1]['optional'] is True
+    assert [step['text'] for step in draft['steps']] == HEBREW.strip().split('\n')[-4:]
+
+
+def test_without_a_method_heading_the_sentences_after_the_ingredients_are_the_method():
+    text = HEBREW.replace('אופן ההכנה\n', '') + 'שתפו את המתכון\n'
+    draft = text_draft(text).draft
+    # The four sentences; "share the recipe" has no stop and too few words, so it ends the method.
+    assert [step['text'] for step in draft['steps']] == HEBREW.strip().split('\n')[-4:]
+
+
+def test_without_a_heading_the_method_is_read_conservatively():
+    steps = '\n'.join(f'Stir the pot for minute number {n} and keep going.' for n in range(1, 41))
+    draft = text_draft('Soup\nIngredients\n1 l water\n2 carrots\n' + steps).draft
+    assert len(draft['steps']) == MAX_UNHEADED_STEPS
+
+
+def test_noise_around_a_recipe_is_not_read_as_ingredients_or_steps():
+    draft = text_draft(NOISY_PAGE).draft
+    assert draft['title'] == 'Chocolate Chip Cookies'  # the date and the view count are passed over
+    assert [line['name'] for line in draft['lines']] == ['flour', 'baking soda', 'butter', 'eggs', 'chocolate chips']
+    assert [step['text'] for step in draft['steps']] == [
+        'Cream the butter with the sugar until light.',
+        'Beat in the eggs, then fold in the flour and chips.',
+        'Bake at 180°C for 12 minutes.',
+    ]
+    assert not any('views' in line['text'] or 'comments' in line['text'] for line in draft['lines'])
+
+
+def test_a_page_title_given_by_the_caller_is_the_title():
+    draft = text_draft(NOISY_PAGE, title='  Chewy cookies | A sample blog ', source='https://example.com/c').draft
+    assert draft['title'] == 'Chewy cookies | A sample blog'
+    assert draft['source'] == 'https://example.com/c'
+
+
+@pytest.mark.parametrize(
+    'text',
+    [
+        'Just some notes about my day.\nNothing to cook here.',
+        'Ingredients\nflour\nsugar\nbutter',  # a heading, but no line with an amount
+        'Home\n11.4K views\n18.12.2026\n3 comments',  # amounts, but no block
+        'For the icing:\nbeat it well',
+    ],
+)
+def test_text_with_no_ingredient_block_gives_no_draft_and_says_why(text):
+    found = text_draft(text)
+    assert (found.draft, found.problem) == (None, NO_INGREDIENTS)
+
+
+def test_every_field_read_from_text_is_marked_unsure():
+    draft = text_draft(ENGLISH).draft
+    assert draft['confidence']['title'] == 'medium'
+    for line in draft['lines']:
+        filled = {part for part in ('unit', 'item_size', 'name', 'prep_note') if line[part]}
+        filled |= {'quantity'} if line['quantity_text'] else set()
+        filled |= {'optional'} if line['optional'] else set()
+        for part in filled:
+            assert line['confidence'][part] in ('medium', 'low'), (line['text'], part)
+        # An empty note, size or optional mark claims nothing, so it is not flagged.
+        for part in {'item_size', 'prep_note', 'optional'} - filled:
+            assert part not in line['confidence'], (line['text'], part)
+    assert draft['lines'][0]['confidence']['prep_note'] == 'medium'  # "softened" was read, so it is flagged
+    assert all(step['confidence']['text'] == 'medium' for step in draft['steps'])
+
+
+def test_the_region_is_inferred_from_the_lines_and_marked():
+    # Grams, °C in a step, caster sugar and self-raising flour: all EU/UK.
+    draft = text_draft(ENGLISH).draft
+    assert (draft['region'], draft['region_inferred'], draft['confidence']['region']) == ('eu', True, 'medium')
+
+
+def test_a_page_heading_is_its_h1_else_its_title():
+    assert page_heading('<title>Blog | Cake</title><h1> Sample <b>cake</b></h1><h1>Other</h1>') == 'Sample cake'
+    assert page_heading('<head><title>Sample cake</title></head><body><p>x</p></body>') == 'Sample cake'
+    assert page_heading('<p>no heading</p><script><h1>not this</h1></script>') is None
+    assert page_heading('<template><h1></h1></template><h1>Real</h1>') == 'Real'
+    assert page_heading('<svg><title>Icon</title></svg><title>Page</title>') == 'Page'
+
+
+@pytest.mark.parametrize(
+    'text',
+    [
+        'Ingredients\n' + '2 cups flour\n' * 20_000,
+        ':\n1 x\n' * 30_000,
+        ('1 ' + '(' * 190 + '\n') * 1_000,
+        ('Ingredients\n1 cup sugar\n' + 'For the ' + 'a' * 150 + ':\n') * 2_000,
+        'x' * (MAX_INPUT_CHARS * 3),
+        'Ingredients\n1 cup sugar\nMethod\n' + '1. ' + 'stir ' * 50_000,
+    ],
+)
+def test_long_or_hostile_text_is_read_in_bounded_time(text):
+    started = time.perf_counter()
+    found = text_draft(text)
+    assert time.perf_counter() - started < 3
+    if found.draft is not None:
+        draft_schema.validate_draft(found.draft)
+
+
+def test_under_a_method_heading_part_sub_headings_are_passed_over_and_notes_end_it():
+    text = """Ingredients
+For the base:
+200 g flour
+For the cream:
+250 ml cream
+Method:
+For the base:
+Rub the flour into the butter.
+Bake for 20 minutes.
+For the cream:
+Whip the cream until soft.
+Notes and tips:
+It keeps for three days in the fridge.
+"""
+    assert [step['text'] for step in text_draft(text).draft['steps']] == [
+        'Rub the flour into the butter.',
+        'Bake for 20 minutes.',
+        'Whip the cream until soft.',
+    ]
+
+
+def test_counts_of_time_money_or_readers_are_no_ingredient_block():
+    text = """Sponge
+Ingredients
+4 eggs
+120 g sugar
+Estimated cost:
+22 dollars
+Working time:
+24 minutes
+"""
+    draft = text_draft(text).draft
+    assert [line['text'] for line in draft['lines']] == ['4 eggs', '120 g sugar']
+    assert text_draft('Stats:\n11 views\n3 comments\n').problem == NO_INGREDIENTS
+
+
+@pytest.mark.parametrize(
+    ('heading', 'label'),
+    [
+        ('לקרם:', 'קרם'),
+        ('לבסיס:', 'בסיס'),
+        ('לפבלובה:', 'פבלובה'),
+        ('לימון:', 'לימון'),  # a word that starts with ל keeps it
+        ('לחם:', 'לחם'),
+        ('לביבות:', 'לביבות'),
+        ('For the icing:', 'For the icing'),
+    ],
+)
+def test_a_hebrew_for_is_dropped_only_before_a_part_of_a_dish(heading, label):
+    draft = text_draft(f'{heading}\n1 cup sugar\n2 eggs\n').draft
+    assert {line['group_label'] for line in draft['lines']} == {label}
+
+
+@pytest.mark.parametrize(
+    'text', ['Ingredients\n2 cups flour\n11.4K views\n1 egg', 'Ingredients\n2 cups flour\n30 minutes\n1 egg']
+)
+def test_a_count_line_between_two_ingredients_is_not_kept(text):
+    assert [line['text'] for line in text_draft(text).draft['lines']] == ['2 cups flour']
+
+
+def test_each_part_may_have_its_own_method_after_its_ingredients():
+    text = """Cake
+For the base:
+2 cups flour
+1 egg
+Method
+Mix the base well and bake it.
+For the cream:
+200 g cream
+2 tbsp sugar
+Method
+Whip the cream until stiff peaks.
+"""
+    draft = text_draft(text).draft
+    assert [step['text'] for step in draft['steps']] == [
+        'Mix the base well and bake it.',
+        'Whip the cream until stiff peaks.',
+    ]
+    assert [line['group_label'] for line in draft['lines']] == ['For the base'] * 2 + ['For the cream'] * 2
+
+
+def test_numbered_steps_under_part_sub_headings_lose_their_numbers_and_may_restart():
+    text = """Ingredients
+2 cups flour
+1 egg
+Method
+For the base:
+1. Mix the flour and egg.
+2. Bake for twenty minutes.
+For the cream:
+1. Whip the cream well.
+2. Spread on the base.
+Notes:
+3. Not a step.
+"""
+    assert [step['text'] for step in text_draft(text).draft['steps']] == [
+        'Mix the flour and egg.',
+        'Bake for twenty minutes.',
+        'Whip the cream well.',
+        'Spread on the base.',
+    ]

@@ -21,10 +21,10 @@ from recipeasy.api.deps import Connection, DataDir
 from recipeasy.api.errors import CONFLICT, NOT_FOUND, ErrorMessage
 from recipeasy.api.recipes import RecipeIn, RecipeOut, TagKind
 from recipeasy.domain import draft as draft_schema
-from recipeasy.domain import ingredient_matching, schema_org, step_inputs
+from recipeasy.domain import ingredient_matching, schema_org, step_inputs, text_recipe
 from recipeasy.domain.catalogue import ItemSize, RegionKey
 from recipeasy.domain.errors import InvalidFieldError, NotFoundError
-from recipeasy.domain.html_text import page_text
+from recipeasy.domain.html_text import page_heading, page_text
 from recipeasy.domain.ingredient_matching import CatalogueEntry, IngredientIndex
 from recipeasy.fetcher import FetchedPage, FetchError
 from recipeasy.repositories import catalogue as catalogue_repo
@@ -35,7 +35,12 @@ router = APIRouter(prefix='/api/imports', tags=['imports'])
 log = logging.getLogger(__name__)
 
 MAX_URL_IMPORTS = 4
-NO_RECIPE_DATA = 'the page has no schema.org Recipe data to read; fill the recipe in by hand beside the original'
+NO_RECIPE_DATA = (
+    'the page has no schema.org Recipe data, and no ingredient list could be found in its text; '
+    'fill the recipe in by hand beside the original'
+)
+NO_RECIPE_TEXT = 'no ingredient list could be found in the text; fill the recipe in by hand beside the original'
+NO_RECIPE_TEXT_READ = 'the text could not be read into a draft; fill the recipe in by hand beside the original'
 NO_RECIPE_DATA_READ = (
     "the page's schema.org Recipe data could not be read; fill the recipe in by hand beside the original"
 )
@@ -367,12 +372,17 @@ def create_import_from_file(conn: Connection, data_dir: DataDir, file: ImportFil
 
 @router.post('/text', status_code=201, max_body_size=_MAX_TEXT_BODY)
 def create_import_from_text(conn: Connection, data_dir: DataDir, body: TextImportIn) -> ImportJobOut:
-    """Store typed or pasted text (at most 100 000 characters) as a new import's original. 422 if blank."""
+    """Store typed or pasted text (at most 100 000 characters) as a new import's original, and draft it. 422 if blank.
+
+    The draft is read from the text's headings and ingredient lines (#173), every field marked unsure; with no
+    ingredient list in the text there is no draft, and `draft_problem` says so.
+    """
     try:
         original = imports.prepare_text(body.text)
     except imports.OriginalError as exc:
         raise InvalidFieldError(('text',), str(exc)) from exc
     job_id = _store(conn, data_dir, original, source_kind='text')
+    _extract_text(conn, job_id, body.text, title=None, source=None, no_draft=NO_RECIPE_TEXT)
     return ImportJobOut.from_domain(imports_repo.get_job(conn, job_id))
 
 
@@ -398,10 +408,10 @@ def _store(conn: Connection, data_dir: DataDir, original: imports.PreparedOrigin
 
 
 def _extract_page(conn: Connection, job_id: str, page: FetchedPage) -> None:
-    """Draft the page's schema.org Recipe data into the job; without any, record why for the cook (#41).
+    """Draft the page's schema.org Recipe data into the job, else its readable text (#41, #173); else record why.
 
-    A page with no Recipe data keeps no draft, for model extraction (#45) or the cook to fill in by hand. The
-    extractor is pure and bounded; should it still fail, the job keeps no draft rather than the capture failing.
+    A page with neither keeps no draft, for model extraction (#45) or the cook to fill in by hand. The extractors
+    are pure and bounded; should one still fail, the job keeps no draft rather than the capture failing.
     """
     try:
         draft = schema_org.page_draft(page.body, page.charset, page.url)
@@ -410,10 +420,41 @@ def _extract_page(conn: Connection, job_id: str, page: FetchedPage) -> None:
         imports_repo.attach_problem(conn, job_id, NO_RECIPE_DATA_READ)
         return
     if draft is None:
-        log.info('import %s: no schema.org Recipe data', job_id)
-        imports_repo.attach_problem(conn, job_id, NO_RECIPE_DATA)
+        log.info('import %s: no schema.org Recipe data; reading its text', job_id)
+        try:
+            document = schema_org.decode_page(page.body, page.charset)
+            text, title = page_text(document), page_heading(document)
+        except Exception:  # noqa: BLE001 - untrusted input; the stored original is still worth reviewing by hand
+            log.exception('import %s: reading the page text failed', job_id)
+            imports_repo.attach_problem(conn, job_id, NO_RECIPE_TEXT_READ)
+            return
+        _extract_text(conn, job_id, text, title=title, source=page.url, no_draft=NO_RECIPE_DATA)
         return
     log.info('import %s: schema.org Recipe with %d lines, %d steps', job_id, len(draft['lines']), len(draft['steps']))
+    _attach_draft(conn, job_id, draft)
+
+
+def _extract_text(
+    conn: Connection, job_id: str, text: str, *, title: str | None, source: str | None, no_draft: str
+) -> None:
+    """Draft plain text into the job (#173): typed text, or a page's readable text; without one, record `no_draft`."""
+    try:
+        found = text_recipe.text_draft(text, title=title, source=source)
+        draft = None if found.draft is None else draft_schema.validate_draft(found.draft)
+    except Exception:  # noqa: BLE001 - untrusted input; the stored original is still worth reviewing by hand
+        log.exception('import %s: reading the text failed', job_id)
+        imports_repo.attach_problem(conn, job_id, NO_RECIPE_TEXT_READ)
+        return
+    if draft is None:
+        log.info('import %s: no ingredient list in the text', job_id)
+        imports_repo.attach_problem(conn, job_id, no_draft)
+        return
+    log.info('import %s: text with %d lines, %d steps', job_id, len(draft['lines']), len(draft['steps']))
+    _attach_draft(conn, job_id, draft)
+
+
+def _attach_draft(conn: Connection, job_id: str, draft: dict) -> None:
+    """Match the draft's lines to the catalogue (#43), suggest its steps' inputs (#46), and store it on the job."""
     try:
         catalogue = catalogue_repo.catalogue_entries(conn)
     except Exception:  # noqa: BLE001 - reading the catalogue may never cost the cook the draft

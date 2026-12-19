@@ -7438,7 +7438,10 @@ export const getCreateImportFromTextUrl = () => {
 };
 
 /**
- * Store typed or pasted text (at most 100 000 characters) as a new import's original. 422 if blank.
+ * Store typed or pasted text (at most 100 000 characters) as a new import's original, and draft it. 422 if blank.
+ *
+ * The draft is read from the text's headings and ingredient lines (#173), every field marked unsure; with no
+ * ingredient list in the text there is no draft, and `draft_problem` says so.
  * @summary Create Import From Text
  */
 export const createImportFromText = async (
@@ -7516,7 +7519,10 @@ export type CreateImportFromTextMutationError = globalThis.Error & {
 export type CreateImportFromTextMutationVariables = { data: TextImportIn };
 
 /**
- * Store typed or pasted text (at most 100 000 characters) as a new import's original. 422 if blank.
+ * Store typed or pasted text (at most 100 000 characters) as a new import's original, and draft it. 422 if blank.
+ *
+ * The draft is read from the text's headings and ingredient lines (#173), every field marked unsure; with no
+ * ingredient list in the text there is no draft, and `draft_problem` says so.
  * @summary Create Import From Text
  */
 export const useCreateImportFromText = <

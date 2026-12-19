@@ -314,7 +314,7 @@ Built in #36, on SQLite FTS5 (`resolved_fts`, an external-content index over fiv
 Every source is turned into the same draft format and nothing is saved until it has been reviewed against the original.
 
 1. **Capture.** Take a URL, a PDF, a photo, or typed text, and store the original.
-2. **Extract.** For websites, read the page's embedded schema.org Recipe data first. For PDFs, photos, and pages without that data, a vision-capable language model extracts into the draft format.
+2. **Extract.** For websites, read the page's embedded schema.org Recipe data first, else its readable text by rules (as typed text is, #173). For PDFs, photos, and pages neither reading drafts, a vision-capable language model extracts into the draft format.
 3. **Structure.** Parse each ingredient line into quantity, unit, ingredient, and prep note. Match ingredients to existing ones or propose new ones.
 4. **Link steps.** Suggest which lines each step uses. This is optional and can be skipped.
 5. **Review.** Show the draft beside the original, highlighting low-confidence fields, unmatched ingredients, and unusual quantities.
@@ -362,8 +362,30 @@ Every source is turned into the same draft format and nothing is saved until it 
   - instructions as text (a line or block per step), `HowToStep`s, nested lists and `HowToSection`s, whose name heads their first step ("Icing: Beat the butter…");
   - the source is the final URL; the region is inferred from the lines, the steps and the ingredient names as the page writes them, and marked inferred.
 - **Untrusted.** Every string has its markup removed and its entities decoded, is cleaned like any draft string and is cut to its field's limit (a cut field is marked low); nothing a page names is fetched. JSON-LD is read up to 50 blocks and 2 MiB a page (a block past that is dropped, not cut), its walk up to depth 32 and 20 000 values; instructions up to depth 32 and 20 000 entries, a node already on the path (an `@id` cycle) skipped; microdata up to 256 nested elements, 1 000 items and 500 000 collected characters a page, with HTML's implied end tags (an unclosed `<li>` or `<p>`) honoured. Escaped markup (`&lt;p&gt;`) is removed as markup too. A block that is not JSON is skipped. A draft still over the 1 MiB limit is kept as raw text, as any extractor's output that fails validation.
-- **No Recipe data** keeps no draft, with the reason in the job's problem, for the cook to fill in by hand (or, later, model extraction, #45). Should the extractor itself fail, the job is kept the same way, with a different reason.
+- **No Recipe data:** the page's readable text is read instead, as typed text is (below). Only when that finds no ingredient list does the job keep no draft, with the reason in its problem, for the cook to fill in by hand (or, later, model extraction, #45). Should an extractor itself fail, the job is kept the same way, with a reason, rather than the capture failing.
 - **Readable text.** `GET /api/imports/{id}/text` gives a page's title and body as plain text, without markup, scripts or styles (and typed text as typed), for the review to show beside the form.
+
+**Reading a recipe from plain text** *(decided in #173)*
+
+Typed or pasted text, and the readable text of a page with no schema.org data, are read into a draft by rules, with no model call. The text is data, never instructions.
+
+- **Ingredients** are found in blocks:
+  - after an ingredients heading (Ingredients, מצרכים, רכיבים, חומרים), or
+  - after a short colon line with no digit ("For the icing:", "לקרם:") that is followed by a line with an amount.
+  - A colon line inside a block starts a new group, labelled by it; Hebrew's leading ל ("for") is dropped before a word naming a part of a dish, so "לפבלובה:" is "פבלובה", but "לימון:" stays as written: a label has no confidence to flag a wrong cut.
+  - A block runs while its lines have an amount (a number, an amount word or "to taste"). A line without one is kept only between two that have one ("zest of 1 lemon").
+  - A line counting time, money or readers ("24 minutes", "22 שקלים", "11.4K views") has no amount here, so it starts no block.
+- **The method** comes after a method heading (Method, Instructions, Directions, אופן ההכנה, הוראות הכנה …) that follows the ingredients. A recipe of parts may give each its own method after its own ingredients; each such section is read, in order.
+  - Numbered steps are read in order from 1. A line between two numbered steps joins the one before. Nothing after the last is read.
+  - Otherwise each line that reads as a sentence (it ends in a stop or has four words or more) is a step, up to the first that does not.
+  - A part's colon sub-heading is passed over, and numbering may restart at 1 after one. A notes or tips heading ends the method. Another colon heading under the method ("Storage:") is taken for a part, so its sentences become steps, marked medium like every step.
+  - With no method heading, the lines straight after the last ingredient are read more strictly: each must end in a stop and have four words or more, up to 30 steps.
+- **The title** is the page's first `<h1>`, else its `<title>`. For typed text, it is the nearest line before the first ingredient that is short, with no digit, no heading and no closing stop, so a date or a view count is passed over.
+- **Unsure by construction.** Every field filled is marked medium, or low where the line parser says low or a step was cut to fit. The region is inferred as for schema.org data, and marked.
+- **Matching and step suggestions.** Lines are matched to the catalogue (#43) and steps get suggested inputs (#46), as for a schema.org draft.
+- **No ingredient block** gives no draft, and the job's problem says so.
+- **Not read:** a method written before the ingredients. The cook adds it from the original beside the form.
+- **Bounded.** At most 200 000 characters and 3 000 non-blank lines are read. Only lines of 200 characters or less are parsed as ingredients or headings. A test holds hostile inputs to a time bound.
 
 **Matching ingredients to the catalogue** *(decided in #43)*
 
