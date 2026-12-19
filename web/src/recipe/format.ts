@@ -4,6 +4,7 @@ import type {
   FlagReason,
   LineView,
   LineViewItemSize,
+  PortionView,
   StepViewTemperatureUnit,
 } from '../api/generated/recipeasy.schemas';
 
@@ -20,6 +21,25 @@ export function formatDuration(seconds: number): string {
   if (days > 0) return hours > 0 ? `${days} d ${hours} h` : `${days} d`;
   if (hours > 0) return minutes > 0 ? `${hours} h ${minutes} min` : `${hours} h`;
   return `${minutes} min`;
+}
+
+/**
+ * A step's portion of an input, named: "½ tsp baking powder (2 g)" (an amount, a spoon's grams in
+ * brackets as the line shows them) or "½ of the vanilla (≈ ½ tsp, 2 g)" (a fraction and what it
+ * comes to).
+ */
+export function portionText(portion: PortionView, name: string): string {
+  if (portion.kind === 'amount') {
+    return `${portion.text} ${name}${portion.weight_text ? ` (${portion.weight_text})` : ''}`;
+  }
+  return `${portion.text} of ${name}${fractionAmount(portion)}`;
+}
+
+/** What a fraction comes to, in brackets: " (≈ ½ tsp, 2 g)", " (≈ 300 g)"; empty for none. */
+export function fractionAmount(portion: PortionView): string {
+  if (portion.kind !== 'fraction' || !portion.amount_text) return '';
+  const weight = portion.weight_text ? `, ${portion.weight_text}` : '';
+  return ` (≈ ${portion.amount_text}${weight})`;
 }
 
 /** "180 °C": the temperature as written; converting it would be a unit rule, which is the backend's. */
@@ -68,8 +88,10 @@ export const NOTE_LABELS: Record<DisplayNote, string> = {
 
 export const UNIT_LABELS: Record<DisplayPreference, string> = {
   as_entered: 'As entered',
-  metric_weight: 'Metric weight',
+  // Stored and sent as 'metric_weight' (saved choices and links keep working); shown as "Metric" since #169.
+  metric_weight: 'Metric',
   metric_volume: 'Metric volume',
+  imperial: 'Imperial',
 };
 
 export interface LineGroup {

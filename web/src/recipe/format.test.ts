@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { LineView } from '../api/generated/recipeasy.schemas';
+import type { LineView, PortionView } from '../api/generated/recipeasy.schemas';
 import {
   formatDuration,
   formatFactor,
   formatTemperature,
   groupLines,
   itemSizeLabel,
+  portionText,
   sourceUrl,
 } from './format';
 
@@ -96,5 +97,33 @@ describe('groupLines', () => {
 
   it('gives an empty list for a recipe without lines', () => {
     expect(groupLines([])).toEqual([]);
+  });
+});
+
+describe('portionText', () => {
+  const portion = (fields: Partial<PortionView>): PortionView => ({
+    kind: 'amount',
+    value: 1,
+    text: '',
+    display_name: null,
+    amount_text: null,
+    weight_text: null,
+    ...fields,
+  });
+
+  it('puts a spoon amount’s grams after the name, as the line does', () => {
+    expect(portionText(portion({ text: '½ tsp', weight_text: '2 g' }), 'baking powder')).toBe(
+      '½ tsp baking powder (2 g)',
+    );
+    expect(portionText(portion({ text: '120 ml' }), 'milk')).toBe('120 ml milk');
+  });
+
+  it('gives a fraction what it comes to, with a spoon’s grams beside it', () => {
+    const half = portion({ kind: 'fraction', value: 0.5, text: '½' });
+    expect(portionText({ ...half, amount_text: '½ tsp', weight_text: '2 g' }, 'vanilla')).toBe(
+      '½ of vanilla (≈ ½ tsp, 2 g)',
+    );
+    expect(portionText({ ...half, amount_text: '300 g' }, 'jam')).toBe('½ of jam (≈ 300 g)');
+    expect(portionText(half, 'step 2')).toBe('½ of step 2');
   });
 });

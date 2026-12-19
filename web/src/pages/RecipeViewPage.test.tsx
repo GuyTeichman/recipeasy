@@ -213,14 +213,29 @@ describe('recipe view', () => {
           text: '½',
           display_name: null,
           amount_text: '125 g',
+          weight_text: null,
         },
-        juice: { kind: 'amount', value: 1, text: '1 tbsp', display_name: null, amount_text: null },
+        juice: {
+          kind: 'amount',
+          value: 1,
+          text: '1 tbsp',
+          display_name: null,
+          amount_text: null,
+          weight_text: null,
+        },
       },
     };
     const bakeStep: StepView = {
       ...recipe.steps[1]!,
       portions: {
-        s1: { kind: 'fraction', value: 1 / 3, text: '⅓', display_name: null, amount_text: null },
+        s1: {
+          kind: 'fraction',
+          value: 1 / 3,
+          text: '⅓',
+          display_name: null,
+          amount_text: null,
+          weight_text: null,
+        },
       },
     };
     stubView(() => ({ ...recipe, steps: [rubStep, bakeStep] }));
@@ -420,13 +435,21 @@ describe('recipe view', () => {
       ...recipe.steps[0]!,
       input_line_ids: ['eggs', 'flour'],
       portions: {
-        eggs: { kind: 'amount', value: 1, text: '1', display_name: 'egg', amount_text: null },
+        eggs: {
+          kind: 'amount',
+          value: 1,
+          text: '1',
+          display_name: 'egg',
+          amount_text: null,
+          weight_text: null,
+        },
         flour: {
           kind: 'fraction',
           value: 0.5,
           text: '½',
           display_name: 'spelt flour',
           amount_text: '125 g',
+          weight_text: null,
         },
       },
     };
@@ -579,18 +602,18 @@ describe('recipe view', () => {
     const fetchMock = stubView();
     renderApp('/recipes/r1');
 
-    expect(await screen.findByRole('radio', { name: 'Metric weight' })).toBeChecked();
+    expect(await screen.findByRole('radio', { name: 'Metric' })).toBeChecked();
     expect(viewRequests(fetchMock)[0]?.get('units')).toBe('metric_weight');
     // The default is not written back: only a real choice is remembered.
     expect(localStorage.getItem(UNIT_PREFERENCE_KEY)).toBeNull();
   });
 
   it('starts in metric weight when the remembered units are unknown', async () => {
-    localStorage.setItem(UNIT_PREFERENCE_KEY, 'imperial');
+    localStorage.setItem(UNIT_PREFERENCE_KEY, 'us_customary');
     const fetchMock = stubView();
     renderApp('/recipes/r1');
 
-    expect(await screen.findByRole('radio', { name: 'Metric weight' })).toBeChecked();
+    expect(await screen.findByRole('radio', { name: 'Metric' })).toBeChecked();
     expect(viewRequests(fetchMock)[0]?.get('units')).toBe('metric_weight');
   });
 
@@ -598,11 +621,23 @@ describe('recipe view', () => {
     const fetchMock = stubView();
     renderApp('/recipes/r1');
 
-    await screen.findByRole('radio', { name: 'Metric weight' });
+    await screen.findByRole('radio', { name: 'Metric' });
     fireEvent.click(screen.getByRole('radio', { name: 'As entered' }));
 
     await waitFor(() => expect(viewRequests(fetchMock).at(-1)?.get('units')).toBe('as_entered'));
     expect(localStorage.getItem(UNIT_PREFERENCE_KEY)).toBe('as_entered');
+  });
+
+  it('offers Imperial and remembers it', async () => {
+    const fetchMock = stubView();
+    renderApp('/recipes/r1');
+
+    await screen.findByRole('radio', { name: 'Metric' });
+    fireEvent.click(screen.getByRole('radio', { name: 'Imperial' }));
+
+    await waitFor(() => expect(viewRequests(fetchMock).at(-1)?.get('units')).toBe('imperial'));
+    expect(screen.getByRole('radio', { name: 'Imperial' })).toBeChecked();
+    expect(localStorage.getItem(UNIT_PREFERENCE_KEY)).toBe('imperial');
   });
 
   it('starts from the remembered units', async () => {
@@ -1210,14 +1245,28 @@ describe('recipe view: flow chart', () => {
           ...base.steps[0]!,
           input_line_ids: ['egg', 'grams'],
           portions: {
-            egg: { kind: 'amount', value: 2, text: '2', display_name: 'eggs', amount_text: null },
+            egg: {
+              kind: 'amount',
+              value: 2,
+              text: '2',
+              display_name: 'eggs',
+              amount_text: null,
+              weight_text: null,
+            },
           },
         },
         {
           ...base.steps[1]!,
           input_line_ids: ['egg'],
           portions: {
-            egg: { kind: 'amount', value: 1, text: '1', display_name: 'egg', amount_text: null },
+            egg: {
+              kind: 'amount',
+              value: 1,
+              text: '1',
+              display_name: 'egg',
+              amount_text: null,
+              weight_text: null,
+            },
           },
         },
       ],

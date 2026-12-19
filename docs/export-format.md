@@ -98,7 +98,8 @@ as `null` (or `false`, `[]`, `{}` for the fields that default to those).
 | `density_source` | string \| null | Where the density came from. |
 | `default_item_size` | `each` `s` `m` `l` `xl` \| null | The size a counted line with none means. |
 | `leavening` | boolean | |
-| `display_as_count` | boolean | Shown as a count (eggs). |
+| `measured_as` | `weigh` `pour` `count` | How a baker measures it (#169), which the default display follows: grams, millilitres, or a count first with its grams (eggs). Left out (an export from before it): `count` if `display_as_count` is true, else `weigh`; an import from before schema 17 also pours the seeded liquids migration 0017 pours (the seed catch-up). |
+| `display_as_count` | boolean | Read, never written: what `measured_as` `count` replaced, true being `count` and false `weigh`. Given beside a `measured_as` it disagrees with, the export is refused. |
 | `plural_name` | string \| null | The plural a counted line shows ("loaves of bread"), as stored; at most 200 characters, and not another ingredient's name or alias. Null, or left out (an export from before it), reads the plural by rule. |
 | `aliases` | list of strings | Other names it is looked up by. |
 | `flags` | object | Flag key → `"yes"` or `"no"`. **A flag with no entry is unknown**, never no. Keys: `meat`, `fish`, `shellfish`, `slaughter_byproduct`, `animal_derived`, `dairy`, `egg`, `gluten`, `peanut`, `tree_nut`, `soy`, `sesame`, `alcohol`, `not_kosher`, `not_halal`, `chametz`, `kitniyot`. An animal flag recorded yes makes an unknown `animal_derived` yes on import, as a save does. |

@@ -33,6 +33,7 @@ function duckEgg(): IngredientOut {
     },
     flags: { egg: true, animal_derived: true, gluten: false },
     leavening: true,
+    measured_as: 'count',
     display_as_count: true,
     plural_name: 'Duck eggs (test)',
   };
@@ -56,7 +57,7 @@ describe('draftFromIngredient and ingredientRequest', () => {
       },
       flags: { egg: true, animal_derived: true, gluten: false },
       leavening: true,
-      display_as_count: true,
+      measured_as: 'count',
       plural_name: 'Duck eggs (test)',
     });
   });
@@ -73,6 +74,7 @@ describe('draftFromIngredient and ingredientRequest', () => {
       regional_item_weights: {},
       flags: {},
       leavening: false,
+      measured_as: 'weigh',
       display_as_count: false,
       plural_name: null,
     };
@@ -87,7 +89,7 @@ describe('draftFromIngredient and ingredientRequest', () => {
       regional_item_weights: {},
       flags: {},
       leavening: false,
-      display_as_count: false,
+      measured_as: 'weigh',
       plural_name: null,
     });
   });
@@ -123,7 +125,7 @@ describe('draftFromIngredient and ingredientRequest', () => {
       regional_item_weights: {},
       flags: {},
       leavening: false,
-      display_as_count: false,
+      measured_as: 'weigh',
       plural_name: null,
     });
   });

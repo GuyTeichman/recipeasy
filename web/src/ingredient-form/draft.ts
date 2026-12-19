@@ -11,6 +11,7 @@ import type {
   IngredientReplace,
   ItemSize,
   ItemWeightModel,
+  MeasuredAs,
   ValidationError,
 } from '../api/generated/recipeasy.schemas';
 import {
@@ -52,6 +53,15 @@ export const SIZE_LABELS: Record<ItemSize, string> = {
   xl: 'Extra large',
 };
 
+/** How a baker measures an ingredient, as the "Measured as" control offers it, in order. */
+export const MEASURED_AS_OPTIONS: readonly MeasuredAs[] = ['weigh', 'pour', 'count'];
+
+export const MEASURED_AS_LABELS: Record<MeasuredAs, string> = {
+  weigh: 'Weighed, in grams (flour, butter, honey)',
+  pour: 'Poured, in millilitres (water, milk, oil)',
+  count: 'Counted, with its grams (eggs: “3 large eggs (150 g)”)',
+};
+
 export interface AliasDraft {
   key: string;
   text: string;
@@ -88,7 +98,7 @@ export interface IngredientDraft {
   /** Recorded flags only: true is yes, false is no, and a missing key is unknown (rule 7). */
   flags: Record<string, boolean>;
   leavening: boolean;
-  displayAsCount: boolean;
+  measuredAs: MeasuredAs;
   /** As typed; blank sends null, which reads the plural by rule. */
   pluralName: string;
 }
@@ -107,7 +117,7 @@ export function emptyIngredientDraft(): IngredientDraft {
     weights: [],
     flags: {},
     leavening: false,
-    displayAsCount: false,
+    measuredAs: 'weigh',
     pluralName: '',
   };
 }
@@ -156,7 +166,7 @@ export function draftFromIngredient(ingredient: IngredientOut): IngredientDraft 
     ],
     flags: sortedFlags(ingredient.flags),
     leavening: ingredient.leavening,
-    displayAsCount: ingredient.display_as_count,
+    measuredAs: ingredient.measured_as,
     pluralName: ingredient.plural_name ?? '',
   };
 }
@@ -282,7 +292,7 @@ export function ingredientRequest(draft: IngredientDraft): IngredientReplace {
     regional_item_weights: regional,
     flags: { ...draft.flags },
     leavening: draft.leavening,
-    display_as_count: draft.displayAsCount,
+    measured_as: draft.measuredAs,
     plural_name: draft.pluralName.trim() === '' ? null : draft.pluralName,
   };
 }
@@ -294,7 +304,7 @@ const TOP_FIELDS = new Set([
   'density_source',
   'default_item_size',
   'leavening',
-  'display_as_count',
+  'measured_as',
   'plural_name',
 ]);
 

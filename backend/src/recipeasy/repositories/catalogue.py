@@ -14,8 +14,7 @@ from recipeasy.repositories import patch_uses, resolved, variant_review
 from recipeasy.repositories.lines import renormalise_lines
 
 _INGREDIENT_COLUMNS = (
-    'id, name, category_id, density_g_per_ml, density_source, default_item_size, leavening, display_as_count, '
-    'plural_name'
+    'id, name, category_id, density_g_per_ml, density_source, default_item_size, leavening, measured_as, plural_name'
 )
 
 MAX_PLURAL_LENGTH = 200  # as migration 0016's CHECK
@@ -95,7 +94,7 @@ def update_ingredient(conn: sqlite3.Connection, ingredient: Ingredient) -> Ingre
             conn.execute(f'DELETE FROM {table} WHERE ingredient_id = ?', (ingredient.id,))
         conn.execute(
             'UPDATE ingredient SET name = ?, category_id = ?, density_g_per_ml = ?, density_source = ?, '
-            'default_item_size = ?, leavening = ?, display_as_count = ?, plural_name = ?, name_key = ?, '
+            'default_item_size = ?, leavening = ?, measured_as = ?, plural_name = ?, name_key = ?, '
             "updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?",
             (*_ingredient_values(ingredient)[1:], name_key(ingredient.name), ingredient.id),
         )
@@ -176,7 +175,7 @@ def _ingredient_values(ingredient: Ingredient) -> tuple:
         ingredient.density_source,
         size.value if size is not None else None,
         int(ingredient.leavening),
-        int(ingredient.display_as_count),
+        ingredient.measured_as.value,
         ingredient.plural_name,
     )
 
@@ -299,7 +298,7 @@ def _load_ingredients(conn: sqlite3.Connection, where: str, params: tuple) -> li
             aliases=tuple(a['alias'] for a in aliases.get(row['id'], [])),
             flags={f['flag']: f['value'] == 'yes' for f in flags.get(row['id'], [])},
             leavening=bool(row['leavening']),
-            display_as_count=bool(row['display_as_count']),
+            measured_as=row['measured_as'],
             plural_name=row['plural_name'],
         )
         for row in rows

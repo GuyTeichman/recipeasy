@@ -11,8 +11,10 @@ import { type FlowCell, type FlowRow, layoutFlowChart } from './flowLayout';
 import {
   formatDuration,
   formatTemperature,
+  fractionAmount,
   itemSizeLabel,
   NOTE_LABELS,
+  portionText,
   REGION_LABELS,
 } from './format';
 
@@ -259,9 +261,7 @@ function stepName(number: number, recipe: string | null): string {
 function portionOf(portion: PortionView | null, name: string): string {
   if (portion === null) return `The rest of ${name}`;
   // The portion names its input as its amount reads ("1 egg"), as the list does (#124).
-  const shown = portion.display_name ?? name;
-  if (portion.kind === 'amount') return `${portion.text} ${shown}`;
-  return `${portion.text} of ${shown}${portion.amount_text ? ` (≈ ${portion.amount_text})` : ''}`;
+  return portionText(portion, portion.display_name ?? name);
 }
 
 /**
@@ -273,7 +273,9 @@ function sharedText(portion: PortionView | null, alsoIn: number[], of?: string):
   const used =
     portion === null
       ? `Uses part${target}`
-      : `Uses ${portion.text}${target}${portion.kind === 'fraction' && portion.amount_text ? ` (≈ ${portion.amount_text})` : ''}`;
+      : portion.kind === 'amount'
+        ? `Uses ${portion.text}${target}${portion.weight_text ? ` (${portion.weight_text})` : ''}`
+        : `Uses ${portion.text}${target}${fractionAmount(portion)}`;
   if (alsoIn.length === 0) return used;
   const later =
     alsoIn.length === 1 ? `step ${alsoIn[0]} takes` : `steps ${listed(alsoIn.map(String))} take`;

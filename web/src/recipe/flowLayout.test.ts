@@ -89,6 +89,7 @@ const HALF: PortionView = {
   value: 0.5,
   text: '½',
   amount_text: null,
+  weight_text: null,
   display_name: null,
 };
 const HALF_CUP: PortionView = {
@@ -96,6 +97,7 @@ const HALF_CUP: PortionView = {
   value: 0.5,
   text: '½ cup',
   amount_text: null,
+  weight_text: null,
   display_name: null,
 };
 

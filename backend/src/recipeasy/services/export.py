@@ -252,7 +252,7 @@ def _ingredients(conn: sqlite3.Connection) -> list[dict[str, Any]]:
             'density_source': row['density_source'],
             'default_item_size': row['default_item_size'],
             'leavening': bool(row['leavening']),
-            'display_as_count': bool(row['display_as_count']),
+            'measured_as': row['measured_as'],
             'plural_name': row['plural_name'],
             'aliases': aliases.get(row['id'], []),
             'flags': flags.get(row['id'], {}),

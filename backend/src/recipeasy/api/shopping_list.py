@@ -28,6 +28,7 @@ from recipeasy import db
 from recipeasy.api.deps import Connection
 from recipeasy.api.errors import CONFLICT, NOT_FOUND
 from recipeasy.api.recipe_view import (
+    BAKER_UNITS,
     MAX_FACTOR,
     MIN_FACTOR,
     Factor,
@@ -87,7 +88,7 @@ class ShoppingTotalView(BaseModel):
         description="The amount to show ('563 g', '3 tbsp', '2 pinches'); for a count shown count first, the count"
     )
     weight_text: str | None = Field(
-        description='For a count shown count first (eggs, under metric weight): its grams, to show in brackets after '
+        description='For a count shown count first (eggs, under metric weight or imperial): its weight, to show after '
         "the name ('6 large Egg (300 g)'). Null otherwise, and always for a count some part of which has no grams"
     )
     item_size: ItemSizeKey | None = Field(description='For a count of one size: that size; null otherwise')
@@ -96,7 +97,8 @@ class ShoppingTotalView(BaseModel):
         description="The region a count's size means, when a kitchen region is set and differs from it"
     )
     translation: TranslationView | None = Field(
-        description="Under metric weight with a kitchen region set: the total in the kitchen's own items, to show "
+        description="Under metric weight or imperial with a kitchen region set: the total in the kitchen's own items, "
+        'to show '
         'instead of `text`: a whole count if one is within 5 %, else to the nearest half, else to one decimal. Null '
         "when it stays as summed (already the kitchen's eggs, a range, or no egg)"
     )
@@ -386,11 +388,12 @@ def get_combined_shopping_list(conn: Connection, body: CombinedShoppingListIn) -
                 ],
             )
 
-        def share(of: Share, food: Ingredient | None) -> ShareView:
+        def share(of: Share, food: Ingredient | None, spoons: tuple[bool, bool]) -> ShareView:
+            # A share reads as its total does: as a small amount (a spoon where one fits) only where the total is one.
             return ShareView(
                 source=of.source,
-                required=[_total_view(total, units, food, kitchen) for total in of.required.totals],
-                optional=[_total_view(total, units, food, kitchen) for total in of.optional.totals],
+                required=[_total_view(t, units, food, kitchen, spoons=spoons[0]) for t in of.required.totals],
+                optional=[_total_view(t, units, food, kitchen, spoons=spoons[1]) for t in of.optional.totals],
             )
 
         items = []
@@ -402,7 +405,10 @@ def get_combined_shopping_list(conn: Connection, body: CombinedShoppingListIn) -
                     name=item.name,
                     required=amounts(item.required, food),
                     optional=amounts(item.optional, food),
-                    by_source=[share(s, food) for s in item.by_source],
+                    by_source=[
+                        share(s, food, (_small(item.required, units, food), _small(item.optional, units, food)))
+                        for s in item.by_source
+                    ],
                 )
             )
         return CombinedShoppingListView(
@@ -536,6 +542,21 @@ def _needs_review(conn: sqlite3.Connection, trees: list[ResolvedTree]) -> list[N
     return list(found.values())
 
 
+def _small(of: Amounts, units: DisplayPreference, ingredient: Ingredient | None) -> bool:
+    """Whether a total in grams or millilitres of these amounts is a small amount, shown as a spoon where one fits."""
+    ingredient_id = None if ingredient is None else ingredient.id
+    return any(
+        line_amount(_total_line(total, ingredient_id), units, ingredient, _region(total)).small
+        for total in of.totals
+        if isinstance(total, Total)
+    )
+
+
+def _region(total: Total) -> Region | None:
+    """The region a total's count is weighed in, the one its parts share; grams and volumes have none."""
+    return None if total.entered is None else total.entered.region
+
+
 def _total_line(total: Total, ingredient_id: str | None) -> IngredientLine:
     """A total as a line, so it is shown by the recipe view's own rules: in the unit its parts were all entered
     in when they agree (6 large eggs, 3 tbsp), else in the grams or millilitres they were summed in."""
@@ -559,7 +580,10 @@ def _total_view(
     units: DisplayPreference,
     ingredient: Ingredient | None,
     kitchen: Region | None,
+    *,
+    spoons: bool = True,
 ) -> ShoppingTotalView:
+    """A total as shown; `spoons` False shows a small amount as a larger one is (a share of a total with no spoon)."""
     if isinstance(total, WordTotal):
         return _word_view(total)
     if isinstance(total, FreeTextTotal):
@@ -567,16 +591,16 @@ def _total_view(
     if isinstance(total, CountTotal):
         return _count_view(total, units, ingredient, kitchen)
     line = _total_line(total, None if ingredient is None else ingredient.id)
-    # A count is weighed in the region its parts share; grams and volumes have none.
-    region = None if total.entered is None else total.entered.region
-    text, note, weight_text, _count = line_amount(line, units, ingredient, region)
+    region = _region(total)
+    amount = line_amount(line, units, ingredient, region, spoons=spoons)
+    text, weight_text = amount.text, amount.weight_text
     assert text is not None  # a total always has an amount
-    translated = total.kitchen if units is DisplayPreference.METRIC_WEIGHT else None
+    translated = total.kitchen if units in BAKER_UNITS else None
     return ShoppingTotalView(
         text=text,
         weight_text=weight_text,
         item_size=line.item_size,
-        note=note,
+        note=amount.note,
         region_tag=None if ingredient is None else region_tag(line, ingredient, region, kitchen),
         translation=None
         if translated is None or ingredient is None
@@ -614,7 +638,9 @@ def _count_view(
         ingredient_id=None if ingredient is None else ingredient.id,
     )
     # No weight per item is passed: some part has none, so any grams would be only part of the count.
-    shown = display_line(line, units, weight_unknown=total.weight_unknown)
+    # In Metric or Imperial a count with no weight is as Metric shows it: as entered, with the note saying why.
+    preference = DisplayPreference.METRIC_WEIGHT if units in BAKER_UNITS else units
+    shown = display_line(line, preference, weight_unknown=total.weight_unknown)
     assert shown is not None  # a count always has an amount
     return ShoppingTotalView(
         text=shown.text,
@@ -667,13 +693,13 @@ def _plural(word: str) -> str:
 
 def _part_view(part: ShoppingPart, units: DisplayPreference, ingredient: Ingredient | None) -> ShoppingPartView:
     assert part.excluded is not None
-    text, note, weight_text, _count = line_amount(part.line, units, ingredient, part.region)
+    amount = line_amount(part.line, units, ingredient, part.region)
     return ShoppingPartView(
-        text=text,
-        weight_text=weight_text,
+        text=amount.text,
+        weight_text=amount.weight_text,
         quantity_text=part.line.quantity_text,
         item_size=part.line.item_size,
-        note=note,
+        note=amount.note,
         excluded=part.excluded,
         recipe_title=part.recipe_title,
     )

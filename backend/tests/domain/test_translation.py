@@ -8,7 +8,7 @@ whole egg; a candidate is kept if its weight is within 5 % of the grams, inclusi
 
 import pytest
 
-from recipeasy.domain.catalogue import Ingredient, ItemSize, ItemWeight
+from recipeasy.domain.catalogue import Ingredient, ItemSize, ItemWeight, MeasuredAs
 from recipeasy.domain.recipe import IngredientLine
 from recipeasy.domain.translation import (
     Translation,
@@ -113,7 +113,7 @@ EGG = Ingredient(
     id='egg',
     name='Sample egg',
     default_item_size=L,
-    display_as_count=True,
+    measured_as=MeasuredAs.COUNT,
     item_weights=_weights({(S, 'us'): 38, (M, 'us'): 44, (L, 'us'): 50, (XL, 'us'): 56, (M, 'eu'): 51, (L, 'eu'): 60}),
 )
 
@@ -200,7 +200,7 @@ def test_a_count_whose_weight_holds_everywhere_is_not_translated():
         id='egg',
         name='Sample egg',
         default_item_size=L,
-        display_as_count=True,
+        measured_as=MeasuredAs.COUNT,
         item_weights=_weights({L: 52, (M, 'eu'): 51}),
     )
     assert translate_line(line(3, item_size=L), own, region='us', kitchen='eu') is None
@@ -229,7 +229,9 @@ def test_lines_without_a_region_tag():
 def test_an_ingredient_with_no_weight_for_the_kitchens_region_is_not_translated():
     # Garlic shown as a count, a clove 5 g for every region: "15 g garlic" is 3 cloves, but the kitchen
     # region is about eggs, and garlic's count must not appear or vanish with it.
-    garlic = Ingredient(id='garlic', name='Sample garlic', display_as_count=True, item_weights=_weights({EACH: 5}))
+    garlic = Ingredient(
+        id='garlic', name='Sample garlic', measured_as=MeasuredAs.COUNT, item_weights=_weights({EACH: 5})
+    )
     assert translate_line(line(15, 'g'), garlic, region='us', kitchen='eu') is None
 
 

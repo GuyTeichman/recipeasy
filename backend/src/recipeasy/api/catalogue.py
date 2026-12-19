@@ -1,14 +1,23 @@
 """REST endpoints for the ingredient catalogue: ingredients and ingredient categories."""
 
 import uuid
+from dataclasses import replace
 from typing import Annotated
 
 from fastapi import APIRouter, Query, Response
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 from recipeasy.api.deps import Connection
 from recipeasy.api.errors import CONFLICT, NOT_FOUND
-from recipeasy.domain.catalogue import Ingredient, IngredientCategory, ItemSize, ItemWeight, Region, RegionKey
+from recipeasy.domain.catalogue import (
+    Ingredient,
+    IngredientCategory,
+    ItemSize,
+    ItemWeight,
+    MeasuredAs,
+    Region,
+    RegionKey,
+)
 from recipeasy.domain.errors import NotFoundError
 from recipeasy.domain.names import name_key
 from recipeasy.repositories import catalogue as repo
@@ -33,6 +42,14 @@ REGIONAL_ITEM_WEIGHTS = (
     "Grams per item by region ('us', 'eu'), then size: a US large egg is 50 g, an EU one 60 g. A recipe's counted "
     "items take its region's weight, else the one in `item_weights`; never another region's"
 )
+
+MEASURED_AS = (
+    "How a baker measures it, which the default display (metric weight) follows: 'weigh' in grams (flour, honey), "
+    "'pour' in millilitres (milk, oil), or 'count' (eggs: a line entered as a count shown count first, with its "
+    "grams after the name, '3 large eggs (150 g)'). Under 1 tbsp, any of them shows the nearest spoon with its "
+    "grams ('¾ tsp (3 g)') when its density is known"
+)
+DISPLAY_AS_COUNT = "Deprecated: measured_as 'count'. Refused when it disagrees with `measured_as`"
 
 PLURAL_NAME = (
     "The plural a counted line shows ('loaves of bread'), exactly as stored; null reads it by the English rules "
@@ -68,12 +85,27 @@ class IngredientIn(BaseModel):
         default_factory=dict, description='Diet/allergen flags recorded as yes (true) or no (false); absent = unknown'
     )
     leavening: bool = False
-    display_as_count: bool = Field(
-        default=False,
-        description='Bought by the piece (eggs): in metric weight a line entered as a count is shown count first, '
-        "with its grams after the name ('3 large eggs (150 g)')",
+    measured_as: MeasuredAs | None = Field(
+        default=None, description=f"{MEASURED_AS}. Left out: 'count' if `display_as_count` is true, else 'weigh'"
+    )
+    # Kept so a client from before #169 still saves what it means; never both, disagreeing.
+    display_as_count: bool | None = Field(
+        default=None, description=DISPLAY_AS_COUNT, json_schema_extra={'deprecated': True}
     )
     plural_name: str | None = Field(default=None, max_length=200, description=PLURAL_NAME)
+
+    @model_validator(mode='after')
+    def _measured_as_agrees(self) -> 'IngredientIn':
+        if self.display_as_count is not None and self.measured_as is not None:
+            if self.display_as_count != (self.measured_as is MeasuredAs.COUNT):
+                raise ValueError('display_as_count disagrees with measured_as; send measured_as alone')
+        return self
+
+    def measured(self) -> MeasuredAs:
+        """How it is measured: `measured_as`, else what `display_as_count` says, else weighed."""
+        if self.measured_as is not None:
+            return self.measured_as
+        return MeasuredAs.COUNT if self.display_as_count else MeasuredAs.WEIGH
 
     def to_domain(self, ingredient_id: str) -> Ingredient:
         """Build the domain ingredient this body describes."""
@@ -93,7 +125,7 @@ class IngredientIn(BaseModel):
             },
             flags=self.flags,
             leavening=self.leavening,
-            display_as_count=self.display_as_count,
+            measured_as=self.measured(),
             plural_name=self.plural_name,
         )
 
@@ -114,14 +146,22 @@ class IngredientReplace(IngredientIn):
     regional_item_weights: dict[RegionKey, dict[ItemSize, ItemWeightModel]] = Field(description=REGIONAL_ITEM_WEIGHTS)
     flags: dict[str, bool]
     leavening: bool
-    display_as_count: bool
     plural_name: str | None = Field(max_length=200, description=PLURAL_NAME)
+
+    @model_validator(mode='after')
+    def _measured_as_given(self) -> 'IngredientReplace':
+        # measured_as, or an old client's display_as_count: left out, a PUT would silently reset it.
+        if self.measured_as is None and self.display_as_count is None:
+            raise ValueError('measured_as is required')
+        return self
 
 
 class IngredientOut(IngredientReplace):
     """A stored ingredient."""
 
     id: Id
+    measured_as: MeasuredAs = Field(description=MEASURED_AS)
+    display_as_count: bool = Field(description=DISPLAY_AS_COUNT, json_schema_extra={'deprecated': True})
 
     @classmethod
     def from_domain(cls, ingredient: Ingredient) -> 'IngredientOut':
@@ -142,6 +182,7 @@ class IngredientOut(IngredientReplace):
             },
             flags=dict(ingredient.flags),
             leavening=ingredient.leavening,
+            measured_as=ingredient.measured_as,
             display_as_count=ingredient.display_as_count,
             plural_name=ingredient.plural_name,
         )
@@ -223,7 +264,12 @@ def get_ingredient(conn: Connection, ingredient_id: str) -> IngredientOut:
 @router.put('/ingredients/{ingredient_id}', tags=['ingredients'], responses=NOT_FOUND | CONFLICT)
 def update_ingredient(conn: Connection, ingredient_id: str, body: IngredientReplace) -> IngredientOut:
     """Replace an ingredient with the full body; every field is required, and an omitted flag key is unknown."""
-    return IngredientOut.from_domain(repo.update_ingredient(conn, body.to_domain(ingredient_id)))
+    ingredient = body.to_domain(ingredient_id)
+    if body.measured_as is None and body.display_as_count is False:
+        # A client from before #169 says only "not counted": a poured ingredient it saves stays poured.
+        if repo.get_ingredient(conn, ingredient_id).measured_as is MeasuredAs.POUR:
+            ingredient = replace(ingredient, measured_as=MeasuredAs.POUR)
+    return IngredientOut.from_domain(repo.update_ingredient(conn, ingredient))
 
 
 @router.delete('/ingredients/{ingredient_id}', status_code=204, tags=['ingredients'], responses=NOT_FOUND | CONFLICT)

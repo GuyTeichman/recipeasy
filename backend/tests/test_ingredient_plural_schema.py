@@ -41,15 +41,21 @@ def test_0016_upgrades_a_version_15_database_and_its_lines_read_by_rule(tmp_path
         table: [tuple(row) for row in conn.execute(f'SELECT * FROM {table} ORDER BY id')]
         for table in ('recipe', 'ingredient_line', 'ingredient')
     }
+    before_columns = conn.execute('PRAGMA table_info(ingredient)').fetchall()
 
     assert db.migrate(conn)[0] == 16  # later migrations may follow
 
     assert conn.execute('PRAGMA foreign_key_check').fetchall() == []
     for table in ('recipe', 'ingredient_line'):
         assert [tuple(row) for row in conn.execute(f'SELECT * FROM {table} ORDER BY id')] == before[table], table
-    # Every ingredient keeps its columns and reads its plural by rule.
+    # Every ingredient keeps its columns and reads its plural by rule. Compared by name: 0017 (#169) later replaces
+    # display_as_count with measured_as.
     after = conn.execute('SELECT * FROM ingredient ORDER BY id').fetchall()
-    assert [tuple(row)[:-1] for row in after] == before['ingredient']
+    old_columns = [column[1] for column in before_columns if column[1] != 'display_as_count']
+    assert [tuple(row[name] for name in old_columns) for row in after] == [
+        tuple(value for column, value in zip(before_columns, row, strict=True) if column[1] != 'display_as_count')
+        for row in before['ingredient']
+    ]
     assert {row['plural_name'] for row in after} == {None}
     conn.close()
 

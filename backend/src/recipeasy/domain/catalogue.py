@@ -38,6 +38,14 @@ class UnknownWeight(StrEnum):
     MISSING_WEIGHT_PER_ITEM = 'missing_weight_per_item'
 
 
+class MeasuredAs(StrEnum):
+    """How a baker with a scale and a marked jug measures an ingredient: what the default display shows it in (#169)."""
+
+    WEIGH = 'weigh'  # on the scale, in grams: flour, butter, honey and other sticky liquids
+    POUR = 'pour'  # in a jug, in millilitres: water, milk, oil and other pourable liquids
+    COUNT = 'count'  # by the piece, count first with its grams: eggs
+
+
 @dataclass(frozen=True)
 class ItemWeight:
     """The weight of one item of a given size, and where that figure came from."""
@@ -84,9 +92,11 @@ class Ingredient:
     # Baking soda, baking powder, ...: scaling flags these because they don't scale linearly.
     # A plain boolean, unlike flags, because "not a leavening" is a safe default.
     leavening: bool = False
-    # Bought by the piece (eggs): under metric weight a line entered as a count is shown count first,
-    # "3 large eggs (150 g)". Display only; grams, scaling and totals do not change.
-    display_as_count: bool = False
+    # How a baker measures it, which the default display (metric weight) follows: grams, millilitres, or for an
+    # ingredient bought by the piece (eggs) a line entered as a count shown count first, "3 large eggs (150 g)".
+    # Small amounts of any of them show a spoon beside their grams. Display only: grams, scaling and totals do not
+    # change.
+    measured_as: MeasuredAs = MeasuredAs.WEIGH
     # The plural a counted line shows ("loaves of bread"), as stored; None reads it by rule (domain.inflection).
     plural_name: str | None = None
 
@@ -100,6 +110,7 @@ class Ingredient:
         # ItemSize(...) raises ValueError on an unknown size, so 'medium' cannot slip through.
         if self.default_item_size is not None:
             object.__setattr__(self, 'default_item_size', ItemSize(self.default_item_size))
+        object.__setattr__(self, 'measured_as', MeasuredAs(self.measured_as))
         # Read-only copies: the caller's dicts can change later without changing this frozen value.
         weights: dict[tuple[ItemSize, Region | None], ItemWeight] = {}
         for key, weight in self.item_weights.items():
@@ -115,6 +126,11 @@ class Ingredient:
     def name_key(self) -> str:
         """The key this ingredient's name is looked up and de-duplicated by."""
         return name_key(self.name)
+
+    @property
+    def display_as_count(self) -> bool:
+        """Whether a line entered as a count is shown count first: measured by the piece (the flag before #169)."""
+        return self.measured_as is MeasuredAs.COUNT
 
     def weight_per_item(self, size: ItemSize | str | None, region: Region | None = None) -> float | None:
         """Grams per item for a line's size in its recipe's `region`; None when unknown (see `unknown_weight_reason`).
