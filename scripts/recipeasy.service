@@ -1,0 +1,34 @@
+# Recipeasy as a systemd service on a Raspberry Pi (or any Linux host). See docs/deploy.md.
+#
+# A template: install it with your user, the checkout and the data dir (RECIPEASY_DATA_DIR in .env) filled in,
+# from the checkout's root:
+#   sed "s|@USER@|$USER|g; s|@REPO@|$PWD|g; s|@DATA@|/mnt/ssd/recipeasy-data|g" scripts/recipeasy.service \
+#     | sudo tee /etc/systemd/system/recipeasy.service
+#   sudo systemctl daemon-reload && sudo systemctl enable --now recipeasy
+#
+# Settings (data dir on the SSD, backups, port) come from the .env file in the checkout, as they do for
+# `uv run recipeasy`; nothing secret goes in this file.
+
+[Unit]
+Description=Recipeasy recipe database
+# The data dir is on an SSD or USB drive, not the SD card. Start only once that drive is mounted: otherwise
+# Recipeasy would create an empty data dir in the bare mount point, on the SD card, and serve that.
+RequiresMountsFor=@DATA@
+After=network.target
+
+[Service]
+Type=simple
+User=@USER@
+WorkingDirectory=@REPO@
+# The checkout's own environment (`uv sync` in backend/), so the service needs no uv at run time.
+ExecStart=@REPO@/backend/.venv/bin/recipeasy
+Restart=on-failure
+RestartSec=5
+# The server stops cleanly on SIGTERM (the nightly backup's lock is released by the OS either way).
+TimeoutStopSec=30
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target

@@ -62,6 +62,12 @@ from `web/public/favicon.svg` by `npm run icons`.
 
 Enable the git hooks once: `uv tool install pre-commit`, then `pre-commit install` in the repo root. Commits that fail ruff (lint or formatting) or the private-data checks are then blocked.
 
+## Running it at home
+
+`uv run recipeasy` serves the API and, once `npm run build` has run, the web app from one process on
+http://127.0.0.1:8000. To run it as a service on the PC or a Raspberry Pi, reach it from the phone over
+HTTPS (Tailscale, or the mkcert fallback) and update it to a release, see [`docs/deploy.md`](docs/deploy.md).
+
 ## Your data stays out of this repo
 
 The code is public; recipes are not. The database, photos, import originals and backups live in

@@ -1,5 +1,8 @@
 node_modules
 dist
+# scripts/update.* unpack a release beside the current build, then swap
+dist.new
+dist.old
 dev-dist
 coverage
 *.local

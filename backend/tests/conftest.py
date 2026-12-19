@@ -19,6 +19,10 @@ def _isolated_data_dir(tmp_path, monkeypatch):
     monkeypatch.setenv('RECIPEASY_BACKUP_ALLOW_SAME_DEVICE', 'false')
     monkeypatch.setenv('RECIPEASY_OFFSITE_REPO', '')
     monkeypatch.setenv('RECIPEASY_OFFSITE_PASSWORD_FILE', '')
+    # A built web/dist on the developer's machine must not change what the API tests see; TLS stays off.
+    monkeypatch.setenv('RECIPEASY_WEB_DIR', '')
+    monkeypatch.setenv('RECIPEASY_TLS_CERT', '')
+    monkeypatch.setenv('RECIPEASY_TLS_KEY', '')
 
 
 @pytest.fixture
