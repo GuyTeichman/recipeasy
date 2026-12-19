@@ -115,6 +115,11 @@ export interface RecipeFormProps {
 export interface FieldNote {
   text: ReactNode;
   action?: ReactNode;
+  /**
+   * The path of another input whose note says the same: this input is described by that note,
+   * and no copy of it is shown here.
+   */
+  shownWith?: string;
 }
 
 const SIZE_LABELS: Record<ItemSize, string> = {
@@ -290,7 +295,10 @@ export function RecipeForm({
 
   /** The ids that describe an input: its error, then its note. */
   const describedBy = (path: string) =>
-    [path in errors && `${inputId(path)}-error`, path in fieldNotes && `${inputId(path)}-note`]
+    [
+      path in errors && `${inputId(path)}-error`,
+      path in fieldNotes && `${inputId(fieldNotes[path]?.shownWith ?? path)}-note`,
+    ]
       .filter(Boolean)
       .join(' ') || undefined;
   const field = (path: string) => ({
@@ -301,7 +309,7 @@ export function RecipeForm({
   });
   const noteFor = (path: string) => {
     const note = fieldNotes[path];
-    return note === undefined ? null : (
+    return note === undefined || note.shownWith !== undefined ? null : (
       <div className="review-note">
         <span id={`${inputId(path)}-note`}>{note.text}</span>
         {note.action}

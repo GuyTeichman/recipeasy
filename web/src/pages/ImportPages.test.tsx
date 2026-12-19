@@ -611,6 +611,76 @@ describe('import review page', () => {
     await waitFor(() => expect(calls.some((c) => c.path === '/api/imports/j1/save')).toBe(true));
   });
 
+  it('says once that a line’s amount and unit were both read with an assumption', async () => {
+    // As a typed-text import reads every line: amount and unit each medium, side by side.
+    const typed: Draft = {
+      title: 'Test lemon bars',
+      lines: [
+        {
+          text: '200 g plain flour',
+          quantity_text: '200 g',
+          quantity: 200,
+          unit: 'g',
+          name: 'plain flour',
+          ingredient_id: 'i-flour',
+          confidence: { quantity: 'medium', unit: 'medium' },
+        },
+      ],
+    };
+    fakeApi(reviewRoutes({}, job({ draft: typed })));
+    renderApp('/imports/j1');
+
+    await screen.findByLabelText('Title');
+    const line = ingredient(1);
+    const assumed =
+      'Medium confidence: read with an assumption the original does not state. Check it.';
+    expect(within(line).getAllByText(assumed)).toHaveLength(1);
+    // The one note describes both inputs, and its one button checks both.
+    const amount = within(line).getByLabelText('Amount');
+    const unit = within(line).getByLabelText('Unit');
+    expect(amount).toHaveAccessibleDescription(assumed);
+    expect(unit).toHaveAccessibleDescription(assumed);
+    expect(within(line).getAllByRole('button', { name: /as checked$/ })).toHaveLength(1);
+
+    fireEvent.click(
+      within(line).getByRole('button', { name: 'Mark the amount and unit of line 1 as checked' }),
+    );
+    expect(within(line).queryByText(assumed)).toBeNull();
+    expect(amount).not.toHaveAccessibleDescription();
+    expect(unit).not.toHaveAccessibleDescription();
+    expect(amount).toHaveFocus();
+  });
+
+  it('keeps a line’s amount and unit notes apart when they say different things', async () => {
+    const typed: Draft = {
+      title: 'Test lemon bars',
+      lines: [
+        {
+          text: '200 g plain flour',
+          quantity_text: '200 g',
+          quantity: 200,
+          unit: 'g',
+          name: 'plain flour',
+          ingredient_id: 'i-flour',
+          confidence: { quantity: 'medium', unit: 'low' },
+        },
+      ],
+    };
+    fakeApi(reviewRoutes({}, job({ draft: typed })));
+    renderApp('/imports/j1');
+
+    await screen.findByLabelText('Title');
+    const line = ingredient(1);
+    expect(within(line).getByLabelText('Amount')).toHaveAccessibleDescription(/^Medium confidence/);
+    expect(within(line).getByLabelText('Unit')).toHaveAccessibleDescription(/^Low confidence/);
+    expect(
+      within(line).getByRole('button', { name: 'Mark the amount of line 1 as checked' }),
+    ).toBeInTheDocument();
+    expect(
+      within(line).getByRole('button', { name: 'Mark the unit of line 1 as checked' }),
+    ).toBeInTheDocument();
+  });
+
   it('places a refused save on the inputs it names', async () => {
     fakeApi(
       reviewRoutes({
