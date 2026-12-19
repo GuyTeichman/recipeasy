@@ -359,20 +359,54 @@ def update_category(conn: sqlite3.Connection, category: IngredientCategory) -> I
     return get_category(conn, category.id)
 
 
-def delete_category(conn: sqlite3.Connection, category_id: str) -> None:
-    """Delete a category; refused with InUseError while ingredients or subcategories point at it."""
-    name = get_category(conn, category_id).name
-    try:
-        conn.execute('DELETE FROM ingredient_category WHERE id = ?', (category_id,))
-    except sqlite3.IntegrityError as exc:
-        ingredients, children = conn.execute(
-            'SELECT (SELECT count(*) FROM ingredient WHERE category_id = ?), '
-            '(SELECT count(*) FROM ingredient_category WHERE parent_id = ?)',
-            (category_id, category_id),
-        ).fetchone()
-        raise InUseError(
-            f'category {name!r} still has {ingredients} ingredient(s) and {children} subcategory(ies); move them first'
-        ) from exc
+def delete_category(
+    conn: sqlite3.Connection, category_id: str, *, move_contents: bool = False, move_to: str | None = None
+) -> None:
+    """Delete a category; refused with InUseError while ingredients or subcategories point at it.
+
+    With `move_contents`, its ingredients and subcategories move first, in the same transaction, to the category
+    `move_to` (None: ingredients uncategorised, subcategories top level), so nothing is left pointing at it.
+    InvalidFieldError on `move_to` if there is no such category; CycleError if it is this category or inside it.
+    """
+    with db.transaction(conn):
+        name = get_category(conn, category_id).name
+        if move_contents:
+            _move_contents(conn, category_id, name, move_to)
+        try:
+            with db.transaction(conn):  # a savepoint: the refused delete is undone, the transaction kept
+                conn.execute('DELETE FROM ingredient_category WHERE id = ?', (category_id,))
+        except sqlite3.IntegrityError as exc:
+            raise _in_use_error(conn, category_id, name) from exc
+
+
+def _move_contents(conn: sqlite3.Connection, category_id: str, name: str, move_to: str | None) -> None:
+    """Move a category's ingredients and direct subcategories to `move_to` (None: out of any category)."""
+    if move_to is not None:
+        if not _exists(conn, 'ingredient_category', move_to):
+            raise InvalidFieldError(('move_to',), f'no ingredient category with id {move_to}')
+        # Into itself or a subcategory would leave the moved children under the category being deleted, or under
+        # themselves: the same walk up as a move's cycle check.
+        if category_id in _ancestors_or_self(conn, move_to):
+            target = get_category(conn, move_to).name
+            raise CycleError(f'cannot move the contents of {name!r} into {target!r}, which is inside it')
+    conn.execute(
+        "UPDATE ingredient SET category_id = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') "
+        'WHERE category_id = ?',
+        (move_to, category_id),
+    )
+    conn.execute('UPDATE ingredient_category SET parent_id = ? WHERE parent_id = ?', (move_to, category_id))
+
+
+def _in_use_error(conn: sqlite3.Connection, category_id: str, name: str) -> InUseError:
+    """The refusal for deleting a category that ingredients or subcategories still point at, with their counts."""
+    ingredients, children = conn.execute(
+        'SELECT (SELECT count(*) FROM ingredient WHERE category_id = ?), '
+        '(SELECT count(*) FROM ingredient_category WHERE parent_id = ?)',
+        (category_id, category_id),
+    ).fetchone()
+    return InUseError(
+        f'category {name!r} still has {ingredients} ingredient(s) and {children} subcategory(ies); move them first'
+    )
 
 
 def _check_category(conn: sqlite3.Connection, category: IngredientCategory) -> None:
@@ -391,16 +425,21 @@ def _check_category(conn: sqlite3.Connection, category: IngredientCategory) -> N
         raise InvalidFieldError(('parent_id',), f'no ingredient category with id {category.parent_id}')
     # Walk up from the proposed parent: meeting this category means the parent is the category
     # itself or one of its descendants, and the hierarchy would loop.
-    ancestors = conn.execute(
-        'WITH RECURSIVE up(id, name, parent_id) AS ('
-        '  SELECT id, name, parent_id FROM ingredient_category WHERE id = ?'
-        '  UNION SELECT c.id, c.name, c.parent_id FROM ingredient_category c JOIN up ON c.id = up.parent_id'
-        ') SELECT id FROM up',
-        (category.parent_id,),
-    ).fetchall()
-    if any(row['id'] == category.id for row in ancestors):
+    if category.id in _ancestors_or_self(conn, category.parent_id):
         parent = get_category(conn, category.parent_id).name
         raise CycleError(f'category {category.name!r} cannot be placed under {parent!r}, which is inside it')
+
+
+def _ancestors_or_self(conn: sqlite3.Connection, category_id: str) -> set[str]:
+    """The ids of this category and every category above it."""
+    rows = conn.execute(
+        'WITH RECURSIVE up(id, parent_id) AS ('
+        '  SELECT id, parent_id FROM ingredient_category WHERE id = ?'
+        '  UNION SELECT c.id, c.parent_id FROM ingredient_category c JOIN up ON c.id = up.parent_id'
+        ') SELECT id FROM up',
+        (category_id,),
+    ).fetchall()
+    return {row['id'] for row in rows}
 
 
 # ---- shared ----

@@ -5,6 +5,7 @@ from dataclasses import replace
 from typing import Annotated
 
 from fastapi import APIRouter, Query, Response
+from fastapi.exceptions import RequestValidationError
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 from recipeasy.api.deps import Connection
@@ -18,7 +19,7 @@ from recipeasy.domain.catalogue import (
     Region,
     RegionKey,
 )
-from recipeasy.domain.errors import NotFoundError
+from recipeasy.domain.errors import InvalidFieldError, NotFoundError
 from recipeasy.domain.names import name_key
 from recipeasy.repositories import catalogue as repo
 
@@ -312,7 +313,34 @@ def update_category(conn: Connection, category_id: str, body: CategoryReplace) -
     tags=['ingredient categories'],
     responses=NOT_FOUND | CONFLICT,
 )
-def delete_category(conn: Connection, category_id: str) -> Response:
-    """Delete a category; 409 while ingredients or subcategories are in it."""
-    repo.delete_category(conn, category_id)
+def delete_category(
+    conn: Connection,
+    category_id: str,
+    move_contents: Annotated[
+        bool,
+        Query(
+            description='Move its ingredients and subcategories to `move_to` first, in the same transaction, '
+            'instead of refusing while it has any'
+        ),
+    ] = False,
+    move_to: Annotated[
+        Id | None,
+        Query(
+            description='With `move_contents`: the category they move to; leave it out to leave the ingredients '
+            'uncategorised and make the subcategories top level. Not this category, nor one inside it (409)'
+        ),
+    ] = None,
+) -> Response:
+    """Delete a category; 409 while ingredients or subcategories are in it, unless `move_contents` moves them."""
+    if move_to is not None and not move_contents:
+        raise _query_error('move_to', 'move_to needs move_contents')
+    try:
+        repo.delete_category(conn, category_id, move_contents=move_contents, move_to=move_to)
+    except InvalidFieldError as error:
+        raise _query_error('move_to', error.message) from None
     return Response(status_code=204)
+
+
+def _query_error(name: str, message: str) -> RequestValidationError:
+    """A 422 at a query parameter, shaped like FastAPI's own."""
+    return RequestValidationError([{'type': 'value_error', 'loc': ('query', name), 'msg': message}])

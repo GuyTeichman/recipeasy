@@ -2327,6 +2327,26 @@ export interface StepPhotoPatch {
 }
 
 /**
+ * The tag a merge keeps.
+ */
+export interface TagMergeIn {
+  /** The tag every use moves onto; not the merged tag itself */
+  into: string;
+}
+
+/**
+ * How many recipes and variants use a manual tag, so a delete can say what it takes the tag off.
+ */
+export interface TagUsageOut {
+  /** A lowercase uuid */
+  tag_id: string;
+  /** Recipes that carry it themselves */
+  recipes: number;
+  /** Variants whose patch adds or removes it (one this version cannot read is left out) */
+  variants: number;
+}
+
+/**
  * Typed or pasted text to import.
  */
 export interface TextImportIn {
@@ -2561,6 +2581,13 @@ export type Health200 = { [key: string]: string };
 export type LookupIngredientParams = {
   /** A name or alias */
   name: string;
+};
+
+export type DeleteCategoryParams = {
+  /** Move its ingredients and subcategories to `move_to` first, in the same transaction, instead of refusing while it has any */
+  move_contents?: boolean;
+  /** With `move_contents`: the category they move to; leave it out to leave the ingredients uncategorised and make the subcategories top level. Not this category, nor one inside it (409) */
+  move_to?: string | null;
 };
 
 export type ReadQuantityTextParams = {

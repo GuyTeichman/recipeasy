@@ -5,6 +5,7 @@ import { DraftEditPage } from './drafts/DraftEditPage';
 import { DraftsPage } from './drafts/DraftsPage';
 import { Layout } from './Layout';
 import { OfflineLock } from './offline/OfflineParts';
+import { CategoriesTagsPage } from './pages/CategoriesTagsPage';
 import { CombinedShoppingListPage } from './pages/CombinedShoppingListPage';
 import { ImportReviewPage } from './pages/ImportReviewPage';
 import { ImportStartPage } from './pages/ImportStartPage';
@@ -49,6 +50,7 @@ export const routes: RouteObject[] = [
       { path: 'ingredients', element: <IngredientListPage /> },
       { path: 'ingredients/new', element: editor(<NewIngredientPage />) },
       { path: 'ingredients/:ingredientId', element: editor(<EditIngredientPage />) },
+      { path: 'categories-and-tags', element: editor(<CategoriesTagsPage />) },
       { path: 'imports', element: editor(<ImportStartPage />) },
       { path: 'imports/:importId', element: editor(<ImportReviewPage />) },
       { path: 'drafts', element: <DraftsPage /> },

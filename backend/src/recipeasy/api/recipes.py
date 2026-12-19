@@ -32,6 +32,7 @@ from recipeasy.domain.scaling import (
 )
 from recipeasy.repositories import recipes as repo
 from recipeasy.repositories import resolution as resolution_repo
+from recipeasy.repositories import tags as tags_repo
 
 router = APIRouter(prefix='/api', tags=['recipes'])
 
@@ -753,6 +754,61 @@ def ensure_tag(conn: Connection, body: TagIn) -> TagOut:
     """
     tag = repo.ensure_tag(conn, body.name.strip(), body.kind)
     return TagOut(id=tag.id, name=tag.name, kind=tag.kind)
+
+
+class TagMergeIn(BaseModel):
+    """The tag a merge keeps."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    into: Id = Field(description='The tag every use moves onto; not the merged tag itself')
+
+
+class TagUsageOut(BaseModel):
+    """How many recipes and variants use a manual tag, so a delete can say what it takes the tag off."""
+
+    tag_id: Id
+    recipes: int = Field(description='Recipes that carry it themselves')
+    variants: int = Field(
+        description='Variants whose patch adds or removes it (one this version cannot read is left out)'
+    )
+
+
+@router.get('/tags/usage', tags=['tags'])
+def list_tag_usage(conn: Connection) -> list[TagUsageOut]:
+    """How many recipes and variants use each stored manual tag, in the order `GET /api/tags` lists them."""
+    return [TagUsageOut(tag_id=u.tag_id, recipes=u.recipes, variants=u.variants) for u in tags_repo.usage(conn)]
+
+
+@router.put('/tags/{tag_id}', tags=['tags'], responses=NOT_FOUND | CONFLICT)
+def update_tag(conn: Connection, tag_id: str, body: TagIn) -> TagOut:
+    """Rename a manual tag or change its kind, keeping its id; 409 if another tag has the name (merge them instead).
+
+    Every recipe and variant carrying it, and search, show the new name at once.
+    """
+    tag = tags_repo.update_tag(conn, Tag(tag_id, body.name.strip(), body.kind))
+    return TagOut(id=tag.id, name=tag.name, kind=tag.kind)
+
+
+@router.post('/tags/{tag_id}/merge', tags=['tags'], responses=NOT_FOUND | CONFLICT)
+def merge_tag(conn: Connection, tag_id: str, body: TagMergeIn) -> TagOut:
+    """Merge a manual tag into another: every recipe and variant using it uses `into` instead, and it is deleted.
+
+    One transaction. Returns the kept tag. 422 at `into` if it is this tag or no tag; 409 if a variant this version
+    cannot read may use the tag.
+    """
+    tag = tags_repo.merge_tag(conn, tag_id, body.into)
+    return TagOut(id=tag.id, name=tag.name, kind=tag.kind)
+
+
+@router.delete('/tags/{tag_id}', status_code=204, tags=['tags'], responses=NOT_FOUND | CONFLICT)
+def delete_tag(conn: Connection, tag_id: str) -> Response:
+    """Delete a manual tag, in use or not: it comes off every recipe, and out of every variant's patch.
+
+    409 if a variant this version cannot read may use it. Ask first: `GET /api/tags/usage` says how many use it.
+    """
+    tags_repo.delete_tag(conn, tag_id)
+    return Response(status_code=204)
 
 
 @router.get('/recipes')

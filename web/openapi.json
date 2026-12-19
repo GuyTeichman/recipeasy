@@ -540,7 +540,7 @@
           "ingredient categories"
         ],
         "summary": "Delete Category",
-        "description": "Delete a category; 409 while ingredients or subcategories are in it.",
+        "description": "Delete a category; 409 while ingredients or subcategories are in it, unless `move_contents` moves them.",
         "operationId": "delete_category",
         "parameters": [
           {
@@ -551,6 +551,37 @@
               "type": "string",
               "title": "Category Id"
             }
+          },
+          {
+            "name": "move_contents",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Move its ingredients and subcategories to `move_to` first, in the same transaction, instead of refusing while it has any",
+              "default": false,
+              "title": "Move Contents"
+            },
+            "description": "Move its ingredients and subcategories to `move_to` first, in the same transaction, instead of refusing while it has any"
+          },
+          {
+            "name": "move_to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "description": "A lowercase uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "With `move_contents`: the category they move to; leave it out to leave the ingredients uncategorised and make the subcategories top level. Not this category, nor one inside it (409)",
+              "title": "Move To"
+            },
+            "description": "With `move_contents`: the category they move to; leave it out to leave the ingredients uncategorised and make the subcategories top level. Not this category, nor one inside it (409)"
           }
         ],
         "responses": {
@@ -699,6 +730,236 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TagOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tags/usage": {
+      "get": {
+        "tags": [
+          "recipes",
+          "tags"
+        ],
+        "summary": "List Tag Usage",
+        "description": "How many recipes and variants use each stored manual tag, in the order `GET /api/tags` lists them.",
+        "operationId": "list_tag_usage",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TagUsageOut"
+                  },
+                  "type": "array",
+                  "title": "Response List Tag Usage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tags/{tag_id}": {
+      "put": {
+        "tags": [
+          "recipes",
+          "tags"
+        ],
+        "summary": "Update Tag",
+        "description": "Rename a manual tag or change its kind, keeping its id; 409 if another tag has the name (merge them instead).\n\nEvery recipe and variant carrying it, and search, show the new name at once.",
+        "operationId": "update_tag",
+        "parameters": [
+          {
+            "name": "tag_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Tag Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TagIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Name taken, entity in use, a cycle, or a stored row this version cannot read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "recipes",
+          "tags"
+        ],
+        "summary": "Delete Tag",
+        "description": "Delete a manual tag, in use or not: it comes off every recipe, and out of every variant's patch.\n\n409 if a variant this version cannot read may use it. Ask first: `GET /api/tags/usage` says how many use it.",
+        "operationId": "delete_tag",
+        "parameters": [
+          {
+            "name": "tag_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Tag Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Name taken, entity in use, a cycle, or a stored row this version cannot read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tags/{tag_id}/merge": {
+      "post": {
+        "tags": [
+          "recipes",
+          "tags"
+        ],
+        "summary": "Merge Tag",
+        "description": "Merge a manual tag into another: every recipe and variant using it uses `into` instead, and it is deleted.\n\nOne transaction. Returns the kept tag. 422 at `into` if it is this tag or no tag; 409 if a variant this version\ncannot read may use the tag.",
+        "operationId": "merge_tag",
+        "parameters": [
+          {
+            "name": "tag_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Tag Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TagMergeIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Name taken, entity in use, a cycle, or a stored row this version cannot read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
                 }
               }
             }
@@ -11422,6 +11683,22 @@
         "title": "TagIn",
         "description": "A manual tag, found by name (compared by name key) or created if new."
       },
+      "TagMergeIn": {
+        "properties": {
+          "into": {
+            "type": "string",
+            "title": "Into",
+            "description": "The tag every use moves onto; not the merged tag itself"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "into"
+        ],
+        "title": "TagMergeIn",
+        "description": "The tag a merge keeps."
+      },
       "TagOut": {
         "properties": {
           "name": {
@@ -11453,6 +11730,33 @@
         ],
         "title": "TagOut",
         "description": "A stored manual tag."
+      },
+      "TagUsageOut": {
+        "properties": {
+          "tag_id": {
+            "type": "string",
+            "title": "Tag Id",
+            "description": "A lowercase uuid"
+          },
+          "recipes": {
+            "type": "integer",
+            "title": "Recipes",
+            "description": "Recipes that carry it themselves"
+          },
+          "variants": {
+            "type": "integer",
+            "title": "Variants",
+            "description": "Variants whose patch adds or removes it (one this version cannot read is left out)"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tag_id",
+          "recipes",
+          "variants"
+        ],
+        "title": "TagUsageOut",
+        "description": "How many recipes and variants use a manual tag, so a delete can say what it takes the tag off."
       },
       "TextImportIn": {
         "properties": {
