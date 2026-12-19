@@ -943,6 +943,14 @@ export interface HTTPValidationError {
 }
 
 /**
+ * A 409 for a create under an id that is already stored.
+ */
+export interface IdTakenOut {
+  detail: string;
+  code: 'id_taken';
+}
+
+/**
  * What an import stored.
  */
 export interface ImportCountsOut {
@@ -1502,9 +1510,10 @@ export interface QuantityReadingOut {
 /**
  * Where the recipe's text comes from, which says what its item sizes mean (a US large egg is 50 g, an EU one 60 g): 'us', or 'eu' (EU and UK). Null when unknown: counted items whose weight depends on it then have no grams
  */
-export type RecipeInRegion = (typeof RecipeInRegion)[keyof typeof RecipeInRegion] | null;
+export type RecipeCreateRegion =
+  (typeof RecipeCreateRegion)[keyof typeof RecipeCreateRegion] | null;
 
-export const RecipeInRegion = {
+export const RecipeCreateRegion = {
   us: 'us',
   eu: 'eu',
 } as const;
@@ -1555,6 +1564,51 @@ export interface TagIn {
   name: string;
   kind: TagInKind;
 }
+
+/**
+ * A new recipe (POST), optionally under an id the client minted.
+ */
+export interface RecipeCreate {
+  title: string;
+  description?: string | null;
+  yield_quantity?: number | null;
+  /** Free text: g, kg, cookies, slices… */
+  yield_unit?: string | null;
+  yield_label?: string | null;
+  work_time_s?: number | null;
+  /** At least `work_time_s` */
+  total_time_s?: number | null;
+  complexity?: number | null;
+  /** Free text, e.g. "23 cm round" */
+  tin_size?: string | null;
+  /** How many it serves; alone it is one number ("Serves 8"), with `servings_high` a range */
+  servings_low?: number | null;
+  /** The high end of a range ("Serves 8-10"); needs `servings_low`, and is at least it */
+  servings_high?: number | null;
+  /** What the whole recipe weighs, in grams. A weight of this recipe asked for by another recipe's line is taken against it when the yield is not a weight ("400 g" of a sponge yielding "2 layers") */
+  measured_weight_g?: number | null;
+  source?: string | null;
+  notes?: string | null;
+  /** Where the recipe's text comes from, which says what its item sizes mean (a US large egg is 50 g, an EU one 60 g): 'us', or 'eu' (EU and UK). Null when unknown: counted items whose weight depends on it then have no grams */
+  region?: RecipeCreateRegion;
+  /** True when the app inferred `region` from the recipe; false when the cook set it. Sent true with a null `region`, it asks the app to infer it on save from the lines' units and the steps' oven temperatures (cups, °F: US; grams, millilitres, °C: EU/UK); it stays null, still marked inferred, when they disagree or say nothing. A region sent with it is stored as sent */
+  region_inferred?: boolean;
+  lines?: LineIn[];
+  steps?: StepIn[];
+  tags?: TagIn[];
+  /** An id the client minted for it, a lowercase uuid4: a device saves a recipe away from the server under it, so retrying a create whose answer was lost is refused (409 `id_taken`), never stored twice. Omitted, the server mints one */
+  id?: string | null;
+}
+
+/**
+ * Where the recipe's text comes from, which says what its item sizes mean (a US large egg is 50 g, an EU one 60 g): 'us', or 'eu' (EU and UK). Null when unknown: counted items whose weight depends on it then have no grams
+ */
+export type RecipeInRegion = (typeof RecipeInRegion)[keyof typeof RecipeInRegion] | null;
+
+export const RecipeInRegion = {
+  us: 'us',
+  eu: 'eu',
+} as const;
 
 /**
  * A new recipe. A yield is a quantity with a unit, or a label, or neither.
@@ -1692,6 +1746,8 @@ export interface RecipeOut {
   updated_at: string;
   source: string | null;
   notes: string | null;
+  /** Which state of the recipe this is: 1 when created, one more with each write to the recipe's own data (a save, its region, its photo, a step photo added, changed or removed). Not changed by edits elsewhere, such as an ingredient or a sub-recipe. Send it back as `expected_revision` to save only if nothing changed meanwhile */
+  revision: number;
   lines: LineOut[];
   steps: StepOut[];
   /** What saving allowed but a cook should check: portion_overused, on a line or a step whose portions in the method add up to more than the whole */
@@ -1770,6 +1826,8 @@ export interface RecipeReplace {
   lines: LineReplace[];
   steps: StepReplace[];
   tags: TagIn[];
+  /** Write only if the recipe is still at this revision; otherwise 409 `revision_changed`, with the recipe as it is now, and nothing is written. Omitted, the write is unconditional */
+  expected_revision?: number | null;
 }
 
 /**
@@ -2060,6 +2118,16 @@ export interface RescaleLine {
    * @maximum 1000
    */
   factor: number;
+}
+
+/**
+ * A 409 for a write that expected a revision the recipe no longer has: the recipe as it is now.
+ */
+export interface RevisionChangedOut {
+  detail: string;
+  code: 'revision_changed';
+  /** The recipe as stored now, with its revision; nothing was written */
+  current: RecipeOut;
 }
 
 /**
@@ -2511,6 +2579,36 @@ export type GetScaledRecipeParams = {
    * @maximum 1000
    */
   factor: number;
+};
+
+export type SetRecipeRegionParams = {
+  /** Write only if the recipe is still at this revision; otherwise 409 `revision_changed`, with the recipe as it is now, and nothing is written. Omitted, the write is unconditional */
+  expected_revision?: number | null;
+};
+
+export type PutRecipePhotoParams = {
+  /** Write only if the recipe is still at this revision; otherwise 409 `revision_changed`, with the recipe as it is now, and nothing is written. Omitted, the write is unconditional */
+  expected_revision?: number | null;
+};
+
+export type DeleteRecipePhotoParams = {
+  /** Write only if the recipe is still at this revision; otherwise 409 `revision_changed`, with the recipe as it is now, and nothing is written. Omitted, the write is unconditional */
+  expected_revision?: number | null;
+};
+
+export type AddStepPhotoParams = {
+  /** Write only if the recipe is still at this revision; otherwise 409 `revision_changed`, with the recipe as it is now, and nothing is written. Omitted, the write is unconditional */
+  expected_revision?: number | null;
+};
+
+export type UpdateStepPhotoParams = {
+  /** Write only if the recipe is still at this revision; otherwise 409 `revision_changed`, with the recipe as it is now, and nothing is written. Omitted, the write is unconditional */
+  expected_revision?: number | null;
+};
+
+export type DeleteStepPhotoParams = {
+  /** Write only if the recipe is still at this revision; otherwise 409 `revision_changed`, with the recipe as it is now, and nothing is written. Omitted, the write is unconditional */
+  expected_revision?: number | null;
 };
 
 export type ViewRecipeParams = {

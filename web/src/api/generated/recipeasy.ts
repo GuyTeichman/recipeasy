@@ -21,6 +21,7 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  AddStepPhotoParams,
   BackupStatusOut,
   BodyAddStepPhoto,
   BodyCreateImportFromFile,
@@ -31,6 +32,8 @@ import type {
   CategoryReplace,
   CombinedShoppingListIn,
   CombinedShoppingListView,
+  DeleteRecipePhotoParams,
+  DeleteStepPhotoParams,
   DerivedTagGuideOut,
   Draft,
   ErrorMessage,
@@ -39,6 +42,7 @@ import type {
   GetVariantShoppingListParams,
   HTTPValidationError,
   Health200,
+  IdTakenOut,
   ImportCountsOut,
   ImportJobOut,
   ImportSummaryOut,
@@ -48,23 +52,28 @@ import type {
   KitchenRegionSetting,
   KitniyotSetting,
   LookupIngredientParams,
+  PutRecipePhotoParams,
   QuantityReadingOut,
   ReadQuantityTextParams,
+  RecipeCreate,
   RecipeIn,
   RecipeOut,
   RecipeReplace,
   RecipeSummaryOut,
   RecipeView,
   RegionIn,
+  RevisionChangedOut,
   ScaledRecipeOut,
   SearchHitOut,
   SearchRecipesParams,
+  SetRecipeRegionParams,
   ShoppingListView,
   StepPhotoPatch,
   TagIn,
   TagOut,
   TextImportIn,
   UnitOut,
+  UpdateStepPhotoParams,
   UrlImportIn,
   VariantIn,
   VariantOut,
@@ -2315,17 +2324,19 @@ export const getCreateRecipeUrl = () => {
 
 /**
  * Add a recipe; lines and steps get new ids, and each line's normalised quantity is computed.
+ *
+ * The recipe takes the `id` the client proposed, if any; 409 `id_taken` if a recipe already has it.
  * @summary Create Recipe
  */
 export const createRecipe = async (
-  recipeIn: RecipeIn,
+  recipeCreate: RecipeCreate,
   options?: RequestInit,
 ): Promise<RecipeOut> => {
   const res = await fetch(getCreateRecipeUrl(), {
     ...options,
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(recipeIn),
+    body: JSON.stringify(recipeCreate),
   });
 
   const body = [204, 205, 304].includes(res.status) ? null : await res.text();
@@ -2346,7 +2357,7 @@ export const createRecipe = async (
 export const getCreateRecipeMutationKey = () => ['createRecipe'] as const;
 
 export const getCreateRecipeMutationOptions = <
-  TError = globalThis.Error & { info?: HTTPValidationError; status?: number },
+  TError = globalThis.Error & { info?: IdTakenOut | HTTPValidationError; status?: number },
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -2382,19 +2393,21 @@ export const getCreateRecipeMutationOptions = <
 };
 
 export type CreateRecipeMutationResult = NonNullable<Awaited<ReturnType<typeof createRecipe>>>;
-export type CreateRecipeMutationBody = RecipeIn;
+export type CreateRecipeMutationBody = RecipeCreate;
 export type CreateRecipeMutationError = globalThis.Error & {
-  info?: HTTPValidationError;
+  info?: IdTakenOut | HTTPValidationError;
   status?: number;
 };
-export type CreateRecipeMutationVariables = { data: RecipeIn };
+export type CreateRecipeMutationVariables = { data: RecipeCreate };
 
 /**
  * Add a recipe; lines and steps get new ids, and each line's normalised quantity is computed.
+ *
+ * The recipe takes the `id` the client proposed, if any; 409 `id_taken` if a recipe already has it.
  * @summary Create Recipe
  */
 export const useCreateRecipe = <
-  TError = globalThis.Error & { info?: HTTPValidationError; status?: number },
+  TError = globalThis.Error & { info?: IdTakenOut | HTTPValidationError; status?: number },
   TContext = unknown,
 >(
   options?: {
@@ -2588,7 +2601,8 @@ export const getUpdateRecipeUrl = (recipeId: string) => {
  * Replace a recipe with the full body. A step kept by its id keeps its photos; a step left out loses them.
  *
  * 409 if a sub-recipe would make it contain itself, or if another recipe takes an amount of it that
- * its new yield cannot be converted to.
+ * its new yield cannot be converted to. With `expected_revision`, 409 `revision_changed` if the recipe was
+ * saved since: checked once the body has its schema's shape (types, fields), before any other check of it.
  * @summary Update Recipe
  */
 export const updateRecipe = async (
@@ -2621,7 +2635,10 @@ export const updateRecipe = async (
 export const getUpdateRecipeMutationKey = () => ['updateRecipe'] as const;
 
 export const getUpdateRecipeMutationOptions = <
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = globalThis.Error & {
+    info?: ErrorMessage | RevisionChangedOut | HTTPValidationError;
+    status?: number;
+  },
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -2659,7 +2676,7 @@ export const getUpdateRecipeMutationOptions = <
 export type UpdateRecipeMutationResult = NonNullable<Awaited<ReturnType<typeof updateRecipe>>>;
 export type UpdateRecipeMutationBody = RecipeReplace;
 export type UpdateRecipeMutationError = globalThis.Error & {
-  info?: ErrorMessage | HTTPValidationError;
+  info?: ErrorMessage | RevisionChangedOut | HTTPValidationError;
   status?: number;
 };
 export type UpdateRecipeMutationVariables = { recipeId: string; data: RecipeReplace };
@@ -2668,11 +2685,15 @@ export type UpdateRecipeMutationVariables = { recipeId: string; data: RecipeRepl
  * Replace a recipe with the full body. A step kept by its id keeps its photos; a step left out loses them.
  *
  * 409 if a sub-recipe would make it contain itself, or if another recipe takes an amount of it that
- * its new yield cannot be converted to.
+ * its new yield cannot be converted to. With `expected_revision`, 409 `revision_changed` if the recipe was
+ * saved since: checked once the body has its schema's shape (types, fields), before any other check of it.
  * @summary Update Recipe
  */
 export const useUpdateRecipe = <
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = globalThis.Error & {
+    info?: ErrorMessage | RevisionChangedOut | HTTPValidationError;
+    status?: number;
+  },
   TContext = unknown,
 >(
   options?: {
@@ -3001,8 +3022,20 @@ export function useGetScaledRecipe<
   return withQueryKey(query, queryOptions.queryKey);
 }
 
-export const getSetRecipeRegionUrl = (recipeId: string) => {
-  return `/api/recipes/${recipeId}/region`;
+export const getSetRecipeRegionUrl = (recipeId: string, params?: SetRecipeRegionParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/recipes/${recipeId}/region?${stringifiedParams}`
+    : `/api/recipes/${recipeId}/region`;
 };
 
 /**
@@ -3014,9 +3047,10 @@ export const getSetRecipeRegionUrl = (recipeId: string) => {
 export const setRecipeRegion = async (
   recipeId: string,
   regionIn: RegionIn,
+  params?: SetRecipeRegionParams,
   options?: RequestInit,
 ): Promise<RecipeOut> => {
-  const res = await fetch(getSetRecipeRegionUrl(recipeId), {
+  const res = await fetch(getSetRecipeRegionUrl(recipeId, params), {
     ...options,
     method: 'PUT',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
@@ -3041,7 +3075,10 @@ export const setRecipeRegion = async (
 export const getSetRecipeRegionMutationKey = () => ['setRecipeRegion'] as const;
 
 export const getSetRecipeRegionMutationOptions = <
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = globalThis.Error & {
+    info?: ErrorMessage | RevisionChangedOut | HTTPValidationError;
+    status?: number;
+  },
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -3068,9 +3105,9 @@ export const getSetRecipeRegionMutationOptions = <
     Awaited<ReturnType<typeof setRecipeRegion>>,
     SetRecipeRegionMutationVariables
   > = (props) => {
-    const { recipeId, data } = props ?? {};
+    const { recipeId, data, params } = props ?? {};
 
-    return setRecipeRegion(recipeId, data, fetchOptions);
+    return setRecipeRegion(recipeId, data, params, fetchOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -3081,10 +3118,14 @@ export type SetRecipeRegionMutationResult = NonNullable<
 >;
 export type SetRecipeRegionMutationBody = RegionIn;
 export type SetRecipeRegionMutationError = globalThis.Error & {
-  info?: ErrorMessage | HTTPValidationError;
+  info?: ErrorMessage | RevisionChangedOut | HTTPValidationError;
   status?: number;
 };
-export type SetRecipeRegionMutationVariables = { recipeId: string; data: RegionIn };
+export type SetRecipeRegionMutationVariables = {
+  recipeId: string;
+  data: RegionIn;
+  params?: SetRecipeRegionParams;
+};
 
 /**
  * Set a recipe's region by hand (`region_inferred` false), and weigh its counted items in it again.
@@ -3093,7 +3134,10 @@ export type SetRecipeRegionMutationVariables = { recipeId: string; data: RegionI
  * @summary Set Recipe Region
  */
 export const useSetRecipeRegion = <
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = globalThis.Error & {
+    info?: ErrorMessage | RevisionChangedOut | HTTPValidationError;
+    status?: number;
+  },
   TContext = unknown,
 >(
   options?: {
@@ -3115,8 +3159,20 @@ export const useSetRecipeRegion = <
   return useMutation(getSetRecipeRegionMutationOptions(options), queryClient);
 };
 
-export const getPutRecipePhotoUrl = (recipeId: string) => {
-  return `/api/recipes/${recipeId}/photo`;
+export const getPutRecipePhotoUrl = (recipeId: string, params?: PutRecipePhotoParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/recipes/${recipeId}/photo?${stringifiedParams}`
+    : `/api/recipes/${recipeId}/photo`;
 };
 
 /**
@@ -3130,12 +3186,13 @@ export const getPutRecipePhotoUrl = (recipeId: string) => {
 export const putRecipePhoto = async (
   recipeId: string,
   bodyPutRecipePhoto: BodyPutRecipePhoto,
+  params?: PutRecipePhotoParams,
   options?: RequestInit,
 ): Promise<RecipeOut> => {
   const formData = new FormData();
   formData.append(`file`, bodyPutRecipePhoto.file);
 
-  const res = await fetch(getPutRecipePhotoUrl(recipeId), {
+  const res = await fetch(getPutRecipePhotoUrl(recipeId, params), {
     ...options,
     method: 'PUT',
     body: formData,
@@ -3159,7 +3216,10 @@ export const putRecipePhoto = async (
 export const getPutRecipePhotoMutationKey = () => ['putRecipePhoto'] as const;
 
 export const getPutRecipePhotoMutationOptions = <
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = globalThis.Error & {
+    info?: ErrorMessage | RevisionChangedOut | HTTPValidationError;
+    status?: number;
+  },
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -3186,9 +3246,9 @@ export const getPutRecipePhotoMutationOptions = <
     Awaited<ReturnType<typeof putRecipePhoto>>,
     PutRecipePhotoMutationVariables
   > = (props) => {
-    const { recipeId, data } = props ?? {};
+    const { recipeId, data, params } = props ?? {};
 
-    return putRecipePhoto(recipeId, data, fetchOptions);
+    return putRecipePhoto(recipeId, data, params, fetchOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -3197,10 +3257,14 @@ export const getPutRecipePhotoMutationOptions = <
 export type PutRecipePhotoMutationResult = NonNullable<Awaited<ReturnType<typeof putRecipePhoto>>>;
 export type PutRecipePhotoMutationBody = BodyPutRecipePhoto;
 export type PutRecipePhotoMutationError = globalThis.Error & {
-  info?: ErrorMessage | HTTPValidationError;
+  info?: ErrorMessage | RevisionChangedOut | HTTPValidationError;
   status?: number;
 };
-export type PutRecipePhotoMutationVariables = { recipeId: string; data: BodyPutRecipePhoto };
+export type PutRecipePhotoMutationVariables = {
+  recipeId: string;
+  data: BodyPutRecipePhoto;
+  params?: PutRecipePhotoParams;
+};
 
 /**
  * Upload or replace a recipe's photo.
@@ -3211,7 +3275,10 @@ export type PutRecipePhotoMutationVariables = { recipeId: string; data: BodyPutR
  * @summary Put Recipe Photo
  */
 export const usePutRecipePhoto = <
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = globalThis.Error & {
+    info?: ErrorMessage | RevisionChangedOut | HTTPValidationError;
+    status?: number;
+  },
   TContext = unknown,
 >(
   options?: {
@@ -3399,16 +3466,32 @@ export function useGetRecipePhoto<
   return withQueryKey(query, queryOptions.queryKey);
 }
 
-export const getDeleteRecipePhotoUrl = (recipeId: string) => {
-  return `/api/recipes/${recipeId}/photo`;
+export const getDeleteRecipePhotoUrl = (recipeId: string, params?: DeleteRecipePhotoParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/recipes/${recipeId}/photo?${stringifiedParams}`
+    : `/api/recipes/${recipeId}/photo`;
 };
 
 /**
- * Remove a recipe's photo; 204 also when it had none.
+ * Remove a recipe's photo; 204 also when it had none, which writes nothing (the revision stays).
  * @summary Delete Recipe Photo
  */
-export const deleteRecipePhoto = async (recipeId: string, options?: RequestInit): Promise<void> => {
-  const res = await fetch(getDeleteRecipePhotoUrl(recipeId), {
+export const deleteRecipePhoto = async (
+  recipeId: string,
+  params?: DeleteRecipePhotoParams,
+  options?: RequestInit,
+): Promise<void> => {
+  const res = await fetch(getDeleteRecipePhotoUrl(recipeId, params), {
     ...options,
     method: 'DELETE',
   });
@@ -3431,7 +3514,10 @@ export const deleteRecipePhoto = async (recipeId: string, options?: RequestInit)
 export const getDeleteRecipePhotoMutationKey = () => ['deleteRecipePhoto'] as const;
 
 export const getDeleteRecipePhotoMutationOptions = <
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = globalThis.Error & {
+    info?: ErrorMessage | RevisionChangedOut | HTTPValidationError;
+    status?: number;
+  },
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -3458,9 +3544,9 @@ export const getDeleteRecipePhotoMutationOptions = <
     Awaited<ReturnType<typeof deleteRecipePhoto>>,
     DeleteRecipePhotoMutationVariables
   > = (props) => {
-    const { recipeId } = props ?? {};
+    const { recipeId, params } = props ?? {};
 
-    return deleteRecipePhoto(recipeId, fetchOptions);
+    return deleteRecipePhoto(recipeId, params, fetchOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -3471,17 +3557,23 @@ export type DeleteRecipePhotoMutationResult = NonNullable<
 >;
 
 export type DeleteRecipePhotoMutationError = globalThis.Error & {
-  info?: ErrorMessage | HTTPValidationError;
+  info?: ErrorMessage | RevisionChangedOut | HTTPValidationError;
   status?: number;
 };
-export type DeleteRecipePhotoMutationVariables = { recipeId: string };
+export type DeleteRecipePhotoMutationVariables = {
+  recipeId: string;
+  params?: DeleteRecipePhotoParams;
+};
 
 /**
- * Remove a recipe's photo; 204 also when it had none.
+ * Remove a recipe's photo; 204 also when it had none, which writes nothing (the revision stays).
  * @summary Delete Recipe Photo
  */
 export const useDeleteRecipePhoto = <
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = globalThis.Error & {
+    info?: ErrorMessage | RevisionChangedOut | HTTPValidationError;
+    status?: number;
+  },
   TContext = unknown,
 >(
   options?: {
@@ -3503,8 +3595,24 @@ export const useDeleteRecipePhoto = <
   return useMutation(getDeleteRecipePhotoMutationOptions(options), queryClient);
 };
 
-export const getAddStepPhotoUrl = (recipeId: string, stepId: string) => {
-  return `/api/recipes/${recipeId}/steps/${stepId}/photos`;
+export const getAddStepPhotoUrl = (
+  recipeId: string,
+  stepId: string,
+  params?: AddStepPhotoParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/recipes/${recipeId}/steps/${stepId}/photos?${stringifiedParams}`
+    : `/api/recipes/${recipeId}/steps/${stepId}/photos`;
 };
 
 /**
@@ -3518,6 +3626,7 @@ export const addStepPhoto = async (
   recipeId: string,
   stepId: string,
   bodyAddStepPhoto: BodyAddStepPhoto,
+  params?: AddStepPhotoParams,
   options?: RequestInit,
 ): Promise<RecipeOut> => {
   const formData = new FormData();
@@ -3526,7 +3635,7 @@ export const addStepPhoto = async (
     formData.append(`caption`, bodyAddStepPhoto.caption);
   }
 
-  const res = await fetch(getAddStepPhotoUrl(recipeId, stepId), {
+  const res = await fetch(getAddStepPhotoUrl(recipeId, stepId, params), {
     ...options,
     method: 'POST',
     body: formData,
@@ -3550,7 +3659,10 @@ export const addStepPhoto = async (
 export const getAddStepPhotoMutationKey = () => ['addStepPhoto'] as const;
 
 export const getAddStepPhotoMutationOptions = <
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = globalThis.Error & {
+    info?: ErrorMessage | RevisionChangedOut | HTTPValidationError;
+    status?: number;
+  },
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -3577,9 +3689,9 @@ export const getAddStepPhotoMutationOptions = <
     Awaited<ReturnType<typeof addStepPhoto>>,
     AddStepPhotoMutationVariables
   > = (props) => {
-    const { recipeId, stepId, data } = props ?? {};
+    const { recipeId, stepId, data, params } = props ?? {};
 
-    return addStepPhoto(recipeId, stepId, data, fetchOptions);
+    return addStepPhoto(recipeId, stepId, data, params, fetchOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -3588,13 +3700,14 @@ export const getAddStepPhotoMutationOptions = <
 export type AddStepPhotoMutationResult = NonNullable<Awaited<ReturnType<typeof addStepPhoto>>>;
 export type AddStepPhotoMutationBody = BodyAddStepPhoto;
 export type AddStepPhotoMutationError = globalThis.Error & {
-  info?: ErrorMessage | HTTPValidationError;
+  info?: ErrorMessage | RevisionChangedOut | HTTPValidationError;
   status?: number;
 };
 export type AddStepPhotoMutationVariables = {
   recipeId: string;
   stepId: string;
   data: BodyAddStepPhoto;
+  params?: AddStepPhotoParams;
 };
 
 /**
@@ -3605,7 +3718,10 @@ export type AddStepPhotoMutationVariables = {
  * @summary Add Step Photo
  */
 export const useAddStepPhoto = <
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = globalThis.Error & {
+    info?: ErrorMessage | RevisionChangedOut | HTTPValidationError;
+    status?: number;
+  },
   TContext = unknown,
 >(
   options?: {
@@ -3814,8 +3930,25 @@ export function useGetStepPhoto<
   return withQueryKey(query, queryOptions.queryKey);
 }
 
-export const getUpdateStepPhotoUrl = (recipeId: string, stepId: string, photoId: string) => {
-  return `/api/recipes/${recipeId}/steps/${stepId}/photos/${photoId}`;
+export const getUpdateStepPhotoUrl = (
+  recipeId: string,
+  stepId: string,
+  photoId: string,
+  params?: UpdateStepPhotoParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/recipes/${recipeId}/steps/${stepId}/photos/${photoId}?${stringifiedParams}`
+    : `/api/recipes/${recipeId}/steps/${stepId}/photos/${photoId}`;
 };
 
 /**
@@ -3829,9 +3962,10 @@ export const updateStepPhoto = async (
   stepId: string,
   photoId: string,
   stepPhotoPatch: StepPhotoPatch,
+  params?: UpdateStepPhotoParams,
   options?: RequestInit,
 ): Promise<RecipeOut> => {
-  const res = await fetch(getUpdateStepPhotoUrl(recipeId, stepId, photoId), {
+  const res = await fetch(getUpdateStepPhotoUrl(recipeId, stepId, photoId, params), {
     ...options,
     method: 'PATCH',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
@@ -3856,7 +3990,10 @@ export const updateStepPhoto = async (
 export const getUpdateStepPhotoMutationKey = () => ['updateStepPhoto'] as const;
 
 export const getUpdateStepPhotoMutationOptions = <
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = globalThis.Error & {
+    info?: ErrorMessage | RevisionChangedOut | HTTPValidationError;
+    status?: number;
+  },
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -3883,9 +4020,9 @@ export const getUpdateStepPhotoMutationOptions = <
     Awaited<ReturnType<typeof updateStepPhoto>>,
     UpdateStepPhotoMutationVariables
   > = (props) => {
-    const { recipeId, stepId, photoId, data } = props ?? {};
+    const { recipeId, stepId, photoId, data, params } = props ?? {};
 
-    return updateStepPhoto(recipeId, stepId, photoId, data, fetchOptions);
+    return updateStepPhoto(recipeId, stepId, photoId, data, params, fetchOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -3896,7 +4033,7 @@ export type UpdateStepPhotoMutationResult = NonNullable<
 >;
 export type UpdateStepPhotoMutationBody = StepPhotoPatch;
 export type UpdateStepPhotoMutationError = globalThis.Error & {
-  info?: ErrorMessage | HTTPValidationError;
+  info?: ErrorMessage | RevisionChangedOut | HTTPValidationError;
   status?: number;
 };
 export type UpdateStepPhotoMutationVariables = {
@@ -3904,6 +4041,7 @@ export type UpdateStepPhotoMutationVariables = {
   stepId: string;
   photoId: string;
   data: StepPhotoPatch;
+  params?: UpdateStepPhotoParams;
 };
 
 /**
@@ -3913,7 +4051,10 @@ export type UpdateStepPhotoMutationVariables = {
  * @summary Update Step Photo
  */
 export const useUpdateStepPhoto = <
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = globalThis.Error & {
+    info?: ErrorMessage | RevisionChangedOut | HTTPValidationError;
+    status?: number;
+  },
   TContext = unknown,
 >(
   options?: {
@@ -3935,8 +4076,25 @@ export const useUpdateStepPhoto = <
   return useMutation(getUpdateStepPhotoMutationOptions(options), queryClient);
 };
 
-export const getDeleteStepPhotoUrl = (recipeId: string, stepId: string, photoId: string) => {
-  return `/api/recipes/${recipeId}/steps/${stepId}/photos/${photoId}`;
+export const getDeleteStepPhotoUrl = (
+  recipeId: string,
+  stepId: string,
+  photoId: string,
+  params?: DeleteStepPhotoParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/recipes/${recipeId}/steps/${stepId}/photos/${photoId}?${stringifiedParams}`
+    : `/api/recipes/${recipeId}/steps/${stepId}/photos/${photoId}`;
 };
 
 /**
@@ -3947,9 +4105,10 @@ export const deleteStepPhoto = async (
   recipeId: string,
   stepId: string,
   photoId: string,
+  params?: DeleteStepPhotoParams,
   options?: RequestInit,
 ): Promise<void> => {
-  const res = await fetch(getDeleteStepPhotoUrl(recipeId, stepId, photoId), {
+  const res = await fetch(getDeleteStepPhotoUrl(recipeId, stepId, photoId, params), {
     ...options,
     method: 'DELETE',
   });
@@ -3972,7 +4131,10 @@ export const deleteStepPhoto = async (
 export const getDeleteStepPhotoMutationKey = () => ['deleteStepPhoto'] as const;
 
 export const getDeleteStepPhotoMutationOptions = <
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = globalThis.Error & {
+    info?: ErrorMessage | RevisionChangedOut | HTTPValidationError;
+    status?: number;
+  },
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -3999,9 +4161,9 @@ export const getDeleteStepPhotoMutationOptions = <
     Awaited<ReturnType<typeof deleteStepPhoto>>,
     DeleteStepPhotoMutationVariables
   > = (props) => {
-    const { recipeId, stepId, photoId } = props ?? {};
+    const { recipeId, stepId, photoId, params } = props ?? {};
 
-    return deleteStepPhoto(recipeId, stepId, photoId, fetchOptions);
+    return deleteStepPhoto(recipeId, stepId, photoId, params, fetchOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -4012,13 +4174,14 @@ export type DeleteStepPhotoMutationResult = NonNullable<
 >;
 
 export type DeleteStepPhotoMutationError = globalThis.Error & {
-  info?: ErrorMessage | HTTPValidationError;
+  info?: ErrorMessage | RevisionChangedOut | HTTPValidationError;
   status?: number;
 };
 export type DeleteStepPhotoMutationVariables = {
   recipeId: string;
   stepId: string;
   photoId: string;
+  params?: DeleteStepPhotoParams;
 };
 
 /**
@@ -4026,7 +4189,10 @@ export type DeleteStepPhotoMutationVariables = {
  * @summary Delete Step Photo
  */
 export const useDeleteStepPhoto = <
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = globalThis.Error & {
+    info?: ErrorMessage | RevisionChangedOut | HTTPValidationError;
+    status?: number;
+  },
   TContext = unknown,
 >(
   options?: {

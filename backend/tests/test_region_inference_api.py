@@ -63,7 +63,7 @@ def put_body(recipe, **changes):
         'prep_note',
     )
     step_fields = ('id', 'text', 'duration_s', 'temperature', 'temperature_unit')
-    skipped = {'id', 'lines', 'steps', 'tags', 'photo_url', 'created_at', 'updated_at', 'warnings'}
+    skipped = {'id', 'lines', 'steps', 'tags', 'photo_url', 'created_at', 'updated_at', 'warnings', 'revision'}
     body = {key: value for key, value in recipe.items() if key not in skipped}
     body |= {
         'lines': [{k: line[k] for k in line_fields} for line in recipe['lines']],

@@ -49,7 +49,7 @@ Recipes are stored once as a base; variants are stored as patches; a separate re
 
 | Entity | Key fields | Notes |
 | --- | --- | --- |
-| Recipe | Title, description, yield (quantity + unit or label), servings (a number or a range), measured weight (g), work time, total time, complexity (1–10), region (`us`, `eu` or unknown, and whether inferred), photo, source, notes | Yield is what makes composition and scaling work; the measured weight lets a recipe with a counted yield be used by weight |
+| Recipe | Title, description, yield (quantity + unit or label), servings (a number or a range), measured weight (g), work time, total time, complexity (1–10), region (`us`, `eu` or unknown, and whether inferred), photo, source, notes, revision | Yield is what makes composition and scaling work; the measured weight lets a recipe with a counted yield be used by weight. The revision counts writes to the recipe: an edit made away from the server is uploaded only if the recipe is still at the revision it started from (#106) |
 | Ingredient line | Quantity and unit as entered, normalised quantity (g or ml), ingredient *or* sub-recipe (+ optional variant), optional flag, prep note, group label | Each line has a stable id so patches and steps can point at it |
 | Ingredient | Name, aliases, optional plural name, density (g/ml), weight per item (per size, for every region or for one), category, diet and allergen flags | Shared across recipes; the basis for conversion and derived tags |
 | Ingredient category | Name, parent | Small hierarchy, e.g. dairy > butter, nuts > walnut |

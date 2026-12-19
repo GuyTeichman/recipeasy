@@ -41,11 +41,13 @@ def test_0014_upgrades_a_version_13_database_and_keeps_its_data(tmp_path):
         "VALUES (?, ?, 0, '175 g', 175, 'g', ?)",
         (line_id, recipe_id, SUGAR),
     )
-    before = [tuple(row) for row in conn.execute('SELECT * FROM recipe')]
+    # By the columns it had: a later migration adds some (0018's revision).
+    columns = ', '.join(row['name'] for row in conn.execute('PRAGMA table_info(recipe)'))
+    before = [tuple(row) for row in conn.execute(f'SELECT {columns} FROM recipe')]
 
     assert db.migrate(conn)[0] == 14  # later migrations may follow
 
-    assert [tuple(row) for row in conn.execute('SELECT * FROM recipe')] == before
+    assert [tuple(row) for row in conn.execute(f'SELECT {columns} FROM recipe')] == before
     line = conn.execute('SELECT quantity_text, quantity, ingredient_id FROM ingredient_line').fetchone()
     assert tuple(line) == ('175 g', 175, SUGAR)
     assert conn.execute('SELECT count(*) FROM import_job').fetchone()[0] == 0

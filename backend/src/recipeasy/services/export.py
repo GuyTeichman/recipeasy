@@ -285,6 +285,7 @@ _RECIPE_FIELDS = (
     'notes',
     'created_at',
     'updated_at',
+    'revision',
 )
 _LINE_FIELDS = (
     'id',

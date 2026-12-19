@@ -60,18 +60,26 @@ def insert_version_14_data(conn) -> dict[str, str]:
     return ids
 
 
+def _columns(conn, table) -> str:
+    return ', '.join(row['name'] for row in conn.execute(f'PRAGMA table_info({table})'))
+
+
 def test_0015_upgrades_a_version_14_database_and_the_start_up_rebuilds_the_rows(tmp_path):
     conn = migrated_to_version_14(tmp_path)
     ids = insert_version_14_data(conn)
+    # By the columns each had: a later migration adds some (0018's recipe.revision).
+    columns = {table: _columns(conn, table) for table in ('recipe', 'ingredient_line')}
     before = {
-        table: conn.execute(f'SELECT * FROM {table} ORDER BY id').fetchall() for table in ('recipe', 'ingredient_line')
+        table: conn.execute(f'SELECT {columns[table]} FROM {table} ORDER BY id').fetchall()
+        for table in ('recipe', 'ingredient_line')
     }
 
     assert db.migrate(conn)[0] == 15  # later migrations may follow
     assert conn.execute('PRAGMA foreign_key_check').fetchall() == []
     # The cook's data is unchanged.
     for table, rows in before.items():
-        assert [tuple(row) for row in conn.execute(f'SELECT * FROM {table} ORDER BY id')] == [tuple(r) for r in rows]
+        found = conn.execute(f'SELECT {columns[table]} FROM {table} ORDER BY id')
+        assert [tuple(row) for row in found] == [tuple(r) for r in rows]
     # The derived rows are cleared, for the start-up to build again with the new column.
     for table in ('resolved_recipe', 'resolved_ingredient', 'resolved_tag', 'resolved_derived_tag'):
         assert conn.execute(f'SELECT count(*) FROM {table}').fetchone()[0] == 0, table

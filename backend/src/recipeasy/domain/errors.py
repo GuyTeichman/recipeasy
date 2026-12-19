@@ -4,6 +4,11 @@ The API maps them onto HTTP statuses: `NotFoundError` -> 404, `ConflictError` (a
 `InvalidFieldError` -> 422 pointing at the offending field.
 """
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from recipeasy.domain.recipe import Recipe
+
 
 class NotFoundError(Exception):
     """The requested entity does not exist."""
@@ -40,3 +45,17 @@ class InvalidFieldError(ValueError):
 
 class UnreadableError(ConflictError):
     """A stored row this Recipeasy cannot read, such as a patch written in a newer format version."""
+
+
+class IdTakenError(ConflictError):
+    """A new entity was given an id that is already stored (a retried create whose first answer was lost)."""
+
+
+class RevisionChangedError(ConflictError):
+    """A write expected a recipe revision it no longer has: the recipe was saved since. Nothing was written."""
+
+    def __init__(self, current: 'Recipe') -> None:
+        super().__init__(
+            f'recipe {current.title!r} has changed since this edit began: it is now at revision {current.revision}'
+        )
+        self.current = current
