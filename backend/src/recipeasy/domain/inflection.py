@@ -22,7 +22,7 @@ the stored name.
 
 import unicodedata
 
-__all__ = ['IRREGULAR_PLURALS', 'counted_name', 'line_name', 'plural', 'singulars']
+__all__ = ['IRREGULAR_PLURALS', 'counted_name', 'fold_unit', 'line_name', 'plural', 'singulars']
 
 IRREGULAR_PLURALS: dict[str, str] = {
     'leaf': 'leaves',
@@ -68,6 +68,25 @@ def singulars(word: str) -> list[str]:
     if word.endswith('ves'):
         forms.append(word[:-3] + 'f')  # leaves, halves, loaves
     return forms
+
+
+def fold_unit(unit: str) -> str:
+    """A free-text unit as one key for its spellings: lower case, singular ("Cans" and "can" are one unit).
+
+    The irregular nouns above first ("bay leaves" is "bay leaf"), then a plain English plural ending. A word it misses
+    stays its own unit, apart rather than wrongly joined. Not `singulars`, which offers several guesses for matching
+    ("boxes": "boxe" or "box"), where a key needs one; nor `plural`, which leaves a word ending in s alone ("glass"),
+    where a unit says "glasses".
+    """
+    word = ' '.join(unit.lower().split())
+    head, space, last = word.rpartition(' ')
+    if last in _IRREGULAR_SINGULARS:
+        return head + space + _IRREGULAR_SINGULARS[last]
+    if word.endswith(('ches', 'shes', 'sses', 'xes')):
+        return word[:-2]
+    if word.endswith('s') and not word.endswith('ss'):
+        return word[:-1]
+    return word
 
 
 def line_name(name: str) -> str:

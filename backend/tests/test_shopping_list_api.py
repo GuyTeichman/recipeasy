@@ -772,3 +772,22 @@ def test_shares_of_eggs_in_the_kitchens_own_add_up_to_the_total(client):
         (source, t['translation']['count_text'], t['translation']['item_size'], t['translation']['weight_text'])
         for source, (t,) in by_share
     ] == [(0, '1½', 'l', '100 g'), (1, '2', 'l', '120 g')]
+
+
+def test_a_part_listed_as_written_names_its_free_text_unit_once(client):
+    # #148: a sub-recipe line of unknown amount lists its lines as written; "2 sprigs" typed with the unit
+    # "sprigs" reads "2 sprigs", not "2 sprigs sprigs".
+    thyme = ingredient(client, 'Sample thyme')
+    syrup = post(
+        client,
+        '/api/recipes',
+        {
+            'title': 'Sample syrup',
+            'yield_quantity': 300,
+            'yield_unit': 'ml',
+            'lines': [{'ingredient_id': thyme, 'quantity_text': '2 sprigs', 'quantity': 2, 'unit': 'sprigs'}],
+        },
+    )
+    drink = post(client, '/api/recipes', {'title': 'Sample drink', 'lines': [{'sub_recipe_id': syrup['id']}]})
+    body = shopping(client, f'/api/recipes/{drink["id"]}')
+    assert others(body, 'Sample thyme') == [('2 sprigs', '2 sprigs', 'sub_recipe_amount_unknown', 'Sample syrup')]
