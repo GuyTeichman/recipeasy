@@ -44,7 +44,7 @@ import {
   sourceUrl,
   UNIT_LABELS,
 } from '../recipe/format';
-import { type Scale, scaleFromParams, scaleToParams, viewParams } from '../recipe/scale';
+import { baseScale, type Scale, scaleFromParams, scaleToParams, viewParams } from '../recipe/scale';
 import { addPath } from '../shopping/selection';
 import { useUnitPreference } from '../recipe/useUnitPreference';
 import { useWakeLock } from '../recipe/useWakeLock';
@@ -89,14 +89,24 @@ export function RecipeViewPage() {
     (path: string) =>
     <T,>(previous: T | undefined, previousQuery?: { queryKey: readonly unknown[] }) =>
       previousQuery?.queryKey[0] === path ? previous : undefined;
-  const baseView = useViewRecipe(recipeId, params, {
-    // A variant view reads the base at the same scale, to show the lines and steps it removed.
-    query: { placeholderData: keepFrom(`/api/recipes/${recipeId}/view`) },
-  });
   const variantPath = `/api/recipes/${recipeId}/variants/${variantId}/view`;
   const variantView = useViewVariant(recipeId, variantId ?? '', params, {
     query: { enabled: variantId !== undefined, placeholderData: keepFrom(variantPath) },
   });
+  // A variant view reads the base at the variant's factor, to show the lines and steps it removed
+  // at the scale the variant is shown (#190); not yet while the variant at this scale is loading.
+  const variantFactor = variantView.isPlaceholderData ? undefined : variantView.data?.factor;
+  const forBase = variantId === undefined ? scale : baseScale(scale, variantFactor);
+  const baseView = useViewRecipe(
+    recipeId,
+    forBase === undefined ? params : viewParams(forBase, units),
+    {
+      query: {
+        enabled: forBase !== undefined,
+        placeholderData: keepFrom(`/api/recipes/${recipeId}/view`),
+      },
+    },
+  );
   const variant = useGetVariant(recipeId, variantId ?? '', {
     query: { enabled: variantId !== undefined },
   });
