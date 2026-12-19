@@ -9442,6 +9442,11 @@
             "title": "Measured Weight Text",
             "description": "The measured weight to show ('1.2 kg'); null if none"
           },
+          "targets_measured_weight": {
+            "type": "boolean",
+            "title": "Targets Measured Weight",
+            "description": "Whether a target weight (`yield_amount` in a weight `yield_unit`) is taken against `measured_weight_g`: it was weighed and its yield is not a weight, by the unit table with every alias. False when never weighed, or when its yield is a weight, which scales by the yield instead"
+          },
           "photo_url": {
             "anyOf": [
               {
@@ -9562,6 +9567,7 @@
           "servings_text",
           "measured_weight_g",
           "measured_weight_text",
+          "targets_measured_weight",
           "photo_url",
           "source",
           "notes",
@@ -10304,6 +10310,23 @@
             "title": "Yield Text",
             "description": "What the scaled recipe makes ('2 cakes'); null if none"
           },
+          "measured_weight_g": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measured Weight G",
+            "description": "What the whole recipe weighs, scaled; null if not weighed. With it, a target weight (`yield_amount` in a weight `yield_unit`) scales through it when the yield is not a weight"
+          },
+          "targets_measured_weight": {
+            "type": "boolean",
+            "title": "Targets Measured Weight",
+            "description": "Whether a target weight (`yield_amount` in a weight `yield_unit`) is taken against `measured_weight_g`: it was weighed and its yield is not a weight, by the unit table with every alias. False when never weighed, or when its yield is a weight, which scales by the yield instead"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/ShoppingItemView"
@@ -10338,6 +10361,8 @@
           "yield_quantity",
           "yield_unit",
           "yield_text",
+          "measured_weight_g",
+          "targets_measured_weight",
           "items",
           "flagged",
           "needs_review"
@@ -10495,6 +10520,23 @@
             ],
             "title": "Yield Text",
             "description": "What the scaled recipe makes ('24 cookies'); null if none"
+          },
+          "measured_weight_g": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measured Weight G",
+            "description": "What the whole recipe weighs, scaled; null if not weighed. With it, a target weight (`yield_amount` in a weight `yield_unit`) scales through it when the yield is not a weight"
+          },
+          "targets_measured_weight": {
+            "type": "boolean",
+            "title": "Targets Measured Weight",
+            "description": "Whether a target weight (`yield_amount` in a weight `yield_unit`) is taken against `measured_weight_g`: it was weighed and its yield is not a weight, by the unit table with every alias. False when never weighed, or when its yield is a weight, which scales by the yield instead"
           }
         },
         "type": "object",
@@ -10505,7 +10547,9 @@
           "factor",
           "yield_quantity",
           "yield_unit",
-          "yield_text"
+          "yield_text",
+          "measured_weight_g",
+          "targets_measured_weight"
         ],
         "title": "ShoppingSourceView",
         "description": "A chosen recipe as listed: what it is, and the scale it was listed at."
@@ -12467,6 +12511,11 @@
             "title": "Measured Weight Text",
             "description": "The measured weight to show ('1.2 kg'); null if none"
           },
+          "targets_measured_weight": {
+            "type": "boolean",
+            "title": "Targets Measured Weight",
+            "description": "Whether a target weight (`yield_amount` in a weight `yield_unit`) is taken against `measured_weight_g`: it was weighed and its yield is not a weight, by the unit table with every alias. False when never weighed, or when its yield is a weight, which scales by the yield instead"
+          },
           "photo_url": {
             "anyOf": [
               {
@@ -12598,6 +12647,7 @@
           "servings_text",
           "measured_weight_g",
           "measured_weight_text",
+          "targets_measured_weight",
           "photo_url",
           "source",
           "notes",

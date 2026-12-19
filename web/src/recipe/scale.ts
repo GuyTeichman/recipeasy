@@ -1,7 +1,44 @@
 import type { DisplayPreference } from '../api/generated/recipeasy.schemas';
 
-/** How a recipe is scaled: by a factor, or to a target yield in the recipe's own yield unit. */
-export type Scale = { kind: 'factor'; value: number } | { kind: 'yield'; value: number };
+/** The units a target weight can be given in. */
+export const WEIGHT_UNITS = ['g', 'kg', 'oz', 'lb'] as const;
+export type WeightUnit = (typeof WEIGHT_UNITS)[number];
+
+/** Grams in one of each weight unit: the backend's own (an international pound is 453.59237 g). */
+export const GRAMS_PER: Record<WeightUnit, number> = {
+  g: 1,
+  kg: 1000,
+  oz: 453.59237 / 16,
+  lb: 453.59237,
+};
+
+/**
+ * How a recipe is scaled: by a factor, to a target yield in the recipe's own yield unit, or to a
+ * target weight, which the backend takes through the recipe's measured weight (#175).
+ */
+export type Scale =
+  | { kind: 'factor'; value: number }
+  | { kind: 'yield'; value: number }
+  | { kind: 'weight'; value: number; unit: WeightUnit };
+
+/** Whether a value is one of the weight units a target weight can be given in. */
+export const isWeightUnit = (text: unknown): text is WeightUnit =>
+  typeof text === 'string' && (WEIGHT_UNITS as readonly string[]).includes(text);
+
+/**
+ * What a target weight is measured against, in grams: the unscaled measured weight, when the backend
+ * says a target weight goes through it (`targets_measured_weight`: weighed, and its yield is not a
+ * weight by the backend's unit table, aliases and all). Null when it cannot be scaled to a weight.
+ */
+export function weightBase(
+  measuredWeightG: number | null,
+  targetsMeasuredWeight: boolean,
+  factor: number,
+): number | null {
+  if (!targetsMeasuredWeight || measuredWeightG === null) return null;
+  if (!(measuredWeightG > 0) || !(factor > 0)) return null;
+  return measuredWeightG / factor;
+}
 
 // The backend refuses factors outside 1/1000..1000; checking here too keeps a typo off the network.
 export const MAX_FACTOR = 1000;
@@ -21,25 +58,32 @@ export function isFactorInRange(factor: number): boolean {
 
 /**
  * Whether a typed value can be sent for this kind of scale. A target yield is checked through the
- * factor it implies (target / unscaled yield, both in the recipe's yield unit) when that yield is known.
+ * factor it implies (target / unscaled yield, both in the recipe's yield unit) when that yield is
+ * known; a target weight the same way, in grams against the unscaled measured weight (`base`).
  */
 export function isValidScale(
   kind: Scale['kind'],
   value: number | null,
-  baseYield: number | null = null,
+  base: number | null = null,
+  unit: WeightUnit = 'g',
 ): value is number {
   if (value === null) return false;
   if (kind === 'factor') return isFactorInRange(value);
-  return baseYield === null || (baseYield > 0 && isFactorInRange(value / baseYield));
+  const target = kind === 'weight' ? value * GRAMS_PER[unit] : value;
+  return base === null || (base > 0 && isFactorInRange(target / base));
 }
 
-/** The scale in a page's search params (?factor=2 or ?yield=36); null for none or a bad value. */
+/** The scale in a page's search params (?factor=2, ?yield=36 or ?weight=1.5&weight_unit=kg); null for none or a bad value. */
 export function scaleFromParams(params: URLSearchParams): Scale | null {
   const factor = parseAmount(params.get('factor') ?? '');
   if (isValidScale('factor', factor)) return { kind: 'factor', value: factor };
   // The unscaled yield is not known yet; the backend refuses a target too far off, shown inline.
   const target = parseAmount(params.get('yield') ?? '');
   if (isValidScale('yield', target)) return { kind: 'yield', value: target };
+  const weight = parseAmount(params.get('weight') ?? '');
+  const unit = params.get('weight_unit');
+  if (isWeightUnit(unit) && isValidScale('weight', weight))
+    return { kind: 'weight', value: weight, unit };
   return null;
 }
 
@@ -48,14 +92,22 @@ export function scaleToParams(scale: Scale | null, current: URLSearchParams): UR
   const next = new URLSearchParams(current);
   next.delete('factor');
   next.delete('yield');
+  next.delete('weight');
+  next.delete('weight_unit');
   if (scale !== null) next.set(scale.kind, String(scale.value));
+  if (scale?.kind === 'weight') next.set('weight_unit', scale.unit);
   return next;
 }
 
 /** The view endpoint's query parameters for a scale. */
-export function scaleToQuery(scale: Scale | null): { factor?: number; yield_amount?: number } {
+export type ScaleQuery = { factor?: number; yield_amount?: number; yield_unit?: WeightUnit };
+
+/** The view endpoint's query parameters for a scale: a target weight is a yield in a weight unit. */
+export function scaleToQuery(scale: Scale | null): ScaleQuery {
   if (scale === null) return {};
-  return scale.kind === 'factor' ? { factor: scale.value } : { yield_amount: scale.value };
+  if (scale.kind === 'factor') return { factor: scale.value };
+  if (scale.kind === 'weight') return { yield_amount: scale.value, yield_unit: scale.unit };
+  return { yield_amount: scale.value };
 }
 
 /**
@@ -65,6 +117,6 @@ export function scaleToQuery(scale: Scale | null): { factor?: number; yield_amou
 export function viewParams(
   scale: Scale | null,
   units: DisplayPreference,
-): { factor?: number; yield_amount?: number; units: DisplayPreference } {
+): ScaleQuery & { units: DisplayPreference } {
   return { ...scaleToQuery(scale), units };
 }

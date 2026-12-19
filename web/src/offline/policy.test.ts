@@ -154,4 +154,12 @@ describe('parseState', () => {
     );
     expect(parseState(raw).scales).toEqual({ b: { kind: 'yield', value: 3 } });
   });
+
+  it('keeps a stored target weight with its unit, and drops one without a unit it knows', () => {
+    const kg = { kind: 'weight', value: 1.5, unit: 'kg' } as const;
+    const raw = JSON.stringify(
+      state({ scales: { a: kg, b: { kind: 'weight', value: 1.5, unit: 'stone' } as never } }),
+    );
+    expect(parseState(raw).scales).toEqual({ a: kg });
+  });
 });

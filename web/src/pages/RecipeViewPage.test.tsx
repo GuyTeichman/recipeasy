@@ -55,6 +55,7 @@ function biscuits(): RecipeView {
     servings_text: '12–16',
     measured_weight_g: 600,
     measured_weight_text: '600 g',
+    targets_measured_weight: true,
     photo_url: null,
     source: 'https://example.com/biscuits',
     notes: 'Keeps a week.',
@@ -119,6 +120,7 @@ function scaledBiscuits(): RecipeView {
     servings_text: '15–20',
     measured_weight_g: 750,
     measured_weight_text: '750 g',
+    targets_measured_weight: true,
     flags: ['tin_size'],
     lines: base.lines.map((l) =>
       l.id === 'egg'
@@ -508,6 +510,7 @@ describe('recipe view', () => {
       servings_text: null,
       measured_weight_g: null,
       measured_weight_text: null,
+      targets_measured_weight: false,
     }));
     renderApp('/recipes/r1');
 
@@ -576,6 +579,83 @@ describe('recipe view', () => {
     const last = viewRequests(fetchMock).at(-1)!;
     expect(last.get('yield_amount')).toBe('30');
     expect(last.has('factor')).toBe(false);
+  });
+
+  // The biscuits weigh 600 g; 0.75 kg of them is 750 / 600 = 1.25 times the recipe (#175).
+  it('scales to a target weight in a unit the cook picks, kept in the URL', async () => {
+    const fetchMock = stubView((url) =>
+      url.searchParams.get('yield_amount') === '0.75' ? scaledBiscuits() : biscuits(),
+    );
+    const { router } = renderApp('/recipes/r1');
+
+    fireEvent.click(await screen.findByRole('radio', { name: 'To weight' }));
+    const weighs = screen.getByRole('textbox', { name: /Weighs/ });
+    expect(weighs).toHaveValue('600'); // starts from the measured weight: switching changes nothing
+    const unit = screen.getByRole('combobox', { name: 'Weight unit' });
+    expect([...(unit as HTMLSelectElement).options].map((o) => o.value)).toEqual([
+      'g',
+      'kg',
+      'oz',
+      'lb',
+    ]);
+    fireEvent.change(unit, { target: { value: 'kg' } });
+    expect(weighs).toHaveValue('0.6'); // the same weight in kilograms
+    fireEvent.change(weighs, { target: { value: '0.75' } });
+
+    expect(await screen.findByText('2½ eggs')).toBeInTheDocument();
+    const last = viewRequests(fetchMock).at(-1)!;
+    expect(last.get('yield_amount')).toBe('0.75');
+    expect(last.get('yield_unit')).toBe('kg');
+    expect(last.has('factor')).toBe(false);
+    expect(router.state.location.search).toBe('?weight=0.75&weight_unit=kg');
+  });
+
+  it('opens at a target weight bookmarked in the URL', async () => {
+    const fetchMock = stubView((url) =>
+      url.searchParams.get('yield_unit') === 'g' ? scaledBiscuits() : biscuits(),
+    );
+    renderApp('/recipes/r1?weight=750&weight_unit=g');
+
+    expect(await screen.findByText('2½ eggs')).toBeInTheDocument();
+    const first = viewRequests(fetchMock)[0]!;
+    expect([first.get('yield_amount'), first.get('yield_unit')]).toEqual(['750', 'g']);
+    expect(screen.getByRole('radio', { name: 'To weight' })).toBeChecked();
+    expect(screen.getByRole('combobox', { name: 'Weight unit' })).toHaveValue('g');
+    expect(screen.getByRole('textbox', { name: /Weighs/ })).toHaveValue('750');
+  });
+
+  it('explains why a recipe never weighed cannot be scaled to a weight', async () => {
+    stubView(() => ({
+      ...biscuits(),
+      measured_weight_g: null,
+      measured_weight_text: null,
+      targets_measured_weight: false,
+    }));
+    renderApp('/recipes/r1');
+
+    const toWeight = await screen.findByRole('radio', { name: 'To weight' });
+    expect(toWeight).toBeDisabled();
+    expect(toWeight).toHaveAccessibleDescription(
+      'To scale to a weight, weigh the whole recipe and save it as its measured weight.',
+    );
+  });
+
+  it('leaves a recipe whose yield is a weight to To yield, as the backend says', async () => {
+    // Weighed, but its yield is '500 grams': the backend scales a weight target by the yield.
+    stubView(() => ({
+      ...biscuits(),
+      yield_quantity: 500,
+      yield_unit: 'grams',
+      targets_measured_weight: false,
+    }));
+    renderApp('/recipes/r1');
+
+    const toWeight = await screen.findByRole('radio', { name: 'To weight' });
+    expect(toWeight).toBeDisabled();
+    expect(toWeight).toHaveAccessibleDescription(
+      'Its yield is a weight already: scale it to yield.',
+    );
+    expect(screen.getByRole('radio', { name: 'To yield' })).toBeEnabled();
   });
 
   it('scales from a factor in the page URL, and the preset buttons set one', async () => {

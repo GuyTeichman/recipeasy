@@ -271,6 +271,25 @@ h1 {
   border-color: #8a1c12;
 }
 
+/* A target weight's unit (#175), beside the amount. */
+.scale-unit {
+  min-height: 2.75rem;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--muted);
+  border-radius: 0.5rem;
+  font: inherit;
+  background: #fff;
+}
+
+/* "To weight" for a recipe never weighed: shown, greyed, with why just below. */
+.segmented .segment-disabled {
+  color: var(--muted);
+}
+
+.scale-note {
+  margin: -0.25rem 0 0.5rem;
+}
+
 .presets {
   display: flex;
   gap: 0.375rem;

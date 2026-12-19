@@ -119,14 +119,19 @@ export function RecipeViewPage() {
   const loaded = view.data !== undefined && !view.isPlaceholderData;
   const scaleKind = scale?.kind;
   const scaleValue = scale?.value;
+  const scaleUnit = scale?.kind === 'weight' ? scale.unit : undefined;
   useEffect(() => {
     if (!loaded) return;
     const shown: Scale | null =
       scaleKind === undefined || scaleValue === undefined
         ? null
-        : { kind: scaleKind, value: scaleValue };
+        : scaleKind === 'weight'
+          ? scaleUnit === undefined
+            ? null
+            : { kind: scaleKind, value: scaleValue, unit: scaleUnit }
+          : { kind: scaleKind, value: scaleValue };
     noteViewed(page, shown);
-  }, [loaded, page, scaleKind, scaleValue]);
+  }, [loaded, page, scaleKind, scaleValue, scaleUnit]);
 
   if (recipe === undefined) {
     if (!view.isError) return <p role="status">Loading recipe…</p>;
@@ -251,7 +256,10 @@ export function RecipeViewPage() {
           factor={recipe.factor}
           yieldQuantity={recipe.yield_quantity}
           yieldUnit={recipe.yield_unit}
+          measuredWeightG={recipe.measured_weight_g}
+          targetsMeasuredWeight={recipe.targets_measured_weight}
           initialKind={scale?.kind}
+          initialWeightUnit={scale?.kind === 'weight' ? scale.unit : undefined}
           onChange={(next) => setSearchParams(scaleToParams(next, searchParams), { replace: true })}
         />
         {/* Offline, the copy holds each recipe in the units it was saved in only. */}
@@ -896,7 +904,9 @@ function offlineScales(saved: Scale | undefined, yieldUnit: string | null): stri
       ? ''
       : saved.kind === 'factor'
         ? ` and at ${formatFactor(saved.value)}`
-        : ` and for ${saved.value}${yieldUnit ? ` ${yieldUnit}` : ''}`;
+        : saved.kind === 'weight'
+          ? ` and for ${saved.value} ${saved.unit}`
+          : ` and for ${saved.value}${yieldUnit ? ` ${yieldUnit}` : ''}`;
   return `Offline: saved on this device unscaled${also}. Other scales and units need a connection.`;
 }
 

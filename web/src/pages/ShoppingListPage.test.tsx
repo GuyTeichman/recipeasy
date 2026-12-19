@@ -31,6 +31,26 @@ describe('shopping list', () => {
     );
   });
 
+  it('asks for the list at a target weight bookmarked in the URL (#175)', async () => {
+    const fetchMock = stubApi(() => [
+      200,
+      { ...cakeList(), measured_weight_g: 1500, targets_measured_weight: true },
+    ]);
+    renderApp('/recipes/r1/shopping-list?weight=1.5&weight_unit=kg');
+
+    expect(await screen.findByRole('radio', { name: 'To weight' })).toBeChecked();
+    const [url] = requestedUrls(fetchMock);
+    expect(Object.fromEntries(url!.searchParams)).toEqual({
+      yield_amount: '1.5',
+      yield_unit: 'kg',
+      units: 'metric_weight',
+    });
+    expect(screen.getByRole('link', { name: 'Back to the recipe' })).toHaveAttribute(
+      'href',
+      '/recipes/r1?weight=1.5&weight_unit=kg',
+    );
+  });
+
   it('lists every item with its totals, and what was not added up beside them', async () => {
     stubApi(() => [200, cakeList()]);
     renderApp('/recipes/r1/shopping-list');

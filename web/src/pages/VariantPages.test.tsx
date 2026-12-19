@@ -151,6 +151,7 @@ function baseView(): RecipeView {
     servings_text: '6\u20138',
     measured_weight_g: 450,
     measured_weight_text: '450 g',
+    targets_measured_weight: true,
     photo_url: null,
     source: null,
     notes: null,
@@ -457,6 +458,7 @@ describe('variant view', () => {
           servings_text: '10',
           measured_weight_g: null,
           measured_weight_text: null,
+          targets_measured_weight: false,
         },
       ],
     });

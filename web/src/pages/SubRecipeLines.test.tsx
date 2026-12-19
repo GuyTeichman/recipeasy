@@ -127,6 +127,7 @@ function layerCake(): RecipeView {
     servings_text: null,
     measured_weight_g: null,
     measured_weight_text: null,
+    targets_measured_weight: false,
     photo_url: null,
     source: null,
     notes: null,

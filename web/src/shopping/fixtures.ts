@@ -48,6 +48,8 @@ export function cakeList(): ShoppingListView {
     units: 'metric_weight',
     yield_quantity: null,
     yield_unit: null,
+    measured_weight_g: null,
+    targets_measured_weight: false,
     yield_text: null,
     items: [
       {
@@ -146,6 +148,8 @@ export function source(fields: Partial<ShoppingSourceView> & Pick<ShoppingSource
     yield_quantity: null,
     yield_unit: null,
     yield_text: null,
+    measured_weight_g: null,
+    targets_measured_weight: false,
     ...fields,
   } satisfies ShoppingSourceView;
 }

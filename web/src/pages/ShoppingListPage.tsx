@@ -94,7 +94,10 @@ export function ShoppingListPage() {
           factor={list.factor}
           yieldQuantity={list.yield_quantity}
           yieldUnit={list.yield_unit}
+          measuredWeightG={list.measured_weight_g}
+          targetsMeasuredWeight={list.targets_measured_weight}
           initialKind={scale?.kind}
+          initialWeightUnit={scale?.kind === 'weight' ? scale.unit : undefined}
           onChange={(next) => setSearchParams(scaleToParams(next, searchParams), { replace: true })}
         />
         <UnitsControl units={units} onChange={setUnits} />
