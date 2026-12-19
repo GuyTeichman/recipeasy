@@ -1024,3 +1024,173 @@ describe('step photos on the edit page: overlapping and failed changes', () => {
     expect(screen.queryByRole('listitem', { name: 'Step 1' })).toBeNull();
   });
 });
+
+describe('a save that meets a newer version (#106)', () => {
+  type Put = { method: string; path: string; body: { title: string; expected_revision?: number } };
+  const puts = (calls: { method: string; path: string; body: unknown }[]) =>
+    calls.filter((c) => c.method === 'PUT' && c.path === '/api/recipes/r-soda') as Put[];
+  /** What the PC saved meanwhile: revision 3, retitled, with notes. */
+  const onThePc = (): RecipeOut => ({
+    ...sodaBread(),
+    revision: 3,
+    title: 'Treacle soda bread',
+    notes: 'Add treacle.',
+  });
+  const conflict = (): Answer => [
+    409,
+    { detail: 'changed', code: 'revision_changed', current: onThePc() },
+  ];
+
+  function editPage(put: (body: unknown) => Answer) {
+    return fakeApi({
+      'GET /api/units': () => [200, UNITS],
+      'GET /api/recipes': () => [200, []],
+      'GET /api/recipes/r-soda': () => [200, sodaBread()],
+      'PUT /api/recipes/r-soda': put,
+      'GET /api/recipes/r-soda/view': () => [404, { detail: 'not in this test' }],
+      'GET /api/quantity-text': () => [200, { quantity: null, problem: null }],
+    });
+  }
+
+  async function saveTitle(title: string) {
+    fireEvent.change(await screen.findByLabelText('Title'), { target: { value: title } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+  }
+
+  it('sends the revision the form opened at', async () => {
+    const calls = editPage(() => [200, { ...sodaBread(), revision: 2 }]);
+    renderApp('/recipes/r-soda/edit');
+    await saveTitle('Brown soda bread');
+    await screen.findByRole('heading', { name: 'Recipe not found' });
+    expect(puts(calls).map((c) => c.body.expected_revision)).toEqual([1]);
+  });
+
+  it('counts its own photo changes, so they are no conflict', async () => {
+    const calls = fakeApi({
+      'GET /api/units': () => [200, UNITS],
+      'GET /api/recipes': () => [200, []],
+      'GET /api/recipes/r-soda': () => [200, sodaBread()],
+      // The upload is write 2; the form's save then expects 2, not the 1 it opened at.
+      'PUT /api/recipes/r-soda/photo': () => [
+        200,
+        { ...sodaBread(), revision: 2, photo_url: '/api/recipes/r-soda/photo?v=a' },
+      ],
+      'GET /api/recipes/r-soda/photo': () => [200, 'bytes'],
+      'PUT /api/recipes/r-soda': () => [200, { ...sodaBread(), revision: 3 }],
+      'GET /api/recipes/r-soda/view': () => [404, { detail: 'not in this test' }],
+    });
+    renderApp('/recipes/r-soda/edit');
+    const file = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'loaf.jpg', {
+      type: 'image/jpeg',
+    });
+    fireEvent.change(await screen.findByLabelText('Add a photo'), { target: { files: [file] } });
+    await screen.findByRole('button', { name: 'Remove photo' });
+    await saveTitle('Brown soda bread');
+    await screen.findByRole('heading', { name: 'Recipe not found' });
+    expect(puts(calls).map((c) => c.body.expected_revision)).toEqual([2]);
+  });
+
+  it('shows the three versions of each changed field and saves nothing more', async () => {
+    const calls = editPage(conflict);
+    renderApp('/recipes/r-soda/edit');
+    await saveTitle('Brown soda bread');
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Treacle soda bread changed while you were editing',
+      }),
+    ).toBeInTheDocument();
+    const title = screen.getByRole('heading', { name: 'Title' }).closest('li') as HTMLElement;
+    expect(
+      within(title)
+        .getAllByRole('definition')
+        .map((d) => d.textContent),
+    ).toEqual(['Test soda bread', 'Brown soda bread (changed)', 'Treacle soda bread (changed)']);
+    const notes = screen.getByRole('heading', { name: 'Notes' }).closest('li') as HTMLElement;
+    expect(
+      within(notes)
+        .getAllByRole('definition')
+        .map((d) => d.textContent),
+    ).toEqual(['Empty', 'Empty', 'Add treacle. (changed)']);
+    // Unchanged on both sides: not listed.
+    expect(screen.queryByRole('heading', { name: 'Work time (min)' })).toBeNull();
+    expect(puts(calls)).toHaveLength(1);
+  });
+
+  it('keeps the server’s version: no second save, and the recipe opens', async () => {
+    const calls = editPage(conflict);
+    renderApp('/recipes/r-soda/edit');
+    await saveTitle('Brown soda bread');
+    fireEvent.click(await screen.findByRole('button', { name: 'Keep the server’s version' }));
+    await screen.findByRole('heading', { name: 'Recipe not found' });
+    expect(puts(calls)).toHaveLength(1);
+  });
+
+  it('saves mine over it only when asked, expecting the server’s revision', async () => {
+    let answered = 0;
+    const calls = editPage(() => (answered++ === 0 ? conflict() : [200, onThePc()]));
+    renderApp('/recipes/r-soda/edit');
+    await saveTitle('Brown soda bread');
+    fireEvent.click(await screen.findByRole('button', { name: 'Save mine over it' }));
+    await screen.findByRole('heading', { name: 'Recipe not found' });
+    expect(puts(calls).map((c) => [c.body.title, c.body.expected_revision])).toEqual([
+      ['Brown soda bread', 1],
+      ['Brown soda bread', 3],
+    ]);
+  });
+
+  it('asks before saving mine over a server step with photos, and stops on no', async () => {
+    const withPhotoStep = (): RecipeOut => ({
+      ...onThePc(),
+      steps: [
+        ...onThePc().steps,
+        {
+          id: 's-glaze',
+          text: 'Glaze.',
+          duration_s: null,
+          temperature: null,
+          temperature_unit: null,
+          input_line_ids: [],
+          input_step_ids: [],
+          portions: {},
+          photos: [{ id: 'p1', url: '/api/p1', caption: null }],
+        },
+      ],
+    });
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const calls = editPage(() => [
+      409,
+      { detail: 'x', code: 'revision_changed', current: withPhotoStep() },
+    ]);
+    renderApp('/recipes/r-soda/edit');
+    await saveTitle('Brown soda bread');
+    fireEvent.click(await screen.findByRole('button', { name: 'Save mine over it' }));
+    expect(confirm).toHaveBeenCalledWith(
+      "Your version leaves out steps the server's has, with a photo. Saving yours deletes it. Save anyway?",
+    );
+    expect(puts(calls)).toHaveLength(1);
+  });
+
+  it('edits on top of the server’s version, listing my change to copy in', async () => {
+    let answered = 0;
+    const calls = editPage(() => (answered++ === 0 ? conflict() : [200, onThePc()]));
+    renderApp('/recipes/r-soda/edit');
+    await saveTitle('Brown soda bread');
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Edit on top of the server’s version' }),
+    );
+
+    // The form holds the server's version now; my title is listed beside it.
+    expect(await screen.findByLabelText('Title')).toHaveValue('Treacle soda bread');
+    expect(screen.getByLabelText('Notes')).toHaveValue('Add treacle.');
+    const note = screen.getByRole('complementary', { name: 'Your changes, to copy in' });
+    expect(within(note).getByText('Brown soda bread')).toBeInTheDocument();
+
+    await saveTitle('Brown treacle soda bread');
+    await screen.findByRole('heading', { name: 'Recipe not found' });
+    expect(puts(calls).map((c) => [c.body.title, c.body.expected_revision])).toEqual([
+      ['Brown soda bread', 1],
+      ['Brown treacle soda bread', 3],
+    ]);
+  });
+});
