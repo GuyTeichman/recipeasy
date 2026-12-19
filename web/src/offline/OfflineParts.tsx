@@ -21,8 +21,8 @@ function OfflineNotice() {
       {syncedAt === null
         ? 'Nothing is saved on this device yet: only what is already open will show.'
         : `Showing the copy saved on this device ${savedAgo(syncedAt, shownAt)}.`}{' '}
-      {storageFull && 'Storage ran out, so some recipes or photos are missing. '}
-      Editing needs a connection.
+      {storageFull && 'Storage ran out, so some recipes or photos are missing. '}A recipe written or
+      edited now is kept as a draft on this device, to upload later.
     </p>
   );
 }
@@ -55,13 +55,16 @@ export function EditLink({
   to,
   className,
   children,
+  draftable = false,
 }: {
   to: string;
   className?: string;
   children: ReactNode;
+  /** Offline, it still goes: to a draft on this device (a recipe's own editors, #106). */
+  draftable?: boolean;
 }) {
   const offline = useOffline();
-  if (!offline) {
+  if (!offline || draftable) {
     return (
       <Link to={to} className={className}>
         {children}

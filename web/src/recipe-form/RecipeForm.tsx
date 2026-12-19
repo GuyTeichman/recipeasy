@@ -102,6 +102,13 @@ export interface RecipeFormProps {
   fieldNotes?: Readonly<Record<string, FieldNote>>;
   /** Checks of the page's own, run with the form's on submit; their errors also stop the save. */
   validate?: (draft: RecipeDraft) => FieldErrors;
+  /**
+   * Submit without the form's checks: a draft kept on the device may be unfinished (#106). The
+   * server checks it when it is uploaded.
+   */
+  unchecked?: boolean;
+  /** Errors to show from the start: the server's refusal of an uploaded draft. */
+  initialErrors?: FieldErrors;
 }
 
 /** A note on an input: words that describe it, and a control to act on the note. */
@@ -198,9 +205,11 @@ export function RecipeForm({
   stepHint,
   fieldNotes = {},
   validate,
+  unchecked = false,
+  initialErrors,
 }: RecipeFormProps) {
   const [draft, setDraft] = useState(initial);
-  const [errors, setErrors] = useState<FieldErrors>({});
+  const [errors, setErrors] = useState<FieldErrors>(() => initialErrors ?? {});
   const [saving, setSaving] = useState(false);
   // An element to focus after the next render: a moved item's button, or 'first-error'.
   const focusTarget = useRef<string | null>(null);
@@ -392,7 +401,7 @@ export function RecipeForm({
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     // The form's own message wins on an input both check.
-    const found = { ...validate?.(draft), ...validateDraft(draft) };
+    const found = unchecked ? {} : { ...validate?.(draft), ...validateDraft(draft) };
     setErrors(found);
     if (Object.keys(found).length > 0) {
       focusTarget.current = 'first-error';

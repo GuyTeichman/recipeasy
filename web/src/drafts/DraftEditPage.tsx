@@ -1,0 +1,190 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router';
+import { useListUnits } from '../api/generated/recipeasy';
+import type { UnitOut, ValidationError } from '../api/generated/recipeasy.schemas';
+import { YourChangesNote } from '../recipe-form/ConflictView';
+import {
+  type FieldErrors,
+  mapServerErrors,
+  type RecipeDraft,
+  reserveKeys,
+} from '../recipe-form/draft';
+import { RecipeForm } from '../recipe-form/RecipeForm';
+import { useCatalogue } from '../recipe-form/useCatalogue';
+import { editorOpened } from '../offline/update';
+import { SubRecipeVariantSelect } from '../variant/SubRecipeVariantSelect';
+import { isBlank } from './start';
+import { deleteDraft, DRAFT_FORMAT, getDraft, type LocalDraft, putDraft } from './store';
+
+const NO_UNITS: UnitOut[] = [];
+/** How long typing pauses before the draft is written to the device. */
+export const DRAFT_SAVE_DELAY_MS = 500;
+
+/** The server's 422 on an uploaded draft, on the inputs it names. */
+function refusedErrors(draft: LocalDraft): FieldErrors | undefined {
+  const detail = (draft.problem?.detail as { detail?: unknown } | null)?.detail;
+  if (draft.problem?.status !== 422 || !Array.isArray(detail)) return undefined;
+  return mapServerErrors(detail as ValidationError[], draft.form);
+}
+
+/**
+ * /drafts/:draftId: a draft in the recipe form, online or not. Every change is written to the
+ * device within half a second, so a reload or a closed app loses nothing. It is never saved to the
+ * server from here: that is the Drafts page's Upload.
+ */
+export function DraftEditPage() {
+  const { draftId = '' } = useParams();
+  const [found, setFound] = useState<LocalDraft | null | undefined>(undefined);
+
+  useEffect(() => {
+    let current = true;
+    getDraft(draftId).then(
+      (draft) => {
+        if (!current) return;
+        // Keys of lines added in an earlier visit must not be minted again.
+        if (draft) reserveKeys(draft.form);
+        setFound(draft ?? null);
+      },
+      () => current && setFound(null),
+    );
+    return () => {
+      current = false;
+    };
+  }, [draftId]);
+
+  if (found === undefined) return <p role="status">Loading draft…</p>;
+  if (found === null) {
+    return (
+      <>
+        <h1>Draft not found</h1>
+        <p>
+          It may have been uploaded or discarded. <Link to="/drafts">All drafts</Link>
+        </p>
+      </>
+    );
+  }
+  if (found.format !== DRAFT_FORMAT) {
+    return (
+      <>
+        <h1>{found.form.title || 'Draft'}</h1>
+        <p>
+          A newer version of the app kept this draft: update the app to open it. It is left as it
+          is.
+        </p>
+      </>
+    );
+  }
+  return <DraftEditor key={found.id} draft={found} />;
+}
+
+function DraftEditor({ draft }: { draft: LocalDraft }) {
+  const navigate = useNavigate();
+  const units = useListUnits({ query: { staleTime: Infinity } });
+  const catalogue = useCatalogue(draft.recipeId ?? undefined);
+  const initialErrors = useMemo(() => refusedErrors(draft), [draft]);
+  const [savedAt, setSavedAt] = useState<string | null>(null);
+  const [writeFailed, setWriteFailed] = useState(false);
+  // The form as last typed, and whether it is written yet.
+  const latest = useRef<RecipeDraft>(draft.form);
+  const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // A new version of the app waits for the editor to close before reloading the page.
+  useEffect(() => editorOpened(), []);
+
+  const write = async () => {
+    if (pending.current !== null) clearTimeout(pending.current);
+    pending.current = null;
+    // Read again: an upload may have changed its state, or deleted it, since this page opened it.
+    const stored = await getDraft(draft.id);
+    if (stored === undefined) return;
+    if (JSON.stringify(stored.form) === JSON.stringify(latest.current)) return;
+    const now = new Date().toISOString();
+    try {
+      // A refused draft that is changed is the cook's fix: no longer refused, and the server's old
+      // errors (placed by line position) would point at the wrong inputs. A conflict stays one.
+      const fixed = stored.state === 'refused' ? { state: 'unsent' as const, problem: null } : {};
+      await putDraft({ ...stored, ...fixed, form: latest.current, updatedAt: now });
+      setSavedAt(now);
+      setWriteFailed(false);
+    } catch {
+      setWriteFailed(true);
+    }
+  };
+
+  // Leaving the page, or the app going to the background (a phone may close it there), writes at
+  // once what the pause had not written yet.
+  useEffect(
+    () => {
+      const flush = () => {
+        if (pending.current !== null) void write();
+      };
+      const hidden = () => {
+        if (document.visibilityState === 'hidden') flush();
+      };
+      window.addEventListener('pagehide', flush);
+      document.addEventListener('visibilitychange', hidden);
+      return () => {
+        window.removeEventListener('pagehide', flush);
+        document.removeEventListener('visibilitychange', hidden);
+        flush();
+      };
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once: write reads only refs
+    [],
+  );
+
+  const changed = (form: RecipeDraft) => {
+    latest.current = form;
+    if (pending.current !== null) clearTimeout(pending.current);
+    pending.current = setTimeout(() => void write(), DRAFT_SAVE_DELAY_MS);
+  };
+
+  const done = async () => {
+    await write();
+    // A new recipe left blank is not kept: there is nothing to upload.
+    if (draft.kind === 'new' && isBlank(latest.current)) await deleteDraft(draft.id);
+    navigate('/drafts');
+  };
+
+  if (units.isPending) return <p role="status">Loading…</p>;
+  const heading = draft.kind === 'new' ? 'New recipe' : `Edit ${draft.base?.title ?? 'recipe'}`;
+  return (
+    <>
+      <p className="back">
+        <Link to="/drafts">All drafts</Link>
+      </p>
+      <h1>
+        <span className="draft-badge">Draft</span> {heading}
+      </h1>
+      <p className="draft-note" role="note">
+        <strong>On this device only: not saved to the server.</strong> Changes are kept here as you
+        type. Upload it from <Link to="/drafts">Drafts</Link> when the server answers.
+      </p>
+      <p role="status" className="live-status draft-saved">
+        {writeFailed
+          ? 'Could not keep the latest changes on this device: storage may be full.'
+          : savedAt !== null
+            ? `Kept on this device at ${new Date(savedAt).toLocaleTimeString(undefined, { timeStyle: 'short' })}.`
+            : ''}
+      </p>
+      {draft.yours && <YourChangesNote changes={draft.yours} />}
+      <section className="form-section photo-editor">
+        <h2>Photos</h2>
+        <p className="muted">Add photos once the draft is uploaded.</p>
+      </section>
+      <RecipeForm
+        initial={draft.form}
+        units={units.data ?? NO_UNITS}
+        catalogue={catalogue}
+        onSubmit={done}
+        submitLabel="Done"
+        unchecked
+        initialErrors={initialErrors}
+        onDraftChange={changed}
+        subRecipeVariant={(line, label, onChange) => (
+          <SubRecipeVariantSelect line={line} label={label} onChange={onChange} />
+        )}
+      />
+    </>
+  );
+}

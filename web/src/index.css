@@ -792,7 +792,8 @@ h3 {
 .button-link,
 .recipe-form button,
 .photo-editor button,
-.conflict-actions button {
+.conflict-actions button,
+.draft-actions button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -809,7 +810,8 @@ h3 {
 
 .button-link.primary,
 .recipe-form button.primary,
-.conflict-actions button.primary {
+.conflict-actions button.primary,
+.draft-actions button.primary {
   border-color: var(--accent);
   font-weight: 600;
   color: #fff;
@@ -819,6 +821,7 @@ h3 {
 .recipe-form button:disabled,
 .photo-editor button:disabled,
 .conflict-actions button:disabled,
+.draft-actions button:disabled,
 .button-link:disabled,
 .file-input:disabled + label {
   cursor: default;
@@ -1626,7 +1629,9 @@ h3 {
 
 .app-nav {
   display: flex;
-  gap: 1rem;
+  /* Wraps rather than widening the page on a phone, now Drafts can join the sections (#106). */
+  flex-wrap: wrap;
+  gap: 0 1rem;
 }
 
 .app-nav a {
@@ -2653,4 +2658,70 @@ h3 {
 .your-changes dd {
   margin: 0 0 0.25rem;
   overflow-wrap: anywhere;
+}
+
+/* ---- drafts on this device (#106) ---- */
+
+/* A draft is never mistaken for a saved recipe: a badge on its heading, a note under it. */
+.draft-badge {
+  display: inline-block;
+  padding: 0.1rem 0.5rem;
+  border: 1px solid var(--flag-border);
+  border-radius: 0.25rem;
+  font-size: 0.8em;
+  vertical-align: 0.15em;
+  color: var(--flag-ink);
+  background: var(--flag-bg);
+}
+
+.draft-note {
+  margin: 0 0 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border-left: 4px solid var(--flag-border);
+  border-radius: 0.25rem;
+  color: var(--flag-ink);
+  background: var(--flag-bg);
+}
+
+.draft-saved {
+  min-height: 1.5em;
+  margin: 0 0 1rem;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.draft-list {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.draft-item {
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--card);
+}
+
+.draft-item h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.draft-item p {
+  margin: 0.25rem 0;
+}
+
+.draft-conflict,
+.draft-refused {
+  border-left: 4px solid var(--flag-border);
+}
+
+.draft-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
 }

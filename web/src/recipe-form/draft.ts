@@ -121,6 +121,18 @@ export function newKey(): string {
 }
 
 /**
+ * Make `newKey` mint keys past every "new-N" key in a draft kept from an earlier visit (a draft on
+ * the device, #106): its counter starts again at each page load, and a repeated key would merge two
+ * lines.
+ */
+export function reserveKeys(draft: RecipeDraft): void {
+  for (const item of [...draft.lines, ...draft.steps, ...draft.tags]) {
+    const n = /^new-(\d+)$/.exec(item.key)?.[1];
+    if (n !== undefined) counter = Math.max(counter, Number(n));
+  }
+}
+
+/**
  * The item a line has once `picked` is chosen in its picker. Picking the recipe it already has keeps
  * that recipe's variant; any other choice starts without one, since a variant belongs to one recipe.
  */

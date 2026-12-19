@@ -476,7 +476,7 @@ The build runs in five phases, each usable on its own. Open questions are tracke
 
 - [x] Which language is most comfortable: Python, TypeScript, or either? → Python (ADR-0001)
 - [x] Is there an always-on device at home, or should this run on a rented server? (#8) → at home: the author's PC or a Raspberry Pi, on the private network only; no remote editing, with local drafts on the phone uploaded at home (ADR-0004)
-- [x] Does it need to work offline in the kitchen, or is a connection always available? (#9) → yes: the app and all recipes open offline, read-only; edits need a connection (#51)
+- [x] Does it need to work offline in the kitchen, or is a connection always available? (#9) → yes: the app and all recipes open offline (#51); a recipe written or edited offline is kept as a local draft on the device and uploaded by hand once the server answers, refused with a conflict view if the recipe was saved since (#106)
 - [x] Is anyone else going to use it, even read-only? (#10) → not for now: one user, from a PC and a phone. Later, others on the home network, with a login (#47)
 - [x] Which diet and allergen tags matter enough to derive automatically? (#11) → see [Derived tags](#derived-tags)
 - [x] Should a variant be able to build on another variant? (#12) → not for now: a variant patches a base only (ADR-0003)

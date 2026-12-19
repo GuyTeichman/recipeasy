@@ -1,5 +1,8 @@
 import type { ReactNode } from 'react';
 import type { RouteObject } from 'react-router';
+import { DraftConflictPage } from './drafts/DraftConflictPage';
+import { DraftEditPage } from './drafts/DraftEditPage';
+import { DraftsPage } from './drafts/DraftsPage';
 import { Layout } from './Layout';
 import { OfflineLock } from './offline/OfflineParts';
 import { CombinedShoppingListPage } from './pages/CombinedShoppingListPage';
@@ -31,9 +34,10 @@ export const routes: RouteObject[] = [
       { path: 'search', element: <SearchPage /> },
       { path: 'settings', element: editor(<SettingsPage />) },
       { path: 'shopping-list', element: <CombinedShoppingListPage /> },
-      { path: 'recipes/new', element: editor(<NewRecipePage />) },
+      // Offline, these two start a draft on the device instead of locking (#106).
+      { path: 'recipes/new', element: <NewRecipePage /> },
       { path: 'recipes/:recipeId', element: <RecipeViewPage /> },
-      { path: 'recipes/:recipeId/edit', element: editor(<EditRecipePage />) },
+      { path: 'recipes/:recipeId/edit', element: <EditRecipePage /> },
       { path: 'recipes/:recipeId/shopping-list', element: <ShoppingListPage /> },
       { path: 'recipes/:recipeId/variants/new', element: editor(<NewVariantPage />) },
       { path: 'recipes/:recipeId/variants/:variantId', element: <RecipeViewPage /> },
@@ -47,6 +51,9 @@ export const routes: RouteObject[] = [
       { path: 'ingredients/:ingredientId', element: editor(<EditIngredientPage />) },
       { path: 'imports', element: editor(<ImportStartPage />) },
       { path: 'imports/:importId', element: editor(<ImportReviewPage />) },
+      { path: 'drafts', element: <DraftsPage /> },
+      { path: 'drafts/:draftId', element: <DraftEditPage /> },
+      { path: 'drafts/:draftId/conflict', element: <DraftConflictPage /> },
       { path: '*', element: <NotFoundPage /> },
     ],
   },

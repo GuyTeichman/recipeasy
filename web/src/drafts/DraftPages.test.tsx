@@ -1,0 +1,368 @@
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { RecipeOut } from '../api/generated/recipeasy.schemas';
+import { reportReachable } from '../offline/connection';
+import { draftFromRecipe, emptyDraft } from '../recipe-form/draft';
+import { fakeApi, type Routes } from '../test/fakeApi';
+import { renderApp } from '../test/render';
+import { UNITS } from '../test/units';
+import { freshDraft, getDraft, listDrafts, type LocalDraft, putDraft } from './store';
+
+/** An invented recipe as the server stores it. */
+function soda(revision = 3, overrides: Partial<RecipeOut> = {}): RecipeOut {
+  return {
+    id: 'r-soda',
+    title: 'Test soda bread',
+    description: null,
+    yield_quantity: 1,
+    yield_unit: 'loaf',
+    yield_label: null,
+    work_time_s: null,
+    total_time_s: null,
+    complexity: null,
+    tin_size: null,
+    servings_low: null,
+    servings_high: null,
+    measured_weight_g: null,
+    region: null,
+    region_inferred: false,
+    photo_url: null,
+    tags: [],
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+    revision,
+    source: null,
+    warnings: [],
+    notes: null,
+    lines: [
+      {
+        id: 'l-flour',
+        group_label: null,
+        quantity_text: '500 g',
+        quantity: 500,
+        unit: 'g',
+        item_size: null,
+        ingredient_id: 'i-flour',
+        ingredient_name: 'wholemeal flour',
+        sub_recipe_id: null,
+        sub_recipe_variant_id: null,
+        optional: false,
+        prep_note: null,
+        normalised_quantity: 500,
+        normalised_unit: 'g',
+        sub_recipe_factor: null,
+        scaled_by: 1,
+      },
+    ],
+    steps: [],
+    ...overrides,
+  };
+}
+
+const ID = '0b7c2d4e-6f81-4a3b-9c5d-7e9f1a2b3c4d';
+
+function api(routes: Routes = {}) {
+  return fakeApi({
+    'GET /api/units': () => [200, UNITS],
+    'GET /api/recipes': () => [200, []],
+    'GET /api/ingredients': () => [200, []],
+    'GET /api/recipes/r-soda': () => [200, soda()],
+    'GET /api/recipes/r-soda/variants': () => [200, []],
+    ...routes,
+  });
+}
+
+const writes = (calls: ReturnType<typeof api>) => calls.filter((call) => call.method !== 'GET');
+
+async function stored(fields: Partial<LocalDraft> & Pick<LocalDraft, 'form'>) {
+  const draft = {
+    ...freshDraft({
+      id: ID,
+      kind: 'new',
+      recipeId: null,
+      baseRevision: null,
+      base: null,
+      ...fields,
+    }),
+    ...fields,
+  };
+  await putDraft(draft);
+  return draft;
+}
+
+afterEach(() => vi.restoreAllMocks());
+
+describe('offline, the recipe editors keep a draft on the device', () => {
+  it('"New recipe" opens a draft, marked as not saved, that keeps what is typed', async () => {
+    const calls = api();
+    reportReachable(false);
+    const { router } = renderApp('/recipes/new');
+
+    expect(await screen.findByText('On this device only: not saved to the server.')).toBeVisible();
+    const draft = (await listDrafts())[0]!;
+    expect(router.state.location.pathname).toBe(`/drafts/${draft.id}`);
+    expect([draft.kind, draft.state]).toEqual(['new', 'unsent']);
+
+    fireEvent.change(screen.getByLabelText('Title'), {
+      target: { value: 'Oat biscuits' },
+    });
+    await waitFor(async () => expect((await getDraft(draft.id))?.form.title).toBe('Oat biscuits'));
+    // Nothing went to the server: that waits for Upload.
+    expect(writes(calls)).toEqual([]);
+  });
+
+  it('a draft opened again after a reload has what was typed', async () => {
+    api();
+    reportReachable(false);
+    await stored({ form: { ...emptyDraft(), title: 'Rye crackers' } });
+    renderApp(`/drafts/${ID}`);
+    expect(await screen.findByLabelText('Title')).toHaveValue('Rye crackers');
+  });
+
+  it('"Edit" starts from the copy on the device, expecting its revision, once per recipe', async () => {
+    api();
+    reportReachable(false);
+    const first = renderApp('/recipes/r-soda/edit');
+    await screen.findByText('On this device only: not saved to the server.');
+    const draft = (await listDrafts())[0]!;
+    expect([draft.kind, draft.recipeId, draft.baseRevision, draft.form.title]).toEqual([
+      'edit',
+      'r-soda',
+      3,
+      'Test soda bread',
+    ]);
+    first.unmount();
+
+    // Editing the same recipe again opens the same draft, not a second one.
+    const again = renderApp('/recipes/r-soda/edit');
+    await screen.findByText('On this device only: not saved to the server.');
+    expect(again.router.state.location.pathname).toBe(`/drafts/${draft.id}`);
+    expect(await listDrafts()).toHaveLength(1);
+  });
+
+  it('an editor open when the connection drops keeps the edit as a draft', async () => {
+    api();
+    renderApp('/recipes/r-soda/edit');
+    const title = await screen.findByLabelText('Title');
+    fireEvent.change(title, { target: { value: 'Brown soda bread' } });
+    act(() => reportReachable(false));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Keep it as a draft' }));
+    await screen.findByText('On this device only: not saved to the server.');
+    const draft = (await listDrafts())[0]!;
+    expect([draft.kind, draft.baseRevision, draft.form.title]).toEqual([
+      'edit',
+      3,
+      'Brown soda bread',
+    ]);
+  });
+});
+
+describe('the Drafts page', () => {
+  it('lists each draft with where it stands; Upload waits for the server', async () => {
+    api();
+    reportReachable(false);
+    await stored({ form: { ...emptyDraft(), title: 'Oat biscuits' } });
+    renderApp('/drafts');
+    const item = (await screen.findByRole('link', { name: 'Oat biscuits' })).closest('li')!;
+    expect(item).toHaveTextContent('New recipe');
+    expect(item).toHaveTextContent('Not uploaded yet.');
+    expect(within(item).getByRole('button', { name: 'Upload Oat biscuits' })).toBeDisabled();
+    // The header counts them.
+    expect(screen.getByRole('link', { name: 'Drafts (1)' })).toBeVisible();
+  });
+
+  it('uploads a new recipe under the draft’s id, then forgets the draft', async () => {
+    const calls = api({
+      'POST /api/recipes': () => [201, soda(1, { id: ID, title: 'Oat biscuits' })],
+    });
+    await stored({ form: { ...emptyDraft(), title: 'Oat biscuits' } });
+    renderApp('/drafts');
+    fireEvent.click(await screen.findByRole('button', { name: 'Upload Oat biscuits' }));
+
+    expect(await screen.findByText('No drafts on this device.')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Oat biscuits' })).toHaveAttribute(
+      'href',
+      `/recipes/${ID}`,
+    );
+    expect(writes(calls)).toEqual([
+      expect.objectContaining({
+        method: 'POST',
+        path: '/api/recipes',
+        body: expect.objectContaining({ id: ID, title: 'Oat biscuits' }),
+      }),
+    ]);
+    expect(await listDrafts()).toEqual([]);
+  });
+
+  it('shows a refused draft’s errors on the inputs, once opened', async () => {
+    api();
+    const form = draftFromRecipe(soda());
+    await stored({
+      form,
+      state: 'refused',
+      problem: {
+        status: 422,
+        detail: {
+          detail: [
+            {
+              loc: ['body', 'lines', 0, 'quantity_text'],
+              msg: 'Value error, cannot read "lots"',
+              type: 'value_error',
+            },
+          ],
+        },
+      },
+    });
+    renderApp('/drafts');
+    const item = (await screen.findByRole('link', { name: 'Test soda bread' })).closest('li')!;
+    expect(item).toHaveTextContent('The server refused it: open it to see what to fix');
+
+    fireEvent.click(within(item).getByRole('link', { name: 'Open Test soda bread' }));
+    expect(await screen.findByText(/cannot read "lots"/i)).toBeVisible();
+  });
+
+  it('discards a draft only once asked', async () => {
+    api();
+    await stored({ form: { ...emptyDraft(), title: 'Oat biscuits' } });
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true);
+    renderApp('/drafts');
+    const discard = await screen.findByRole('button', { name: 'Discard Oat biscuits' });
+    fireEvent.click(discard);
+    expect(await getDraft(ID)).toBeDefined();
+    fireEvent.click(discard);
+    await waitFor(async () => expect(await getDraft(ID)).toBeUndefined());
+    expect(confirm).toHaveBeenCalledTimes(2);
+  });
+
+  it('a draft whose recipe was deleted can be kept as a new recipe', async () => {
+    api();
+    await stored({
+      kind: 'edit',
+      recipeId: 'r-soda',
+      baseRevision: 3,
+      base: soda(),
+      form: draftFromRecipe(soda()),
+      state: 'refused',
+      problem: { status: 404, detail: { detail: 'no recipe' } },
+    });
+    renderApp('/drafts');
+    fireEvent.click(await screen.findByRole('button', { name: 'Keep it as a new recipe' }));
+    await waitFor(async () => expect((await getDraft(ID))?.kind).toBe('new'));
+    const draft = (await getDraft(ID))!;
+    expect([draft.recipeId, draft.state, draft.form.lines[0]?.id]).toEqual([
+      null,
+      'unsent',
+      undefined,
+    ]);
+  });
+});
+
+describe('a draft that meets a newer version', () => {
+  const conflicted = () =>
+    stored({
+      kind: 'edit',
+      recipeId: 'r-soda',
+      baseRevision: 3,
+      base: soda(3),
+      form: { ...draftFromRecipe(soda(3)), notes: 'Score a deep cross.' },
+      state: 'conflict',
+      problem: {
+        status: 409,
+        detail: {
+          detail: 'changed',
+          code: 'revision_changed',
+          current: soda(5, { title: 'Brown soda bread' }),
+        },
+      },
+    });
+
+  it('edits on top of the server’s version, listing the draft’s change to copy in', async () => {
+    api();
+    await conflicted();
+    renderApp(`/drafts/${ID}/conflict`);
+    expect(await screen.findByRole('heading', { name: 'Notes' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit on top of the server’s version' }));
+
+    expect(await screen.findByLabelText('Title')).toHaveValue('Brown soda bread');
+    expect(
+      screen.getByRole('complementary', { name: 'Your changes, to copy in' }),
+    ).toHaveTextContent('Score a deep cross.');
+    const draft = (await getDraft(ID))!;
+    expect([draft.baseRevision, draft.state, draft.form.notes]).toEqual([5, 'unsent', '']);
+  });
+
+  it('keeping the server’s version forgets the draft', async () => {
+    const calls = api();
+    await conflicted();
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    renderApp(`/drafts/${ID}/conflict`);
+    fireEvent.click(await screen.findByRole('button', { name: 'Keep the server’s version' }));
+    await waitFor(async () => expect(await getDraft(ID)).toBeUndefined());
+    expect(writes(calls)).toEqual([]);
+  });
+
+  it('saving the draft over it expects the server’s revision', async () => {
+    const calls = api({
+      'PUT /api/recipes/r-soda': () => [200, soda(6)],
+      'GET /api/recipes/r-soda/view': () => [404, { detail: 'not in this test' }],
+    });
+    await conflicted();
+    renderApp(`/drafts/${ID}/conflict`);
+    fireEvent.click(await screen.findByRole('button', { name: 'Save mine over it' }));
+    await waitFor(async () => expect(await getDraft(ID)).toBeUndefined());
+    expect(writes(calls)).toEqual([
+      expect.objectContaining({
+        method: 'PUT',
+        body: expect.objectContaining({ expected_revision: 5, notes: 'Score a deep cross.' }),
+      }),
+    ]);
+  });
+});
+
+describe('never losing what was typed', () => {
+  it('keeping an edit as a draft beside an older draft of the recipe makes a second one', async () => {
+    api();
+    await stored({
+      kind: 'edit',
+      recipeId: 'r-soda',
+      baseRevision: 3,
+      base: soda(),
+      form: { ...draftFromRecipe(soda()), notes: 'Older idea.' },
+    });
+    renderApp('/recipes/r-soda/edit');
+    // The online editor says the device has one.
+    expect(await screen.findByRole('link', { name: 'draft of this recipe' })).toHaveAttribute(
+      'href',
+      `/drafts/${ID}`,
+    );
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Brown soda bread' } });
+    act(() => reportReachable(false));
+    const keep = screen.getByRole('button', { name: 'Keep it as a draft' });
+    fireEvent.click(keep);
+    fireEvent.click(keep); // a second tap makes no third draft
+    await screen.findByText('On this device only: not saved to the server.');
+
+    const drafts = await listDrafts();
+    expect(drafts.map((draft) => draft.form.title).sort()).toEqual([
+      'Brown soda bread',
+      'Test soda bread',
+    ]);
+    expect((await getDraft(ID))?.form.notes).toBe('Older idea.');
+  });
+
+  it('a refused draft that is changed is no longer refused', async () => {
+    api();
+    await stored({
+      form: { ...emptyDraft(), title: 'Oat biscuits' },
+      state: 'refused',
+      problem: { status: 422, detail: { detail: [] } },
+    });
+    renderApp(`/drafts/${ID}`);
+    fireEvent.change(await screen.findByLabelText('Title'), {
+      target: { value: 'Oat and honey biscuits' },
+    });
+    await waitFor(async () => expect((await getDraft(ID))?.state).toBe('unsent'));
+    expect((await getDraft(ID))?.problem).toBeNull();
+  });
+});
