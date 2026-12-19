@@ -173,11 +173,15 @@ function ImportReview({
   const active = activeMarks(review.marks, initial, current, checked);
   const notes: Record<string, FieldNote> = {};
   // A line's amount and unit sit side by side, their notes stacked under both: the same words twice
-  // read as one note doubled. When they match, the amount's note stands for both and checks both.
+  // read as one note doubled. When both are medium, the amount's note stands for both and checks
+  // both. Never when low: an unread field is checked on its own, so one tap never vouches for two.
   const amountFor = (unitPath: string) => {
     const [section, key, field] = unitPath.split('.');
     const amount = `lines.${key}.quantity_text`;
-    return section === 'lines' && field === 'unit' && active[amount] === active[unitPath]
+    return section === 'lines' &&
+      field === 'unit' &&
+      active[unitPath] === 'medium' &&
+      active[amount] === 'medium'
       ? amount
       : null;
   };

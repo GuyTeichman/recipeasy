@@ -681,6 +681,34 @@ describe('import review page', () => {
     ).toBeInTheDocument();
   });
 
+  it('keeps an unread amount and an unread unit to be checked one by one', async () => {
+    // Low is "not read": each field is the cook's to fill in or vouch for, never both at one tap.
+    const typed: Draft = {
+      title: 'Test lemon bars',
+      lines: [
+        {
+          text: 'some plain flour',
+          quantity_text: 'some',
+          name: 'plain flour',
+          ingredient_id: 'i-flour',
+          confidence: { quantity: 'low', unit: 'low' },
+        },
+      ],
+    };
+    fakeApi(reviewRoutes({}, job({ draft: typed })));
+    renderApp('/imports/j1');
+
+    await screen.findByLabelText('Title');
+    const line = ingredient(1);
+    const unread = 'Low confidence: in the original but not read. Fill it in.';
+    expect(within(line).getAllByText(unread)).toHaveLength(2);
+    fireEvent.click(
+      within(line).getByRole('button', { name: 'Mark the amount of line 1 as checked' }),
+    );
+    expect(within(line).getAllByText(unread)).toHaveLength(1);
+    expect(within(line).getByLabelText('Unit')).toHaveAccessibleDescription(unread);
+  });
+
   it('places a refused save on the inputs it names', async () => {
     fakeApi(
       reviewRoutes({

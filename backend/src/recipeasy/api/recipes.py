@@ -939,6 +939,9 @@ def _store_upload(data_dir: Path, file: UploadFile) -> str:
 # `private`: with accounts (#47) a photo goes only to a signed-in reader, so no shared cache may keep it. Any
 # other URL (no `v`, or an old one after a replace) answers with today's photo, so it is fetched again each time
 # and can never pin the wrong photo. The app itself only ever asks for the versioned URLs.
+# The trade-off: a photo already seen stays in that browser's own cache after sign-out or a delete, as it
+# largely did before under heuristic caching (FileResponse sends Last-Modified). The server still refuses it
+# to anyone signed out; only that browser profile, for someone who knows the URL, could show the cached copy.
 _CACHE_FOR_GOOD = 'private, max-age=31536000, immutable'
 _REVALIDATE = 'private, no-cache'
 PhotoVersion = Annotated[
