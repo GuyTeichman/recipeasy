@@ -2,6 +2,7 @@ import '@testing-library/jest-dom/vitest';
 import 'fake-indexeddb/auto';
 import { cleanup } from '@testing-library/react';
 import { afterEach, vi } from 'vitest';
+import { resetSession } from '../auth/session';
 import { closeDrafts, DRAFTS_DB } from '../drafts/store';
 import { resetConnection } from '../offline/connection';
 import { reloadOfflineState } from '../offline/store';
@@ -19,4 +20,6 @@ afterEach(async () => {
   resetConnection();
   localStorage.removeItem('recipeasy.offline');
   reloadOfflineState();
+  // Each test starts on a device that never signed in: no accounts, as before #47.
+  resetSession();
 });

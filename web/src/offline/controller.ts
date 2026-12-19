@@ -1,8 +1,9 @@
 import { getListRecipesUrl } from '../api/generated/recipeasy';
 import type { DisplayPreference } from '../api/generated/recipeasy.schemas';
 import type { Scale } from '../recipe/scale';
+import { getSession } from '../auth/session';
 import { isOffline, onConnectionChange } from './connection';
-import { isKept, type PageKey, pruneDeleted, recordView, togglePin } from './policy';
+import { EMPTY_STATE, isKept, type PageKey, pruneDeleted, recordView, togglePin } from './policy';
 import { getOfflineState, updateOfflineState } from './store';
 import { pruneExtras, savePage, syncAll, Unreachable } from './sync';
 
@@ -29,11 +30,28 @@ export interface OfflineEnv {
 
 export interface OfflineController {
   viewed: (key: PageKey, scale: Scale | null) => void;
+  /** Delete the whole copy, after any job under way: signing out (#47). */
+  clear: () => Promise<void>;
+  /** Refill the copy now: someone just signed in. */
+  refreshNow: () => void;
   pinToggled: (key: PageKey) => void;
   changed: () => void;
   /** Wait for the queued jobs, for tests. */
   idle: () => Promise<void>;
   stop: () => void;
+}
+
+/** Nobody is signed in where sign-in is needed: the copy is neither filled nor kept (#47). */
+function signedOut(): boolean {
+  const session = getSession();
+  return session.authRequired && session.user === null;
+}
+
+/** Empty the copy: its pins, recent pages and stamps, and every saved response. */
+async function wipe(openCache: () => Promise<Cache>): Promise<void> {
+  updateOfflineState(() => EMPTY_STATE);
+  const cache = await openCache();
+  await Promise.all((await cache.keys()).map((request) => cache.delete(request)));
 }
 
 export function createOfflineController(env: OfflineEnv): OfflineController {
@@ -53,7 +71,7 @@ export function createOfflineController(env: OfflineEnv): OfflineController {
 
   const refresh = (force: boolean) =>
     run(async () => {
-      if (isOffline()) return;
+      if (isOffline() || signedOut()) return;
       const state = getOfflineState();
       const input = await deps();
       // Recent by the clock is not enough: the browser may have cleared the cache, or a new
@@ -81,7 +99,7 @@ export function createOfflineController(env: OfflineEnv): OfflineController {
 
   const save = (key: PageKey) =>
     run(async () => {
-      if (isOffline()) return;
+      if (isOffline() || signedOut()) return;
       const { storageFull } = await savePage(await deps(), key);
       if (storageFull) updateOfflineState((now) => ({ ...now, storageFull: true }));
     });
@@ -115,6 +133,14 @@ export function createOfflineController(env: OfflineEnv): OfflineController {
       updateOfflineState((state) => togglePin(state, key));
       if (isKept(getOfflineState(), key)) save(key);
       else run(async () => pruneExtras(await env.openCache(), getOfflineState(), env.units()));
+    },
+    clear() {
+      clearTimeout(changeTimer);
+      run(() => wipe(env.openCache));
+      return queue;
+    },
+    refreshNow() {
+      refresh(true);
     },
     changed() {
       clearTimeout(changeTimer);
@@ -159,6 +185,20 @@ export function noteViewed(key: PageKey, scale: Scale | null) {
 export function togglePinned(key: PageKey) {
   if (active) active.pinToggled(key);
   else updateOfflineState((state) => togglePin(state, key));
+}
+
+/**
+ * Delete the offline copy (#47). Without a running controller (tests, or no service worker) only
+ * the bookkeeping is reset, since there is no copy.
+ */
+export async function clearOfflineCopy(): Promise<void> {
+  if (active) await active.clear();
+  else updateOfflineState(() => EMPTY_STATE);
+}
+
+/** Refill the offline copy now, for whoever just signed in. */
+export function refreshOfflineNow() {
+  active?.refreshNow();
 }
 
 /** A change was saved to the server. */

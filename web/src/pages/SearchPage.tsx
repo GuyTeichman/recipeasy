@@ -7,6 +7,7 @@ import {
   type SearchRecipesQueryError,
 } from '../api/generated/recipeasy';
 import type { DerivedTagGuideOut, SearchHitOut } from '../api/generated/recipeasy.schemas';
+import { EditLink } from '../offline/OfflineParts';
 import { formatDuration } from '../recipe/format';
 import { DerivedTags } from '../search/DerivedTags';
 import { groupHits } from '../search/results';
@@ -177,7 +178,11 @@ function Results({
       <p role="status">No recipe matches. Try fewer words or filters.</p>
     ) : (
       <p role="status">
-        No recipes yet. <Link to="/recipes/new">Add one</Link>.
+        No recipes yet.{' '}
+        <EditLink to="/recipes/new" draftable>
+          Add one
+        </EditLink>
+        .
       </p>
     );
   }

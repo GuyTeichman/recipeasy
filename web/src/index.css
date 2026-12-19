@@ -812,7 +812,8 @@ h3 {
 .recipe-form button,
 .photo-editor button,
 .conflict-actions button,
-.draft-actions button {
+.draft-actions button,
+.account-form button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -830,7 +831,8 @@ h3 {
 .button-link.primary,
 .recipe-form button.primary,
 .conflict-actions button.primary,
-.draft-actions button.primary {
+.draft-actions button.primary,
+.account-form button.primary {
   border-color: var(--accent);
   font-weight: 600;
   color: #fff;
@@ -841,6 +843,7 @@ h3 {
 .photo-editor button:disabled,
 .conflict-actions button:disabled,
 .draft-actions button:disabled,
+.account-form button:disabled,
 .button-link:disabled,
 .file-input:disabled + label {
   cursor: default;
@@ -2876,4 +2879,38 @@ h3 {
   .shopping-group-heading {
     break-after: avoid;
   }
+}
+
+/* Sign-in (#47): the whole page while signed out, a narrow card in the middle. */
+.sign-in {
+  max-width: 24rem;
+  margin: 3rem auto;
+}
+.sign-in .app-name {
+  color: var(--accent);
+  font-size: 1.75rem;
+  margin-bottom: 1.5rem;
+}
+.sign-in-form {
+  display: grid;
+  gap: 0.75rem;
+}
+.sign-in-form h2 {
+  margin: 0;
+}
+.sign-in-form input {
+  width: 100%;
+}
+.change-password {
+  max-width: 24rem;
+}
+.sign-out-warning .actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+/* The app's screens, kept mounted behind the sign-in page when a session ends (#47): no box of its own. */
+.kept-screens:not([hidden]) {
+  display: contents;
 }

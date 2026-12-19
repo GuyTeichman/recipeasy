@@ -133,6 +133,8 @@ class Fetcher {
       throw new Unreachable();
     }
     if (response.headers.has(OFFLINE_HEADER)) throw new Unreachable();
+    // Signed out (#47): stop, never taking the refusal for "gone" and pruning the copy by it.
+    if (response.status === 401) throw new Unreachable();
     if (response.status >= 500) {
       this.wanted.add(url);
       return null;

@@ -21,6 +21,7 @@ import {
   DRAFT_FORMAT,
   type DraftPhoto,
   getDraft,
+  getOpenedDraft,
   type LocalDraft,
   putDraft,
 } from './store';
@@ -125,7 +126,7 @@ function DraftEditor({ draft }: { draft: LocalDraft }) {
     if (pending.current !== null) clearTimeout(pending.current);
     pending.current = null;
     // Read again: an upload may have changed its state, or deleted it, since this page opened it.
-    const stored = await getDraft(draft.id);
+    const stored = await getOpenedDraft(draft.id);
     if (stored === undefined) return;
     // Uploaded meanwhile (from another tab): its recipe is on the server now, and typing here
     // would never reach it.

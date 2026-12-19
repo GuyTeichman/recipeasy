@@ -91,6 +91,11 @@ import type {
   ViewVariantParams,
 } from './recipeasy.schemas';
 
+import { apiFetch } from '../fetcher';
+import type { ErrorType } from '../fetcher';
+
+type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
+
 const getHeaders = (
   ...sources: (
     | RequestInit['headers']
@@ -148,25 +153,11 @@ export const getHealthUrl = () => {
 /**
  * @summary Health
  */
-export const health = async (options?: RequestInit): Promise<Health200> => {
-  const res = await fetch(getHealthUrl(), {
+export const health = async (options?: Parameters<typeof apiFetch>[1]): Promise<Health200> => {
+  return apiFetch<Health200>(getHealthUrl(), {
     ...options,
     method: 'GET',
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: any; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: Health200 = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getHealthQueryKey = () => {
@@ -174,23 +165,23 @@ export const getHealthQueryKey = () => {
   return queryKey as DataTag<
     typeof queryKey,
     Awaited<ReturnType<typeof health>>,
-    globalThis.Error & { info?: unknown; status?: number }
+    ErrorType<unknown>
   >;
 };
 
 export const getHealthQueryOptions = <
   TData = Awaited<ReturnType<typeof health>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(options?: {
   query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof health>>, TError, TData>>;
-  fetch?: RequestInit;
+  request?: SecondParameter<typeof apiFetch>;
 }) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, request: requestOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getHealthQueryKey();
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof health>>> = ({ signal }) =>
-    health({ signal, ...fetchOptions });
+    health({ signal, ...requestOptions });
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof health>>,
@@ -200,13 +191,10 @@ export const getHealthQueryOptions = <
 };
 
 export type HealthQueryResult = NonNullable<Awaited<ReturnType<typeof health>>>;
-export type HealthQueryError = globalThis.Error & { info?: unknown; status?: number };
+export type HealthQueryError = ErrorType<unknown>;
 
 /** @summary Health */
-export function useHealth<
-  TData = Awaited<ReturnType<typeof health>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
->(
+export function useHealth<TData = Awaited<ReturnType<typeof health>>, TError = ErrorType<unknown>>(
   options: {
     query: Partial<UseQueryOptions<Awaited<ReturnType<typeof health>>, TError, TData>> &
       Pick<
@@ -217,17 +205,14 @@ export function useHealth<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
   queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof health>>, TError>;
 };
 /** @summary Health */
-export function useHealth<
-  TData = Awaited<ReturnType<typeof health>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
->(
+export function useHealth<TData = Awaited<ReturnType<typeof health>>, TError = ErrorType<unknown>>(
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof health>>, TError, TData>> &
       Pick<
@@ -238,33 +223,27 @@ export function useHealth<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
   queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof health>>, TError>;
 };
 /** @summary Health */
-export function useHealth<
-  TData = Awaited<ReturnType<typeof health>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
->(
+export function useHealth<TData = Awaited<ReturnType<typeof health>>, TError = ErrorType<unknown>>(
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof health>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
   queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof health>>, TError>;
 };
 /** @summary Health */
-export function useHealth<
-  TData = Awaited<ReturnType<typeof health>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
->(
+export function useHealth<TData = Awaited<ReturnType<typeof health>>, TError = ErrorType<unknown>>(
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof health>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -287,25 +266,11 @@ export const getGetSessionUrl = () => {
  * Whether sign-in is needed, who is signed in here, and the CSRF token for their writes.
  * @summary Get Session
  */
-export const getSession = async (options?: RequestInit): Promise<SessionOut> => {
-  const res = await fetch(getGetSessionUrl(), {
+export const getSession = async (options?: Parameters<typeof apiFetch>[1]): Promise<SessionOut> => {
+  return apiFetch<SessionOut>(getGetSessionUrl(), {
     ...options,
     method: 'GET',
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: any; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: SessionOut = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getGetSessionQueryKey = () => {
@@ -313,23 +278,23 @@ export const getGetSessionQueryKey = () => {
   return queryKey as DataTag<
     typeof queryKey,
     Awaited<ReturnType<typeof getSession>>,
-    globalThis.Error & { info?: unknown; status?: number }
+    ErrorType<unknown>
   >;
 };
 
 export const getGetSessionQueryOptions = <
   TData = Awaited<ReturnType<typeof getSession>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(options?: {
   query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getSession>>, TError, TData>>;
-  fetch?: RequestInit;
+  request?: SecondParameter<typeof apiFetch>;
 }) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, request: requestOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getGetSessionQueryKey();
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getSession>>> = ({ signal }) =>
-    getSession({ signal, ...fetchOptions });
+    getSession({ signal, ...requestOptions });
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getSession>>,
@@ -339,7 +304,7 @@ export const getGetSessionQueryOptions = <
 };
 
 export type GetSessionQueryResult = NonNullable<Awaited<ReturnType<typeof getSession>>>;
-export type GetSessionQueryError = globalThis.Error & { info?: unknown; status?: number };
+export type GetSessionQueryError = ErrorType<unknown>;
 
 /**
  * Whether sign-in is needed, who is signed in here, and the CSRF token for their writes.
@@ -347,7 +312,7 @@ export type GetSessionQueryError = globalThis.Error & { info?: unknown; status?:
  */
 export function useGetSession<
   TData = Awaited<ReturnType<typeof getSession>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(
   options: {
     query: Partial<UseQueryOptions<Awaited<ReturnType<typeof getSession>>, TError, TData>> &
@@ -359,7 +324,7 @@ export function useGetSession<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
@@ -371,7 +336,7 @@ export function useGetSession<
  */
 export function useGetSession<
   TData = Awaited<ReturnType<typeof getSession>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getSession>>, TError, TData>> &
@@ -383,7 +348,7 @@ export function useGetSession<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -395,11 +360,11 @@ export function useGetSession<
  */
 export function useGetSession<
   TData = Awaited<ReturnType<typeof getSession>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getSession>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -411,11 +376,11 @@ export function useGetSession<
  */
 export function useGetSession<
   TData = Awaited<ReturnType<typeof getSession>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getSession>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -438,33 +403,22 @@ export const getSignInUrl = () => {
  * Sign in, starting a new session (any session the request carried is ended, never adopted).
  * @summary Sign In
  */
-export const signIn = async (signInIn: SignInIn, options?: RequestInit): Promise<SessionOut> => {
-  const res = await fetch(getSignInUrl(), {
+export const signIn = async (
+  signInIn: SignInIn,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<SessionOut> => {
+  return apiFetch<SessionOut>(getSignInUrl(), {
     ...options,
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(signInIn),
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: SessionOut; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: SessionOut = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getSignInMutationKey = () => ['signIn'] as const;
 
 export const getSignInMutationOptions = <
-  TError = globalThis.Error & { info?: DeniedOut | HTTPValidationError; status?: number },
+  TError = ErrorType<DeniedOut | HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -473,7 +427,7 @@ export const getSignInMutationOptions = <
     SignInMutationVariables,
     TContext
   >;
-  fetch?: RequestInit;
+  request?: SecondParameter<typeof apiFetch>;
 }): UseMutationOptions<
   Awaited<ReturnType<typeof signIn>>,
   TError,
@@ -481,11 +435,11 @@ export const getSignInMutationOptions = <
   TContext
 > => {
   const mutationKey = getSignInMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, request: requestOptions } = options
     ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, request: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof signIn>>,
@@ -493,7 +447,7 @@ export const getSignInMutationOptions = <
   > = (props) => {
     const { data } = props ?? {};
 
-    return signIn(data, fetchOptions);
+    return signIn(data, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -501,20 +455,14 @@ export const getSignInMutationOptions = <
 
 export type SignInMutationResult = NonNullable<Awaited<ReturnType<typeof signIn>>>;
 export type SignInMutationBody = SignInIn;
-export type SignInMutationError = globalThis.Error & {
-  info?: DeniedOut | HTTPValidationError;
-  status?: number;
-};
+export type SignInMutationError = ErrorType<DeniedOut | HTTPValidationError>;
 export type SignInMutationVariables = { data: SignInIn };
 
 /**
  * Sign in, starting a new session (any session the request carried is ended, never adopted).
  * @summary Sign In
  */
-export const useSignIn = <
-  TError = globalThis.Error & { info?: DeniedOut | HTTPValidationError; status?: number },
-  TContext = unknown,
->(
+export const useSignIn = <TError = ErrorType<DeniedOut | HTTPValidationError>, TContext = unknown>(
   options?: {
     mutation?: UseMutationOptions<
       Awaited<ReturnType<typeof signIn>>,
@@ -522,7 +470,7 @@ export const useSignIn = <
       SignInMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseMutationResult<
@@ -542,45 +490,31 @@ export const getSignOutUrl = () => {
  * Sign out on this device: the session ends on the server and the cookie is cleared.
  * @summary Sign Out
  */
-export const signOut = async (options?: RequestInit): Promise<void> => {
-  const res = await fetch(getSignOutUrl(), {
+export const signOut = async (options?: Parameters<typeof apiFetch>[1]): Promise<void> => {
+  return apiFetch<void>(getSignOutUrl(), {
     ...options,
     method: 'DELETE',
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: void; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: void = body ? JSON.parse(body) : undefined;
-  return data;
 };
 
 export const getSignOutMutationKey = () => ['signOut'] as const;
 
 export const getSignOutMutationOptions = <
-  TError = globalThis.Error & { info?: DeniedOut; status?: number },
+  TError = ErrorType<DeniedOut>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<Awaited<ReturnType<typeof signOut>>, TError, void, TContext>;
-  fetch?: RequestInit;
+  request?: SecondParameter<typeof apiFetch>;
 }): UseMutationOptions<Awaited<ReturnType<typeof signOut>>, TError, void, TContext> => {
   const mutationKey = getSignOutMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, request: requestOptions } = options
     ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, request: undefined };
 
   const mutationFn: MutationFunction<Awaited<ReturnType<typeof signOut>>, void> = () => {
-    return signOut(fetchOptions);
+    return signOut(requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -588,19 +522,16 @@ export const getSignOutMutationOptions = <
 
 export type SignOutMutationResult = NonNullable<Awaited<ReturnType<typeof signOut>>>;
 
-export type SignOutMutationError = globalThis.Error & { info?: DeniedOut; status?: number };
+export type SignOutMutationError = ErrorType<DeniedOut>;
 
 /**
  * Sign out on this device: the session ends on the server and the cookie is cleared.
  * @summary Sign Out
  */
-export const useSignOut = <
-  TError = globalThis.Error & { info?: DeniedOut; status?: number },
-  TContext = unknown,
->(
+export const useSignOut = <TError = ErrorType<DeniedOut>, TContext = unknown>(
   options?: {
     mutation?: UseMutationOptions<Awaited<ReturnType<typeof signOut>>, TError, void, TContext>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseMutationResult<Awaited<ReturnType<typeof signOut>>, TError, void, TContext> => {
@@ -617,37 +548,20 @@ export const getChangePasswordUrl = () => {
  */
 export const changePassword = async (
   passwordChangeIn: PasswordChangeIn,
-  options?: RequestInit,
+  options?: Parameters<typeof apiFetch>[1],
 ): Promise<void> => {
-  const res = await fetch(getChangePasswordUrl(), {
+  return apiFetch<void>(getChangePasswordUrl(), {
     ...options,
     method: 'PUT',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(passwordChangeIn),
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: void; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: void = body ? JSON.parse(body) : undefined;
-  return data;
 };
 
 export const getChangePasswordMutationKey = () => ['changePassword'] as const;
 
 export const getChangePasswordMutationOptions = <
-  TError = globalThis.Error & {
-    info?: DeniedOut | ErrorMessage | HTTPValidationError;
-    status?: number;
-  },
+  TError = ErrorType<DeniedOut | ErrorMessage | HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -656,7 +570,7 @@ export const getChangePasswordMutationOptions = <
     ChangePasswordMutationVariables,
     TContext
   >;
-  fetch?: RequestInit;
+  request?: SecondParameter<typeof apiFetch>;
 }): UseMutationOptions<
   Awaited<ReturnType<typeof changePassword>>,
   TError,
@@ -664,11 +578,11 @@ export const getChangePasswordMutationOptions = <
   TContext
 > => {
   const mutationKey = getChangePasswordMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, request: requestOptions } = options
     ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, request: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof changePassword>>,
@@ -676,7 +590,7 @@ export const getChangePasswordMutationOptions = <
   > = (props) => {
     const { data } = props ?? {};
 
-    return changePassword(data, fetchOptions);
+    return changePassword(data, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -684,10 +598,7 @@ export const getChangePasswordMutationOptions = <
 
 export type ChangePasswordMutationResult = NonNullable<Awaited<ReturnType<typeof changePassword>>>;
 export type ChangePasswordMutationBody = PasswordChangeIn;
-export type ChangePasswordMutationError = globalThis.Error & {
-  info?: DeniedOut | ErrorMessage | HTTPValidationError;
-  status?: number;
-};
+export type ChangePasswordMutationError = ErrorType<DeniedOut | ErrorMessage | HTTPValidationError>;
 export type ChangePasswordMutationVariables = { data: PasswordChangeIn };
 
 /**
@@ -695,10 +606,7 @@ export type ChangePasswordMutationVariables = { data: PasswordChangeIn };
  * @summary Change Password
  */
 export const useChangePassword = <
-  TError = globalThis.Error & {
-    info?: DeniedOut | ErrorMessage | HTTPValidationError;
-    status?: number;
-  },
+  TError = ErrorType<DeniedOut | ErrorMessage | HTTPValidationError>,
   TContext = unknown,
 >(
   options?: {
@@ -708,7 +616,7 @@ export const useChangePassword = <
       ChangePasswordMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseMutationResult<
@@ -728,25 +636,13 @@ export const getListIngredientsUrl = () => {
  * List every ingredient in the catalogue, ordered by name.
  * @summary List Ingredients
  */
-export const listIngredients = async (options?: RequestInit): Promise<IngredientOut[]> => {
-  const res = await fetch(getListIngredientsUrl(), {
+export const listIngredients = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<IngredientOut[]> => {
+  return apiFetch<IngredientOut[]>(getListIngredientsUrl(), {
     ...options,
     method: 'GET',
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: any; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: IngredientOut[] = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getListIngredientsQueryKey = () => {
@@ -754,23 +650,23 @@ export const getListIngredientsQueryKey = () => {
   return queryKey as DataTag<
     typeof queryKey,
     Awaited<ReturnType<typeof listIngredients>>,
-    globalThis.Error & { info?: unknown; status?: number }
+    ErrorType<unknown>
   >;
 };
 
 export const getListIngredientsQueryOptions = <
   TData = Awaited<ReturnType<typeof listIngredients>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(options?: {
   query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listIngredients>>, TError, TData>>;
-  fetch?: RequestInit;
+  request?: SecondParameter<typeof apiFetch>;
 }) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, request: requestOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getListIngredientsQueryKey();
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof listIngredients>>> = ({ signal }) =>
-    listIngredients({ signal, ...fetchOptions });
+    listIngredients({ signal, ...requestOptions });
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof listIngredients>>,
@@ -780,7 +676,7 @@ export const getListIngredientsQueryOptions = <
 };
 
 export type ListIngredientsQueryResult = NonNullable<Awaited<ReturnType<typeof listIngredients>>>;
-export type ListIngredientsQueryError = globalThis.Error & { info?: unknown; status?: number };
+export type ListIngredientsQueryError = ErrorType<unknown>;
 
 /**
  * List every ingredient in the catalogue, ordered by name.
@@ -788,7 +684,7 @@ export type ListIngredientsQueryError = globalThis.Error & { info?: unknown; sta
  */
 export function useListIngredients<
   TData = Awaited<ReturnType<typeof listIngredients>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(
   options: {
     query: Partial<UseQueryOptions<Awaited<ReturnType<typeof listIngredients>>, TError, TData>> &
@@ -800,7 +696,7 @@ export function useListIngredients<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
@@ -812,7 +708,7 @@ export function useListIngredients<
  */
 export function useListIngredients<
   TData = Awaited<ReturnType<typeof listIngredients>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listIngredients>>, TError, TData>> &
@@ -824,7 +720,7 @@ export function useListIngredients<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -836,11 +732,11 @@ export function useListIngredients<
  */
 export function useListIngredients<
   TData = Awaited<ReturnType<typeof listIngredients>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listIngredients>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -852,11 +748,11 @@ export function useListIngredients<
  */
 export function useListIngredients<
   TData = Awaited<ReturnType<typeof listIngredients>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listIngredients>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -881,35 +777,20 @@ export const getCreateIngredientUrl = () => {
  */
 export const createIngredient = async (
   ingredientIn: IngredientIn,
-  options?: RequestInit,
+  options?: Parameters<typeof apiFetch>[1],
 ): Promise<IngredientOut> => {
-  const res = await fetch(getCreateIngredientUrl(), {
+  return apiFetch<IngredientOut>(getCreateIngredientUrl(), {
     ...options,
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(ingredientIn),
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: IngredientOut; status?: number } =
-      new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: IngredientOut = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getCreateIngredientMutationKey = () => ['createIngredient'] as const;
 
 export const getCreateIngredientMutationOptions = <
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -918,7 +799,7 @@ export const getCreateIngredientMutationOptions = <
     CreateIngredientMutationVariables,
     TContext
   >;
-  fetch?: RequestInit;
+  request?: SecondParameter<typeof apiFetch>;
 }): UseMutationOptions<
   Awaited<ReturnType<typeof createIngredient>>,
   TError,
@@ -926,11 +807,11 @@ export const getCreateIngredientMutationOptions = <
   TContext
 > => {
   const mutationKey = getCreateIngredientMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, request: requestOptions } = options
     ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, request: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof createIngredient>>,
@@ -938,7 +819,7 @@ export const getCreateIngredientMutationOptions = <
   > = (props) => {
     const { data } = props ?? {};
 
-    return createIngredient(data, fetchOptions);
+    return createIngredient(data, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -948,10 +829,7 @@ export type CreateIngredientMutationResult = NonNullable<
   Awaited<ReturnType<typeof createIngredient>>
 >;
 export type CreateIngredientMutationBody = IngredientIn;
-export type CreateIngredientMutationError = globalThis.Error & {
-  info?: ErrorMessage | HTTPValidationError;
-  status?: number;
-};
+export type CreateIngredientMutationError = ErrorType<ErrorMessage | HTTPValidationError>;
 export type CreateIngredientMutationVariables = { data: IngredientIn };
 
 /**
@@ -959,7 +837,7 @@ export type CreateIngredientMutationVariables = { data: IngredientIn };
  * @summary Create Ingredient
  */
 export const useCreateIngredient = <
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
   TContext = unknown,
 >(
   options?: {
@@ -969,7 +847,7 @@ export const useCreateIngredient = <
       CreateIngredientMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseMutationResult<
@@ -1003,27 +881,12 @@ export const getLookupIngredientUrl = (params: LookupIngredientParams) => {
  */
 export const lookupIngredient = async (
   params: LookupIngredientParams,
-  options?: RequestInit,
+  options?: Parameters<typeof apiFetch>[1],
 ): Promise<IngredientOut> => {
-  const res = await fetch(getLookupIngredientUrl(params), {
+  return apiFetch<IngredientOut>(getLookupIngredientUrl(params), {
     ...options,
     method: 'GET',
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: IngredientOut; status?: number } =
-      new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: IngredientOut = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getLookupIngredientQueryKey = (params?: LookupIngredientParams) => {
@@ -1031,26 +894,26 @@ export const getLookupIngredientQueryKey = (params?: LookupIngredientParams) => 
   return queryKey as DataTag<
     typeof queryKey,
     Awaited<ReturnType<typeof lookupIngredient>>,
-    globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number }
+    ErrorType<ErrorMessage | HTTPValidationError>
   >;
 };
 
 export const getLookupIngredientQueryOptions = <
   TData = Awaited<ReturnType<typeof lookupIngredient>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   params: LookupIngredientParams,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof lookupIngredient>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, request: requestOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getLookupIngredientQueryKey(params);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof lookupIngredient>>> = ({ signal }) =>
-    lookupIngredient(params, { signal, ...fetchOptions });
+    lookupIngredient(params, { signal, ...requestOptions });
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof lookupIngredient>>,
@@ -1060,10 +923,7 @@ export const getLookupIngredientQueryOptions = <
 };
 
 export type LookupIngredientQueryResult = NonNullable<Awaited<ReturnType<typeof lookupIngredient>>>;
-export type LookupIngredientQueryError = globalThis.Error & {
-  info?: ErrorMessage | HTTPValidationError;
-  status?: number;
-};
+export type LookupIngredientQueryError = ErrorType<ErrorMessage | HTTPValidationError>;
 
 /**
  * Find the ingredient with this name or alias, compared by name key (case, accents, spacing).
@@ -1071,7 +931,7 @@ export type LookupIngredientQueryError = globalThis.Error & {
  */
 export function useLookupIngredient<
   TData = Awaited<ReturnType<typeof lookupIngredient>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   params: LookupIngredientParams,
   options: {
@@ -1084,7 +944,7 @@ export function useLookupIngredient<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
@@ -1096,7 +956,7 @@ export function useLookupIngredient<
  */
 export function useLookupIngredient<
   TData = Awaited<ReturnType<typeof lookupIngredient>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   params: LookupIngredientParams,
   options?: {
@@ -1109,7 +969,7 @@ export function useLookupIngredient<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -1121,12 +981,12 @@ export function useLookupIngredient<
  */
 export function useLookupIngredient<
   TData = Awaited<ReturnType<typeof lookupIngredient>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   params: LookupIngredientParams,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof lookupIngredient>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -1138,12 +998,12 @@ export function useLookupIngredient<
  */
 export function useLookupIngredient<
   TData = Awaited<ReturnType<typeof lookupIngredient>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   params: LookupIngredientParams,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof lookupIngredient>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -1168,27 +1028,12 @@ export const getGetIngredientUrl = (ingredientId: string) => {
  */
 export const getIngredient = async (
   ingredientId: string,
-  options?: RequestInit,
+  options?: Parameters<typeof apiFetch>[1],
 ): Promise<IngredientOut> => {
-  const res = await fetch(getGetIngredientUrl(ingredientId), {
+  return apiFetch<IngredientOut>(getGetIngredientUrl(ingredientId), {
     ...options,
     method: 'GET',
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: IngredientOut; status?: number } =
-      new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: IngredientOut = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getGetIngredientQueryKey = (ingredientId: string) => {
@@ -1196,26 +1041,26 @@ export const getGetIngredientQueryKey = (ingredientId: string) => {
   return queryKey as DataTag<
     typeof queryKey,
     Awaited<ReturnType<typeof getIngredient>>,
-    globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number }
+    ErrorType<ErrorMessage | HTTPValidationError>
   >;
 };
 
 export const getGetIngredientQueryOptions = <
   TData = Awaited<ReturnType<typeof getIngredient>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   ingredientId: string,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getIngredient>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, request: requestOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getGetIngredientQueryKey(ingredientId);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getIngredient>>> = ({ signal }) =>
-    getIngredient(ingredientId, { signal, ...fetchOptions });
+    getIngredient(ingredientId, { signal, ...requestOptions });
 
   return {
     queryKey,
@@ -1228,10 +1073,7 @@ export const getGetIngredientQueryOptions = <
 };
 
 export type GetIngredientQueryResult = NonNullable<Awaited<ReturnType<typeof getIngredient>>>;
-export type GetIngredientQueryError = globalThis.Error & {
-  info?: ErrorMessage | HTTPValidationError;
-  status?: number;
-};
+export type GetIngredientQueryError = ErrorType<ErrorMessage | HTTPValidationError>;
 
 /**
  * Read one ingredient.
@@ -1239,7 +1081,7 @@ export type GetIngredientQueryError = globalThis.Error & {
  */
 export function useGetIngredient<
   TData = Awaited<ReturnType<typeof getIngredient>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   ingredientId: string,
   options: {
@@ -1252,7 +1094,7 @@ export function useGetIngredient<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
@@ -1264,7 +1106,7 @@ export function useGetIngredient<
  */
 export function useGetIngredient<
   TData = Awaited<ReturnType<typeof getIngredient>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   ingredientId: string,
   options?: {
@@ -1277,7 +1119,7 @@ export function useGetIngredient<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -1289,12 +1131,12 @@ export function useGetIngredient<
  */
 export function useGetIngredient<
   TData = Awaited<ReturnType<typeof getIngredient>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   ingredientId: string,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getIngredient>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -1306,12 +1148,12 @@ export function useGetIngredient<
  */
 export function useGetIngredient<
   TData = Awaited<ReturnType<typeof getIngredient>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   ingredientId: string,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getIngredient>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -1337,35 +1179,20 @@ export const getUpdateIngredientUrl = (ingredientId: string) => {
 export const updateIngredient = async (
   ingredientId: string,
   ingredientReplace: IngredientReplace,
-  options?: RequestInit,
+  options?: Parameters<typeof apiFetch>[1],
 ): Promise<IngredientOut> => {
-  const res = await fetch(getUpdateIngredientUrl(ingredientId), {
+  return apiFetch<IngredientOut>(getUpdateIngredientUrl(ingredientId), {
     ...options,
     method: 'PUT',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(ingredientReplace),
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: IngredientOut; status?: number } =
-      new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: IngredientOut = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getUpdateIngredientMutationKey = () => ['updateIngredient'] as const;
 
 export const getUpdateIngredientMutationOptions = <
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -1374,7 +1201,7 @@ export const getUpdateIngredientMutationOptions = <
     UpdateIngredientMutationVariables,
     TContext
   >;
-  fetch?: RequestInit;
+  request?: SecondParameter<typeof apiFetch>;
 }): UseMutationOptions<
   Awaited<ReturnType<typeof updateIngredient>>,
   TError,
@@ -1382,11 +1209,11 @@ export const getUpdateIngredientMutationOptions = <
   TContext
 > => {
   const mutationKey = getUpdateIngredientMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, request: requestOptions } = options
     ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, request: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof updateIngredient>>,
@@ -1394,7 +1221,7 @@ export const getUpdateIngredientMutationOptions = <
   > = (props) => {
     const { ingredientId, data } = props ?? {};
 
-    return updateIngredient(ingredientId, data, fetchOptions);
+    return updateIngredient(ingredientId, data, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -1404,10 +1231,7 @@ export type UpdateIngredientMutationResult = NonNullable<
   Awaited<ReturnType<typeof updateIngredient>>
 >;
 export type UpdateIngredientMutationBody = IngredientReplace;
-export type UpdateIngredientMutationError = globalThis.Error & {
-  info?: ErrorMessage | HTTPValidationError;
-  status?: number;
-};
+export type UpdateIngredientMutationError = ErrorType<ErrorMessage | HTTPValidationError>;
 export type UpdateIngredientMutationVariables = { ingredientId: string; data: IngredientReplace };
 
 /**
@@ -1415,7 +1239,7 @@ export type UpdateIngredientMutationVariables = { ingredientId: string; data: In
  * @summary Update Ingredient
  */
 export const useUpdateIngredient = <
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
   TContext = unknown,
 >(
   options?: {
@@ -1425,7 +1249,7 @@ export const useUpdateIngredient = <
       UpdateIngredientMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseMutationResult<
@@ -1447,32 +1271,18 @@ export const getDeleteIngredientUrl = (ingredientId: string) => {
  */
 export const deleteIngredient = async (
   ingredientId: string,
-  options?: RequestInit,
+  options?: Parameters<typeof apiFetch>[1],
 ): Promise<void> => {
-  const res = await fetch(getDeleteIngredientUrl(ingredientId), {
+  return apiFetch<void>(getDeleteIngredientUrl(ingredientId), {
     ...options,
     method: 'DELETE',
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: void; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: void = body ? JSON.parse(body) : undefined;
-  return data;
 };
 
 export const getDeleteIngredientMutationKey = () => ['deleteIngredient'] as const;
 
 export const getDeleteIngredientMutationOptions = <
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -1481,7 +1291,7 @@ export const getDeleteIngredientMutationOptions = <
     DeleteIngredientMutationVariables,
     TContext
   >;
-  fetch?: RequestInit;
+  request?: SecondParameter<typeof apiFetch>;
 }): UseMutationOptions<
   Awaited<ReturnType<typeof deleteIngredient>>,
   TError,
@@ -1489,11 +1299,11 @@ export const getDeleteIngredientMutationOptions = <
   TContext
 > => {
   const mutationKey = getDeleteIngredientMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, request: requestOptions } = options
     ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, request: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof deleteIngredient>>,
@@ -1501,7 +1311,7 @@ export const getDeleteIngredientMutationOptions = <
   > = (props) => {
     const { ingredientId } = props ?? {};
 
-    return deleteIngredient(ingredientId, fetchOptions);
+    return deleteIngredient(ingredientId, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -1511,10 +1321,7 @@ export type DeleteIngredientMutationResult = NonNullable<
   Awaited<ReturnType<typeof deleteIngredient>>
 >;
 
-export type DeleteIngredientMutationError = globalThis.Error & {
-  info?: ErrorMessage | HTTPValidationError;
-  status?: number;
-};
+export type DeleteIngredientMutationError = ErrorType<ErrorMessage | HTTPValidationError>;
 export type DeleteIngredientMutationVariables = { ingredientId: string };
 
 /**
@@ -1522,7 +1329,7 @@ export type DeleteIngredientMutationVariables = { ingredientId: string };
  * @summary Delete Ingredient
  */
 export const useDeleteIngredient = <
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
   TContext = unknown,
 >(
   options?: {
@@ -1532,7 +1339,7 @@ export const useDeleteIngredient = <
       DeleteIngredientMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseMutationResult<
@@ -1552,25 +1359,13 @@ export const getListCategoriesUrl = () => {
  * List every ingredient category, ordered by name.
  * @summary List Categories
  */
-export const listCategories = async (options?: RequestInit): Promise<CategoryOut[]> => {
-  const res = await fetch(getListCategoriesUrl(), {
+export const listCategories = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<CategoryOut[]> => {
+  return apiFetch<CategoryOut[]>(getListCategoriesUrl(), {
     ...options,
     method: 'GET',
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: any; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: CategoryOut[] = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getListCategoriesQueryKey = () => {
@@ -1578,23 +1373,23 @@ export const getListCategoriesQueryKey = () => {
   return queryKey as DataTag<
     typeof queryKey,
     Awaited<ReturnType<typeof listCategories>>,
-    globalThis.Error & { info?: unknown; status?: number }
+    ErrorType<unknown>
   >;
 };
 
 export const getListCategoriesQueryOptions = <
   TData = Awaited<ReturnType<typeof listCategories>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(options?: {
   query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listCategories>>, TError, TData>>;
-  fetch?: RequestInit;
+  request?: SecondParameter<typeof apiFetch>;
 }) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, request: requestOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getListCategoriesQueryKey();
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof listCategories>>> = ({ signal }) =>
-    listCategories({ signal, ...fetchOptions });
+    listCategories({ signal, ...requestOptions });
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof listCategories>>,
@@ -1604,7 +1399,7 @@ export const getListCategoriesQueryOptions = <
 };
 
 export type ListCategoriesQueryResult = NonNullable<Awaited<ReturnType<typeof listCategories>>>;
-export type ListCategoriesQueryError = globalThis.Error & { info?: unknown; status?: number };
+export type ListCategoriesQueryError = ErrorType<unknown>;
 
 /**
  * List every ingredient category, ordered by name.
@@ -1612,7 +1407,7 @@ export type ListCategoriesQueryError = globalThis.Error & { info?: unknown; stat
  */
 export function useListCategories<
   TData = Awaited<ReturnType<typeof listCategories>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(
   options: {
     query: Partial<UseQueryOptions<Awaited<ReturnType<typeof listCategories>>, TError, TData>> &
@@ -1624,7 +1419,7 @@ export function useListCategories<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
@@ -1636,7 +1431,7 @@ export function useListCategories<
  */
 export function useListCategories<
   TData = Awaited<ReturnType<typeof listCategories>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listCategories>>, TError, TData>> &
@@ -1648,7 +1443,7 @@ export function useListCategories<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -1660,11 +1455,11 @@ export function useListCategories<
  */
 export function useListCategories<
   TData = Awaited<ReturnType<typeof listCategories>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listCategories>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -1676,11 +1471,11 @@ export function useListCategories<
  */
 export function useListCategories<
   TData = Awaited<ReturnType<typeof listCategories>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listCategories>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -1705,34 +1500,20 @@ export const getCreateCategoryUrl = () => {
  */
 export const createCategory = async (
   categoryIn: CategoryIn,
-  options?: RequestInit,
+  options?: Parameters<typeof apiFetch>[1],
 ): Promise<CategoryOut> => {
-  const res = await fetch(getCreateCategoryUrl(), {
+  return apiFetch<CategoryOut>(getCreateCategoryUrl(), {
     ...options,
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(categoryIn),
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: CategoryOut; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: CategoryOut = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getCreateCategoryMutationKey = () => ['createCategory'] as const;
 
 export const getCreateCategoryMutationOptions = <
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -1741,7 +1522,7 @@ export const getCreateCategoryMutationOptions = <
     CreateCategoryMutationVariables,
     TContext
   >;
-  fetch?: RequestInit;
+  request?: SecondParameter<typeof apiFetch>;
 }): UseMutationOptions<
   Awaited<ReturnType<typeof createCategory>>,
   TError,
@@ -1749,11 +1530,11 @@ export const getCreateCategoryMutationOptions = <
   TContext
 > => {
   const mutationKey = getCreateCategoryMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, request: requestOptions } = options
     ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, request: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof createCategory>>,
@@ -1761,7 +1542,7 @@ export const getCreateCategoryMutationOptions = <
   > = (props) => {
     const { data } = props ?? {};
 
-    return createCategory(data, fetchOptions);
+    return createCategory(data, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -1769,10 +1550,7 @@ export const getCreateCategoryMutationOptions = <
 
 export type CreateCategoryMutationResult = NonNullable<Awaited<ReturnType<typeof createCategory>>>;
 export type CreateCategoryMutationBody = CategoryIn;
-export type CreateCategoryMutationError = globalThis.Error & {
-  info?: ErrorMessage | HTTPValidationError;
-  status?: number;
-};
+export type CreateCategoryMutationError = ErrorType<ErrorMessage | HTTPValidationError>;
 export type CreateCategoryMutationVariables = { data: CategoryIn };
 
 /**
@@ -1780,7 +1558,7 @@ export type CreateCategoryMutationVariables = { data: CategoryIn };
  * @summary Create Category
  */
 export const useCreateCategory = <
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
   TContext = unknown,
 >(
   options?: {
@@ -1790,7 +1568,7 @@ export const useCreateCategory = <
       CreateCategoryMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseMutationResult<
@@ -1812,26 +1590,12 @@ export const getGetCategoryUrl = (categoryId: string) => {
  */
 export const getCategory = async (
   categoryId: string,
-  options?: RequestInit,
+  options?: Parameters<typeof apiFetch>[1],
 ): Promise<CategoryOut> => {
-  const res = await fetch(getGetCategoryUrl(categoryId), {
+  return apiFetch<CategoryOut>(getGetCategoryUrl(categoryId), {
     ...options,
     method: 'GET',
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: CategoryOut; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: CategoryOut = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getGetCategoryQueryKey = (categoryId: string) => {
@@ -1839,26 +1603,26 @@ export const getGetCategoryQueryKey = (categoryId: string) => {
   return queryKey as DataTag<
     typeof queryKey,
     Awaited<ReturnType<typeof getCategory>>,
-    globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number }
+    ErrorType<ErrorMessage | HTTPValidationError>
   >;
 };
 
 export const getGetCategoryQueryOptions = <
   TData = Awaited<ReturnType<typeof getCategory>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   categoryId: string,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getCategory>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, request: requestOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getGetCategoryQueryKey(categoryId);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getCategory>>> = ({ signal }) =>
-    getCategory(categoryId, { signal, ...fetchOptions });
+    getCategory(categoryId, { signal, ...requestOptions });
 
   return {
     queryKey,
@@ -1871,10 +1635,7 @@ export const getGetCategoryQueryOptions = <
 };
 
 export type GetCategoryQueryResult = NonNullable<Awaited<ReturnType<typeof getCategory>>>;
-export type GetCategoryQueryError = globalThis.Error & {
-  info?: ErrorMessage | HTTPValidationError;
-  status?: number;
-};
+export type GetCategoryQueryError = ErrorType<ErrorMessage | HTTPValidationError>;
 
 /**
  * Read one category.
@@ -1882,7 +1643,7 @@ export type GetCategoryQueryError = globalThis.Error & {
  */
 export function useGetCategory<
   TData = Awaited<ReturnType<typeof getCategory>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   categoryId: string,
   options: {
@@ -1895,7 +1656,7 @@ export function useGetCategory<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
@@ -1907,7 +1668,7 @@ export function useGetCategory<
  */
 export function useGetCategory<
   TData = Awaited<ReturnType<typeof getCategory>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   categoryId: string,
   options?: {
@@ -1920,7 +1681,7 @@ export function useGetCategory<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -1932,12 +1693,12 @@ export function useGetCategory<
  */
 export function useGetCategory<
   TData = Awaited<ReturnType<typeof getCategory>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   categoryId: string,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getCategory>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -1949,12 +1710,12 @@ export function useGetCategory<
  */
 export function useGetCategory<
   TData = Awaited<ReturnType<typeof getCategory>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   categoryId: string,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getCategory>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -1980,34 +1741,20 @@ export const getUpdateCategoryUrl = (categoryId: string) => {
 export const updateCategory = async (
   categoryId: string,
   categoryReplace: CategoryReplace,
-  options?: RequestInit,
+  options?: Parameters<typeof apiFetch>[1],
 ): Promise<CategoryOut> => {
-  const res = await fetch(getUpdateCategoryUrl(categoryId), {
+  return apiFetch<CategoryOut>(getUpdateCategoryUrl(categoryId), {
     ...options,
     method: 'PUT',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(categoryReplace),
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: CategoryOut; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: CategoryOut = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getUpdateCategoryMutationKey = () => ['updateCategory'] as const;
 
 export const getUpdateCategoryMutationOptions = <
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -2016,7 +1763,7 @@ export const getUpdateCategoryMutationOptions = <
     UpdateCategoryMutationVariables,
     TContext
   >;
-  fetch?: RequestInit;
+  request?: SecondParameter<typeof apiFetch>;
 }): UseMutationOptions<
   Awaited<ReturnType<typeof updateCategory>>,
   TError,
@@ -2024,11 +1771,11 @@ export const getUpdateCategoryMutationOptions = <
   TContext
 > => {
   const mutationKey = getUpdateCategoryMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, request: requestOptions } = options
     ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, request: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof updateCategory>>,
@@ -2036,7 +1783,7 @@ export const getUpdateCategoryMutationOptions = <
   > = (props) => {
     const { categoryId, data } = props ?? {};
 
-    return updateCategory(categoryId, data, fetchOptions);
+    return updateCategory(categoryId, data, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -2044,10 +1791,7 @@ export const getUpdateCategoryMutationOptions = <
 
 export type UpdateCategoryMutationResult = NonNullable<Awaited<ReturnType<typeof updateCategory>>>;
 export type UpdateCategoryMutationBody = CategoryReplace;
-export type UpdateCategoryMutationError = globalThis.Error & {
-  info?: ErrorMessage | HTTPValidationError;
-  status?: number;
-};
+export type UpdateCategoryMutationError = ErrorType<ErrorMessage | HTTPValidationError>;
 export type UpdateCategoryMutationVariables = { categoryId: string; data: CategoryReplace };
 
 /**
@@ -2055,7 +1799,7 @@ export type UpdateCategoryMutationVariables = { categoryId: string; data: Catego
  * @summary Update Category
  */
 export const useUpdateCategory = <
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
   TContext = unknown,
 >(
   options?: {
@@ -2065,7 +1809,7 @@ export const useUpdateCategory = <
       UpdateCategoryMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseMutationResult<
@@ -2100,32 +1844,18 @@ export const getDeleteCategoryUrl = (categoryId: string, params?: DeleteCategory
 export const deleteCategory = async (
   categoryId: string,
   params?: DeleteCategoryParams,
-  options?: RequestInit,
+  options?: Parameters<typeof apiFetch>[1],
 ): Promise<void> => {
-  const res = await fetch(getDeleteCategoryUrl(categoryId, params), {
+  return apiFetch<void>(getDeleteCategoryUrl(categoryId, params), {
     ...options,
     method: 'DELETE',
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: void; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: void = body ? JSON.parse(body) : undefined;
-  return data;
 };
 
 export const getDeleteCategoryMutationKey = () => ['deleteCategory'] as const;
 
 export const getDeleteCategoryMutationOptions = <
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -2134,7 +1864,7 @@ export const getDeleteCategoryMutationOptions = <
     DeleteCategoryMutationVariables,
     TContext
   >;
-  fetch?: RequestInit;
+  request?: SecondParameter<typeof apiFetch>;
 }): UseMutationOptions<
   Awaited<ReturnType<typeof deleteCategory>>,
   TError,
@@ -2142,11 +1872,11 @@ export const getDeleteCategoryMutationOptions = <
   TContext
 > => {
   const mutationKey = getDeleteCategoryMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, request: requestOptions } = options
     ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, request: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof deleteCategory>>,
@@ -2154,7 +1884,7 @@ export const getDeleteCategoryMutationOptions = <
   > = (props) => {
     const { categoryId, params } = props ?? {};
 
-    return deleteCategory(categoryId, params, fetchOptions);
+    return deleteCategory(categoryId, params, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -2162,10 +1892,7 @@ export const getDeleteCategoryMutationOptions = <
 
 export type DeleteCategoryMutationResult = NonNullable<Awaited<ReturnType<typeof deleteCategory>>>;
 
-export type DeleteCategoryMutationError = globalThis.Error & {
-  info?: ErrorMessage | HTTPValidationError;
-  status?: number;
-};
+export type DeleteCategoryMutationError = ErrorType<ErrorMessage | HTTPValidationError>;
 export type DeleteCategoryMutationVariables = { categoryId: string; params?: DeleteCategoryParams };
 
 /**
@@ -2173,7 +1900,7 @@ export type DeleteCategoryMutationVariables = { categoryId: string; params?: Del
  * @summary Delete Category
  */
 export const useDeleteCategory = <
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
   TContext = unknown,
 >(
   options?: {
@@ -2183,7 +1910,7 @@ export const useDeleteCategory = <
       DeleteCategoryMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseMutationResult<
@@ -2217,27 +1944,12 @@ export const getReadQuantityTextUrl = (params: ReadQuantityTextParams) => {
  */
 export const readQuantityText = async (
   params: ReadQuantityTextParams,
-  options?: RequestInit,
+  options?: Parameters<typeof apiFetch>[1],
 ): Promise<QuantityReadingOut> => {
-  const res = await fetch(getReadQuantityTextUrl(params), {
+  return apiFetch<QuantityReadingOut>(getReadQuantityTextUrl(params), {
     ...options,
     method: 'GET',
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: QuantityReadingOut; status?: number } =
-      new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: QuantityReadingOut = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getReadQuantityTextQueryKey = (params?: ReadQuantityTextParams) => {
@@ -2245,26 +1957,26 @@ export const getReadQuantityTextQueryKey = (params?: ReadQuantityTextParams) => 
   return queryKey as DataTag<
     typeof queryKey,
     Awaited<ReturnType<typeof readQuantityText>>,
-    globalThis.Error & { info?: HTTPValidationError; status?: number }
+    ErrorType<HTTPValidationError>
   >;
 };
 
 export const getReadQuantityTextQueryOptions = <
   TData = Awaited<ReturnType<typeof readQuantityText>>,
-  TError = globalThis.Error & { info?: HTTPValidationError; status?: number },
+  TError = ErrorType<HTTPValidationError>,
 >(
   params: ReadQuantityTextParams,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof readQuantityText>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, request: requestOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getReadQuantityTextQueryKey(params);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof readQuantityText>>> = ({ signal }) =>
-    readQuantityText(params, { signal, ...fetchOptions });
+    readQuantityText(params, { signal, ...requestOptions });
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof readQuantityText>>,
@@ -2274,10 +1986,7 @@ export const getReadQuantityTextQueryOptions = <
 };
 
 export type ReadQuantityTextQueryResult = NonNullable<Awaited<ReturnType<typeof readQuantityText>>>;
-export type ReadQuantityTextQueryError = globalThis.Error & {
-  info?: HTTPValidationError;
-  status?: number;
-};
+export type ReadQuantityTextQueryError = ErrorType<HTTPValidationError>;
 
 /**
  * Read typed quantity text as saving a line without `quantity` would, so a form can say what it will store.
@@ -2285,7 +1994,7 @@ export type ReadQuantityTextQueryError = globalThis.Error & {
  */
 export function useReadQuantityText<
   TData = Awaited<ReturnType<typeof readQuantityText>>,
-  TError = globalThis.Error & { info?: HTTPValidationError; status?: number },
+  TError = ErrorType<HTTPValidationError>,
 >(
   params: ReadQuantityTextParams,
   options: {
@@ -2298,7 +2007,7 @@ export function useReadQuantityText<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
@@ -2310,7 +2019,7 @@ export function useReadQuantityText<
  */
 export function useReadQuantityText<
   TData = Awaited<ReturnType<typeof readQuantityText>>,
-  TError = globalThis.Error & { info?: HTTPValidationError; status?: number },
+  TError = ErrorType<HTTPValidationError>,
 >(
   params: ReadQuantityTextParams,
   options?: {
@@ -2323,7 +2032,7 @@ export function useReadQuantityText<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -2335,12 +2044,12 @@ export function useReadQuantityText<
  */
 export function useReadQuantityText<
   TData = Awaited<ReturnType<typeof readQuantityText>>,
-  TError = globalThis.Error & { info?: HTTPValidationError; status?: number },
+  TError = ErrorType<HTTPValidationError>,
 >(
   params: ReadQuantityTextParams,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof readQuantityText>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -2352,12 +2061,12 @@ export function useReadQuantityText<
  */
 export function useReadQuantityText<
   TData = Awaited<ReturnType<typeof readQuantityText>>,
-  TError = globalThis.Error & { info?: HTTPValidationError; status?: number },
+  TError = ErrorType<HTTPValidationError>,
 >(
   params: ReadQuantityTextParams,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof readQuantityText>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -2380,25 +2089,11 @@ export const getListTagsUrl = () => {
  * List every stored manual tag, ordered by the name key of its name, for the editors and search filters.
  * @summary List Tags
  */
-export const listTags = async (options?: RequestInit): Promise<TagOut[]> => {
-  const res = await fetch(getListTagsUrl(), {
+export const listTags = async (options?: Parameters<typeof apiFetch>[1]): Promise<TagOut[]> => {
+  return apiFetch<TagOut[]>(getListTagsUrl(), {
     ...options,
     method: 'GET',
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: any; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: TagOut[] = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getListTagsQueryKey = () => {
@@ -2406,23 +2101,23 @@ export const getListTagsQueryKey = () => {
   return queryKey as DataTag<
     typeof queryKey,
     Awaited<ReturnType<typeof listTags>>,
-    globalThis.Error & { info?: unknown; status?: number }
+    ErrorType<unknown>
   >;
 };
 
 export const getListTagsQueryOptions = <
   TData = Awaited<ReturnType<typeof listTags>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(options?: {
   query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listTags>>, TError, TData>>;
-  fetch?: RequestInit;
+  request?: SecondParameter<typeof apiFetch>;
 }) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, request: requestOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getListTagsQueryKey();
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof listTags>>> = ({ signal }) =>
-    listTags({ signal, ...fetchOptions });
+    listTags({ signal, ...requestOptions });
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof listTags>>,
@@ -2432,7 +2127,7 @@ export const getListTagsQueryOptions = <
 };
 
 export type ListTagsQueryResult = NonNullable<Awaited<ReturnType<typeof listTags>>>;
-export type ListTagsQueryError = globalThis.Error & { info?: unknown; status?: number };
+export type ListTagsQueryError = ErrorType<unknown>;
 
 /**
  * List every stored manual tag, ordered by the name key of its name, for the editors and search filters.
@@ -2440,7 +2135,7 @@ export type ListTagsQueryError = globalThis.Error & { info?: unknown; status?: n
  */
 export function useListTags<
   TData = Awaited<ReturnType<typeof listTags>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(
   options: {
     query: Partial<UseQueryOptions<Awaited<ReturnType<typeof listTags>>, TError, TData>> &
@@ -2452,7 +2147,7 @@ export function useListTags<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
@@ -2464,7 +2159,7 @@ export function useListTags<
  */
 export function useListTags<
   TData = Awaited<ReturnType<typeof listTags>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listTags>>, TError, TData>> &
@@ -2476,7 +2171,7 @@ export function useListTags<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -2488,11 +2183,11 @@ export function useListTags<
  */
 export function useListTags<
   TData = Awaited<ReturnType<typeof listTags>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listTags>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -2504,11 +2199,11 @@ export function useListTags<
  */
 export function useListTags<
   TData = Awaited<ReturnType<typeof listTags>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listTags>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -2533,33 +2228,22 @@ export const getEnsureTagUrl = () => {
  * 422 at `kind` if the name is stored with another kind.
  * @summary Ensure Tag
  */
-export const ensureTag = async (tagIn: TagIn, options?: RequestInit): Promise<TagOut> => {
-  const res = await fetch(getEnsureTagUrl(), {
+export const ensureTag = async (
+  tagIn: TagIn,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<TagOut> => {
+  return apiFetch<TagOut>(getEnsureTagUrl(), {
     ...options,
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(tagIn),
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: TagOut; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: TagOut = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getEnsureTagMutationKey = () => ['ensureTag'] as const;
 
 export const getEnsureTagMutationOptions = <
-  TError = globalThis.Error & { info?: HTTPValidationError; status?: number },
+  TError = ErrorType<HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -2568,7 +2252,7 @@ export const getEnsureTagMutationOptions = <
     EnsureTagMutationVariables,
     TContext
   >;
-  fetch?: RequestInit;
+  request?: SecondParameter<typeof apiFetch>;
 }): UseMutationOptions<
   Awaited<ReturnType<typeof ensureTag>>,
   TError,
@@ -2576,11 +2260,11 @@ export const getEnsureTagMutationOptions = <
   TContext
 > => {
   const mutationKey = getEnsureTagMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, request: requestOptions } = options
     ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, request: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof ensureTag>>,
@@ -2588,7 +2272,7 @@ export const getEnsureTagMutationOptions = <
   > = (props) => {
     const { data } = props ?? {};
 
-    return ensureTag(data, fetchOptions);
+    return ensureTag(data, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -2596,10 +2280,7 @@ export const getEnsureTagMutationOptions = <
 
 export type EnsureTagMutationResult = NonNullable<Awaited<ReturnType<typeof ensureTag>>>;
 export type EnsureTagMutationBody = TagIn;
-export type EnsureTagMutationError = globalThis.Error & {
-  info?: HTTPValidationError;
-  status?: number;
-};
+export type EnsureTagMutationError = ErrorType<HTTPValidationError>;
 export type EnsureTagMutationVariables = { data: TagIn };
 
 /**
@@ -2608,10 +2289,7 @@ export type EnsureTagMutationVariables = { data: TagIn };
  * 422 at `kind` if the name is stored with another kind.
  * @summary Ensure Tag
  */
-export const useEnsureTag = <
-  TError = globalThis.Error & { info?: HTTPValidationError; status?: number },
-  TContext = unknown,
->(
+export const useEnsureTag = <TError = ErrorType<HTTPValidationError>, TContext = unknown>(
   options?: {
     mutation?: UseMutationOptions<
       Awaited<ReturnType<typeof ensureTag>>,
@@ -2619,7 +2297,7 @@ export const useEnsureTag = <
       EnsureTagMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseMutationResult<
@@ -2639,25 +2317,13 @@ export const getListTagUsageUrl = () => {
  * How many recipes and variants use each stored manual tag, in the order `GET /api/tags` lists them.
  * @summary List Tag Usage
  */
-export const listTagUsage = async (options?: RequestInit): Promise<TagUsageOut[]> => {
-  const res = await fetch(getListTagUsageUrl(), {
+export const listTagUsage = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<TagUsageOut[]> => {
+  return apiFetch<TagUsageOut[]>(getListTagUsageUrl(), {
     ...options,
     method: 'GET',
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: any; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: TagUsageOut[] = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getListTagUsageQueryKey = () => {
@@ -2665,23 +2331,23 @@ export const getListTagUsageQueryKey = () => {
   return queryKey as DataTag<
     typeof queryKey,
     Awaited<ReturnType<typeof listTagUsage>>,
-    globalThis.Error & { info?: unknown; status?: number }
+    ErrorType<unknown>
   >;
 };
 
 export const getListTagUsageQueryOptions = <
   TData = Awaited<ReturnType<typeof listTagUsage>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(options?: {
   query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listTagUsage>>, TError, TData>>;
-  fetch?: RequestInit;
+  request?: SecondParameter<typeof apiFetch>;
 }) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, request: requestOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getListTagUsageQueryKey();
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof listTagUsage>>> = ({ signal }) =>
-    listTagUsage({ signal, ...fetchOptions });
+    listTagUsage({ signal, ...requestOptions });
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof listTagUsage>>,
@@ -2691,7 +2357,7 @@ export const getListTagUsageQueryOptions = <
 };
 
 export type ListTagUsageQueryResult = NonNullable<Awaited<ReturnType<typeof listTagUsage>>>;
-export type ListTagUsageQueryError = globalThis.Error & { info?: unknown; status?: number };
+export type ListTagUsageQueryError = ErrorType<unknown>;
 
 /**
  * How many recipes and variants use each stored manual tag, in the order `GET /api/tags` lists them.
@@ -2699,7 +2365,7 @@ export type ListTagUsageQueryError = globalThis.Error & { info?: unknown; status
  */
 export function useListTagUsage<
   TData = Awaited<ReturnType<typeof listTagUsage>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(
   options: {
     query: Partial<UseQueryOptions<Awaited<ReturnType<typeof listTagUsage>>, TError, TData>> &
@@ -2711,7 +2377,7 @@ export function useListTagUsage<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
@@ -2723,7 +2389,7 @@ export function useListTagUsage<
  */
 export function useListTagUsage<
   TData = Awaited<ReturnType<typeof listTagUsage>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listTagUsage>>, TError, TData>> &
@@ -2735,7 +2401,7 @@ export function useListTagUsage<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -2747,11 +2413,11 @@ export function useListTagUsage<
  */
 export function useListTagUsage<
   TData = Awaited<ReturnType<typeof listTagUsage>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listTagUsage>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -2763,11 +2429,11 @@ export function useListTagUsage<
  */
 export function useListTagUsage<
   TData = Awaited<ReturnType<typeof listTagUsage>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listTagUsage>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -2795,34 +2461,20 @@ export const getUpdateTagUrl = (tagId: string) => {
 export const updateTag = async (
   tagId: string,
   tagIn: TagIn,
-  options?: RequestInit,
+  options?: Parameters<typeof apiFetch>[1],
 ): Promise<TagOut> => {
-  const res = await fetch(getUpdateTagUrl(tagId), {
+  return apiFetch<TagOut>(getUpdateTagUrl(tagId), {
     ...options,
     method: 'PUT',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(tagIn),
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: TagOut; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: TagOut = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getUpdateTagMutationKey = () => ['updateTag'] as const;
 
 export const getUpdateTagMutationOptions = <
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -2831,7 +2483,7 @@ export const getUpdateTagMutationOptions = <
     UpdateTagMutationVariables,
     TContext
   >;
-  fetch?: RequestInit;
+  request?: SecondParameter<typeof apiFetch>;
 }): UseMutationOptions<
   Awaited<ReturnType<typeof updateTag>>,
   TError,
@@ -2839,11 +2491,11 @@ export const getUpdateTagMutationOptions = <
   TContext
 > => {
   const mutationKey = getUpdateTagMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, request: requestOptions } = options
     ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, request: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof updateTag>>,
@@ -2851,7 +2503,7 @@ export const getUpdateTagMutationOptions = <
   > = (props) => {
     const { tagId, data } = props ?? {};
 
-    return updateTag(tagId, data, fetchOptions);
+    return updateTag(tagId, data, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -2859,10 +2511,7 @@ export const getUpdateTagMutationOptions = <
 
 export type UpdateTagMutationResult = NonNullable<Awaited<ReturnType<typeof updateTag>>>;
 export type UpdateTagMutationBody = TagIn;
-export type UpdateTagMutationError = globalThis.Error & {
-  info?: ErrorMessage | HTTPValidationError;
-  status?: number;
-};
+export type UpdateTagMutationError = ErrorType<ErrorMessage | HTTPValidationError>;
 export type UpdateTagMutationVariables = { tagId: string; data: TagIn };
 
 /**
@@ -2872,7 +2521,7 @@ export type UpdateTagMutationVariables = { tagId: string; data: TagIn };
  * @summary Update Tag
  */
 export const useUpdateTag = <
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
   TContext = unknown,
 >(
   options?: {
@@ -2882,7 +2531,7 @@ export const useUpdateTag = <
       UpdateTagMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseMutationResult<
@@ -2904,31 +2553,20 @@ export const getDeleteTagUrl = (tagId: string) => {
  * 409 if a variant this version cannot read may use it. Ask first: `GET /api/tags/usage` says how many use it.
  * @summary Delete Tag
  */
-export const deleteTag = async (tagId: string, options?: RequestInit): Promise<void> => {
-  const res = await fetch(getDeleteTagUrl(tagId), {
+export const deleteTag = async (
+  tagId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<void> => {
+  return apiFetch<void>(getDeleteTagUrl(tagId), {
     ...options,
     method: 'DELETE',
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: void; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: void = body ? JSON.parse(body) : undefined;
-  return data;
 };
 
 export const getDeleteTagMutationKey = () => ['deleteTag'] as const;
 
 export const getDeleteTagMutationOptions = <
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -2937,7 +2575,7 @@ export const getDeleteTagMutationOptions = <
     DeleteTagMutationVariables,
     TContext
   >;
-  fetch?: RequestInit;
+  request?: SecondParameter<typeof apiFetch>;
 }): UseMutationOptions<
   Awaited<ReturnType<typeof deleteTag>>,
   TError,
@@ -2945,11 +2583,11 @@ export const getDeleteTagMutationOptions = <
   TContext
 > => {
   const mutationKey = getDeleteTagMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, request: requestOptions } = options
     ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, request: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof deleteTag>>,
@@ -2957,7 +2595,7 @@ export const getDeleteTagMutationOptions = <
   > = (props) => {
     const { tagId } = props ?? {};
 
-    return deleteTag(tagId, fetchOptions);
+    return deleteTag(tagId, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -2965,10 +2603,7 @@ export const getDeleteTagMutationOptions = <
 
 export type DeleteTagMutationResult = NonNullable<Awaited<ReturnType<typeof deleteTag>>>;
 
-export type DeleteTagMutationError = globalThis.Error & {
-  info?: ErrorMessage | HTTPValidationError;
-  status?: number;
-};
+export type DeleteTagMutationError = ErrorType<ErrorMessage | HTTPValidationError>;
 export type DeleteTagMutationVariables = { tagId: string };
 
 /**
@@ -2978,7 +2613,7 @@ export type DeleteTagMutationVariables = { tagId: string };
  * @summary Delete Tag
  */
 export const useDeleteTag = <
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
   TContext = unknown,
 >(
   options?: {
@@ -2988,7 +2623,7 @@ export const useDeleteTag = <
       DeleteTagMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseMutationResult<
@@ -3014,34 +2649,20 @@ export const getMergeTagUrl = (tagId: string) => {
 export const mergeTag = async (
   tagId: string,
   tagMergeIn: TagMergeIn,
-  options?: RequestInit,
+  options?: Parameters<typeof apiFetch>[1],
 ): Promise<TagOut> => {
-  const res = await fetch(getMergeTagUrl(tagId), {
+  return apiFetch<TagOut>(getMergeTagUrl(tagId), {
     ...options,
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(tagMergeIn),
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: TagOut; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: TagOut = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getMergeTagMutationKey = () => ['mergeTag'] as const;
 
 export const getMergeTagMutationOptions = <
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -3050,7 +2671,7 @@ export const getMergeTagMutationOptions = <
     MergeTagMutationVariables,
     TContext
   >;
-  fetch?: RequestInit;
+  request?: SecondParameter<typeof apiFetch>;
 }): UseMutationOptions<
   Awaited<ReturnType<typeof mergeTag>>,
   TError,
@@ -3058,11 +2679,11 @@ export const getMergeTagMutationOptions = <
   TContext
 > => {
   const mutationKey = getMergeTagMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, request: requestOptions } = options
     ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, request: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof mergeTag>>,
@@ -3070,7 +2691,7 @@ export const getMergeTagMutationOptions = <
   > = (props) => {
     const { tagId, data } = props ?? {};
 
-    return mergeTag(tagId, data, fetchOptions);
+    return mergeTag(tagId, data, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -3078,10 +2699,7 @@ export const getMergeTagMutationOptions = <
 
 export type MergeTagMutationResult = NonNullable<Awaited<ReturnType<typeof mergeTag>>>;
 export type MergeTagMutationBody = TagMergeIn;
-export type MergeTagMutationError = globalThis.Error & {
-  info?: ErrorMessage | HTTPValidationError;
-  status?: number;
-};
+export type MergeTagMutationError = ErrorType<ErrorMessage | HTTPValidationError>;
 export type MergeTagMutationVariables = { tagId: string; data: TagMergeIn };
 
 /**
@@ -3092,7 +2710,7 @@ export type MergeTagMutationVariables = { tagId: string; data: TagMergeIn };
  * @summary Merge Tag
  */
 export const useMergeTag = <
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
   TContext = unknown,
 >(
   options?: {
@@ -3102,7 +2720,7 @@ export const useMergeTag = <
       MergeTagMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseMutationResult<
@@ -3122,25 +2740,13 @@ export const getListRecipesUrl = () => {
  * List every recipe, ordered by title, without lines and steps.
  * @summary List Recipes
  */
-export const listRecipes = async (options?: RequestInit): Promise<RecipeSummaryOut[]> => {
-  const res = await fetch(getListRecipesUrl(), {
+export const listRecipes = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<RecipeSummaryOut[]> => {
+  return apiFetch<RecipeSummaryOut[]>(getListRecipesUrl(), {
     ...options,
     method: 'GET',
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: any; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: RecipeSummaryOut[] = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getListRecipesQueryKey = () => {
@@ -3148,23 +2754,23 @@ export const getListRecipesQueryKey = () => {
   return queryKey as DataTag<
     typeof queryKey,
     Awaited<ReturnType<typeof listRecipes>>,
-    globalThis.Error & { info?: unknown; status?: number }
+    ErrorType<unknown>
   >;
 };
 
 export const getListRecipesQueryOptions = <
   TData = Awaited<ReturnType<typeof listRecipes>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(options?: {
   query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listRecipes>>, TError, TData>>;
-  fetch?: RequestInit;
+  request?: SecondParameter<typeof apiFetch>;
 }) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, request: requestOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getListRecipesQueryKey();
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof listRecipes>>> = ({ signal }) =>
-    listRecipes({ signal, ...fetchOptions });
+    listRecipes({ signal, ...requestOptions });
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof listRecipes>>,
@@ -3174,7 +2780,7 @@ export const getListRecipesQueryOptions = <
 };
 
 export type ListRecipesQueryResult = NonNullable<Awaited<ReturnType<typeof listRecipes>>>;
-export type ListRecipesQueryError = globalThis.Error & { info?: unknown; status?: number };
+export type ListRecipesQueryError = ErrorType<unknown>;
 
 /**
  * List every recipe, ordered by title, without lines and steps.
@@ -3182,7 +2788,7 @@ export type ListRecipesQueryError = globalThis.Error & { info?: unknown; status?
  */
 export function useListRecipes<
   TData = Awaited<ReturnType<typeof listRecipes>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(
   options: {
     query: Partial<UseQueryOptions<Awaited<ReturnType<typeof listRecipes>>, TError, TData>> &
@@ -3194,7 +2800,7 @@ export function useListRecipes<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
@@ -3206,7 +2812,7 @@ export function useListRecipes<
  */
 export function useListRecipes<
   TData = Awaited<ReturnType<typeof listRecipes>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listRecipes>>, TError, TData>> &
@@ -3218,7 +2824,7 @@ export function useListRecipes<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -3230,11 +2836,11 @@ export function useListRecipes<
  */
 export function useListRecipes<
   TData = Awaited<ReturnType<typeof listRecipes>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listRecipes>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -3246,11 +2852,11 @@ export function useListRecipes<
  */
 export function useListRecipes<
   TData = Awaited<ReturnType<typeof listRecipes>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listRecipes>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -3277,34 +2883,20 @@ export const getCreateRecipeUrl = () => {
  */
 export const createRecipe = async (
   recipeCreate: RecipeCreate,
-  options?: RequestInit,
+  options?: Parameters<typeof apiFetch>[1],
 ): Promise<RecipeOut> => {
-  const res = await fetch(getCreateRecipeUrl(), {
+  return apiFetch<RecipeOut>(getCreateRecipeUrl(), {
     ...options,
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(recipeCreate),
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: RecipeOut; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: RecipeOut = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getCreateRecipeMutationKey = () => ['createRecipe'] as const;
 
 export const getCreateRecipeMutationOptions = <
-  TError = globalThis.Error & { info?: IdTakenOut | HTTPValidationError; status?: number },
+  TError = ErrorType<IdTakenOut | HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -3313,7 +2905,7 @@ export const getCreateRecipeMutationOptions = <
     CreateRecipeMutationVariables,
     TContext
   >;
-  fetch?: RequestInit;
+  request?: SecondParameter<typeof apiFetch>;
 }): UseMutationOptions<
   Awaited<ReturnType<typeof createRecipe>>,
   TError,
@@ -3321,11 +2913,11 @@ export const getCreateRecipeMutationOptions = <
   TContext
 > => {
   const mutationKey = getCreateRecipeMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, request: requestOptions } = options
     ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, request: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof createRecipe>>,
@@ -3333,7 +2925,7 @@ export const getCreateRecipeMutationOptions = <
   > = (props) => {
     const { data } = props ?? {};
 
-    return createRecipe(data, fetchOptions);
+    return createRecipe(data, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -3341,10 +2933,7 @@ export const getCreateRecipeMutationOptions = <
 
 export type CreateRecipeMutationResult = NonNullable<Awaited<ReturnType<typeof createRecipe>>>;
 export type CreateRecipeMutationBody = RecipeCreate;
-export type CreateRecipeMutationError = globalThis.Error & {
-  info?: IdTakenOut | HTTPValidationError;
-  status?: number;
-};
+export type CreateRecipeMutationError = ErrorType<IdTakenOut | HTTPValidationError>;
 export type CreateRecipeMutationVariables = { data: RecipeCreate };
 
 /**
@@ -3354,7 +2943,7 @@ export type CreateRecipeMutationVariables = { data: RecipeCreate };
  * @summary Create Recipe
  */
 export const useCreateRecipe = <
-  TError = globalThis.Error & { info?: IdTakenOut | HTTPValidationError; status?: number },
+  TError = ErrorType<IdTakenOut | HTTPValidationError>,
   TContext = unknown,
 >(
   options?: {
@@ -3364,7 +2953,7 @@ export const useCreateRecipe = <
       CreateRecipeMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseMutationResult<
@@ -3384,25 +2973,14 @@ export const getGetRecipeUrl = (recipeId: string) => {
  * Read one recipe with its lines, steps and tags.
  * @summary Get Recipe
  */
-export const getRecipe = async (recipeId: string, options?: RequestInit): Promise<RecipeOut> => {
-  const res = await fetch(getGetRecipeUrl(recipeId), {
+export const getRecipe = async (
+  recipeId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<RecipeOut> => {
+  return apiFetch<RecipeOut>(getGetRecipeUrl(recipeId), {
     ...options,
     method: 'GET',
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: RecipeOut; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: RecipeOut = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getGetRecipeQueryKey = (recipeId: string) => {
@@ -3410,26 +2988,26 @@ export const getGetRecipeQueryKey = (recipeId: string) => {
   return queryKey as DataTag<
     typeof queryKey,
     Awaited<ReturnType<typeof getRecipe>>,
-    globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number }
+    ErrorType<ErrorMessage | HTTPValidationError>
   >;
 };
 
 export const getGetRecipeQueryOptions = <
   TData = Awaited<ReturnType<typeof getRecipe>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getRecipe>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, request: requestOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getGetRecipeQueryKey(recipeId);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getRecipe>>> = ({ signal }) =>
-    getRecipe(recipeId, { signal, ...fetchOptions });
+    getRecipe(recipeId, { signal, ...requestOptions });
 
   return {
     queryKey,
@@ -3442,10 +3020,7 @@ export const getGetRecipeQueryOptions = <
 };
 
 export type GetRecipeQueryResult = NonNullable<Awaited<ReturnType<typeof getRecipe>>>;
-export type GetRecipeQueryError = globalThis.Error & {
-  info?: ErrorMessage | HTTPValidationError;
-  status?: number;
-};
+export type GetRecipeQueryError = ErrorType<ErrorMessage | HTTPValidationError>;
 
 /**
  * Read one recipe with its lines, steps and tags.
@@ -3453,7 +3028,7 @@ export type GetRecipeQueryError = globalThis.Error & {
  */
 export function useGetRecipe<
   TData = Awaited<ReturnType<typeof getRecipe>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   options: {
@@ -3466,7 +3041,7 @@ export function useGetRecipe<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
@@ -3478,7 +3053,7 @@ export function useGetRecipe<
  */
 export function useGetRecipe<
   TData = Awaited<ReturnType<typeof getRecipe>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   options?: {
@@ -3491,7 +3066,7 @@ export function useGetRecipe<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -3503,12 +3078,12 @@ export function useGetRecipe<
  */
 export function useGetRecipe<
   TData = Awaited<ReturnType<typeof getRecipe>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getRecipe>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -3520,12 +3095,12 @@ export function useGetRecipe<
  */
 export function useGetRecipe<
   TData = Awaited<ReturnType<typeof getRecipe>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getRecipe>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -3555,37 +3130,20 @@ export const getUpdateRecipeUrl = (recipeId: string) => {
 export const updateRecipe = async (
   recipeId: string,
   recipeReplace: RecipeReplace,
-  options?: RequestInit,
+  options?: Parameters<typeof apiFetch>[1],
 ): Promise<RecipeOut> => {
-  const res = await fetch(getUpdateRecipeUrl(recipeId), {
+  return apiFetch<RecipeOut>(getUpdateRecipeUrl(recipeId), {
     ...options,
     method: 'PUT',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(recipeReplace),
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: RecipeOut; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: RecipeOut = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getUpdateRecipeMutationKey = () => ['updateRecipe'] as const;
 
 export const getUpdateRecipeMutationOptions = <
-  TError = globalThis.Error & {
-    info?: ErrorMessage | RevisionChangedOut | HTTPValidationError;
-    status?: number;
-  },
+  TError = ErrorType<ErrorMessage | RevisionChangedOut | HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -3594,7 +3152,7 @@ export const getUpdateRecipeMutationOptions = <
     UpdateRecipeMutationVariables,
     TContext
   >;
-  fetch?: RequestInit;
+  request?: SecondParameter<typeof apiFetch>;
 }): UseMutationOptions<
   Awaited<ReturnType<typeof updateRecipe>>,
   TError,
@@ -3602,11 +3160,11 @@ export const getUpdateRecipeMutationOptions = <
   TContext
 > => {
   const mutationKey = getUpdateRecipeMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, request: requestOptions } = options
     ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, request: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof updateRecipe>>,
@@ -3614,7 +3172,7 @@ export const getUpdateRecipeMutationOptions = <
   > = (props) => {
     const { recipeId, data } = props ?? {};
 
-    return updateRecipe(recipeId, data, fetchOptions);
+    return updateRecipe(recipeId, data, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -3622,10 +3180,9 @@ export const getUpdateRecipeMutationOptions = <
 
 export type UpdateRecipeMutationResult = NonNullable<Awaited<ReturnType<typeof updateRecipe>>>;
 export type UpdateRecipeMutationBody = RecipeReplace;
-export type UpdateRecipeMutationError = globalThis.Error & {
-  info?: ErrorMessage | RevisionChangedOut | HTTPValidationError;
-  status?: number;
-};
+export type UpdateRecipeMutationError = ErrorType<
+  ErrorMessage | RevisionChangedOut | HTTPValidationError
+>;
 export type UpdateRecipeMutationVariables = { recipeId: string; data: RecipeReplace };
 
 /**
@@ -3637,10 +3194,7 @@ export type UpdateRecipeMutationVariables = { recipeId: string; data: RecipeRepl
  * @summary Update Recipe
  */
 export const useUpdateRecipe = <
-  TError = globalThis.Error & {
-    info?: ErrorMessage | RevisionChangedOut | HTTPValidationError;
-    status?: number;
-  },
+  TError = ErrorType<ErrorMessage | RevisionChangedOut | HTTPValidationError>,
   TContext = unknown,
 >(
   options?: {
@@ -3650,7 +3204,7 @@ export const useUpdateRecipe = <
       UpdateRecipeMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseMutationResult<
@@ -3672,31 +3226,20 @@ export const getDeleteRecipeUrl = (recipeId: string) => {
  * 409 while it has variants, or another recipe or a variant's patch uses it as a sub-recipe.
  * @summary Delete Recipe
  */
-export const deleteRecipe = async (recipeId: string, options?: RequestInit): Promise<void> => {
-  const res = await fetch(getDeleteRecipeUrl(recipeId), {
+export const deleteRecipe = async (
+  recipeId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<void> => {
+  return apiFetch<void>(getDeleteRecipeUrl(recipeId), {
     ...options,
     method: 'DELETE',
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: void; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: void = body ? JSON.parse(body) : undefined;
-  return data;
 };
 
 export const getDeleteRecipeMutationKey = () => ['deleteRecipe'] as const;
 
 export const getDeleteRecipeMutationOptions = <
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -3705,7 +3248,7 @@ export const getDeleteRecipeMutationOptions = <
     DeleteRecipeMutationVariables,
     TContext
   >;
-  fetch?: RequestInit;
+  request?: SecondParameter<typeof apiFetch>;
 }): UseMutationOptions<
   Awaited<ReturnType<typeof deleteRecipe>>,
   TError,
@@ -3713,11 +3256,11 @@ export const getDeleteRecipeMutationOptions = <
   TContext
 > => {
   const mutationKey = getDeleteRecipeMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, request: requestOptions } = options
     ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, request: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof deleteRecipe>>,
@@ -3725,7 +3268,7 @@ export const getDeleteRecipeMutationOptions = <
   > = (props) => {
     const { recipeId } = props ?? {};
 
-    return deleteRecipe(recipeId, fetchOptions);
+    return deleteRecipe(recipeId, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -3733,10 +3276,7 @@ export const getDeleteRecipeMutationOptions = <
 
 export type DeleteRecipeMutationResult = NonNullable<Awaited<ReturnType<typeof deleteRecipe>>>;
 
-export type DeleteRecipeMutationError = globalThis.Error & {
-  info?: ErrorMessage | HTTPValidationError;
-  status?: number;
-};
+export type DeleteRecipeMutationError = ErrorType<ErrorMessage | HTTPValidationError>;
 export type DeleteRecipeMutationVariables = { recipeId: string };
 
 /**
@@ -3746,7 +3286,7 @@ export type DeleteRecipeMutationVariables = { recipeId: string };
  * @summary Delete Recipe
  */
 export const useDeleteRecipe = <
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
   TContext = unknown,
 >(
   options?: {
@@ -3756,7 +3296,7 @@ export const useDeleteRecipe = <
       DeleteRecipeMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseMutationResult<
@@ -3794,27 +3334,12 @@ export const getGetScaledRecipeUrl = (recipeId: string, params: GetScaledRecipeP
 export const getScaledRecipe = async (
   recipeId: string,
   params: GetScaledRecipeParams,
-  options?: RequestInit,
+  options?: Parameters<typeof apiFetch>[1],
 ): Promise<ScaledRecipeOut> => {
-  const res = await fetch(getGetScaledRecipeUrl(recipeId, params), {
+  return apiFetch<ScaledRecipeOut>(getGetScaledRecipeUrl(recipeId, params), {
     ...options,
     method: 'GET',
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: ScaledRecipeOut; status?: number } =
-      new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: ScaledRecipeOut = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getGetScaledRecipeQueryKey = (recipeId: string, params?: GetScaledRecipeParams) => {
@@ -3822,27 +3347,27 @@ export const getGetScaledRecipeQueryKey = (recipeId: string, params?: GetScaledR
   return queryKey as DataTag<
     typeof queryKey,
     Awaited<ReturnType<typeof getScaledRecipe>>,
-    globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number }
+    ErrorType<ErrorMessage | HTTPValidationError>
   >;
 };
 
 export const getGetScaledRecipeQueryOptions = <
   TData = Awaited<ReturnType<typeof getScaledRecipe>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   params: GetScaledRecipeParams,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getScaledRecipe>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, request: requestOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getGetScaledRecipeQueryKey(recipeId, params);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getScaledRecipe>>> = ({ signal }) =>
-    getScaledRecipe(recipeId, params, { signal, ...fetchOptions });
+    getScaledRecipe(recipeId, params, { signal, ...requestOptions });
 
   return {
     queryKey,
@@ -3855,10 +3380,7 @@ export const getGetScaledRecipeQueryOptions = <
 };
 
 export type GetScaledRecipeQueryResult = NonNullable<Awaited<ReturnType<typeof getScaledRecipe>>>;
-export type GetScaledRecipeQueryError = globalThis.Error & {
-  info?: ErrorMessage | HTTPValidationError;
-  status?: number;
-};
+export type GetScaledRecipeQueryError = ErrorType<ErrorMessage | HTTPValidationError>;
 
 /**
  * Read a recipe scaled by `factor`, each sub-recipe scaled by its share, with what needs a cook's review.
@@ -3869,7 +3391,7 @@ export type GetScaledRecipeQueryError = globalThis.Error & {
  */
 export function useGetScaledRecipe<
   TData = Awaited<ReturnType<typeof getScaledRecipe>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   params: GetScaledRecipeParams,
@@ -3883,7 +3405,7 @@ export function useGetScaledRecipe<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
@@ -3898,7 +3420,7 @@ export function useGetScaledRecipe<
  */
 export function useGetScaledRecipe<
   TData = Awaited<ReturnType<typeof getScaledRecipe>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   params: GetScaledRecipeParams,
@@ -3912,7 +3434,7 @@ export function useGetScaledRecipe<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -3927,13 +3449,13 @@ export function useGetScaledRecipe<
  */
 export function useGetScaledRecipe<
   TData = Awaited<ReturnType<typeof getScaledRecipe>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   params: GetScaledRecipeParams,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getScaledRecipe>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -3948,13 +3470,13 @@ export function useGetScaledRecipe<
  */
 export function useGetScaledRecipe<
   TData = Awaited<ReturnType<typeof getScaledRecipe>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   params: GetScaledRecipeParams,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getScaledRecipe>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -3995,37 +3517,20 @@ export const setRecipeRegion = async (
   recipeId: string,
   regionIn: RegionIn,
   params?: SetRecipeRegionParams,
-  options?: RequestInit,
+  options?: Parameters<typeof apiFetch>[1],
 ): Promise<RecipeOut> => {
-  const res = await fetch(getSetRecipeRegionUrl(recipeId, params), {
+  return apiFetch<RecipeOut>(getSetRecipeRegionUrl(recipeId, params), {
     ...options,
     method: 'PUT',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(regionIn),
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: RecipeOut; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: RecipeOut = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getSetRecipeRegionMutationKey = () => ['setRecipeRegion'] as const;
 
 export const getSetRecipeRegionMutationOptions = <
-  TError = globalThis.Error & {
-    info?: ErrorMessage | RevisionChangedOut | HTTPValidationError;
-    status?: number;
-  },
+  TError = ErrorType<ErrorMessage | RevisionChangedOut | HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -4034,7 +3539,7 @@ export const getSetRecipeRegionMutationOptions = <
     SetRecipeRegionMutationVariables,
     TContext
   >;
-  fetch?: RequestInit;
+  request?: SecondParameter<typeof apiFetch>;
 }): UseMutationOptions<
   Awaited<ReturnType<typeof setRecipeRegion>>,
   TError,
@@ -4042,11 +3547,11 @@ export const getSetRecipeRegionMutationOptions = <
   TContext
 > => {
   const mutationKey = getSetRecipeRegionMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, request: requestOptions } = options
     ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, request: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof setRecipeRegion>>,
@@ -4054,7 +3559,7 @@ export const getSetRecipeRegionMutationOptions = <
   > = (props) => {
     const { recipeId, data, params } = props ?? {};
 
-    return setRecipeRegion(recipeId, data, params, fetchOptions);
+    return setRecipeRegion(recipeId, data, params, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -4064,10 +3569,9 @@ export type SetRecipeRegionMutationResult = NonNullable<
   Awaited<ReturnType<typeof setRecipeRegion>>
 >;
 export type SetRecipeRegionMutationBody = RegionIn;
-export type SetRecipeRegionMutationError = globalThis.Error & {
-  info?: ErrorMessage | RevisionChangedOut | HTTPValidationError;
-  status?: number;
-};
+export type SetRecipeRegionMutationError = ErrorType<
+  ErrorMessage | RevisionChangedOut | HTTPValidationError
+>;
 export type SetRecipeRegionMutationVariables = {
   recipeId: string;
   data: RegionIn;
@@ -4081,10 +3585,7 @@ export type SetRecipeRegionMutationVariables = {
  * @summary Set Recipe Region
  */
 export const useSetRecipeRegion = <
-  TError = globalThis.Error & {
-    info?: ErrorMessage | RevisionChangedOut | HTTPValidationError;
-    status?: number;
-  },
+  TError = ErrorType<ErrorMessage | RevisionChangedOut | HTTPValidationError>,
   TContext = unknown,
 >(
   options?: {
@@ -4094,7 +3595,7 @@ export const useSetRecipeRegion = <
       SetRecipeRegionMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseMutationResult<
@@ -4134,39 +3635,22 @@ export const putRecipePhoto = async (
   recipeId: string,
   bodyPutRecipePhoto: BodyPutRecipePhoto,
   params?: PutRecipePhotoParams,
-  options?: RequestInit,
+  options?: Parameters<typeof apiFetch>[1],
 ): Promise<RecipeOut> => {
   const formData = new FormData();
   formData.append(`file`, bodyPutRecipePhoto.file);
 
-  const res = await fetch(getPutRecipePhotoUrl(recipeId, params), {
+  return apiFetch<RecipeOut>(getPutRecipePhotoUrl(recipeId, params), {
     ...options,
     method: 'PUT',
     body: formData,
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: RecipeOut; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: RecipeOut = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getPutRecipePhotoMutationKey = () => ['putRecipePhoto'] as const;
 
 export const getPutRecipePhotoMutationOptions = <
-  TError = globalThis.Error & {
-    info?: ErrorMessage | RevisionChangedOut | HTTPValidationError;
-    status?: number;
-  },
+  TError = ErrorType<ErrorMessage | RevisionChangedOut | HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -4175,7 +3659,7 @@ export const getPutRecipePhotoMutationOptions = <
     PutRecipePhotoMutationVariables,
     TContext
   >;
-  fetch?: RequestInit;
+  request?: SecondParameter<typeof apiFetch>;
 }): UseMutationOptions<
   Awaited<ReturnType<typeof putRecipePhoto>>,
   TError,
@@ -4183,11 +3667,11 @@ export const getPutRecipePhotoMutationOptions = <
   TContext
 > => {
   const mutationKey = getPutRecipePhotoMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, request: requestOptions } = options
     ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, request: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof putRecipePhoto>>,
@@ -4195,7 +3679,7 @@ export const getPutRecipePhotoMutationOptions = <
   > = (props) => {
     const { recipeId, data, params } = props ?? {};
 
-    return putRecipePhoto(recipeId, data, params, fetchOptions);
+    return putRecipePhoto(recipeId, data, params, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -4203,10 +3687,9 @@ export const getPutRecipePhotoMutationOptions = <
 
 export type PutRecipePhotoMutationResult = NonNullable<Awaited<ReturnType<typeof putRecipePhoto>>>;
 export type PutRecipePhotoMutationBody = BodyPutRecipePhoto;
-export type PutRecipePhotoMutationError = globalThis.Error & {
-  info?: ErrorMessage | RevisionChangedOut | HTTPValidationError;
-  status?: number;
-};
+export type PutRecipePhotoMutationError = ErrorType<
+  ErrorMessage | RevisionChangedOut | HTTPValidationError
+>;
 export type PutRecipePhotoMutationVariables = {
   recipeId: string;
   data: BodyPutRecipePhoto;
@@ -4222,10 +3705,7 @@ export type PutRecipePhotoMutationVariables = {
  * @summary Put Recipe Photo
  */
 export const usePutRecipePhoto = <
-  TError = globalThis.Error & {
-    info?: ErrorMessage | RevisionChangedOut | HTTPValidationError;
-    status?: number;
-  },
+  TError = ErrorType<ErrorMessage | RevisionChangedOut | HTTPValidationError>,
   TContext = unknown,
 >(
   options?: {
@@ -4235,7 +3715,7 @@ export const usePutRecipePhoto = <
       PutRecipePhotoMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseMutationResult<
@@ -4255,27 +3735,14 @@ export const getGetRecipePhotoUrl = (recipeId: string) => {
  * Download a recipe's photo; 404 if the recipe has none.
  * @summary Get Recipe Photo
  */
-export const getRecipePhoto = async (recipeId: string, options?: RequestInit): Promise<Blob> => {
-  const res = await fetch(getGetRecipePhotoUrl(recipeId), {
+export const getRecipePhoto = async (
+  recipeId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<Blob> => {
+  return apiFetch<Blob>(getGetRecipePhotoUrl(recipeId), {
     ...options,
     method: 'GET',
   });
-
-  if (!res.ok) {
-    const errorBody = [204, 205, 304].includes(res.status) ? null : await res.text();
-
-    const err: globalThis.Error & { info?: Blob; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = errorBody ? JSON.parse(errorBody) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const body = [204, 205, 304].includes(res.status) ? null : await res.blob();
-  const data: Blob = body as Blob;
-  return data;
 };
 
 export const getGetRecipePhotoQueryKey = (recipeId: string) => {
@@ -4283,26 +3750,26 @@ export const getGetRecipePhotoQueryKey = (recipeId: string) => {
   return queryKey as DataTag<
     typeof queryKey,
     Awaited<ReturnType<typeof getRecipePhoto>>,
-    globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number }
+    ErrorType<ErrorMessage | HTTPValidationError>
   >;
 };
 
 export const getGetRecipePhotoQueryOptions = <
   TData = Awaited<ReturnType<typeof getRecipePhoto>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getRecipePhoto>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, request: requestOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getGetRecipePhotoQueryKey(recipeId);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getRecipePhoto>>> = ({ signal }) =>
-    getRecipePhoto(recipeId, { signal, ...fetchOptions });
+    getRecipePhoto(recipeId, { signal, ...requestOptions });
 
   return {
     queryKey,
@@ -4315,10 +3782,7 @@ export const getGetRecipePhotoQueryOptions = <
 };
 
 export type GetRecipePhotoQueryResult = NonNullable<Awaited<ReturnType<typeof getRecipePhoto>>>;
-export type GetRecipePhotoQueryError = globalThis.Error & {
-  info?: ErrorMessage | HTTPValidationError;
-  status?: number;
-};
+export type GetRecipePhotoQueryError = ErrorType<ErrorMessage | HTTPValidationError>;
 
 /**
  * Download a recipe's photo; 404 if the recipe has none.
@@ -4326,7 +3790,7 @@ export type GetRecipePhotoQueryError = globalThis.Error & {
  */
 export function useGetRecipePhoto<
   TData = Awaited<ReturnType<typeof getRecipePhoto>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   options: {
@@ -4339,7 +3803,7 @@ export function useGetRecipePhoto<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
@@ -4351,7 +3815,7 @@ export function useGetRecipePhoto<
  */
 export function useGetRecipePhoto<
   TData = Awaited<ReturnType<typeof getRecipePhoto>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   options?: {
@@ -4364,7 +3828,7 @@ export function useGetRecipePhoto<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -4376,12 +3840,12 @@ export function useGetRecipePhoto<
  */
 export function useGetRecipePhoto<
   TData = Awaited<ReturnType<typeof getRecipePhoto>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getRecipePhoto>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -4393,12 +3857,12 @@ export function useGetRecipePhoto<
  */
 export function useGetRecipePhoto<
   TData = Awaited<ReturnType<typeof getRecipePhoto>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getRecipePhoto>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -4436,35 +3900,18 @@ export const getDeleteRecipePhotoUrl = (recipeId: string, params?: DeleteRecipeP
 export const deleteRecipePhoto = async (
   recipeId: string,
   params?: DeleteRecipePhotoParams,
-  options?: RequestInit,
+  options?: Parameters<typeof apiFetch>[1],
 ): Promise<void> => {
-  const res = await fetch(getDeleteRecipePhotoUrl(recipeId, params), {
+  return apiFetch<void>(getDeleteRecipePhotoUrl(recipeId, params), {
     ...options,
     method: 'DELETE',
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: void; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: void = body ? JSON.parse(body) : undefined;
-  return data;
 };
 
 export const getDeleteRecipePhotoMutationKey = () => ['deleteRecipePhoto'] as const;
 
 export const getDeleteRecipePhotoMutationOptions = <
-  TError = globalThis.Error & {
-    info?: ErrorMessage | RevisionChangedOut | HTTPValidationError;
-    status?: number;
-  },
+  TError = ErrorType<ErrorMessage | RevisionChangedOut | HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -4473,7 +3920,7 @@ export const getDeleteRecipePhotoMutationOptions = <
     DeleteRecipePhotoMutationVariables,
     TContext
   >;
-  fetch?: RequestInit;
+  request?: SecondParameter<typeof apiFetch>;
 }): UseMutationOptions<
   Awaited<ReturnType<typeof deleteRecipePhoto>>,
   TError,
@@ -4481,11 +3928,11 @@ export const getDeleteRecipePhotoMutationOptions = <
   TContext
 > => {
   const mutationKey = getDeleteRecipePhotoMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, request: requestOptions } = options
     ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, request: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof deleteRecipePhoto>>,
@@ -4493,7 +3940,7 @@ export const getDeleteRecipePhotoMutationOptions = <
   > = (props) => {
     const { recipeId, params } = props ?? {};
 
-    return deleteRecipePhoto(recipeId, params, fetchOptions);
+    return deleteRecipePhoto(recipeId, params, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -4503,10 +3950,9 @@ export type DeleteRecipePhotoMutationResult = NonNullable<
   Awaited<ReturnType<typeof deleteRecipePhoto>>
 >;
 
-export type DeleteRecipePhotoMutationError = globalThis.Error & {
-  info?: ErrorMessage | RevisionChangedOut | HTTPValidationError;
-  status?: number;
-};
+export type DeleteRecipePhotoMutationError = ErrorType<
+  ErrorMessage | RevisionChangedOut | HTTPValidationError
+>;
 export type DeleteRecipePhotoMutationVariables = {
   recipeId: string;
   params?: DeleteRecipePhotoParams;
@@ -4517,10 +3963,7 @@ export type DeleteRecipePhotoMutationVariables = {
  * @summary Delete Recipe Photo
  */
 export const useDeleteRecipePhoto = <
-  TError = globalThis.Error & {
-    info?: ErrorMessage | RevisionChangedOut | HTTPValidationError;
-    status?: number;
-  },
+  TError = ErrorType<ErrorMessage | RevisionChangedOut | HTTPValidationError>,
   TContext = unknown,
 >(
   options?: {
@@ -4530,7 +3973,7 @@ export const useDeleteRecipePhoto = <
       DeleteRecipePhotoMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseMutationResult<
@@ -4574,7 +4017,7 @@ export const addStepPhoto = async (
   stepId: string,
   bodyAddStepPhoto: BodyAddStepPhoto,
   params?: AddStepPhotoParams,
-  options?: RequestInit,
+  options?: Parameters<typeof apiFetch>[1],
 ): Promise<RecipeOut> => {
   const formData = new FormData();
   formData.append(`file`, bodyAddStepPhoto.file);
@@ -4582,34 +4025,17 @@ export const addStepPhoto = async (
     formData.append(`caption`, bodyAddStepPhoto.caption);
   }
 
-  const res = await fetch(getAddStepPhotoUrl(recipeId, stepId, params), {
+  return apiFetch<RecipeOut>(getAddStepPhotoUrl(recipeId, stepId, params), {
     ...options,
     method: 'POST',
     body: formData,
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: RecipeOut; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: RecipeOut = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getAddStepPhotoMutationKey = () => ['addStepPhoto'] as const;
 
 export const getAddStepPhotoMutationOptions = <
-  TError = globalThis.Error & {
-    info?: ErrorMessage | RevisionChangedOut | HTTPValidationError;
-    status?: number;
-  },
+  TError = ErrorType<ErrorMessage | RevisionChangedOut | HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -4618,7 +4044,7 @@ export const getAddStepPhotoMutationOptions = <
     AddStepPhotoMutationVariables,
     TContext
   >;
-  fetch?: RequestInit;
+  request?: SecondParameter<typeof apiFetch>;
 }): UseMutationOptions<
   Awaited<ReturnType<typeof addStepPhoto>>,
   TError,
@@ -4626,11 +4052,11 @@ export const getAddStepPhotoMutationOptions = <
   TContext
 > => {
   const mutationKey = getAddStepPhotoMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, request: requestOptions } = options
     ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, request: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof addStepPhoto>>,
@@ -4638,7 +4064,7 @@ export const getAddStepPhotoMutationOptions = <
   > = (props) => {
     const { recipeId, stepId, data, params } = props ?? {};
 
-    return addStepPhoto(recipeId, stepId, data, params, fetchOptions);
+    return addStepPhoto(recipeId, stepId, data, params, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -4646,10 +4072,9 @@ export const getAddStepPhotoMutationOptions = <
 
 export type AddStepPhotoMutationResult = NonNullable<Awaited<ReturnType<typeof addStepPhoto>>>;
 export type AddStepPhotoMutationBody = BodyAddStepPhoto;
-export type AddStepPhotoMutationError = globalThis.Error & {
-  info?: ErrorMessage | RevisionChangedOut | HTTPValidationError;
-  status?: number;
-};
+export type AddStepPhotoMutationError = ErrorType<
+  ErrorMessage | RevisionChangedOut | HTTPValidationError
+>;
 export type AddStepPhotoMutationVariables = {
   recipeId: string;
   stepId: string;
@@ -4665,10 +4090,7 @@ export type AddStepPhotoMutationVariables = {
  * @summary Add Step Photo
  */
 export const useAddStepPhoto = <
-  TError = globalThis.Error & {
-    info?: ErrorMessage | RevisionChangedOut | HTTPValidationError;
-    status?: number;
-  },
+  TError = ErrorType<ErrorMessage | RevisionChangedOut | HTTPValidationError>,
   TContext = unknown,
 >(
   options?: {
@@ -4678,7 +4100,7 @@ export const useAddStepPhoto = <
       AddStepPhotoMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseMutationResult<
@@ -4702,28 +4124,12 @@ export const getStepPhoto = async (
   recipeId: string,
   stepId: string,
   photoId: string,
-  options?: RequestInit,
+  options?: Parameters<typeof apiFetch>[1],
 ): Promise<Blob> => {
-  const res = await fetch(getGetStepPhotoUrl(recipeId, stepId, photoId), {
+  return apiFetch<Blob>(getGetStepPhotoUrl(recipeId, stepId, photoId), {
     ...options,
     method: 'GET',
   });
-
-  if (!res.ok) {
-    const errorBody = [204, 205, 304].includes(res.status) ? null : await res.text();
-
-    const err: globalThis.Error & { info?: Blob; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = errorBody ? JSON.parse(errorBody) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const body = [204, 205, 304].includes(res.status) ? null : await res.blob();
-  const data: Blob = body as Blob;
-  return data;
 };
 
 export const getGetStepPhotoQueryKey = (recipeId: string, stepId: string, photoId: string) => {
@@ -4731,28 +4137,28 @@ export const getGetStepPhotoQueryKey = (recipeId: string, stepId: string, photoI
   return queryKey as DataTag<
     typeof queryKey,
     Awaited<ReturnType<typeof getStepPhoto>>,
-    globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number }
+    ErrorType<ErrorMessage | HTTPValidationError>
   >;
 };
 
 export const getGetStepPhotoQueryOptions = <
   TData = Awaited<ReturnType<typeof getStepPhoto>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   stepId: string,
   photoId: string,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getStepPhoto>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, request: requestOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getGetStepPhotoQueryKey(recipeId, stepId, photoId);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getStepPhoto>>> = ({ signal }) =>
-    getStepPhoto(recipeId, stepId, photoId, { signal, ...fetchOptions });
+    getStepPhoto(recipeId, stepId, photoId, { signal, ...requestOptions });
 
   return {
     queryKey,
@@ -4771,10 +4177,7 @@ export const getGetStepPhotoQueryOptions = <
 };
 
 export type GetStepPhotoQueryResult = NonNullable<Awaited<ReturnType<typeof getStepPhoto>>>;
-export type GetStepPhotoQueryError = globalThis.Error & {
-  info?: ErrorMessage | HTTPValidationError;
-  status?: number;
-};
+export type GetStepPhotoQueryError = ErrorType<ErrorMessage | HTTPValidationError>;
 
 /**
  * Download a step photo; 404 unless it is a photo of that step of that recipe.
@@ -4782,7 +4185,7 @@ export type GetStepPhotoQueryError = globalThis.Error & {
  */
 export function useGetStepPhoto<
   TData = Awaited<ReturnType<typeof getStepPhoto>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   stepId: string,
@@ -4797,7 +4200,7 @@ export function useGetStepPhoto<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
@@ -4809,7 +4212,7 @@ export function useGetStepPhoto<
  */
 export function useGetStepPhoto<
   TData = Awaited<ReturnType<typeof getStepPhoto>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   stepId: string,
@@ -4824,7 +4227,7 @@ export function useGetStepPhoto<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -4836,14 +4239,14 @@ export function useGetStepPhoto<
  */
 export function useGetStepPhoto<
   TData = Awaited<ReturnType<typeof getStepPhoto>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   stepId: string,
   photoId: string,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getStepPhoto>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -4855,14 +4258,14 @@ export function useGetStepPhoto<
  */
 export function useGetStepPhoto<
   TData = Awaited<ReturnType<typeof getStepPhoto>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   stepId: string,
   photoId: string,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getStepPhoto>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -4910,37 +4313,20 @@ export const updateStepPhoto = async (
   photoId: string,
   stepPhotoPatch: StepPhotoPatch,
   params?: UpdateStepPhotoParams,
-  options?: RequestInit,
+  options?: Parameters<typeof apiFetch>[1],
 ): Promise<RecipeOut> => {
-  const res = await fetch(getUpdateStepPhotoUrl(recipeId, stepId, photoId, params), {
+  return apiFetch<RecipeOut>(getUpdateStepPhotoUrl(recipeId, stepId, photoId, params), {
     ...options,
     method: 'PATCH',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(stepPhotoPatch),
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: RecipeOut; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: RecipeOut = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getUpdateStepPhotoMutationKey = () => ['updateStepPhoto'] as const;
 
 export const getUpdateStepPhotoMutationOptions = <
-  TError = globalThis.Error & {
-    info?: ErrorMessage | RevisionChangedOut | HTTPValidationError;
-    status?: number;
-  },
+  TError = ErrorType<ErrorMessage | RevisionChangedOut | HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -4949,7 +4335,7 @@ export const getUpdateStepPhotoMutationOptions = <
     UpdateStepPhotoMutationVariables,
     TContext
   >;
-  fetch?: RequestInit;
+  request?: SecondParameter<typeof apiFetch>;
 }): UseMutationOptions<
   Awaited<ReturnType<typeof updateStepPhoto>>,
   TError,
@@ -4957,11 +4343,11 @@ export const getUpdateStepPhotoMutationOptions = <
   TContext
 > => {
   const mutationKey = getUpdateStepPhotoMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, request: requestOptions } = options
     ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, request: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof updateStepPhoto>>,
@@ -4969,7 +4355,7 @@ export const getUpdateStepPhotoMutationOptions = <
   > = (props) => {
     const { recipeId, stepId, photoId, data, params } = props ?? {};
 
-    return updateStepPhoto(recipeId, stepId, photoId, data, params, fetchOptions);
+    return updateStepPhoto(recipeId, stepId, photoId, data, params, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -4979,10 +4365,9 @@ export type UpdateStepPhotoMutationResult = NonNullable<
   Awaited<ReturnType<typeof updateStepPhoto>>
 >;
 export type UpdateStepPhotoMutationBody = StepPhotoPatch;
-export type UpdateStepPhotoMutationError = globalThis.Error & {
-  info?: ErrorMessage | RevisionChangedOut | HTTPValidationError;
-  status?: number;
-};
+export type UpdateStepPhotoMutationError = ErrorType<
+  ErrorMessage | RevisionChangedOut | HTTPValidationError
+>;
 export type UpdateStepPhotoMutationVariables = {
   recipeId: string;
   stepId: string;
@@ -4998,10 +4383,7 @@ export type UpdateStepPhotoMutationVariables = {
  * @summary Update Step Photo
  */
 export const useUpdateStepPhoto = <
-  TError = globalThis.Error & {
-    info?: ErrorMessage | RevisionChangedOut | HTTPValidationError;
-    status?: number;
-  },
+  TError = ErrorType<ErrorMessage | RevisionChangedOut | HTTPValidationError>,
   TContext = unknown,
 >(
   options?: {
@@ -5011,7 +4393,7 @@ export const useUpdateStepPhoto = <
       UpdateStepPhotoMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseMutationResult<
@@ -5053,35 +4435,18 @@ export const deleteStepPhoto = async (
   stepId: string,
   photoId: string,
   params?: DeleteStepPhotoParams,
-  options?: RequestInit,
+  options?: Parameters<typeof apiFetch>[1],
 ): Promise<void> => {
-  const res = await fetch(getDeleteStepPhotoUrl(recipeId, stepId, photoId, params), {
+  return apiFetch<void>(getDeleteStepPhotoUrl(recipeId, stepId, photoId, params), {
     ...options,
     method: 'DELETE',
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: void; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: void = body ? JSON.parse(body) : undefined;
-  return data;
 };
 
 export const getDeleteStepPhotoMutationKey = () => ['deleteStepPhoto'] as const;
 
 export const getDeleteStepPhotoMutationOptions = <
-  TError = globalThis.Error & {
-    info?: ErrorMessage | RevisionChangedOut | HTTPValidationError;
-    status?: number;
-  },
+  TError = ErrorType<ErrorMessage | RevisionChangedOut | HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -5090,7 +4455,7 @@ export const getDeleteStepPhotoMutationOptions = <
     DeleteStepPhotoMutationVariables,
     TContext
   >;
-  fetch?: RequestInit;
+  request?: SecondParameter<typeof apiFetch>;
 }): UseMutationOptions<
   Awaited<ReturnType<typeof deleteStepPhoto>>,
   TError,
@@ -5098,11 +4463,11 @@ export const getDeleteStepPhotoMutationOptions = <
   TContext
 > => {
   const mutationKey = getDeleteStepPhotoMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, request: requestOptions } = options
     ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, request: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof deleteStepPhoto>>,
@@ -5110,7 +4475,7 @@ export const getDeleteStepPhotoMutationOptions = <
   > = (props) => {
     const { recipeId, stepId, photoId, params } = props ?? {};
 
-    return deleteStepPhoto(recipeId, stepId, photoId, params, fetchOptions);
+    return deleteStepPhoto(recipeId, stepId, photoId, params, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -5120,10 +4485,9 @@ export type DeleteStepPhotoMutationResult = NonNullable<
   Awaited<ReturnType<typeof deleteStepPhoto>>
 >;
 
-export type DeleteStepPhotoMutationError = globalThis.Error & {
-  info?: ErrorMessage | RevisionChangedOut | HTTPValidationError;
-  status?: number;
-};
+export type DeleteStepPhotoMutationError = ErrorType<
+  ErrorMessage | RevisionChangedOut | HTTPValidationError
+>;
 export type DeleteStepPhotoMutationVariables = {
   recipeId: string;
   stepId: string;
@@ -5136,10 +4500,7 @@ export type DeleteStepPhotoMutationVariables = {
  * @summary Delete Step Photo
  */
 export const useDeleteStepPhoto = <
-  TError = globalThis.Error & {
-    info?: ErrorMessage | RevisionChangedOut | HTTPValidationError;
-    status?: number;
-  },
+  TError = ErrorType<ErrorMessage | RevisionChangedOut | HTTPValidationError>,
   TContext = unknown,
 >(
   options?: {
@@ -5149,7 +4510,7 @@ export const useDeleteStepPhoto = <
       DeleteStepPhotoMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseMutationResult<
@@ -5187,26 +4548,12 @@ export const getViewRecipeUrl = (recipeId: string, params?: ViewRecipeParams) =>
 export const viewRecipe = async (
   recipeId: string,
   params?: ViewRecipeParams,
-  options?: RequestInit,
+  options?: Parameters<typeof apiFetch>[1],
 ): Promise<RecipeView> => {
-  const res = await fetch(getViewRecipeUrl(recipeId, params), {
+  return apiFetch<RecipeView>(getViewRecipeUrl(recipeId, params), {
     ...options,
     method: 'GET',
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: RecipeView; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: RecipeView = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getViewRecipeQueryKey = (recipeId: string, params?: ViewRecipeParams) => {
@@ -5214,27 +4561,27 @@ export const getViewRecipeQueryKey = (recipeId: string, params?: ViewRecipeParam
   return queryKey as DataTag<
     typeof queryKey,
     Awaited<ReturnType<typeof viewRecipe>>,
-    globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number }
+    ErrorType<ErrorMessage | HTTPValidationError>
   >;
 };
 
 export const getViewRecipeQueryOptions = <
   TData = Awaited<ReturnType<typeof viewRecipe>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   params?: ViewRecipeParams,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof viewRecipe>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, request: requestOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getViewRecipeQueryKey(recipeId, params);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof viewRecipe>>> = ({ signal }) =>
-    viewRecipe(recipeId, params, { signal, ...fetchOptions });
+    viewRecipe(recipeId, params, { signal, ...requestOptions });
 
   return {
     queryKey,
@@ -5247,10 +4594,7 @@ export const getViewRecipeQueryOptions = <
 };
 
 export type ViewRecipeQueryResult = NonNullable<Awaited<ReturnType<typeof viewRecipe>>>;
-export type ViewRecipeQueryError = globalThis.Error & {
-  info?: ErrorMessage | HTTPValidationError;
-  status?: number;
-};
+export type ViewRecipeQueryError = ErrorType<ErrorMessage | HTTPValidationError>;
 
 /**
  * Show a recipe scaled by `factor` or to a target yield (not both), its quantities in `units`.
@@ -5261,7 +4605,7 @@ export type ViewRecipeQueryError = globalThis.Error & {
  */
 export function useViewRecipe<
   TData = Awaited<ReturnType<typeof viewRecipe>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   params: undefined | ViewRecipeParams,
@@ -5275,7 +4619,7 @@ export function useViewRecipe<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
@@ -5290,7 +4634,7 @@ export function useViewRecipe<
  */
 export function useViewRecipe<
   TData = Awaited<ReturnType<typeof viewRecipe>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   params?: ViewRecipeParams,
@@ -5304,7 +4648,7 @@ export function useViewRecipe<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -5319,13 +4663,13 @@ export function useViewRecipe<
  */
 export function useViewRecipe<
   TData = Awaited<ReturnType<typeof viewRecipe>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   params?: ViewRecipeParams,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof viewRecipe>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -5340,13 +4684,13 @@ export function useViewRecipe<
  */
 export function useViewRecipe<
   TData = Awaited<ReturnType<typeof viewRecipe>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   params?: ViewRecipeParams,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof viewRecipe>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -5369,25 +4713,11 @@ export const getListUnitsUrl = () => {
  * List every known unit in table order; US and UK cups, pints and fluid ounces are distinct units.
  * @summary List Units
  */
-export const listUnits = async (options?: RequestInit): Promise<UnitOut[]> => {
-  const res = await fetch(getListUnitsUrl(), {
+export const listUnits = async (options?: Parameters<typeof apiFetch>[1]): Promise<UnitOut[]> => {
+  return apiFetch<UnitOut[]>(getListUnitsUrl(), {
     ...options,
     method: 'GET',
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: any; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: UnitOut[] = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getListUnitsQueryKey = () => {
@@ -5395,23 +4725,23 @@ export const getListUnitsQueryKey = () => {
   return queryKey as DataTag<
     typeof queryKey,
     Awaited<ReturnType<typeof listUnits>>,
-    globalThis.Error & { info?: unknown; status?: number }
+    ErrorType<unknown>
   >;
 };
 
 export const getListUnitsQueryOptions = <
   TData = Awaited<ReturnType<typeof listUnits>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(options?: {
   query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listUnits>>, TError, TData>>;
-  fetch?: RequestInit;
+  request?: SecondParameter<typeof apiFetch>;
 }) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, request: requestOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getListUnitsQueryKey();
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof listUnits>>> = ({ signal }) =>
-    listUnits({ signal, ...fetchOptions });
+    listUnits({ signal, ...requestOptions });
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof listUnits>>,
@@ -5421,7 +4751,7 @@ export const getListUnitsQueryOptions = <
 };
 
 export type ListUnitsQueryResult = NonNullable<Awaited<ReturnType<typeof listUnits>>>;
-export type ListUnitsQueryError = globalThis.Error & { info?: unknown; status?: number };
+export type ListUnitsQueryError = ErrorType<unknown>;
 
 /**
  * List every known unit in table order; US and UK cups, pints and fluid ounces are distinct units.
@@ -5429,7 +4759,7 @@ export type ListUnitsQueryError = globalThis.Error & { info?: unknown; status?: 
  */
 export function useListUnits<
   TData = Awaited<ReturnType<typeof listUnits>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(
   options: {
     query: Partial<UseQueryOptions<Awaited<ReturnType<typeof listUnits>>, TError, TData>> &
@@ -5441,7 +4771,7 @@ export function useListUnits<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
@@ -5453,7 +4783,7 @@ export function useListUnits<
  */
 export function useListUnits<
   TData = Awaited<ReturnType<typeof listUnits>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listUnits>>, TError, TData>> &
@@ -5465,7 +4795,7 @@ export function useListUnits<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -5477,11 +4807,11 @@ export function useListUnits<
  */
 export function useListUnits<
   TData = Awaited<ReturnType<typeof listUnits>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listUnits>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -5493,11 +4823,11 @@ export function useListUnits<
  */
 export function useListUnits<
   TData = Awaited<ReturnType<typeof listUnits>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listUnits>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -5522,27 +4852,12 @@ export const getListVariantsUrl = (recipeId: string) => {
  */
 export const listVariants = async (
   recipeId: string,
-  options?: RequestInit,
+  options?: Parameters<typeof apiFetch>[1],
 ): Promise<VariantSummaryOut[]> => {
-  const res = await fetch(getListVariantsUrl(recipeId), {
+  return apiFetch<VariantSummaryOut[]>(getListVariantsUrl(recipeId), {
     ...options,
     method: 'GET',
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: VariantSummaryOut[]; status?: number } =
-      new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: VariantSummaryOut[] = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getListVariantsQueryKey = (recipeId: string) => {
@@ -5550,26 +4865,26 @@ export const getListVariantsQueryKey = (recipeId: string) => {
   return queryKey as DataTag<
     typeof queryKey,
     Awaited<ReturnType<typeof listVariants>>,
-    globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number }
+    ErrorType<ErrorMessage | HTTPValidationError>
   >;
 };
 
 export const getListVariantsQueryOptions = <
   TData = Awaited<ReturnType<typeof listVariants>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listVariants>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, request: requestOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getListVariantsQueryKey(recipeId);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof listVariants>>> = ({ signal }) =>
-    listVariants(recipeId, { signal, ...fetchOptions });
+    listVariants(recipeId, { signal, ...requestOptions });
 
   return {
     queryKey,
@@ -5582,10 +4897,7 @@ export const getListVariantsQueryOptions = <
 };
 
 export type ListVariantsQueryResult = NonNullable<Awaited<ReturnType<typeof listVariants>>>;
-export type ListVariantsQueryError = globalThis.Error & {
-  info?: ErrorMessage | HTTPValidationError;
-  status?: number;
-};
+export type ListVariantsQueryError = ErrorType<ErrorMessage | HTTPValidationError>;
 
 /**
  * List a recipe's variants, ordered by name, each with its status and how many operations are stale now.
@@ -5593,7 +4905,7 @@ export type ListVariantsQueryError = globalThis.Error & {
  */
 export function useListVariants<
   TData = Awaited<ReturnType<typeof listVariants>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   options: {
@@ -5606,7 +4918,7 @@ export function useListVariants<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
@@ -5618,7 +4930,7 @@ export function useListVariants<
  */
 export function useListVariants<
   TData = Awaited<ReturnType<typeof listVariants>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   options?: {
@@ -5631,7 +4943,7 @@ export function useListVariants<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -5643,12 +4955,12 @@ export function useListVariants<
  */
 export function useListVariants<
   TData = Awaited<ReturnType<typeof listVariants>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listVariants>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -5660,12 +4972,12 @@ export function useListVariants<
  */
 export function useListVariants<
   TData = Awaited<ReturnType<typeof listVariants>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listVariants>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -5694,34 +5006,20 @@ export const getCreateVariantUrl = (recipeId: string) => {
 export const createVariant = async (
   recipeId: string,
   variantIn: VariantIn,
-  options?: RequestInit,
+  options?: Parameters<typeof apiFetch>[1],
 ): Promise<VariantOut> => {
-  const res = await fetch(getCreateVariantUrl(recipeId), {
+  return apiFetch<VariantOut>(getCreateVariantUrl(recipeId), {
     ...options,
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(variantIn),
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: VariantOut; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: VariantOut = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getCreateVariantMutationKey = () => ['createVariant'] as const;
 
 export const getCreateVariantMutationOptions = <
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -5730,7 +5028,7 @@ export const getCreateVariantMutationOptions = <
     CreateVariantMutationVariables,
     TContext
   >;
-  fetch?: RequestInit;
+  request?: SecondParameter<typeof apiFetch>;
 }): UseMutationOptions<
   Awaited<ReturnType<typeof createVariant>>,
   TError,
@@ -5738,11 +5036,11 @@ export const getCreateVariantMutationOptions = <
   TContext
 > => {
   const mutationKey = getCreateVariantMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, request: requestOptions } = options
     ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, request: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof createVariant>>,
@@ -5750,7 +5048,7 @@ export const getCreateVariantMutationOptions = <
   > = (props) => {
     const { recipeId, data } = props ?? {};
 
-    return createVariant(recipeId, data, fetchOptions);
+    return createVariant(recipeId, data, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -5758,10 +5056,7 @@ export const getCreateVariantMutationOptions = <
 
 export type CreateVariantMutationResult = NonNullable<Awaited<ReturnType<typeof createVariant>>>;
 export type CreateVariantMutationBody = VariantIn;
-export type CreateVariantMutationError = globalThis.Error & {
-  info?: ErrorMessage | HTTPValidationError;
-  status?: number;
-};
+export type CreateVariantMutationError = ErrorType<ErrorMessage | HTTPValidationError>;
 export type CreateVariantMutationVariables = { recipeId: string; data: VariantIn };
 
 /**
@@ -5772,7 +5067,7 @@ export type CreateVariantMutationVariables = { recipeId: string; data: VariantIn
  * @summary Create Variant
  */
 export const useCreateVariant = <
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
   TContext = unknown,
 >(
   options?: {
@@ -5782,7 +5077,7 @@ export const useCreateVariant = <
       CreateVariantMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseMutationResult<
@@ -5805,26 +5100,12 @@ export const getGetVariantUrl = (recipeId: string, variantId: string) => {
 export const getVariant = async (
   recipeId: string,
   variantId: string,
-  options?: RequestInit,
+  options?: Parameters<typeof apiFetch>[1],
 ): Promise<VariantOut> => {
-  const res = await fetch(getGetVariantUrl(recipeId, variantId), {
+  return apiFetch<VariantOut>(getGetVariantUrl(recipeId, variantId), {
     ...options,
     method: 'GET',
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: VariantOut; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: VariantOut = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getGetVariantQueryKey = (recipeId: string, variantId: string) => {
@@ -5832,27 +5113,27 @@ export const getGetVariantQueryKey = (recipeId: string, variantId: string) => {
   return queryKey as DataTag<
     typeof queryKey,
     Awaited<ReturnType<typeof getVariant>>,
-    globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number }
+    ErrorType<ErrorMessage | HTTPValidationError>
   >;
 };
 
 export const getGetVariantQueryOptions = <
   TData = Awaited<ReturnType<typeof getVariant>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   variantId: string,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getVariant>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, request: requestOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getGetVariantQueryKey(recipeId, variantId);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getVariant>>> = ({ signal }) =>
-    getVariant(recipeId, variantId, { signal, ...fetchOptions });
+    getVariant(recipeId, variantId, { signal, ...requestOptions });
 
   return {
     queryKey,
@@ -5866,10 +5147,7 @@ export const getGetVariantQueryOptions = <
 };
 
 export type GetVariantQueryResult = NonNullable<Awaited<ReturnType<typeof getVariant>>>;
-export type GetVariantQueryError = globalThis.Error & {
-  info?: ErrorMessage | HTTPValidationError;
-  status?: number;
-};
+export type GetVariantQueryError = ErrorType<ErrorMessage | HTTPValidationError>;
 
 /**
  * Read one variant with its operations; 409 if it was written by a newer Recipeasy.
@@ -5877,7 +5155,7 @@ export type GetVariantQueryError = globalThis.Error & {
  */
 export function useGetVariant<
   TData = Awaited<ReturnType<typeof getVariant>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   variantId: string,
@@ -5891,7 +5169,7 @@ export function useGetVariant<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
@@ -5903,7 +5181,7 @@ export function useGetVariant<
  */
 export function useGetVariant<
   TData = Awaited<ReturnType<typeof getVariant>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   variantId: string,
@@ -5917,7 +5195,7 @@ export function useGetVariant<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -5929,13 +5207,13 @@ export function useGetVariant<
  */
 export function useGetVariant<
   TData = Awaited<ReturnType<typeof getVariant>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   variantId: string,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getVariant>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -5947,13 +5225,13 @@ export function useGetVariant<
  */
 export function useGetVariant<
   TData = Awaited<ReturnType<typeof getVariant>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   variantId: string,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getVariant>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -5984,34 +5262,20 @@ export const updateVariant = async (
   recipeId: string,
   variantId: string,
   variantReplace: VariantReplace,
-  options?: RequestInit,
+  options?: Parameters<typeof apiFetch>[1],
 ): Promise<VariantOut> => {
-  const res = await fetch(getUpdateVariantUrl(recipeId, variantId), {
+  return apiFetch<VariantOut>(getUpdateVariantUrl(recipeId, variantId), {
     ...options,
     method: 'PUT',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(variantReplace),
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: VariantOut; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: VariantOut = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getUpdateVariantMutationKey = () => ['updateVariant'] as const;
 
 export const getUpdateVariantMutationOptions = <
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -6020,7 +5284,7 @@ export const getUpdateVariantMutationOptions = <
     UpdateVariantMutationVariables,
     TContext
   >;
-  fetch?: RequestInit;
+  request?: SecondParameter<typeof apiFetch>;
 }): UseMutationOptions<
   Awaited<ReturnType<typeof updateVariant>>,
   TError,
@@ -6028,11 +5292,11 @@ export const getUpdateVariantMutationOptions = <
   TContext
 > => {
   const mutationKey = getUpdateVariantMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, request: requestOptions } = options
     ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, request: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof updateVariant>>,
@@ -6040,7 +5304,7 @@ export const getUpdateVariantMutationOptions = <
   > = (props) => {
     const { recipeId, variantId, data } = props ?? {};
 
-    return updateVariant(recipeId, variantId, data, fetchOptions);
+    return updateVariant(recipeId, variantId, data, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -6048,10 +5312,7 @@ export const getUpdateVariantMutationOptions = <
 
 export type UpdateVariantMutationResult = NonNullable<Awaited<ReturnType<typeof updateVariant>>>;
 export type UpdateVariantMutationBody = VariantReplace;
-export type UpdateVariantMutationError = globalThis.Error & {
-  info?: ErrorMessage | HTTPValidationError;
-  status?: number;
-};
+export type UpdateVariantMutationError = ErrorType<ErrorMessage | HTTPValidationError>;
 export type UpdateVariantMutationVariables = {
   recipeId: string;
   variantId: string;
@@ -6067,7 +5328,7 @@ export type UpdateVariantMutationVariables = {
  * @summary Update Variant
  */
 export const useUpdateVariant = <
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
   TContext = unknown,
 >(
   options?: {
@@ -6077,7 +5338,7 @@ export const useUpdateVariant = <
       UpdateVariantMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseMutationResult<
@@ -6103,32 +5364,18 @@ export const getDeleteVariantUrl = (recipeId: string, variantId: string) => {
 export const deleteVariant = async (
   recipeId: string,
   variantId: string,
-  options?: RequestInit,
+  options?: Parameters<typeof apiFetch>[1],
 ): Promise<void> => {
-  const res = await fetch(getDeleteVariantUrl(recipeId, variantId), {
+  return apiFetch<void>(getDeleteVariantUrl(recipeId, variantId), {
     ...options,
     method: 'DELETE',
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: void; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: void = body ? JSON.parse(body) : undefined;
-  return data;
 };
 
 export const getDeleteVariantMutationKey = () => ['deleteVariant'] as const;
 
 export const getDeleteVariantMutationOptions = <
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -6137,7 +5384,7 @@ export const getDeleteVariantMutationOptions = <
     DeleteVariantMutationVariables,
     TContext
   >;
-  fetch?: RequestInit;
+  request?: SecondParameter<typeof apiFetch>;
 }): UseMutationOptions<
   Awaited<ReturnType<typeof deleteVariant>>,
   TError,
@@ -6145,11 +5392,11 @@ export const getDeleteVariantMutationOptions = <
   TContext
 > => {
   const mutationKey = getDeleteVariantMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, request: requestOptions } = options
     ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, request: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof deleteVariant>>,
@@ -6157,7 +5404,7 @@ export const getDeleteVariantMutationOptions = <
   > = (props) => {
     const { recipeId, variantId } = props ?? {};
 
-    return deleteVariant(recipeId, variantId, fetchOptions);
+    return deleteVariant(recipeId, variantId, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -6165,10 +5412,7 @@ export const getDeleteVariantMutationOptions = <
 
 export type DeleteVariantMutationResult = NonNullable<Awaited<ReturnType<typeof deleteVariant>>>;
 
-export type DeleteVariantMutationError = globalThis.Error & {
-  info?: ErrorMessage | HTTPValidationError;
-  status?: number;
-};
+export type DeleteVariantMutationError = ErrorType<ErrorMessage | HTTPValidationError>;
 export type DeleteVariantMutationVariables = { recipeId: string; variantId: string };
 
 /**
@@ -6179,7 +5423,7 @@ export type DeleteVariantMutationVariables = { recipeId: string; variantId: stri
  * @summary Delete Variant
  */
 export const useDeleteVariant = <
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
   TContext = unknown,
 >(
   options?: {
@@ -6189,7 +5433,7 @@ export const useDeleteVariant = <
       DeleteVariantMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseMutationResult<
@@ -6231,26 +5475,12 @@ export const viewVariant = async (
   recipeId: string,
   variantId: string,
   params?: ViewVariantParams,
-  options?: RequestInit,
+  options?: Parameters<typeof apiFetch>[1],
 ): Promise<VariantView> => {
-  const res = await fetch(getViewVariantUrl(recipeId, variantId, params), {
+  return apiFetch<VariantView>(getViewVariantUrl(recipeId, variantId, params), {
     ...options,
     method: 'GET',
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: VariantView; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: VariantView = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getViewVariantQueryKey = (
@@ -6265,28 +5495,28 @@ export const getViewVariantQueryKey = (
   return queryKey as DataTag<
     typeof queryKey,
     Awaited<ReturnType<typeof viewVariant>>,
-    globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number }
+    ErrorType<ErrorMessage | HTTPValidationError>
   >;
 };
 
 export const getViewVariantQueryOptions = <
   TData = Awaited<ReturnType<typeof viewVariant>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   variantId: string,
   params?: ViewVariantParams,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof viewVariant>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, request: requestOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getViewVariantQueryKey(recipeId, variantId, params);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof viewVariant>>> = ({ signal }) =>
-    viewVariant(recipeId, variantId, params, { signal, ...fetchOptions });
+    viewVariant(recipeId, variantId, params, { signal, ...requestOptions });
 
   return {
     queryKey,
@@ -6300,10 +5530,7 @@ export const getViewVariantQueryOptions = <
 };
 
 export type ViewVariantQueryResult = NonNullable<Awaited<ReturnType<typeof viewVariant>>>;
-export type ViewVariantQueryError = globalThis.Error & {
-  info?: ErrorMessage | HTTPValidationError;
-  status?: number;
-};
+export type ViewVariantQueryError = ErrorType<ErrorMessage | HTTPValidationError>;
 
 /**
  * Show a variant resolved, as the recipe view shows a recipe (same parameters), with its stale operations.
@@ -6313,7 +5540,7 @@ export type ViewVariantQueryError = globalThis.Error & {
  */
 export function useViewVariant<
   TData = Awaited<ReturnType<typeof viewVariant>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   variantId: string,
@@ -6328,7 +5555,7 @@ export function useViewVariant<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
@@ -6342,7 +5569,7 @@ export function useViewVariant<
  */
 export function useViewVariant<
   TData = Awaited<ReturnType<typeof viewVariant>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   variantId: string,
@@ -6357,7 +5584,7 @@ export function useViewVariant<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -6371,14 +5598,14 @@ export function useViewVariant<
  */
 export function useViewVariant<
   TData = Awaited<ReturnType<typeof viewVariant>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   variantId: string,
   params?: ViewVariantParams,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof viewVariant>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -6392,14 +5619,14 @@ export function useViewVariant<
  */
 export function useViewVariant<
   TData = Awaited<ReturnType<typeof viewVariant>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   variantId: string,
   params?: ViewVariantParams,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof viewVariant>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -6427,26 +5654,12 @@ export const getGetResolvedVariantUrl = (recipeId: string, variantId: string) =>
 export const getResolvedVariant = async (
   recipeId: string,
   variantId: string,
-  options?: RequestInit,
+  options?: Parameters<typeof apiFetch>[1],
 ): Promise<RecipeOut> => {
-  const res = await fetch(getGetResolvedVariantUrl(recipeId, variantId), {
+  return apiFetch<RecipeOut>(getGetResolvedVariantUrl(recipeId, variantId), {
     ...options,
     method: 'GET',
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: RecipeOut; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: RecipeOut = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getGetResolvedVariantQueryKey = (recipeId: string, variantId: string) => {
@@ -6454,27 +5667,27 @@ export const getGetResolvedVariantQueryKey = (recipeId: string, variantId: strin
   return queryKey as DataTag<
     typeof queryKey,
     Awaited<ReturnType<typeof getResolvedVariant>>,
-    globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number }
+    ErrorType<ErrorMessage | HTTPValidationError>
   >;
 };
 
 export const getGetResolvedVariantQueryOptions = <
   TData = Awaited<ReturnType<typeof getResolvedVariant>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   variantId: string,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getResolvedVariant>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, request: requestOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getGetResolvedVariantQueryKey(recipeId, variantId);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getResolvedVariant>>> = ({ signal }) =>
-    getResolvedVariant(recipeId, variantId, { signal, ...fetchOptions });
+    getResolvedVariant(recipeId, variantId, { signal, ...requestOptions });
 
   return {
     queryKey,
@@ -6490,10 +5703,7 @@ export const getGetResolvedVariantQueryOptions = <
 export type GetResolvedVariantQueryResult = NonNullable<
   Awaited<ReturnType<typeof getResolvedVariant>>
 >;
-export type GetResolvedVariantQueryError = globalThis.Error & {
-  info?: ErrorMessage | HTTPValidationError;
-  status?: number;
-};
+export type GetResolvedVariantQueryError = ErrorType<ErrorMessage | HTTPValidationError>;
 
 /**
  * The variant resolved and unscaled, in the shape of a stored recipe (the base's id and title), for an editor.
@@ -6503,7 +5713,7 @@ export type GetResolvedVariantQueryError = globalThis.Error & {
  */
 export function useGetResolvedVariant<
   TData = Awaited<ReturnType<typeof getResolvedVariant>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   variantId: string,
@@ -6517,7 +5727,7 @@ export function useGetResolvedVariant<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
@@ -6531,7 +5741,7 @@ export function useGetResolvedVariant<
  */
 export function useGetResolvedVariant<
   TData = Awaited<ReturnType<typeof getResolvedVariant>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   variantId: string,
@@ -6547,7 +5757,7 @@ export function useGetResolvedVariant<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -6561,13 +5771,13 @@ export function useGetResolvedVariant<
  */
 export function useGetResolvedVariant<
   TData = Awaited<ReturnType<typeof getResolvedVariant>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   variantId: string,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getResolvedVariant>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -6581,13 +5791,13 @@ export function useGetResolvedVariant<
  */
 export function useGetResolvedVariant<
   TData = Awaited<ReturnType<typeof getResolvedVariant>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   variantId: string,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getResolvedVariant>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -6627,27 +5837,12 @@ export const getGetShoppingListUrl = (recipeId: string, params?: GetShoppingList
 export const getShoppingList = async (
   recipeId: string,
   params?: GetShoppingListParams,
-  options?: RequestInit,
+  options?: Parameters<typeof apiFetch>[1],
 ): Promise<ShoppingListView> => {
-  const res = await fetch(getGetShoppingListUrl(recipeId, params), {
+  return apiFetch<ShoppingListView>(getGetShoppingListUrl(recipeId, params), {
     ...options,
     method: 'GET',
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: ShoppingListView; status?: number } =
-      new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: ShoppingListView = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getGetShoppingListQueryKey = (recipeId: string, params?: GetShoppingListParams) => {
@@ -6655,27 +5850,27 @@ export const getGetShoppingListQueryKey = (recipeId: string, params?: GetShoppin
   return queryKey as DataTag<
     typeof queryKey,
     Awaited<ReturnType<typeof getShoppingList>>,
-    globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number }
+    ErrorType<ErrorMessage | HTTPValidationError>
   >;
 };
 
 export const getGetShoppingListQueryOptions = <
   TData = Awaited<ReturnType<typeof getShoppingList>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   params?: GetShoppingListParams,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getShoppingList>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, request: requestOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getGetShoppingListQueryKey(recipeId, params);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getShoppingList>>> = ({ signal }) =>
-    getShoppingList(recipeId, params, { signal, ...fetchOptions });
+    getShoppingList(recipeId, params, { signal, ...requestOptions });
 
   return {
     queryKey,
@@ -6688,10 +5883,7 @@ export const getGetShoppingListQueryOptions = <
 };
 
 export type GetShoppingListQueryResult = NonNullable<Awaited<ReturnType<typeof getShoppingList>>>;
-export type GetShoppingListQueryError = globalThis.Error & {
-  info?: ErrorMessage | HTTPValidationError;
-  status?: number;
-};
+export type GetShoppingListQueryError = ErrorType<ErrorMessage | HTTPValidationError>;
 
 /**
  * The recipe's shopping list, scaled by `factor` or to a target yield (not both), in `units`.
@@ -6701,7 +5893,7 @@ export type GetShoppingListQueryError = globalThis.Error & {
  */
 export function useGetShoppingList<
   TData = Awaited<ReturnType<typeof getShoppingList>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   params: undefined | GetShoppingListParams,
@@ -6715,7 +5907,7 @@ export function useGetShoppingList<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
@@ -6729,7 +5921,7 @@ export function useGetShoppingList<
  */
 export function useGetShoppingList<
   TData = Awaited<ReturnType<typeof getShoppingList>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   params?: GetShoppingListParams,
@@ -6743,7 +5935,7 @@ export function useGetShoppingList<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -6757,13 +5949,13 @@ export function useGetShoppingList<
  */
 export function useGetShoppingList<
   TData = Awaited<ReturnType<typeof getShoppingList>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   params?: GetShoppingListParams,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getShoppingList>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -6777,13 +5969,13 @@ export function useGetShoppingList<
  */
 export function useGetShoppingList<
   TData = Awaited<ReturnType<typeof getShoppingList>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   params?: GetShoppingListParams,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getShoppingList>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -6829,27 +6021,12 @@ export const getVariantShoppingList = async (
   recipeId: string,
   variantId: string,
   params?: GetVariantShoppingListParams,
-  options?: RequestInit,
+  options?: Parameters<typeof apiFetch>[1],
 ): Promise<ShoppingListView> => {
-  const res = await fetch(getGetVariantShoppingListUrl(recipeId, variantId, params), {
+  return apiFetch<ShoppingListView>(getGetVariantShoppingListUrl(recipeId, variantId, params), {
     ...options,
     method: 'GET',
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: ShoppingListView; status?: number } =
-      new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: ShoppingListView = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getGetVariantShoppingListQueryKey = (
@@ -6864,13 +6041,13 @@ export const getGetVariantShoppingListQueryKey = (
   return queryKey as DataTag<
     typeof queryKey,
     Awaited<ReturnType<typeof getVariantShoppingList>>,
-    globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number }
+    ErrorType<ErrorMessage | HTTPValidationError>
   >;
 };
 
 export const getGetVariantShoppingListQueryOptions = <
   TData = Awaited<ReturnType<typeof getVariantShoppingList>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   variantId: string,
@@ -6879,16 +6056,16 @@ export const getGetVariantShoppingListQueryOptions = <
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof getVariantShoppingList>>, TError, TData>
     >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, request: requestOptions } = options ?? {};
 
   const queryKey =
     queryOptions?.queryKey ?? getGetVariantShoppingListQueryKey(recipeId, variantId, params);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getVariantShoppingList>>> = ({ signal }) =>
-    getVariantShoppingList(recipeId, variantId, params, { signal, ...fetchOptions });
+    getVariantShoppingList(recipeId, variantId, params, { signal, ...requestOptions });
 
   return {
     queryKey,
@@ -6904,10 +6081,7 @@ export const getGetVariantShoppingListQueryOptions = <
 export type GetVariantShoppingListQueryResult = NonNullable<
   Awaited<ReturnType<typeof getVariantShoppingList>>
 >;
-export type GetVariantShoppingListQueryError = globalThis.Error & {
-  info?: ErrorMessage | HTTPValidationError;
-  status?: number;
-};
+export type GetVariantShoppingListQueryError = ErrorType<ErrorMessage | HTTPValidationError>;
 
 /**
  * The variant's shopping list, resolved, as the recipe's is (same parameters).
@@ -6918,7 +6092,7 @@ export type GetVariantShoppingListQueryError = globalThis.Error & {
  */
 export function useGetVariantShoppingList<
   TData = Awaited<ReturnType<typeof getVariantShoppingList>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   variantId: string,
@@ -6935,7 +6109,7 @@ export function useGetVariantShoppingList<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
@@ -6950,7 +6124,7 @@ export function useGetVariantShoppingList<
  */
 export function useGetVariantShoppingList<
   TData = Awaited<ReturnType<typeof getVariantShoppingList>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   variantId: string,
@@ -6967,7 +6141,7 @@ export function useGetVariantShoppingList<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -6982,7 +6156,7 @@ export function useGetVariantShoppingList<
  */
 export function useGetVariantShoppingList<
   TData = Awaited<ReturnType<typeof getVariantShoppingList>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   variantId: string,
@@ -6991,7 +6165,7 @@ export function useGetVariantShoppingList<
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof getVariantShoppingList>>, TError, TData>
     >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -7006,7 +6180,7 @@ export function useGetVariantShoppingList<
  */
 export function useGetVariantShoppingList<
   TData = Awaited<ReturnType<typeof getVariantShoppingList>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   recipeId: string,
   variantId: string,
@@ -7015,7 +6189,7 @@ export function useGetVariantShoppingList<
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof getVariantShoppingList>>, TError, TData>
     >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -7044,29 +6218,14 @@ export const getGetCombinedShoppingListUrl = () => {
  */
 export const getCombinedShoppingList = async (
   combinedShoppingListIn: CombinedShoppingListIn,
-  options?: RequestInit,
+  options?: Parameters<typeof apiFetch>[1],
 ): Promise<CombinedShoppingListView> => {
-  const res = await fetch(getGetCombinedShoppingListUrl(), {
+  return apiFetch<CombinedShoppingListView>(getGetCombinedShoppingListUrl(), {
     ...options,
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(combinedShoppingListIn),
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: CombinedShoppingListView; status?: number } =
-      new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: CombinedShoppingListView = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getGetCombinedShoppingListQueryKey = (
@@ -7076,30 +6235,30 @@ export const getGetCombinedShoppingListQueryKey = (
   return queryKey as DataTag<
     typeof queryKey,
     Awaited<ReturnType<typeof getCombinedShoppingList>>,
-    globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number }
+    ErrorType<ErrorMessage | HTTPValidationError>
   >;
 };
 
 export const getGetCombinedShoppingListQueryOptions = <
   TData = Awaited<ReturnType<typeof getCombinedShoppingList>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   combinedShoppingListIn: CombinedShoppingListIn,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof getCombinedShoppingList>>, TError, TData>
     >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, request: requestOptions } = options ?? {};
 
   const queryKey =
     queryOptions?.queryKey ?? getGetCombinedShoppingListQueryKey(combinedShoppingListIn);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getCombinedShoppingList>>> = ({
     signal,
-  }) => getCombinedShoppingList(combinedShoppingListIn, { signal, ...fetchOptions });
+  }) => getCombinedShoppingList(combinedShoppingListIn, { signal, ...requestOptions });
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getCombinedShoppingList>>,
@@ -7111,10 +6270,7 @@ export const getGetCombinedShoppingListQueryOptions = <
 export type GetCombinedShoppingListQueryResult = NonNullable<
   Awaited<ReturnType<typeof getCombinedShoppingList>>
 >;
-export type GetCombinedShoppingListQueryError = globalThis.Error & {
-  info?: ErrorMessage | HTTPValidationError;
-  status?: number;
-};
+export type GetCombinedShoppingListQueryError = ErrorType<ErrorMessage | HTTPValidationError>;
 
 /**
  * One shopping list for several recipes and variants, each scaled by its own factor or target yield.
@@ -7126,7 +6282,7 @@ export type GetCombinedShoppingListQueryError = globalThis.Error & {
  */
 export function useGetCombinedShoppingList<
   TData = Awaited<ReturnType<typeof getCombinedShoppingList>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   combinedShoppingListIn: CombinedShoppingListIn,
   options: {
@@ -7141,7 +6297,7 @@ export function useGetCombinedShoppingList<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
@@ -7157,7 +6313,7 @@ export function useGetCombinedShoppingList<
  */
 export function useGetCombinedShoppingList<
   TData = Awaited<ReturnType<typeof getCombinedShoppingList>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   combinedShoppingListIn: CombinedShoppingListIn,
   options?: {
@@ -7172,7 +6328,7 @@ export function useGetCombinedShoppingList<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -7188,14 +6344,14 @@ export function useGetCombinedShoppingList<
  */
 export function useGetCombinedShoppingList<
   TData = Awaited<ReturnType<typeof getCombinedShoppingList>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   combinedShoppingListIn: CombinedShoppingListIn,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof getCombinedShoppingList>>, TError, TData>
     >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -7211,14 +6367,14 @@ export function useGetCombinedShoppingList<
  */
 export function useGetCombinedShoppingList<
   TData = Awaited<ReturnType<typeof getCombinedShoppingList>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   combinedShoppingListIn: CombinedShoppingListIn,
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof getCombinedShoppingList>>, TError, TData>
     >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -7241,25 +6397,13 @@ export const getGetDerivedTagGuideUrl = () => {
  * List the derived tags (with the kitniyot setting applied) and the flags, with the disclaimer to show.
  * @summary Get Derived Tag Guide
  */
-export const getDerivedTagGuide = async (options?: RequestInit): Promise<DerivedTagGuideOut> => {
-  const res = await fetch(getGetDerivedTagGuideUrl(), {
+export const getDerivedTagGuide = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<DerivedTagGuideOut> => {
+  return apiFetch<DerivedTagGuideOut>(getGetDerivedTagGuideUrl(), {
     ...options,
     method: 'GET',
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: any; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: DerivedTagGuideOut = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getGetDerivedTagGuideQueryKey = () => {
@@ -7267,23 +6411,23 @@ export const getGetDerivedTagGuideQueryKey = () => {
   return queryKey as DataTag<
     typeof queryKey,
     Awaited<ReturnType<typeof getDerivedTagGuide>>,
-    globalThis.Error & { info?: unknown; status?: number }
+    ErrorType<unknown>
   >;
 };
 
 export const getGetDerivedTagGuideQueryOptions = <
   TData = Awaited<ReturnType<typeof getDerivedTagGuide>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(options?: {
   query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getDerivedTagGuide>>, TError, TData>>;
-  fetch?: RequestInit;
+  request?: SecondParameter<typeof apiFetch>;
 }) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, request: requestOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getGetDerivedTagGuideQueryKey();
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getDerivedTagGuide>>> = ({ signal }) =>
-    getDerivedTagGuide({ signal, ...fetchOptions });
+    getDerivedTagGuide({ signal, ...requestOptions });
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getDerivedTagGuide>>,
@@ -7295,7 +6439,7 @@ export const getGetDerivedTagGuideQueryOptions = <
 export type GetDerivedTagGuideQueryResult = NonNullable<
   Awaited<ReturnType<typeof getDerivedTagGuide>>
 >;
-export type GetDerivedTagGuideQueryError = globalThis.Error & { info?: unknown; status?: number };
+export type GetDerivedTagGuideQueryError = ErrorType<unknown>;
 
 /**
  * List the derived tags (with the kitniyot setting applied) and the flags, with the disclaimer to show.
@@ -7303,7 +6447,7 @@ export type GetDerivedTagGuideQueryError = globalThis.Error & { info?: unknown; 
  */
 export function useGetDerivedTagGuide<
   TData = Awaited<ReturnType<typeof getDerivedTagGuide>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(
   options: {
     query: Partial<UseQueryOptions<Awaited<ReturnType<typeof getDerivedTagGuide>>, TError, TData>> &
@@ -7315,7 +6459,7 @@ export function useGetDerivedTagGuide<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
@@ -7327,7 +6471,7 @@ export function useGetDerivedTagGuide<
  */
 export function useGetDerivedTagGuide<
   TData = Awaited<ReturnType<typeof getDerivedTagGuide>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(
   options?: {
     query?: Partial<
@@ -7341,7 +6485,7 @@ export function useGetDerivedTagGuide<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -7353,11 +6497,11 @@ export function useGetDerivedTagGuide<
  */
 export function useGetDerivedTagGuide<
   TData = Awaited<ReturnType<typeof getDerivedTagGuide>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getDerivedTagGuide>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -7369,11 +6513,11 @@ export function useGetDerivedTagGuide<
  */
 export function useGetDerivedTagGuide<
   TData = Awaited<ReturnType<typeof getDerivedTagGuide>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getDerivedTagGuide>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -7396,25 +6540,13 @@ export const getGetKitniyotSettingUrl = () => {
  * Read the kitniyot setting.
  * @summary Get Kitniyot Setting
  */
-export const getKitniyotSetting = async (options?: RequestInit): Promise<KitniyotSetting> => {
-  const res = await fetch(getGetKitniyotSettingUrl(), {
+export const getKitniyotSetting = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<KitniyotSetting> => {
+  return apiFetch<KitniyotSetting>(getGetKitniyotSettingUrl(), {
     ...options,
     method: 'GET',
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: any; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: KitniyotSetting = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getGetKitniyotSettingQueryKey = () => {
@@ -7422,23 +6554,23 @@ export const getGetKitniyotSettingQueryKey = () => {
   return queryKey as DataTag<
     typeof queryKey,
     Awaited<ReturnType<typeof getKitniyotSetting>>,
-    globalThis.Error & { info?: unknown; status?: number }
+    ErrorType<unknown>
   >;
 };
 
 export const getGetKitniyotSettingQueryOptions = <
   TData = Awaited<ReturnType<typeof getKitniyotSetting>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(options?: {
   query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getKitniyotSetting>>, TError, TData>>;
-  fetch?: RequestInit;
+  request?: SecondParameter<typeof apiFetch>;
 }) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, request: requestOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getGetKitniyotSettingQueryKey();
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getKitniyotSetting>>> = ({ signal }) =>
-    getKitniyotSetting({ signal, ...fetchOptions });
+    getKitniyotSetting({ signal, ...requestOptions });
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getKitniyotSetting>>,
@@ -7450,7 +6582,7 @@ export const getGetKitniyotSettingQueryOptions = <
 export type GetKitniyotSettingQueryResult = NonNullable<
   Awaited<ReturnType<typeof getKitniyotSetting>>
 >;
-export type GetKitniyotSettingQueryError = globalThis.Error & { info?: unknown; status?: number };
+export type GetKitniyotSettingQueryError = ErrorType<unknown>;
 
 /**
  * Read the kitniyot setting.
@@ -7458,7 +6590,7 @@ export type GetKitniyotSettingQueryError = globalThis.Error & { info?: unknown; 
  */
 export function useGetKitniyotSetting<
   TData = Awaited<ReturnType<typeof getKitniyotSetting>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(
   options: {
     query: Partial<UseQueryOptions<Awaited<ReturnType<typeof getKitniyotSetting>>, TError, TData>> &
@@ -7470,7 +6602,7 @@ export function useGetKitniyotSetting<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
@@ -7482,7 +6614,7 @@ export function useGetKitniyotSetting<
  */
 export function useGetKitniyotSetting<
   TData = Awaited<ReturnType<typeof getKitniyotSetting>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(
   options?: {
     query?: Partial<
@@ -7496,7 +6628,7 @@ export function useGetKitniyotSetting<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -7508,11 +6640,11 @@ export function useGetKitniyotSetting<
  */
 export function useGetKitniyotSetting<
   TData = Awaited<ReturnType<typeof getKitniyotSetting>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getKitniyotSetting>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -7524,11 +6656,11 @@ export function useGetKitniyotSetting<
  */
 export function useGetKitniyotSetting<
   TData = Awaited<ReturnType<typeof getKitniyotSetting>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getKitniyotSetting>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -7553,35 +6685,20 @@ export const getPutKitniyotSettingUrl = () => {
  */
 export const putKitniyotSetting = async (
   kitniyotSetting: KitniyotSetting,
-  options?: RequestInit,
+  options?: Parameters<typeof apiFetch>[1],
 ): Promise<KitniyotSetting> => {
-  const res = await fetch(getPutKitniyotSettingUrl(), {
+  return apiFetch<KitniyotSetting>(getPutKitniyotSettingUrl(), {
     ...options,
     method: 'PUT',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(kitniyotSetting),
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: KitniyotSetting; status?: number } =
-      new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: KitniyotSetting = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getPutKitniyotSettingMutationKey = () => ['putKitniyotSetting'] as const;
 
 export const getPutKitniyotSettingMutationOptions = <
-  TError = globalThis.Error & { info?: HTTPValidationError; status?: number },
+  TError = ErrorType<HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -7590,7 +6707,7 @@ export const getPutKitniyotSettingMutationOptions = <
     PutKitniyotSettingMutationVariables,
     TContext
   >;
-  fetch?: RequestInit;
+  request?: SecondParameter<typeof apiFetch>;
 }): UseMutationOptions<
   Awaited<ReturnType<typeof putKitniyotSetting>>,
   TError,
@@ -7598,11 +6715,11 @@ export const getPutKitniyotSettingMutationOptions = <
   TContext
 > => {
   const mutationKey = getPutKitniyotSettingMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, request: requestOptions } = options
     ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, request: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof putKitniyotSetting>>,
@@ -7610,7 +6727,7 @@ export const getPutKitniyotSettingMutationOptions = <
   > = (props) => {
     const { data } = props ?? {};
 
-    return putKitniyotSetting(data, fetchOptions);
+    return putKitniyotSetting(data, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -7620,20 +6737,14 @@ export type PutKitniyotSettingMutationResult = NonNullable<
   Awaited<ReturnType<typeof putKitniyotSetting>>
 >;
 export type PutKitniyotSettingMutationBody = KitniyotSetting;
-export type PutKitniyotSettingMutationError = globalThis.Error & {
-  info?: HTTPValidationError;
-  status?: number;
-};
+export type PutKitniyotSettingMutationError = ErrorType<HTTPValidationError>;
 export type PutKitniyotSettingMutationVariables = { data: KitniyotSetting };
 
 /**
  * Change the kitniyot setting; every recipe's derived tags are rebuilt with it in the same save.
  * @summary Put Kitniyot Setting
  */
-export const usePutKitniyotSetting = <
-  TError = globalThis.Error & { info?: HTTPValidationError; status?: number },
-  TContext = unknown,
->(
+export const usePutKitniyotSetting = <TError = ErrorType<HTTPValidationError>, TContext = unknown>(
   options?: {
     mutation?: UseMutationOptions<
       Awaited<ReturnType<typeof putKitniyotSetting>>,
@@ -7641,7 +6752,7 @@ export const usePutKitniyotSetting = <
       PutKitniyotSettingMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseMutationResult<
@@ -7694,27 +6805,12 @@ export const getSearchRecipesUrl = (params?: SearchRecipesParams) => {
  */
 export const searchRecipes = async (
   params?: SearchRecipesParams,
-  options?: RequestInit,
+  options?: Parameters<typeof apiFetch>[1],
 ): Promise<SearchHitOut[]> => {
-  const res = await fetch(getSearchRecipesUrl(params), {
+  return apiFetch<SearchHitOut[]>(getSearchRecipesUrl(params), {
     ...options,
     method: 'GET',
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: SearchHitOut[]; status?: number } =
-      new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: SearchHitOut[] = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getSearchRecipesQueryKey = (params?: SearchRecipesParams) => {
@@ -7722,26 +6818,26 @@ export const getSearchRecipesQueryKey = (params?: SearchRecipesParams) => {
   return queryKey as DataTag<
     typeof queryKey,
     Awaited<ReturnType<typeof searchRecipes>>,
-    globalThis.Error & { info?: HTTPValidationError; status?: number }
+    ErrorType<HTTPValidationError>
   >;
 };
 
 export const getSearchRecipesQueryOptions = <
   TData = Awaited<ReturnType<typeof searchRecipes>>,
-  TError = globalThis.Error & { info?: HTTPValidationError; status?: number },
+  TError = ErrorType<HTTPValidationError>,
 >(
   params?: SearchRecipesParams,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof searchRecipes>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, request: requestOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getSearchRecipesQueryKey(params);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof searchRecipes>>> = ({ signal }) =>
-    searchRecipes(params, { signal, ...fetchOptions });
+    searchRecipes(params, { signal, ...requestOptions });
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof searchRecipes>>,
@@ -7751,10 +6847,7 @@ export const getSearchRecipesQueryOptions = <
 };
 
 export type SearchRecipesQueryResult = NonNullable<Awaited<ReturnType<typeof searchRecipes>>>;
-export type SearchRecipesQueryError = globalThis.Error & {
-  info?: HTTPValidationError;
-  status?: number;
-};
+export type SearchRecipesQueryError = ErrorType<HTTPValidationError>;
 
 /**
  * Search every base recipe and variant by title, tags, ingredients (through sub-recipes), notes and steps.
@@ -7766,7 +6859,7 @@ export type SearchRecipesQueryError = globalThis.Error & {
  */
 export function useSearchRecipes<
   TData = Awaited<ReturnType<typeof searchRecipes>>,
-  TError = globalThis.Error & { info?: HTTPValidationError; status?: number },
+  TError = ErrorType<HTTPValidationError>,
 >(
   params: undefined | SearchRecipesParams,
   options: {
@@ -7779,7 +6872,7 @@ export function useSearchRecipes<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
@@ -7795,7 +6888,7 @@ export function useSearchRecipes<
  */
 export function useSearchRecipes<
   TData = Awaited<ReturnType<typeof searchRecipes>>,
-  TError = globalThis.Error & { info?: HTTPValidationError; status?: number },
+  TError = ErrorType<HTTPValidationError>,
 >(
   params?: SearchRecipesParams,
   options?: {
@@ -7808,7 +6901,7 @@ export function useSearchRecipes<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -7824,12 +6917,12 @@ export function useSearchRecipes<
  */
 export function useSearchRecipes<
   TData = Awaited<ReturnType<typeof searchRecipes>>,
-  TError = globalThis.Error & { info?: HTTPValidationError; status?: number },
+  TError = ErrorType<HTTPValidationError>,
 >(
   params?: SearchRecipesParams,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof searchRecipes>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -7845,12 +6938,12 @@ export function useSearchRecipes<
  */
 export function useSearchRecipes<
   TData = Awaited<ReturnType<typeof searchRecipes>>,
-  TError = globalThis.Error & { info?: HTTPValidationError; status?: number },
+  TError = ErrorType<HTTPValidationError>,
 >(
   params?: SearchRecipesParams,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof searchRecipes>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -7874,26 +6967,12 @@ export const getGetKitchenRegionSettingUrl = () => {
  * @summary Get Kitchen Region Setting
  */
 export const getKitchenRegionSetting = async (
-  options?: RequestInit,
+  options?: Parameters<typeof apiFetch>[1],
 ): Promise<KitchenRegionSetting> => {
-  const res = await fetch(getGetKitchenRegionSettingUrl(), {
+  return apiFetch<KitchenRegionSetting>(getGetKitchenRegionSettingUrl(), {
     ...options,
     method: 'GET',
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: any; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: KitchenRegionSetting = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getGetKitchenRegionSettingQueryKey = () => {
@@ -7901,26 +6980,26 @@ export const getGetKitchenRegionSettingQueryKey = () => {
   return queryKey as DataTag<
     typeof queryKey,
     Awaited<ReturnType<typeof getKitchenRegionSetting>>,
-    globalThis.Error & { info?: unknown; status?: number }
+    ErrorType<unknown>
   >;
 };
 
 export const getGetKitchenRegionSettingQueryOptions = <
   TData = Awaited<ReturnType<typeof getKitchenRegionSetting>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(options?: {
   query?: Partial<
     UseQueryOptions<Awaited<ReturnType<typeof getKitchenRegionSetting>>, TError, TData>
   >;
-  fetch?: RequestInit;
+  request?: SecondParameter<typeof apiFetch>;
 }) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, request: requestOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getGetKitchenRegionSettingQueryKey();
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getKitchenRegionSetting>>> = ({
     signal,
-  }) => getKitchenRegionSetting({ signal, ...fetchOptions });
+  }) => getKitchenRegionSetting({ signal, ...requestOptions });
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getKitchenRegionSetting>>,
@@ -7932,10 +7011,7 @@ export const getGetKitchenRegionSettingQueryOptions = <
 export type GetKitchenRegionSettingQueryResult = NonNullable<
   Awaited<ReturnType<typeof getKitchenRegionSetting>>
 >;
-export type GetKitchenRegionSettingQueryError = globalThis.Error & {
-  info?: unknown;
-  status?: number;
-};
+export type GetKitchenRegionSettingQueryError = ErrorType<unknown>;
 
 /**
  * Read the kitchen region.
@@ -7943,7 +7019,7 @@ export type GetKitchenRegionSettingQueryError = globalThis.Error & {
  */
 export function useGetKitchenRegionSetting<
   TData = Awaited<ReturnType<typeof getKitchenRegionSetting>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(
   options: {
     query: Partial<
@@ -7957,7 +7033,7 @@ export function useGetKitchenRegionSetting<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
@@ -7969,7 +7045,7 @@ export function useGetKitchenRegionSetting<
  */
 export function useGetKitchenRegionSetting<
   TData = Awaited<ReturnType<typeof getKitchenRegionSetting>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(
   options?: {
     query?: Partial<
@@ -7983,7 +7059,7 @@ export function useGetKitchenRegionSetting<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -7995,13 +7071,13 @@ export function useGetKitchenRegionSetting<
  */
 export function useGetKitchenRegionSetting<
   TData = Awaited<ReturnType<typeof getKitchenRegionSetting>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof getKitchenRegionSetting>>, TError, TData>
     >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -8013,13 +7089,13 @@ export function useGetKitchenRegionSetting<
  */
 export function useGetKitchenRegionSetting<
   TData = Awaited<ReturnType<typeof getKitchenRegionSetting>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(
   options?: {
     query?: Partial<
       UseQueryOptions<Awaited<ReturnType<typeof getKitchenRegionSetting>>, TError, TData>
     >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -8044,35 +7120,20 @@ export const getPutKitchenRegionSettingUrl = () => {
  */
 export const putKitchenRegionSetting = async (
   kitchenRegionSetting: KitchenRegionSetting,
-  options?: RequestInit,
+  options?: Parameters<typeof apiFetch>[1],
 ): Promise<KitchenRegionSetting> => {
-  const res = await fetch(getPutKitchenRegionSettingUrl(), {
+  return apiFetch<KitchenRegionSetting>(getPutKitchenRegionSettingUrl(), {
     ...options,
     method: 'PUT',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(kitchenRegionSetting),
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: KitchenRegionSetting; status?: number } =
-      new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: KitchenRegionSetting = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getPutKitchenRegionSettingMutationKey = () => ['putKitchenRegionSetting'] as const;
 
 export const getPutKitchenRegionSettingMutationOptions = <
-  TError = globalThis.Error & { info?: HTTPValidationError; status?: number },
+  TError = ErrorType<HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -8081,7 +7142,7 @@ export const getPutKitchenRegionSettingMutationOptions = <
     PutKitchenRegionSettingMutationVariables,
     TContext
   >;
-  fetch?: RequestInit;
+  request?: SecondParameter<typeof apiFetch>;
 }): UseMutationOptions<
   Awaited<ReturnType<typeof putKitchenRegionSetting>>,
   TError,
@@ -8089,11 +7150,11 @@ export const getPutKitchenRegionSettingMutationOptions = <
   TContext
 > => {
   const mutationKey = getPutKitchenRegionSettingMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, request: requestOptions } = options
     ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, request: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof putKitchenRegionSetting>>,
@@ -8101,7 +7162,7 @@ export const getPutKitchenRegionSettingMutationOptions = <
   > = (props) => {
     const { data } = props ?? {};
 
-    return putKitchenRegionSetting(data, fetchOptions);
+    return putKitchenRegionSetting(data, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -8111,10 +7172,7 @@ export type PutKitchenRegionSettingMutationResult = NonNullable<
   Awaited<ReturnType<typeof putKitchenRegionSetting>>
 >;
 export type PutKitchenRegionSettingMutationBody = KitchenRegionSetting;
-export type PutKitchenRegionSettingMutationError = globalThis.Error & {
-  info?: HTTPValidationError;
-  status?: number;
-};
+export type PutKitchenRegionSettingMutationError = ErrorType<HTTPValidationError>;
 export type PutKitchenRegionSettingMutationVariables = { data: KitchenRegionSetting };
 
 /**
@@ -8122,7 +7180,7 @@ export type PutKitchenRegionSettingMutationVariables = { data: KitchenRegionSett
  * @summary Put Kitchen Region Setting
  */
 export const usePutKitchenRegionSetting = <
-  TError = globalThis.Error & { info?: HTTPValidationError; status?: number },
+  TError = ErrorType<HTTPValidationError>,
   TContext = unknown,
 >(
   options?: {
@@ -8132,7 +7190,7 @@ export const usePutKitchenRegionSetting = <
       PutKitchenRegionSettingMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseMutationResult<
@@ -8158,34 +7216,20 @@ export const getCreateImportFromUrlUrl = () => {
  */
 export const createImportFromUrl = async (
   urlImportIn: UrlImportIn,
-  options?: RequestInit,
+  options?: Parameters<typeof apiFetch>[1],
 ): Promise<ImportJobOut> => {
-  const res = await fetch(getCreateImportFromUrlUrl(), {
+  return apiFetch<ImportJobOut>(getCreateImportFromUrlUrl(), {
     ...options,
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(urlImportIn),
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: ImportJobOut; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: ImportJobOut = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getCreateImportFromUrlMutationKey = () => ['createImportFromUrl'] as const;
 
 export const getCreateImportFromUrlMutationOptions = <
-  TError = globalThis.Error & { info?: HTTPValidationError | ErrorMessage; status?: number },
+  TError = ErrorType<HTTPValidationError | ErrorMessage>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -8194,7 +7238,7 @@ export const getCreateImportFromUrlMutationOptions = <
     CreateImportFromUrlMutationVariables,
     TContext
   >;
-  fetch?: RequestInit;
+  request?: SecondParameter<typeof apiFetch>;
 }): UseMutationOptions<
   Awaited<ReturnType<typeof createImportFromUrl>>,
   TError,
@@ -8202,11 +7246,11 @@ export const getCreateImportFromUrlMutationOptions = <
   TContext
 > => {
   const mutationKey = getCreateImportFromUrlMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, request: requestOptions } = options
     ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, request: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof createImportFromUrl>>,
@@ -8214,7 +7258,7 @@ export const getCreateImportFromUrlMutationOptions = <
   > = (props) => {
     const { data } = props ?? {};
 
-    return createImportFromUrl(data, fetchOptions);
+    return createImportFromUrl(data, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -8224,10 +7268,7 @@ export type CreateImportFromUrlMutationResult = NonNullable<
   Awaited<ReturnType<typeof createImportFromUrl>>
 >;
 export type CreateImportFromUrlMutationBody = UrlImportIn;
-export type CreateImportFromUrlMutationError = globalThis.Error & {
-  info?: HTTPValidationError | ErrorMessage;
-  status?: number;
-};
+export type CreateImportFromUrlMutationError = ErrorType<HTTPValidationError | ErrorMessage>;
 export type CreateImportFromUrlMutationVariables = { data: UrlImportIn };
 
 /**
@@ -8239,7 +7280,7 @@ export type CreateImportFromUrlMutationVariables = { data: UrlImportIn };
  * @summary Create Import From Url
  */
 export const useCreateImportFromUrl = <
-  TError = globalThis.Error & { info?: HTTPValidationError | ErrorMessage; status?: number },
+  TError = ErrorType<HTTPValidationError | ErrorMessage>,
   TContext = unknown,
 >(
   options?: {
@@ -8249,7 +7290,7 @@ export const useCreateImportFromUrl = <
       CreateImportFromUrlMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseMutationResult<
@@ -8275,36 +7316,22 @@ export const getCreateImportFromFileUrl = () => {
  */
 export const createImportFromFile = async (
   bodyCreateImportFromFile: BodyCreateImportFromFile,
-  options?: RequestInit,
+  options?: Parameters<typeof apiFetch>[1],
 ): Promise<ImportJobOut> => {
   const formData = new FormData();
   formData.append(`file`, bodyCreateImportFromFile.file);
 
-  const res = await fetch(getCreateImportFromFileUrl(), {
+  return apiFetch<ImportJobOut>(getCreateImportFromFileUrl(), {
     ...options,
     method: 'POST',
     body: formData,
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: ImportJobOut; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: ImportJobOut = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getCreateImportFromFileMutationKey = () => ['createImportFromFile'] as const;
 
 export const getCreateImportFromFileMutationOptions = <
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -8313,7 +7340,7 @@ export const getCreateImportFromFileMutationOptions = <
     CreateImportFromFileMutationVariables,
     TContext
   >;
-  fetch?: RequestInit;
+  request?: SecondParameter<typeof apiFetch>;
 }): UseMutationOptions<
   Awaited<ReturnType<typeof createImportFromFile>>,
   TError,
@@ -8321,11 +7348,11 @@ export const getCreateImportFromFileMutationOptions = <
   TContext
 > => {
   const mutationKey = getCreateImportFromFileMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, request: requestOptions } = options
     ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, request: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof createImportFromFile>>,
@@ -8333,7 +7360,7 @@ export const getCreateImportFromFileMutationOptions = <
   > = (props) => {
     const { data } = props ?? {};
 
-    return createImportFromFile(data, fetchOptions);
+    return createImportFromFile(data, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -8343,10 +7370,7 @@ export type CreateImportFromFileMutationResult = NonNullable<
   Awaited<ReturnType<typeof createImportFromFile>>
 >;
 export type CreateImportFromFileMutationBody = BodyCreateImportFromFile;
-export type CreateImportFromFileMutationError = globalThis.Error & {
-  info?: ErrorMessage | HTTPValidationError;
-  status?: number;
-};
+export type CreateImportFromFileMutationError = ErrorType<ErrorMessage | HTTPValidationError>;
 export type CreateImportFromFileMutationVariables = { data: BodyCreateImportFromFile };
 
 /**
@@ -8358,7 +7382,7 @@ export type CreateImportFromFileMutationVariables = { data: BodyCreateImportFrom
  * @summary Create Import From File
  */
 export const useCreateImportFromFile = <
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
   TContext = unknown,
 >(
   options?: {
@@ -8368,7 +7392,7 @@ export const useCreateImportFromFile = <
       CreateImportFromFileMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseMutationResult<
@@ -8393,34 +7417,20 @@ export const getCreateImportFromTextUrl = () => {
  */
 export const createImportFromText = async (
   textImportIn: TextImportIn,
-  options?: RequestInit,
+  options?: Parameters<typeof apiFetch>[1],
 ): Promise<ImportJobOut> => {
-  const res = await fetch(getCreateImportFromTextUrl(), {
+  return apiFetch<ImportJobOut>(getCreateImportFromTextUrl(), {
     ...options,
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(textImportIn),
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: ImportJobOut; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: ImportJobOut = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getCreateImportFromTextMutationKey = () => ['createImportFromText'] as const;
 
 export const getCreateImportFromTextMutationOptions = <
-  TError = globalThis.Error & { info?: HTTPValidationError; status?: number },
+  TError = ErrorType<HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -8429,7 +7439,7 @@ export const getCreateImportFromTextMutationOptions = <
     CreateImportFromTextMutationVariables,
     TContext
   >;
-  fetch?: RequestInit;
+  request?: SecondParameter<typeof apiFetch>;
 }): UseMutationOptions<
   Awaited<ReturnType<typeof createImportFromText>>,
   TError,
@@ -8437,11 +7447,11 @@ export const getCreateImportFromTextMutationOptions = <
   TContext
 > => {
   const mutationKey = getCreateImportFromTextMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, request: requestOptions } = options
     ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, request: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof createImportFromText>>,
@@ -8449,7 +7459,7 @@ export const getCreateImportFromTextMutationOptions = <
   > = (props) => {
     const { data } = props ?? {};
 
-    return createImportFromText(data, fetchOptions);
+    return createImportFromText(data, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -8459,10 +7469,7 @@ export type CreateImportFromTextMutationResult = NonNullable<
   Awaited<ReturnType<typeof createImportFromText>>
 >;
 export type CreateImportFromTextMutationBody = TextImportIn;
-export type CreateImportFromTextMutationError = globalThis.Error & {
-  info?: HTTPValidationError;
-  status?: number;
-};
+export type CreateImportFromTextMutationError = ErrorType<HTTPValidationError>;
 export type CreateImportFromTextMutationVariables = { data: TextImportIn };
 
 /**
@@ -8473,7 +7480,7 @@ export type CreateImportFromTextMutationVariables = { data: TextImportIn };
  * @summary Create Import From Text
  */
 export const useCreateImportFromText = <
-  TError = globalThis.Error & { info?: HTTPValidationError; status?: number },
+  TError = ErrorType<HTTPValidationError>,
   TContext = unknown,
 >(
   options?: {
@@ -8483,7 +7490,7 @@ export const useCreateImportFromText = <
       CreateImportFromTextMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseMutationResult<
@@ -8503,25 +7510,13 @@ export const getListImportsUrl = () => {
  * List the imports in review, newest first.
  * @summary List Imports
  */
-export const listImports = async (options?: RequestInit): Promise<ImportSummaryOut[]> => {
-  const res = await fetch(getListImportsUrl(), {
+export const listImports = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ImportSummaryOut[]> => {
+  return apiFetch<ImportSummaryOut[]>(getListImportsUrl(), {
     ...options,
     method: 'GET',
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: any; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: ImportSummaryOut[] = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getListImportsQueryKey = () => {
@@ -8529,23 +7524,23 @@ export const getListImportsQueryKey = () => {
   return queryKey as DataTag<
     typeof queryKey,
     Awaited<ReturnType<typeof listImports>>,
-    globalThis.Error & { info?: unknown; status?: number }
+    ErrorType<unknown>
   >;
 };
 
 export const getListImportsQueryOptions = <
   TData = Awaited<ReturnType<typeof listImports>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(options?: {
   query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listImports>>, TError, TData>>;
-  fetch?: RequestInit;
+  request?: SecondParameter<typeof apiFetch>;
 }) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, request: requestOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getListImportsQueryKey();
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof listImports>>> = ({ signal }) =>
-    listImports({ signal, ...fetchOptions });
+    listImports({ signal, ...requestOptions });
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof listImports>>,
@@ -8555,7 +7550,7 @@ export const getListImportsQueryOptions = <
 };
 
 export type ListImportsQueryResult = NonNullable<Awaited<ReturnType<typeof listImports>>>;
-export type ListImportsQueryError = globalThis.Error & { info?: unknown; status?: number };
+export type ListImportsQueryError = ErrorType<unknown>;
 
 /**
  * List the imports in review, newest first.
@@ -8563,7 +7558,7 @@ export type ListImportsQueryError = globalThis.Error & { info?: unknown; status?
  */
 export function useListImports<
   TData = Awaited<ReturnType<typeof listImports>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(
   options: {
     query: Partial<UseQueryOptions<Awaited<ReturnType<typeof listImports>>, TError, TData>> &
@@ -8575,7 +7570,7 @@ export function useListImports<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
@@ -8587,7 +7582,7 @@ export function useListImports<
  */
 export function useListImports<
   TData = Awaited<ReturnType<typeof listImports>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listImports>>, TError, TData>> &
@@ -8599,7 +7594,7 @@ export function useListImports<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -8611,11 +7606,11 @@ export function useListImports<
  */
 export function useListImports<
   TData = Awaited<ReturnType<typeof listImports>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listImports>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -8627,11 +7622,11 @@ export function useListImports<
  */
 export function useListImports<
   TData = Awaited<ReturnType<typeof listImports>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listImports>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -8654,25 +7649,14 @@ export const getGetImportUrl = (jobId: string) => {
  * Read one import, with its draft and any other imports of the same original or final URL.
  * @summary Get Import
  */
-export const getImport = async (jobId: string, options?: RequestInit): Promise<ImportJobOut> => {
-  const res = await fetch(getGetImportUrl(jobId), {
+export const getImport = async (
+  jobId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ImportJobOut> => {
+  return apiFetch<ImportJobOut>(getGetImportUrl(jobId), {
     ...options,
     method: 'GET',
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: ImportJobOut; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: ImportJobOut = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getGetImportQueryKey = (jobId: string) => {
@@ -8680,26 +7664,26 @@ export const getGetImportQueryKey = (jobId: string) => {
   return queryKey as DataTag<
     typeof queryKey,
     Awaited<ReturnType<typeof getImport>>,
-    globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number }
+    ErrorType<ErrorMessage | HTTPValidationError>
   >;
 };
 
 export const getGetImportQueryOptions = <
   TData = Awaited<ReturnType<typeof getImport>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   jobId: string,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getImport>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, request: requestOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getGetImportQueryKey(jobId);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getImport>>> = ({ signal }) =>
-    getImport(jobId, { signal, ...fetchOptions });
+    getImport(jobId, { signal, ...requestOptions });
 
   return {
     queryKey,
@@ -8712,10 +7696,7 @@ export const getGetImportQueryOptions = <
 };
 
 export type GetImportQueryResult = NonNullable<Awaited<ReturnType<typeof getImport>>>;
-export type GetImportQueryError = globalThis.Error & {
-  info?: ErrorMessage | HTTPValidationError;
-  status?: number;
-};
+export type GetImportQueryError = ErrorType<ErrorMessage | HTTPValidationError>;
 
 /**
  * Read one import, with its draft and any other imports of the same original or final URL.
@@ -8723,7 +7704,7 @@ export type GetImportQueryError = globalThis.Error & {
  */
 export function useGetImport<
   TData = Awaited<ReturnType<typeof getImport>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   jobId: string,
   options: {
@@ -8736,7 +7717,7 @@ export function useGetImport<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
@@ -8748,7 +7729,7 @@ export function useGetImport<
  */
 export function useGetImport<
   TData = Awaited<ReturnType<typeof getImport>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   jobId: string,
   options?: {
@@ -8761,7 +7742,7 @@ export function useGetImport<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -8773,12 +7754,12 @@ export function useGetImport<
  */
 export function useGetImport<
   TData = Awaited<ReturnType<typeof getImport>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   jobId: string,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getImport>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -8790,12 +7771,12 @@ export function useGetImport<
  */
 export function useGetImport<
   TData = Awaited<ReturnType<typeof getImport>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   jobId: string,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getImport>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -8818,31 +7799,20 @@ export const getDiscardImportUrl = (jobId: string) => {
  * Discard an import in review: its job and its original are deleted. 409 once saved (it goes with its recipe).
  * @summary Discard Import
  */
-export const discardImport = async (jobId: string, options?: RequestInit): Promise<void> => {
-  const res = await fetch(getDiscardImportUrl(jobId), {
+export const discardImport = async (
+  jobId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<void> => {
+  return apiFetch<void>(getDiscardImportUrl(jobId), {
     ...options,
     method: 'DELETE',
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: void; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: void = body ? JSON.parse(body) : undefined;
-  return data;
 };
 
 export const getDiscardImportMutationKey = () => ['discardImport'] as const;
 
 export const getDiscardImportMutationOptions = <
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -8851,7 +7821,7 @@ export const getDiscardImportMutationOptions = <
     DiscardImportMutationVariables,
     TContext
   >;
-  fetch?: RequestInit;
+  request?: SecondParameter<typeof apiFetch>;
 }): UseMutationOptions<
   Awaited<ReturnType<typeof discardImport>>,
   TError,
@@ -8859,11 +7829,11 @@ export const getDiscardImportMutationOptions = <
   TContext
 > => {
   const mutationKey = getDiscardImportMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, request: requestOptions } = options
     ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, request: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof discardImport>>,
@@ -8871,7 +7841,7 @@ export const getDiscardImportMutationOptions = <
   > = (props) => {
     const { jobId } = props ?? {};
 
-    return discardImport(jobId, fetchOptions);
+    return discardImport(jobId, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -8879,10 +7849,7 @@ export const getDiscardImportMutationOptions = <
 
 export type DiscardImportMutationResult = NonNullable<Awaited<ReturnType<typeof discardImport>>>;
 
-export type DiscardImportMutationError = globalThis.Error & {
-  info?: ErrorMessage | HTTPValidationError;
-  status?: number;
-};
+export type DiscardImportMutationError = ErrorType<ErrorMessage | HTTPValidationError>;
 export type DiscardImportMutationVariables = { jobId: string };
 
 /**
@@ -8890,7 +7857,7 @@ export type DiscardImportMutationVariables = { jobId: string };
  * @summary Discard Import
  */
 export const useDiscardImport = <
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
   TContext = unknown,
 >(
   options?: {
@@ -8900,7 +7867,7 @@ export const useDiscardImport = <
       DiscardImportMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseMutationResult<
@@ -8922,29 +7889,12 @@ export const getGetImportOriginalUrl = (jobId: string) => {
  */
 export const getImportOriginal = async (
   jobId: string,
-  options?: RequestInit,
+  options?: Parameters<typeof apiFetch>[1],
 ): Promise<string | Blob> => {
-  const res = await fetch(getGetImportOriginalUrl(jobId), {
+  return apiFetch<string | Blob>(getGetImportOriginalUrl(jobId), {
     ...options,
     method: 'GET',
   });
-
-  if (!res.ok) {
-    const errorBody = [204, 205, 304].includes(res.status) ? null : await res.text();
-
-    const err: globalThis.Error & { info?: string | Blob; status?: number } =
-      new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = errorBody ? JSON.parse(errorBody) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const body = [204, 205, 304].includes(res.status) ? null : await res.blob();
-  const data: string | Blob = body as string | Blob;
-  return data;
 };
 
 export const getGetImportOriginalQueryKey = (jobId: string) => {
@@ -8952,26 +7902,26 @@ export const getGetImportOriginalQueryKey = (jobId: string) => {
   return queryKey as DataTag<
     typeof queryKey,
     Awaited<ReturnType<typeof getImportOriginal>>,
-    globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number }
+    ErrorType<ErrorMessage | HTTPValidationError>
   >;
 };
 
 export const getGetImportOriginalQueryOptions = <
   TData = Awaited<ReturnType<typeof getImportOriginal>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   jobId: string,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getImportOriginal>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, request: requestOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getGetImportOriginalQueryKey(jobId);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getImportOriginal>>> = ({ signal }) =>
-    getImportOriginal(jobId, { signal, ...fetchOptions });
+    getImportOriginal(jobId, { signal, ...requestOptions });
 
   return {
     queryKey,
@@ -8986,10 +7936,7 @@ export const getGetImportOriginalQueryOptions = <
 export type GetImportOriginalQueryResult = NonNullable<
   Awaited<ReturnType<typeof getImportOriginal>>
 >;
-export type GetImportOriginalQueryError = globalThis.Error & {
-  info?: ErrorMessage | HTTPValidationError;
-  status?: number;
-};
+export type GetImportOriginalQueryError = ErrorType<ErrorMessage | HTTPValidationError>;
 
 /**
  * Download an import's original. A fetched page is sent as plain text, never as HTML; 404 if its file is gone.
@@ -8997,7 +7944,7 @@ export type GetImportOriginalQueryError = globalThis.Error & {
  */
 export function useGetImportOriginal<
   TData = Awaited<ReturnType<typeof getImportOriginal>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   jobId: string,
   options: {
@@ -9010,7 +7957,7 @@ export function useGetImportOriginal<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
@@ -9022,7 +7969,7 @@ export function useGetImportOriginal<
  */
 export function useGetImportOriginal<
   TData = Awaited<ReturnType<typeof getImportOriginal>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   jobId: string,
   options?: {
@@ -9035,7 +7982,7 @@ export function useGetImportOriginal<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -9047,12 +7994,12 @@ export function useGetImportOriginal<
  */
 export function useGetImportOriginal<
   TData = Awaited<ReturnType<typeof getImportOriginal>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   jobId: string,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getImportOriginal>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -9064,12 +8011,12 @@ export function useGetImportOriginal<
  */
 export function useGetImportOriginal<
   TData = Awaited<ReturnType<typeof getImportOriginal>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   jobId: string,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getImportOriginal>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -9095,32 +8042,14 @@ export const getGetImportTextUrl = (jobId: string) => {
  * 500 000 characters. 404 for a PDF or a photo, which have no text to read, or if the original is gone.
  * @summary Get Import Text
  */
-export const getImportText = async (jobId: string, options?: RequestInit): Promise<string> => {
-  const res = await fetch(getGetImportTextUrl(jobId), {
+export const getImportText = async (
+  jobId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<string> => {
+  return apiFetch<string>(getGetImportTextUrl(jobId), {
     ...options,
     method: 'GET',
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const errorContentType = (res.headers.get('content-type') ?? '').toLowerCase();
-    const err: globalThis.Error & { info?: string; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body
-        ? errorContentType.includes('json')
-          ? JSON.parse(body)
-          : body
-        : errorContentType && !errorContentType.includes('json')
-          ? ''
-          : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: string = body !== null ? body : '';
-  return data;
 };
 
 export const getGetImportTextQueryKey = (jobId: string) => {
@@ -9128,26 +8057,26 @@ export const getGetImportTextQueryKey = (jobId: string) => {
   return queryKey as DataTag<
     typeof queryKey,
     Awaited<ReturnType<typeof getImportText>>,
-    globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number }
+    ErrorType<ErrorMessage | HTTPValidationError>
   >;
 };
 
 export const getGetImportTextQueryOptions = <
   TData = Awaited<ReturnType<typeof getImportText>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   jobId: string,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getImportText>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
 ) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, request: requestOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getGetImportTextQueryKey(jobId);
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getImportText>>> = ({ signal }) =>
-    getImportText(jobId, { signal, ...fetchOptions });
+    getImportText(jobId, { signal, ...requestOptions });
 
   return {
     queryKey,
@@ -9160,10 +8089,7 @@ export const getGetImportTextQueryOptions = <
 };
 
 export type GetImportTextQueryResult = NonNullable<Awaited<ReturnType<typeof getImportText>>>;
-export type GetImportTextQueryError = globalThis.Error & {
-  info?: ErrorMessage | HTTPValidationError;
-  status?: number;
-};
+export type GetImportTextQueryError = ErrorType<ErrorMessage | HTTPValidationError>;
 
 /**
  * Read an import's original as plain text, for the review: a page's readable text, or the typed text.
@@ -9174,7 +8100,7 @@ export type GetImportTextQueryError = globalThis.Error & {
  */
 export function useGetImportText<
   TData = Awaited<ReturnType<typeof getImportText>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   jobId: string,
   options: {
@@ -9187,7 +8113,7 @@ export function useGetImportText<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
@@ -9202,7 +8128,7 @@ export function useGetImportText<
  */
 export function useGetImportText<
   TData = Awaited<ReturnType<typeof getImportText>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   jobId: string,
   options?: {
@@ -9215,7 +8141,7 @@ export function useGetImportText<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -9230,12 +8156,12 @@ export function useGetImportText<
  */
 export function useGetImportText<
   TData = Awaited<ReturnType<typeof getImportText>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   jobId: string,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getImportText>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -9250,12 +8176,12 @@ export function useGetImportText<
  */
 export function useGetImportText<
   TData = Awaited<ReturnType<typeof getImportText>>,
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
 >(
   jobId: string,
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getImportText>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -9283,34 +8209,20 @@ export const getUpdateImportDraftUrl = (jobId: string) => {
 export const updateImportDraft = async (
   jobId: string,
   draft: Draft,
-  options?: RequestInit,
+  options?: Parameters<typeof apiFetch>[1],
 ): Promise<ImportJobOut> => {
-  const res = await fetch(getUpdateImportDraftUrl(jobId), {
+  return apiFetch<ImportJobOut>(getUpdateImportDraftUrl(jobId), {
     ...options,
     method: 'PUT',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(draft),
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: ImportJobOut; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: ImportJobOut = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getUpdateImportDraftMutationKey = () => ['updateImportDraft'] as const;
 
 export const getUpdateImportDraftMutationOptions = <
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -9319,7 +8231,7 @@ export const getUpdateImportDraftMutationOptions = <
     UpdateImportDraftMutationVariables,
     TContext
   >;
-  fetch?: RequestInit;
+  request?: SecondParameter<typeof apiFetch>;
 }): UseMutationOptions<
   Awaited<ReturnType<typeof updateImportDraft>>,
   TError,
@@ -9327,11 +8239,11 @@ export const getUpdateImportDraftMutationOptions = <
   TContext
 > => {
   const mutationKey = getUpdateImportDraftMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, request: requestOptions } = options
     ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, request: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof updateImportDraft>>,
@@ -9339,7 +8251,7 @@ export const getUpdateImportDraftMutationOptions = <
   > = (props) => {
     const { jobId, data } = props ?? {};
 
-    return updateImportDraft(jobId, data, fetchOptions);
+    return updateImportDraft(jobId, data, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -9349,10 +8261,7 @@ export type UpdateImportDraftMutationResult = NonNullable<
   Awaited<ReturnType<typeof updateImportDraft>>
 >;
 export type UpdateImportDraftMutationBody = Draft;
-export type UpdateImportDraftMutationError = globalThis.Error & {
-  info?: ErrorMessage | HTTPValidationError;
-  status?: number;
-};
+export type UpdateImportDraftMutationError = ErrorType<ErrorMessage | HTTPValidationError>;
 export type UpdateImportDraftMutationVariables = { jobId: string; data: Draft };
 
 /**
@@ -9362,7 +8271,7 @@ export type UpdateImportDraftMutationVariables = { jobId: string; data: Draft };
  * @summary Update Import Draft
  */
 export const useUpdateImportDraft = <
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
   TContext = unknown,
 >(
   options?: {
@@ -9372,7 +8281,7 @@ export const useUpdateImportDraft = <
       UpdateImportDraftMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseMutationResult<
@@ -9399,34 +8308,20 @@ export const getSaveImportUrl = (jobId: string) => {
 export const saveImport = async (
   jobId: string,
   recipeIn: RecipeIn,
-  options?: RequestInit,
+  options?: Parameters<typeof apiFetch>[1],
 ): Promise<RecipeOut> => {
-  const res = await fetch(getSaveImportUrl(jobId), {
+  return apiFetch<RecipeOut>(getSaveImportUrl(jobId), {
     ...options,
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
     body: JSON.stringify(recipeIn),
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: RecipeOut; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: RecipeOut = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getSaveImportMutationKey = () => ['saveImport'] as const;
 
 export const getSaveImportMutationOptions = <
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -9435,7 +8330,7 @@ export const getSaveImportMutationOptions = <
     SaveImportMutationVariables,
     TContext
   >;
-  fetch?: RequestInit;
+  request?: SecondParameter<typeof apiFetch>;
 }): UseMutationOptions<
   Awaited<ReturnType<typeof saveImport>>,
   TError,
@@ -9443,11 +8338,11 @@ export const getSaveImportMutationOptions = <
   TContext
 > => {
   const mutationKey = getSaveImportMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, request: requestOptions } = options
     ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, request: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof saveImport>>,
@@ -9455,7 +8350,7 @@ export const getSaveImportMutationOptions = <
   > = (props) => {
     const { jobId, data } = props ?? {};
 
-    return saveImport(jobId, data, fetchOptions);
+    return saveImport(jobId, data, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -9463,10 +8358,7 @@ export const getSaveImportMutationOptions = <
 
 export type SaveImportMutationResult = NonNullable<Awaited<ReturnType<typeof saveImport>>>;
 export type SaveImportMutationBody = RecipeIn;
-export type SaveImportMutationError = globalThis.Error & {
-  info?: ErrorMessage | HTTPValidationError;
-  status?: number;
-};
+export type SaveImportMutationError = ErrorType<ErrorMessage | HTTPValidationError>;
 export type SaveImportMutationVariables = { jobId: string; data: RecipeIn };
 
 /**
@@ -9478,7 +8370,7 @@ export type SaveImportMutationVariables = { jobId: string; data: RecipeIn };
  * @summary Save Import
  */
 export const useSaveImport = <
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
   TContext = unknown,
 >(
   options?: {
@@ -9488,7 +8380,7 @@ export const useSaveImport = <
       SaveImportMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseMutationResult<
@@ -9508,25 +8400,13 @@ export const getGetBackupStatusUrl = () => {
  * Read the backup status.
  * @summary Get Backup Status
  */
-export const getBackupStatus = async (options?: RequestInit): Promise<BackupStatusOut> => {
-  const res = await fetch(getGetBackupStatusUrl(), {
+export const getBackupStatus = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<BackupStatusOut> => {
+  return apiFetch<BackupStatusOut>(getGetBackupStatusUrl(), {
     ...options,
     method: 'GET',
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: any; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: BackupStatusOut = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getGetBackupStatusQueryKey = () => {
@@ -9534,23 +8414,23 @@ export const getGetBackupStatusQueryKey = () => {
   return queryKey as DataTag<
     typeof queryKey,
     Awaited<ReturnType<typeof getBackupStatus>>,
-    globalThis.Error & { info?: unknown; status?: number }
+    ErrorType<unknown>
   >;
 };
 
 export const getGetBackupStatusQueryOptions = <
   TData = Awaited<ReturnType<typeof getBackupStatus>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(options?: {
   query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getBackupStatus>>, TError, TData>>;
-  fetch?: RequestInit;
+  request?: SecondParameter<typeof apiFetch>;
 }) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, request: requestOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getGetBackupStatusQueryKey();
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof getBackupStatus>>> = ({ signal }) =>
-    getBackupStatus({ signal, ...fetchOptions });
+    getBackupStatus({ signal, ...requestOptions });
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof getBackupStatus>>,
@@ -9560,7 +8440,7 @@ export const getGetBackupStatusQueryOptions = <
 };
 
 export type GetBackupStatusQueryResult = NonNullable<Awaited<ReturnType<typeof getBackupStatus>>>;
-export type GetBackupStatusQueryError = globalThis.Error & { info?: unknown; status?: number };
+export type GetBackupStatusQueryError = ErrorType<unknown>;
 
 /**
  * Read the backup status.
@@ -9568,7 +8448,7 @@ export type GetBackupStatusQueryError = globalThis.Error & { info?: unknown; sta
  */
 export function useGetBackupStatus<
   TData = Awaited<ReturnType<typeof getBackupStatus>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(
   options: {
     query: Partial<UseQueryOptions<Awaited<ReturnType<typeof getBackupStatus>>, TError, TData>> &
@@ -9580,7 +8460,7 @@ export function useGetBackupStatus<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
@@ -9592,7 +8472,7 @@ export function useGetBackupStatus<
  */
 export function useGetBackupStatus<
   TData = Awaited<ReturnType<typeof getBackupStatus>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getBackupStatus>>, TError, TData>> &
@@ -9604,7 +8484,7 @@ export function useGetBackupStatus<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -9616,11 +8496,11 @@ export function useGetBackupStatus<
  */
 export function useGetBackupStatus<
   TData = Awaited<ReturnType<typeof getBackupStatus>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getBackupStatus>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -9632,11 +8512,11 @@ export function useGetBackupStatus<
  */
 export function useGetBackupStatus<
   TData = Awaited<ReturnType<typeof getBackupStatus>>,
-  TError = globalThis.Error & { info?: unknown; status?: number },
+  TError = ErrorType<unknown>,
 >(
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getBackupStatus>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -9661,46 +8541,33 @@ export const getRunBackupUrl = () => {
  * 409 when no backup folder is set (RECIPEASY_BACKUP_DIR).
  * @summary Run Backup
  */
-export const runBackup = async (options?: RequestInit): Promise<BackupStatusOut> => {
-  const res = await fetch(getRunBackupUrl(), {
+export const runBackup = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<BackupStatusOut> => {
+  return apiFetch<BackupStatusOut>(getRunBackupUrl(), {
     ...options,
     method: 'POST',
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: BackupStatusOut; status?: number } =
-      new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: BackupStatusOut = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getRunBackupMutationKey = () => ['runBackup'] as const;
 
 export const getRunBackupMutationOptions = <
-  TError = globalThis.Error & { info?: ErrorMessage; status?: number },
+  TError = ErrorType<ErrorMessage>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<Awaited<ReturnType<typeof runBackup>>, TError, void, TContext>;
-  fetch?: RequestInit;
+  request?: SecondParameter<typeof apiFetch>;
 }): UseMutationOptions<Awaited<ReturnType<typeof runBackup>>, TError, void, TContext> => {
   const mutationKey = getRunBackupMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, request: requestOptions } = options
     ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, request: undefined };
 
   const mutationFn: MutationFunction<Awaited<ReturnType<typeof runBackup>>, void> = () => {
-    return runBackup(fetchOptions);
+    return runBackup(requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -9708,7 +8575,7 @@ export const getRunBackupMutationOptions = <
 
 export type RunBackupMutationResult = NonNullable<Awaited<ReturnType<typeof runBackup>>>;
 
-export type RunBackupMutationError = globalThis.Error & { info?: ErrorMessage; status?: number };
+export type RunBackupMutationError = ErrorType<ErrorMessage>;
 
 /**
  * Start a backup now, in the background; a backup already running is not started twice.
@@ -9716,13 +8583,10 @@ export type RunBackupMutationError = globalThis.Error & { info?: ErrorMessage; s
  * 409 when no backup folder is set (RECIPEASY_BACKUP_DIR).
  * @summary Run Backup
  */
-export const useRunBackup = <
-  TError = globalThis.Error & { info?: ErrorMessage; status?: number },
-  TContext = unknown,
->(
+export const useRunBackup = <TError = ErrorType<ErrorMessage>, TContext = unknown>(
   options?: {
     mutation?: UseMutationOptions<Awaited<ReturnType<typeof runBackup>>, TError, void, TContext>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseMutationResult<Awaited<ReturnType<typeof runBackup>>, TError, void, TContext> => {
@@ -9738,27 +8602,11 @@ export const getExportLibraryUrl = () => {
  * the photos. Import drafts and originals are not included. 500, naming it, if a photo's file is missing.
  * @summary Export Library
  */
-export const exportLibrary = async (options?: RequestInit): Promise<Blob> => {
-  const res = await fetch(getExportLibraryUrl(), {
+export const exportLibrary = async (options?: Parameters<typeof apiFetch>[1]): Promise<Blob> => {
+  return apiFetch<Blob>(getExportLibraryUrl(), {
     ...options,
     method: 'GET',
   });
-
-  if (!res.ok) {
-    const errorBody = [204, 205, 304].includes(res.status) ? null : await res.text();
-
-    const err: globalThis.Error & { info?: Blob; status?: number } = new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = errorBody ? JSON.parse(errorBody) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const body = [204, 205, 304].includes(res.status) ? null : await res.blob();
-  const data: Blob = body as Blob;
-  return data;
 };
 
 export const getExportLibraryQueryKey = () => {
@@ -9766,23 +8614,23 @@ export const getExportLibraryQueryKey = () => {
   return queryKey as DataTag<
     typeof queryKey,
     Awaited<ReturnType<typeof exportLibrary>>,
-    globalThis.Error & { info?: ErrorMessage; status?: number }
+    ErrorType<ErrorMessage>
   >;
 };
 
 export const getExportLibraryQueryOptions = <
   TData = Awaited<ReturnType<typeof exportLibrary>>,
-  TError = globalThis.Error & { info?: ErrorMessage; status?: number },
+  TError = ErrorType<ErrorMessage>,
 >(options?: {
   query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof exportLibrary>>, TError, TData>>;
-  fetch?: RequestInit;
+  request?: SecondParameter<typeof apiFetch>;
 }) => {
-  const { query: queryOptions, fetch: fetchOptions } = options ?? {};
+  const { query: queryOptions, request: requestOptions } = options ?? {};
 
   const queryKey = queryOptions?.queryKey ?? getExportLibraryQueryKey();
 
   const queryFn: QueryFunction<Awaited<ReturnType<typeof exportLibrary>>> = ({ signal }) =>
-    exportLibrary({ signal, ...fetchOptions });
+    exportLibrary({ signal, ...requestOptions });
 
   return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
     Awaited<ReturnType<typeof exportLibrary>>,
@@ -9792,7 +8640,7 @@ export const getExportLibraryQueryOptions = <
 };
 
 export type ExportLibraryQueryResult = NonNullable<Awaited<ReturnType<typeof exportLibrary>>>;
-export type ExportLibraryQueryError = globalThis.Error & { info?: ErrorMessage; status?: number };
+export type ExportLibraryQueryError = ErrorType<ErrorMessage>;
 
 /**
  * Download the whole library as a zip: `recipeasy.json` (every recipe, variant, ingredient, tag and setting) and
@@ -9801,7 +8649,7 @@ export type ExportLibraryQueryError = globalThis.Error & { info?: ErrorMessage; 
  */
 export function useExportLibrary<
   TData = Awaited<ReturnType<typeof exportLibrary>>,
-  TError = globalThis.Error & { info?: ErrorMessage; status?: number },
+  TError = ErrorType<ErrorMessage>,
 >(
   options: {
     query: Partial<UseQueryOptions<Awaited<ReturnType<typeof exportLibrary>>, TError, TData>> &
@@ -9813,7 +8661,7 @@ export function useExportLibrary<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): DefinedUseQueryResult<TData, TError> & {
@@ -9826,7 +8674,7 @@ export function useExportLibrary<
  */
 export function useExportLibrary<
   TData = Awaited<ReturnType<typeof exportLibrary>>,
-  TError = globalThis.Error & { info?: ErrorMessage; status?: number },
+  TError = ErrorType<ErrorMessage>,
 >(
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof exportLibrary>>, TError, TData>> &
@@ -9838,7 +8686,7 @@ export function useExportLibrary<
         >,
         'initialData'
       >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -9851,11 +8699,11 @@ export function useExportLibrary<
  */
 export function useExportLibrary<
   TData = Awaited<ReturnType<typeof exportLibrary>>,
-  TError = globalThis.Error & { info?: ErrorMessage; status?: number },
+  TError = ErrorType<ErrorMessage>,
 >(
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof exportLibrary>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -9868,11 +8716,11 @@ export function useExportLibrary<
  */
 export function useExportLibrary<
   TData = Awaited<ReturnType<typeof exportLibrary>>,
-  TError = globalThis.Error & { info?: ErrorMessage; status?: number },
+  TError = ErrorType<ErrorMessage>,
 >(
   options?: {
     query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof exportLibrary>>, TError, TData>>;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseQueryResult<TData, TError> & {
@@ -9899,37 +8747,22 @@ export const getImportLibraryUrl = () => {
  */
 export const importLibrary = async (
   bodyImportLibrary: BodyImportLibrary,
-  options?: RequestInit,
+  options?: Parameters<typeof apiFetch>[1],
 ): Promise<ImportCountsOut> => {
   const formData = new FormData();
   formData.append(`file`, bodyImportLibrary.file);
 
-  const res = await fetch(getImportLibraryUrl(), {
+  return apiFetch<ImportCountsOut>(getImportLibraryUrl(), {
     ...options,
     method: 'POST',
     body: formData,
   });
-
-  const body = [204, 205, 304].includes(res.status) ? null : await res.text();
-  if (!res.ok) {
-    const err: globalThis.Error & { info?: ImportCountsOut; status?: number } =
-      new globalThis.Error();
-    err.status = res.status;
-    try {
-      err.info = body ? JSON.parse(body) : {};
-    } catch (cause) {
-      Object.defineProperty(err, 'cause', { value: cause, configurable: true, writable: true });
-    }
-    throw err;
-  }
-  const data: ImportCountsOut = body ? JSON.parse(body) : {};
-  return data;
 };
 
 export const getImportLibraryMutationKey = () => ['importLibrary'] as const;
 
 export const getImportLibraryMutationOptions = <
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -9938,7 +8771,7 @@ export const getImportLibraryMutationOptions = <
     ImportLibraryMutationVariables,
     TContext
   >;
-  fetch?: RequestInit;
+  request?: SecondParameter<typeof apiFetch>;
 }): UseMutationOptions<
   Awaited<ReturnType<typeof importLibrary>>,
   TError,
@@ -9946,11 +8779,11 @@ export const getImportLibraryMutationOptions = <
   TContext
 > => {
   const mutationKey = getImportLibraryMutationKey();
-  const { mutation: mutationOptions, fetch: fetchOptions } = options
+  const { mutation: mutationOptions, request: requestOptions } = options
     ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
       ? options
       : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey }, fetch: undefined };
+    : { mutation: { mutationKey }, request: undefined };
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof importLibrary>>,
@@ -9958,7 +8791,7 @@ export const getImportLibraryMutationOptions = <
   > = (props) => {
     const { data } = props ?? {};
 
-    return importLibrary(data, fetchOptions);
+    return importLibrary(data, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
@@ -9966,10 +8799,7 @@ export const getImportLibraryMutationOptions = <
 
 export type ImportLibraryMutationResult = NonNullable<Awaited<ReturnType<typeof importLibrary>>>;
 export type ImportLibraryMutationBody = BodyImportLibrary;
-export type ImportLibraryMutationError = globalThis.Error & {
-  info?: ErrorMessage | HTTPValidationError;
-  status?: number;
-};
+export type ImportLibraryMutationError = ErrorType<ErrorMessage | HTTPValidationError>;
 export type ImportLibraryMutationVariables = { data: BodyImportLibrary };
 
 /**
@@ -9979,7 +8809,7 @@ export type ImportLibraryMutationVariables = { data: BodyImportLibrary };
  * @summary Import Library
  */
 export const useImportLibrary = <
-  TError = globalThis.Error & { info?: ErrorMessage | HTTPValidationError; status?: number },
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
   TContext = unknown,
 >(
   options?: {
@@ -9989,7 +8819,7 @@ export const useImportLibrary = <
       ImportLibraryMutationVariables,
       TContext
     >;
-    fetch?: RequestInit;
+    request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseMutationResult<

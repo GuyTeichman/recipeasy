@@ -16,6 +16,7 @@ export default defineConfig({
       clean: true,
       formatter: 'prettier',
       override: {
+        mutator: { path: './src/api/fetcher.ts', name: 'apiFetch' },
         fetch: {
           // Throw on a non-2xx response, so TanStack Query sees an error instead of a "successful" 404 or 502.
           forceSuccessResponse: true,

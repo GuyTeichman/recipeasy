@@ -1,3 +1,4 @@
+import { useCanWrite } from '../auth/session';
 import { type ReactNode, useEffect, useId, useState } from 'react';
 import { Link } from 'react-router';
 import { useOffline } from './connection';
@@ -64,6 +65,9 @@ export function EditLink({
   draftable?: boolean;
 }) {
   const offline = useOffline();
+  const writable = useCanWrite();
+  // A reader (#47) can't change anything: no link to an editor at all.
+  if (!writable) return null;
   if (!offline || draftable) {
     return (
       <Link to={to} className={className}>

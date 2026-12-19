@@ -1,3 +1,4 @@
+import { useCanWrite } from '../auth/session';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
@@ -520,7 +521,9 @@ function useSetRegion(recipeId: string) {
   const set = (region: Region) => mutation.mutate({ recipeId, data: { region } });
   // Offline it could not be saved: the buttons stay, disabled, with the banner saying why.
   const offline = useOffline();
-  return { set, pending: mutation.isPending || offline, error };
+  // A reader (#47) can't set it: the buttons are left out, the explanation stays.
+  const writable = useCanWrite();
+  return { set, pending: mutation.isPending || offline, error, writable };
 }
 
 /**
@@ -529,7 +532,7 @@ function useSetRegion(recipeId: string) {
  * has its base's region, so this sets the base's.
  */
 function RegionUnknown({ recipe }: { recipe: RecipeView }) {
-  const { set, pending, error } = useSetRegion(recipe.id);
+  const { set, pending, error, writable } = useSetRegion(recipe.id);
   const waiting = recipe.lines.filter((line) => line.note === 'region_unknown').length;
   if (recipe.region !== null || waiting === 0) return null;
   const { region: suggested, clues } = recipe.region_suggestion;
@@ -548,7 +551,7 @@ function RegionUnknown({ recipe }: { recipe: RecipeView }) {
         Egg sizes weigh differently in US and EU/UK recipes, so {waiting}{' '}
         {waiting === 1 ? 'line is' : 'lines are'} shown as typed. {why}
       </p>
-      <p className="region-actions">
+      <p className="region-actions" hidden={!writable}>
         {order.map((region) => (
           <button
             key={region}
@@ -568,14 +571,14 @@ function RegionUnknown({ recipe }: { recipe: RecipeView }) {
 
 /** A region the app inferred, said as such, to confirm or change in one tap. */
 function InferredRegion({ recipe, region }: { recipe: RecipeView; region: Region }) {
-  const { set, pending, error } = useSetRegion(recipe.id);
+  const { set, pending, error, writable } = useSetRegion(recipe.id);
   const { region: suggested, clues } = recipe.region_suggestion;
   const other = REGIONS.find((r) => r !== region)!;
   return (
     <>
       {REGION_LABELS[region]}, inferred
       {suggested === region && clues.length > 0 && ` from ${clueList(clues)}`}{' '}
-      <span className="region-actions">
+      <span className="region-actions" hidden={!writable}>
         <button type="button" disabled={pending} onClick={() => set(region)}>
           Confirm {REGION_LABELS[region]}
         </button>

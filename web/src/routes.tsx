@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type { RouteObject } from 'react-router';
+import { AuthGate, OwnerOnly } from './auth/AuthParts';
 import { DraftConflictPage } from './drafts/DraftConflictPage';
 import { DraftEditPage } from './drafts/DraftEditPage';
 import { DraftsPage } from './drafts/DraftsPage';
@@ -21,24 +22,42 @@ import { SettingsPage } from './pages/SettingsPage';
 import { ShoppingListPage } from './pages/ShoppingListPage';
 import { EditVariantPage, NewVariantPage } from './pages/VariantEditPages';
 
-/** A page that saves to the server: read-only while offline. */
-const editor = (page: ReactNode) => <OfflineLock>{page}</OfflineLock>;
+/** A page that saves to the server: owners only (#47), and read-only while offline. */
+const editor = (page: ReactNode) => (
+  <OwnerOnly>
+    <OfflineLock>{page}</OfflineLock>
+  </OwnerOnly>
+);
+/** A page that changes the library but works offline too, as a local draft: owners only. */
+const owners = (page: ReactNode) => <OwnerOnly>{page}</OwnerOnly>;
 
 /** Every page of the app. Shared by the browser router (main.tsx) and the tests' memory router. */
 export const routes: RouteObject[] = [
   {
     path: '/',
-    element: <Layout />,
+    // Signed out where sign-in is needed (#47): the sign-in page, whatever the address.
+    element: (
+      <AuthGate>
+        <Layout />
+      </AuthGate>
+    ),
     children: [
       { index: true, element: <RecipeListPage /> },
       { path: 'matrix', element: <RecipeMatrixPage /> },
       { path: 'search', element: <SearchPage /> },
-      { path: 'settings', element: editor(<SettingsPage />) },
+      {
+        path: 'settings',
+        element: (
+          <OfflineLock>
+            <SettingsPage />
+          </OfflineLock>
+        ),
+      },
       { path: 'shopping-list', element: <CombinedShoppingListPage /> },
       // Offline, these two start a draft on the device instead of locking (#106).
-      { path: 'recipes/new', element: <NewRecipePage /> },
+      { path: 'recipes/new', element: owners(<NewRecipePage />) },
       { path: 'recipes/:recipeId', element: <RecipeViewPage /> },
-      { path: 'recipes/:recipeId/edit', element: <EditRecipePage /> },
+      { path: 'recipes/:recipeId/edit', element: owners(<EditRecipePage />) },
       { path: 'recipes/:recipeId/shopping-list', element: <ShoppingListPage /> },
       { path: 'recipes/:recipeId/variants/new', element: editor(<NewVariantPage />) },
       { path: 'recipes/:recipeId/variants/:variantId', element: <RecipeViewPage /> },
@@ -53,9 +72,9 @@ export const routes: RouteObject[] = [
       { path: 'categories-and-tags', element: editor(<CategoriesTagsPage />) },
       { path: 'imports', element: editor(<ImportStartPage />) },
       { path: 'imports/:importId', element: editor(<ImportReviewPage />) },
-      { path: 'drafts', element: <DraftsPage /> },
-      { path: 'drafts/:draftId', element: <DraftEditPage /> },
-      { path: 'drafts/:draftId/conflict', element: <DraftConflictPage /> },
+      { path: 'drafts', element: owners(<DraftsPage />) },
+      { path: 'drafts/:draftId', element: owners(<DraftEditPage />) },
+      { path: 'drafts/:draftId/conflict', element: owners(<DraftConflictPage />) },
       { path: '*', element: <NotFoundPage /> },
     ],
   },
