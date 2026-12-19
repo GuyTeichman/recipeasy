@@ -1,17 +1,30 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
-import { createRecipe, getRecipe, updateRecipe } from '../api/generated/recipeasy';
+import {
+  addStepPhoto,
+  createRecipe,
+  getRecipe,
+  putRecipePhoto,
+  updateRecipe,
+} from '../api/generated/recipeasy';
 import { useOffline } from '../offline/connection';
-import { asNewRecipe, useDrafts } from './start';
+import { asNewRecipe, useDraftPhotos, useDrafts } from './start';
 import { deleteDraft, DRAFT_FORMAT, type LocalDraft, putDraft } from './store';
-import { isUploading, type UploadApi, uploadDraft } from './upload';
+import { isUploading, retryPhotos, type UploadApi, uploadDraft } from './upload';
 
 const API: UploadApi = {
   create: (body) => createRecipe(body),
   replace: (recipeId, body) => updateRecipe(recipeId, body),
   get: (recipeId) => getRecipe(recipeId),
+  putPhoto: (recipeId, file, revision) =>
+    putRecipePhoto(recipeId, { file }, { expected_revision: revision }),
+  addStepPhoto: (recipeId, stepId, file, caption) =>
+    addStepPhoto(recipeId, stepId, { file, caption }),
 };
+
+const FORGET_PHOTOS_QUESTION =
+  'Forget the photos not uploaded? The recipe is saved; they are deleted from this device.';
 
 const DISCARD_QUESTION = 'Discard this draft? It is deleted from this device, and not uploaded.';
 
@@ -82,7 +95,8 @@ export function DraftsPage() {
   };
 
   const discard = async (draft: LocalDraft) => {
-    if (window.confirm(DISCARD_QUESTION)) await deleteDraft(draft.id);
+    const question = draft.state === 'photos_pending' ? FORGET_PHOTOS_QUESTION : DISCARD_QUESTION;
+    if (window.confirm(question)) await deleteDraft(draft.id);
   };
 
   return (
@@ -155,6 +169,17 @@ function DraftItem({
   const readable = draft.format === DRAFT_FORMAT;
   const gone = draft.state === 'refused' && draft.problem?.status === 404;
   const title = titleOf(draft);
+  if (readable && draft.state === 'photos_pending' && draft.saved !== undefined) {
+    return (
+      <PhotosItem
+        draft={draft}
+        saved={draft.saved}
+        offline={offline}
+        onUpload={onUpload}
+        onDiscard={onDiscard}
+      />
+    );
+  }
   return (
     <li className={`draft-item draft-${draft.state}`}>
       <h2>{readable ? <Link to={`/drafts/${draft.id}`}>{title}</Link> : title}</h2>
@@ -203,6 +228,83 @@ function DraftItem({
       {offline && readable && !gone && draft.state !== 'conflict' && (
         <p className="muted hint">Upload needs the server.</p>
       )}
+    </li>
+  );
+}
+
+/** A saved draft whose photos are not all on the server yet. */
+function PhotosItem({
+  draft,
+  saved,
+  offline,
+  onUpload,
+  onDiscard,
+}: {
+  draft: LocalDraft;
+  saved: NonNullable<LocalDraft['saved']>;
+  offline: boolean;
+  onUpload: () => void;
+  onDiscard: () => void;
+}) {
+  const photos = useDraftPhotos(draft.id) ?? [];
+  const refused = photos.filter((photo) => photo.problem);
+  const waiting = photos.length - refused.length;
+  const stepNumber = new Map(draft.form.steps.map((step, index) => [step.key, index + 1]));
+  const where = (photo: (typeof photos)[number]) =>
+    photo.target.kind === 'recipe'
+      ? 'The recipe photo'
+      : `A photo of step ${stepNumber.get(photo.target.stepKey) ?? '?'}`;
+  return (
+    <li className="draft-item draft-photos_pending">
+      <h2>
+        <Link to={`/recipes/${saved.recipeId}`}>{saved.title}</Link>
+      </h2>
+      <p className="draft-state">
+        Saved to the server.{' '}
+        {waiting > 0 &&
+          `${waiting === 1 ? 'A photo is' : `${waiting} photos are`} not uploaded yet. `}
+        {refused.length > 0 &&
+          `The server refused ${refused.length === 1 ? 'a photo' : `${refused.length} photos`}.`}
+      </p>
+      {refused.length > 0 && (
+        <ul className="draft-photo-problems">
+          {refused.map((photo) => (
+            <li key={photo.id}>
+              {where(photo)}: {photo.problem}
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="draft-actions">
+        {waiting > 0 && (
+          <button
+            type="button"
+            className="primary"
+            disabled={offline || isUploading(draft.id)}
+            onClick={onUpload}
+            aria-label={`Upload the photos of ${saved.title}`}
+          >
+            {isUploading(draft.id) ? 'Uploading…' : 'Upload the photos'}
+          </button>
+        )}
+        {refused.length > 0 && (
+          <button
+            type="button"
+            disabled={offline || isUploading(draft.id)}
+            onClick={() => void retryPhotos(draft.id).then(onUpload)}
+            aria-label={`Try the refused photos of ${saved.title} again`}
+          >
+            Try again
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={onDiscard}
+          aria-label={`Forget the photos of ${saved.title}`}
+        >
+          {waiting > 0 ? 'Forget them' : 'Done'}
+        </button>
+      </div>
     </li>
   );
 }
