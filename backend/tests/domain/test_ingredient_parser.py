@@ -258,11 +258,11 @@ CASES = [
     ('oil for frying, as needed', _expected('as needed', None, None, 'oil for frying')),
     ('salt and pepper', _expected(name='salt and pepper')),  # one line, never split into two guesses
     ('freshly ground black pepper', _expected(name='freshly ground black pepper')),
-    # ---- non-Latin text passes through untouched ----
-    ('2 כוסות קמח', _expected('2', 2.0, None, 'כוסות קמח')),  # "2 cups flour": the unit word is not ours to read
+    # ---- non-Latin text passes through untouched; Hebrew unit words are read (#181, see test_hebrew_ingredient_lines)
+    ('2 כוסות קמח', _expected('2 כוסות', 2.0, 'il_cup', 'קמח')),  # "2 cups flour": the Israeli cup
     ('3 ביצים גדולות, טרופות', _expected('3', 3.0, None, 'ביצים גדולות', prep_note='טרופות')),
     ('מלח לפי הטעם', _expected(name='מלח לפי הטעם')),
-    ('200 גרם שוקולד מריר', _expected('200', 200.0, None, 'גרם שוקולד מריר')),
+    ('200 גרם שוקולד מריר', _expected('200 גרם', 200.0, 'g', 'שוקולד מריר')),
     ('2 tbsp תחינה גולמית', _expected('2 tbsp', 2.0, 'us_tbsp', 'תחינה גולמית')),
     ('1 cup café au lait', _expected('1 cup', 1.0, 'us_cup', 'café au lait')),
     ('100 g crème fraîche', _expected('100 g', 100.0, 'g', 'crème fraîche')),
@@ -438,7 +438,7 @@ def test_confidence_covers_every_part():
         # A number with no unit word we know: a bare count is assumed, and the name may hold a unit.
         ('2 knobs butter', 'unit', Confidence.MEDIUM),
         ('2 knobs butter', 'name', Confidence.MEDIUM),
-        ('2 כוסות קמח', 'unit', Confidence.MEDIUM),
+        ('2 ענפי רוזמרין', 'unit', Confidence.MEDIUM),  # "2 sprigs of rosemary": no unit word the table has
         # A size word says the line is a count.
         ('2 large eggs', 'unit', Confidence.HIGH),
         ('2 large eggs', 'name', Confidence.HIGH),

@@ -31,6 +31,26 @@ describe('shopping list', () => {
     );
   });
 
+  it('asks for the list at a target weight bookmarked in the URL (#175)', async () => {
+    const fetchMock = stubApi(() => [
+      200,
+      { ...cakeList(), measured_weight_g: 1500, targets_measured_weight: true },
+    ]);
+    renderApp('/recipes/r1/shopping-list?weight=1.5&weight_unit=kg');
+
+    expect(await screen.findByRole('radio', { name: 'To weight' })).toBeChecked();
+    const [url] = requestedUrls(fetchMock);
+    expect(Object.fromEntries(url!.searchParams)).toEqual({
+      yield_amount: '1.5',
+      yield_unit: 'kg',
+      units: 'metric_weight',
+    });
+    expect(screen.getByRole('link', { name: 'Back to the recipe' })).toHaveAttribute(
+      'href',
+      '/recipes/r1?weight=1.5&weight_unit=kg',
+    );
+  });
+
   it('lists every item with its totals, and what was not added up beside them', async () => {
     stubApi(() => [200, cakeList()]);
     renderApp('/recipes/r1/shopping-list');
@@ -54,6 +74,32 @@ describe('shopping list', () => {
     expect(screen.getByRole('region', { name: 'Needs checking' })).toHaveTextContent(
       'Sample mystery sauce: it has no ingredients listed, so what it needs is unknown',
     );
+  });
+
+  it('groups the items under their category headings, the uncategorised last under Other (#178)', async () => {
+    const list = cakeList();
+    const dairy = { id: 'c-dairy', name: 'Dairy' };
+    const butter = { ...list.items.find((i) => i.name === 'Sample butter')!, category: dairy };
+    const rest = list.items.filter((i) => i.name !== 'Sample butter');
+    stubApi(() => [200, { ...list, items: [butter, ...rest] }]);
+    renderApp('/recipes/r1/shopping-list');
+
+    const group = await screen.findByRole('region', { name: 'Dairy' });
+    expect(within(group).getByRole('heading', { name: 'Dairy' })).toBeInTheDocument();
+    expect(
+      within(group)
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual(['Sample butter563 g']);
+    const other = screen.getByRole('region', { name: 'Other' });
+    expect(within(other).getAllByRole('listitem')[0]).toHaveTextContent(/^Egg/);
+  });
+
+  it('shows a list with no categories as one list, with no headings', async () => {
+    stubApi(() => [200, cakeList()]);
+    renderApp('/recipes/r1/shopping-list');
+    await screen.findAllByRole('listitem');
+    expect(screen.queryByRole('heading', { name: 'Other' })).toBeNull();
   });
 
   it("shows eggs merged into the kitchen's own as a fraction, saying which were assumed", async () => {

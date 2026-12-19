@@ -311,6 +311,12 @@ def _is_counted_yield(unit: str | None) -> bool:
         return True
 
 
+def targets_measured_weight(recipe: Recipe) -> bool:
+    """Whether a target weight of this recipe is taken against its measured weight: it was weighed, and its yield
+    is not a weight (one that is scales by the yield, as any target in its own dimension does)."""
+    return recipe.measured_weight_g is not None and not is_weight_unit(recipe.yield_unit)
+
+
 def is_weight_unit(unit: str | None) -> bool:
     """Whether `unit` is a weight from the unit table (g, kg, oz, lb, …); free text and None are not."""
     if unit is None or not unit.strip():
@@ -356,7 +362,7 @@ def scale_to_yield(
     """
     _require_positive_finite(amount, 'target yield')
     measured = recipe.measured_weight_g
-    if unit is not None and measured is not None and is_weight_unit(unit) and not is_weight_unit(recipe.yield_unit):
+    if unit is not None and measured is not None and is_weight_unit(unit) and targets_measured_weight(recipe):
         factor = _grams(amount, unit) / measured
     else:
         if recipe.yield_quantity is None or not recipe.yield_quantity > 0:

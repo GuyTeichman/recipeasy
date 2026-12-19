@@ -18,7 +18,7 @@ from recipeasy.main import create_app
 
 US_CUP_ML = 236.5882365  # the US cup, as the unit table defines it
 
-SEEDED_INGREDIENTS = 67  # migrations 0003 (39) and 0004 (28)
+SEEDED_INGREDIENTS = 69  # migrations 0003 (39), 0004 (28) and 0019 (2)
 
 
 def ok(response, status=200):
@@ -100,7 +100,7 @@ def test_the_export_holds_the_library_by_value(source):
         'variants',
         'files',
     ]
-    assert (doc['format'], doc['format_version'], doc['schema_version']) == ('recipeasy-export', 1, 18)
+    assert (doc['format'], doc['format_version'], doc['schema_version']) == ('recipeasy-export', 1, 20)
     assert doc['settings'] == {'kitniyot': 'off', 'kitchen_region': 'eu'}
 
     ingredients = {i['name']: i for i in doc['ingredients']}

@@ -6,6 +6,7 @@ from typing import Literal
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
+from recipeasy.api.auth import Owner
 from recipeasy.api.errors import CONFLICT
 from recipeasy.backup import BackupService
 from recipeasy.domain.errors import ConflictError
@@ -53,13 +54,13 @@ def _service(request: Request) -> BackupService:
     return request.app.state.backup
 
 
-@router.get('/status')
+@router.get('/status', dependencies=[Owner])
 def get_backup_status(request: Request) -> BackupStatusOut:
     """Read the backup status."""
     return BackupStatusOut(**_service(request).status())
 
 
-@router.post('', status_code=202, responses=CONFLICT)
+@router.post('', dependencies=[Owner], status_code=202, responses=CONFLICT)
 def run_backup(request: Request) -> BackupStatusOut:
     """Start a backup now, in the background; a backup already running is not started twice.
 

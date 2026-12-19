@@ -1,5 +1,5 @@
 import { DisplayPreference } from '../api/generated/recipeasy.schemas';
-import { isValidScale, type Scale } from '../recipe/scale';
+import { isValidScale, isWeightUnit, type Scale } from '../recipe/scale';
 
 /**
  * What the offline copy keeps, decided on the device. Every recipe's default view (unscaled, in the
@@ -143,8 +143,16 @@ const isStringArray = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((item) => typeof item === 'string');
 
 function parseScale(value: unknown): Scale | null {
-  const { kind, value: amount } = (value ?? {}) as { kind?: unknown; value?: unknown };
-  if ((kind !== 'factor' && kind !== 'yield') || typeof amount !== 'number') return null;
+  const {
+    kind,
+    value: amount,
+    unit,
+  } = (value ?? {}) as { kind?: unknown; value?: unknown; unit?: unknown };
+  if (typeof amount !== 'number') return null;
+  if (kind === 'weight') {
+    return isWeightUnit(unit) && isValidScale(kind, amount) ? { kind, value: amount, unit } : null;
+  }
+  if (kind !== 'factor' && kind !== 'yield') return null;
   return isValidScale(kind, amount) ? { kind, value: amount } : null;
 }
 

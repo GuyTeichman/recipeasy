@@ -151,6 +151,7 @@ function baseView(): RecipeView {
     servings_text: '6\u20138',
     measured_weight_g: 450,
     measured_weight_text: '450 g',
+    targets_measured_weight: true,
     photo_url: null,
     source: null,
     notes: null,
@@ -383,6 +384,57 @@ describe('variant view', () => {
     expect(screen.getByText('10 min').parentElement).toHaveTextContent('10 minChanged');
   });
 
+  it('shows the removed lines at the variant’s own factor when it is scaled to a weight (#190)', async () => {
+    // The variant weighs 1200 g (its own measured weight), so 1.5 kg of it is x1.25 (1500 / 1200).
+    // The base weighs 450 g: read at the same 1.5 kg it would be x3.33, its 50 g sugar 166.67 g.
+    // Read at the variant's x1.25 the removed sugar is 50 x 1.25 = 62.5 g.
+    const baseQueries: string[] = [];
+    api({
+      'GET /api/recipes/r1/view': (_body, query) => {
+        baseQueries.push(query.toString());
+        const factor = Number(query.get('factor') ?? '1');
+        const base = baseView();
+        return [
+          200,
+          {
+            ...base,
+            factor,
+            lines: [
+              lineView('flour', 'Spelt flour', `${200 * factor} g`),
+              lineView('butter', 'Butter', `${100 * factor} g`),
+              lineView('sugar', 'Caster sugar', `${50 * factor} g`),
+            ],
+          },
+        ];
+      },
+      'GET /api/recipes/r1/variants/v-vegan/view': () => [
+        200,
+        {
+          ...veganView(),
+          factor: 1.25,
+          measured_weight_g: 1500,
+          lines: [
+            lineView('flour', 'Spelt flour', '250 g'),
+            lineView('butter', 'Coconut oil', '112.5 g'),
+          ],
+        },
+      ],
+    });
+    renderApp('/recipes/r1/variants/v-vegan?weight=1.5&weight_unit=kg');
+
+    const ingredients = await screen.findByRole('region', { name: 'Ingredients' });
+    await within(ingredients).findByText('Caster sugar');
+    const lines = within(ingredients).getAllByRole('listitem');
+    expect(lines.map((li) => li.textContent)).toEqual([
+      '250 g Spelt flour',
+      '112.5 g Coconut oilChanged',
+      '62.5 g Caster sugarRemoved',
+    ]);
+    // The base was asked for at the variant's factor, never at the variant's target weight.
+    expect(baseQueries.every((query) => !query.includes('yield_amount'))).toBe(true);
+    expect(baseQueries).toContain('factor=1.25&units=metric_weight');
+  });
+
   it('shows a time or complexity the variant clears as the base’s, struck through and marked removed', async () => {
     api({
       'GET /api/recipes/r1/variants/v-vegan': () => [
@@ -457,6 +509,7 @@ describe('variant view', () => {
           servings_text: '10',
           measured_weight_g: null,
           measured_weight_text: null,
+          targets_measured_weight: false,
         },
       ],
     });

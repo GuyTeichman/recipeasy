@@ -3,9 +3,12 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createBrowserRouter, RouterProvider } from 'react-router';
 import { registerSW } from 'virtual:pwa-register';
+import { getSession } from './api/generated/recipeasy';
+import { handleSessionChanges } from './auth/device';
+import { followOtherTabs, setSession } from './auth/session';
 import './index.css';
 import { observeFetch, watchReachability } from './offline/connection';
-import { noteChanged, startOffline } from './offline/controller';
+import { noteChanged, refreshOfflineNow, startOffline } from './offline/controller';
 import { OFFLINE_CACHE } from './offline/swFetch';
 import { reloadWhenSafe } from './offline/update';
 import { createQueryClient } from './queryClient';
@@ -38,6 +41,16 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator && 'caches' in window) 
 
 const queryClient = createQueryClient();
 const router = createBrowserRouter(routes);
+
+// Signing in or out, here or by the server's say-so (a 401), clears what the device holds of the
+// server's data (#47, auth/device.ts). Then ask who is signed in; offline, the device keeps what it
+// last knew, and the server still decides every request once it answers.
+handleSessionChanges({
+  clearQueries: () => queryClient.clear(),
+  refreshOffline: refreshOfflineNow,
+});
+getSession().then(setSession, () => undefined);
+followOtherTabs(() => void getSession().then(setSession, () => undefined));
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

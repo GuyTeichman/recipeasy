@@ -14,8 +14,8 @@ public, the author's recipes are not.
 ## Where things live
 
 - `backend/` — Python 3.13, FastAPI, SQLite, managed by **uv**. All domain logic lives here:
-  units, scaling, patch resolution, derived tags, import. Pure domain code (`recipeasy.domain`,
-  once it exists) must not import FastAPI or touch the database — it is tested without either.
+  units, scaling, patch resolution, derived tags, import. Pure domain code (`recipeasy.domain`)
+  must not import FastAPI or touch the database — it is tested without either.
 - `web/` — front end (installable web app): React + TypeScript (strict) on Vite, React Router,
   TanStack Query, vite-plugin-pwa, Vitest; oxlint + Prettier. Stack fixed in
   [ADR-0001](docs/adr/0001-python-backend-sqlite.md), whose *Tooling* note says why orval and oxlint

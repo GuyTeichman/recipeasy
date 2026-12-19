@@ -11,6 +11,15 @@ describe('settings', () => {
     expect(await screen.findByRole('heading', { name: 'Settings', level: 1 })).toBeInTheDocument();
   });
 
+  it('links to the categories and tags page', async () => {
+    fakeApi({ 'GET /api/recipes': () => [200, []] });
+    renderApp('/settings');
+    expect(await screen.findByRole('link', { name: 'Manage categories and tags' })).toHaveAttribute(
+      'href',
+      '/categories-and-tags',
+    );
+  });
+
   it('shows the kitchen region and changes it', async () => {
     let stored: string | null = null;
     const calls = fakeApi({

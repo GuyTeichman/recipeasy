@@ -943,3 +943,44 @@ def test_a_typed_amount_names_a_known_unit_once_by_its_label(typed, unit, quanti
 )
 def test_a_scaled_amount_typed_with_its_unit_names_it_once(line, factor, expected):
     assert line_text(scaled(line, factor)) == expected
+
+
+# --- the Israeli cup and spoons (#181) -----------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ('typed', 'unit', 'quantity', 'expected'),
+    [
+        # Hebrew words name the line's unit: shown as the cook wrote them.
+        ('1 כוס', 'il_cup', 1, '1 כוס'),
+        ('חצי כוס', 'il_cup', 0.5, 'חצי כוס'),
+        ('כוס וחצי', 'il_cup', 1.5, 'כוס וחצי'),
+        ('2 כפות', 'il_tbsp', 2, '2 כפות'),
+        ('1 cup', 'il_cup', 1, '1 cup'),  # an English word for it, the line's unit saying which cup
+        # A number alone takes the label: an Israeli cup is said to be one; its spoons are a cook's tbsp and tsp.
+        ('1', 'il_cup', 1, '1 Israeli cup'),
+        ('2', 'il_cup', 2, '2 Israeli cups'),
+        ('2', 'il_tbsp', 2, '2 tbsp'),
+        ('1/2', 'il_tsp', 0.5, '1/2 tsp'),
+    ],
+)
+def test_a_typed_israeli_amount_names_its_unit_once(typed, unit, quantity, expected):
+    assert typed_amount(typed, unit, quantity) == expected
+
+
+@pytest.mark.parametrize(
+    ('quantity', 'unit', 'text', 'factor', 'expected'),
+    [
+        (1.5, 'il_cup', 'כוס וחצי', 2, '3 Israeli cups'),  # 1½ x 2 = 3
+        (0.5, 'il_cup', 'חצי כוס', 1.5, '\u00be Israeli cup'),  # ½ x 1.5 = ¾, a cup fraction
+        (1, 'il_tbsp', '1 כף', 1.5, '1\u00bd tbsp'),  # 1 x 1.5 = 1½
+    ],
+)
+def test_a_scaled_israeli_amount_is_shown_by_its_label(quantity, unit, text, factor, expected):
+    result = display_line(scaled(ingredient(quantity, unit, text), factor), AS_ENTERED)
+    assert result.text == expected
+
+
+def test_an_israeli_cup_shows_as_240_ml_under_metric_volume():
+    # 1½ Israeli cups = 1.5 x 240 = 360 ml.
+    assert display_line(ingredient(1.5, 'il_cup', 'כוס וחצי'), METRIC_VOLUME).text == '360 ml'

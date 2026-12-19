@@ -128,9 +128,9 @@ def test_item_weight_per_size_is_stored_with_its_source(conn):
 
 
 def test_name_is_stored_as_typed_with_its_name_key(conn):
-    created = add_ingredient(conn, '  Date  Syrup ')
+    created = add_ingredient(conn, '  Rose  Syrup ')
     row = conn.execute('SELECT name, name_key FROM ingredient WHERE id = ?', (created.id,)).fetchone()
-    assert tuple(row) == ('  Date  Syrup ', 'date syrup')
+    assert tuple(row) == ('  Rose  Syrup ', 'rose syrup')
 
 
 def test_get_missing_ingredient_raises_not_found(conn):

@@ -1,3 +1,4 @@
+import { useCanWrite } from '../auth/session';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
@@ -44,7 +45,7 @@ import {
   sourceUrl,
   UNIT_LABELS,
 } from '../recipe/format';
-import { type Scale, scaleFromParams, scaleToParams, viewParams } from '../recipe/scale';
+import { baseScale, type Scale, scaleFromParams, scaleToParams, viewParams } from '../recipe/scale';
 import { addPath } from '../shopping/selection';
 import { useUnitPreference } from '../recipe/useUnitPreference';
 import { useWakeLock } from '../recipe/useWakeLock';
@@ -89,14 +90,24 @@ export function RecipeViewPage() {
     (path: string) =>
     <T,>(previous: T | undefined, previousQuery?: { queryKey: readonly unknown[] }) =>
       previousQuery?.queryKey[0] === path ? previous : undefined;
-  const baseView = useViewRecipe(recipeId, params, {
-    // A variant view reads the base at the same scale, to show the lines and steps it removed.
-    query: { placeholderData: keepFrom(`/api/recipes/${recipeId}/view`) },
-  });
   const variantPath = `/api/recipes/${recipeId}/variants/${variantId}/view`;
   const variantView = useViewVariant(recipeId, variantId ?? '', params, {
     query: { enabled: variantId !== undefined, placeholderData: keepFrom(variantPath) },
   });
+  // A variant view reads the base at the variant's factor, to show the lines and steps it removed
+  // at the scale the variant is shown (#190); not yet while the variant at this scale is loading.
+  const variantFactor = variantView.isPlaceholderData ? undefined : variantView.data?.factor;
+  const forBase = variantId === undefined ? scale : baseScale(scale, variantFactor);
+  const baseView = useViewRecipe(
+    recipeId,
+    forBase === undefined ? params : viewParams(forBase, units),
+    {
+      query: {
+        enabled: forBase !== undefined,
+        placeholderData: keepFrom(`/api/recipes/${recipeId}/view`),
+      },
+    },
+  );
   const variant = useGetVariant(recipeId, variantId ?? '', {
     query: { enabled: variantId !== undefined },
   });
@@ -119,14 +130,19 @@ export function RecipeViewPage() {
   const loaded = view.data !== undefined && !view.isPlaceholderData;
   const scaleKind = scale?.kind;
   const scaleValue = scale?.value;
+  const scaleUnit = scale?.kind === 'weight' ? scale.unit : undefined;
   useEffect(() => {
     if (!loaded) return;
     const shown: Scale | null =
       scaleKind === undefined || scaleValue === undefined
         ? null
-        : { kind: scaleKind, value: scaleValue };
+        : scaleKind === 'weight'
+          ? scaleUnit === undefined
+            ? null
+            : { kind: scaleKind, value: scaleValue, unit: scaleUnit }
+          : { kind: scaleKind, value: scaleValue };
     noteViewed(page, shown);
-  }, [loaded, page, scaleKind, scaleValue]);
+  }, [loaded, page, scaleKind, scaleValue, scaleUnit]);
 
   if (recipe === undefined) {
     if (!view.isError) return <p role="status">Loading recipe…</p>;
@@ -251,7 +267,10 @@ export function RecipeViewPage() {
           factor={recipe.factor}
           yieldQuantity={recipe.yield_quantity}
           yieldUnit={recipe.yield_unit}
+          measuredWeightG={recipe.measured_weight_g}
+          targetsMeasuredWeight={recipe.targets_measured_weight}
           initialKind={scale?.kind}
+          initialWeightUnit={scale?.kind === 'weight' ? scale.unit : undefined}
           onChange={(next) => setSearchParams(scaleToParams(next, searchParams), { replace: true })}
         />
         {/* Offline, the copy holds each recipe in the units it was saved in only. */}
@@ -502,7 +521,9 @@ function useSetRegion(recipeId: string) {
   const set = (region: Region) => mutation.mutate({ recipeId, data: { region } });
   // Offline it could not be saved: the buttons stay, disabled, with the banner saying why.
   const offline = useOffline();
-  return { set, pending: mutation.isPending || offline, error };
+  // A reader (#47) can't set it: the buttons are left out, the explanation stays.
+  const writable = useCanWrite();
+  return { set, pending: mutation.isPending || offline, error, writable };
 }
 
 /**
@@ -511,7 +532,7 @@ function useSetRegion(recipeId: string) {
  * has its base's region, so this sets the base's.
  */
 function RegionUnknown({ recipe }: { recipe: RecipeView }) {
-  const { set, pending, error } = useSetRegion(recipe.id);
+  const { set, pending, error, writable } = useSetRegion(recipe.id);
   const waiting = recipe.lines.filter((line) => line.note === 'region_unknown').length;
   if (recipe.region !== null || waiting === 0) return null;
   const { region: suggested, clues } = recipe.region_suggestion;
@@ -530,7 +551,7 @@ function RegionUnknown({ recipe }: { recipe: RecipeView }) {
         Egg sizes weigh differently in US and EU/UK recipes, so {waiting}{' '}
         {waiting === 1 ? 'line is' : 'lines are'} shown as typed. {why}
       </p>
-      <p className="region-actions">
+      <p className="region-actions" hidden={!writable}>
         {order.map((region) => (
           <button
             key={region}
@@ -550,14 +571,14 @@ function RegionUnknown({ recipe }: { recipe: RecipeView }) {
 
 /** A region the app inferred, said as such, to confirm or change in one tap. */
 function InferredRegion({ recipe, region }: { recipe: RecipeView; region: Region }) {
-  const { set, pending, error } = useSetRegion(recipe.id);
+  const { set, pending, error, writable } = useSetRegion(recipe.id);
   const { region: suggested, clues } = recipe.region_suggestion;
   const other = REGIONS.find((r) => r !== region)!;
   return (
     <>
       {REGION_LABELS[region]}, inferred
       {suggested === region && clues.length > 0 && ` from ${clueList(clues)}`}{' '}
-      <span className="region-actions">
+      <span className="region-actions" hidden={!writable}>
         <button type="button" disabled={pending} onClick={() => set(region)}>
           Confirm {REGION_LABELS[region]}
         </button>
@@ -896,7 +917,9 @@ function offlineScales(saved: Scale | undefined, yieldUnit: string | null): stri
       ? ''
       : saved.kind === 'factor'
         ? ` and at ${formatFactor(saved.value)}`
-        : ` and for ${saved.value}${yieldUnit ? ` ${yieldUnit}` : ''}`;
+        : saved.kind === 'weight'
+          ? ` and for ${saved.value} ${saved.unit}`
+          : ` and for ${saved.value}${yieldUnit ? ` ${yieldUnit}` : ''}`;
   return `Offline: saved on this device unscaled${also}. Other scales and units need a connection.`;
 }
 

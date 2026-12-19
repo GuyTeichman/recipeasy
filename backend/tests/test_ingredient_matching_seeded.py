@@ -35,8 +35,9 @@ def name_of(conn, ingredient_id):
 def test_the_entries_hold_every_ingredient_with_its_aliases(seeded):
     entries = {entry.name: entry for entry in repo.catalogue_entries(seeded)}
     assert len(entries) == seeded.execute('SELECT count(*) FROM ingredient').fetchone()[0]
-    assert entries['Baking soda'].aliases == ('bicarbonate of soda', 'sodium bicarbonate')
-    assert entries['Honey'].aliases == ()
+    # 0019 (#181) adds Hebrew names.
+    assert entries['Baking soda'].aliases == ('bicarbonate of soda', 'sodium bicarbonate', 'סודה לשתייה', 'סודה לשתיה')
+    assert entries['Honey'].aliases == ('דבש',)
     assert entries['Egg'].ingredient_id == repo.find_ingredient(seeded, 'Egg').id
 
 

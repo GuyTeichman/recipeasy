@@ -18,6 +18,11 @@ Python), plus a phone-friendly UI that may work offline. It has one user.
   schema, `vite-plugin-pwa` (installable; offline later if #9 needs it), Vitest (tests). Built as
   static files; no Next.js or server rendering, since FastAPI is the server.
 
+  *(Note, 2026-12-18: #9 did need offline use, and it is built on `vite-plugin-pwa` as planned: the
+  offline copy (#51) and local drafts kept on the device (#106), described in the design doc's
+  "Offline copy and local drafts" section. Since #50 the backend also serves the built front end
+  (`web/dist`) itself, still as static files.)*
+
 ### Why React over SvelteKit
 
 Nearly all front-end code is AI-written and the author reviews logic and the end product rather

@@ -105,11 +105,11 @@ def test_0012_upgrades_a_version_11_database_and_keeps_its_data(tmp_path):
     }
     assert set(rows) == {None, ids['variant']}
     # Normalised: lower case, the accent dropped. Sugar is the seeded "Granulated sugar", aliases "sugar" and
-    # "white sugar".
+    # "white sugar", and (0019, a later migration) the Hebrew "סוכר" and "סוכר לבן".
     assert tuple(rows[None])[1:] == (
         'creme meringue',
         'dessert',
-        'granulated sugar\nsugar\nwhite sugar',
+        'granulated sugar\nsugar\nwhite sugar\nסוכר\nסוכר לבן',
         'dry overnight.',
         'whisk to stiff peaks.',
     )

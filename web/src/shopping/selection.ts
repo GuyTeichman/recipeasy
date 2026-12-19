@@ -1,5 +1,5 @@
 import type { CombinedShoppingListIn, DisplayPreference } from '../api/generated/recipeasy.schemas';
-import { isValidScale, parseAmount, type Scale, scaleToQuery } from '../recipe/scale';
+import { isValidScale, isWeightUnit, parseAmount, type Scale, scaleToQuery } from '../recipe/scale';
 
 /**
  * The recipes chosen for one shopping list, each with its own variant and scale. Nothing is stored
@@ -18,12 +18,20 @@ const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 // "_" separates the parts: search params keep it as it is ("~" would become %7E), and no id or number holds one.
 const SEP = '_';
 
-/** One chosen recipe as a URL value: its id, then its variant's, then "x1.5" (a factor) or "y36" (a yield). */
+/**
+ * One chosen recipe as a URL value: its id, then its variant's, then "x1.5" (a factor), "y36" (a
+ * yield) or "w1.5kg" (a target weight, #175).
+ */
 export function encodeChosen(chosen: Chosen): string {
   const parts = [chosen.recipeId];
   if (chosen.variantId !== null) parts.push(chosen.variantId);
   if (chosen.scale !== null) {
-    parts.push(`${chosen.scale.kind === 'factor' ? 'x' : 'y'}${chosen.scale.value}`);
+    const { scale } = chosen;
+    parts.push(
+      scale.kind === 'weight'
+        ? `w${scale.value}${scale.unit}`
+        : `${scale.kind === 'factor' ? 'x' : 'y'}${scale.value}`,
+    );
   }
   return parts.join(SEP);
 }
@@ -37,6 +45,14 @@ export function decodeChosen(text: string): Chosen | null {
   for (const part of rest) {
     if (ID.test(part) && variantId === null && scale === null) {
       variantId = part;
+      continue;
+    }
+    const weight = /^w(.+?)(g|kg|oz|lb)$/.exec(part);
+    if (weight !== null) {
+      const amount = parseAmount(weight[1] ?? '');
+      const unit = weight[2];
+      if (scale !== null || !isWeightUnit(unit) || !isValidScale('weight', amount)) return null;
+      scale = { kind: 'weight', value: amount, unit };
       continue;
     }
     const kind = part[0] === 'x' ? 'factor' : part[0] === 'y' ? 'yield' : null;

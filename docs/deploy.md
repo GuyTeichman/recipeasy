@@ -37,12 +37,13 @@ Settings go in the `.env` file at the root of the host's checkout. It is gitigno
 | `RECIPEASY_PORT` | `8000` | The port. |
 | `RECIPEASY_WEB_DIR` | `./web/dist` | The built web app. Empty: serve the API only. |
 | `RECIPEASY_TLS_CERT`, `RECIPEASY_TLS_KEY` | unset | The certificate and key for the mkcert fallback. Set both or neither. |
+| `RECIPEASY_REQUIRE_LOGIN` | `0` | `1`: refuse to start while no account exists. See [Accounts and sign-in](#accounts-and-sign-in). |
 | `RECIPEASY_BACKUP_DIR` and the rest | | See [backup.md](backup.md). |
 
 Behind a proxy, Recipeasy trusts `X-Forwarded-Proto` and `X-Forwarded-For` only from the host itself
 (`127.0.0.1` and `::1`). `tailscale serve` connects from `127.0.0.1` and sets `X-Forwarded-Proto: https`,
-so the app knows the phone's request came over HTTPS. That matters for its redirects and, once there is
-a login (#47), for secure cookies. A device on the network can't spoof the header, because Recipeasy
+so the app knows the phone's request came over HTTPS. That matters for its redirects and for the sign-in
+[cookie](#accounts-and-sign-in), which browsers keep only over HTTPS (or on the host itself). A device on the network can't spoof the header, because Recipeasy
 doesn't accept it from anyone else. This is fixed in code. `FORWARDED_ALLOW_IPS` doesn't change it.
 
 ## Setting up the PC (Windows)
@@ -197,6 +198,78 @@ which this setup doesn't use.
 So nothing is fetched over plain HTTP, and there is no mixed content. Because Recipeasy trusts
 `tailscale serve`'s `X-Forwarded-Proto` header, it sees the scheme as `https`, so any redirect it sends
 stays on HTTPS.
+
+## Accounts and sign-in
+
+While Recipeasy has no account, anyone who can reach it can use it: the host itself and your tailnet. Before anyone
+else gets access, create accounts (#47). There is no sign-up page, and the first account can only be made on the
+host's own terminal, so nobody on the network can claim the app first.
+
+**Create the first owner**, on the host, in the running app's checkout (the one whose `.env` names the data dir):
+
+```powershell
+# PC
+cd C:\Recipeasy\backend
+uv run --no-dev recipeasy-user add --owner <your-name>
+```
+
+```bash
+# Pi
+cd ~/recipeasy/backend && uv run --no-dev recipeasy-user add --owner <your-name>
+```
+
+Recipeasy must have started once in that data dir, so its database exists: `recipeasy-user` never creates one, and
+it prints the database it wrote, so a typo can't make the account somewhere the server doesn't look. It asks for the
+password twice: 12 to 256 characters, anything but the username. The server needn't stop or restart:
+from its next request on, every page asks you to sign in. Open the app and sign in with that name and password, on
+the PC (<http://127.0.0.1:8321>) and on the phone (`https://<machine>.<tailnet>.ts.net`). Start-up's log line says
+which mode is on ("Sign-in required: 1 account(s)", or "No accounts").
+
+**More accounts:** an owner adds them on the app's Users page (Settings → Accounts → Manage accounts), which also
+changes roles, disables an account, resets a forgotten password and shows which accounts are signed in where. A
+lost phone: disable its account or reset its password there, and every device of that account is signed out at once.
+The same on the terminal:
+
+```
+uv run --no-dev recipeasy-user add <name> --role reader    # reads, searches, shopping lists; changes nothing
+uv run --no-dev recipeasy-user add <name> --role owner     # everything
+uv run --no-dev recipeasy-user list
+uv run --no-dev recipeasy-user passwd <name>               # a forgotten password: set a new one, ending its sessions
+```
+
+`passwd` is also the way back in if the owner forgets their own password: there is no email reset. Each command takes
+`--data-dir` if the data dir isn't the one in `.env`.
+
+**Too many wrong passwords.** After 5 failures in 15 minutes for one name, or from one address, each further try waits
+(30 seconds, doubling up to 15 minutes). Anyone who can reach the sign-in page can keep a name locked this way by
+guessing wrong every few minutes; devices already signed in are unaffected, and `recipeasy-user passwd` on the host
+never needs the web page. Behind `tailscale serve`, the address is the one Tailscale passes in `X-Forwarded-For`.
+After setting up Tailscale, check once that signing in and saving a recipe work from the phone: both rely on
+`tailscale serve` passing `X-Forwarded-Proto: https` and the original `Host` header, as it does.
+
+**Signed in for 30 days.** A session lasts 30 days from its last use, and 180 days at most, then asks again.
+Signing out ends it. Changing your password ends your other sessions.
+
+**On the host's plain HTTP address.** The session cookie is `Secure` with the `__Host-` prefix, which browsers
+normally keep only over HTTPS. Chrome, Edge and Firefox treat `http://127.0.0.1` and `http://localhost` as secure,
+so signing in there works (checked on Chromium 145 and Firefox 146). Safari doesn't, which only matters on a Mac
+host. Sign-in over plain HTTP from another machine is refused, so a password never crosses the network unencrypted.
+
+**Phones and the offline copy.** Signing out (Settings → Account) deletes the device's offline copy and the
+account's drafts, after a warning if any draft isn't uploaded yet: upload them first from the Drafts page. If a phone
+is lost, reset its account's password with `recipeasy-user passwd` (or disable the account): the phone's session
+ends, and the first time the app reaches the server again it deletes its offline copy. A phone that never comes back
+online keeps its copy, which the phone's own lock protects.
+
+**Fail closed.** With `RECIPEASY_REQUIRE_LOGIN=1` in `.env`, Recipeasy refuses to start while no account exists,
+and refuses every request if the accounts vanish while it runs. Set it once you've created the first owner, so a
+lost or replaced database can't silently open the app: restoring a backup from before you made accounts, or
+importing an export into a new data dir when moving hosts, gives a library with no accounts, which would otherwise
+start with sign-in off (the start-up log says so).
+
+**Accounts and your data.** Accounts are never in an export: an export is for sharing or moving the library, and an
+import leaves the accounts of the install it goes into. Backups copy the whole database, so a restore brings the
+accounts back (passwords only as argon2id hashes, sessions only as sha256 hashes).
 
 ## Fallback: mkcert, no Tailscale
 

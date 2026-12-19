@@ -23,6 +23,7 @@ from recipeasy.domain.catalogue import REGIONS, ItemSize, ItemWeight
 from recipeasy.domain.units import UNITS, Dimension
 from recipeasy.repositories import catalogue
 from recipeasy.repositories import recipes as recipe_repo
+from recipeasy.services.library_import import HEBREW_ALIASES_0019, HEBREW_INGREDIENTS_0019
 
 EGG = 'a3a6b963-6907-4629-95a0-320bde2fd067'
 WHITE = 'e8683088-8ea9-43c2-8126-c70777236012'
@@ -373,7 +374,10 @@ def test_0013_keeps_every_child_row_of_a_populated_version_12_database(tmp_path)
     assert db.migrate(conn)[:1] == [13]
 
     assert conn.execute('PRAGMA foreign_key_check').fetchall() == []
-    assert {table: conn.execute(f'SELECT count(*) FROM {table}').fetchone()[0] for table in tables} == before
+    # Later migrations add catalogue rows: 0019 (#181) its ingredients and Hebrew aliases.
+    added = {'ingredient': len(HEBREW_INGREDIENTS_0019), 'ingredient_alias': len(HEBREW_ALIASES_0019)}
+    after = {table: conn.execute(f'SELECT count(*) FROM {table}').fetchone()[0] for table in tables}
+    assert after == {table: count + added.get(table, 0) for table, count in before.items()}
     # Every old weight row is kept, plus the six EU rows (egg M and L, white and yolk M and L).
     assert conn.execute('SELECT count(*) FROM ingredient_item_weight').fetchone()[0] == weights_before + 6
     assert dict(catalogue.get_ingredient(conn, duck).item_weights) == {(L, None): ItemWeight(70.0, 'mine')}

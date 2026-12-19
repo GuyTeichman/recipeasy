@@ -22,6 +22,12 @@ A number is read only when it is unambiguous. A decimal comma is read ("1,5" is 
 or point followed by exactly three digits after a non-zero whole part ("1,000", "1.000") may be a
 thousands separator or a decimal, depending on where the recipe came from, and is never guessed:
 it has two readings (1000 and 1), and only the line's quantity can pick one.
+
+Hebrew number words are numbers too (#181), so an amount an import read from "חצי כוס" is the one saving
+reads: the fractions חצי ½, רבע ¼, שליש ⅓, שלושת רבעי ¾ and שני שליש ⅔, the numbers one to ten in their
+masculine, feminine and construct forms (אחד, שתיים, שתי, שלושה, שלושת, …), and "וחצי" after a number or
+one of these words ("2 וחצי", "שתיים וחצי": and a half). A word is read only whole: חציל (an aubergine) is
+no חצי.
 """
 
 import math
@@ -49,8 +55,50 @@ __all__ = [
 # group is atomic, so "1-1/2" is never backtracked into the range 1 to 1/2.
 _FRACTIONS = '\u00bc\u00bd\u00be\u2150-\u215e'
 _SLASH = '[/\u2044]'
+# Hebrew fractions (#181), by value. Only the construct forms: "3 רבעי עוף" and "שלושה רבעי עוף" are three chicken
+# quarters, not ¾ of a chicken, so they are not read.
+_HEBREW_FRACTIONS: dict[str, float] = {
+    'חצי': 1 / 2,
+    'רבע': 1 / 4,
+    'שליש': 1 / 3,
+    'שלושת רבעי': 3 / 4,
+    'שני שליש': 2 / 3,
+    'שני שלישי': 2 / 3,
+}
+# Hebrew whole numbers, one to ten, masculine, feminine and construct; only these take "וחצי" (and a half).
+_HEBREW_WHOLES: dict[str, float] = {
+    **dict.fromkeys(('אחד', 'אחת'), 1.0),
+    **dict.fromkeys(('שניים', 'שתיים', 'שני', 'שתי'), 2.0),
+    **dict.fromkeys(('שלוש', 'שלושה', 'שלושת'), 3.0),
+    **dict.fromkeys(('ארבע', 'ארבעה', 'ארבעת'), 4.0),
+    **dict.fromkeys(('חמש', 'חמישה', 'חמשת'), 5.0),
+    **dict.fromkeys(('שש', 'שישה', 'ששת'), 6.0),
+    **dict.fromkeys(('שבע', 'שבעה', 'שבעת'), 7.0),
+    **dict.fromkeys(('שמונה', 'שמונת'), 8.0),
+    **dict.fromkeys(('תשע', 'תשעה', 'תשעת'), 9.0),
+    **dict.fromkeys(('עשר', 'עשרה', 'עשרת'), 10.0),
+}
+_HEBREW_VALUES = _HEBREW_FRACTIONS | _HEBREW_WHOLES
+_AND_A_HALF = 'וחצי'
+
+
+def _alternatives(words: dict[str, float]) -> str:
+    """The words as a regex alternation, longest first, so a phrase is tried before the word it starts with."""
+    return '|'.join(word.replace(' ', r'\s+') for word in sorted(words, key=len, reverse=True))
+
+
+_NOT_A_LETTER = r'(?![^\W\d_])'
+_HEBREW = (
+    rf'(?:{_alternatives(_HEBREW_FRACTIONS)}){_NOT_A_LETTER}'  # "חצי", "שלושת רבעי"
+    rf'|(?:{_alternatives(_HEBREW_WHOLES)})(?:\s+{_AND_A_HALF})?{_NOT_A_LETTER}'  # "שתיים", "שתיים וחצי"
+    rf'|\d+(?:[.,]\d+)?\s+{_AND_A_HALF}{_NOT_A_LETTER}'  # "2 וחצי"
+)
+_HEBREW_LETTER = re.compile('[\u05d0-\u05ea]')
 _MIXED_HYPHEN = rf'\d+-\d+{_SLASH}\d+'
-_NUMBER = rf'(?>{_MIXED_HYPHEN}|\d+\s+\d+{_SLASH}\d+|\d+{_SLASH}\d+|\d+(?:[.,]\d+)?\s*[{_FRACTIONS}]?|[{_FRACTIONS}])'
+_NUMBER = (
+    rf'(?>{_HEBREW}|{_MIXED_HYPHEN}|\d+\s+\d+{_SLASH}\d+|\d+{_SLASH}\d+'
+    rf'|\d+(?:[.,]\d+)?\s*[{_FRACTIONS}]?|[{_FRACTIONS}])'
+)
 # The vulgar fraction characters themselves (_FRACTIONS is a regex class, "\u2150-\u215e" a range).
 _FRACTION_CHARS = frozenset('\u00bc\u00bd\u00be' + ''.join(chr(c) for c in range(0x2150, 0x215F)))
 # "1,000" or "1.000": a thousand, or one with three decimals. A zero whole part ("0,125") is clear,
@@ -99,6 +147,10 @@ def _readings(text: str) -> tuple[float, ...]:
 def _unchecked_readings(text: str) -> tuple[float, ...]:
     """_readings without the size checks."""
     text = ' '.join(text.split())  # every Unicode space (no-break, tab) as one plain space
+    if text.endswith(f' {_AND_A_HALF}'):
+        return tuple(value + 0.5 for value in _unchecked_readings(text.removesuffix(f' {_AND_A_HALF}')))
+    if text in _HEBREW_VALUES:
+        return (_HEBREW_VALUES[text],)
     fraction = 0.0
     whole = text
     if text[-1] in _FRACTION_CHARS:
@@ -212,6 +264,8 @@ def quantity_text_problem(quantity_text: str | None, quantity: float | None, uni
         return None
     try:
         match = _RANGE.match(quantity_text)
+        if match is not None and _is_hebrew_reading(match.group(0)):
+            return None
         if match is not None:
             lows, highs = _readings(match.group(1)), _readings(match.group(2))
             if all(h <= 0 for h in highs):
@@ -225,7 +279,7 @@ def quantity_text_problem(quantity_text: str | None, quantity: float | None, uni
         if range_low_end(quantity_text) is not None:
             return None  # looks like a range but can't be read: free text
         match = _LEADING_NUMBER.match(quantity_text)
-        if match is None:
+        if match is None or _is_hebrew_reading(match.group(1)):
             return None
         readings = _readings(match.group(1))
     except _TooLarge:
@@ -237,6 +291,15 @@ def quantity_text_problem(quantity_text: str | None, quantity: float | None, uni
     if _matching(readings, quantity) is None:
         return f'{quantity_text!r} reads {_or(readings)}, but {_the_quantity(quantity)}'
     return None
+
+
+def _is_hebrew_reading(number: str) -> bool:
+    """Whether a number was read from Hebrew words ("חצי", "2 וחצי").
+
+    Such text was free text before #181, accepted whatever the quantity: it still is, so a line saved or exported
+    then (a "חצי כוס" stored as 120 ml) still saves and imports. Its number is only read, never checked.
+    """
+    return _HEBREW_LETTER.search(number) is not None
 
 
 def _the_quantity(quantity: float | None) -> str:

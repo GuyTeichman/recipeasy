@@ -8,6 +8,7 @@ it never picks a default (rule 7).
   EU/UK: metric weights and volumes, UK (imperial) units, °C, gas mark. Teaspoons and tablespoons are
   neutral (metric recipes use them too), and so are oz, lb, pint and fl oz, which older UK recipes use as
   well as US ones, and sticks: a stick is any count ("2 sticks celery", "1 cinnamon stick"), not only butter.
+  The Israeli cup and spoons (#181) are neutral too: Israel is neither region, and its eggs are weighed by neither.
   A line's unit is the one typed first: "1 cup (125 g)" is a cup, whatever it is stored as, and
   "2 large eggs (100 g)" gives no clue. A step's bracketed temperature ("350°F (175°C)") is a conversion.
 - **Weak clues** are ingredient names only one side uses ("all-purpose flour", "caster sugar").

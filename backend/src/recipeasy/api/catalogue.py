@@ -5,8 +5,10 @@ from dataclasses import replace
 from typing import Annotated
 
 from fastapi import APIRouter, Query, Response
+from fastapi.exceptions import RequestValidationError
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
+from recipeasy.api.auth import Owner, Reader
 from recipeasy.api.deps import Connection
 from recipeasy.api.errors import CONFLICT, NOT_FOUND
 from recipeasy.domain.catalogue import (
@@ -18,7 +20,7 @@ from recipeasy.domain.catalogue import (
     Region,
     RegionKey,
 )
-from recipeasy.domain.errors import NotFoundError
+from recipeasy.domain.errors import InvalidFieldError, NotFoundError
 from recipeasy.domain.names import name_key
 from recipeasy.repositories import catalogue as repo
 
@@ -234,13 +236,13 @@ def _new_id() -> str:
 # ---- ingredients ----
 
 
-@router.get('/ingredients', tags=['ingredients'])
+@router.get('/ingredients', dependencies=[Reader], tags=['ingredients'])
 def list_ingredients(conn: Connection) -> list[IngredientOut]:
     """List every ingredient in the catalogue, ordered by name."""
     return [IngredientOut.from_domain(i) for i in repo.list_ingredients(conn)]
 
 
-@router.get('/ingredients/lookup', tags=['ingredients'], responses=NOT_FOUND)
+@router.get('/ingredients/lookup', dependencies=[Reader], tags=['ingredients'], responses=NOT_FOUND)
 def lookup_ingredient(conn: Connection, name: Annotated[str, Query(description='A name or alias')]) -> IngredientOut:
     """Find the ingredient with this name or alias, compared by name key (case, accents, spacing)."""
     found = repo.find_ingredient(conn, name)
@@ -249,19 +251,19 @@ def lookup_ingredient(conn: Connection, name: Annotated[str, Query(description='
     return IngredientOut.from_domain(found)
 
 
-@router.post('/ingredients', status_code=201, tags=['ingredients'], responses=CONFLICT)
+@router.post('/ingredients', dependencies=[Owner], status_code=201, tags=['ingredients'], responses=CONFLICT)
 def create_ingredient(conn: Connection, body: IngredientIn) -> IngredientOut:
     """Add an ingredient; 409 if its name or an alias is already taken."""
     return IngredientOut.from_domain(repo.create_ingredient(conn, body.to_domain(_new_id())))
 
 
-@router.get('/ingredients/{ingredient_id}', tags=['ingredients'], responses=NOT_FOUND)
+@router.get('/ingredients/{ingredient_id}', dependencies=[Reader], tags=['ingredients'], responses=NOT_FOUND)
 def get_ingredient(conn: Connection, ingredient_id: str) -> IngredientOut:
     """Read one ingredient."""
     return IngredientOut.from_domain(repo.get_ingredient(conn, ingredient_id))
 
 
-@router.put('/ingredients/{ingredient_id}', tags=['ingredients'], responses=NOT_FOUND | CONFLICT)
+@router.put('/ingredients/{ingredient_id}', dependencies=[Owner], tags=['ingredients'], responses=NOT_FOUND | CONFLICT)
 def update_ingredient(conn: Connection, ingredient_id: str, body: IngredientReplace) -> IngredientOut:
     """Replace an ingredient with the full body; every field is required, and an omitted flag key is unknown."""
     ingredient = body.to_domain(ingredient_id)
@@ -272,7 +274,13 @@ def update_ingredient(conn: Connection, ingredient_id: str, body: IngredientRepl
     return IngredientOut.from_domain(repo.update_ingredient(conn, ingredient))
 
 
-@router.delete('/ingredients/{ingredient_id}', status_code=204, tags=['ingredients'], responses=NOT_FOUND | CONFLICT)
+@router.delete(
+    '/ingredients/{ingredient_id}',
+    dependencies=[Owner],
+    status_code=204,
+    tags=['ingredients'],
+    responses=NOT_FOUND | CONFLICT,
+)
 def delete_ingredient(conn: Connection, ingredient_id: str) -> Response:
     """Delete an ingredient; 409 while a recipe uses it."""
     repo.delete_ingredient(conn, ingredient_id)
@@ -282,25 +290,34 @@ def delete_ingredient(conn: Connection, ingredient_id: str) -> Response:
 # ---- categories ----
 
 
-@router.get('/ingredient-categories', tags=['ingredient categories'])
+@router.get('/ingredient-categories', dependencies=[Reader], tags=['ingredient categories'])
 def list_categories(conn: Connection) -> list[CategoryOut]:
     """List every ingredient category, ordered by name."""
     return [CategoryOut.from_domain(c) for c in repo.list_categories(conn)]
 
 
-@router.post('/ingredient-categories', status_code=201, tags=['ingredient categories'], responses=CONFLICT)
+@router.post(
+    '/ingredient-categories', dependencies=[Owner], status_code=201, tags=['ingredient categories'], responses=CONFLICT
+)
 def create_category(conn: Connection, body: CategoryIn) -> CategoryOut:
     """Add a category, optionally under a parent; 409 if the name is taken."""
     return CategoryOut.from_domain(repo.create_category(conn, body.to_domain(_new_id())))
 
 
-@router.get('/ingredient-categories/{category_id}', tags=['ingredient categories'], responses=NOT_FOUND)
+@router.get(
+    '/ingredient-categories/{category_id}', dependencies=[Reader], tags=['ingredient categories'], responses=NOT_FOUND
+)
 def get_category(conn: Connection, category_id: str) -> CategoryOut:
     """Read one category."""
     return CategoryOut.from_domain(repo.get_category(conn, category_id))
 
 
-@router.put('/ingredient-categories/{category_id}', tags=['ingredient categories'], responses=NOT_FOUND | CONFLICT)
+@router.put(
+    '/ingredient-categories/{category_id}',
+    dependencies=[Owner],
+    tags=['ingredient categories'],
+    responses=NOT_FOUND | CONFLICT,
+)
 def update_category(conn: Connection, category_id: str, body: CategoryReplace) -> CategoryOut:
     """Rename or move a category; 409 if the name is taken or the new parent is inside it."""
     return CategoryOut.from_domain(repo.update_category(conn, body.to_domain(category_id)))
@@ -308,11 +325,39 @@ def update_category(conn: Connection, category_id: str, body: CategoryReplace) -
 
 @router.delete(
     '/ingredient-categories/{category_id}',
+    dependencies=[Owner],
     status_code=204,
     tags=['ingredient categories'],
     responses=NOT_FOUND | CONFLICT,
 )
-def delete_category(conn: Connection, category_id: str) -> Response:
-    """Delete a category; 409 while ingredients or subcategories are in it."""
-    repo.delete_category(conn, category_id)
+def delete_category(
+    conn: Connection,
+    category_id: str,
+    move_contents: Annotated[
+        bool,
+        Query(
+            description='Move its ingredients and subcategories to `move_to` first, in the same transaction, '
+            'instead of refusing while it has any'
+        ),
+    ] = False,
+    move_to: Annotated[
+        Id | None,
+        Query(
+            description='With `move_contents`: the category they move to; leave it out to leave the ingredients '
+            'uncategorised and make the subcategories top level. Not this category, nor one inside it (409)'
+        ),
+    ] = None,
+) -> Response:
+    """Delete a category; 409 while ingredients or subcategories are in it, unless `move_contents` moves them."""
+    if move_to is not None and not move_contents:
+        raise _query_error('move_to', 'move_to needs move_contents')
+    try:
+        repo.delete_category(conn, category_id, move_contents=move_contents, move_to=move_to)
+    except InvalidFieldError as error:
+        raise _query_error('move_to', error.message) from None
     return Response(status_code=204)
+
+
+def _query_error(name: str, message: str) -> RequestValidationError:
+    """A 422 at a query parameter, shaped like FastAPI's own."""
+    return RequestValidationError([{'type': 'value_error', 'loc': ('query', name), 'msg': message}])

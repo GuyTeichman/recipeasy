@@ -5,7 +5,7 @@ Every expected value is worked out by hand from the rules in the plan on #124, n
 
 import pytest
 
-from recipeasy.domain.inflection import IRREGULAR_PLURALS, counted_name, line_name, plural, singulars
+from recipeasy.domain.inflection import IRREGULAR_PLURALS, counted_name, hebrew_singulars, line_name, plural, singulars
 
 
 @pytest.mark.parametrize(
@@ -111,3 +111,50 @@ def test_singulars_leaves_a_word_that_is_no_plural():
 def test_plural_and_singulars_agree(word):
     # Display and matching read the same rules, so a plural shown is always read back as its singular.
     assert word in singulars(plural(word))
+
+
+# ---- Hebrew plurals, folded for matching only (#179) ----
+# Invented examples, each worked by hand: the regular masculine ending ים comes off, the last letter of
+# what is left taking its final form (לימונים: לימונ, then נ as ן); the regular feminine ending ות becomes
+# ה (עגבניות: עגבניה). A word of three letters or fewer is never folded: its "ending" is most of the word.
+
+
+@pytest.mark.parametrize(
+    ('word', 'expected'),
+    [
+        ('תפוחים', ['תפוח']),  # apples: no final form needed
+        ('לימונים', ['לימון']),  # lemons: נ to its final ן
+        ('זיתים', ['זית']),  # olives
+        ('צימוקים', ['צימוק']),  # raisins
+        ('אגוזים', ['אגוז']),  # nuts
+        ('עגבניות', ['עגבניה']),  # tomatoes
+        ('בננות', ['בננה']),  # bananas
+        ('גבינות', ['גבינה']),  # cheeses
+        ('תותים', ['תות']),  # strawberries
+    ],
+)
+def test_hebrew_singulars_folds_the_regular_endings(word, expected):
+    assert hebrew_singulars(word) == expected
+
+
+@pytest.mark.parametrize(
+    'word',
+    [
+        'תות',  # strawberry, singular: ות is not an ending here, and "תה" (tea) would be a false friend
+        'מים',  # water: ים is most of the word
+        'קמח',  # flour: no plural ending
+        'שמנת',  # cream: ends in ת, not ות
+        'תפוחי',  # construct form: not folded
+        'apples',  # not Hebrew: the English rules read it
+        'תפוחיםx',  # mixed scripts
+        'פירות',  # fruit: irregular (of פרי), and the rule would make it פירה, mashed potatoes
+        '',
+    ],
+)
+def test_hebrew_singulars_leaves_false_friends_and_other_words_alone(word):
+    assert hebrew_singulars(word) == []
+
+
+def test_singulars_stays_english_only():
+    # Matching asks both; singulars itself never folds Hebrew, so display (plural) and units never meet it.
+    assert singulars('תפוחים') == []

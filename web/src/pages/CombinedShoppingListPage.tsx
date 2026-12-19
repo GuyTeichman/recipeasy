@@ -27,6 +27,7 @@ import {
   CopyStatus,
   NeedsReviewAlert,
   ShoppingAmounts,
+  ShoppingItems,
   UnitsControl,
 } from '../shopping/parts';
 import { useCopy } from '../shopping/useCopy';
@@ -271,6 +272,9 @@ function failureText(
 /** A scale as a row's summary says it: "1.5×", "makes 36 cookies", "1×". */
 function scaleSummary(chosen: Chosen, source: ShoppingSourceView | null): string {
   const factor = source !== null ? formatFactor(source.factor) : null;
+  if (chosen.scale?.kind === 'weight') {
+    return `weighs ${chosen.scale.value} ${chosen.scale.unit}${factor ? ` (${factor})` : ''}`;
+  }
   if (chosen.scale?.kind === 'yield') {
     const unit = source?.yield_unit ? ` ${source.yield_unit}` : '';
     return `makes ${chosen.scale.value}${unit}${factor ? ` (${factor})` : ''}`;
@@ -345,7 +349,10 @@ function ChosenRow({
                 factor={source.factor}
                 yieldQuantity={source.yield_quantity}
                 yieldUnit={source.yield_unit}
+                measuredWeightG={source.measured_weight_g}
+                targetsMeasuredWeight={source.targets_measured_weight}
                 initialKind={chosen.scale?.kind}
+                initialWeightUnit={chosen.scale?.kind === 'weight' ? chosen.scale.unit : undefined}
                 onChange={(scale) => onChange({ ...chosen, scale })}
               />
             )}
@@ -471,17 +478,12 @@ function ListBody({ list, labels }: { list: CombinedShoppingListView; labels: st
       {list.items.length === 0 && list.flagged.length === 0 ? (
         <p className="muted">Nothing to buy: these recipes have no ingredients.</p>
       ) : list.items.length === 0 ? null : (
-        <ul className="shopping-items">
-          {list.items.map((item) => (
-            <CombinedItem
-              key={item.ingredient_id}
-              item={item}
-              list={list}
-              labels={names}
-              several={several}
-            />
-          ))}
-        </ul>
+        <ShoppingItems
+          items={list.items}
+          render={(item) => (
+            <CombinedItem item={item} list={list} labels={names} several={several} />
+          )}
+        />
       )}
     </>
   );
@@ -506,7 +508,7 @@ function CombinedItem({
   const hasRequired = item.required.totals.length > 0 || item.required.others.length > 0;
   const hasOptional = item.optional.totals.length > 0 || item.optional.others.length > 0;
   return (
-    <li className="shopping-item">
+    <>
       <span className="shopping-name">{item.name}</span>
       {hasRequired && (
         <ShoppingAmounts amounts={item.required} where={where} shares={shares('required')} />
@@ -519,6 +521,6 @@ function CombinedItem({
           shares={shares('optional')}
         />
       )}
-    </li>
+    </>
   );
 }

@@ -281,6 +281,15 @@ export interface ChosenRecipe {
 }
 
 /**
+ * The top-level ingredient category an item is grouped under.
+ */
+export interface ShoppingCategoryView {
+  /** A lowercase uuid */
+  id: string;
+  name: string;
+}
+
+/**
  * For a count of one size: that size; null otherwise
  */
 export type ShoppingTotalViewItemSize =
@@ -436,6 +445,8 @@ export interface CombinedShoppingItemView {
   /** A lowercase uuid */
   ingredient_id: string;
   name: string;
+  /** The top-level category of its ingredient, which the list is grouped by; null when it has none */
+  category: ShoppingCategoryView | null;
   required: SourcedAmountsView;
   /** Optional lines, and every line under an optional sub-recipe: summed apart, never in `required` */
   optional: SourcedAmountsView;
@@ -500,6 +511,10 @@ export interface ShoppingSourceView {
   yield_unit: string | null;
   /** What the scaled recipe makes ('24 cookies'); null if none */
   yield_text: string | null;
+  /** What the whole recipe weighs, scaled; null if not weighed. With it, a target weight (`yield_amount` in a weight `yield_unit`) scales through it when the yield is not a weight */
+  measured_weight_g: number | null;
+  /** Whether a target weight (`yield_amount` in a weight `yield_unit`) is taken against `measured_weight_g`: it was weighed and its yield is not a weight, by the unit table with every alias. False when never weighed, or when its yield is a weight, which scales by the yield instead */
+  targets_measured_weight: boolean;
 }
 
 /**
@@ -544,11 +559,19 @@ export interface CombinedShoppingListView {
   units: DisplayPreference;
   /** The chosen recipes, in the order asked for */
   sources: ShoppingSourceView[];
-  /** Alphabetical by name */
+  /** Grouped by `category`: the groups by name, the uncategorised last; alphabetical by name inside each group */
   items: CombinedShoppingItemView[];
   flagged: SourcedFlagView[];
   /** Every variant in any chosen tree with stale operations, each once, worked out live: those operations are skipped, so the list may not be what the cook meant */
   needs_review: NeedsReviewView[];
+}
+
+/**
+ * A 401 or 403: why, and a code the web client acts on (`signed_out`: go to sign-in; `csrf`: refetch the token).
+ */
+export interface DeniedOut {
+  detail: string;
+  code: string;
 }
 
 /**
@@ -1429,6 +1452,16 @@ export interface LineView {
   sub_recipe: SubRecipeView | null;
 }
 
+/**
+ * The current password, and the new one: 12 to 256 characters, not the username.
+ */
+export interface PasswordChangeIn {
+  /** @maxLength 1024 */
+  current: string;
+  /** @maxLength 1024 */
+  new: string;
+}
+
 export type PortionBodyKind = (typeof PortionBodyKind)[keyof typeof PortionBodyKind];
 
 export const PortionBodyKind = {
@@ -1952,6 +1985,8 @@ export interface RecipeView {
   measured_weight_g: number | null;
   /** The measured weight to show ('1.2 kg'); null if none */
   measured_weight_text: string | null;
+  /** Whether a target weight (`yield_amount` in a weight `yield_unit`) is taken against `measured_weight_g`: it was weighed and its yield is not a weight, by the unit table with every alias. False when never weighed, or when its yield is a weight, which scales by the yield instead */
+  targets_measured_weight: boolean;
   /** Where to GET the photo, as on the recipe; null when there is none */
   photo_url: string | null;
   source: string | null;
@@ -2177,6 +2212,34 @@ export interface SearchHitOut {
   derived_tags: DerivedTagsOut | null;
 }
 
+export type UserOutRole = (typeof UserOutRole)[keyof typeof UserOutRole];
+
+export const UserOutRole = {
+  owner: 'owner',
+  reader: 'reader',
+} as const;
+
+/**
+ * A signed-in account.
+ */
+export interface UserOut {
+  id: string;
+  username: string;
+  role: UserOutRole;
+}
+
+/**
+ * Whether sign-in is needed, and who is signed in on this device.
+ */
+export interface SessionOut {
+  /** False while no account exists: every route answers without a session */
+  auth_required: boolean;
+  /** The signed-in account; null when signed out, or no account exists */
+  user: UserOut | null;
+  /** Send it as X-CSRF-Token on every write; null when signed out */
+  csrf_token: string | null;
+}
+
 /**
  * Override the given metadata fields; one given as null clears it. Fields left out keep the base's value.
  *
@@ -2240,6 +2303,8 @@ export interface ShoppingItemView {
   /** A lowercase uuid */
   ingredient_id: string;
   name: string;
+  /** The top-level category of its ingredient, which the list is grouped by; null when it has none */
+  category: ShoppingCategoryView | null;
   required: ShoppingAmountsView;
   /** Optional lines, and every line under an optional sub-recipe: summed apart, never in `required` */
   optional: ShoppingAmountsView;
@@ -2261,11 +2326,25 @@ export interface ShoppingListView {
   yield_unit: string | null;
   /** What the scaled recipe makes ('2 cakes'); null if none */
   yield_text: string | null;
-  /** Alphabetical by name */
+  /** What the whole recipe weighs, scaled; null if not weighed. With it, a target weight (`yield_amount` in a weight `yield_unit`) scales through it when the yield is not a weight */
+  measured_weight_g: number | null;
+  /** Whether a target weight (`yield_amount` in a weight `yield_unit`) is taken against `measured_weight_g`: it was weighed and its yield is not a weight, by the unit table with every alias. False when never weighed, or when its yield is a weight, which scales by the yield instead */
+  targets_measured_weight: boolean;
+  /** Grouped by `category`: the groups by name, the uncategorised last; alphabetical by name inside each group */
   items: ShoppingItemView[];
   flagged: FlaggedSubRecipeView[];
   /** Every variant in the tree, the one listed included, with stale operations, worked out live: those operations are skipped, so the list may not be what the cook meant */
   needs_review: NeedsReviewView[];
+}
+
+/**
+ * A username and password.
+ */
+export interface SignInIn {
+  /** @maxLength 200 */
+  username: string;
+  /** @maxLength 1024 */
+  password: string;
 }
 
 /**
@@ -2327,6 +2406,26 @@ export interface StepPhotoPatch {
 }
 
 /**
+ * The tag a merge keeps.
+ */
+export interface TagMergeIn {
+  /** The tag every use moves onto; not the merged tag itself */
+  into: string;
+}
+
+/**
+ * How many recipes and variants use a manual tag, so a delete can say what it takes the tag off.
+ */
+export interface TagUsageOut {
+  /** A lowercase uuid */
+  tag_id: string;
+  /** Recipes that carry it themselves */
+  recipes: number;
+  /** Variants whose patch adds or removes it (one this version cannot read is left out) */
+  variants: number;
+}
+
+/**
  * Typed or pasted text to import.
  */
 export interface TextImportIn {
@@ -2335,7 +2434,7 @@ export interface TextImportIn {
 }
 
 /**
- * metric (g, kg, mg, ml, l, dl, cl); us or uk for a unit whose size differs between the two (cup, pint, quart, gallon, fl oz, tsp, tbsp); null for a unit both share (lb, oz) and for counted items (egg, stick)
+ * metric (g, kg, mg, ml, l, dl, cl); us or uk for a unit whose size differs between the two (cup, pint, quart, gallon, fl oz, tsp, tbsp); il for the Israeli cup (240 ml) and spoons (15 and 5 ml), named only by their Hebrew words; null for a unit US and UK share (lb, oz) and for counted items (egg, stick)
  */
 export type UnitOutSystem = (typeof UnitOutSystem)[keyof typeof UnitOutSystem] | null;
 
@@ -2343,6 +2442,7 @@ export const UnitOutSystem = {
   metric: 'metric',
   us: 'us',
   uk: 'uk',
+  il: 'il',
 } as const;
 
 /**
@@ -2351,9 +2451,9 @@ export const UnitOutSystem = {
 export interface UnitOut {
   /** Canonical name, e.g. us_cup; what a line should send as its unit */
   name: string;
-  /** For a picker: "cup (US)", "cup (UK)", "g" */
+  /** For a picker: "cup (US)", "cup (UK)", "cup (IL)", "g" */
   label: string;
-  /** metric (g, kg, mg, ml, l, dl, cl); us or uk for a unit whose size differs between the two (cup, pint, quart, gallon, fl oz, tsp, tbsp); null for a unit both share (lb, oz) and for counted items (egg, stick) */
+  /** metric (g, kg, mg, ml, l, dl, cl); us or uk for a unit whose size differs between the two (cup, pint, quart, gallon, fl oz, tsp, tbsp); il for the Israeli cup (240 ml) and spoons (15 and 5 ml), named only by their Hebrew words; null for a unit US and UK share (lb, oz) and for counted items (egg, stick) */
   system: UnitOutSystem;
   dimension: Dimension;
   /** Other names typed text may use; an unqualified "cup" is the US cup */
@@ -2370,6 +2470,65 @@ export interface UrlImportIn {
    * @maxLength 2048
    */
   url: string;
+}
+
+export type UserAccountOutRole = (typeof UserAccountOutRole)[keyof typeof UserAccountOutRole];
+
+export const UserAccountOutRole = {
+  owner: 'owner',
+  reader: 'reader',
+} as const;
+
+/**
+ * An account as its owner manages it. Never its password hash.
+ */
+export interface UserAccountOut {
+  id: string;
+  username: string;
+  role: UserAccountOutRole;
+  disabled: boolean;
+  created_at: string;
+  /** Devices signed in now */
+  sessions: number;
+  /** When one of its sessions was last used (to the hour) */
+  last_seen_at: string | null;
+  /** The account making this request */
+  is_you: boolean;
+}
+
+export type UserChangeRole = (typeof UserChangeRole)[keyof typeof UserChangeRole] | null;
+
+export const UserChangeRole = {
+  owner: 'owner',
+  reader: 'reader',
+} as const;
+
+/**
+ * What to change; at least one field. `password` resets it and signs the account out everywhere.
+ */
+export interface UserChange {
+  role?: UserChangeRole;
+  /** True signs the account out everywhere */
+  disabled?: boolean | null;
+  password?: string | null;
+}
+
+export type UserCreateRole = (typeof UserCreateRole)[keyof typeof UserCreateRole];
+
+export const UserCreateRole = {
+  owner: 'owner',
+  reader: 'reader',
+} as const;
+
+/**
+ * A new account: 12 to 256 characters of password, not the username.
+ */
+export interface UserCreate {
+  /** @maxLength 200 */
+  username: string;
+  /** @maxLength 1024 */
+  password: string;
+  role: UserCreateRole;
 }
 
 /**
@@ -2533,6 +2692,8 @@ export interface VariantView {
   measured_weight_g: number | null;
   /** The measured weight to show ('1.2 kg'); null if none */
   measured_weight_text: string | null;
+  /** Whether a target weight (`yield_amount` in a weight `yield_unit`) is taken against `measured_weight_g`: it was weighed and its yield is not a weight, by the unit table with every alias. False when never weighed, or when its yield is a weight, which scales by the yield instead */
+  targets_measured_weight: boolean;
   /** Where to GET the photo, as on the recipe; null when there is none */
   photo_url: string | null;
   source: string | null;
@@ -2560,6 +2721,13 @@ export type Health200 = { [key: string]: string };
 export type LookupIngredientParams = {
   /** A name or alias */
   name: string;
+};
+
+export type DeleteCategoryParams = {
+  /** Move its ingredients and subcategories to `move_to` first, in the same transaction, instead of refusing while it has any */
+  move_contents?: boolean;
+  /** With `move_contents`: the category they move to; leave it out to leave the ingredients uncategorised and make the subcategories top level. Not this category, nor one inside it (409) */
+  move_to?: string | null;
 };
 
 export type ReadQuantityTextParams = {

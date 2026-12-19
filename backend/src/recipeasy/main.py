@@ -1,25 +1,29 @@
 import logging
+import sys
 import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from fastapi import Depends, FastAPI
 
 from recipeasy import db, fetcher, imports, photos, web
+from recipeasy.api import auth, catalogue, derived_tags, recipe_view, recipes, search, shopping_list, units, variants
 from recipeasy.api import backup as backup_api
-from recipeasy.api import catalogue, derived_tags, recipe_view, recipes, search, shopping_list, units, variants
 from recipeasy.api import export as export_api
 from recipeasy.api import imports as imports_api
 from recipeasy.api import settings as settings_api
+from recipeasy.api import users as users_api
 from recipeasy.api.errors import install_error_handlers, reject_lone_surrogates
+from recipeasy.auth.ratelimit import SignInLimiter
 from recipeasy.backup import BackupScheduler, BackupService
 from recipeasy.config import Settings
 from recipeasy.offsite import Offsite
 from recipeasy.repositories import imports as imports_repo
 from recipeasy.repositories import recipes as recipes_repo
-from recipeasy.repositories import resolved
+from recipeasy.repositories import resolved, users
 from recipeasy.services import export
 
 log = logging.getLogger(__name__)
@@ -71,9 +75,16 @@ def create_app(data_dir: Path | None = None, *, schedule_backups: bool = True) -
         # Resolved rows built by another version (or never, after the migration that added them) are rebuilt
         # before serving, so search never reads rows the current rules did not make.
         resolved.ensure_current(conn)
+        # Sessions past their end are also deleted on each sign-in; this catches the ones nobody came back to.
+        users.purge_expired(conn, now=datetime.now(UTC))
     finally:
         conn.close()
     app.state.db_path = data_dir / db.DATABASE_FILENAME
+    # Access control (#47). The clock is what tests move to expire sessions and rate-limit waits.
+    app.state.clock = lambda: datetime.now(UTC)
+    app.state.require_login = settings.require_login
+    app.state.sign_in_limiter = SignInLimiter(lambda: app.state.clock())
+    app.state.password_checks = threading.BoundedSemaphore(auth.MAX_PASSWORD_CHECKS)
     # The only way a URL is read; tests replace it with the real fetcher over a mock transport.
     app.state.fetch_page = fetcher.fetch_page
     # URL imports that may fetch at once; one past it is refused (429) rather than left waiting on a thread.
@@ -88,10 +99,13 @@ def create_app(data_dir: Path | None = None, *, schedule_backups: bool = True) -
         BackupScheduler(app.state.backup) if app.state.backup.configured and schedule_backups else None
     )
 
-    @app.get('/api/health')
+    # Public: the update scripts and service checks poll it, and it says nothing about the library.
+    @app.get('/api/health', dependencies=[auth.Public])
     def health() -> dict[str, str]:
         return {'status': 'ok'}
 
+    app.include_router(auth.router)
+    app.include_router(users_api.router)
     app.include_router(catalogue.router)
     app.include_router(recipes.router)
     app.include_router(recipe_view.router)
@@ -106,6 +120,7 @@ def create_app(data_dir: Path | None = None, *, schedule_backups: bool = True) -
     app.include_router(backup_api.router)
     app.include_router(export_api.router)
     install_error_handlers(app)
+    auth.install(app)
     # The web app answers only where no route matched, and never under /api (recipeasy.web).
     if settings.web_dir is not None and (settings.web_dir / 'index.html').is_file():
         web.install(app, settings.web_dir)
@@ -132,10 +147,30 @@ def server_options(settings: Settings) -> dict[str, Any]:
     return options
 
 
+def login_mode(settings: Settings) -> str | None:
+    """Say at start-up whether sign-in is needed; None when the server must not start (no account, login required)."""
+    conn = db.open_database(settings.data_dir)
+    try:
+        accounts = len(users.list_users(conn))
+    finally:
+        conn.close()
+    if accounts:
+        return f'Sign-in required: {accounts} account(s).'
+    if settings.require_login:
+        return None
+    return 'No accounts: anyone who can reach this server can use it (create one with `recipeasy-user add --owner`).'
+
+
 def run() -> None:
     import uvicorn
 
     settings = Settings()
+    settings.data_dir.mkdir(parents=True, exist_ok=True)
+    mode = login_mode(settings)
+    if mode is None:
+        log.error('RECIPEASY_REQUIRE_LOGIN is set but no account exists: create one with `recipeasy-user add --owner`.')
+        sys.exit(1)
+    log.warning(mode)
     if settings.web_dir is not None and not (settings.web_dir / 'index.html').is_file():
         # Expected while developing (Vite serves the web app); on the home host it means a missing release download.
         log.warning('No web app at %s; serving the API only (docs/deploy.md).', settings.web_dir)

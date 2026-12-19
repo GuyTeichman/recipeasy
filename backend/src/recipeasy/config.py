@@ -34,6 +34,9 @@ class Settings(BaseSettings):
     # file holding its password. Both unset: off. Never in the repo or the database.
     offsite_repo: str | None = None
     offsite_password_file: Path | None = None
+    # Access control (#47): with this on, the server refuses to start while no account exists, and refuses every
+    # request if the accounts vanish while it runs, so a lost users table fails closed instead of opening the app.
+    require_login: bool = False
 
     @field_validator('data_dir')
     @classmethod

@@ -4,7 +4,8 @@ A suggestion is only ever offered, never saved on its own, and it claims no more
 
 - **Names.** A line is named by its parsed name, or its matched ingredient's name, an alias or its stored plural
   (#124) (*high*), compared as ingredient matching folds names (`ingredient_matching.fold`: case, punctuation,
-  accents, and the last word's plural or singular). Less surely (*medium*) by that name without harmless modifiers
+  accents, and the last word's plural or singular; a Hebrew plural folded by the regular rules is only *medium*,
+  as in matching, #179). Less surely (*medium*) by that name without harmless modifiers
   ("finely chopped walnuts" as "walnuts"), or by its last word alone ("caster sugar" as "sugar"), unless that word
   names something a recipe makes ("soy sauce" is never "the sauce"), and only right after a determiner, a linking
   word, an amount, a harmless modifier, or the sentence's first word: "lemon juice" is not the orange juice, "cocoa
@@ -41,6 +42,7 @@ from recipeasy.domain.ingredient_matching import (
     PREPARATION_WORDS,
     CatalogueEntry,
     fold,
+    hebrew_forms,
     name_forms,
 )
 
@@ -196,7 +198,10 @@ class StepInputSuggester:
             self._add(index, head, MEDIUM)
 
     def _add(self, index: int, folded: str, confidence: str) -> None:
-        for form in name_forms(folded):
+        # A Hebrew plural folded by rule is only medium (#179): the cook checks.
+        forms = [(form, confidence) for form in name_forms(folded)]
+        forms += [(form, MEDIUM if confidence == HIGH else confidence) for form in hebrew_forms(folded)]
+        for form, confidence in forms:
             key = tuple(form.split())
             if len(key) > MAX_NAME_WORDS:
                 continue
@@ -209,7 +214,7 @@ class StepInputSuggester:
         """The longest name starting at word `at` (side by side words only), with the lines it names."""
         first = tokens[at].word
         lengths = set(self._lengths.get(first, ()))
-        for form in name_forms(first) - {first}:
+        for form in (name_forms(first) | hebrew_forms(first)) - {first}:
             if 1 in self._lengths.get(form, ()):
                 lengths.add(1)
         for length in sorted(lengths, reverse=True):
@@ -220,7 +225,14 @@ class StepInputSuggester:
             for last in name_forms(words[-1]):
                 found = self._names.get((*words[:-1], last))
                 if found:
-                    return length, found
+                    break
+            found = dict(found or {})
+            # The word's Hebrew singular, only medium (#179); a line it names beside another is a choice.
+            for last in hebrew_forms(words[-1]):
+                for index, level in self._names.get((*words[:-1], last), {}).items():
+                    found.setdefault(index, MEDIUM if level == HIGH else level)
+            if found:
+                return length, found
         return None
 
     def suggest(self, text: str) -> list[Suggestion]:

@@ -11,6 +11,7 @@ from fastapi.responses import FileResponse
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 from recipeasy import db, imports, photos
+from recipeasy.api.auth import Owner, Reader
 from recipeasy.api.deps import Connection, DataDir
 from recipeasy.api.errors import CONFLICT, ID_TAKEN, NOT_FOUND, TOO_LARGE, UNSUPPORTED, ErrorMessage
 from recipeasy.domain.catalogue import ItemSize, RegionKey, Tag
@@ -32,6 +33,7 @@ from recipeasy.domain.scaling import (
 )
 from recipeasy.repositories import recipes as repo
 from recipeasy.repositories import resolution as resolution_repo
+from recipeasy.repositories import tags as tags_repo
 
 router = APIRouter(prefix='/api', tags=['recipes'])
 
@@ -661,7 +663,7 @@ class QuantityReadingOut(BaseModel):
     )
 
 
-@router.get('/quantity-text')
+@router.get('/quantity-text', dependencies=[Reader])
 def read_quantity_text(
     text: Annotated[str, Query(max_length=MAX_QUANTITY_TEXT, description='Quantity text as typed')],
     sub_recipe: Annotated[bool, Query(description='For a sub-recipe line, which must be one number')] = False,
@@ -739,13 +741,13 @@ MIN_SCALE_FACTOR = 0.001
 MAX_SCALE_FACTOR = 1000
 
 
-@router.get('/tags', tags=['tags'])
+@router.get('/tags', dependencies=[Reader], tags=['tags'])
 def list_tags(conn: Connection) -> list[TagOut]:
     """List every stored manual tag, ordered by the name key of its name, for the editors and search filters."""
     return [TagOut(id=tag.id, name=tag.name, kind=tag.kind) for tag in repo.list_tags(conn)]
 
 
-@router.post('/tags', tags=['tags'])
+@router.post('/tags', dependencies=[Owner], tags=['tags'])
 def ensure_tag(conn: Connection, body: TagIn) -> TagOut:
     """Find a manual tag by name (compared by name key), storing it if new, so a variant's patch can add it by id.
 
@@ -755,13 +757,68 @@ def ensure_tag(conn: Connection, body: TagIn) -> TagOut:
     return TagOut(id=tag.id, name=tag.name, kind=tag.kind)
 
 
-@router.get('/recipes')
+class TagMergeIn(BaseModel):
+    """The tag a merge keeps."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    into: Id = Field(description='The tag every use moves onto; not the merged tag itself')
+
+
+class TagUsageOut(BaseModel):
+    """How many recipes and variants use a manual tag, so a delete can say what it takes the tag off."""
+
+    tag_id: Id
+    recipes: int = Field(description='Recipes that carry it themselves')
+    variants: int = Field(
+        description='Variants whose patch adds or removes it (one this version cannot read is left out)'
+    )
+
+
+@router.get('/tags/usage', dependencies=[Reader], tags=['tags'])
+def list_tag_usage(conn: Connection) -> list[TagUsageOut]:
+    """How many recipes and variants use each stored manual tag, in the order `GET /api/tags` lists them."""
+    return [TagUsageOut(tag_id=u.tag_id, recipes=u.recipes, variants=u.variants) for u in tags_repo.usage(conn)]
+
+
+@router.put('/tags/{tag_id}', dependencies=[Owner], tags=['tags'], responses=NOT_FOUND | CONFLICT)
+def update_tag(conn: Connection, tag_id: str, body: TagIn) -> TagOut:
+    """Rename a manual tag or change its kind, keeping its id; 409 if another tag has the name (merge them instead).
+
+    Every recipe and variant carrying it, and search, show the new name at once.
+    """
+    tag = tags_repo.update_tag(conn, Tag(tag_id, body.name.strip(), body.kind))
+    return TagOut(id=tag.id, name=tag.name, kind=tag.kind)
+
+
+@router.post('/tags/{tag_id}/merge', dependencies=[Owner], tags=['tags'], responses=NOT_FOUND | CONFLICT)
+def merge_tag(conn: Connection, tag_id: str, body: TagMergeIn) -> TagOut:
+    """Merge a manual tag into another: every recipe and variant using it uses `into` instead, and it is deleted.
+
+    One transaction. Returns the kept tag. 422 at `into` if it is this tag or no tag; 409 if a variant this version
+    cannot read may use the tag.
+    """
+    tag = tags_repo.merge_tag(conn, tag_id, body.into)
+    return TagOut(id=tag.id, name=tag.name, kind=tag.kind)
+
+
+@router.delete('/tags/{tag_id}', dependencies=[Owner], status_code=204, tags=['tags'], responses=NOT_FOUND | CONFLICT)
+def delete_tag(conn: Connection, tag_id: str) -> Response:
+    """Delete a manual tag, in use or not: it comes off every recipe, and out of every variant's patch.
+
+    409 if a variant this version cannot read may use it. Ask first: `GET /api/tags/usage` says how many use it.
+    """
+    tags_repo.delete_tag(conn, tag_id)
+    return Response(status_code=204)
+
+
+@router.get('/recipes', dependencies=[Reader])
 def list_recipes(conn: Connection) -> list[RecipeSummaryOut]:
     """List every recipe, ordered by title, without lines and steps."""
     return [RecipeSummaryOut.from_domain(r) for r in repo.list_recipes(conn)]
 
 
-@router.post('/recipes', status_code=201, responses=ID_TAKEN)
+@router.post('/recipes', dependencies=[Owner], status_code=201, responses=ID_TAKEN)
 def create_recipe(conn: Connection, body: RecipeCreate) -> RecipeOut:
     """Add a recipe; lines and steps get new ids, and each line's normalised quantity is computed.
 
@@ -771,13 +828,13 @@ def create_recipe(conn: Connection, body: RecipeCreate) -> RecipeOut:
     return RecipeOut.from_domain(repo.create_recipe(conn, recipe, minted_ids=minted))
 
 
-@router.get('/recipes/{recipe_id}', responses=NOT_FOUND)
+@router.get('/recipes/{recipe_id}', dependencies=[Reader], responses=NOT_FOUND)
 def get_recipe(conn: Connection, recipe_id: str) -> RecipeOut:
     """Read one recipe with its lines, steps and tags."""
     return RecipeOut.from_domain(repo.get_recipe(conn, recipe_id))
 
 
-@router.get('/recipes/{recipe_id}/scaled', responses=NOT_FOUND | CONFLICT)
+@router.get('/recipes/{recipe_id}/scaled', dependencies=[Reader], responses=NOT_FOUND | CONFLICT)
 def get_scaled_recipe(
     conn: Connection,
     recipe_id: str,
@@ -803,7 +860,7 @@ def get_scaled_recipe(
     return ScaledRecipeOut.from_domain(tree)
 
 
-@router.put('/recipes/{recipe_id}', responses=NOT_FOUND | REVISION_CONFLICT)
+@router.put('/recipes/{recipe_id}', dependencies=[Owner], responses=NOT_FOUND | REVISION_CONFLICT)
 def update_recipe(conn: Connection, data_dir: DataDir, recipe_id: str, body: RecipeReplace) -> RecipeOut:
     """Replace a recipe with the full body. A step kept by its id keeps its photos; a step left out loses them.
 
@@ -828,7 +885,7 @@ class RegionIn(BaseModel):
     region: RegionKey = Field(description="'us', or 'eu' (EU and UK)")
 
 
-@router.put('/recipes/{recipe_id}/region', responses=NOT_FOUND | REVISION_CONFLICT)
+@router.put('/recipes/{recipe_id}/region', dependencies=[Owner], responses=NOT_FOUND | REVISION_CONFLICT)
 def set_recipe_region(
     conn: Connection, recipe_id: str, body: RegionIn, expected_revision: ExpectedRevision = None
 ) -> RecipeOut:
@@ -844,7 +901,7 @@ def set_recipe_region(
     return RecipeOut.from_domain(saved.recipe)
 
 
-@router.delete('/recipes/{recipe_id}', status_code=204, responses=NOT_FOUND | CONFLICT)
+@router.delete('/recipes/{recipe_id}', dependencies=[Owner], status_code=204, responses=NOT_FOUND | CONFLICT)
 def delete_recipe(conn: Connection, data_dir: DataDir, recipe_id: str) -> Response:
     """Delete a recipe with its lines, steps, tag links and photos, and the import it was saved from, with its original.
 
@@ -892,6 +949,7 @@ def _serve(data_dir: Path, stored: str | None, missing: str) -> FileResponse:
 
 @router.put(
     '/recipes/{recipe_id}/photo',
+    dependencies=[Owner],
     responses=NOT_FOUND | REVISION_CONFLICT | TOO_LARGE | UNSUPPORTED,
     # Refuses a larger body from its Content-Length, or while it streams in, before it is stored anywhere.
     max_body_size=photos.MAX_PHOTO_BYTES + _MULTIPART_OVERHEAD,
@@ -918,13 +976,20 @@ def put_recipe_photo(
     return RecipeOut.from_domain(repo.get_recipe(conn, recipe_id))
 
 
-@router.get('/recipes/{recipe_id}/photo', response_class=FileResponse, responses=_SERVED_PHOTO | NOT_FOUND)
+@router.get(
+    '/recipes/{recipe_id}/photo',
+    dependencies=[Reader],
+    response_class=FileResponse,
+    responses=_SERVED_PHOTO | NOT_FOUND,
+)
 def get_recipe_photo(conn: Connection, data_dir: DataDir, recipe_id: str) -> FileResponse:
     """Download a recipe's photo; 404 if the recipe has none."""
     return _serve(data_dir, repo.get_photo(conn, recipe_id), f'recipe {recipe_id} has no photo')
 
 
-@router.delete('/recipes/{recipe_id}/photo', status_code=204, responses=NOT_FOUND | REVISION_CONFLICT)
+@router.delete(
+    '/recipes/{recipe_id}/photo', dependencies=[Owner], status_code=204, responses=NOT_FOUND | REVISION_CONFLICT
+)
 def delete_recipe_photo(
     conn: Connection, data_dir: DataDir, recipe_id: str, expected_revision: ExpectedRevision = None
 ) -> Response:
@@ -955,6 +1020,7 @@ _STEP_PHOTO = '/recipes/{recipe_id}/steps/{step_id}/photos/{photo_id}'
 
 @router.post(
     '/recipes/{recipe_id}/steps/{step_id}/photos',
+    dependencies=[Owner],
     status_code=201,
     responses=NOT_FOUND | REVISION_CONFLICT | TOO_LARGE | UNSUPPORTED,
     max_body_size=photos.MAX_PHOTO_BYTES + _MULTIPART_OVERHEAD,
@@ -985,14 +1051,14 @@ def add_step_photo(
     return RecipeOut.from_domain(repo.get_recipe(conn, recipe_id))
 
 
-@router.get(_STEP_PHOTO, response_class=FileResponse, responses=_SERVED_PHOTO | NOT_FOUND)
+@router.get(_STEP_PHOTO, dependencies=[Reader], response_class=FileResponse, responses=_SERVED_PHOTO | NOT_FOUND)
 def get_step_photo(conn: Connection, data_dir: DataDir, recipe_id: str, step_id: str, photo_id: str) -> FileResponse:
     """Download a step photo; 404 unless it is a photo of that step of that recipe."""
     stored = repo.get_step_photo(conn, recipe_id, step_id, photo_id).path
     return _serve(data_dir, stored, f'step photo {photo_id} has no file')
 
 
-@router.patch(_STEP_PHOTO, responses=NOT_FOUND | REVISION_CONFLICT)
+@router.patch(_STEP_PHOTO, dependencies=[Owner], responses=NOT_FOUND | REVISION_CONFLICT)
 def update_step_photo(
     conn: Connection,
     recipe_id: str,
@@ -1014,7 +1080,7 @@ def update_step_photo(
     return RecipeOut.from_domain(repo.get_recipe(conn, recipe_id))
 
 
-@router.delete(_STEP_PHOTO, status_code=204, responses=NOT_FOUND | REVISION_CONFLICT)
+@router.delete(_STEP_PHOTO, dependencies=[Owner], status_code=204, responses=NOT_FOUND | REVISION_CONFLICT)
 def delete_step_photo(
     conn: Connection,
     data_dir: DataDir,

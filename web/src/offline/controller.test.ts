@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { sessionEnded } from '../auth/session';
 import { reportReachable, resetConnection } from './connection';
 import {
   CHANGE_DELAY_MS,
@@ -184,5 +185,40 @@ describe('the offline controller', () => {
     await controller.idle();
     expect(asked).toContain('/api/recipes');
     expect(cache.paths()).toContain('/api/recipes');
+  });
+});
+
+describe('signing out (#47)', () => {
+  it('clears the copy and its bookkeeping', async () => {
+    const { cache, controller } = start({ ...EMPTY_STATE, pinned: ['r1'] });
+    await controller.idle();
+    expect(cache.paths().length).toBeGreaterThan(0);
+    await controller.clear();
+    expect(cache.paths()).toEqual([]);
+    expect(getOfflineState()).toEqual(EMPTY_STATE);
+  });
+
+  it('neither fills nor refreshes the copy while nobody is signed in', async () => {
+    sessionEnded();
+    const { asked, controller } = start();
+    await controller.idle();
+    controller.refreshNow();
+    await controller.idle();
+    expect(asked).toEqual([]);
+  });
+
+  it('stops a refresh the server answers 401, never taking it for recipes gone', async () => {
+    const { cache } = start(EMPTY_STATE, true);
+    controller?.stop();
+    cache.entries.set('/api/recipes/r1/view?units=metric_weight', new Response('{}'));
+    const signedOut = createOfflineController({
+      fetch: async () => new Response('{"code":"signed_out"}', { status: 401 }),
+      openCache: async () => cache.asCache(),
+      units: () => 'metric_weight',
+      now: () => clock,
+    });
+    controller = signedOut;
+    await signedOut.idle();
+    expect(cache.paths()).toEqual(['/api/recipes', '/api/recipes/r1/view?units=metric_weight']);
   });
 });

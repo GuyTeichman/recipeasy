@@ -72,6 +72,23 @@ class IngredientCategory:
         return name_key(self.name)
 
 
+def top_category(category_id: str | None, categories: Mapping[str, IngredientCategory]) -> IngredientCategory | None:
+    """The top-level category `category_id` sits under (itself at the top); None for no category or an unknown one.
+
+    Saving refuses a cycle, but a damaged table must not hang a read: the walk stops at the last category it reached
+    before a missing parent or one it has already passed.
+    """
+    node = categories.get(category_id) if category_id is not None else None
+    seen: set[str] = set()
+    while node is not None and node.parent_id is not None and node.id not in seen:
+        seen.add(node.id)
+        parent = categories.get(node.parent_id)
+        if parent is None or parent.id in seen:
+            break
+        node = parent
+    return node
+
+
 @dataclass(frozen=True)
 class Ingredient:
     """A shared catalogue entry, the basis for unit conversion and derived diet/allergen tags."""

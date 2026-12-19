@@ -235,6 +235,10 @@ _LABELS: dict[str, tuple[str, str]] = {
     'uk_pint': ('UK pint', 'UK pints'),
     'uk_quart': ('UK quart', 'UK quarts'),
     'uk_gallon': ('UK gallon', 'UK gallons'),
+    # The Israeli spoons are the metric 15 and 5 ml ones, a cook's "tbsp" and "tsp" (1.4 % above the US ones).
+    'il_tsp': ('tsp', 'tsp'),
+    'il_tbsp': ('tbsp', 'tbsp'),
+    'il_cup': ('Israeli cup', 'Israeli cups'),
     'piece': ('piece', 'pieces'),
     'clove': ('clove', 'cloves'),
     'egg': ('egg', 'eggs'),
@@ -261,6 +265,9 @@ _FRACTIONS_BY_UNIT: dict[str, tuple[Fraction, ...]] = {
     'uk_quart': _CUP_FRACTIONS,
     'us_gallon': _CUP_FRACTIONS,
     'uk_gallon': _CUP_FRACTIONS,
+    'il_tsp': _SPOON_FRACTIONS,
+    'il_tbsp': _SPOON_FRACTIONS,
+    'il_cup': _CUP_FRACTIONS,
 }
 
 _TSP = get_unit('us_tsp')
@@ -719,7 +726,7 @@ def _spans(words: list[str], longest: int) -> list[str]:
 
 
 def _names_unit_like(text: str, unit: Unit) -> bool:
-    """Whether `text` is `unit`, or its US or UK twin ("cup" for a UK cup): the cook's word for the line's unit."""
+    """Whether `text` is `unit`, or its US, UK or Israeli twin ("cup" for a UK cup): the cook's word for its unit."""
     try:
         named = get_unit(text)
     except UnknownUnitError:
@@ -730,8 +737,13 @@ def _names_unit_like(text: str, unit: Unit) -> bool:
     return (
         named_label is not None
         and unit_label is not None
-        and named_label[0].removeprefix('UK ') == unit_label[0].removeprefix('UK ')
+        and _plain_label(named_label[0]) == _plain_label(unit_label[0])
     )
+
+
+def _plain_label(label: str) -> str:
+    """A unit label without the system it names: "cup" of "UK cup" and "Israeli cup"."""
+    return label.removeprefix('UK ').removeprefix('Israeli ')
 
 
 def _require_amount(amount: float) -> None:

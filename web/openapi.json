@@ -27,6 +27,479 @@
         }
       }
     },
+    "/api/session": {
+      "get": {
+        "tags": [
+          "session"
+        ],
+        "summary": "Get Session",
+        "description": "Whether sign-in is needed, who is signed in here, and the CSRF token for their writes.",
+        "operationId": "get_session",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "session"
+        ],
+        "summary": "Sign In",
+        "description": "Sign in, starting a new session (any session the request carried is ended, never adopted).",
+        "operationId": "sign_in",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignInIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Wrong username or password (the same body for every failure)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeniedOut"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin`, or `insecure`: plain HTTP from another machine",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeniedOut"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed attempts; Retry-After says when to try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeniedOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "session"
+        ],
+        "summary": "Sign Out",
+        "description": "Sign out on this device: the session ends on the server and the cookie is cleared.",
+        "operationId": "sign_out",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "`signed_out`: no live session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeniedOut"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`role`: owners only; `csrf` or `cross_origin`: refused as a CSRF risk",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeniedOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/session/password": {
+      "put": {
+        "tags": [
+          "session"
+        ],
+        "summary": "Change Password",
+        "description": "Change your own password; every other session of yours ends, this one stays signed in.",
+        "operationId": "change_password",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordChangeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "`signed_out`: no live session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeniedOut"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`role`: owners only; `csrf` or `cross_origin`: refused as a CSRF risk",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeniedOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "No account exists to change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/users": {
+      "get": {
+        "tags": [
+          "users"
+        ],
+        "summary": "List Users",
+        "description": "Every account, with its devices signed in now.",
+        "operationId": "list_users",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/UserAccountOut"
+                  },
+                  "type": "array",
+                  "title": "Response List Users"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`signed_out`: no live session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeniedOut"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`role`: owners only; `csrf` or `cross_origin`: refused as a CSRF risk",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeniedOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Create User",
+        "description": "Create an account; 409 if the name is taken, or while there are no accounts (the terminal makes the first).",
+        "operationId": "create_user",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserAccountOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`signed_out`: no live session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeniedOut"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`role`: owners only; `csrf` or `cross_origin`: refused as a CSRF risk",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeniedOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Name taken, entity in use, a cycle, or a stored row this version cannot read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/users/{user_id}": {
+      "patch": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Update User",
+        "description": "Change a role, disable or enable, or reset the password; 409 when it would leave no enabled owner.",
+        "operationId": "update_user",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "User Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserAccountOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`signed_out`: no live session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeniedOut"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`role`: owners only; `csrf` or `cross_origin`: refused as a CSRF risk",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeniedOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Name taken, entity in use, a cycle, or a stored row this version cannot read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "users"
+        ],
+        "summary": "Delete User",
+        "description": "Delete an account and sign it out everywhere; 409 for the last enabled owner.",
+        "operationId": "delete_user",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "User Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "`signed_out`: no live session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeniedOut"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`role`: owners only; `csrf` or `cross_origin`: refused as a CSRF risk",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeniedOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Name taken, entity in use, a cycle, or a stored row this version cannot read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/ingredients": {
       "get": {
         "tags": [
@@ -540,7 +1013,7 @@
           "ingredient categories"
         ],
         "summary": "Delete Category",
-        "description": "Delete a category; 409 while ingredients or subcategories are in it.",
+        "description": "Delete a category; 409 while ingredients or subcategories are in it, unless `move_contents` moves them.",
         "operationId": "delete_category",
         "parameters": [
           {
@@ -551,6 +1024,37 @@
               "type": "string",
               "title": "Category Id"
             }
+          },
+          {
+            "name": "move_contents",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Move its ingredients and subcategories to `move_to` first, in the same transaction, instead of refusing while it has any",
+              "default": false,
+              "title": "Move Contents"
+            },
+            "description": "Move its ingredients and subcategories to `move_to` first, in the same transaction, instead of refusing while it has any"
+          },
+          {
+            "name": "move_to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "description": "A lowercase uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "With `move_contents`: the category they move to; leave it out to leave the ingredients uncategorised and make the subcategories top level. Not this category, nor one inside it (409)",
+              "title": "Move To"
+            },
+            "description": "With `move_contents`: the category they move to; leave it out to leave the ingredients uncategorised and make the subcategories top level. Not this category, nor one inside it (409)"
           }
         ],
         "responses": {
@@ -699,6 +1203,236 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TagOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tags/usage": {
+      "get": {
+        "tags": [
+          "recipes",
+          "tags"
+        ],
+        "summary": "List Tag Usage",
+        "description": "How many recipes and variants use each stored manual tag, in the order `GET /api/tags` lists them.",
+        "operationId": "list_tag_usage",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TagUsageOut"
+                  },
+                  "type": "array",
+                  "title": "Response List Tag Usage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tags/{tag_id}": {
+      "put": {
+        "tags": [
+          "recipes",
+          "tags"
+        ],
+        "summary": "Update Tag",
+        "description": "Rename a manual tag or change its kind, keeping its id; 409 if another tag has the name (merge them instead).\n\nEvery recipe and variant carrying it, and search, show the new name at once.",
+        "operationId": "update_tag",
+        "parameters": [
+          {
+            "name": "tag_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Tag Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TagIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Name taken, entity in use, a cycle, or a stored row this version cannot read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "recipes",
+          "tags"
+        ],
+        "summary": "Delete Tag",
+        "description": "Delete a manual tag, in use or not: it comes off every recipe, and out of every variant's patch.\n\n409 if a variant this version cannot read may use it. Ask first: `GET /api/tags/usage` says how many use it.",
+        "operationId": "delete_tag",
+        "parameters": [
+          {
+            "name": "tag_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Tag Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Name taken, entity in use, a cycle, or a stored row this version cannot read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/tags/{tag_id}/merge": {
+      "post": {
+        "tags": [
+          "recipes",
+          "tags"
+        ],
+        "summary": "Merge Tag",
+        "description": "Merge a manual tag into another: every recipe and variant using it uses `into` instead, and it is deleted.\n\nOne transaction. Returns the kept tag. 422 at `into` if it is this tag or no tag; 409 if a variant this version\ncannot read may use the tag.",
+        "operationId": "merge_tag",
+        "parameters": [
+          {
+            "name": "tag_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Tag Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TagMergeIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Name taken, entity in use, a cycle, or a stored row this version cannot read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
                 }
               }
             }
@@ -3368,7 +4102,7 @@
           "imports"
         ],
         "summary": "Create Import From Text",
-        "description": "Store typed or pasted text (at most 100 000 characters) as a new import's original. 422 if blank.",
+        "description": "Store typed or pasted text (at most 100 000 characters) as a new import's original, and draft it. 422 if blank.\n\nThe draft is read from the text's headings and ingredient lines (#173), every field marked unsure; with no\ningredient list in the text there is no draft, and `draft_problem` says so.",
         "operationId": "create_import_from_text",
         "requestBody": {
           "content": {
@@ -4516,6 +5250,17 @@
             "type": "string",
             "title": "Name"
           },
+          "category": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ShoppingCategoryView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The top-level category of its ingredient, which the list is grouped by; null when it has none"
+          },
           "required": {
             "$ref": "#/components/schemas/SourcedAmountsView"
           },
@@ -4536,6 +5281,7 @@
         "required": [
           "ingredient_id",
           "name",
+          "category",
           "required",
           "optional",
           "by_source"
@@ -4585,7 +5331,7 @@
             },
             "type": "array",
             "title": "Items",
-            "description": "Alphabetical by name"
+            "description": "Grouped by `category`: the groups by name, the uncategorised last; alphabetical by name inside each group"
           },
           "flagged": {
             "items": {
@@ -4613,6 +5359,25 @@
         ],
         "title": "CombinedShoppingListView",
         "description": "One shopping list for several recipes, each scaled on its own, its amounts in `units`."
+      },
+      "DeniedOut": {
+        "properties": {
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          },
+          "code": {
+            "type": "string",
+            "title": "Code"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail",
+          "code"
+        ],
+        "title": "DeniedOut",
+        "description": "A 401 or 403: why, and a code the web client acts on (`signed_out`: go to sign-in; `csrf`: refetch the token)."
       },
       "DerivedTagDefinitionOut": {
         "properties": {
@@ -7604,6 +8369,28 @@
         "title": "OffsiteStatusOut",
         "description": "How the off-site copy (restic) is doing. Never names the repository or the password file."
       },
+      "PasswordChangeIn": {
+        "properties": {
+          "current": {
+            "type": "string",
+            "maxLength": 1024,
+            "title": "Current"
+          },
+          "new": {
+            "type": "string",
+            "maxLength": 1024,
+            "title": "New"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "current",
+          "new"
+        ],
+        "title": "PasswordChangeIn",
+        "description": "The current password, and the new one: 12 to 256 characters, not the username."
+      },
       "PortionBody": {
         "properties": {
           "kind": {
@@ -9181,6 +9968,11 @@
             "title": "Measured Weight Text",
             "description": "The measured weight to show ('1.2 kg'); null if none"
           },
+          "targets_measured_weight": {
+            "type": "boolean",
+            "title": "Targets Measured Weight",
+            "description": "Whether a target weight (`yield_amount` in a weight `yield_unit`) is taken against `measured_weight_g`: it was weighed and its yield is not a weight, by the unit table with every alias. False when never weighed, or when its yield is a weight, which scales by the yield instead"
+          },
           "photo_url": {
             "anyOf": [
               {
@@ -9301,6 +10093,7 @@
           "servings_text",
           "measured_weight_g",
           "measured_weight_text",
+          "targets_measured_weight",
           "photo_url",
           "source",
           "notes",
@@ -9800,6 +10593,46 @@
         "title": "SearchHitOut",
         "description": "A base recipe (`variant_id` null) or one of its named variants that a search found."
       },
+      "SessionOut": {
+        "properties": {
+          "auth_required": {
+            "type": "boolean",
+            "title": "Auth Required",
+            "description": "False while no account exists: every route answers without a session"
+          },
+          "user": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The signed-in account; null when signed out, or no account exists"
+          },
+          "csrf_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Csrf Token",
+            "description": "Send it as X-CSRF-Token on every write; null when signed out"
+          }
+        },
+        "type": "object",
+        "required": [
+          "auth_required",
+          "user",
+          "csrf_token"
+        ],
+        "title": "SessionOut",
+        "description": "Whether sign-in is needed, and who is signed in on this device."
+      },
       "SetMeta": {
         "properties": {
           "op": {
@@ -9950,6 +10783,26 @@
         "title": "ShoppingAmountsView",
         "description": "What an ingredient comes to: totals (grams first, then millilitres when no density joins them) and the rest."
       },
+      "ShoppingCategoryView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "A lowercase uuid"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "ShoppingCategoryView",
+        "description": "The top-level ingredient category an item is grouped under."
+      },
       "ShoppingItemView": {
         "properties": {
           "ingredient_id": {
@@ -9960,6 +10813,17 @@
           "name": {
             "type": "string",
             "title": "Name"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ShoppingCategoryView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The top-level category of its ingredient, which the list is grouped by; null when it has none"
           },
           "required": {
             "$ref": "#/components/schemas/ShoppingAmountsView"
@@ -9973,6 +10837,7 @@
         "required": [
           "ingredient_id",
           "name",
+          "category",
           "required",
           "optional"
         ],
@@ -10043,13 +10908,30 @@
             "title": "Yield Text",
             "description": "What the scaled recipe makes ('2 cakes'); null if none"
           },
+          "measured_weight_g": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measured Weight G",
+            "description": "What the whole recipe weighs, scaled; null if not weighed. With it, a target weight (`yield_amount` in a weight `yield_unit`) scales through it when the yield is not a weight"
+          },
+          "targets_measured_weight": {
+            "type": "boolean",
+            "title": "Targets Measured Weight",
+            "description": "Whether a target weight (`yield_amount` in a weight `yield_unit`) is taken against `measured_weight_g`: it was weighed and its yield is not a weight, by the unit table with every alias. False when never weighed, or when its yield is a weight, which scales by the yield instead"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/ShoppingItemView"
             },
             "type": "array",
             "title": "Items",
-            "description": "Alphabetical by name"
+            "description": "Grouped by `category`: the groups by name, the uncategorised last; alphabetical by name inside each group"
           },
           "flagged": {
             "items": {
@@ -10077,6 +10959,8 @@
           "yield_quantity",
           "yield_unit",
           "yield_text",
+          "measured_weight_g",
+          "targets_measured_weight",
           "items",
           "flagged",
           "needs_review"
@@ -10234,6 +11118,23 @@
             ],
             "title": "Yield Text",
             "description": "What the scaled recipe makes ('24 cookies'); null if none"
+          },
+          "measured_weight_g": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measured Weight G",
+            "description": "What the whole recipe weighs, scaled; null if not weighed. With it, a target weight (`yield_amount` in a weight `yield_unit`) scales through it when the yield is not a weight"
+          },
+          "targets_measured_weight": {
+            "type": "boolean",
+            "title": "Targets Measured Weight",
+            "description": "Whether a target weight (`yield_amount` in a weight `yield_unit`) is taken against `measured_weight_g`: it was weighed and its yield is not a weight, by the unit table with every alias. False when never weighed, or when its yield is a weight, which scales by the yield instead"
           }
         },
         "type": "object",
@@ -10244,7 +11145,9 @@
           "factor",
           "yield_quantity",
           "yield_unit",
-          "yield_text"
+          "yield_text",
+          "measured_weight_g",
+          "targets_measured_weight"
         ],
         "title": "ShoppingSourceView",
         "description": "A chosen recipe as listed: what it is, and the scale it was listed at."
@@ -10390,6 +11293,28 @@
         ],
         "title": "ShoppingVariantRef",
         "description": "Which variant the list is for."
+      },
+      "SignInIn": {
+        "properties": {
+          "username": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Username"
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 1024,
+            "title": "Password"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "username",
+          "password"
+        ],
+        "title": "SignInIn",
+        "description": "A username and password."
       },
       "SourcedAmountsView": {
         "properties": {
@@ -11422,6 +12347,22 @@
         "title": "TagIn",
         "description": "A manual tag, found by name (compared by name key) or created if new."
       },
+      "TagMergeIn": {
+        "properties": {
+          "into": {
+            "type": "string",
+            "title": "Into",
+            "description": "The tag every use moves onto; not the merged tag itself"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "into"
+        ],
+        "title": "TagMergeIn",
+        "description": "The tag a merge keeps."
+      },
       "TagOut": {
         "properties": {
           "name": {
@@ -11453,6 +12394,33 @@
         ],
         "title": "TagOut",
         "description": "A stored manual tag."
+      },
+      "TagUsageOut": {
+        "properties": {
+          "tag_id": {
+            "type": "string",
+            "title": "Tag Id",
+            "description": "A lowercase uuid"
+          },
+          "recipes": {
+            "type": "integer",
+            "title": "Recipes",
+            "description": "Recipes that carry it themselves"
+          },
+          "variants": {
+            "type": "integer",
+            "title": "Variants",
+            "description": "Variants whose patch adds or removes it (one this version cannot read is left out)"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tag_id",
+          "recipes",
+          "variants"
+        ],
+        "title": "TagUsageOut",
+        "description": "How many recipes and variants use a manual tag, so a delete can say what it takes the tag off."
       },
       "TextImportIn": {
         "properties": {
@@ -11525,7 +12493,7 @@
           "label": {
             "type": "string",
             "title": "Label",
-            "description": "For a picker: \"cup (US)\", \"cup (UK)\", \"g\""
+            "description": "For a picker: \"cup (US)\", \"cup (UK)\", \"cup (IL)\", \"g\""
           },
           "system": {
             "anyOf": [
@@ -11534,7 +12502,8 @@
                 "enum": [
                   "metric",
                   "us",
-                  "uk"
+                  "uk",
+                  "il"
                 ]
               },
               {
@@ -11542,7 +12511,7 @@
               }
             ],
             "title": "System",
-            "description": "metric (g, kg, mg, ml, l, dl, cl); us or uk for a unit whose size differs between the two (cup, pint, quart, gallon, fl oz, tsp, tbsp); null for a unit both share (lb, oz) and for counted items (egg, stick)"
+            "description": "metric (g, kg, mg, ml, l, dl, cl); us or uk for a unit whose size differs between the two (cup, pint, quart, gallon, fl oz, tsp, tbsp); il for the Israeli cup (240 ml) and spoons (15 and 5 ml), named only by their Hebrew words; null for a unit US and UK share (lb, oz) and for counted items (egg, stick)"
           },
           "dimension": {
             "$ref": "#/components/schemas/Dimension"
@@ -11584,6 +12553,177 @@
         ],
         "title": "UrlImportIn",
         "description": "A web page to import."
+      },
+      "UserAccountOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "username": {
+            "type": "string",
+            "title": "Username"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "owner",
+              "reader"
+            ],
+            "title": "Role"
+          },
+          "disabled": {
+            "type": "boolean",
+            "title": "Disabled"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "sessions": {
+            "type": "integer",
+            "title": "Sessions",
+            "description": "Devices signed in now"
+          },
+          "last_seen_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Seen At",
+            "description": "When one of its sessions was last used (to the hour)"
+          },
+          "is_you": {
+            "type": "boolean",
+            "title": "Is You",
+            "description": "The account making this request"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "username",
+          "role",
+          "disabled",
+          "created_at",
+          "sessions",
+          "last_seen_at",
+          "is_you"
+        ],
+        "title": "UserAccountOut",
+        "description": "An account as its owner manages it. Never its password hash."
+      },
+      "UserChange": {
+        "properties": {
+          "role": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "owner",
+                  "reader"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
+          "disabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Disabled",
+            "description": "True signs the account out everywhere"
+          },
+          "password": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1024
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "UserChange",
+        "description": "What to change; at least one field. `password` resets it and signs the account out everywhere."
+      },
+      "UserCreate": {
+        "properties": {
+          "username": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Username"
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 1024,
+            "title": "Password"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "owner",
+              "reader"
+            ],
+            "title": "Role"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "username",
+          "password",
+          "role"
+        ],
+        "title": "UserCreate",
+        "description": "A new account: 12 to 256 characters of password, not the username."
+      },
+      "UserOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "username": {
+            "type": "string",
+            "title": "Username"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "owner",
+              "reader"
+            ],
+            "title": "Role"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "username",
+          "role"
+        ],
+        "title": "UserOut",
+        "description": "A signed-in account."
       },
       "ValidationError": {
         "properties": {
@@ -12162,6 +13302,11 @@
             "title": "Measured Weight Text",
             "description": "The measured weight to show ('1.2 kg'); null if none"
           },
+          "targets_measured_weight": {
+            "type": "boolean",
+            "title": "Targets Measured Weight",
+            "description": "Whether a target weight (`yield_amount` in a weight `yield_unit`) is taken against `measured_weight_g`: it was weighed and its yield is not a weight, by the unit table with every alias. False when never weighed, or when its yield is a weight, which scales by the yield instead"
+          },
           "photo_url": {
             "anyOf": [
               {
@@ -12293,6 +13438,7 @@
           "servings_text",
           "measured_weight_g",
           "measured_weight_text",
+          "targets_measured_weight",
           "photo_url",
           "source",
           "notes",

@@ -133,10 +133,11 @@ def test_a_url_import_follows_the_redirect_and_stores_the_page(client, data_dir)
     assert job['size_bytes'] == 120
     assert job['sha256'] == hashlib.sha256(PAGE).hexdigest()
     assert job['original_name'] is None
-    # The page has no schema.org Recipe data (#41): no draft, and why, for the cook to fill it in by hand.
+    # No schema.org Recipe data (#41), and no ingredient list in its text (#173): no draft, and why.
     assert job['draft'] is None and job['draft_raw'] is None
     assert job['draft_problem'] == (
-        'the page has no schema.org Recipe data to read; fill the recipe in by hand beside the original'
+        'the page has no schema.org Recipe data, and no ingredient list could be found in its text; '
+        'fill the recipe in by hand beside the original'
     )
     assert job['recipe_id'] is None
     assert job['duplicates'] == []
@@ -634,7 +635,11 @@ def test_a_failed_job_update_rolls_the_recipe_back(client, data_dir, monkeypatch
     original = imports_repo._mark_saved
 
     def lose_the_race(conn, job_id, recipe_id):
-        conn.execute("UPDATE import_job SET status = 'saved', recipe_id = ? WHERE id = ?", (recipe_id, job_id))
+        conn.execute(
+            "UPDATE import_job SET status = 'saved', recipe_id = ?, draft = NULL, draft_version = NULL, "
+            'draft_raw = NULL, draft_problem = NULL WHERE id = ?',
+            (recipe_id, job_id),
+        )
         return original(conn, job_id, recipe_id)
 
     monkeypatch.setattr(imports_repo, '_mark_saved', lose_the_race)

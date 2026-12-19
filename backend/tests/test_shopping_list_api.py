@@ -798,3 +798,32 @@ def test_a_count_with_no_weight_keeps_its_note_in_imperial(client, pantry):
     body = shopping(client, f'/api/recipes/{pantry["id"]}', factor=2, units='imperial')
     (lemon,) = item(body, 'Sample lemon')['required']['totals']
     assert (lemon['text'], lemon['weight_text'], lemon['note']) == ('2', None, 'missing_weight_per_item')
+
+
+def test_items_are_grouped_by_top_level_category_with_uncategorised_last(client):
+    # Invented: Dairy > Butter, and Baking. Butter's category is under Dairy, so it is in Dairy.
+    dairy = post(client, '/api/ingredient-categories', {'name': 'Sample dairy'})['id']
+    butter_cat = post(client, '/api/ingredient-categories', {'name': 'Sample butters', 'parent_id': dairy})['id']
+    baking = post(client, '/api/ingredient-categories', {'name': 'Sample baking'})['id']
+    butter = ingredient(client, 'Sample butter', category_id=butter_cat)
+    milk = ingredient(client, 'Sample milk', category_id=dairy)
+    flour = ingredient(client, 'Sample flour', category_id=baking)
+    zest = ingredient(client, 'Sample zest')  # no category
+    apricot = ingredient(client, 'Sample apricot')  # no category
+    lines = [{'ingredient_id': food, 'quantity': 10, 'unit': 'g'} for food in (zest, milk, butter, apricot, flour)]
+    recipe = post(client, '/api/recipes', {'title': 'Sample bake', 'lines': lines})
+    body = shopping(client, f'/api/recipes/{recipe["id"]}')
+    # Groups by name: Sample baking, then Sample dairy; uncategorised last; names in order inside each.
+    assert [(i['name'], i['category'] and i['category']['name']) for i in body['items']] == [
+        ('Sample flour', 'Sample baking'),
+        ('Sample butter', 'Sample dairy'),
+        ('Sample milk', 'Sample dairy'),
+        ('Sample apricot', None),
+        ('Sample zest', None),
+    ]
+    assert item(body, 'Sample butter')['category'] == {'id': dairy, 'name': 'Sample dairy'}
+
+    combined = client.post('/api/shopping-list', json={'recipes': [{'recipe_id': recipe['id']}]})
+    assert combined.status_code == 200, combined.text
+    assert [i['name'] for i in combined.json()['items']] == [i['name'] for i in body['items']]
+    assert combined.json()['items'][1]['category'] == {'id': dairy, 'name': 'Sample dairy'}

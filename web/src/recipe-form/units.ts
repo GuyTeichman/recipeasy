@@ -26,7 +26,7 @@ interface Group {
   units: UnitOut[];
 }
 
-/** Units grouped for the menu, with the US and UK measures apart so neither is picked by mistake. */
+/** Units grouped for the menu, with the US, UK and Israeli measures apart so none is picked by mistake. */
 export function groupUnits(units: readonly UnitOut[]): Group[] {
   const groups: Group[] = [
     { label: 'Weight', units: units.filter((u) => u.dimension === 'mass') },
@@ -36,6 +36,8 @@ export function groupUnits(units: readonly UnitOut[]): Group[] {
     },
     { label: 'US measures', units: units.filter((u) => u.system === 'us') },
     { label: 'UK (imperial) measures', units: units.filter((u) => u.system === 'uk') },
+    // The Israeli cup (240 ml) and spoons: what a Hebrew recipe's כוס, כף and כפית mean.
+    { label: 'Israeli measures', units: units.filter((u) => u.system === 'il') },
     { label: 'Count', units: units.filter((u) => u.dimension === 'count') },
   ];
   const shown = new Set(groups.flatMap((g) => g.units));

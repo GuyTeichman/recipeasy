@@ -93,7 +93,7 @@ describe('OfflineLock', () => {
   });
 
   // A recipe's own editors are not locked: offline they start a draft (#106).
-  it.each(['/ingredients/new', '/settings'])(
+  it.each(['/ingredients/new', '/settings', '/categories-and-tags'])(
     'locks the editor at %s while offline',
     async (path) => {
       stubFetch(200, []);

@@ -381,6 +381,99 @@ def test_delete_category_in_use_is_409_and_unused_is_204(client):
     assert client.get(f'/api/ingredient-categories/{empty["id"]}').status_code == 404
 
 
+def test_a_move_under_a_grandchild_is_refused_and_changes_nothing(client):
+    a = post_category(client, 'Level a')
+    b = post_category(client, 'Level b', parent_id=a['id'])
+    c = post_category(client, 'Level c', parent_id=b['id'])
+    response = client.put(f'/api/ingredient-categories/{a["id"]}', json={'name': 'Level a', 'parent_id': c['id']})
+    assert response.status_code == 409
+    assert client.get(f'/api/ingredient-categories/{a["id"]}').json()['parent_id'] is None
+
+
+@pytest.fixture
+def nested(client):
+    """Pantry > Tree nuts > Pistachios, with Walnut and Pecan in Tree nuts, and Baking apart; returns them by name."""
+    pantry = post_category(client, 'Test pantry')
+    nuts = post_category(client, 'Test tree nuts', parent_id=pantry['id'])
+    pistachios = post_category(client, 'Test pistachios', parent_id=nuts['id'])
+    baking = post_category(client, 'Test baking')
+    walnut = post_ingredient(client, name='Test walnut', category_id=nuts['id'])
+    pecan = post_ingredient(client, name='Test pecan', category_id=nuts['id'])
+    return {
+        'pantry': pantry,
+        'nuts': nuts,
+        'pistachios': pistachios,
+        'baking': baking,
+        'walnut': walnut,
+        'pecan': pecan,
+    }
+
+
+def category_of(client, ingredient):
+    return client.get(f'/api/ingredients/{ingredient["id"]}').json()['category_id']
+
+
+def parent_of(client, category):
+    return client.get(f'/api/ingredient-categories/{category["id"]}').json()['parent_id']
+
+
+def test_delete_moving_the_contents_to_another_category_moves_ingredients_and_children_there(client, nested):
+    n = nested
+    response = client.delete(
+        f'/api/ingredient-categories/{n["nuts"]["id"]}', params={'move_contents': True, 'move_to': n['baking']['id']}
+    )
+    assert response.status_code == 204, response.text
+    assert client.get(f'/api/ingredient-categories/{n["nuts"]["id"]}').status_code == 404
+    assert category_of(client, n['walnut']) == n['baking']['id']
+    assert category_of(client, n['pecan']) == n['baking']['id']
+    assert parent_of(client, n['pistachios']) == n['baking']['id']
+    assert parent_of(client, n['baking']) is None  # the target itself does not move
+
+
+def test_delete_moving_the_contents_to_none_leaves_ingredients_uncategorised_and_children_top_level(client, nested):
+    n = nested
+    response = client.delete(f'/api/ingredient-categories/{n["nuts"]["id"]}', params={'move_contents': True})
+    assert response.status_code == 204, response.text
+    assert category_of(client, n['walnut']) is None
+    assert category_of(client, n['pecan']) is None
+    assert parent_of(client, n['pistachios']) is None
+    # Their names and everything else are untouched.
+    assert client.get(f'/api/ingredients/{n["walnut"]["id"]}').json()['name'] == 'Test walnut'
+
+
+def test_delete_moving_the_contents_into_the_category_itself_or_below_it_is_refused(client, nested):
+    n = nested
+    for target in (n['nuts'], n['pistachios']):
+        response = client.delete(
+            f'/api/ingredient-categories/{n["nuts"]["id"]}', params={'move_contents': True, 'move_to': target['id']}
+        )
+        assert response.status_code == 409, response.text
+        assert response.json() == {
+            'detail': f"cannot move the contents of 'Test tree nuts' into {target['name']!r}, which is inside it"
+        }
+    assert category_of(client, n['walnut']) == n['nuts']['id']
+    assert parent_of(client, n['pistachios']) == n['nuts']['id']
+
+
+def test_delete_moving_the_contents_to_an_unknown_category_is_a_422_at_move_to(client, nested):
+    response = client.delete(
+        f'/api/ingredient-categories/{nested["nuts"]["id"]}',
+        params={'move_contents': True, 'move_to': str(uuid.uuid4())},
+    )
+    assert response.status_code == 422
+    assert [e['loc'] for e in response.json()['detail']] == [['query', 'move_to']]
+    assert category_of(client, nested['walnut']) == nested['nuts']['id']
+
+
+def test_move_to_without_move_contents_is_a_422(client, nested):
+    response = client.delete(
+        f'/api/ingredient-categories/{nested["nuts"]["id"]}', params={'move_to': nested['baking']['id']}
+    )
+    assert response.status_code == 422
+    assert [e['loc'] for e in response.json()['detail']] == [['query', 'move_to']]
+    assert client.get(f'/api/ingredient-categories/{nested["nuts"]["id"]}').status_code == 200
+
+
 def test_unknown_parent_is_422(client):
     response = client.post('/api/ingredient-categories', json={'name': 'Orphans', 'parent_id': str(uuid.uuid4())})
     assert response.status_code == 422

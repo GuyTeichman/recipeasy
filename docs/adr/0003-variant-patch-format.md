@@ -88,6 +88,10 @@ stored form is a compatibility contract that is hard to change once real variant
 - **Upgrades.** Code writes `FORMAT_VERSION`. A stored patch of an older version is upgraded on
   read by pure functions, one per version step (`UPGRADES[n]` takes version *n* to *n + 1*), each
   with its own tests. A version newer than the code knows is refused. Exports will carry the version.
+  *(Note, 2026-12-18: built in #49. Each exported variant carries its patch's `format_version` beside
+  its `operations`, as stored; an import upgrades an older patch as a variant save does, and keeps a
+  patch it cannot read as it was, marking its variant as needing review. See
+  [`docs/export-format.md`](../export-format.md).)*
 - **Applying** (`patch.apply`) is pure (no database access) and never raises. Some operations are
   not applied:
   - its target is gone: the base no longer has the line or step, or the tag or variant was deleted;

@@ -12,7 +12,10 @@ import type {
   ImportCountsOut,
   KitchenRegionSettingRegion,
 } from '../api/generated/recipeasy.schemas';
+import { AccountSettings } from '../auth/AccountSettings';
+import { useCanWrite, useSession } from '../auth/session';
 import { BackupSettings } from '../backup/BackupSettings';
+import { EditLink } from '../offline/OfflineParts';
 import { REGION_LABELS } from '../recipe/format';
 
 type Choice = NonNullable<KitchenRegionSettingRegion> | 'unset';
@@ -25,10 +28,48 @@ const CHOICES: { value: Choice; label: string; hint: string }[] = [
 
 /** App-wide settings: the kitchen region (the eggs the cook buys), export and import, and backups. */
 export function SettingsPage() {
+  // A reader (#47) sees their account only: the rest changes the library, or exports it.
+  const owner = useCanWrite();
   return (
     <>
       <h1>Settings</h1>
+      <AccountSettings />
+      {owner && <OwnerSettings />}
+    </>
+  );
+}
+
+function OwnerSettings() {
+  // With no accounts yet, the first owner is made on the server's terminal (deploy.md), never here.
+  const { authRequired } = useSession();
+  return (
+    <>
+      {authRequired && (
+        <section aria-labelledby="accounts-heading" className="settings-section">
+          <h2 id="accounts-heading">Accounts</h2>
+          <p className="muted">
+            Who can sign in, and whether they can change things: add accounts, reset a forgotten
+            password, sign someone out everywhere.
+          </p>
+          <p>
+            <EditLink to="/users" className="button-link">
+              Manage accounts
+            </EditLink>
+          </p>
+        </section>
+      )}
       <KitchenRegion />
+      <section aria-labelledby="catalogue-heading" className="settings-section">
+        <h2 id="catalogue-heading">Categories and tags</h2>
+        <p className="muted">
+          Rename, move, merge or delete ingredient categories and recipe tags.
+        </p>
+        <p>
+          <EditLink to="/categories-and-tags" className="button-link">
+            Manage categories and tags
+          </EditLink>
+        </p>
+      </section>
       <ExportImport />
       <BackupSettings />
     </>

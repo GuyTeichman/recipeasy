@@ -7,6 +7,7 @@ import type {
   SourcedAmountsView,
   Excluded,
   ShoppingAmountsView,
+  ShoppingCategoryView,
   ShoppingItemView,
   ShoppingListView,
   ShoppingPartView,
@@ -15,6 +16,48 @@ import type {
 } from '../api/generated/recipeasy.schemas';
 import { formatFactor, itemSizeLabel, NOTE_LABELS, REGION_LABELS } from '../recipe/format';
 import { variantTitle } from '../variant/changes';
+
+/** The items under one top-level category, or the uncategorised (`category` null). */
+export interface ItemGroup<T> {
+  category: ShoppingCategoryView | null;
+  items: T[];
+}
+
+/**
+ * The items in their groups (#178). The server sends them in group order (by category name, the
+ * uncategorised last, alphabetical inside each), so each run of one category is a group.
+ */
+export function groupItems<T extends { category: ShoppingCategoryView | null }>(
+  items: readonly T[],
+): ItemGroup<T>[] {
+  const groups: ItemGroup<T>[] = [];
+  for (const item of items) {
+    const last = groups.at(-1);
+    if (last !== undefined && last.category?.id === item.category?.id) last.items.push(item);
+    else groups.push({ category: item.category, items: [item] });
+  }
+  return groups;
+}
+
+/** A group's heading; the uncategorised are "Other". */
+export const groupLabel = (group: ItemGroup<unknown>): string => group.category?.name ?? 'Other';
+
+/**
+ * Item lines as plain text, each group under its heading and a blank line between groups; a list
+ * with no categories at all is one list, with no heading.
+ */
+function groupedText<T extends { category: ShoppingCategoryView | null }>(
+  items: readonly T[],
+  line: (item: T) => string,
+): string[] {
+  const groups = groupItems(items);
+  if (groups.every((group) => group.category === null)) return items.map((i) => `- ${line(i)}`);
+  return groups.flatMap((group, index) => [
+    ...(index > 0 ? [''] : []),
+    `${groupLabel(group)}:`,
+    ...group.items.map((i) => `- ${line(i)}`),
+  ]);
+}
 
 /** Why a line is listed beside a total instead of added to it, in a few words. */
 export const EXCLUDED_LABELS: Record<Excluded, string> = {
@@ -126,7 +169,7 @@ export function listText(list: ShoppingListView, title: string): string {
         `${needsReviewTitle(stale)} needs review: some of its changes no longer apply, so check the list.`,
     ),
     '',
-    ...list.items.map((i) => `- ${itemText(i)}`),
+    ...groupedText(list.items, itemText),
   ];
   if (list.flagged.length > 0) {
     lines.push('', 'Check:');
@@ -230,7 +273,7 @@ export function combinedListText(list: CombinedShoppingListView): string {
         `${needsReviewTitle(stale)} needs review: some of its changes no longer apply, so check the list.`,
     ),
     '',
-    ...list.items.map((item) => `- ${combinedItemText(item, list, labels)}`),
+    ...groupedText(list.items, (item) => combinedItemText(item, list, labels)),
   ];
   if (list.flagged.length > 0) {
     lines.push('', 'Check:');
