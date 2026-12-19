@@ -19,6 +19,7 @@ import { RecipeMatrixPage } from './pages/RecipeMatrixPage';
 import { RecipeViewPage } from './pages/RecipeViewPage';
 import { SearchPage } from './pages/SearchPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { UsersPage } from './pages/UsersPage';
 import { ShoppingListPage } from './pages/ShoppingListPage';
 import { EditVariantPage, NewVariantPage } from './pages/VariantEditPages';
 
@@ -72,6 +73,7 @@ export const routes: RouteObject[] = [
       { path: 'categories-and-tags', element: editor(<CategoriesTagsPage />) },
       { path: 'imports', element: editor(<ImportStartPage />) },
       { path: 'imports/:importId', element: editor(<ImportReviewPage />) },
+      { path: 'users', element: editor(<UsersPage />) },
       { path: 'drafts', element: owners(<DraftsPage />) },
       { path: 'drafts/:draftId', element: owners(<DraftEditPage />) },
       { path: 'drafts/:draftId/conflict', element: owners(<DraftConflictPage />) },

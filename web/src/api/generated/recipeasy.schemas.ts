@@ -2472,6 +2472,65 @@ export interface UrlImportIn {
   url: string;
 }
 
+export type UserAccountOutRole = (typeof UserAccountOutRole)[keyof typeof UserAccountOutRole];
+
+export const UserAccountOutRole = {
+  owner: 'owner',
+  reader: 'reader',
+} as const;
+
+/**
+ * An account as its owner manages it. Never its password hash.
+ */
+export interface UserAccountOut {
+  id: string;
+  username: string;
+  role: UserAccountOutRole;
+  disabled: boolean;
+  created_at: string;
+  /** Devices signed in now */
+  sessions: number;
+  /** When one of its sessions was last used (to the hour) */
+  last_seen_at: string | null;
+  /** The account making this request */
+  is_you: boolean;
+}
+
+export type UserChangeRole = (typeof UserChangeRole)[keyof typeof UserChangeRole] | null;
+
+export const UserChangeRole = {
+  owner: 'owner',
+  reader: 'reader',
+} as const;
+
+/**
+ * What to change; at least one field. `password` resets it and signs the account out everywhere.
+ */
+export interface UserChange {
+  role?: UserChangeRole;
+  /** True signs the account out everywhere */
+  disabled?: boolean | null;
+  password?: string | null;
+}
+
+export type UserCreateRole = (typeof UserCreateRole)[keyof typeof UserCreateRole];
+
+export const UserCreateRole = {
+  owner: 'owner',
+  reader: 'reader',
+} as const;
+
+/**
+ * A new account: 12 to 256 characters of password, not the username.
+ */
+export interface UserCreate {
+  /** @maxLength 200 */
+  username: string;
+  /** @maxLength 1024 */
+  password: string;
+  role: UserCreateRole;
+}
+
 /**
  * A new variant of the recipe.
  */
