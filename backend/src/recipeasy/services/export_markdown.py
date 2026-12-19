@@ -65,10 +65,13 @@ def markdown_files(conn: sqlite3.Connection) -> dict[str, str]:
     for row in rows:
         title = f'{titles[row["base_recipe_id"]]}: {row["name"]}'
         links[(row['base_recipe_id'], row['id'])] = (title, names[row['id']] if row['id'] in pages else None)
-    densities = {row[0]: row[1] for row in conn.execute('SELECT id, density_g_per_ml FROM ingredient')}
+    densities: dict[str, float | None] = {}
+    plurals: dict[str, str | None] = {}
+    for row in conn.execute('SELECT id, density_g_per_ml, plural_name FROM ingredient'):
+        densities[row[0]], plurals[row[0]] = row[1], row[2]
 
     files = {
-        f'{FOLDER}/{names[page_id]}': recipe_markdown(page, links=links, densities=densities)
+        f'{FOLDER}/{names[page_id]}': recipe_markdown(page, links=links, densities=densities, plurals=plurals)
         for page_id, page in pages.items()
     }
     entries = [
