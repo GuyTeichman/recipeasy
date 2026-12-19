@@ -27,6 +27,7 @@ import {
   CopyStatus,
   NeedsReviewAlert,
   ShoppingAmounts,
+  ShoppingItems,
   UnitsControl,
 } from '../shopping/parts';
 import { useCopy } from '../shopping/useCopy';
@@ -477,17 +478,12 @@ function ListBody({ list, labels }: { list: CombinedShoppingListView; labels: st
       {list.items.length === 0 && list.flagged.length === 0 ? (
         <p className="muted">Nothing to buy: these recipes have no ingredients.</p>
       ) : list.items.length === 0 ? null : (
-        <ul className="shopping-items">
-          {list.items.map((item) => (
-            <CombinedItem
-              key={item.ingredient_id}
-              item={item}
-              list={list}
-              labels={names}
-              several={several}
-            />
-          ))}
-        </ul>
+        <ShoppingItems
+          items={list.items}
+          render={(item) => (
+            <CombinedItem item={item} list={list} labels={names} several={several} />
+          )}
+        />
       )}
     </>
   );
@@ -512,7 +508,7 @@ function CombinedItem({
   const hasRequired = item.required.totals.length > 0 || item.required.others.length > 0;
   const hasOptional = item.optional.totals.length > 0 || item.optional.others.length > 0;
   return (
-    <li className="shopping-item">
+    <>
       <span className="shopping-name">{item.name}</span>
       {hasRequired && (
         <ShoppingAmounts amounts={item.required} where={where} shares={shares('required')} />
@@ -525,6 +521,6 @@ function CombinedItem({
           shares={shares('optional')}
         />
       )}
-    </li>
+    </>
   );
 }

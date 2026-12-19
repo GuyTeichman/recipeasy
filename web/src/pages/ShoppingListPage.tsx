@@ -12,6 +12,7 @@ import {
   CopyStatus,
   NeedsReviewAlert,
   ShoppingAmounts,
+  ShoppingItems,
   UnitsControl,
 } from '../shopping/parts';
 import { useCopy } from '../shopping/useCopy';
@@ -114,11 +115,7 @@ export function ShoppingListPage() {
       {list.items.length === 0 && list.flagged.length === 0 ? (
         <p className="muted">Nothing to buy: this recipe has no ingredients.</p>
       ) : list.items.length === 0 ? null : (
-        <ul className="shopping-items">
-          {list.items.map((item) => (
-            <Item key={item.ingredient_id} item={item} />
-          ))}
-        </ul>
+        <ShoppingItems items={list.items} render={(item) => <Item item={item} />} />
       )}
     </article>
   );
@@ -157,10 +154,10 @@ function Item({ item }: { item: ShoppingItemView }) {
   const hasRequired = item.required.totals.length > 0 || item.required.others.length > 0;
   const hasOptional = item.optional.totals.length > 0 || item.optional.others.length > 0;
   return (
-    <li className="shopping-item">
+    <>
       <span className="shopping-name">{item.name}</span>
       {hasRequired && <ShoppingAmounts amounts={item.required} />}
       {hasOptional && <ShoppingAmounts amounts={item.optional} optional />}
-    </li>
+    </>
   );
 }

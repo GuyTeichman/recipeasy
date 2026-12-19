@@ -55,6 +55,7 @@ export function cakeList(): ShoppingListView {
       {
         ingredient_id: 'egg',
         name: 'Egg',
+        category: null,
         required: {
           totals: [total({ text: '6', item_size: 'l', weight_text: '300 g', has_range: true })],
           others: [],
@@ -64,12 +65,14 @@ export function cakeList(): ShoppingListView {
       {
         ingredient_id: 'butter',
         name: 'Sample butter',
+        category: null,
         required: { totals: [total({ text: '563 g' })], others: [] },
         optional: NONE,
       },
       {
         ingredient_id: 'nuts',
         name: 'Sample hazelnuts',
+        category: null,
         required: { totals: [total({ text: '40 g' })], others: [] },
         optional: {
           totals: [total({ text: '100 g' })],
@@ -85,6 +88,7 @@ export function cakeList(): ShoppingListView {
       {
         ingredient_id: 'lemon',
         name: 'Sample lemon',
+        category: null,
         required: {
           totals: [total({ text: '2', item_size: 'each', note: 'missing_weight_per_item' })],
           others: [],
@@ -94,6 +98,7 @@ export function cakeList(): ShoppingListView {
       {
         ingredient_id: 'milk',
         name: 'Sample milk',
+        category: null,
         required: {
           totals: [total({ text: '100 g' }), total({ text: '3 tbsp', note: 'missing_density' })],
           others: [],
@@ -103,6 +108,7 @@ export function cakeList(): ShoppingListView {
       {
         ingredient_id: 'salt',
         name: 'Sample salt',
+        category: null,
         required: {
           totals: [
             total({ text: '2 pinches', not_scaled: true }),
@@ -121,6 +127,7 @@ export function cakeList(): ShoppingListView {
       {
         ingredient_id: 'vanilla',
         name: 'Sample vanilla',
+        category: null,
         required: {
           totals: [],
           others: [
@@ -175,6 +182,7 @@ export function combinedList(): CombinedShoppingListView {
       {
         ingredient_id: 'butter',
         name: 'Sample butter',
+        category: null,
         required: { totals: [total({ text: '475 g' })], others: [] },
         optional: { totals: [], others: [] },
         by_source: [
@@ -185,6 +193,7 @@ export function combinedList(): CombinedShoppingListView {
       {
         ingredient_id: 'tomatoes',
         name: 'Sample tomatoes',
+        category: null,
         required: {
           // The tart's "2 cans" is in a free-text unit: summed by its unit, beside the grams.
           totals: [total({ text: '400 g' }), total({ text: '2 cans' })],
@@ -208,6 +217,7 @@ export function combinedList(): CombinedShoppingListView {
       {
         ingredient_id: 'nuts',
         name: 'Sample hazelnuts',
+        category: null,
         required: { totals: [], others: [] },
         optional: { totals: [total({ text: '50 g' })], others: [] },
         by_source: [{ source: 2, required: [], optional: [total({ text: '50 g' })] }],
@@ -216,6 +226,7 @@ export function combinedList(): CombinedShoppingListView {
         // 3 lemons in the cake + 4½ in the tart, with no weight per item: a count, as is each share.
         ingredient_id: 'lemon',
         name: 'Sample lemon',
+        category: null,
         required: { totals: [total({ text: '7½', item_size: 'each' })], others: [] },
         optional: { totals: [], others: [] },
         by_source: [
@@ -226,6 +237,7 @@ export function combinedList(): CombinedShoppingListView {
       {
         ingredient_id: 'salt',
         name: 'Sample salt',
+        category: null,
         required: { totals: [total({ text: '2 pinches', not_scaled: true })], others: [] },
         optional: { totals: [], others: [] },
         by_source: [

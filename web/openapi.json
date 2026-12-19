@@ -4777,6 +4777,17 @@
             "type": "string",
             "title": "Name"
           },
+          "category": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ShoppingCategoryView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The top-level category of its ingredient, which the list is grouped by; null when it has none"
+          },
           "required": {
             "$ref": "#/components/schemas/SourcedAmountsView"
           },
@@ -4797,6 +4808,7 @@
         "required": [
           "ingredient_id",
           "name",
+          "category",
           "required",
           "optional",
           "by_source"
@@ -4846,7 +4858,7 @@
             },
             "type": "array",
             "title": "Items",
-            "description": "Alphabetical by name"
+            "description": "Grouped by `category`: the groups by name, the uncategorised last; alphabetical by name inside each group"
           },
           "flagged": {
             "items": {
@@ -10217,6 +10229,26 @@
         "title": "ShoppingAmountsView",
         "description": "What an ingredient comes to: totals (grams first, then millilitres when no density joins them) and the rest."
       },
+      "ShoppingCategoryView": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "A lowercase uuid"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "ShoppingCategoryView",
+        "description": "The top-level ingredient category an item is grouped under."
+      },
       "ShoppingItemView": {
         "properties": {
           "ingredient_id": {
@@ -10227,6 +10259,17 @@
           "name": {
             "type": "string",
             "title": "Name"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ShoppingCategoryView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The top-level category of its ingredient, which the list is grouped by; null when it has none"
           },
           "required": {
             "$ref": "#/components/schemas/ShoppingAmountsView"
@@ -10240,6 +10283,7 @@
         "required": [
           "ingredient_id",
           "name",
+          "category",
           "required",
           "optional"
         ],
@@ -10333,7 +10377,7 @@
             },
             "type": "array",
             "title": "Items",
-            "description": "Alphabetical by name"
+            "description": "Grouped by `category`: the groups by name, the uncategorised last; alphabetical by name inside each group"
           },
           "flagged": {
             "items": {

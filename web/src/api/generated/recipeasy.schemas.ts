@@ -281,6 +281,15 @@ export interface ChosenRecipe {
 }
 
 /**
+ * The top-level ingredient category an item is grouped under.
+ */
+export interface ShoppingCategoryView {
+  /** A lowercase uuid */
+  id: string;
+  name: string;
+}
+
+/**
  * For a count of one size: that size; null otherwise
  */
 export type ShoppingTotalViewItemSize =
@@ -436,6 +445,8 @@ export interface CombinedShoppingItemView {
   /** A lowercase uuid */
   ingredient_id: string;
   name: string;
+  /** The top-level category of its ingredient, which the list is grouped by; null when it has none */
+  category: ShoppingCategoryView | null;
   required: SourcedAmountsView;
   /** Optional lines, and every line under an optional sub-recipe: summed apart, never in `required` */
   optional: SourcedAmountsView;
@@ -548,7 +559,7 @@ export interface CombinedShoppingListView {
   units: DisplayPreference;
   /** The chosen recipes, in the order asked for */
   sources: ShoppingSourceView[];
-  /** Alphabetical by name */
+  /** Grouped by `category`: the groups by name, the uncategorised last; alphabetical by name inside each group */
   items: CombinedShoppingItemView[];
   flagged: SourcedFlagView[];
   /** Every variant in any chosen tree with stale operations, each once, worked out live: those operations are skipped, so the list may not be what the cook meant */
@@ -2246,6 +2257,8 @@ export interface ShoppingItemView {
   /** A lowercase uuid */
   ingredient_id: string;
   name: string;
+  /** The top-level category of its ingredient, which the list is grouped by; null when it has none */
+  category: ShoppingCategoryView | null;
   required: ShoppingAmountsView;
   /** Optional lines, and every line under an optional sub-recipe: summed apart, never in `required` */
   optional: ShoppingAmountsView;
@@ -2271,7 +2284,7 @@ export interface ShoppingListView {
   measured_weight_g: number | null;
   /** Whether a target weight (`yield_amount` in a weight `yield_unit`) is taken against `measured_weight_g`: it was weighed and its yield is not a weight, by the unit table with every alias. False when never weighed, or when its yield is a weight, which scales by the yield instead */
   targets_measured_weight: boolean;
-  /** Alphabetical by name */
+  /** Grouped by `category`: the groups by name, the uncategorised last; alphabetical by name inside each group */
   items: ShoppingItemView[];
   flagged: FlaggedSubRecipeView[];
   /** Every variant in the tree, the one listed included, with stale operations, worked out live: those operations are skipped, so the list may not be what the cook meant */

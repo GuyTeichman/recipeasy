@@ -4,6 +4,7 @@ import { cakeList, combinedList, part, source, total } from './fixtures';
 import {
   assumedText,
   combinedListText,
+  groupItems,
   itemText,
   listText,
   partText,
@@ -150,6 +151,7 @@ describe('itemText', () => {
     const eggs: ShoppingItemView = {
       ingredient_id: 'egg',
       name: 'Egg',
+      category: null,
       required: {
         totals: [
           total({
@@ -217,6 +219,79 @@ describe('listText', () => {
     const text = listText({ ...cakeList(), factor: 1, flagged: [] }, 'Sample layer cake');
     expect(text.split('\n')[0]).toBe('Shopping list: Sample layer cake');
     expect(text).not.toContain('Check:');
+  });
+});
+
+describe('grouped by category (#178)', () => {
+  const DAIRY = { id: 'c-dairy', name: 'Dairy' };
+  const BAKING = { id: 'c-baking', name: 'Baking' };
+  // The server sends the items in group order: Baking, Dairy, then the uncategorised.
+  const grouped = () => {
+    const list = cakeList();
+    const named = (name: string) => list.items.find((i) => i.name === name)!;
+    return {
+      ...list,
+      flagged: [],
+      items: [
+        { ...named('Sample hazelnuts'), category: BAKING },
+        { ...named('Sample butter'), category: DAIRY },
+        { ...named('Sample milk'), category: DAIRY },
+        named('Egg'),
+        named('Sample salt'),
+      ],
+    };
+  };
+
+  it('groups consecutive items of one category, the uncategorised as one group', () => {
+    const groups = groupItems(grouped().items);
+    expect(groups.map((g) => [g.category?.name ?? null, g.items.map((i) => i.name)])).toEqual([
+      ['Baking', ['Sample hazelnuts']],
+      ['Dairy', ['Sample butter', 'Sample milk']],
+      [null, ['Egg', 'Sample salt']],
+    ]);
+    expect(groupItems([])).toEqual([]);
+  });
+
+  it('copies each group under its category, the uncategorised under Other', () => {
+    expect(listText({ ...grouped(), factor: 1 }, 'Sample layer cake').split('\n')).toEqual([
+      'Shopping list: Sample layer cake',
+      '',
+      'Baking:',
+      '- Sample hazelnuts: 40 g; optional: 100 g + 150 g (Sample praline: as written: how much of its recipe is needed is unknown)',
+      '',
+      'Dairy:',
+      '- Sample butter: 563 g',
+      '- Sample milk: 100 g + 3 tbsp (No density recorded: shown as entered)',
+      '',
+      'Other:',
+      '- Egg: up to 6 large (300 g)',
+      '- Sample salt: 2 pinches (not scaled) + 1 dash (not scaled) + to taste (Sample tart: no amount given)',
+    ]);
+  });
+
+  it('copies a list with no categories at all as one list, with no heading', () => {
+    const text = listText({ ...cakeList(), factor: 1, flagged: [] }, 'Sample layer cake');
+    expect(text).not.toContain('Other:');
+  });
+
+  it('groups a list across several recipes the same way', () => {
+    const list = combinedList();
+    const items = list.items.map((item) =>
+      item.name === 'Sample lemon' ? { ...item, category: { id: 'c-fruit', name: 'Fruit' } } : item,
+    );
+    // The server would put Fruit first; sent so, the text follows it.
+    const lemon = items.find((i) => i.name === 'Sample lemon')!;
+    const text = combinedListText({
+      ...list,
+      flagged: [],
+      items: [lemon, ...items.filter((i) => i !== lemon)],
+    });
+    expect(text.split('\n').slice(2, 6)).toEqual([
+      'Fruit:',
+      '- Sample lemon: 7½ (Sample cake 3, Sample tart 4½)',
+      '',
+      'Other:',
+    ]);
   });
 });
 

@@ -1,20 +1,58 @@
+import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import {
   DisplayPreference,
   type NeedsReviewView,
   type ShoppingAmountsView,
+  type ShoppingCategoryView,
   type SourcedAmountsView,
 } from '../api/generated/recipeasy.schemas';
 import { NOTE_LABELS, UNIT_LABELS } from '../recipe/format';
 import {
   assumedText,
   excludedLabel,
+  groupItems,
+  groupLabel,
   needsReviewTitle,
   partText,
   totalText,
   untranslatedText,
 } from './format';
 import type { CopyState } from './useCopy';
+
+/**
+ * The list's items, each top-level category a section under its heading, the uncategorised last
+ * under "Other" (#178); with no categories at all, one plain list. Printing shows the same.
+ */
+export function ShoppingItems<
+  T extends { ingredient_id: string; category: ShoppingCategoryView | null },
+>({ items, render }: { items: readonly T[]; render: (item: T) => ReactNode }) {
+  const groups = groupItems(items);
+  const list = (of: readonly T[]) => (
+    <ul className="shopping-items">
+      {of.map((item) => (
+        <li key={item.ingredient_id} className="shopping-item">
+          {render(item)}
+        </li>
+      ))}
+    </ul>
+  );
+  if (groups.every((group) => group.category === null)) return list(items);
+  return (
+    <>
+      {groups.map((group) => (
+        <section
+          key={group.category?.id ?? ''}
+          className="shopping-group"
+          aria-label={groupLabel(group)}
+        >
+          <h2 className="shopping-group-heading">{groupLabel(group)}</h2>
+          {list(group.items)}
+        </section>
+      ))}
+    </>
+  );
+}
 
 // The pieces both shopping lists share: one recipe's (/recipes/:id/shopping-list) and several's (/shopping-list).
 

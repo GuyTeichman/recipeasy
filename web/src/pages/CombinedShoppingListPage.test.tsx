@@ -127,6 +127,19 @@ describe('shopping list across several recipes', () => {
     expect(loadChosen()).toHaveLength(3);
   });
 
+  it('groups the items under their category headings (#178)', async () => {
+    const shown = list();
+    const fruit = { id: 'c-fruit', name: 'Fruit' };
+    const lemon = { ...shown.items.find((i) => i.name === 'Sample lemon')!, category: fruit };
+    const rest = shown.items.filter((i) => i.name !== 'Sample lemon');
+    api(() => [200, { ...shown, items: [lemon, ...rest] }]);
+    renderApp(THREE);
+
+    const group = await screen.findByRole('region', { name: 'Fruit' });
+    expect(within(group).getAllByRole('listitem')[0]).toHaveTextContent(/^Sample lemon7½/);
+    expect(screen.getByRole('region', { name: 'Other' })).toHaveTextContent('Sample butter');
+  });
+
   it('reopens the remembered list from the header link', async () => {
     saveChosen([{ recipeId: TART, variantId: null, scale: null }]);
     const calls = api();
