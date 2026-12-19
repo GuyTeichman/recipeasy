@@ -22,7 +22,7 @@ the stored name.
 
 import unicodedata
 
-__all__ = ['IRREGULAR_PLURALS', 'counted_name', 'fold_unit', 'line_name', 'plural', 'singulars']
+__all__ = ['IRREGULAR_PLURALS', 'counted_name', 'fold_unit', 'hebrew_singulars', 'line_name', 'plural', 'singulars']
 
 IRREGULAR_PLURALS: dict[str, str] = {
     'leaf': 'leaves',
@@ -68,6 +68,31 @@ def singulars(word: str) -> list[str]:
     if word.endswith('ves'):
         forms.append(word[:-3] + 'f')  # leaves, halves, loaves
     return forms
+
+
+# Hebrew letters that take another shape at the end of a word: what is left of לימונים is לימונ, read as לימון.
+_FINAL_FORMS = {'כ': 'ך', 'מ': 'ם', 'נ': 'ן', 'פ': 'ף', 'צ': 'ץ'}
+# Irregular plurals the regular rules would read as another kitchen word: פירות (fruit, of פרי) is not פירה
+# (mashed potatoes). Matches by the rules are only medium anyway, for the cook to check; these are never made.
+_NOT_FOLDED = frozenset({'פירות'})
+
+
+def hebrew_singulars(word: str) -> list[str]:
+    """The singular a regular Hebrew plural `word` may have, for matching only (#179); none if it is not one.
+
+    Two regular endings: ים comes off (תפוחים: תפוח), the last letter left taking its final form (לימונים:
+    לימון); ות becomes ה (עגבניות: עגבניה). Conservative: only a word of Hebrew letters alone, of four letters
+    or more, so the ending is never most of the word (מים is water, and תות, a strawberry, is not the plural
+    of תה, tea). An irregular plural (ביצים, of ביצה) needs a stored plural or alias. Never used for display.
+    """
+    if len(word) < 4 or word in _NOT_FOLDED or not all('א' <= ch <= 'ת' for ch in word):
+        return []
+    stem = word[:-2]
+    if word.endswith('ים'):
+        return [stem[:-1] + _FINAL_FORMS.get(stem[-1], stem[-1])]
+    if word.endswith('ות'):
+        return [stem + 'ה']
+    return []
 
 
 def fold_unit(unit: str) -> str:

@@ -7,6 +7,7 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Ingredient matching and step suggestions read regular Hebrew plurals (#179). "תפוחים" finds תפוח, "לימונים" finds לימון, and "עגבניות" finds עגבניה, with no stored alias, and the other way round, at medium confidence for the cook to check. It's conservative: words of three letters or fewer are never folded (so "תות" never becomes "תה"), "פירות" is never read as "פירה", and other irregular plurals still need a stored plural or alias. A word that one ingredient names and another folds to matches neither; both are offered instead. Display is unchanged.
 - In an import's review, picking a different ingredient for a line than the one it matched (or picking one when nothing matched) offers "Remember '<line name>' as <ingredient>" (#177). It is unticked by default. When ticked, the name is saved as an alias of that ingredient along with the recipe, so later imports match it. It is taken back if the recipe itself is not saved, and a tick doesn't carry over to another ingredient picked for the line. A name that is already another ingredient's name, alias or plural is refused: the server's reason shows beside the line, and the recipe is not saved until you untick it.
 - Project scaffold: FastAPI backend with a health endpoint, CI, secret scanning.
 - Settings read `.env` and resolve the data dir from the repo root, whatever the working directory.
