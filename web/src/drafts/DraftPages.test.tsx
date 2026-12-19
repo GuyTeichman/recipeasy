@@ -1,12 +1,20 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { RecipeOut } from '../api/generated/recipeasy.schemas';
 import { reportReachable } from '../offline/connection';
 import { draftFromRecipe, emptyDraft } from '../recipe-form/draft';
 import { fakeApi, type Routes } from '../test/fakeApi';
 import { renderApp } from '../test/render';
 import { UNITS } from '../test/units';
-import { freshDraft, getDraft, listDrafts, type LocalDraft, putDraft } from './store';
+import {
+  freshDraft,
+  getDraft,
+  listDraftPhotos,
+  listDrafts,
+  type LocalDraft,
+  putDraft,
+  putDraftPhoto,
+} from './store';
 
 /** An invented recipe as the server stores it. */
 function soda(revision = 3, overrides: Partial<RecipeOut> = {}): RecipeOut {
@@ -364,5 +372,73 @@ describe('never losing what was typed', () => {
     });
     await waitFor(async () => expect((await getDraft(ID))?.state).toBe('unsent'));
     expect((await getDraft(ID))?.problem).toBeNull();
+  });
+});
+
+describe('photos in a draft', () => {
+  const jpeg = (size = 4) => new File([new Uint8Array(size)], 'scone.jpg', { type: 'image/jpeg' });
+
+  it('keeps a step photo on the device, and refuses one over 10 MiB', async () => {
+    api();
+    reportReachable(false);
+    await stored({ form: draftFromRecipe(soda(1, { steps: [] })) });
+    // jsdom makes no object URLs: stand in for the two calls, and take them away after.
+    const had = { create: URL.createObjectURL, revoke: URL.revokeObjectURL };
+    URL.createObjectURL = () => 'blob:draft-photo';
+    URL.revokeObjectURL = () => undefined;
+    onTestFinished(() => {
+      URL.createObjectURL = had.create;
+      URL.revokeObjectURL = had.revoke;
+    });
+    renderApp(`/drafts/${ID}`);
+    fireEvent.click(await screen.findByRole('button', { name: 'Add step' }));
+    const step = await screen.findByRole('group', { name: 'Photos for step 1' });
+
+    fireEvent.change(within(step).getByLabelText('Add a photo to step 1'), {
+      target: { files: [jpeg()] },
+    });
+    await waitFor(async () => expect(await listDraftPhotos(ID)).toHaveLength(1));
+    expect(await within(step).findByRole('img', { name: 'Photo 1 of step 1' })).toBeVisible();
+
+    fireEvent.change(within(step).getByLabelText('Add a photo to step 1'), {
+      target: { files: [jpeg(10 * 1024 * 1024 + 1)] },
+    });
+    expect(await within(step).findByRole('alert')).toHaveTextContent('over 10 MiB');
+    expect(await listDraftPhotos(ID)).toHaveLength(1);
+  });
+
+  it('lists a saved draft’s refused photo with why, and forgets it once asked', async () => {
+    api();
+    await stored({
+      form: { ...emptyDraft(), title: 'Oat biscuits' },
+      state: 'photos_pending',
+      saved: { recipeId: ID, title: 'Oat biscuits', revision: 2, stepIds: {} },
+    });
+    await putDraftPhoto({
+      id: 'ph-1',
+      draftId: ID,
+      target: { kind: 'recipe' },
+      position: 0,
+      caption: null,
+      bytes: new Uint8Array([1]).buffer,
+      type: 'image/jpeg',
+      problem: 'Could not upload the photo: the file is too large.',
+    });
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    renderApp('/drafts');
+    const item = (await screen.findByRole('link', { name: 'Oat biscuits' })).closest('li')!;
+    expect(item).toHaveAttribute('class', expect.stringContaining('photos_pending'));
+    expect(item).toHaveTextContent('Saved to the server.');
+    // The photos are read after the draft.
+    await within(item).findByRole('button', {
+      name: 'Try the refused photos of Oat biscuits again',
+    });
+    expect(item).toHaveTextContent(
+      'The recipe photo: Could not upload the photo: the file is too large.',
+    );
+    fireEvent.click(
+      within(item).getByRole('button', { name: 'Forget the photos of Oat biscuits' }),
+    );
+    await waitFor(async () => expect(await getDraft(ID)).toBeUndefined());
   });
 });

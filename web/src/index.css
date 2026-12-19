@@ -2725,3 +2725,23 @@ h3 {
   gap: 0.5rem;
   margin-top: 0.5rem;
 }
+
+/* A photo kept in a draft, shown from the device until it is uploaded. */
+.draft-thumbnail {
+  display: block;
+  max-width: 100%;
+  max-height: 16rem;
+  border-radius: 0.5rem;
+  object-fit: cover;
+}
+
+.step-photo-edit .draft-thumbnail {
+  width: 6rem;
+  height: 6rem;
+}
+
+.draft-photo-problems {
+  margin: 0.25rem 0;
+  padding-left: 1.25rem;
+  color: var(--flag-ink);
+}

@@ -4,13 +4,16 @@ import type { RecipeOut } from '../api/generated/recipeasy.schemas';
 import type { FieldChange } from '../recipe-form/conflict';
 import { draftFromRecipe, emptyDraft, type RecipeDraft, toRequest } from '../recipe-form/draft';
 import {
+  type DraftPhoto,
   draftOfRecipe,
   freshDraft,
+  listDraftPhotos,
   listDrafts,
   type LocalDraft,
   newDraftId,
   putDraft,
   useDraftsVersion,
+  usePhotosVersion,
 } from './store';
 
 /** Store a new recipe's draft, blank or as typed so far; returns its id. */
@@ -85,6 +88,23 @@ export function onTopOf(draft: LocalDraft, current: RecipeOut, yours: FieldChang
     problem: null,
     updatedAt: new Date().toISOString(),
   };
+}
+
+/** A draft's photos, kept current; undefined while first read (or if they cannot be read). */
+export function useDraftPhotos(draftId: string): DraftPhoto[] | undefined {
+  const version = usePhotosVersion();
+  const [photos, setPhotos] = useState<{ version: number; list: DraftPhoto[] }>();
+  useEffect(() => {
+    let current = true;
+    listDraftPhotos(draftId).then(
+      (list) => current && setPhotos({ version, list }),
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, [draftId, version]);
+  return photos?.list;
 }
 
 /**

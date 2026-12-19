@@ -13,10 +13,25 @@ import { RecipeForm } from '../recipe-form/RecipeForm';
 import { useCatalogue } from '../recipe-form/useCatalogue';
 import { editorOpened } from '../offline/update';
 import { SubRecipeVariantSelect } from '../variant/SubRecipeVariantSelect';
-import { isBlank } from './start';
-import { deleteDraft, DRAFT_FORMAT, getDraft, type LocalDraft, putDraft } from './store';
+import { DraftRecipePhoto, DraftStepPhotos } from './DraftPhotos';
+import { isBlank, useDraftPhotos } from './start';
+import {
+  deleteDraft,
+  deleteDraftPhoto,
+  DRAFT_FORMAT,
+  type DraftPhoto,
+  getDraft,
+  type LocalDraft,
+  putDraft,
+} from './store';
 
 const NO_UNITS: UnitOut[] = [];
+const NO_PHOTOS: DraftPhoto[] = [];
+
+const removeStepQuestion = (stepNumber: number, photos: number) =>
+  `Remove step ${stepNumber}? ${
+    photos === 1 ? 'Its photo is' : `Its ${photos} photos are`
+  } deleted from this device with it.`;
 /** How long typing pauses before the draft is written to the device. */
 export const DRAFT_SAVE_DELAY_MS = 500;
 
@@ -74,6 +89,19 @@ export function DraftEditPage() {
       </>
     );
   }
+  if (found.state === 'photos_pending' && found.saved !== undefined) {
+    // The recipe is on the server now: it is edited there, and only its photos wait here.
+    return (
+      <>
+        <h1>{found.saved.title}</h1>
+        <p>
+          Saved to the server; some of its photos are still on this device.{' '}
+          <Link to={`/recipes/${found.saved.recipeId}`}>Open the recipe</Link> ·{' '}
+          <Link to="/drafts">All drafts</Link>
+        </p>
+      </>
+    );
+  }
   return <DraftEditor key={found.id} draft={found} />;
 }
 
@@ -82,8 +110,10 @@ function DraftEditor({ draft }: { draft: LocalDraft }) {
   const units = useListUnits({ query: { staleTime: Infinity } });
   const catalogue = useCatalogue(draft.recipeId ?? undefined);
   const initialErrors = useMemo(() => refusedErrors(draft), [draft]);
+  const photos = useDraftPhotos(draft.id) ?? NO_PHOTOS;
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const [writeFailed, setWriteFailed] = useState(false);
+  const [uploaded, setUploaded] = useState(false);
   // The form as last typed, and whether it is written yet.
   const latest = useRef<RecipeDraft>(draft.form);
   const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -97,6 +127,12 @@ function DraftEditor({ draft }: { draft: LocalDraft }) {
     // Read again: an upload may have changed its state, or deleted it, since this page opened it.
     const stored = await getDraft(draft.id);
     if (stored === undefined) return;
+    // Uploaded meanwhile (from another tab): its recipe is on the server now, and typing here
+    // would never reach it.
+    if (stored.state === 'photos_pending') {
+      setUploaded(true);
+      return;
+    }
     if (JSON.stringify(stored.form) === JSON.stringify(latest.current)) return;
     const now = new Date().toISOString();
     try {
@@ -141,8 +177,10 @@ function DraftEditor({ draft }: { draft: LocalDraft }) {
 
   const done = async () => {
     await write();
-    // A new recipe left blank is not kept: there is nothing to upload.
-    if (draft.kind === 'new' && isBlank(latest.current)) await deleteDraft(draft.id);
+    // A new recipe left blank, with no photo either, is not kept: there is nothing to upload.
+    if (draft.kind === 'new' && isBlank(latest.current) && photos.length === 0) {
+      await deleteDraft(draft.id);
+    }
     navigate('/drafts');
   };
 
@@ -161,17 +199,20 @@ function DraftEditor({ draft }: { draft: LocalDraft }) {
         type. Upload it from <Link to="/drafts">Drafts</Link> when the server answers.
       </p>
       <p role="status" className="live-status draft-saved">
-        {writeFailed
-          ? 'Could not keep the latest changes on this device: storage may be full.'
-          : savedAt !== null
-            ? `Kept on this device at ${new Date(savedAt).toLocaleTimeString(undefined, { timeStyle: 'short' })}.`
-            : ''}
+        {uploaded
+          ? 'This draft has been uploaded meanwhile: further changes here are not kept. Edit the recipe instead.'
+          : writeFailed
+            ? 'Could not keep the latest changes on this device: storage may be full.'
+            : savedAt !== null
+              ? `Kept on this device at ${new Date(savedAt).toLocaleTimeString(undefined, { timeStyle: 'short' })}.`
+              : ''}
       </p>
       {draft.yours && <YourChangesNote changes={draft.yours} />}
-      <section className="form-section photo-editor">
-        <h2>Photos</h2>
-        <p className="muted">Add photos once the draft is uploaded.</p>
-      </section>
+      <DraftRecipePhoto
+        draftId={draft.id}
+        photos={photos}
+        onServer={Boolean(draft.base?.photo_url)}
+      />
       <RecipeForm
         initial={draft.form}
         units={units.data ?? NO_UNITS}
@@ -181,6 +222,25 @@ function DraftEditor({ draft }: { draft: LocalDraft }) {
         unchecked
         initialErrors={initialErrors}
         onDraftChange={changed}
+        stepPhotos={(step, stepNumber) => (
+          <DraftStepPhotos
+            draftId={draft.id}
+            stepKey={step.key}
+            stepNumber={stepNumber}
+            photos={photos}
+            onServer={draft.base?.steps.find((saved) => saved.id === step.id)?.photos.length ?? 0}
+          />
+        )}
+        confirmRemoveStep={(step, stepNumber) => {
+          const its = photos.filter(
+            (photo) => photo.target.kind === 'step' && photo.target.stepKey === step.key,
+          );
+          if (its.length === 0) return true;
+          if (!window.confirm(removeStepQuestion(stepNumber, its.length))) return false;
+          // Deleted as the cook confirmed, so no photo is ever dropped at upload unasked.
+          for (const photo of its) void deleteDraftPhoto(photo.id);
+          return true;
+        }}
         subRecipeVariant={(line, label, onChange) => (
           <SubRecipeVariantSelect line={line} label={label} onChange={onChange} />
         )}
