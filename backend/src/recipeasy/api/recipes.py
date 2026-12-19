@@ -934,16 +934,37 @@ def _store_upload(data_dir: Path, file: UploadFile) -> str:
     return photos.save(data_dir, photos.prepare(data))
 
 
-def _serve(data_dir: Path, stored: str | None, missing: str) -> FileResponse:
+# A stored photo's name is random and never reused (a replaced photo is stored under a new one), so the bytes at
+# a URL carrying the current name as `v` never change: the browser keeps them a year without asking again.
+# `private`: with accounts (#47) a photo goes only to a signed-in reader, so no shared cache may keep it. Any
+# other URL (no `v`, or an old one after a replace) answers with today's photo, so it is fetched again each time
+# and can never pin the wrong photo. The app itself only ever asks for the versioned URLs.
+# The trade-off: a photo already seen stays in that browser's own cache after sign-out or a delete, as it
+# largely did before under heuristic caching (FileResponse sends Last-Modified). The server still refuses it
+# to anyone signed out; only that browser profile, for someone who knows the URL, could show the cached copy.
+_CACHE_FOR_GOOD = 'private, max-age=31536000, immutable'
+_REVALIDATE = 'private, no-cache'
+PhotoVersion = Annotated[
+    str | None,
+    Query(description='The version the photo URL carries; only the current one may be cached for good'),
+]
+
+
+def _serve(data_dir: Path, stored: str | None, missing: str, version: str | None) -> FileResponse:
     """The stored photo as a response; NotFoundError(`missing`) if there is none or its file is gone."""
     # locate() accepts only a path the app itself wrote, so no other file in the data dir is ever served.
     path = photos.locate(data_dir, stored) if stored is not None else None
     if path is None:
         raise NotFoundError(missing)
+    current = version is not None and version == _photo_version(stored)
     return FileResponse(
         path,
         media_type=photos.media_type(stored),
-        headers={'X-Content-Type-Options': 'nosniff', 'Content-Disposition': 'inline'},
+        headers={
+            'X-Content-Type-Options': 'nosniff',
+            'Content-Disposition': 'inline',
+            'Cache-Control': _CACHE_FOR_GOOD if current else _REVALIDATE,
+        },
     )
 
 
@@ -982,9 +1003,9 @@ def put_recipe_photo(
     response_class=FileResponse,
     responses=_SERVED_PHOTO | NOT_FOUND,
 )
-def get_recipe_photo(conn: Connection, data_dir: DataDir, recipe_id: str) -> FileResponse:
-    """Download a recipe's photo; 404 if the recipe has none."""
-    return _serve(data_dir, repo.get_photo(conn, recipe_id), f'recipe {recipe_id} has no photo')
+def get_recipe_photo(conn: Connection, data_dir: DataDir, recipe_id: str, v: PhotoVersion = None) -> FileResponse:
+    """Download a recipe's photo; 404 if the recipe has none. Cached for good only at its `photo_url`."""
+    return _serve(data_dir, repo.get_photo(conn, recipe_id), f'recipe {recipe_id} has no photo', v)
 
 
 @router.delete(
@@ -1052,10 +1073,12 @@ def add_step_photo(
 
 
 @router.get(_STEP_PHOTO, dependencies=[Reader], response_class=FileResponse, responses=_SERVED_PHOTO | NOT_FOUND)
-def get_step_photo(conn: Connection, data_dir: DataDir, recipe_id: str, step_id: str, photo_id: str) -> FileResponse:
-    """Download a step photo; 404 unless it is a photo of that step of that recipe."""
+def get_step_photo(
+    conn: Connection, data_dir: DataDir, recipe_id: str, step_id: str, photo_id: str, v: PhotoVersion = None
+) -> FileResponse:
+    """Download a step photo; 404 unless it is one of that step of that recipe. Cached for good only at its `url`."""
     stored = repo.get_step_photo(conn, recipe_id, step_id, photo_id).path
-    return _serve(data_dir, stored, f'step photo {photo_id} has no file')
+    return _serve(data_dir, stored, f'step photo {photo_id} has no file', v)
 
 
 @router.patch(_STEP_PHOTO, dependencies=[Owner], responses=NOT_FOUND | REVISION_CONFLICT)

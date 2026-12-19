@@ -2759,6 +2759,11 @@ export type PutRecipePhotoParams = {
   expected_revision?: number | null;
 };
 
+export type GetRecipePhotoParams = {
+  /** The version the photo URL carries; only the current one may be cached for good */
+  v?: string | null;
+};
+
 export type DeleteRecipePhotoParams = {
   /** Write only if the recipe is still at this revision; otherwise 409 `revision_changed`, with the recipe as it is now, and nothing is written. Omitted, the write is unconditional */
   expected_revision?: number | null;
@@ -2767,6 +2772,11 @@ export type DeleteRecipePhotoParams = {
 export type AddStepPhotoParams = {
   /** Write only if the recipe is still at this revision; otherwise 409 `revision_changed`, with the recipe as it is now, and nothing is written. Omitted, the write is unconditional */
   expected_revision?: number | null;
+};
+
+export type GetStepPhotoParams = {
+  /** The version the photo URL carries; only the current one may be cached for good */
+  v?: string | null;
 };
 
 export type UpdateStepPhotoParams = {
