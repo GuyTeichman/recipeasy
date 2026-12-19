@@ -16,6 +16,7 @@ from fastapi import APIRouter, HTTPException, Query
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, Field
 
+from recipeasy.api.auth import Reader
 from recipeasy.api.deps import Connection
 from recipeasy.api.derived_tags import DerivedTagsOut
 from recipeasy.api.errors import CONFLICT, NOT_FOUND
@@ -253,7 +254,7 @@ YieldAmount = Annotated[float | None, Query(gt=0, allow_inf_nan=False)]
 IngredientOf = Callable[[str | None], Ingredient | None]
 
 
-@router.get('/recipes/{recipe_id}/view', responses=NOT_FOUND | CONFLICT)
+@router.get('/recipes/{recipe_id}/view', dependencies=[Reader], responses=NOT_FOUND | CONFLICT)
 def view_recipe(
     conn: Connection,
     recipe_id: str,

@@ -27,6 +27,196 @@
         }
       }
     },
+    "/api/session": {
+      "get": {
+        "tags": [
+          "session"
+        ],
+        "summary": "Get Session",
+        "description": "Whether sign-in is needed, who is signed in here, and the CSRF token for their writes.",
+        "operationId": "get_session",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionOut"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "session"
+        ],
+        "summary": "Sign In",
+        "description": "Sign in, starting a new session (any session the request carried is ended, never adopted).",
+        "operationId": "sign_in",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignInIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Wrong username or password (the same body for every failure)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeniedOut"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`cross_origin`, or `insecure`: plain HTTP from another machine",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeniedOut"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed attempts; Retry-After says when to try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeniedOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "session"
+        ],
+        "summary": "Sign Out",
+        "description": "Sign out on this device: the session ends on the server and the cookie is cleared.",
+        "operationId": "sign_out",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "`signed_out`: no live session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeniedOut"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`role`: owners only; `csrf` or `cross_origin`: refused as a CSRF risk",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeniedOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/session/password": {
+      "put": {
+        "tags": [
+          "session"
+        ],
+        "summary": "Change Password",
+        "description": "Change your own password; every other session of yours ends, this one stays signed in.",
+        "operationId": "change_password",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordChangeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "`signed_out`: no live session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeniedOut"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`role`: owners only; `csrf` or `cross_origin`: refused as a CSRF risk",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeniedOut"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "No account exists to change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/ingredients": {
       "get": {
         "tags": [
@@ -4887,6 +5077,25 @@
         "title": "CombinedShoppingListView",
         "description": "One shopping list for several recipes, each scaled on its own, its amounts in `units`."
       },
+      "DeniedOut": {
+        "properties": {
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          },
+          "code": {
+            "type": "string",
+            "title": "Code"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail",
+          "code"
+        ],
+        "title": "DeniedOut",
+        "description": "A 401 or 403: why, and a code the web client acts on (`signed_out`: go to sign-in; `csrf`: refetch the token)."
+      },
       "DerivedTagDefinitionOut": {
         "properties": {
           "key": {
@@ -7877,6 +8086,28 @@
         "title": "OffsiteStatusOut",
         "description": "How the off-site copy (restic) is doing. Never names the repository or the password file."
       },
+      "PasswordChangeIn": {
+        "properties": {
+          "current": {
+            "type": "string",
+            "maxLength": 1024,
+            "title": "Current"
+          },
+          "new": {
+            "type": "string",
+            "maxLength": 1024,
+            "title": "New"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "current",
+          "new"
+        ],
+        "title": "PasswordChangeIn",
+        "description": "The current password, and the new one: 12 to 256 characters, not the username."
+      },
       "PortionBody": {
         "properties": {
           "kind": {
@@ -10079,6 +10310,46 @@
         "title": "SearchHitOut",
         "description": "A base recipe (`variant_id` null) or one of its named variants that a search found."
       },
+      "SessionOut": {
+        "properties": {
+          "auth_required": {
+            "type": "boolean",
+            "title": "Auth Required",
+            "description": "False while no account exists: every route answers without a session"
+          },
+          "user": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UserOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The signed-in account; null when signed out, or no account exists"
+          },
+          "csrf_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Csrf Token",
+            "description": "Send it as X-CSRF-Token on every write; null when signed out"
+          }
+        },
+        "type": "object",
+        "required": [
+          "auth_required",
+          "user",
+          "csrf_token"
+        ],
+        "title": "SessionOut",
+        "description": "Whether sign-in is needed, and who is signed in on this device."
+      },
       "SetMeta": {
         "properties": {
           "op": {
@@ -10739,6 +11010,28 @@
         ],
         "title": "ShoppingVariantRef",
         "description": "Which variant the list is for."
+      },
+      "SignInIn": {
+        "properties": {
+          "username": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Username"
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 1024,
+            "title": "Password"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "username",
+          "password"
+        ],
+        "title": "SignInIn",
+        "description": "A username and password."
       },
       "SourcedAmountsView": {
         "properties": {
@@ -11977,6 +12270,34 @@
         ],
         "title": "UrlImportIn",
         "description": "A web page to import."
+      },
+      "UserOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "username": {
+            "type": "string",
+            "title": "Username"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "owner",
+              "reader"
+            ],
+            "title": "Role"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "username",
+          "role"
+        ],
+        "title": "UserOut",
+        "description": "A signed-in account."
       },
       "ValidationError": {
         "properties": {

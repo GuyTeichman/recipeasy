@@ -10,6 +10,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from starlette.background import BackgroundTask
 
+from recipeasy.api.auth import Owner
 from recipeasy.api.deps import Connection, DataDir
 from recipeasy.api.errors import CONFLICT, ErrorMessage
 from recipeasy.services import export, library_import
@@ -39,7 +40,7 @@ class ImportCountsOut(BaseModel):
     photos: int
 
 
-@router.get('', response_class=FileResponse, responses=_ZIP | _MISSING_PHOTO)
+@router.get('', dependencies=[Owner], response_class=FileResponse, responses=_ZIP | _MISSING_PHOTO)
 def export_library(conn: Connection, data_dir: DataDir) -> FileResponse:
     """Download the whole library as a zip: `recipeasy.json` (every recipe, variant, ingredient, tag and setting) and
     the photos. Import drafts and originals are not included. 500, naming it, if a photo's file is missing."""
@@ -58,6 +59,7 @@ def export_library(conn: Connection, data_dir: DataDir) -> FileResponse:
 
 @router.post(
     '/import',
+    dependencies=[Owner],
     status_code=201,
     responses=CONFLICT | _TOO_LARGE,
     max_body_size=library_import.MAX_UPLOAD_BYTES + _MULTIPART_OVERHEAD,

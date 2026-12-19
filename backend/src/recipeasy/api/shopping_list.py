@@ -25,6 +25,7 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from recipeasy import db
+from recipeasy.api.auth import Reader
 from recipeasy.api.deps import Connection
 from recipeasy.api.errors import CONFLICT, NOT_FOUND
 from recipeasy.api.recipe_view import (
@@ -220,7 +221,7 @@ class ShoppingListView(BaseModel):
 YieldUnit = Annotated[str | None, Query(description="Default: the recipe's own yield unit")]
 
 
-@router.get('/shopping-list', responses=NOT_FOUND | CONFLICT)
+@router.get('/shopping-list', dependencies=[Reader], responses=NOT_FOUND | CONFLICT)
 def get_shopping_list(
     conn: Connection,
     recipe_id: str,
@@ -238,7 +239,7 @@ def get_shopping_list(
         return _build(conn, recipe, None, factor, yield_amount, yield_unit, units)
 
 
-@router.get('/variants/{variant_id}/shopping-list', responses=NOT_FOUND | CONFLICT)
+@router.get('/variants/{variant_id}/shopping-list', dependencies=[Reader], responses=NOT_FOUND | CONFLICT)
 def get_variant_shopping_list(
     conn: Connection,
     recipe_id: str,
@@ -356,7 +357,7 @@ class CombinedShoppingListView(BaseModel):
     )
 
 
-@combined_router.post('', responses=NOT_FOUND | CONFLICT)
+@combined_router.post('', dependencies=[Reader], responses=NOT_FOUND | CONFLICT)
 def get_combined_shopping_list(conn: Connection, body: CombinedShoppingListIn) -> CombinedShoppingListView:
     """One shopping list for several recipes and variants, each scaled by its own factor or target yield.
 

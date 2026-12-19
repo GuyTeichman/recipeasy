@@ -3,6 +3,7 @@
 from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, Field
 
+from recipeasy.api.auth import Owner, Reader
 from recipeasy.api.deps import Connection
 from recipeasy.domain.derived_tags import FLAG_KEYS, DerivedTags, KosherLabel, Value, tag_definitions
 from recipeasy.repositories import settings
@@ -76,7 +77,7 @@ class KitniyotSetting(BaseModel):
     on: bool = Field(strict=True)
 
 
-@router.get('/derived-tags')
+@router.get('/derived-tags', dependencies=[Reader])
 def get_derived_tag_guide(conn: Connection) -> DerivedTagGuideOut:
     """List the derived tags (with the kitniyot setting applied) and the flags, with the disclaimer to show."""
     definitions = tag_definitions(kitniyot=settings.kitniyot(conn))
@@ -92,13 +93,13 @@ def get_derived_tag_guide(conn: Connection) -> DerivedTagGuideOut:
     )
 
 
-@router.get('/settings/kitniyot', tags=['settings'])
+@router.get('/settings/kitniyot', dependencies=[Reader], tags=['settings'])
 def get_kitniyot_setting(conn: Connection) -> KitniyotSetting:
     """Read the kitniyot setting."""
     return KitniyotSetting(on=settings.kitniyot(conn))
 
 
-@router.put('/settings/kitniyot', tags=['settings'])
+@router.put('/settings/kitniyot', dependencies=[Owner], tags=['settings'])
 def put_kitniyot_setting(conn: Connection, body: KitniyotSetting) -> KitniyotSetting:
     """Change the kitniyot setting; every recipe's derived tags are rebuilt with it in the same save."""
     settings.set_kitniyot(conn, body.on)
