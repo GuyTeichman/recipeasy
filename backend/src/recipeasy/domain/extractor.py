@@ -42,6 +42,9 @@ class ModelReply:
     output_tokens: int | None = None
     # Whether another model answered after the requested one declined (the cloud's refusal fallback).
     fallback: bool = False
+    # Whether the token counts above are the whole of what the call is charged at one model's price; when not (a
+    # fallback, several attempts, cache tokens), the cost caps keep the call's reservation as its cost.
+    usage_exact: bool = True
 
 
 class DocumentRefusedError(Exception):
@@ -69,11 +72,18 @@ class Price:
 
     input: Fraction
     output: Fraction
+    # A long-prompt tier: a request whose input is over `long_above` tokens is charged these rates, in and out.
+    long_above: int | None = None
+    long_input: Fraction | None = None
+    long_output: Fraction | None = None
 
 
 def cost_microusd(price: Price, input_tokens: int, output_tokens: int) -> int:
     """What a call costs in millionths of a dollar, rounded up: never under what is charged."""
-    return math.ceil(price.input * input_tokens + price.output * output_tokens)
+    rate_in, rate_out = price.input, price.output
+    if price.long_above is not None and input_tokens > price.long_above:
+        rate_in, rate_out = price.long_input or rate_in, price.long_output or rate_out
+    return math.ceil(rate_in * input_tokens + rate_out * output_tokens)
 
 
 class Extractor(Protocol):
