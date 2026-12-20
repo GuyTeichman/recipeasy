@@ -18,7 +18,8 @@ The request holds:
   - a photo as Recipeasy stored it: re-encoded, at most 4096 px, with its metadata (location, camera) already
     stripped;
   - a PDF exactly as uploaded, including any metadata it carries, such as an author or the program that made it.
-    Recipeasy never opens a PDF to strip it;
+    Recipeasy doesn't open a PDF to strip it. A PDF too long for one request (over 100 pages, or over
+    `RECIPEASY_MODEL_MAX_INPUT_TOKENS`) is sent in parts instead, one request each (see *Long PDFs*);
   - a page's readable text: its title and body text, never its markup, scripts or address;
   - text you typed, with control and invisible formatting characters removed;
   - a page's or typed text goes inside `<document>` delimiters. Anything in it that looks like a delimiter is
@@ -67,8 +68,8 @@ Only the cloud has caps. Each call is checked before anything is sent:
 | Setting | Default | What it caps |
 |---|---|---|
 | `RECIPEASY_MODEL_MONTHLY_CAP_USD` | `20` | This calendar month's spend (UTC), by the app and the batch command together |
-| `RECIPEASY_MODEL_IMPORT_CAP_USD` | `3` | One import's worst case |
-| `RECIPEASY_MODEL_MAX_INPUT_TOKENS` | `200000` | One import's input |
+| `RECIPEASY_MODEL_IMPORT_CAP_USD` | `3` | One import's worst case, all its parts together |
+| `RECIPEASY_MODEL_MAX_INPUT_TOKENS` | `200000` | One request's input; a longer PDF goes in parts |
 
 **Raising the monthly cap** is one line in `.env`, for example `RECIPEASY_MODEL_MONTHLY_CAP_USD=60`, then a
 restart. A running batch command reads it on its next run. The caps only stop Recipeasy; they don't change
@@ -94,6 +95,26 @@ How the caps are kept:
 A typical recipe card or a few-page PDF costs a few cents on `claude-opus-5-5` ($4 in / $20 out per million
 tokens). A 4-page scanned PDF was about $0.04. `recipeasy-batch-import --extract --dry-run` estimates a folder
 without sending anything.
+
+**Long PDFs.** A PDF over 100 pages (the API's limit), or over `RECIPEASY_MODEL_MAX_INPUT_TOKENS`, is sent in
+parts:
+
+- Recipeasy splits it with pypdf, in a separate Python process with a time limit and a 256 MiB limit on what it
+  writes. On Linux and macOS that process also gets memory and CPU limits. This is the only time Recipeasy opens
+  a PDF. A PDF it can't open, an encrypted one, one with no pages, or one over 2 000 pages is refused. The work
+  files sit in the data dir only while it runs; any a crash leaves are removed at the next start.
+- The parts are as few and as even as the limits allow. Each part shares its last page with the next, so a
+  recipe that runs across that page is whole in one of them.
+- A part still over the input limit is halved. A single page over it is refused, and so is a PDF that would
+  take more than 50 parts. Halving stops early once the parts counted so far couldn't fit the per-import cap.
+- Every part is counted before anything is sent. **All the parts together** must fit under the per-import cap:
+  a long cookbook can need it raised. Each part is then reserved and settled like any call.
+- The recipes are joined in page order. When a part's last recipe and the next part's first have the same title,
+  they are the recipe on the shared page, and the fuller copy is kept. Other recipes of the same name are all
+  kept. A variant whose base turned out to be a variant too stands alone. The first draft says which pages found
+  nothing. If no part found a recipe, a part's unreadable reply is kept as raw text.
+- If a part fails after others were read, what was read is kept, and the draft says which pages weren't read.
+  Reading the import again reads all of it, and is paid for again.
 
 **Refusal fallback.** If the model declines a document, the request names one fallback model that answers
 instead, on Anthropic's side: `claude-opus-4-8` for `claude-opus-5-5`, and `claude-sonnet-5` for

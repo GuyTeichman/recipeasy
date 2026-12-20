@@ -107,6 +107,7 @@ class PaidExtractor(Extractor, Protocol):
 
     price: Price
     fallback_price: Price | None  # the model that answers on the server if this one declines, if any
+    max_pdf_pages: int  # the most PDF pages one request may carry; a longer PDF goes in parts
 
     def count_input_tokens(self, document: ModelDocument) -> int:
         """The exact input tokens of the call for `document`, from a free counting endpoint; nothing is read."""

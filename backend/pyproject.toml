@@ -13,6 +13,7 @@ dependencies = [
     "httpx>=0.29.0",
     "pillow>=13.0.0",
     "pydantic-settings>=2.16.4",
+    "pypdf>=7.4",
     "python-multipart>=0.0.34",
     "uvicorn[standard]>=0.56.0",
 ]

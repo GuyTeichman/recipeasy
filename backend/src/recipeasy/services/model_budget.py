@@ -1,7 +1,8 @@
 """The cloud cost caps (#45): every call to a paid model is reserved at its worst case before it is sent.
 
-- **Per import**: a document whose exact input (counted by the free token-counting endpoint) is over
-  `RECIPEASY_MODEL_MAX_INPUT_TOKENS`, or whose worst case is over `RECIPEASY_MODEL_IMPORT_CAP_USD`, is refused unsent.
+- **Per import**: a request whose exact input (counted by the free token-counting endpoint) is over
+  `RECIPEASY_MODEL_MAX_INPUT_TOKENS`, or a document whose worst case (all its parts, for a long PDF) is over
+  `RECIPEASY_MODEL_IMPORT_CAP_USD`, is refused unsent.
 - **Per month** (calendar month, UTC): the worst case is reserved in the `model_usage` ledger, in the same write
   transaction as the check against `RECIPEASY_MODEL_MONTHLY_CAP_USD`, so two callers (the server and a batch run)
   can never pass the cap together. After the call the row is settled at what the reply's usage says it cost.
@@ -14,6 +15,7 @@ A local model costs nothing and is never reserved. No function here sends anythi
 
 import sqlite3
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Literal
@@ -107,6 +109,23 @@ def check_import(budget: Budget, pricing: CallPricing, input_tokens: int) -> int
             f'${budget.import_cap_usd:.2f} (RECIPEASY_MODEL_IMPORT_CAP_USD)'
         )
     return worst
+
+
+def check_parts(budget: Budget, pricing: CallPricing, parts_tokens: Sequence[int]) -> None:
+    """OverLimitError if a document sent in parts is over a per-import cap: each part, or all of them together."""
+    for tokens in parts_tokens:
+        check_import(budget, pricing, tokens)
+    check_total(budget, pricing, parts_tokens)
+
+
+def check_total(budget: Budget, pricing: CallPricing, parts_tokens: Sequence[int]) -> None:
+    """OverLimitError if these parts' worst cases together are over the per-import cost cap."""
+    worst = sum(worst_case_microusd(pricing, tokens) for tokens in parts_tokens)
+    if usd(worst) > budget.import_cap_usd:
+        raise OverLimitError(
+            f'reading it in {len(parts_tokens)} parts could cost up to ${usd(worst):.2f}; one import may cost at '
+            f'most ${budget.import_cap_usd:.2f} (RECIPEASY_MODEL_IMPORT_CAP_USD)'
+        )
 
 
 def reserve(

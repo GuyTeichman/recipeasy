@@ -10,7 +10,10 @@ text. Nothing else: no other recipe, no catalogue, no setting. The reply is untr
 `model_draft.parse_reply` has checked it.
 """
 
+import itertools
+import json
 import logging
+import math
 import sqlite3
 import threading
 import traceback
@@ -20,12 +23,19 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from recipeasy import db, imports, locks
+from recipeasy import db, imports, locks, pdf_pages
 from recipeasy.config import Settings
 from recipeasy.domain import draft as draft_schema
 from recipeasy.domain import model_draft, schema_org
 from recipeasy.domain.errors import ConflictError, NotFoundError, UnreadableError
-from recipeasy.domain.extractor import ExtractionFailedError, Extractor, ModelDocument, ModelReply, PaidExtractor
+from recipeasy.domain.extractor import (
+    DocumentRefusedError,
+    ExtractionFailedError,
+    Extractor,
+    ModelDocument,
+    ModelReply,
+    PaidExtractor,
+)
 from recipeasy.domain.html_text import page_text
 from recipeasy.domain.ingredient_matching import fold
 from recipeasy.domain.model_draft import RecipeName
@@ -35,6 +45,9 @@ from recipeasy.services import model_budget
 from recipeasy.services.import_capture import prepare_draft
 
 log = logging.getLogger(__name__)
+
+# The most parts a long PDF is sent in, so that a hostile one can't make it split, count and send without end.
+MAX_PARTS = 50
 
 Outcome = Literal['ok', 'invalid_output', 'no_recipe', 'refused', 'truncated']
 
@@ -115,6 +128,7 @@ def settle_abandoned(conn: sqlite3.Connection, data_dir: Path) -> int:
     running on this data dir (the lock is free): a batch run mid-call elsewhere keeps its row to settle itself."""
     try:
         with locks.exclusive_file(data_dir / LOCK_FILENAME):
+            pdf_pages.sweep(data_dir)  # a private PDF's copy left mid-split
             return model_budget.settle_abandoned(conn)
     except locks.LockHeldError:
         return 0
@@ -222,51 +236,243 @@ def extract_job(
         before = imports_repo.draft_state(conn, job_id)
         document = document_for(job, data_dir)
         extractor.check(document)
-        usage_id = _reserve(conn, extractor, document, job_id, budget)
-        try:
-            reply = extractor.extract(document)
-        except ExtractionFailedError as exc:
-            if usage_id is not None:
-                # Refused at the door (key, rate limit, a bad request): not charged. Unreachable or timed out: it
-                # may have been read and charged, so its reservation stands as its cost.
-                cost = None if exc.kind == 'unreachable' else 0
-                model_budget.settle(conn, usage_id, cost_microusd=cost, input_tokens=None, output_tokens=None,
-                                    outcome='error')  # fmt: skip
-            raise
-        except BaseException:
-            if usage_id is not None:
-                model_budget.settle(conn, usage_id, cost_microusd=None, input_tokens=None, output_tokens=None,
-                                    outcome='error')  # fmt: skip
-            raise
-        read = read_reply(reply)
-        if usage_id is not None:
-            model_budget.settle(
-                conn, usage_id, cost_microusd=model_budget.reply_cost(extractor, reply),  # type: ignore[arg-type]
-                input_tokens=reply.input_tokens, output_tokens=reply.output_tokens, outcome=read.outcome,
-            )  # fmt: skip
-        # Never the content: only what identifies the call.
-        log.info(
-            'import %s: %s %s read it: %s, %s in / %s out tokens, %d recipe(s)',
-            job_id, extractor.provider, reply.model, read.outcome, reply.input_tokens, reply.output_tokens,
-            len(read.drafts),
-        )  # fmt: skip
+        parts = _parts(extractor, document, data_dir, budget)
+        reads: list[tuple[Part, ReadReply]] = []
+        stopped: str | None = None
+        for part in parts:
+            try:
+                reads.append((part, _read_part(conn, extractor, part, job_id, budget)))
+            except (ExtractionFailedError, model_budget.BudgetExceededError) as exc:
+                if not any(read.outcome == 'ok' for _, read in reads):
+                    raise
+                # Some parts are read and paid for: keep them, and say which pages were not.
+                stopped = (
+                    f'Pages {part.first}–{parts[-1].last} were not read: {str(exc).rstrip(".")}. '
+                    'Reading the import again reads all of it.'
+                )
+                break
+        read = _join(reads, stopped)
         return _store(conn, job, read, before=before, has_draft=has_draft)
 
 
-def _reserve(
-    conn: sqlite3.Connection,
-    extractor: Extractor,
-    document: ModelDocument,
-    job_id: str,
-    budget: model_budget.Budget | None,
-) -> str | None:
-    """Count a paid call's input and reserve its worst case; None for a local model (free, never reserved)."""
+@dataclass(frozen=True)
+class Part:
+    """What one call sends: the whole document, or pages `first` to `last` of a long PDF; its counted input."""
+
+    document: ModelDocument
+    first: int | None = None
+    last: int | None = None
+    tokens: int | None = None  # counted for a paid model; None for a local one
+
+
+def _parts(
+    extractor: Extractor, document: ModelDocument, data_dir: Path, budget: model_budget.Budget | None
+) -> list[Part]:
+    """The calls to make: the whole document, or for a paid model a long PDF in parts; checked against the caps.
+
+    A PDF is opened (pdf_pages, in its own process) only when it must be: when it is over the input a request may
+    send, or the API will not count it whole (over its page limit). Parts share their edge page, so a recipe running
+    across it is whole in one of them. OverLimitError, unsent, if a part or all of them are over a per-import cap.
+    """
     if extractor.local or budget is None:
-        return None
+        return [Part(document)]
     paid: PaidExtractor = extractor  # type: ignore[assignment]
-    tokens = paid.count_input_tokens(document)
     pricing = model_budget.CallPricing(paid.price, paid.fallback_price)
-    return model_budget.reserve(conn, budget, pricing, paid.provider, paid.model, tokens, job_id)
+    whole: int | None = None
+    try:
+        whole = paid.count_input_tokens(document)
+    except ExtractionFailedError as exc:
+        if document.kind != 'pdf' or exc.kind != 'failed':
+            raise
+        refused: ExtractionFailedError | None = exc
+    else:
+        refused = None
+        if document.kind != 'pdf' or whole <= budget.max_input_tokens:
+            model_budget.check_import(budget, pricing, whole)
+            return [Part(document, tokens=whole)]
+    try:
+        pages = pdf_pages.count(document.data, data_dir)
+    except pdf_pages.PdfPagesError as exc:
+        if refused is not None and exc.unreadable:
+            raise refused from None  # not a PDF we can read either: the API's answer says more
+        if refused is None:
+            model_budget.check_import(budget, pricing, whole or 0)  # over the input limit: says so
+        raise DocumentRefusedError(f'{exc}, so it could not be sent in parts') from exc
+    ranges = _even_ranges(pages, paid.max_pdf_pages, whole, budget.max_input_tokens)
+    try:
+        parts = _fit(paid, document.data, ranges, data_dir, budget, pricing)
+    except pdf_pages.PdfPagesError as exc:
+        raise DocumentRefusedError(f'{exc}, so it could not be sent in parts') from exc
+    model_budget.check_parts(budget, pricing, [part.tokens or 0 for part in parts])
+    return parts
+
+
+def _even_ranges(pages: int, per_request: int, tokens: int | None, max_tokens: int) -> list[tuple[int, int]]:
+    """Page ranges of about equal length, each sharing its last page with the next, as few as the limits allow."""
+    if pages == 1:
+        return [(1, 1)]
+    if per_request < 2:
+        raise ValueError('parts share a page, so a request must take at least 2 pages')
+    by_pages = 1 if pages <= per_request else math.ceil((pages - 1) / (per_request - 1))
+    by_tokens = math.ceil(tokens / max_tokens) if tokens else 1
+    count = min(max(by_pages, by_tokens), pages - 1)
+    edges = [1 + round(index * (pages - 1) / count) for index in range(count + 1)]
+    return list(itertools.pairwise(edges))
+
+
+def _fit(
+    extractor: PaidExtractor,
+    data: bytes,
+    ranges: list[tuple[int, int]],
+    data_dir: Path,
+    budget: model_budget.Budget,
+    pricing: model_budget.CallPricing,
+) -> list[Part]:
+    """Split the PDF into `ranges`, count each part, and halve any still over the input limit until all fit.
+
+    Bounded: never more than MAX_PARTS parts, each page range counted once, and halving stops as soon as what is
+    already counted (a part over the limit costs at least what it would whole) could not fit the import cap.
+    """
+    max_tokens = budget.max_input_tokens
+    fitted: dict[tuple[int, int], Part] = {}
+    pending = ranges
+    while pending:
+        if len(fitted) + len(pending) > MAX_PARTS:
+            raise model_budget.OverLimitError(
+                f'it would take more than {MAX_PARTS} parts to send; one import may send at most {MAX_PARTS} '
+                '(RECIPEASY_MODEL_MAX_INPUT_TOKENS sets how large a part may be)'
+            )
+        over: list[tuple[int, int, int]] = []
+        for (first, last), part in zip(pending, pdf_pages.split(data, pending, data_dir), strict=True):
+            document = ModelDocument('pdf', 'application/pdf', data=part)
+            extractor.check(document)
+            tokens = extractor.count_input_tokens(document)
+            if tokens <= max_tokens:
+                fitted[first, last] = Part(document, first, last, tokens)
+            elif first == last:
+                raise model_budget.OverLimitError(
+                    f'page {first} alone is {tokens:,} tokens; one request may send at most {max_tokens:,} '
+                    '(RECIPEASY_MODEL_MAX_INPUT_TOKENS)'
+                )
+            else:
+                over.append((first, last, tokens))
+        lower_bound = [part.tokens or 0 for part in fitted.values()] + [tokens for _, _, tokens in over]
+        model_budget.check_total(budget, pricing, lower_bound)
+        halves: list[tuple[int, int]] = []
+        for first, last, _ in over:
+            middle = (first + last) // 2
+            for half in ((first, first), (last, last)) if last - first == 1 else ((first, middle), (middle, last)):
+                inside = any(a <= half[0] and half[1] <= b for a, b in fitted)
+                if not inside and half not in halves:
+                    halves.append(half)
+        pending = halves
+    return [fitted[key] for key in sorted(fitted)]
+
+
+def _read_part(
+    conn: sqlite3.Connection, extractor: Extractor, part: Part, job_id: str, budget: model_budget.Budget | None
+) -> ReadReply:
+    """Send one part, its worst case reserved first for a paid model and settled after; what its reply leaves."""
+    usage_id = None
+    if not extractor.local and budget is not None and part.tokens is not None:
+        paid: PaidExtractor = extractor  # type: ignore[assignment]
+        pricing = model_budget.CallPricing(paid.price, paid.fallback_price)
+        usage_id = model_budget.reserve(conn, budget, pricing, paid.provider, paid.model, part.tokens, job_id)
+    try:
+        reply = extractor.extract(part.document)
+    except ExtractionFailedError as exc:
+        if usage_id is not None:
+            # Refused at the door (key, rate limit, a bad request): not charged. Unreachable or timed out: it
+            # may have been read and charged, so its reservation stands as its cost.
+            cost = None if exc.kind == 'unreachable' else 0
+            model_budget.settle(conn, usage_id, cost_microusd=cost, input_tokens=None, output_tokens=None,
+                                outcome='error')  # fmt: skip
+        raise
+    except BaseException:
+        if usage_id is not None:
+            model_budget.settle(conn, usage_id, cost_microusd=None, input_tokens=None, output_tokens=None,
+                                outcome='error')  # fmt: skip
+        raise
+    read = read_reply(reply)
+    if usage_id is not None:
+        model_budget.settle(
+            conn, usage_id, cost_microusd=model_budget.reply_cost(extractor, reply),  # type: ignore[arg-type]
+            input_tokens=reply.input_tokens, output_tokens=reply.output_tokens, outcome=read.outcome,
+        )  # fmt: skip
+    # Never the content: only what identifies the call.
+    log.info(
+        'import %s%s: %s %s read it: %s, %s in / %s out tokens, %d recipe(s)',
+        job_id, '' if part.first is None else f' pages {part.first}-{part.last}', extractor.provider, reply.model,
+        read.outcome, reply.input_tokens, reply.output_tokens, len(read.drafts),
+    )  # fmt: skip
+    return read
+
+
+def _join(reads: list[tuple[Part, ReadReply]], stopped: str | None) -> ReadReply:
+    """One reading from the parts': their recipes in page order, and beside the first draft which pages found
+    nothing or were not read.
+
+    Parts share only their edge page, so only the last recipe of a part and the first of the next can be the same
+    one; when their titles match, the fuller copy is kept. Recipes of the same name anywhere else are kept, both.
+    A variant whose base turns out to be a variant itself (each part saw a different side) stands alone instead.
+    """
+    if len(reads) == 1 and stopped is None:
+        return reads[0][1]
+    problems = [
+        f'Pages {part.first}–{part.last}: {(read.problem or "").rstrip(".")}.'
+        for part, read in reads
+        if read.outcome != 'ok'
+    ]
+    if stopped is not None:
+        problems.append(stopped)
+    said = ' '.join(problems) or None
+    found = [read for _, read in reads if read.outcome == 'ok']
+    if not found:
+        # Prefer a part whose paid reply is kept as raw text for the cook; its pages are named.
+        part, read = next(((p, r) for p, r in reads if r.raw is not None), reads[0])
+        return ReadReply(read.outcome, raw=read.raw, problem=said)
+    entries: list[tuple[dict[str, Any], int | None, str | None]] = []
+    replaced: dict[int, int] = {}  # a draft found twice, at a shared page -> the one kept
+    previous_last: int | None = None
+    for read in found:
+        offset = len(entries)
+        for index, draft in enumerate(read.drafts):
+            base = read.bases[index]
+            entries.append((draft, None if base is None else offset + base, read.notes[index]))
+        if previous_last is not None and read.drafts:
+            first = offset
+            title = fold(entries[first][0]['title'] or '')
+            if title and title == fold(entries[previous_last][0]['title'] or ''):
+                if _fullness(entries[first][0]) > _fullness(entries[previous_last][0]):
+                    replaced[previous_last] = first
+                else:
+                    replaced[first] = previous_last
+        if read.drafts:
+            previous_last = len(entries) - 1
+
+    def final(index: int) -> int:
+        while index in replaced:
+            index = replaced[index]
+        return index
+
+    kept = [index for index in range(len(entries)) if index not in replaced]
+    position = {index: new for new, index in enumerate(kept)}
+    bases: list[int | None] = []
+    for index in kept:
+        base = entries[index][1]
+        base = None if base is None else position[final(base)]
+        bases.append(None if base == position[index] else base)
+    # A base is a whole recipe, never a variant (as model_draft._check_variant holds for one reply).
+    bases = [None if base is not None and bases[base] is not None else base for base in bases]
+    notes = [entries[index][2] for index in kept]
+    if said is not None:
+        notes[0] = said if notes[0] is None else f'{notes[0]} {said}'
+    drafts = tuple(entries[index][0] for index in kept)
+    return ReadReply('ok', drafts=drafts, bases=tuple(bases), notes=tuple(notes), problem=said)
+
+
+def _fullness(draft: dict[str, Any]) -> int:
+    return len(json.dumps(draft, default=str, ensure_ascii=False))
 
 
 def _store(
