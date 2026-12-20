@@ -793,6 +793,29 @@ def test_a_part_still_over_the_limit_is_halved(app, client, extractor):
     assert pages_sent(extractor) == [[1, 2], [2, 3, 4], [4, 5, 6], [6, 7], [7, 8, 9]]
 
 
+def test_a_pdf_over_the_bytes_one_request_carries_goes_in_parts_never_sent_whole(client, extractor):
+    # A scanned cookbook (~50 MB) is past Claude's 32 MB request, whatever its tokens: it is split by size before
+    # anything is checked or counted whole. One byte over the limit: 2 parts, split at page 5.
+    data = long_pdf(9)
+    extractor.max_pdf_bytes = len(data) - 1
+    extractor.replies = [ok(card()) for _ in range(2)]
+    job = upload(client, data, 'book.pdf', 'application/pdf')
+    out = client.post(f'/api/imports/{job["id"]}/extract')
+    assert out.status_code == 200, out.text
+    assert pages_sent(extractor) == [[1, 2, 3, 4, 5], [5, 6, 7, 8, 9]]
+    assert all(doc.data != data for doc in extractor.counted)  # never counted whole
+    assert all(len(doc.data) <= extractor.max_pdf_bytes for doc in extractor.sent)
+
+
+def test_a_single_page_over_the_bytes_one_request_carries_is_refused_unsent(client, extractor, data_dir):
+    extractor.max_pdf_bytes = 100  # less than any page of a PDF
+    job = upload(client, long_pdf(3), 'book.pdf', 'application/pdf')
+    out = client.post(f'/api/imports/{job["id"]}/extract')
+    assert out.status_code == 422, out.text
+    assert out.json()['code'] == 'document_refused'
+    assert extractor.sent == [] and ledger(data_dir) == []
+
+
 def test_a_pdf_over_the_models_page_limit_goes_in_parts(client, extractor):
     # The API refuses to count it whole; parts of at most 4 pages each, sharing their edge pages.
     extractor.tokens_per_page = 10

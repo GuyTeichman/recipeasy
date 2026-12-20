@@ -4354,7 +4354,7 @@
           "imports"
         ],
         "summary": "Create Import From File",
-        "description": "Store an uploaded PDF or photo as a new import's original.\n\nThe type is read from the content, never the file name, which is kept as display text only. A PDF is stored\nas uploaded and never opened; a photo is stored upright, at most 4096 px, with its metadata stripped. 413 if\ntoo large, 415 if not a PDF, JPEG, PNG or WebP file, 422 if empty.",
+        "description": "Store an uploaded PDF or photo as a new import's original.\n\nThe type is read from the content, never the file name, which is kept as display text only. A PDF is stored\nas uploaded and never opened; a photo is stored upright, at most 4096 px, with its metadata stripped. 413 if\ntoo large, 415 if not a PDF, JPEG, PNG or WebP file, 422 if empty. A PDF is copied to the data dir in chunks\nas it is read, so a large one is never held in memory whole.",
         "operationId": "create_import_from_file",
         "requestBody": {
           "content": {
@@ -5545,7 +5545,7 @@
             "format": "binary",
             "contentMediaType": "application/octet-stream",
             "title": "File",
-            "description": "A PDF (at most 20 MiB), or a JPEG, PNG or WebP photo (at most 10 MiB); HTML is never uploaded"
+            "description": "A PDF (at most 64 MiB), or a JPEG, PNG or WebP photo (at most 10 MiB); HTML is never uploaded"
           }
         },
         "type": "object",

@@ -30,7 +30,12 @@ Design choices (see docs/design/design-doc.md, "Import pipeline" and "Units and 
   the singular says. A number after its noun ("ביצה אחת") is not read.
 - A line written name first, "Heavy Cream 2 cups (475ml)", is read as "2 cups (475ml) Heavy Cream" would be,
   further brackets going to the note, but only when everything after the name is one amount with a unit or an
-  item size; and its amount, unit, size and name are at most medium, since the order is assumed.
+  item size; and its amount, unit, size and name are at most medium, since the order is assumed. A number glued
+  to the name is read only with a unit after it ("Cake Flour1 Cup"), a size word before the count is read as after
+  it ("Egg Yolks Large 4"), and a tail that is no single amount ("½ cup +2 Tablespoons (125g)", "1 cup packed
+  (200g)") is read only from one bracketed metric weight or volume closing the line, the rest kept as the note.
+- "1 Recipe Chocolate Cake", "½ batch Ganache": a recipe or batch word is a free-text unit (medium), so the name
+  is the other recipe's title, which a draft offers as a sub-recipe and never links.
 """
 
 import math
@@ -171,6 +176,10 @@ _HEBREW_SINGULAR_UNITS = frozenset(
     {'כוס', 'כף', 'כפית', 'פחית', 'חבילה', 'חבילת', 'שקית', 'קופסה', 'קופסת', 'צנצנת', 'בקבוק'}
 )
 _AND_A_HALF = re.compile(r'\s+וחצי(?![^\W\d_])')
+# Words asking for a portion of another recipe ("1 Recipe Chocolate Cake", "½ batch Ganache"): read as a free-text
+# unit, so the name left is the recipe's title for the draft to offer. Assumed (the word could be part of a name),
+# so the unit and name are medium. Saving stores them as a sub-recipe multiple (`recipe.is_multiple_unit`).
+_MULTIPLE_WORDS = frozenset({'recipe', 'recipes', 'batch', 'batches'})
 # Unit table aliases that are no unit at the start of a line: "1 egg" and "3 egg yolks" are a bare
 # count of the ingredient, and "6 whole cloves" the spice.
 _NOT_UNITS = frozenset({'egg', 'eggs', 'whole', 'item', 'items'})
@@ -186,6 +195,10 @@ _QUALIFIERS = frozenset({'us', 'uk', 'imperial'})
 
 _SIZE = re.compile(r'\s*(extra[- ]large|x-large|xl|small|medium|large)(?![\w-])', re.IGNORECASE)
 _SIZES = {'small': ItemSize.S, 'medium': ItemSize.M, 'large': ItemSize.L}  # any other size word is XL
+# A name-first line's name ending in a size word, which sizes the count after it: "Egg Yolks Large 4".
+_NAME_ENDING_IN_SIZE = re.compile(r'\s(extra[- ]large|x-large|xl|small|medium|large)$', re.IGNORECASE)
+# A name ending in one of these is tied to the amount after it ("Zest of 2 lemons", "Juice from 1 lime").
+_TYING_WORDS = frozenset({'of', 'from', 'for', 'to', 'about', 'approx', 'approx.', 'approximately', 'and', 'or'})
 
 # One word of a unit name ("fl.", "oz"); a unit name is at most three ("us fl oz"). A Hebrew abbreviation
 # carries a geresh or gershayim, ASCII or Hebrew ("ג'", "ק\"ג", "מ״ל").
@@ -367,22 +380,53 @@ class _Parser:
 
         Only when everything after the name is one amount with a unit or an item size, then brackets of notes; a
         name with a digit ("7up 2 cups"), a percentage ("Chocolate 70%") or words after the amount ("Flour 2 cups
-        sifted") leave the line as it was. The order is an assumption the text does not state: the amount, unit,
-        size and name are at most medium.
+        sifted") leave the line as it was. Three shapes scanned pages print are read too: a number glued to the
+        name with a unit after it ("Cake Flour1 Cup"), a size word before the count ("Egg Yolks Large 4"), and a
+        line closed by one bracketed metric figure (`_metric_bracket`). The order is an assumption the text does
+        not state: the amount, unit, size and name are at most medium.
         """
         start = next((index for index, char in enumerate(self.line) if char.isnumeric()), None)
-        if start is None or start == 0 or not self.line[start - 1].isspace():
+        if start is None or start == 0:
+            return None
+        # "Cake Flour1 Cup": a number glued to the name is read only when a unit follows it (`_read_name_first`).
+        glued = not self.line[start - 1].isspace()
+        if glued and not self.line[start - 1].isalpha():
             return None
         # A separator between the name and the amount ("Flour - 2 cups", "Flour: 2 cups") is neither's.
         name, tail = self.line[:start].strip().rstrip(_NAME_SEPARATORS).rstrip(), self.line[start:]
         if not any(char.isalpha() for char in name) or name.casefold() in _INSTRUCTION_VERBS:
             return None  # no name, or a step ("Add 1 cup", "Reserve 1 cup")
+        if _SIZE.fullmatch(name):
+            return None  # "Large 4 (72g)": a size word alone names nothing
+        parts = self._read_name_first(name, tail, glued=glued)
+        if parts is None and not glued:
+            parts = self._size_before_count(name, tail)
+        if parts is None and not glued:
+            parts = self._metric_bracket(name, tail)
+        if parts is None:
+            return None
+        confidence = parts['confidence']
+        for part in ('quantity', 'unit', 'name', *(('item_size',) if parts['item_size'] is not None else ())):
+            if confidence[part] is Confidence.HIGH:
+                confidence[part] = Confidence.MEDIUM
+        return parts
+
+    def _read_name_first(self, name: str, tail: str, *, glued: bool = False, sized: bool = False) -> dict | None:
+        """The parts of `tail` read as the amount of `name`, when it is wholly one amount, then bracketed notes.
+
+        `glued`: the tail was glued to the name, so only a table unit after its number says the number is not the
+        name's. `sized`: the tail had a size word moved in after its count, so it must be read as that size.
+        """
         # The name after the amount, so the amount is read as at the start of a line; it must end inside the tail.
         lead = _Parser(f'{tail} {name}', self.customary)._lead()
         if lead is None or lead.quantity_text is None or lead.end > len(tail):
             return None
         if lead.unit is None and lead.size is None:
             return None  # "Eggs 2": a bare count after a name could be anything
+        if glued and (lead.unit is None or lead.unit.unit is None):
+            return None  # "Egg Yolks4": with no unit after it, a glued number may be the name's own
+        if sized and lead.size is None:
+            return None
         if _CAPITAL_C.search(tail[: lead.end]):
             return None  # "Oven 180 C": a capital C after a name is as likely Celsius as a cup
         rest = tail[lead.end :]
@@ -392,14 +436,44 @@ class _Parser:
             return None  # words, or a bracket left open, after the amount: the tail is not wholly an amount
         notes = [rest[at + 1 : end - 1].strip() for at, end in brackets]
         reordered = ', '.join([f'{tail[: lead.end].strip()} {name}', *(note for note in notes if note)])
-        parts = _Parser(reordered, self.customary).parse()
-        if parts is None:
+        return _Parser(reordered, self.customary).parse()
+
+    def _size_before_count(self, name: str, tail: str) -> dict | None:
+        """A size word closing the name before a count, "Egg Yolks Large 4 (72g)", read as "Egg Yolks 4 Large (72g)"."""
+        size = _NAME_ENDING_IN_SIZE.search(name)
+        number = leading_amount(tail)
+        if size is None or number is None:
             return None
-        confidence = parts['confidence']
-        for part in ('quantity', 'unit', 'name', *(('item_size',) if parts['item_size'] is not None else ())):
-            if confidence[part] is Confidence.HIGH:
-                confidence[part] = Confidence.MEDIUM
-        return parts
+        short = name[: size.start()].rstrip()
+        if not any(char.isalpha() for char in short):
+            return None  # "Large 4": the size word is all the name there is
+        moved = f'{tail[: number.end]} {size.group(1)}{tail[number.end :]}'
+        return self._read_name_first(short, moved, sized=True)
+
+    def _metric_bracket(self, name: str, tail: str) -> dict | None:
+        """A name-first line closed by one bracketed metric weight or volume: that figure is the amount.
+
+        "Granulated Sugar ½ cup +2 Tablespoons (125g)" is 125 g of Granulated Sugar, whatever the amount before the
+        bracket says (two amounts added, a prep word); that text is kept in the note, never summed or read. Only one
+        bracket, holding one number with a metric weight or volume unit; a name ending in a word that ties it to
+        the amount ("Zest of 2 lemons (10g)") is left as it was, since the amount is part of what it names.
+        """
+        tail = tail.rstrip()
+        trailing = _trailing_bracket(tail)
+        if trailing is None:
+            return None
+        open_at, inner = trailing
+        before = tail[:open_at].strip()
+        if not before or '(' in before or ')' in before:
+            return None  # nothing before the bracket, or another bracket: which figure is the amount is a guess
+        if name.split()[-1].casefold() in _TYING_WORDS:
+            return None
+        amount = self._whole_amount(inner)
+        if amount is None or amount.is_range or amount.quantity is None or not _is_metric(amount):
+            return None
+        if amount.unit.unit is None or amount.unit.unit.dimension not in (Dimension.MASS, Dimension.VOLUME):
+            return None
+        return _Parser(f'{amount.text} {name}, {before}', self.customary).parse()
 
     def _hebrew_unit_lead(self) -> _Lead | None:
         """A line starting with a Hebrew unit word in the singular is one of it ("כוס סוכר"), or 1½ ("כוס וחצי")."""
@@ -439,7 +513,9 @@ class _Parser:
             if chosen.unit.assumed:
                 confidence['unit'] = Confidence.MEDIUM
         elif lead.unit is not None:
-            unit = lead.unit.stored  # a package word
+            unit = lead.unit.stored  # a package word, or a recipe's multiple
+            if lead.unit.assumed:
+                confidence['unit'] = confidence['name'] = Confidence.MEDIUM
         if lead.has_number and lead.unit is None and lead.size is None:
             # A bare count, assumed: the name's first word may be a unit this parser does not know.
             confidence['unit'] = confidence['name'] = Confidence.MEDIUM
@@ -496,6 +572,8 @@ class _Parser:
             read = None if packages_only else self._table_unit(typed, end)
             if read is None and typed.lower() in _PACKAGE_WORDS:
                 read = _UnitRead(typed, None, end)
+            if read is None and not packages_only and typed.lower() in _MULTIPLE_WORDS:
+                read = _UnitRead(typed, None, end, assumed=True)
             if read is not None:
                 return read
         return None

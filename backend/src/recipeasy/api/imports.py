@@ -362,7 +362,7 @@ class TextImportIn(BaseModel):
 
 ImportFile = Annotated[
     UploadFile,
-    File(description='A PDF (at most 20 MiB), or a JPEG, PNG or WebP photo (at most 10 MiB); HTML is never uploaded'),
+    File(description='A PDF (at most 64 MiB), or a JPEG, PNG or WebP photo (at most 10 MiB); HTML is never uploaded'),
 ]
 
 
@@ -409,11 +409,11 @@ def create_import_from_file(request: Request, conn: Connection, data_dir: DataDi
 
     The type is read from the content, never the file name, which is kept as display text only. A PDF is stored
     as uploaded and never opened; a photo is stored upright, at most 4096 px, with its metadata stripped. 413 if
-    too large, 415 if not a PDF, JPEG, PNG or WebP file, 422 if empty.
+    too large, 415 if not a PDF, JPEG, PNG or WebP file, 422 if empty. A PDF is copied to the data dir in chunks
+    as it is read, so a large one is never held in memory whole.
     """
-    data = file.file.read(imports.MAX_UPLOAD_BYTES + 1)
     try:
-        job_id = import_capture.capture_file(conn, data_dir, data, file.filename)
+        job_id = import_capture.capture_upload(conn, data_dir, file.file, file.filename)
     except imports.EmptyOriginalError as exc:
         raise InvalidFieldError(('file',), str(exc)) from exc
     return _job_out(request, conn, job_id)

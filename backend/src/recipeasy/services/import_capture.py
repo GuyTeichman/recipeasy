@@ -6,11 +6,12 @@ a fetch; a failed insert deletes the file again, and the start-up sweep removes 
 """
 
 import copy
+import io
 import logging
 import sqlite3
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 from recipeasy import fetcher, imports
 from recipeasy.domain import draft as draft_schema
@@ -47,8 +48,23 @@ def capture_file(conn: sqlite3.Connection, data_dir: Path, data: bytes, filename
     `imports.MAX_UPLOAD_BYTES + 1` bytes into `data`. Raises `imports.EmptyOriginalError`,
     `imports.OriginalTooLargeError` or `imports.UnsupportedOriginalError`.
     """
-    original = imports.prepare_upload(data)
-    return _store(conn, data_dir, original, source_kind='file', original_name=imports.display_name(filename))
+    return capture_upload(conn, data_dir, io.BytesIO(data), filename)
+
+
+def capture_upload(conn: sqlite3.Connection, data_dir: Path, upload: BinaryIO, filename: str | None) -> str:
+    """As `capture_file`, from a file object: a PDF is copied to disk in chunks as it is read, never held whole."""
+    saved = imports.save_upload(data_dir, upload)
+    return _insert(
+        conn,
+        data_dir,
+        saved.stored,
+        media_type=saved.media_type,
+        charset=None,
+        size=saved.size,
+        sha256=saved.sha256,
+        source_kind='file',
+        original_name=imports.display_name(filename),
+    )
 
 
 def capture_url(
@@ -90,21 +106,39 @@ def capture_text(conn: sqlite3.Connection, data_dir: Path, text: str) -> str:
 def _store(conn: sqlite3.Connection, data_dir: Path, original: imports.PreparedOriginal, **source: str | None) -> str:
     """Write the original, then insert its job and return its id; the file is deleted again if the insert fails."""
     stored = imports.save(data_dir, original)
+    return _insert(
+        conn,
+        data_dir,
+        stored,
+        media_type=original.media_type,
+        charset=original.charset,
+        size=len(original.data),
+        sha256=original.sha256,
+        **source,
+    )
+
+
+def _insert(
+    conn: sqlite3.Connection,
+    data_dir: Path,
+    stored: str,
+    *,
+    media_type: str,
+    charset: str | None,
+    size: int,
+    sha256: str,
+    **source: str | None,
+) -> str:
+    """Insert the job of an original already written to `stored`; the file is deleted again if the insert fails."""
     try:
         job_id = imports_repo.create_job(
-            conn,
-            original_path=stored,
-            media_type=original.media_type,
-            charset=original.charset,
-            size_bytes=len(original.data),
-            sha256=original.sha256,
-            **source,
+            conn, original_path=stored, media_type=media_type, charset=charset, size_bytes=size, sha256=sha256, **source
         )
     except BaseException:
         imports.remove(data_dir, stored)  # the database never pointed at it: no orphan
         raise
     # Never the content, the file name or the URL (whose query may carry a token): only what identifies the job.
-    log.info('import %s: %s, %d bytes, %s', job_id, source['source_kind'], len(original.data), original.media_type)
+    log.info('import %s: %s, %d bytes, %s', job_id, source['source_kind'], size, media_type)
     return job_id
 
 

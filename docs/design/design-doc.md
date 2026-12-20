@@ -352,7 +352,7 @@ Every source is turned into the same draft format and nothing is saved until it 
   | Source | Accepted when | Limit | Stored as |
   | --- | --- | --- | --- |
   | URL | the fetcher returns an HTML or XHTML page | 5 MiB (the fetcher's) | the bytes as fetched |
-  | PDF | its first bytes are `%PDF-` | 20 MiB | the bytes as uploaded; never opened by the pipeline |
+  | PDF | its first bytes are `%PDF-` | 64 MiB (what `import_job.size_bytes` allows) | the bytes as uploaded, streamed to disk in 1 MiB chunks; never opened by the pipeline |
   | Photo | a JPEG, PNG or WebP signature | 10 MiB, and the photo pixel limits | re-encoded upright, at most 4096 px (so a cookbook page stays legible), metadata stripped |
   | Typed text | not blank | 100 000 characters | UTF-8 |
 

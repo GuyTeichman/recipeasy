@@ -79,11 +79,71 @@ def test_an_empty_upload_is_refused():
         imports.prepare_upload(b'')
 
 
-def test_a_pdf_over_20_mib_is_refused_and_one_at_the_limit_is_kept():
-    limit = 20 * 1024 * 1024
+def test_a_pdf_over_64_mib_is_refused_and_one_at_the_limit_is_kept():
+    # A scanned cookbook's PDF can be ~50 MB; a model reads it in page ranges (#214), so it is taken whole.
+    limit = 64 * 1024 * 1024
     assert imports.prepare_upload(b'%PDF-' + b'x' * (limit - 5)).media_type == 'application/pdf'
-    with pytest.raises(imports.OriginalTooLargeError, match='larger than 20 MiB'):
+    with pytest.raises(imports.OriginalTooLargeError, match='larger than 64 MiB'):
         imports.prepare_upload(b'%PDF-' + b'x' * (limit - 4))
+
+
+def test_the_pdf_limit_is_what_the_size_column_allows():
+    # import_job.size_bytes is CHECKed BETWEEN 1 AND 67108864 (migration 0021): a larger limit needs a migration.
+    assert imports.MAX_PDF_BYTES == 67_108_864
+    assert imports.MAX_IMAGE_BYTES == 10 * 1024 * 1024  # photos are unchanged
+
+
+class _Reader(io.RawIOBase):
+    """A stream of `size` bytes starting with `head`, recording every read's requested size."""
+
+    def __init__(self, head, size):
+        self.head, self.size, self.pos, self.asked = head, size, 0, []
+
+    def readable(self):
+        return True
+
+    def read(self, n=-1):
+        self.asked.append(n)
+        n = self.size - self.pos if n is None or n < 0 else min(n, self.size - self.pos)
+        prefix = self.head[self.pos : self.pos + n]
+        chunk = prefix + b'x' * (n - len(prefix))
+        self.pos += n
+        return chunk
+
+
+def test_an_uploaded_pdf_is_streamed_to_disk_never_read_whole(tmp_path):
+    size = 3 * 1024 * 1024 + 7
+    reader = _Reader(b'%PDF-1.7\n', size)
+    saved = imports.save_upload(tmp_path, reader)
+    assert STORED.fullmatch(saved.stored) and saved.stored.endswith('.pdf')
+    assert (saved.media_type, saved.size) == ('application/pdf', size)
+    expected = b'%PDF-1.7\n' + b'x' * (size - 9)
+    assert (tmp_path / saved.stored).read_bytes() == expected
+    assert saved.sha256 == hashlib.sha256(expected).hexdigest()
+    assert all(0 < n <= 1024 * 1024 for n in reader.asked)  # in chunks of at most 1 MiB
+
+
+def test_an_uploaded_pdf_over_the_limit_is_refused_and_leaves_no_file(tmp_path):
+    reader = _Reader(b'%PDF-1.7\n', imports.MAX_PDF_BYTES + 1)
+    with pytest.raises(imports.OriginalTooLargeError, match='larger than 64 MiB'):
+        imports.save_upload(tmp_path, reader)
+    assert list((tmp_path / 'imports').iterdir()) == []  # the part-written temp file is gone
+
+
+def test_an_uploaded_photo_is_read_only_up_to_its_own_limit(tmp_path):
+    saved = imports.save_upload(tmp_path, io.BytesIO(PNG))
+    assert (saved.media_type, saved.sha256) == ('image/png', hashlib.sha256(PNG).hexdigest())
+    reader = _Reader(b'\x89PNG\r\n\x1a\n', 30 * 1024 * 1024)
+    with pytest.raises(photos.ImageTooLargeError):
+        imports.save_upload(tmp_path, reader)
+    assert reader.pos <= imports.MAX_IMAGE_BYTES + 1  # never the PDF limit's 64 MiB
+
+
+def test_an_empty_or_unknown_upload_is_refused_when_streamed(tmp_path):
+    with pytest.raises(imports.EmptyOriginalError):
+        imports.save_upload(tmp_path, io.BytesIO(b''))
+    with pytest.raises(imports.UnsupportedOriginalError):
+        imports.save_upload(tmp_path, io.BytesIO(b'<html></html>'))
 
 
 def test_an_image_over_10_mib_is_refused():

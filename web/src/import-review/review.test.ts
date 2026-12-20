@@ -441,7 +441,9 @@ describe('wording', () => {
     expect(
       captureError({ status: 429, info: { detail: '4 URL imports are already running' } }),
     ).toBe('4 URL imports are already running.');
-    expect(captureError({ status: 413, info: {} })).toMatch(/too large/);
+    expect(captureError({ status: 413, info: {} })).toBe(
+      'The file is too large: a PDF may be up to 64 MiB, a photo 10 MiB.',
+    );
     expect(captureError(new TypeError('Failed to fetch'))).toMatch(/server is running/);
   });
 });

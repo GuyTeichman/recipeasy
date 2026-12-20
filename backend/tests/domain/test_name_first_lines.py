@@ -134,3 +134,87 @@ def test_a_separator_between_the_name_and_the_amount_is_not_the_names(text):
 def test_an_instruction_ending_in_an_amount_is_not_read_name_first(text):
     parsed = parse_ingredient_line(text)
     assert (parsed.quantity_text, parsed.quantity, parsed.unit) == (None, None, None)
+
+
+# ---- shapes a model's transcription of scanned pages left unread ----
+# Invented lines in the shapes a baking blog's scanned pages print them. 1 US cup = 236.59 ml; cups and grams cannot
+# be compared, so a bracketed metric weight is taken to agree and preferred, the cups kept as the alternate.
+
+
+@pytest.mark.parametrize(
+    ('text', 'expected'),
+    [
+        # The number glued to the name, a unit after it: read as "Cake Flour 1 Cup (120g)" is.
+        (
+            'Cake Flour1 Cup (120g)',
+            ('1 Cup (120g)', 120.0, 'g', None, 'Cake Flour', None, ParsedAmount('1 Cup', 1.0, 'us_cup')),
+        ),
+        ('Cocoa Powder2 tbsp', ('2 tbsp', 2.0, 'us_tbsp', None, 'Cocoa Powder', None, None)),
+        # The size word before the count: read as "Egg Yolks 4 Large (72g)" is, the grams after a count a note.
+        ('Egg Yolks Large 4 (72g)', ('4', 4.0, None, 'l', 'Egg Yolks', '72g', None)),
+        ('Egg Whites Large 6 (180g)', ('6', 6.0, None, 'l', 'Egg Whites', '180g', None)),
+        # Two amounts added, with their metric sum in brackets: the grams are the amount, never a sum of ours; the
+        # rest of the amount is kept in the note.
+        (
+            'Granulated Sugar ½ cup +2 Tablespoons (125g)',
+            ('125g', 125.0, 'g', None, 'Granulated Sugar', '½ cup +2 Tablespoons', None),
+        ),
+        # Anything else after a name, closed by one bracketed metric weight or volume: that figure is the amount.
+        (
+            'Brown Sugar 1 cup firmly packed (200g)',
+            ('200g', 200.0, 'g', None, 'Brown Sugar', '1 cup firmly packed', None),
+        ),
+        ('Whole Milk 1 cup warm (240ml)', ('240ml', 240.0, 'ml', None, 'Whole Milk', '1 cup warm', None)),
+    ],
+)
+def test_a_name_first_line_in_a_scanned_shape_is_read(text, expected):
+    assert _read(text) == (ParseStatus.PARSED, *expected)
+
+
+@pytest.mark.parametrize(
+    'text',
+    [
+        'Cake Flour1 Cup (120g)',
+        'Egg Yolks Large 4 (72g)',
+        'Granulated Sugar ½ cup +2 Tablespoons (125g)',
+        'Whole Milk 1 cup warm (240ml)',
+    ],
+)
+def test_a_name_first_line_in_a_scanned_shape_is_marked_medium(text):
+    confidence = parse_ingredient_line(text).confidence
+    assert (confidence['quantity'], confidence['unit'], confidence['name']) == (MEDIUM, MEDIUM, MEDIUM)
+
+
+def test_a_size_word_before_the_count_is_marked_medium():
+    assert parse_ingredient_line('Egg Yolks Large 4 (72g)').confidence['item_size'] is MEDIUM
+
+
+@pytest.mark.parametrize(
+    'text',
+    [
+        'Egg Yolks4 (72g)',  # glued, but no unit after the number: it may be part of the name
+        'Vitamin B12 tablets',  # glued, no unit
+        'Sugar 1 cup packed (7 oz)',  # the bracket is no metric figure
+        'Flour 2 cups sifted (250-260g)',  # a range is not one figure
+        'Butter 1 stick softened (113g) (115g)',  # two metric figures: which is the amount is a guess
+        'Zest of 2 lemons (10g)',  # the name is tied to the amount after it: "of"
+        'Juice from 1 lime (30ml)',
+        'Large 4 (72g)',  # a size word alone is no name
+        # A free-text prep phrase after a unit, no metric figure: left as it was.
+        'Vanilla Bean seed ½ pod scraped add to the water',
+    ],
+)
+def test_a_name_first_line_that_cannot_be_read_without_a_guess_is_left_unread(text):
+    parsed = parse_ingredient_line(text)
+    assert (parsed.quantity_text, parsed.quantity, parsed.unit) == (None, None, None)
+
+
+def test_a_prep_phrase_after_the_unit_keeps_the_whole_line_as_its_name():
+    parsed = parse_ingredient_line('Vanilla Bean seed ½ pod scraped add to the water')
+    # Nothing read but the name: the cook fixes the amount beside the original.
+    assert (parsed.status, parsed.name, parsed.prep_note) == (
+        ParseStatus.PARSED,
+        'Vanilla Bean seed ½ pod scraped add to the water',
+        None,
+    )
+    assert parsed.confidence['quantity'] is MEDIUM  # no amount read: perhaps one was missed

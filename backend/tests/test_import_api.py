@@ -267,8 +267,17 @@ def test_html_cannot_be_uploaded(client, data_dir):
     assert rows(data_dir) == [] and stored_files(data_dir) == []
 
 
-def test_a_pdf_over_20_mib_is_refused(client, data_dir):
-    response = upload(client, b'%PDF-' + b'x' * (20 * 1024 * 1024 - 4))
+def test_a_pdf_past_the_old_20_mib_limit_is_stored_whole(client, data_dir):
+    data = b'%PDF-' + b'x' * (24 * 1024 * 1024)
+    response = upload(client, data)
+    assert response.status_code == 201, response.text
+    [row] = rows(data_dir)
+    assert (row['size_bytes'], row['sha256']) == (len(data), hashlib.sha256(data).hexdigest())
+    assert (data_dir / row['original_path']).stat().st_size == len(data)
+
+
+def test_a_pdf_over_64_mib_is_refused(client, data_dir):
+    response = upload(client, b'%PDF-' + b'x' * (64 * 1024 * 1024 - 4))
     assert response.status_code == 413
     assert rows(data_dir) == [] and stored_files(data_dir) == []
 

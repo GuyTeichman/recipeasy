@@ -568,3 +568,36 @@ def test_the_parser_saves_an_amount_word_as_amount_word_reads_it():
     parsed = parse_ingredient_line('a pinch of salt')
     assert parsed.quantity_text == 'a pinch'
     assert amount_word(parsed.quantity_text) == 'pinch'
+
+
+# ---- assembly lines: a portion of another recipe ----
+# "1 Recipe Chocolate Cake" asks for the whole of another recipe; the word is a free-text unit, the name what is left,
+# so the draft can offer the recipe of that name (never link it). Read with an assumption (the word could be part of
+# the name), so the unit and name are medium.
+
+
+@pytest.mark.parametrize(
+    ('text', 'quantity_text', 'quantity', 'unit', 'name'),
+    [
+        ('1 Recipe Chocolate Cake', '1 Recipe', 1.0, 'Recipe', 'Chocolate Cake'),
+        ('1/2 Recipe Ganache', '1/2 Recipe', 0.5, 'Recipe', 'Ganache'),
+        ('½ recipe Ganache', '½ recipe', 0.5, 'recipe', 'Ganache'),
+        ('1 batch Buttercream', '1 batch', 1.0, 'batch', 'Buttercream'),
+        ('2 batches Vanilla Sponge', '2 batches', 2.0, 'batches', 'Vanilla Sponge'),
+        ('1 Recipe of Chocolate Cake', '1 Recipe', 1.0, 'Recipe', 'Chocolate Cake'),
+    ],
+)
+def test_an_assembly_line_is_a_portion_of_the_recipe_it_names(text, quantity_text, quantity, unit, name):
+    parsed = parse_ingredient_line(text)
+    assert (parsed.status, parsed.quantity_text, parsed.quantity, parsed.unit, parsed.name) == (
+        ParseStatus.PARSED,
+        quantity_text,
+        quantity,
+        unit,
+        name,
+    )
+    assert (parsed.confidence['unit'], parsed.confidence['name']) == (Confidence.MEDIUM, Confidence.MEDIUM)
+
+
+def test_a_multiple_word_alone_is_no_ingredient():
+    assert parse_ingredient_line('1 batch').status is ParseStatus.UNPARSED

@@ -8258,7 +8258,8 @@ export const getCreateImportFromFileUrl = () => {
  *
  * The type is read from the content, never the file name, which is kept as display text only. A PDF is stored
  * as uploaded and never opened; a photo is stored upright, at most 4096 px, with its metadata stripped. 413 if
- * too large, 415 if not a PDF, JPEG, PNG or WebP file, 422 if empty.
+ * too large, 415 if not a PDF, JPEG, PNG or WebP file, 422 if empty. A PDF is copied to the data dir in chunks
+ * as it is read, so a large one is never held in memory whole.
  * @summary Create Import From File
  */
 export const createImportFromFile = async (
@@ -8325,7 +8326,8 @@ export type CreateImportFromFileMutationVariables = { data: BodyCreateImportFrom
  *
  * The type is read from the content, never the file name, which is kept as display text only. A PDF is stored
  * as uploaded and never opened; a photo is stored upright, at most 4096 px, with its metadata stripped. 413 if
- * too large, 415 if not a PDF, JPEG, PNG or WebP file, 422 if empty.
+ * too large, 415 if not a PDF, JPEG, PNG or WebP file, 422 if empty. A PDF is copied to the data dir in chunks
+ * as it is read, so a large one is never held in memory whole.
  * @summary Create Import From File
  */
 export const useCreateImportFromFile = <
