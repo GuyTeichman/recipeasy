@@ -86,6 +86,12 @@ def build_extractor(settings: Settings) -> Extractor | None:
             api_key=key.get_secret_value() if key is not None else None,
             timeout_s=settings.model_timeout_s,
         )
+    if settings.extract_provider == 'ollama':
+        from recipeasy.providers.ollama import OllamaExtractor
+
+        return OllamaExtractor(
+            model=settings.ollama_model, host=settings.ollama_host, timeout_s=settings.model_timeout_s
+        )
     return None
 
 

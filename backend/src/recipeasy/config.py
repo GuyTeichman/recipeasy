@@ -1,6 +1,7 @@
 from decimal import Decimal
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
+from urllib.parse import urlsplit
 
 from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -44,7 +45,7 @@ class Settings(BaseSettings):
     require_login: bool = False
     # Model extraction (#45): which model reads PDFs, photos, and pages or text no rule could read. `none`, the
     # default, turns it off: imports work as without it, the cook filling the form in beside the original.
-    extract_provider: Literal['none', 'anthropic'] = 'none'
+    extract_provider: Literal['none', 'anthropic', 'ollama'] = 'none'
     # `anthropic`: Claude, on Anthropic's API (docs/model-extraction.md says what is sent). Credentials: a key here
     # (never in the repo), or unset: the SDK's own ANTHROPIC_API_KEY, or the `ant auth login` sign-in (about 8 hours).
     # RECIPEASY_LLM_API_KEY is the older name, still read.
@@ -62,6 +63,9 @@ class Settings(BaseSettings):
     model_max_input_tokens: int = Field(default=200_000, ge=1)
     # How long one model call may take before it is given up (a whole cookbook page range can take minutes).
     model_timeout_s: float = Field(default=600, gt=0, le=3600)
+    # The local provider: Ollama on this machine only (a model elsewhere would not be "on this PC").
+    ollama_host: str = 'http://127.0.0.1:11434'
+    ollama_model: str = 'qwen2.5vl:7b'
 
     @field_validator('anthropic_api_key', mode='before')
     @classmethod
@@ -116,6 +120,17 @@ class Settings(BaseSettings):
                 '_OUTPUT_USD (dollars per million tokens) so the cost caps can work'
             )
         return self
+
+    @field_validator('ollama_host')
+    @classmethod
+    def _ollama_on_this_machine(cls, value: str) -> str:
+        # The app tells the cook a local model's reading never leaves this PC: hold the host to that.
+        url = urlsplit(value)
+        if url.scheme not in ('http', 'https') or url.hostname not in ('127.0.0.1', 'localhost', '::1'):
+            raise ValueError(
+                'RECIPEASY_OLLAMA_HOST must be on this machine (http://127.0.0.1, localhost or [::1], any port)'
+            )
+        return value
 
     @model_validator(mode='after')
     def _tls_needs_both(self) -> 'Settings':
