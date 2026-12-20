@@ -4,6 +4,7 @@ Every file, bookmark and URL here is invented, and built by the test itself.
 """
 
 import json
+import sys
 
 import pytest
 
@@ -184,3 +185,35 @@ def test_a_pdf_whose_pages_cannot_be_seen_is_estimated_from_its_size():
 def test_a_photo_is_estimated_at_its_most():
     # A photo is scaled to about 1.15 megapixels before the model sees it: at most 1 600 tokens.
     assert batch_import.estimate_input_tokens(b'\x89PNG\r\n\x1a\n...') == 3_600
+
+
+# ---- review fixes: links, control characters, deep nesting ----
+
+
+@pytest.mark.skipif(sys.platform != 'win32', reason='junctions are Windows only')
+def test_a_junction_is_not_followed_so_the_walk_neither_loops_nor_leaves_the_folder(tmp_path):
+    import _winapi  # noqa: PLC0415 - Windows only
+
+    root = tmp_path / 'cards'
+    (root / 'a').mkdir(parents=True)
+    (root / 'a' / 'card.pdf').write_bytes(b'invented')
+    outside = tmp_path / 'outside'
+    outside.mkdir()
+    (outside / 'private.pdf').write_bytes(b'invented')
+    _winapi.CreateJunction(str(root), str(root / 'a' / 'loop'))
+    _winapi.CreateJunction(str(outside), str(root / 'away'))
+
+    assert batch_import.folder_items(root).items == [Item('file', str(root / 'a' / 'card.pdf'))]
+
+
+def test_a_url_with_a_control_character_is_not_taken():
+    assert not batch_import.is_http_url('https://cakes.example/\x1b]8;;evil\x07')
+    assert not batch_import.is_http_url('https://cakes.example/\u202eevil')
+    assert batch_import.printable('a\x1b[2Jb\u202ec') == 'a\ufffd[2Jb\ufffdc'
+
+
+def test_a_bookmarks_file_nested_past_the_parsers_depth_is_refused(tmp_path):
+    path = tmp_path / 'Bookmarks'
+    path.write_text('[' * 200_000 + ']' * 200_000, encoding='utf-8')
+    with pytest.raises(BookmarksError, match='not a Chrome bookmarks file'):
+        batch_import.read_bookmarks(path, 'Recipes')

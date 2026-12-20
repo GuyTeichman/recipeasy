@@ -33,11 +33,17 @@ uv run recipeasy-batch-import [--folder PATH]... [--bookmarks-folder PATH]... [-
   holding several recipes gives several drafts.
 - **Already imported** items are skipped: the same URL (as given, or where it redirected to), or a file with
   the same bytes, whatever its name or folder. An item captured without `--extract` is offered to the model
-  on a later run with `--extract`; one the model has already read is never sent again, so a re-run never pays
-  twice. A draft you discarded in the app counts as not imported.
+  on a later run with `--extract`; one the model has already read is never sent again, so a re-run doesn't pay
+  twice (unless the run was interrupted with Ctrl-C during a model call, before its result was stored).
+  A draft you **discarded** in the app counts as not imported: the same command imports it again, and with
+  `--extract` pays for it again, so move such files out of the folder before re-running.
 - **A failure** (a refused address, an unreadable file, the model unreachable) is reported and the run goes on.
-- **The cost caps** of the Settings page apply. When the monthly cap is reached the run stops cleanly and says
-  how many items are left; run the same command again later (or after raising the cap) to carry on.
+- **The cost caps** of the Settings page apply (with the Claude provider, #45). When the monthly cap is reached
+  the run stops cleanly and says how many items are left; run the same command again later (or after raising
+  the cap) to carry on.
+- **Don't press Extract in the app** on an import the command is working through with `--extract`: both
+  would send it to the model.
+- Folder links and junctions are not followed, and URLs holding control characters are skipped.
 
 At the end it prints a summary: drafts created, items skipped, failures with their reasons, what is left,
 and the model's spend this month. The exit code is 0 when every item was done or skipped, 1 otherwise.

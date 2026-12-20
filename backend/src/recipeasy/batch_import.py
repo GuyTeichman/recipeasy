@@ -27,6 +27,8 @@ _HEIC_SUFFIXES = frozenset({'.heic', '.heif'})
 HEIC_SKIPPED = 'HEIC photos are not supported: save it as JPEG first'
 NOT_HTTP = 'not an http(s) address'
 MAX_URL_LIST_BYTES = 1024 * 1024
+# C0 and C1 controls (ESC among them) and the bidi overrides: never echoed to the terminal from untrusted text.
+CONTROL_CHARS = re.compile('[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]')
 MAX_BOOKMARKS_BYTES = 64 * 1024 * 1024
 
 # The dry run's rough, local estimate of what the model reads, in input tokens; nothing is sent to price it.
@@ -69,9 +71,10 @@ def folder_items(root: Path) -> Gathered:
     if not root.is_dir():
         raise GatherError(f'{root} is not a folder')
     gathered = Gathered()
-    # os.walk does not follow links to folders, so a link cannot loop the walk or lead out of the folder.
     for folder, folders, files in os.walk(root):
-        folders.sort(key=str.casefold)
+        # os.walk follows a Windows junction (only symlinks are left alone), which could loop the walk or lead out
+        # of the folder: neither is followed.
+        folders[:] = sorted((d for d in folders if not _is_link(Path(folder) / d)), key=str.casefold)
         for name in sorted(files, key=str.casefold):
             path = Path(folder) / name
             suffix = path.suffix.lower()
@@ -84,8 +87,20 @@ def folder_items(root: Path) -> Gathered:
     return gathered
 
 
+def _is_link(path: Path) -> bool:
+    try:
+        return path.is_symlink() or path.is_junction()
+    except OSError:
+        return True  # unreadable: not walked
+
+
 def is_http_url(text: str) -> bool:
-    """Whether `text` is an http(s) address with a host; the fetcher still decides whether it may be reached."""
+    """Whether `text` is an http(s) address with a host and no control characters (it is printed to a terminal).
+
+    The fetcher still decides whether it may be reached.
+    """
+    if CONTROL_CHARS.search(text):
+        return False
     try:
         parts = urlsplit(text)
     except ValueError:
@@ -112,7 +127,7 @@ def url_list_items(path: Path) -> Gathered:
         if is_http_url(url):
             gathered.items.append(Item('url', url))
         else:
-            gathered.skipped.append((url, NOT_HTTP))
+            gathered.skipped.append((printable(url), NOT_HTTP))
     return gathered
 
 
@@ -132,7 +147,7 @@ def read_bookmarks(path: Path, folder_path: str) -> list[str]:
         raise BookmarksError(f'{path} is larger than {MAX_BOOKMARKS_BYTES // (1024 * 1024)} MiB')
     try:
         document = json.loads(data.decode('utf-8-sig'))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+    except (UnicodeDecodeError, json.JSONDecodeError, RecursionError) as exc:
         raise BookmarksError(f'{path} is not a Chrome bookmarks file') from exc
     return bookmark_urls(document, folder_path)
 
@@ -150,11 +165,7 @@ def bookmark_urls(document: Any, folder_path: str) -> list[str]:
     roots = document.get('roots') if isinstance(document, dict) else None
     if not isinstance(roots, dict):
         raise BookmarksError('the file is not a Chrome bookmarks file')
-    matches = [
-        (path, node)
-        for path, node in _folders(roots.values())
-        if [_name_key(n) for n in path[-len(wanted) :]] == wanted
-    ]
+    matches = [(path, node) for path, node in _folders(roots.values()) if _ends_with(path, wanted)]
     if not matches:
         raise BookmarksError(f'no bookmarks folder is called {folder_path!r}')
     if len(matches) > 1:
@@ -268,8 +279,9 @@ class Library:
         """Have the model read the job; StopRun when a cap or the key stops every further call."""
         raise NotImplementedError
 
-    def estimate_file_usd(self, data: bytes) -> float:
-        """A rough, local upper estimate of what the model would cost to read the file; nothing is sent."""
+    def estimate_file_usd(self, data: bytes) -> float | None:
+        """A rough, local upper estimate of what the model would cost to read the file (None: no price); nothing
+        is sent."""
         raise NotImplementedError
 
     def month_spent_usd(self) -> float | None:
@@ -288,7 +300,7 @@ class Outcome:
     result: Result
     detail: str
     job_ids: tuple[str, ...] = ()
-    estimate_usd: float = 0.0
+    estimate_usd: float | None = 0.0  # None: the model has no price to estimate with
 
 
 @dataclass
@@ -413,6 +425,11 @@ def _extracted(item: Item, library: Library, job_id: str) -> Outcome:
         detail = 'drafted by the model' if count == 1 else f'{count} drafts by the model'
         return Outcome(item, 'drafted', detail, tuple(extraction.job_ids))
     return Outcome(item, 'waiting', extraction.problem or 'the model found no recipe', (job_id,))
+
+
+def printable(text: str) -> str:
+    """Untrusted text (a URL, a file name, a page- or model-derived reason) made safe to print to a terminal."""
+    return CONTROL_CHARS.sub('\ufffd', text)
 
 
 def _reason(exc: Exception) -> str:

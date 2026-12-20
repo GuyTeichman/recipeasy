@@ -332,3 +332,21 @@ def test_no_source_is_a_usage_error(data_dir):
     with pytest.raises(SystemExit) as caught:
         batch_cli.main(['--data-dir', str(data_dir)])
     assert caught.value.code == 2
+
+
+def test_untrusted_text_reaches_the_terminal_without_control_characters(data_dir, tmp_path):
+    urls = tmp_path / 'urls.txt'
+    urls.write_text('https://cakes.example/\x1b[2Jrecipe\n', encoding='utf-8')
+
+    _, out = run(data_dir, '--urls', str(urls), library=library())
+
+    assert '\x1b' not in out
+    assert 'https://cakes.example/\ufffd[2Jrecipe: not an http(s) address' in out
+    assert jobs(data_dir) == []
+
+
+def test_a_dry_run_with_no_price_says_so_rather_than_free(data_dir, cards):
+    _, out = run(data_dir, '--folder', str(cards), '--extract', '--dry-run', library=library(FakeExtractor()))
+
+    assert 'Estimated model cost for 2 file(s): no estimate (no price set)' in out
+    assert '$0.00' not in out

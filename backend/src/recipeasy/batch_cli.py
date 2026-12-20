@@ -18,7 +18,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from recipeasy import batch_import, db, fetcher
-from recipeasy.batch_import import GatherError, Item, Library, Outcome, Report
+from recipeasy.batch_import import GatherError, Item, Library, Outcome, Report, printable
 from recipeasy.config import Settings
 from recipeasy.domain.extractor import ExtractionFailedError, Extractor
 from recipeasy.services import import_capture, model_extraction
@@ -130,7 +130,7 @@ def main(argv: list[str] | None = None, *, library_factory: Callable[..., Librar
         print(f'{len(gathered.items)} item(s) to import into {data_dir.resolve()}{mode}', file=out)
 
         def progress(done: int, total: int, outcome: Outcome) -> None:
-            print(f'[{done}/{total}] {outcome.item.source}: {outcome.detail}', file=out, flush=True)
+            print(f'[{done}/{total}] {_shown(outcome)}', file=out, flush=True)
 
         report = batch_import.run(
             gathered.items, library, extract=args.extract, dry_run=args.dry_run, progress=progress
@@ -139,6 +139,10 @@ def main(argv: list[str] | None = None, *, library_factory: Callable[..., Librar
     finally:
         conn.close()
     return 1 if report.of('failed') or report.stopped else 0
+
+
+def _shown(outcome: Outcome) -> str:
+    return f'{printable(outcome.item.source)}: {printable(outcome.detail)}'
 
 
 def print_summary(
@@ -151,12 +155,15 @@ def print_summary(
         planned = report.of('planned')
         print(f'  Would import: {len(planned)}', file=out)
         if extract:
-            estimate = sum(o.estimate_usd for o in planned)
-            files = sum(1 for o in planned if o.item.kind == 'file')
-            pages = len(planned) - files
-            print(
-                f'  Estimated model cost for {files} file(s): about ${estimate:.2f} (a rough upper estimate)', file=out
-            )
+            files = [o for o in planned if o.item.kind == 'file']
+            pages = len(planned) - len(files)
+            estimates = [o.estimate_usd for o in files]
+            if None in estimates:
+                print(f'  Estimated model cost for {len(files)} file(s): no estimate (no price set)', file=out)
+            else:
+                estimate = sum(e for e in estimates if e is not None)
+                print(f'  Estimated model cost for {len(files)} file(s): about ${estimate:.2f} (rough, at most)',
+                      file=out)  # fmt: skip
             if pages:
                 print(f'  {pages} page(s) cost nothing unless they hold no recipe data', file=out)
     else:
@@ -170,13 +177,13 @@ def print_summary(
     if gathered.skipped:
         print(f'  Skipped, not importable: {len(gathered.skipped)}', file=out)
         for source, reason in gathered.skipped:
-            print(f'    - {source}: {reason}', file=out)
+            print(f'    - {printable(source)}: {printable(reason)}', file=out)
     if gathered.ignored:
         print(f'  Other files ignored: {gathered.ignored}', file=out)
     failed = report.of('failed')
     print(f'  Failed: {len(failed)}', file=out)
     for outcome in failed:
-        print(f'    - {outcome.item.source}: {outcome.detail}', file=out)
+        print(f'    - {_shown(outcome)}', file=out)
     if report.stopped is not None:
         left = len(report.of('not_reached'))
         print(f'  Stopped: {report.stopped}. {left} item(s) left; run the same command again to resume.', file=out)
@@ -258,8 +265,8 @@ class DatabaseLibrary(Library):
                 raise batch_import.StopRun(str(exc)) from exc
             raise
 
-    def estimate_file_usd(self, data: bytes) -> float:
-        return 0.0
+    def estimate_file_usd(self, data: bytes) -> float | None:
+        return None  # priced by the cloud provider's budget, which comes with its PR
 
     def month_spent_usd(self) -> float | None:
         return None
