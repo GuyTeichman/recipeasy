@@ -239,6 +239,11 @@ export interface BodyPutRecipePhoto {
   file: Blob | File;
 }
 
+export interface BodyPutVariantPhoto {
+  /** A JPEG, PNG or WebP image: at most 10 MiB, and 120 megapixels (JPEG) or 40 (PNG, WebP) */
+  file: Blob | File;
+}
+
 /**
  * An ingredient category as written by a client.
  */
@@ -2414,7 +2419,7 @@ export interface SessionOut {
  *
  * Servings are set as a pair: `servings_low` and `servings_high` both given (high null for one
  * number, both null to clear), so a variant's range is never half its own and half its base's.
- * No photo yet: a variant photo comes later, with the variant owning its file (ADR-0003).
+ * No photo: a variant's own photo is a column of its row, outside the patch (#176, ADR-0003).
  */
 export interface SetMeta {
   op: 'set_meta';
@@ -2757,8 +2762,20 @@ export interface VariantOut {
     | RemoveTag
     | SetMeta
   )[];
+  /** Where to GET the variant's own photo, null when it has none (its view then shows the base's); the query changes with each upload, so a cached copy is never shown for a new photo */
+  photo_url: string | null;
   created_at: string;
   updated_at: string;
+}
+
+/**
+ * A variant's own photo after an upload; this shape also serves a variant whose patch cannot be read.
+ */
+export interface VariantPhotoOut {
+  /** A lowercase uuid */
+  id: string;
+  /** Where to GET the variant's own photo, null when it has none (its view then shows the base's); the query changes with each upload, so a cached copy is never shown for a new photo */
+  photo_url: string;
 }
 
 /**
@@ -2817,6 +2834,8 @@ export interface VariantSummaryOut {
   stale_operation_count: number | null;
   /** Why its patch cannot be read; null when it can */
   unreadable_reason: string | null;
+  /** Where to GET the variant's own photo, null when it has none (its view then shows the base's); the query changes with each upload, so a cached copy is never shown for a new photo */
+  photo_url: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -2833,6 +2852,8 @@ export const VariantViewRegion = {
 
 /**
  * The variant resolved, shown as the recipe view shows a recipe; `id` and `title` are its base's.
+ *
+ * `photo_url` is the variant's own photo, or its base's when it has none.
  */
 export interface VariantView {
   /** A lowercase uuid */
@@ -2880,6 +2901,8 @@ export interface VariantView {
   flags: FlagReason[];
   lines: LineView[];
   steps: StepView[];
+  /** Whether `photo_url` is the base's photo, the variant having none of its own; false without a photo */
+  photo_is_base: boolean;
   variant: VariantRef;
   /** Its operations that do not apply to the base as it is now, worked out live; the rest are applied */
   stale_operations: StaleOperationOut[];
@@ -2964,6 +2987,11 @@ export type ViewRecipeParams = {
   /** Default: the recipe's own yield unit */
   yield_unit?: string | null;
   units?: DisplayPreference;
+};
+
+export type GetVariantPhotoParams = {
+  /** The version the photo URL carries; only the current one may be cached for good */
+  v?: string | null;
 };
 
 export type ViewVariantParams = {

@@ -23,13 +23,26 @@ export function RecipeThumbnail({ url }: { url: string | null }) {
   );
 }
 
-/** A recipe's photo in a fixed 4:3 frame, so the page does not jump when it loads; nothing without one. */
-export function RecipePhoto({ url, title }: { url: string | null; title: string }) {
+/**
+ * A recipe's photo in a fixed 4:3 frame, so the page does not jump when it loads; nothing without
+ * one. `caption` says whose photo it is when that is not the page's own (a variant showing its
+ * base's, #176).
+ */
+export function RecipePhoto({
+  url,
+  title,
+  caption,
+}: {
+  url: string | null;
+  title: string;
+  caption?: string;
+}) {
   const [shown, fail] = useLoadable(url);
   if (shown === null) return null;
   return (
     <figure className="recipe-photo">
       <img src={shown} alt={`Photo of ${title}`} width={800} height={600} onError={fail} />
+      {caption !== undefined && <figcaption className="muted">{caption}</figcaption>}
     </figure>
   );
 }

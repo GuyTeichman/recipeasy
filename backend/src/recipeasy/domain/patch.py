@@ -292,7 +292,7 @@ class SetMeta(_Model):
 
     Servings are set as a pair: `servings_low` and `servings_high` both given (high null for one
     number, both null to clear), so a variant's range is never half its own and half its base's.
-    No photo yet: a variant photo comes later, with the variant owning its file (ADR-0003).
+    No photo: a variant's own photo is a column of its row, outside the patch (#176, ADR-0003).
     """
 
     op: Literal['set_meta']

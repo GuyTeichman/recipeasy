@@ -251,7 +251,16 @@ export function RecipeViewPage() {
         <NeedsReview stale={asVariant.stale_operations} editPath={editPath} />
       )}
       {recipe.description && <p className="description">{recipe.description}</p>}
-      <RecipePhoto url={recipe.photo_url} title={recipe.title} />
+      {asVariant?.photo_is_base ? (
+        // The variant has no photo of its own: the base's stands in, and says so (#176).
+        <RecipePhoto
+          url={recipe.photo_url}
+          title={recipe.title}
+          caption="Photo of the base recipe"
+        />
+      ) : (
+        <RecipePhoto url={recipe.photo_url} title={title} />
+      )}
       <Metadata
         recipe={recipe}
         changedMeta={marks.meta}

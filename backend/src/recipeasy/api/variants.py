@@ -12,20 +12,36 @@ by base edits (#29): `needs_review` while any operation is stale.
 A stored variant this Recipeasy cannot read (a patch written by a newer version) is listed with the
 status `unreadable`; reading, viewing or updating it is a 409 saying why, so it is never overwritten.
 It can still be deleted, even while other variants switch to it, but not while a recipe line uses it.
+
+A variant may own a photo of the finished dish (#176), a column of its row beside its name and outside the patch, so
+setting or removing it never rewrites the operations: an unreadable variant can have its photo changed too. Without
+one, its view shows the base's photo and says so (`photo_is_base`).
 """
 
 import uuid
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query, Response
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from recipeasy import db
+from recipeasy import db, photos
 from recipeasy.api.auth import Owner, Reader
-from recipeasy.api.deps import Connection
-from recipeasy.api.errors import CONFLICT, NOT_FOUND
+from recipeasy.api.deps import Connection, DataDir
+from recipeasy.api.errors import CONFLICT, NOT_FOUND, TOO_LARGE, UNSUPPORTED
 from recipeasy.api.recipe_view import Factor, RecipeView, YieldAmount, build_view
-from recipeasy.api.recipes import Id, Name, RecipeOut
+from recipeasy.api.recipes import (
+    PHOTO_MULTIPART_OVERHEAD,
+    SERVED_PHOTO,
+    Id,
+    Name,
+    PhotoFile,
+    PhotoVersion,
+    RecipeOut,
+    photo_version,
+    serve_photo,
+    store_upload,
+)
 from recipeasy.api.variant_portions import OperationIn, stored_operations
 from recipeasy.domain.display import DisplayPreference
 from recipeasy.domain.patch import Operation, StaleReason
@@ -42,6 +58,10 @@ OPERATIONS_DESCRIPTION = (
     "steps an operation adds carry a new lowercase uuid the client mints. A step body's portion may be sent as "
     'typed text ({"text": "½ cup"}): it is read against the line as the operations before it leave it, and '
     'stored as {kind, value, unit}'
+)
+PHOTO_URL_DESCRIPTION = (
+    "Where to GET the variant's own photo, null when it has none (its view then shows the base's); the query "
+    'changes with each upload, so a cached copy is never shown for a new photo'
 )
 STATUS_DESCRIPTION = (
     "'needs_review' while an operation is stale (its target gone since a base edit; derived diet and allergen tags "
@@ -72,6 +92,7 @@ class VariantOut(BaseModel):
     name: str
     status: VariantStatus = Field(description=STATUS_DESCRIPTION)
     operations: list[Operation] = Field(description='As stored: only the fields each operation was given')
+    photo_url: str | None = Field(description=PHOTO_URL_DESCRIPTION)
     created_at: str
     updated_at: str
 
@@ -84,6 +105,7 @@ class VariantOut(BaseModel):
             name=variant.name,
             status=variant.status,
             operations=list(variant.operations),
+            photo_url=variant_photo_url(variant.base_recipe_id, variant.id, variant.photo),
             created_at=variant.created_at,
             updated_at=variant.updated_at,
         )
@@ -103,8 +125,23 @@ class VariantSummaryOut(BaseModel):
         description='How many of its operations do not apply to the base as it is now; null when unreadable'
     )
     unreadable_reason: str | None = Field(description='Why its patch cannot be read; null when it can')
+    photo_url: str | None = Field(description=PHOTO_URL_DESCRIPTION)
     created_at: str
     updated_at: str
+
+
+class VariantPhotoOut(BaseModel):
+    """A variant's own photo after an upload; this shape also serves a variant whose patch cannot be read."""
+
+    id: Id
+    photo_url: str = Field(description=PHOTO_URL_DESCRIPTION)
+
+
+def variant_photo_url(recipe_id: str, variant_id: str, stored: str | None) -> str | None:
+    """Where to GET a variant's own photo, versioned by its stored name; None without one."""
+    if stored is None:
+        return None
+    return f'/api/recipes/{recipe_id}/variants/{variant_id}/photo?v={photo_version(stored)}'
 
 
 class StaleOperationOut(BaseModel):
@@ -127,8 +164,14 @@ class VariantRef(BaseModel):
 
 
 class VariantView(RecipeView):
-    """The variant resolved, shown as the recipe view shows a recipe; `id` and `title` are its base's."""
+    """The variant resolved, shown as the recipe view shows a recipe; `id` and `title` are its base's.
 
+    `photo_url` is the variant's own photo, or its base's when it has none.
+    """
+
+    photo_is_base: bool = Field(
+        description="Whether `photo_url` is the base's photo, the variant having none of its own; false without a photo"
+    )
     variant: VariantRef
     stale_operations: list[StaleOperationOut] = Field(
         description='Its operations that do not apply to the base as it is now, worked out live; the rest are applied'
@@ -156,6 +199,7 @@ def list_variants(conn: Connection, recipe_id: str) -> list[VariantSummaryOut]:
             status='unreadable' if entry.variant is None else entry.variant.status,
             stale_operation_count=None if entry.variant is None else len(stale[entry.id]),
             unreadable_reason=entry.unreadable_reason,
+            photo_url=variant_photo_url(recipe_id, entry.id, entry.photo),
             created_at=entry.created_at,
             updated_at=entry.updated_at,
         )
@@ -209,13 +253,65 @@ def update_variant(conn: Connection, recipe_id: str, variant_id: str, body: Vari
 
 
 @router.delete('/{variant_id}', dependencies=[Owner], status_code=204, responses=NOT_FOUND | CONFLICT)
-def delete_variant(conn: Connection, recipe_id: str, variant_id: str) -> Response:
-    """Delete a variant; 409 while a recipe line uses it, or another variant's patch switches to it.
+def delete_variant(conn: Connection, data_dir: DataDir, recipe_id: str, variant_id: str) -> Response:
+    """Delete a variant with its photo; 409 while a recipe line uses it, or another variant's patch switches to it.
 
     One written by a newer Recipeasy can be deleted even while variants switch to it (they then need review),
     but not while a recipe line uses it.
     """
-    repo.delete_variant(conn, variant_id, base_recipe_id=recipe_id)
+    photo = repo.delete_variant(conn, variant_id, base_recipe_id=recipe_id)
+    if photo is not None:
+        photos.remove(data_dir, photo)  # only now that the delete has committed
+    return Response(status_code=204)
+
+
+# ---- the variant's own photo ----
+
+
+@router.put(
+    '/{variant_id}/photo',
+    dependencies=[Owner],
+    responses=NOT_FOUND | TOO_LARGE | UNSUPPORTED,
+    # Refuses a larger body from its Content-Length, or while it streams in, before it is stored anywhere.
+    max_body_size=photos.MAX_PHOTO_BYTES + PHOTO_MULTIPART_OVERHEAD,
+)
+def put_variant_photo(
+    conn: Connection, data_dir: DataDir, recipe_id: str, variant_id: str, file: PhotoFile
+) -> VariantPhotoOut:
+    """Upload or replace a variant's own photo, stored as a recipe photo is (upright, ≤ 2048 px, metadata stripped).
+
+    Works for a variant written by a newer Recipeasy too: its patch is not touched. 413 if too large, 415 if not a
+    JPEG, PNG or WebP image.
+    """
+    repo.get_variant_photo(conn, variant_id, base_recipe_id=recipe_id)  # a cheap 404, before the image is examined
+    stored = store_upload(data_dir, file)
+    try:
+        previous = repo.set_variant_photo(conn, variant_id, stored, base_recipe_id=recipe_id)
+    except BaseException:
+        photos.remove(data_dir, stored)  # the database never pointed at it: no orphan
+        raise
+    if previous is not None:
+        photos.remove(data_dir, previous)  # only now that nothing refers to it
+    return VariantPhotoOut(id=variant_id, photo_url=variant_photo_url(recipe_id, variant_id, stored))
+
+
+@router.get(
+    '/{variant_id}/photo', dependencies=[Reader], response_class=FileResponse, responses=SERVED_PHOTO | NOT_FOUND
+)
+def get_variant_photo(
+    conn: Connection, data_dir: DataDir, recipe_id: str, variant_id: str, v: PhotoVersion = None
+) -> FileResponse:
+    """Download a variant's own photo; 404 if it has none (never its base's). Cached for good at its `photo_url`."""
+    stored = repo.get_variant_photo(conn, variant_id, base_recipe_id=recipe_id)
+    return serve_photo(data_dir, stored, f'variant {variant_id} has no photo of its own', v)
+
+
+@router.delete('/{variant_id}/photo', dependencies=[Owner], status_code=204, responses=NOT_FOUND)
+def delete_variant_photo(conn: Connection, data_dir: DataDir, recipe_id: str, variant_id: str) -> Response:
+    """Remove a variant's own photo, so its view shows the base's again; 204 also when it had none."""
+    previous = repo.set_variant_photo(conn, variant_id, None, base_recipe_id=recipe_id)
+    if previous is not None:
+        photos.remove(data_dir, previous)  # only now that the change has committed
     return Response(status_code=204)
 
 
@@ -239,8 +335,10 @@ def view_variant(
         view = build_view(conn, recipe, variant, factor, yield_amount, yield_unit, units)
         # Resolved again for the variant's own level only: the scaled tree does not carry stale operations.
         stale = variant_review.broken_operations(conn, variant)
+    own = variant_photo_url(recipe_id, variant.id, variant.photo)
     return VariantView(
-        **dict(view),
+        **(dict(view) | {'photo_url': own or view.photo_url}),
+        photo_is_base=own is None and view.photo_url is not None,
         variant=VariantRef(id=variant.id, name=variant.name, status=variant.status),
         stale_operations=[
             StaleOperationOut(index=s.index, operation=s.operation, missing_id=s.missing_id, reason=s.reason)

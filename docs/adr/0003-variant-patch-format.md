@@ -44,11 +44,16 @@ stored form is a compatibility contract that is hard to change once real variant
   v1 in place, not as v2: no variant had been released, so no stored v1 patch can mean anything
   else. Every earlier v1 operation parses and dumps unchanged. From the first release on, a new
   field is a new version, as below.
-- **A variant photo comes later.** Format v1 cannot override the recipe photo. The approved plan had
-  `set_meta.photo`, but nothing uploads a variant photo yet, and a variant pointing at a path it does
-  not own would see that file swept as an orphan, or deleted with the recipe photo it shadows. When it
-  comes, the variant will own its photo file, as a recipe does, and the format gains a version or an
-  operation for it. A `step` holds `text`, `duration_s`,
+- **A variant photo is not a patch operation (#176).** Format v1 cannot override the recipe photo, and
+  still can't. The approved plan had `set_meta.photo`, but a variant pointing at a path it does not own
+  would see that file swept as an orphan, or deleted with the recipe photo it shadows. So a variant's
+  own photo is a column of its row (`variant.photo`, beside `name`), a file it owns as a recipe owns
+  `recipe.photo`, and the patch format stays v1. A path inside `operations` would cost more for nothing
+  it could express: the start-up sweep and backups would have to read every patch to find the files to
+  keep, an import would rewrite names inside patch JSON, a repeated operation would orphan a file, and
+  it would need a v2 with an upgrade step. Without its own photo, a variant shows its base's. Since the
+  column never touches `operations`, a variant whose patch a newer Recipeasy wrote can still set or
+  remove its photo. A `step` holds `text`, `duration_s`,
   `temperature` with `temperature_unit`, `input_line_ids` / `input_step_ids`, and optionally `portions`.
 - **Step input portions (#76).** `portions` maps one of the step's input ids to how much of it the step
   uses: `{"kind": "fraction", "value": 0.5}` (above 0, at most 1; the same share at any scale; no unit) or

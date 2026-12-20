@@ -212,12 +212,7 @@ def update_draft(conn: sqlite3.Connection, job_id: str, document: Any) -> None:
     except DraftError as exc:
         raise InvalidFieldError(exc.loc, exc.message) from exc
     with db.transaction(conn):
-        row = _in_review(conn, job_id)
-        if row['draft_version'] is not None and row['draft_version'] != DRAFT_VERSION:
-            raise UnreadableError(
-                f'the draft of import {job_id} was written by a newer Recipeasy (draft version {row["draft_version"]})'
-                '; it is not overwritten'
-            )
+        _writable(conn, job_id)
         _set_draft(conn, job_id, dump_draft(draft), DRAFT_VERSION, None, None)
 
 
@@ -235,7 +230,7 @@ def attach_extraction(conn: sqlite3.Connection, job_id: str, output: Any) -> Non
         # Shown to the cook as text: cleaned like a draft's strings, then cut to the column's limit.
         values = (None, None, clean_text(raw)[:MAX_DRAFT_CHARS], clean_text(str(exc))[:MAX_PROBLEM_CHARS])
     with db.transaction(conn):
-        _in_review(conn, job_id)
+        _writable(conn, job_id)
         _set_draft(conn, job_id, *values)
 
 
@@ -243,7 +238,7 @@ def attach_raw(conn: sqlite3.Connection, job_id: str, raw: str, problem: str) ->
     """Keep output that could not be read as a draft as raw text, with why, for the cook to fix by hand."""
     values = (None, None, clean_text(raw)[:MAX_DRAFT_CHARS], clean_text(problem)[:MAX_PROBLEM_CHARS])
     with db.transaction(conn):
-        _in_review(conn, job_id)
+        _writable(conn, job_id)
         _set_draft(conn, job_id, *values)
 
 
@@ -263,8 +258,36 @@ def recipe_titles(conn: sqlite3.Connection) -> list[tuple[str, str]]:
 def attach_problem(conn: sqlite3.Connection, job_id: str, problem: str) -> None:
     """Record that an extractor found nothing to draft, and why: the job keeps no draft, for the cook to fill in."""
     with db.transaction(conn):
-        _in_review(conn, job_id)
+        _writable(conn, job_id)
         _set_draft(conn, job_id, None, None, None, clean_text(problem)[:MAX_PROBLEM_CHARS])
+
+
+def note_problem(conn: sqlite3.Connection, job_id: str, problem: str) -> None:
+    """Note why a later extraction left nothing, keeping the draft (or raw output) the job already has (#45)."""
+    with db.transaction(conn):
+        _writable(conn, job_id)
+        conn.execute(
+            f'UPDATE import_job SET draft_problem = ?, updated_at = {_NOW} WHERE id = ?',
+            (clean_text(problem)[:MAX_PROBLEM_CHARS], job_id),
+        )
+
+
+def draft_state(conn: sqlite3.Connection, job_id: str) -> tuple[Any, ...]:
+    """What a job's review holds now, to tell whether it changed meanwhile (an edit while a model read it)."""
+    row = _row(conn, job_id)
+    return tuple(row[key] for key in ('status', 'draft_version', 'draft', 'draft_raw', 'draft_problem', 'updated_at'))
+
+
+def saved_sibling_titles(conn: sqlite3.Connection, job_id: str) -> list[str]:
+    """The titles of the recipes saved from jobs extracted from `job_id` (#45), so reading it again skips them."""
+    return [
+        row[0]
+        for row in conn.execute(
+            'SELECT recipe.title FROM import_job JOIN recipe ON recipe.id = import_job.recipe_id'
+            " WHERE import_job.extracted_from = ? AND import_job.status = 'saved'",
+            (job_id,),
+        )
+    ]
 
 
 def check_in_review(conn: sqlite3.Connection, job_id: str) -> None:
@@ -323,6 +346,17 @@ def _in_review(conn: sqlite3.Connection, job_id: str) -> sqlite3.Row:
     return row
 
 
+def _writable(conn: sqlite3.Connection, job_id: str) -> sqlite3.Row:
+    """The job's row if its draft may be written: in review, and holding no draft of a version this one cannot read."""
+    row = _in_review(conn, job_id)
+    if row['draft_version'] is not None and row['draft_version'] != DRAFT_VERSION:
+        raise UnreadableError(
+            f'the draft of import {job_id} was written by a newer Recipeasy (draft version {row["draft_version"]})'
+            '; it is not overwritten'
+        )
+    return row
+
+
 def _set_draft(
     conn: sqlite3.Connection,
     job_id: str,
@@ -355,7 +389,8 @@ def _read_draft(
         draft = parse_draft_text(stored)
     except DraftError as exc:
         return version, None, stored, str(exc)[:MAX_PROBLEM_CHARS]
-    return version, _unmatch_missing(conn, draft), None, None
+    # A problem beside a draft: a later model reading that left nothing, the draft kept (#45).
+    return version, _unmatch_missing(conn, draft), None, row['draft_problem']
 
 
 def _unmatch_missing(conn: sqlite3.Connection, draft: dict[str, Any]) -> dict[str, Any]:

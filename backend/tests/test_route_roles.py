@@ -117,3 +117,16 @@ def test_every_write_checks_the_csrf_token_for_every_role(app):
                     continue
                 response = client.request(method, concrete(path))
                 assert (response.status_code, code(response)) == (403, 'csrf'), (account, method, path)
+
+
+def test_the_variant_photo_routes_are_in_the_table_with_their_roles(app):
+    # #176: covered by the calls above only if the walk finds them; a reader may look, only the owner may change.
+    photo = '/api/recipes/{recipe_id}/variants/{variant_id}/photo'
+    roles = {
+        (method, route.path): {MARKERS[d.call] for d in route.dependant.dependencies if d.call in MARKERS}
+        for route in api_routes(app)
+        for method in route.methods
+        if route.path == photo
+    }
+    assert roles == {('GET', photo): {'reader'}, ('PUT', photo): {'owner'}, ('DELETE', photo): {'owner'}}
+    assert {('GET', photo), ('PUT', photo), ('DELETE', photo)} <= set(operations(app))
