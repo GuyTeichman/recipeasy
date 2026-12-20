@@ -155,12 +155,12 @@ def test_an_import_creates_no_ingredient(client):
 
 
 def test_a_page_whose_text_cannot_be_read_keeps_the_job_with_a_reason(client, monkeypatch):
-    from recipeasy.api import imports
+    from recipeasy.services import import_capture
 
     def broken(document):
         raise RuntimeError('boom')
 
-    monkeypatch.setattr(imports, 'page_text', broken)
+    monkeypatch.setattr(import_capture, 'page_text', broken)
     response = client.post('/api/imports/url', json={'url': 'https://example.com/lemon'})
     assert response.status_code == 201
     assert response.json()['draft_problem'] == (

@@ -85,6 +85,9 @@ function job(overrides: Partial<ImportJobOut> = {}): ImportJobOut {
     created_at: '2026-12-01T10:00:00Z',
     updated_at: '2026-12-01T10:00:00Z',
     duplicates: [],
+    extracted_from: null,
+    model_outcome: null,
+    extraction: { state: 'off', provider: null, model: null, local: null },
     ...overrides,
   };
 }
