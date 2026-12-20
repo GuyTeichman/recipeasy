@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-20
+
 ### Added
 - Accounts and sign-in on the server (#47). Nothing changes until the first owner is created on the server's own terminal with `recipeasy-user add --owner <name>` (never over the network); from the next request on, every `/api` route needs a session. Two roles: an *owner* does everything, a *reader* reads, searches and makes shopping lists. Passwords are hashed with argon2id (12 to 256 characters, not the username); sign-in is rate-limited (5 failures in 15 minutes, then a wait that doubles up to 15 minutes) and answers a wrong password and an unknown name alike. A session is a `__Host-` cookie (Secure, HttpOnly, SameSite=Lax) lasting 30 days from its last use and 180 at most, stored only as a hash; every write also needs the session's CSRF token and a same-origin request. `recipeasy-user passwd` resets a password and ends its sessions, and `recipeasy-user list` lists accounts. `RECIPEASY_REQUIRE_LOGIN=1` refuses to start with no account. Accounts are never exported; backups keep them, as hashes. New dependency: `argon2-cffi`.
 - The Users page (#47): Settings → Accounts, for owners. It lists every account with its role, how many devices are signed in and when one was last used. From there an owner adds an account, makes it owner or reader, disables it, resets its password (signing it out everywhere) or deletes it. The last enabled owner can't be demoted, disabled or deleted, so the app can always be managed from the web.
