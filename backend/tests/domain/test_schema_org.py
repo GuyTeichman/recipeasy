@@ -290,6 +290,10 @@ def test_a_yield_reads_as_servings_an_amount_or_a_label():
     # A thousands separator is never read as a decimal mark: 1,000 ml is no 1 ml. Left as written.
     assert yield_of('1,000 ml') == ((None, None, None, None, '1,000 ml'), {})
     assert yield_of('1,5 kg') == ((None, None, 1.5, 'kg', None), {})
+    # A fraction is part of the number, never of the unit: 2½ is 2.5, 1 1/2 is 1.5.
+    assert yield_of('2½ cups') == ((None, None, 2.5, 'cups', None), {})
+    assert yield_of('1 1/2 loaves') == ((None, None, 1.5, 'loaves', None), {})
+    assert yield_of('½') == ((None, None, None, None, '½'), {})  # no unit: as written
 
 
 @pytest.mark.parametrize(
@@ -531,8 +535,58 @@ def test_a_page_is_decoded_by_its_declared_charset_then_meta_then_utf8():
     assert decode_page(b'<meta charset="iso-8859-1"><p>caf\xe9</p>', None) == '<meta charset="iso-8859-1"><p>café</p>'
     assert decode_page('<p>café</p>'.encode(), None) == '<p>café</p>'
     assert decode_page(b'\xef\xbb\xbf<p>x</p>', 'iso-8859-1') == '<p>x</p>'  # the byte-order mark wins
-    assert decode_page(b'<p>caf\xe9</p>', 'base64') == '<p>caf�</p>'  # a codec, not a charset: UTF-8
+    assert decode_page(b'<p>caf\xe9</p>', 'base64') == '<p>café</p>'  # a codec, not a charset: as if undeclared
     assert decode_page(b'<p>x</p>', 'no-such-charset') == '<p>x</p>'
+
+
+@pytest.mark.parametrize(
+    ('body', 'charset'),
+    [
+        # The header says UTF-8 but the page is windows-1252, as its <meta> says: 0xBD is ½, 0x92 is ’.
+        (b'<meta charset="windows-1252"><p>2\xbd cups, the cook\x92s</p>', 'utf-8'),
+        # Header and <meta> both say UTF-8, the bytes are windows-1252: an old post in a UTF-8 template.
+        (b'<meta charset="utf-8"><p>2\xbd cups, the cook\x92s</p>', 'utf-8'),
+        # Nothing declared and not UTF-8.
+        (b'<p>2\xbd cups, the cook\x92s</p>', None),
+        # The header says ISO-8859-1 but the bytes are UTF-8: read as Latin-1, ½ would be "Â½".
+        ('<p>2½ cups, the cook’s</p>'.encode(), 'iso-8859-1'),
+        ('<meta charset="iso-8859-1"><p>2½ cups, the cook’s</p>'.encode(), None),
+    ],
+)
+def test_a_page_whose_charset_is_misdeclared_is_still_read_right(body, charset):
+    text = decode_page(body, charset)
+    assert '<p>2½ cups, the cook’s</p>' in text
+    assert '\ufffd' not in text
+
+
+def test_a_page_mixing_utf8_and_windows_1252_reads_both():
+    # A UTF-8 banner inserted into a windows-1252 page (as an archive's toolbar is): each part read as itself.
+    body = '<div>Café archive</div>'.encode() + b'<p>2\xbd cups</p>'
+    assert decode_page(body, 'utf-8') == '<div>Café archive</div><p>2½ cups</p>'
+
+
+def test_a_correctly_declared_page_reads_as_declared():
+    assert decode_page('<p>2½ cups</p>'.encode(), 'utf-8') == '<p>2½ cups</p>'
+    assert decode_page(b'<p>2\xbd cups</p>', 'windows-1252') == '<p>2½ cups</p>'
+    assert decode_page(b'<p>2\xbd cups</p>', 'iso-8859-1') == '<p>2½ cups</p>'
+    # A Latin-1 page that happens to hold no valid UTF-8 sequence keeps its declared reading.
+    assert decode_page(b'<p>na\xefve cr\xe8me</p>', 'iso-8859-1') == '<p>naïve crème</p>'
+
+
+def test_a_misdeclared_page_gives_its_draft_without_replacement_characters():
+    # The yield and the line, served as UTF-8 while the bytes are windows-1252: "2½ cups" in both, never "2�".
+    recipe = {'@type': 'Recipe', 'name': 'Invented fudge', 'recipeYield': '2½ cups',
+              'recipeIngredient': ['Sugar 2½ cups (500g)']}  # fmt: skip
+    body = page(json.dumps(recipe, ensure_ascii=False)).encode('cp1252')
+    draft = page_draft(body, 'utf-8', URL)
+    assert draft['lines'][0]['text'] == 'Sugar 2½ cups (500g)'
+    assert (draft['yield_quantity'], draft['yield_label']) == (2.5, None)
+    assert (draft['lines'][0]['quantity'], draft['lines'][0]['unit'], draft['lines'][0]['name']) == (
+        500.0,
+        'g',
+        'Sugar',
+    )
+    assert '\ufffd' not in json.dumps(draft, ensure_ascii=False)
 
 
 def test_categories_naming_a_derived_tag_are_dropped_never_claimed():

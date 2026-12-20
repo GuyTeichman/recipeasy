@@ -28,6 +28,9 @@ Design choices (see docs/design/design-doc.md, "Import pipeline" and "Units and 
   the name and "או Y" in the note, so the name can match the catalogue. A line starting with a unit
   word in the singular ("כוס סוכר", a cup of sugar; "כוס וחצי", a cup and a half) is one of it, as
   the singular says. A number after its noun ("ביצה אחת") is not read.
+- A line written name first, "Heavy Cream 2 cups (475ml)", is read as "2 cups (475ml) Heavy Cream" would be,
+  further brackets going to the note, but only when everything after the name is one amount with a unit or an
+  item size; and its amount, unit, size and name are at most medium, since the order is assumed.
 """
 
 import math
@@ -209,6 +212,8 @@ _OPENING = re.compile(r'\s*\(')
 # A slash after the number with a space before it: "1 / 2 cup" is a spaced fraction, not 1.
 _SPACED_SLASH = re.compile(r'\s*/')
 _OF = re.compile(r'(?:of|של)\s+', re.IGNORECASE)
+# A one-letter "C" for a unit, which after a name may be degrees Celsius ("Oven 180 C").
+_CAPITAL_C = re.compile(r'(?<![^\W\d_])C(?![^\W\d_])')
 # Words that mark a line optional, alone in brackets or as a piece of the note: English and Hebrew.
 _OPTIONAL_WORDS = frozenset({'optional', 'לא חובה', 'אופציונלי', 'אופציונאלי', 'רשות'})
 # "X או Y": an alternative to the ingredient (#181), kept in the note.
@@ -268,6 +273,8 @@ class _Parser:
         lead = self._lead()
         if lead is None:
             return None
+        if lead.quantity_text is None and (name_first := self._name_first()) is not None:
+            return name_first
         rest, optional, notes = _take_optional(self.line[lead.end :])
         name, note = _split_top_level_comma(rest)
         note, note_optional = _drop_optional_pieces(note)
@@ -344,6 +351,44 @@ class _Parser:
         lead.size_unread = size_written and lead.size is None
         lead.end = pos
         return lead
+
+    def _name_first(self) -> dict | None:
+        """A line written name first, "Heavy Cream 2 cups (475ml)": read as "2 cups (475ml) Heavy Cream" would be.
+
+        Only when everything after the name is one amount with a unit or an item size, then brackets of notes; a
+        name with a digit ("7up 2 cups"), a percentage ("Chocolate 70%") or words after the amount ("Flour 2 cups
+        sifted") leave the line as it was. The order is an assumption the text does not state: the amount, unit,
+        size and name are at most medium.
+        """
+        start = next((index for index, char in enumerate(self.line) if char.isnumeric()), None)
+        if start is None or start == 0 or not self.line[start - 1].isspace():
+            return None
+        name, tail = self.line[:start].strip(), self.line[start:]
+        if not any(char.isalpha() for char in name) or name.endswith(':'):
+            return None
+        # The name after the amount, so the amount is read as at the start of a line; it must end inside the tail.
+        lead = _Parser(f'{tail} {name}', self.customary)._lead()
+        if lead is None or lead.quantity_text is None or lead.end > len(tail):
+            return None
+        if lead.unit is None and lead.size is None:
+            return None  # "Eggs 2": a bare count after a name could be anything
+        if _CAPITAL_C.search(tail[: lead.end]):
+            return None  # "Oven 180 C": a capital C after a name is as likely Celsius as a cup
+        rest = tail[lead.end :]
+        brackets = _top_level_brackets(rest)
+        bounds = [0, *(edge for pair in brackets for edge in pair), len(rest)]
+        if any(rest[bounds[i] : bounds[i + 1]].strip() for i in range(0, len(bounds), 2)):
+            return None  # words, or a bracket left open, after the amount: the tail is not wholly an amount
+        notes = [rest[at + 1 : end - 1].strip() for at, end in brackets]
+        reordered = ', '.join([f'{tail[: lead.end].strip()} {name}', *(note for note in notes if note)])
+        parts = _Parser(reordered, self.customary).parse()
+        if parts is None:
+            return None
+        confidence = parts['confidence']
+        for part in ('quantity', 'unit', 'name', *(('item_size',) if parts['item_size'] is not None else ())):
+            if confidence[part] is Confidence.HIGH:
+                confidence[part] = Confidence.MEDIUM
+        return parts
 
     def _hebrew_unit_lead(self) -> _Lead | None:
         """A line starting with a Hebrew unit word in the singular is one of it ("כוס סוכר"), or 1½ ("כוס וחצי")."""

@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- Importing a page whose ingredient lines are written name first ("Heavy Cream 2 cups (475ml)", "Sugar 1/2c (100g)", "Egg Yolks 2 Large (36g)") reads the amount, unit and name, at medium confidence for the cook to check; brackets after the amount that are no amount go to the note. Only a tail that is wholly an amount with a unit or a size word is read this way: "Chocolate 70%", "7up 2 cups", "Flour 2 cups sifted" or "Oven 180 C" are left as before. A page whose ingredient block is written this way is no longer "no ingredient list", and text with no ingredient heading still gives a block from three amount lines in a row.
+- A page served as UTF-8 whose bytes are windows-1252 (as an archived page can be) no longer turns "2½ cups" into "2� cups": a declared charset is used only if the page reads cleanly in it, a page that reads as UTF-8 is UTF-8 even when declared Latin-1, and otherwise bytes that are not UTF-8 are read as windows-1252. A yield of "2½ cups" is read as 2.5 cups, not 2 "½ cups".
+- The web.archive.org toolbar in an archived page is no longer read as part of its text or taken for its heading.
+
 ## [0.1.0] - 2026-12-20
 
 ### Added

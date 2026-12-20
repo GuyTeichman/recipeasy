@@ -8,7 +8,9 @@ No model is asked: the text is split by its headings and its lines read by the i
   dropped before a word naming a part of a dish, so "לימון:" keeps it). A block runs while its lines have an amount (a
   number, an amount word, "to taste"); a line without one is kept only between two that have one, so a block
   ends at two lines in a row with no amount, at a long line, or at the next heading. A line counting time, money
-  or readers ("24 minutes", "11.4K views") has no amount here.
+  or readers ("24 minutes", "11.4K views") has no amount here. Lines may be written name first ("Heavy Cream 2
+  cups (475ml)"), as the line parser reads them. Text with no such heading at all may still have a block: the
+  first run of `MIN_UNHEADED_RUN` lines in a row with an amount starts one.
 - **The method** is the lines after a heading that names it ("Method", "Instructions", "אופן ההכנה", "הוראות
   הכנה"), else the lines after the last ingredient block. Numbered steps ("1.", "2)") are read in order, a
   line between two of them joining the one before; otherwise each line that reads as a sentence is a step, and
@@ -39,6 +41,7 @@ __all__ = [
     'MAX_INPUT_CHARS',
     'MAX_TEXT_LINES',
     'MAX_UNHEADED_STEPS',
+    'MIN_UNHEADED_RUN',
     'NO_INGREDIENTS',
     'TextDraft',
     'text_draft',
@@ -48,6 +51,7 @@ MAX_INPUT_CHARS = 200_000  # past a typed recipe (100 000) and a page's text; th
 MAX_TEXT_LINES = 3_000  # lines of it read
 MAX_CANDIDATE_LENGTH = 200  # longer lines are prose, never an ingredient or a heading: not parsed
 MAX_UNHEADED_STEPS = 30  # steps read after the ingredients when no heading names the method
+MIN_UNHEADED_RUN = 3  # lines in a row with an amount that make a block with no heading: fewer could be stray counts
 MAX_TITLE = 100
 _MIN_SENTENCE_WORDS = 4  # a step with no closing stop still has a few words
 _TITLE_LOOKBACK = 10  # lines before the ingredients looked at for a title
@@ -78,6 +82,7 @@ _NOT_INGREDIENTS = frozenset(
         *('views', 'comments', 'likes', 'shares', 'reviews', 'ratings', 'stars', 'servings', 'serves'),
         *('צפיות', 'תגובות', 'לייקים', 'שיתופים', 'מנות', 'סועדים'),
         *('dollars', 'euros', 'שקלים', 'ש"ח', 'שח', '₪'),
+        *('yield', 'yields', 'makes'),  # "Yield 2 cups", read name first, is the recipe's yield
     }
 )
 _NUMBERED = re.compile(r'(\d{1,2})\s*[.)]\s+(\S.*)')
@@ -221,7 +226,20 @@ def _ingredient_blocks(lines: list[_Line]) -> list[tuple[str | None, list[int]]]
             index = _read_block(lines, index + 1, _group_label(line), blocks)
         else:
             index += 1
+    blocks = [block for block in blocks if block[1]]
+    if not blocks and (start := _unheaded_run(lines)) is not None:
+        _read_block(lines, start, None, blocks)
     return [block for block in blocks if block[1]]
+
+
+def _unheaded_run(lines: list[_Line]) -> int | None:
+    """Where the first run of `MIN_UNHEADED_RUN` lines in a row with an amount starts, for text with no heading."""
+    run = 0
+    for index, line in enumerate(lines):
+        run = run + 1 if line.amount else 0
+        if run == MIN_UNHEADED_RUN:
+            return index - run + 1
+    return None
 
 
 def _amount_at(lines: list[_Line], index: int) -> bool:

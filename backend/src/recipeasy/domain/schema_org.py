@@ -51,6 +51,7 @@ from recipeasy.domain.ingredient_parser import (
     parse_ingredient_line,
 )
 from recipeasy.domain.names import name_key
+from recipeasy.domain.ranges import QuantityTextError, leading_amount, quantity_from_text, range_low_end
 from recipeasy.domain.recipe import IngredientLine, Step
 from recipeasy.domain.regions import infer_region
 
@@ -155,28 +156,65 @@ _LOW, _MEDIUM = Confidence.LOW.value, Confidence.MEDIUM.value
 def decode_page(body: bytes, charset: str | None) -> str:
     """A fetched page's text: by its byte-order mark, else its declared charset, else a `<meta>` one, else UTF-8.
 
-    Bytes the charset cannot read become U+FFFD; a charset Python does not know as a text encoding is ignored.
+    A declaration can be wrong, and a page served as UTF-8 may hold windows-1252 bytes (an old post in a new
+    template, or an archive serving a page as UTF-8): read strictly as declared, "2½" would become "2\ufffd". So a
+    declared charset is used only if the bytes read cleanly in it; a page that reads cleanly as UTF-8 is UTF-8
+    even when declared Latin-1 (where "½" would become "Â½"), since text that is not UTF-8 almost never happens to
+    be valid UTF-8; and a page that reads cleanly in nothing declared is read as UTF-8 with each byte that is not
+    UTF-8 read as windows-1252. Latin-1 and ASCII are read as windows-1252, as browsers do. Only a page declared in
+    some other charset that its bytes break is read with U+FFFD for what that charset cannot read. A charset
+    Python does not know as a text encoding is ignored.
     """
     for bom, name in ((codecs.BOM_UTF8, 'utf-8-sig'), (codecs.BOM_UTF16_LE, 'utf-16'), (codecs.BOM_UTF16_BE, 'utf-16')):
         if body.startswith(bom):
-            return _decode(body, name) or ''
-    candidates = [charset]
+            return _decode(body, name, 'replace') or ''
+    declared = [charset]
     meta = _META_CHARSET.search(body[:4096])
     if meta is not None:
-        candidates.append(meta.group(1).decode('ascii'))
-    for name in candidates:
-        if name:
-            text = _decode(body, name)
-            if text is not None:
-                return text
-    return body.decode('utf-8', errors='replace')
+        declared.append(meta.group(1).decode('ascii'))
+    names = [name for name in map(_charset_name, declared) if name is not None]
+    first = names[0] if names else 'utf-8'
+    if first in _UTF8_OR_WESTERN and (text := _decode(body, 'utf-8', 'strict')) is not None:
+        return text
+    for name in names:
+        if (text := _decode(body, name, 'strict')) is not None:
+            return text
+    if first in _UTF8_OR_WESTERN:
+        return body.decode('utf-8', errors=_WINDOWS_1252_FALLBACK)
+    return _decode(body, first, 'replace') or body.decode('utf-8', errors=_WINDOWS_1252_FALLBACK)
 
 
-def _decode(body: bytes, name: str) -> str | None:
+# Charsets where a page that reads as UTF-8 is taken to be UTF-8, and one that does not to be windows-1252 at heart.
+_UTF8_OR_WESTERN = frozenset({'utf-8', 'cp1252'})
+_WINDOWS_1252_FALLBACK = 'recipeasy-windows-1252'
+
+
+def _read_as_windows_1252(error: UnicodeError) -> tuple[str, int]:
+    """For a UTF-8 decode: the bytes that are not UTF-8, each read as windows-1252 (U+FFFD for its 5 unused bytes)."""
+    if not isinstance(error, UnicodeDecodeError):
+        raise error
+    return error.object[error.start : error.end].decode('cp1252', errors='replace'), error.end
+
+
+codecs.register_error(_WINDOWS_1252_FALLBACK, _read_as_windows_1252)
+
+
+def _charset_name(name: str | None) -> str | None:
+    """A declared charset's codec name, Latin-1 and ASCII as windows-1252; None for no charset or a non-text codec."""
+    if not name:
+        return None
     try:
-        if not codecs.lookup(name)._is_text_encoding:  # base64, zlib, rot13: codecs, but not charsets
-            return None
-        return body.decode(name, errors='replace')
+        info = codecs.lookup(name)
+    except (LookupError, ValueError):
+        return None
+    if not info._is_text_encoding:  # base64, zlib, rot13: codecs, but not charsets
+        return None
+    return 'cp1252' if info.name in ('iso8859-1', 'latin-1', 'ascii') else info.name
+
+
+def _decode(body: bytes, name: str, errors: str) -> str | None:
+    try:
+        return body.decode(name, errors=errors)
     except (LookupError, UnicodeError, ValueError):
         return None
 
@@ -562,7 +600,11 @@ class _Draft:
                     elif not said and bare is None:
                         bare = (low, high)
                     continue
-            if amount is None and (match := _AMOUNT.fullmatch(text)):
+            if amount is None and (fraction := _fraction_yield(text)) is not None:
+                amount = fraction
+                continue
+            # A unit starting with a fraction ("½ cups" of "2½ cups") is the number's, not read here.
+            if amount is None and (match := _AMOUNT.fullmatch(text)) and not match['unit'][0].isnumeric():
                 quantity = float(match['quantity'].replace(',', '.'))
                 unit = ' '.join(match['unit'].split())
                 if quantity > 0 and len(unit) <= draft_schema.MAX_NAME:
@@ -751,6 +793,26 @@ class _Draft:
 
     def _region(self) -> None:
         infer_draft_region(self.draft)
+
+
+def _fraction_yield(text: str) -> tuple[float, str] | None:
+    """A yield whose number has a fraction ("2½ cups", "1 1/2 loaves") as (quantity, unit); None for any other."""
+    number = leading_amount(text)
+    if number is None or number.low_unit is not None:
+        return None
+    written = text[: number.end]
+    if '/' not in written and all(char.isdigit() or not char.isnumeric() for char in written):
+        return None  # a plain number, read by _AMOUNT
+    if range_low_end(written) is not None:
+        return None
+    unit = ' '.join(text[number.end :].split())
+    if not unit or not unit[0].isalpha() or len(unit) > draft_schema.MAX_NAME:
+        return None
+    try:
+        quantity = quantity_from_text(written)
+    except QuantityTextError:
+        return None
+    return None if quantity is None or quantity <= 0 else (quantity, unit)
 
 
 def infer_draft_region(d: dict[str, Any]) -> None:
