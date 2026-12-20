@@ -124,13 +124,22 @@ class Settings(BaseSettings):
     @field_validator('ollama_host')
     @classmethod
     def _ollama_on_this_machine(cls, value: str) -> str:
-        # The app tells the cook a local model's reading never leaves this PC: hold the host to that.
-        url = urlsplit(value)
-        if url.scheme not in ('http', 'https') or url.hostname not in ('127.0.0.1', 'localhost', '::1'):
-            raise ValueError(
-                'RECIPEASY_OLLAMA_HOST must be on this machine (http://127.0.0.1, localhost or [::1], any port)'
-            )
-        return value
+        # The app tells the cook a local model's reading never leaves this PC: hold the host to that, and to a plain
+        # scheme://host:port, so nothing in it can bend where the request goes.
+        refused = ValueError(
+            'RECIPEASY_OLLAMA_HOST must be a plain address on this machine (http://127.0.0.1, localhost or [::1], '
+            'any port, nothing after it)'
+        )
+        url = urlsplit(value.strip())
+        try:
+            port = url.port
+        except ValueError as exc:
+            raise refused from exc
+        plain = url.path in ('', '/') and not url.query and not url.fragment and '@' not in url.netloc
+        if url.scheme not in ('http', 'https') or url.hostname not in ('127.0.0.1', 'localhost', '::1') or not plain:
+            raise refused
+        host = f'[{url.hostname}]' if url.hostname == '::1' else url.hostname
+        return f'{url.scheme}://{host}' + (f':{port}' if port is not None else '')
 
     @model_validator(mode='after')
     def _tls_needs_both(self) -> 'Settings':

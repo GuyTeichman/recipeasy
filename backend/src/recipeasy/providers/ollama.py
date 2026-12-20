@@ -18,9 +18,14 @@ import httpx
 from recipeasy.domain import model_draft
 from recipeasy.domain.extractor import DocumentRefusedError, ExtractionFailedError, ModelDocument, ModelReply
 
-MAX_IMAGE_BYTES = 10 * 1024 * 1024  # what the import keeps of a photo at most
-MAX_TEXT_CHARS = 200_000
-MAX_TOKENS = 16_000  # the most the reply may be, as for the cloud
+MAX_IMAGE_BYTES = 10 * 1024 * 1024  # as a photo upload may be (photos.MAX_PHOTO_BYTES); a larger stored one is refused
+# Ollama's default context is 4 096 tokens on most PCs, and it drops what overflows without an error: ask for enough
+# room, and keep the document and the reply inside it. A recipe's reply is a few thousand tokens.
+NUM_CTX = 32_768
+MAX_TOKENS = 8_000
+MAX_TEXT_CHARS = (
+    40_000  # at 2 characters a token or more: at most 20 000 tokens, with the prompt and reply under NUM_CTX
+)
 
 PDF_REFUSED = (
     'the local model reads photos and text, not PDFs: read a PDF with Claude (RECIPEASY_EXTRACT_PROVIDER=anthropic), '
@@ -38,7 +43,8 @@ class OllamaExtractor:
         self.model = model
         self._host = host.rstrip('/')
         self._timeout_s = timeout_s
-        self._client = http_client if http_client is not None else httpx.Client()
+        # No proxy from the environment or the system (one would carry the reading off this PC), and no redirects.
+        self._client = http_client if http_client is not None else httpx.Client(trust_env=False, follow_redirects=False)
 
     def check(self, document: ModelDocument) -> None:
         """Refuse, unsent, what the local model can't take."""
@@ -61,7 +67,7 @@ class OllamaExtractor:
             'model': self.model,
             'stream': False,
             'format': model_draft.OUTPUT_SCHEMA,
-            'options': {'temperature': 0, 'num_predict': MAX_TOKENS},
+            'options': {'temperature': 0, 'num_ctx': NUM_CTX, 'num_predict': MAX_TOKENS},
             'messages': [{'role': 'system', 'content': model_draft.SYSTEM_PROMPT}, user],
         }
 
@@ -79,11 +85,21 @@ class OllamaExtractor:
             raise ExtractionFailedError(
                 'unreachable', f'The local model could not be reached at {self._host}: is Ollama running?'
             ) from exc
+        # Never the body's own words in a message: it decides which one, at most.
         if response.status_code == 404:
-            # Never the body's own words: only that the model is missing, and how to fetch it.
+            if 'not found' in _error_of(response):
+                raise ExtractionFailedError(
+                    'failed', f'The model {self.model} is not on this PC: run `ollama pull {self.model}`'
+                )
             raise ExtractionFailedError(
-                'failed', f'The model {self.model} is not on this PC: run `ollama pull {self.model}`'
+                'failed',
+                f'What answered at {self._host} is not an Ollama that reads chats (HTTP 404): is it Ollama, '
+                'and up to date?',
             )
+        if response.status_code == 503:
+            raise ExtractionFailedError('busy', 'The local model is busy with other work; try again in a moment')
+        if response.status_code == 413:
+            raise ExtractionFailedError('failed', 'The original is too large for the local model')
         if response.status_code != 200:
             raise ExtractionFailedError('failed', f'The local model refused the request (HTTP {response.status_code})')
         try:
@@ -94,10 +110,30 @@ class OllamaExtractor:
         content = message.get('content') if isinstance(message, dict) else None
         text = content if isinstance(content, str) else ''
         counted = (body.get('prompt_eval_count'), body.get('eval_count')) if isinstance(body, dict) else (None, None)
+        tokens_in = counted[0] if isinstance(counted[0], int) else None
+        tokens_out = counted[1] if isinstance(counted[1], int) else None
+        if (tokens_in or 0) + (tokens_out or 0) >= NUM_CTX:
+            # The context filled up: Ollama may have dropped part of the original, and a draft of part of a recipe
+            # would pass for the whole of it.
+            raise ExtractionFailedError(
+                'failed',
+                'The original is too long for the local model: it could read only part of it, so nothing '
+                'was kept. Read it with Claude, or import it in parts',
+            )
         return ModelReply(
             text=text,
             stop='max_tokens' if isinstance(body, dict) and body.get('done_reason') == 'length' else 'end',
-            model=body.get('model') if isinstance(body, dict) and isinstance(body.get('model'), str) else self.model,
-            input_tokens=counted[0] if isinstance(counted[0], int) else None,
-            output_tokens=counted[1] if isinstance(counted[1], int) else None,
+            model=self.model,  # the request names it; the server's word for it is not needed
+            input_tokens=tokens_in,
+            output_tokens=tokens_out,
         )
+
+
+def _error_of(response: httpx.Response) -> str:
+    """Ollama's `error` field, lower-cased, to tell its answers apart; never shown."""
+    try:
+        body = response.json()
+    except ValueError:
+        return ''
+    error = body.get('error') if isinstance(body, dict) else None
+    return error.lower() if isinstance(error, str) else ''

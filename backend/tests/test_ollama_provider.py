@@ -164,3 +164,115 @@ def test_a_loopback_host_is_taken(host, monkeypatch):
     monkeypatch.setenv('RECIPEASY_OLLAMA_MODEL', 'llava')
     model = build_extractor(Settings())
     assert (model.provider, model.model, model.local) == ('ollama', 'llava', True)
+
+
+# From the clean-context review of #216.
+
+
+def test_a_proxy_in_the_environment_is_never_used(monkeypatch):
+    # A system or environment proxy would carry the "local" reading off the machine.
+    from recipeasy.config import Settings
+    from recipeasy.services.model_extraction import build_extractor
+
+    monkeypatch.setenv('HTTP_PROXY', 'http://proxy.invalid:3128')
+    monkeypatch.setenv('ALL_PROXY', 'http://proxy.invalid:3128')
+    monkeypatch.setenv('RECIPEASY_EXTRACT_PROVIDER', 'ollama')
+    model = build_extractor(Settings())
+    client = model._client
+    assert client.trust_env is False
+    assert client.follow_redirects is False
+    # No proxy is mounted: the request goes straight to the address given.
+    assert client._transport_for_url(httpx.URL('http://127.0.0.1:11434/api/chat')) is client._transport
+
+
+def test_the_context_is_set_and_the_reply_limited_so_both_fit():
+    recorder = Recorder(reply())
+    extractor(recorder).extract(TEXT)
+    options = recorder.body()['options']
+    # 32 768 tokens of context: 8 000 for the reply, the rest for the prompt and the document.
+    assert options == {'temperature': 0, 'num_ctx': 32768, 'num_predict': 8000}
+
+
+def test_text_over_what_the_context_holds_is_refused_unsent():
+    # 40 000 characters, at 2 a token or more, is at most 20 000 tokens: with the ~2 000-token prompt and the
+    # 8 000-token reply, under 32 768.
+    recorder = Recorder()
+    model = extractor(recorder)
+    model.check(ModelDocument('text', 'text/plain', text='x' * 40_000))
+    with pytest.raises(DocumentRefusedError, match='40,000 characters'):
+        model.check(ModelDocument('text', 'text/plain', text='x' * 40_001))
+    assert recorder.requests == []
+
+
+def test_a_full_context_means_part_was_cut_and_nothing_is_kept():
+    # Ollama drops what overflows its context without an error: a reading that filled it may have missed some.
+    full = reply(prompt_eval_count=30_000, eval_count=2_768)
+    with pytest.raises(ExtractionFailedError, match='too long for the local model') as caught:
+        extractor(Recorder(full)).extract(TEXT)
+    assert caught.value.kind == 'failed'
+    room = reply(prompt_eval_count=24_000, eval_count=2_000)
+    assert extractor(Recorder(room)).extract(TEXT).stop == 'end'
+
+
+def test_a_404_without_a_missing_model_is_not_blamed_on_the_model():
+    answer = httpx.Response(404, text='404 page not found')
+    with pytest.raises(ExtractionFailedError) as caught:
+        extractor(Recorder(answer)).extract(PNG)
+    assert 'ollama pull' not in str(caught.value)
+    assert 'http://127.0.0.1:11434' in str(caught.value) and 'Ollama' in str(caught.value)
+    assert 'page not found' not in str(caught.value)
+
+
+def test_a_busy_ollama_is_busy():
+    with pytest.raises(ExtractionFailedError) as caught:
+        extractor(Recorder(httpx.Response(503, json={'error': 'server busy'}))).extract(PNG)
+    assert caught.value.kind == 'busy'
+    assert 'server busy' not in str(caught.value)
+
+
+def test_too_large_says_so():
+    with pytest.raises(ExtractionFailedError, match='too large for the local model'):
+        extractor(Recorder(httpx.Response(413, json={'error': 'x'}))).extract(PNG)
+
+
+def test_the_model_named_is_the_one_asked_for_not_the_server_s_word():
+    assert extractor(Recorder(reply(model='something else'))).extract(PNG).model == 'llava'
+
+
+@pytest.mark.parametrize(
+    'host',
+    [
+        'http://127.0.0.1@evil.test:11434',
+        'http://0.0.0.0:11434',
+        'http://127.0.0.2:11434',
+        'ftp://127.0.0.1:11434',
+        'http://evil@127.0.0.1:11434',
+        'http://127.0.0.1:99999',
+        'http://127.0.0.1:11434/sub',
+        'http://127.0.0.1:11434?x=1',
+        'http://127.0.0.1:11434#x',
+    ],
+)
+def test_the_host_is_a_plain_address_on_this_machine(host, monkeypatch):
+    from pydantic import ValidationError
+
+    from recipeasy.config import Settings
+
+    monkeypatch.setenv('RECIPEASY_OLLAMA_HOST', host)
+    with pytest.raises(ValidationError, match='this machine'):
+        Settings()
+
+
+@pytest.mark.parametrize(
+    ('host', 'kept'),
+    [
+        ('http://LOCALHOST:11434/', 'http://localhost:11434'),
+        ('https://127.0.0.1', 'https://127.0.0.1'),
+        ('http://[::1]:11500', 'http://[::1]:11500'),
+    ],
+)
+def test_the_host_is_kept_plain(host, kept, monkeypatch):
+    from recipeasy.config import Settings
+
+    monkeypatch.setenv('RECIPEASY_OLLAMA_HOST', host)
+    assert Settings().ollama_host == kept

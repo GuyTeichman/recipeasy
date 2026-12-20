@@ -80,9 +80,18 @@ tools. **A PDF is refused**, with a reason, before anything is sent: Ollama's vi
 turning a PDF into page images would mean rendering an untrusted file here. Read PDFs with Claude, or import a
 photo of each page.
 
-Limits instead of caps: `RECIPEASY_MODEL_TIMEOUT_S` (default 600 s a reading), photos up to 10 MiB, and text up
-to 200 000 characters. If Ollama isn't running, the reading fails with "is Ollama running?". If the model isn't
-pulled, it says to run `ollama pull <model>`.
+Limits instead of caps:
+- `RECIPEASY_MODEL_TIMEOUT_S` (default 600 s a reading).
+- Photos up to 10 MiB, and text up to 40 000 characters.
+- A context of 32 768 tokens, asked for on each reading: Ollama's default is 4 096 on most PCs, and it drops what doesn't fit without saying so. A larger context needs more memory, so a small graphics card may run the model slowly or on the processor.
+- A reading that fills the context fails ("too long for the local model"), and nothing is kept: part of a recipe would pass for all of it.
+
+Failures:
+- If Ollama isn't running, the reading fails with "is Ollama running?".
+- If the model isn't pulled, it says to run `ollama pull <model>`.
+- If Ollama is busy, try again.
+
+Proxies are never used for the local model, whatever the environment or the system says. Neither are redirects. The request goes straight to the loopback address.
 
 ## Using it
 
