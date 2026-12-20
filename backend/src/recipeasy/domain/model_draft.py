@@ -23,6 +23,7 @@ Pure: no network, no database. The providers that send the request live outside 
 
 import json
 import re
+import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Any
@@ -185,11 +186,16 @@ class Reply:
 
 # ---- the request side ----
 
-_DELIMITER = re.compile(r'<(?=\s*/?\s*document)', re.IGNORECASE)
+# A less-than sign (or a look-alike: small, full-width) opening a `document` tag, whatever the spacing or slash.
+_DELIMITER = re.compile(r'[<\ufe64\uff1c](?=\s*[/\uff0f]?\s*(?:document|\uff44\uff4f\uff43))', re.IGNORECASE)
 
 
 def wrap_text(text: str) -> str:
-    """Text to transcribe, inside `<document>` delimiters that nothing in it can close or reopen."""
+    """Text to transcribe, inside `<document>` delimiters that nothing in it can close or reopen.
+
+    Invisible format characters (zero-width spaces, direction marks) are dropped first, so none can hide a tag.
+    """
+    text = ''.join(char for char in text if unicodedata.category(char) != 'Cf')
     return f'<document>\n{_DELIMITER.sub("&lt;", text)}\n</document>'
 
 
@@ -208,7 +214,7 @@ def parse_reply(text: str) -> Reply:
         raise ModelReplyError('the reply must be a JSON object')
     _fields(document, ['recipes'], '')
     recipes = _list(document, 'recipes', MAX_RECIPES, _recipe)
-    return Reply(tuple(_check_variant(recipe, index, len(recipes)) for index, recipe in enumerate(recipes)))
+    return Reply(tuple(_check_variant(recipe, index, recipes) for index, recipe in enumerate(recipes)))
 
 
 def _recipe(value: Any, where: str) -> Transcription:
@@ -244,17 +250,25 @@ def _recipe(value: Any, where: str) -> Transcription:
     )
 
 
-def _check_variant(recipe: Transcription, index: int, count: int) -> Transcription:
-    """A variant's base must be another recipe of the reply; a link naming none is dropped, the changes kept."""
-    if recipe.variant_of is None or 0 <= recipe.variant_of < count and recipe.variant_of != index:
+def _check_variant(recipe: Transcription, index: int, recipes: list[Transcription]) -> Transcription:
+    """A variant's base must be another, whole recipe of the reply (never a variant: no cycle, no chain); a link
+    naming none is dropped, the changes kept."""
+    base = recipe.variant_of
+    if base is None or (0 <= base < len(recipes) and base != index and recipes[base].kind == 'recipe'):
         return recipe
     return replace(recipe, variant_of=None)
+
+
+def _quoted(key: str) -> str:
+    """A key the model chose, as the problem shown to the cook names it: short and quoted, so it never reads as
+    the app's own words."""
+    return repr(key[:40] + '…' if len(key) > 40 else key)
 
 
 def _fields(value: dict[str, Any], names: list[str], where: str) -> None:
     for key in value:
         if key not in names:
-            raise ModelReplyError(f'{where}{key}: is not a field')
+            raise ModelReplyError(f'{where}{_quoted(key)}: is not a field')
     for name in names:
         if name not in value:
             raise ModelReplyError(f'{where}{name}: is required')
@@ -331,6 +345,31 @@ def variant_base(reply: Reply, index: int) -> int | None:
     """The index of the recipe the `index`th one is a variant of, or None."""
     recipe = reply.recipes[index]
     return recipe.variant_of if recipe.kind == 'variant' else None
+
+
+VARIANT_NOTE = 'A variant of {}: this draft holds only what it changes. Add the rest of the recipe before saving it.'
+CUT_NOTE = 'Some text was too long for the draft and was cut: check it against the original.'
+
+
+def review_note(reply: Reply, index: int) -> str | None:
+    """What the cook must know beside the `index`th draft: that a variant's draft is partial, or that text was cut."""
+    recipe = reply.recipes[index]
+    notes = []
+    base = variant_base(reply, index)
+    if base is not None:
+        notes.append(VARIANT_NOTE.format(reply.recipes[base].title or 'another recipe found here'))
+    if _was_cut(recipe):
+        notes.append(CUT_NOTE)
+    return ' '.join(notes) or None
+
+
+def _was_cut(recipe: Transcription) -> bool:
+    name, text = draft_schema.MAX_NAME, draft_schema.MAX_TEXT
+    sized = [(recipe.title, name), (recipe.tin_size, name), (recipe.description, text), (recipe.notes, text)]
+    sized += [(group.label, name) for group in recipe.groups]
+    sized += [(line, draft_schema.MAX_LINE_LENGTH) for group in recipe.groups for line in group.lines]
+    sized += [(step, text) for step in recipe.steps] + [(change, text) for change in recipe.changes]
+    return any(value is not None and len(value) > limit for value, limit in sized)
 
 
 def draft_from_recipe(reply: Transcription) -> dict[str, Any]:

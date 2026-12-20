@@ -440,7 +440,9 @@ _EXTRACT_ERRORS = {
     409: {
         'model': CodedMessage,
         'description': '`extraction_running`: another extraction is running; `has_draft`: the import has a draft '
-        'and `replace` was not set; no code: the import is saved',
+        'and `replace` was not set; `is_sibling`: it was found in another import, read that one again; `changed`: '
+        'it was edited while the model read it, and the reading was not stored; no code: the import is saved, or '
+        'holds a draft from a newer Recipeasy',
     },
     422: {'model': CodedMessage, 'description': '`document_refused`: the provider will not take this original'},
     502: {'model': CodedMessage, 'description': '`model_unreachable`, `model_auth` or `model_failed`; nothing changed'},
@@ -455,13 +457,14 @@ def extract_import(
 ) -> ImportJobOut:
     """Have the configured model read the import's original, and store what it read as the draft (#45).
 
-    Runs only when asked, one at a time on this server, inside the request. What is sent is the original exactly:
-    a photo as stored (metadata already stripped), a PDF as uploaded, a page's readable text (never its markup), or
-    the typed text; nothing else. The model only transcribes; the draft is read from its reply by our own parser,
-    matcher and rules, every field at most medium. Several recipes in one original give one import each, sharing
-    it (`extracted_from`). Model output that fails validation is kept as `draft_raw`. A failed call leaves the
-    import as it was. `replace` must be set to overwrite a draft (it then also discards the other imports an earlier
-    extraction made from it that are still in review).
+    Runs only when asked, one at a time on this server, inside the request. What is sent is the original exactly: a
+    photo as stored (metadata already stripped), a PDF as uploaded (its own metadata included), a page's readable text
+    (never its markup), or the typed text; nothing else. The model only transcribes; the draft is read from its reply by
+    our own parser, matcher and rules, every field at most medium. Several recipes in one original give one import each,
+    sharing it (`extracted_from`). Model output that fails validation is kept as `draft_raw`. A failed call leaves the
+    import as it was. `replace` must be set to overwrite a draft; a reading that finds recipes then also discards the
+    other imports an earlier extraction made from it that are still in review, and skips recipes already saved from
+    them. A reading that finds none keeps the draft, and says why in `draft_problem`.
     """
     extractor = request.app.state.extractor
     if extractor is None:
@@ -474,6 +477,10 @@ def extract_import(
         raise CodedError(409, 'extraction_running', str(exc)) from exc
     except model_extraction.HasDraftError as exc:
         raise CodedError(409, 'has_draft', str(exc)) from exc
+    except model_extraction.SiblingError as exc:
+        raise CodedError(409, 'is_sibling', str(exc)) from exc
+    except model_extraction.ChangedError as exc:
+        raise CodedError(409, 'changed', str(exc)) from exc
     except DocumentRefusedError as exc:
         raise CodedError(422, 'document_refused', str(exc)) from exc
     except ExtractionFailedError as exc:

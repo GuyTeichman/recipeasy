@@ -8375,13 +8375,14 @@ export const getExtractImportUrl = (jobId: string, params?: ExtractImportParams)
 /**
  * Have the configured model read the import's original, and store what it read as the draft (#45).
  *
- * Runs only when asked, one at a time on this server, inside the request. What is sent is the original exactly:
- * a photo as stored (metadata already stripped), a PDF as uploaded, a page's readable text (never its markup), or
- * the typed text; nothing else. The model only transcribes; the draft is read from its reply by our own parser,
- * matcher and rules, every field at most medium. Several recipes in one original give one import each, sharing
- * it (`extracted_from`). Model output that fails validation is kept as `draft_raw`. A failed call leaves the
- * import as it was. `replace` must be set to overwrite a draft (it then also discards the other imports an earlier
- * extraction made from it that are still in review).
+ * Runs only when asked, one at a time on this server, inside the request. What is sent is the original exactly: a
+ * photo as stored (metadata already stripped), a PDF as uploaded (its own metadata included), a page's readable text
+ * (never its markup), or the typed text; nothing else. The model only transcribes; the draft is read from its reply by
+ * our own parser, matcher and rules, every field at most medium. Several recipes in one original give one import each,
+ * sharing it (`extracted_from`). Model output that fails validation is kept as `draft_raw`. A failed call leaves the
+ * import as it was. `replace` must be set to overwrite a draft; a reading that finds recipes then also discards the
+ * other imports an earlier extraction made from it that are still in review, and skips recipes already saved from
+ * them. A reading that finds none keeps the draft, and says why in `draft_problem`.
  * @summary Extract Import
  */
 export const extractImport = async (
@@ -8441,13 +8442,14 @@ export type ExtractImportMutationVariables = { jobId: string; params?: ExtractIm
 /**
  * Have the configured model read the import's original, and store what it read as the draft (#45).
  *
- * Runs only when asked, one at a time on this server, inside the request. What is sent is the original exactly:
- * a photo as stored (metadata already stripped), a PDF as uploaded, a page's readable text (never its markup), or
- * the typed text; nothing else. The model only transcribes; the draft is read from its reply by our own parser,
- * matcher and rules, every field at most medium. Several recipes in one original give one import each, sharing
- * it (`extracted_from`). Model output that fails validation is kept as `draft_raw`. A failed call leaves the
- * import as it was. `replace` must be set to overwrite a draft (it then also discards the other imports an earlier
- * extraction made from it that are still in review).
+ * Runs only when asked, one at a time on this server, inside the request. What is sent is the original exactly: a
+ * photo as stored (metadata already stripped), a PDF as uploaded (its own metadata included), a page's readable text
+ * (never its markup), or the typed text; nothing else. The model only transcribes; the draft is read from its reply by
+ * our own parser, matcher and rules, every field at most medium. Several recipes in one original give one import each,
+ * sharing it (`extracted_from`). Model output that fails validation is kept as `draft_raw`. A failed call leaves the
+ * import as it was. `replace` must be set to overwrite a draft; a reading that finds recipes then also discards the
+ * other imports an earlier extraction made from it that are still in review, and skips recipes already saved from
+ * them. A reading that finds none keeps the draft, and says why in `draft_problem`.
  * @summary Extract Import
  */
 export const useExtractImport = <
