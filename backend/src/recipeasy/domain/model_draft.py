@@ -23,6 +23,7 @@ Pure: no network, no database. The providers that send the request live outside 
 
 import json
 import re
+import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Any
@@ -185,11 +186,16 @@ class Reply:
 
 # ---- the request side ----
 
-_DELIMITER = re.compile(r'<(?=\s*/?\s*document)', re.IGNORECASE)
+# A less-than sign (or a look-alike: small, full-width) opening a `document` tag, whatever the spacing or slash.
+_DELIMITER = re.compile(r'[<\ufe64\uff1c](?=\s*[/\uff0f]?\s*(?:document|\uff44\uff4f\uff43))', re.IGNORECASE)
 
 
 def wrap_text(text: str) -> str:
-    """Text to transcribe, inside `<document>` delimiters that nothing in it can close or reopen."""
+    """Text to transcribe, inside `<document>` delimiters that nothing in it can close or reopen.
+
+    Invisible format characters (zero-width spaces, direction marks) are dropped first, so none can hide a tag.
+    """
+    text = ''.join(char for char in text if unicodedata.category(char) != 'Cf')
     return f'<document>\n{_DELIMITER.sub("&lt;", text)}\n</document>'
 
 
@@ -253,10 +259,16 @@ def _check_variant(recipe: Transcription, index: int, recipes: list[Transcriptio
     return replace(recipe, variant_of=None)
 
 
+def _quoted(key: str) -> str:
+    """A key the model chose, as the problem shown to the cook names it: short and quoted, so it never reads as
+    the app's own words."""
+    return repr(key[:40] + '…' if len(key) > 40 else key)
+
+
 def _fields(value: dict[str, Any], names: list[str], where: str) -> None:
     for key in value:
         if key not in names:
-            raise ModelReplyError(f'{where}{key}: is not a field')
+            raise ModelReplyError(f'{where}{_quoted(key)}: is not a field')
     for name in names:
         if name not in value:
             raise ModelReplyError(f'{where}{name}: is required')
