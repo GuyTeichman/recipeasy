@@ -6011,8 +6011,9 @@ export const getPutVariantPhotoUrl = (recipeId: string, variantId: string) => {
 /**
  * Upload or replace a variant's own photo, stored as a recipe photo is (upright, ≤ 2048 px, metadata stripped).
  *
- * Works for a variant written by a newer Recipeasy too: its patch is not touched. 413 if too large, 415 if not a
- * JPEG, PNG or WebP image.
+ * Works for a variant written by a newer Recipeasy too: its patch is not touched. Takes no expected revision: a
+ * variant has none, and its photo is not the base's own data, so the base's revision stays. 413 if too large, 415
+ * if not a JPEG, PNG or WebP image.
  * @summary Put Variant Photo
  */
 export const putVariantPhoto = async (
@@ -6083,8 +6084,9 @@ export type PutVariantPhotoMutationVariables = {
 /**
  * Upload or replace a variant's own photo, stored as a recipe photo is (upright, ≤ 2048 px, metadata stripped).
  *
- * Works for a variant written by a newer Recipeasy too: its patch is not touched. 413 if too large, 415 if not a
- * JPEG, PNG or WebP image.
+ * Works for a variant written by a newer Recipeasy too: its patch is not touched. Takes no expected revision: a
+ * variant has none, and its photo is not the base's own data, so the base's revision stays. 413 if too large, 415
+ * if not a JPEG, PNG or WebP image.
  * @summary Put Variant Photo
  */
 export const usePutVariantPhoto = <

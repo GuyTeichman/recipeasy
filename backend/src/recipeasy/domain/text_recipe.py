@@ -8,7 +8,10 @@ No model is asked: the text is split by its headings and its lines read by the i
   dropped before a word naming a part of a dish, so "לימון:" keeps it). A block runs while its lines have an amount (a
   number, an amount word, "to taste"); a line without one is kept only between two that have one, so a block
   ends at two lines in a row with no amount, at a long line, or at the next heading. A line counting time, money
-  or readers ("24 minutes", "11.4K views") has no amount here.
+  or readers ("24 minutes", "11.4K views") has no amount here. Lines may be written name first ("Heavy Cream 2
+  cups (475ml)"), as the line parser reads them. Text with no such heading at all may still have a block: the
+  first run of `MIN_UNHEADED_RUN` lines in a row with a unit or size starts one, unless it holds a nutrient. A
+  nutrition heading ("Nutrition per serving") ends a block.
 - **The method** is the lines after a heading that names it ("Method", "Instructions", "אופן ההכנה", "הוראות
   הכנה"), else the lines after the last ingredient block. Numbered steps ("1.", "2)") are read in order, a
   line between two of them joining the one before; otherwise each line that reads as a sentence is a step, and
@@ -39,6 +42,7 @@ __all__ = [
     'MAX_INPUT_CHARS',
     'MAX_TEXT_LINES',
     'MAX_UNHEADED_STEPS',
+    'MIN_UNHEADED_RUN',
     'NO_INGREDIENTS',
     'TextDraft',
     'text_draft',
@@ -48,6 +52,7 @@ MAX_INPUT_CHARS = 200_000  # past a typed recipe (100 000) and a page's text; th
 MAX_TEXT_LINES = 3_000  # lines of it read
 MAX_CANDIDATE_LENGTH = 200  # longer lines are prose, never an ingredient or a heading: not parsed
 MAX_UNHEADED_STEPS = 30  # steps read after the ingredients when no heading names the method
+MIN_UNHEADED_RUN = 3  # lines in a row with an amount that make a block with no heading: fewer could be stray counts
 MAX_TITLE = 100
 _MIN_SENTENCE_WORDS = 4  # a step with no closing stop still has a few words
 _TITLE_LOOKBACK = 10  # lines before the ingredients looked at for a title
@@ -78,6 +83,16 @@ _NOT_INGREDIENTS = frozenset(
         *('views', 'comments', 'likes', 'shares', 'reviews', 'ratings', 'stars', 'servings', 'serves'),
         *('צפיות', 'תגובות', 'לייקים', 'שיתופים', 'מנות', 'סועדים'),
         *('dollars', 'euros', 'שקלים', 'ש"ח', 'שח', '₪'),
+        *('yield', 'yields', 'makes'),  # "Yield 2 cups", read name first, is the recipe's yield
+    }
+)
+# A line with one of these words starts nutrition facts, which end an ingredient block ("Nutrition per serving").
+_NUTRITION_WORDS = frozenset({'nutrition', 'nutritional', 'ערכים', 'תזונתיים'})
+# Names on a nutrition panel and never in an ingredient list; with no heading, a run holding one is no block.
+_NUTRIENTS = frozenset(
+    {
+        *('fat', 'saturated fat', 'trans fat', 'sodium', 'protein', 'carbohydrates', 'carbohydrate', 'carbs'),
+        *('fiber', 'fibre', 'dietary fiber', 'cholesterol', 'calories', 'energy', 'potassium', 'sugars'),
     }
 )
 _NUMBERED = re.compile(r'(\d{1,2})\s*[.)]\s+(\S.*)')
@@ -221,7 +236,42 @@ def _ingredient_blocks(lines: list[_Line]) -> list[tuple[str | None, list[int]]]
             index = _read_block(lines, index + 1, _group_label(line), blocks)
         else:
             index += 1
+    blocks = [block for block in blocks if block[1]]
+    if not blocks and (start := _unheaded_run(lines)) is not None:
+        _read_block(lines, start, None, blocks)
     return [block for block in blocks if block[1]]
+
+
+def _unheaded_run(lines: list[_Line]) -> int | None:
+    """Where the first run of `MIN_UNHEADED_RUN` measured lines in a row starts, for text with no heading.
+
+    With no heading to say so, a run counts only if every line has a unit or size ("10 Best Cookies" is a count of
+    anything) and none is a nutrient ("Fat 12 g"); text after a nutrition heading is never searched.
+    """
+    run = 0
+    for index, line in enumerate(lines):
+        if _is_nutrition(line.text):
+            return None
+        run = run + 1 if _measured(line) else 0
+        if run == MIN_UNHEADED_RUN:
+            first = index - run + 1
+            return None if any(_is_nutrient(line) for line in lines[first : index + 1]) else first
+    return None
+
+
+def _measured(line: _Line) -> bool:
+    parsed = line.parsed
+    return line.amount and (parsed.unit is not None or parsed.item_size is not None)
+
+
+def _is_nutrient(line: _Line) -> bool:
+    return line.parsed is not None and ' '.join((line.parsed.name or '').casefold().split()) in _NUTRIENTS
+
+
+def _is_nutrition(line: str) -> bool:
+    """Whether a line starts nutrition facts: "Nutrition", "Nutrition per serving", "Nutritional information"."""
+    words = re.findall(r'[^\W\d_]+', line.casefold())
+    return len(words) <= 4 and any(word in _NUTRITION_WORDS for word in words)
 
 
 def _amount_at(lines: list[_Line], index: int) -> bool:
@@ -234,7 +284,7 @@ def _read_block(lines: list[_Line], index: int, group: str | None, blocks: list)
     blocks.append((group, current))
     while index < len(lines):
         line = lines[index]
-        if _is_method_heading(line.text) or _is_ingredient_heading(line.text):
+        if _is_method_heading(line.text) or _is_ingredient_heading(line.text) or _is_nutrition(line.text):
             break
         if _is_colon_heading(line.text):
             if not _amount_at(lines, index + 1):

@@ -94,7 +94,7 @@ def test_the_export_holds_the_variant_photo_and_its_file(source):
 
     assert doc['format_version'] == 1  # an optional field added: the version stays
     assert by_name['Lime']['photo'] == lime_photo
-    assert by_name['Orange']['photo'] is None
+    assert 'photo' not in by_name['Orange']  # none: left out, so 0.1.0 can read an export without variant photos
     # Two photos, each listed once with the sha256 and size of the bytes the app serves.
     assert doc['files'] == {
         tart['photo']: {'sha256': sha256(source['tart_bytes']), 'size': len(source['tart_bytes'])},
@@ -146,7 +146,7 @@ def test_an_export_from_before_variant_photos_imports_with_none(source, tmp_path
         lime = next(v for v in doc['variants'] if v['name'] == 'Lime')
         del doc['files'][lime['photo']]
         for variant in doc['variants']:
-            del variant['photo']  # as every export before #176 wrote it
+            variant.pop('photo', None)  # as every export before #176 wrote it
 
     client, response = import_into(tmp_path / 'target', with_document(source['export'], drop_variant_photos))
     with client:

@@ -19,6 +19,7 @@ dependencies = [
 [project.scripts]
 recipeasy = "recipeasy.main:run"
 recipeasy-backup = "recipeasy.backup:backup_main"
+recipeasy-batch-import = "recipeasy.batch_cli:main"
 recipeasy-export = "recipeasy.library_cli:export_main"
 recipeasy-import = "recipeasy.library_cli:import_main"
 recipeasy-openapi = "recipeasy.openapi:main"
