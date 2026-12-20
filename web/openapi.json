@@ -4471,7 +4471,17 @@
             }
           },
           "422": {
-            "description": "`document_refused`: the provider will not take this original",
+            "description": "`document_refused`: the provider will not take this original; `over_import_cap`: reading it could cost more, or send more tokens, than one import may",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedMessage"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "`over_budget`: it could pass this month's cap; nothing was sent",
             "content": {
               "application/json": {
                 "schema": {
