@@ -1702,6 +1702,8 @@ export interface QuantityCheckOut {
   /** Set when the recipe has lines to check but no flour weight to judge them by */
   not_checked_reason: QuantityCheckOutNotCheckedReason;
   hints: QuantityHintOut[];
+  /** Keys of lines of a checked ingredient whose amount has no known weight, so were not checked */
+  unweighed: string[];
 }
 
 /**

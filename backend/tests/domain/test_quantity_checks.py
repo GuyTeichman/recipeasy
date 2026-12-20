@@ -30,6 +30,8 @@ SUGAR = '62172916-e38a-4e56-a9a8-ed8184544131'
 
 TSP, TBSP = get_unit('us_tsp'), get_unit('us_tbsp')
 
+# Salt is judged only beside a leavening: 1/4 tsp of soda (1.15 g) is no hint at any flour weight used with it.
+
 
 def flour(grams, key='flour', ingredient_id=ALL_PURPOSE):
     return WeighedLine(key=key, ingredient_id=ingredient_id, grams=grams, quantity=grams, unit=get_unit('g'))
@@ -37,6 +39,9 @@ def flour(grams, key='flour', ingredient_id=ALL_PURPOSE):
 
 def line(key, ingredient_id, grams, quantity=None, unit=None):
     return WeighedLine(key=key, ingredient_id=ingredient_id, grams=grams, quantity=quantity, unit=unit)
+
+
+QUARTER_TSP_SODA = WeighedLine(key='leaven', ingredient_id=BAKING_SODA, grams=1.15, quantity=0.25, unit=TSP)
 
 
 def only_hint(result: QuantityCheck):
@@ -109,7 +114,7 @@ def test_in_500_g_flour_one_tablespoon_of_soda_is_under_the_threshold_and_two_ar
 
 def test_a_tablespoon_of_salt_in_250_g_flour_asks_about_a_teaspoon():
     # 1 tbsp salt: 14.7868 x 1.234 = 18.247 g, 7.30 %, above 2 x 2.5 % = 5 %. As 1 tsp: 6.082 g, 2.43 %.
-    hint = only_hint(check_quantities([flour(250), line('salt', SALT, 18.247, 1, TBSP)]))
+    hint = only_hint(check_quantities([flour(250), QUARTER_TSP_SODA, line('salt', SALT, 18.247, 1, TBSP)]))
     assert hint.share == pytest.approx(0.07299, abs=1e-4)
     assert hint.typical_low is None
     assert hint.typical_high == 0.025
@@ -135,8 +140,8 @@ def test_yeast_in_500_g_flour():
 
 def test_exactly_twice_the_typical_high_is_not_a_hint():
     # 9 g of salt in 180 g of flour is 5 %, exactly 2 x 2.5 %: the hint fires only above it.
-    assert check_quantities([flour(180), line('salt', SALT, 9, 9, get_unit('g'))]).hints == []
-    assert len(check_quantities([flour(180), line('salt', SALT, 9.1, 9.1, get_unit('g'))]).hints) == 1
+    assert check_quantities([flour(180), QUARTER_TSP_SODA, line('salt', SALT, 9, 9, get_unit('g'))]).hints == []
+    assert len(check_quantities([flour(180), QUARTER_TSP_SODA, line('salt', SALT, 9.1, 9.1, get_unit('g'))]).hints) == 1
 
 
 def test_an_amount_in_grams_has_no_unit_to_swap():
@@ -148,7 +153,9 @@ def test_an_amount_in_grams_has_no_unit_to_swap():
 def test_a_cup_of_salt_asks_about_a_tablespoon():
     # 1 cup salt: 236.588 x 1.234 = 291.95 g in 5000 g flour is 5.84 %, above 5 %. As 1 tbsp: 18.247 g,
     # 0.36 %: inside "up to 2.5 %".
-    hint = only_hint(check_quantities([flour(5000), line('salt', SALT, 291.95, 1, get_unit('us_cup'))]))
+    hint = only_hint(
+        check_quantities([flour(5000), QUARTER_TSP_SODA, line('salt', SALT, 291.95, 1, get_unit('us_cup'))])
+    )
     assert hint.suggestion is not None
     assert (hint.suggestion.quantity, hint.suggestion.unit) == (1, 'us_tbsp')
 
@@ -221,11 +228,27 @@ def test_a_recipe_with_nothing_to_check_says_nothing():
     assert result == QuantityCheck(flour_g=None, checked=[], not_checked_reason=None, hints=[])
 
 
-def test_a_checked_ingredient_with_no_grams_is_not_checked():
-    result = check_quantities([flour(250), line('soda', BAKING_SODA, None, 1, get_unit('piece'))])
-    assert result.checked == []
+def test_a_checked_ingredient_with_no_grams_is_listed_as_unweighed():
+    # "1 packet yeast": an amount, but no weight to judge, so the review can say it was not checked.
+    result = check_quantities([flour(250), line('yeast', YEAST, None, 1, None), line('soda', BAKING_SODA, 2.3)])
+    assert result.checked == ['soda']
+    assert result.unweighed == ['yeast']
     assert result.hints == []
     assert result.not_checked_reason is None
+
+
+def test_salt_is_not_judged_without_a_leavening():
+    # A stew: 100 g of flour to dredge and 8 g of salt (8 %) is no dough, so nothing is said either way.
+    result = check_quantities([flour(100), line('salt', SALT, 8, 8, get_unit('g'))])
+    assert result == QuantityCheck(flour_g=None, checked=[], not_checked_reason=None, hints=[])
+    # Beside yeast it is a dough: 8 % is above 5 %, a hint.
+    assert len(check_quantities([flour(100), line('yeast', YEAST, 1), line('salt', SALT, 8)]).hints) == 1
+
+
+def test_a_flour_total_too_large_for_a_float_is_unknown():
+    result = check_quantities([flour(1e308, 'a'), flour(1e308, 'b'), line('soda', BAKING_SODA, 5)])
+    assert result.flour_g is None
+    assert result.not_checked_reason == 'flour_weight_unknown'
 
 
 def test_an_ingredient_not_in_the_table_is_not_checked():
