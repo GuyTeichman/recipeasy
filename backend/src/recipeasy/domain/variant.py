@@ -22,6 +22,9 @@ class Variant:
     operations: tuple[Operation, ...] = ()  # in the current patch format; older stored ones are upgraded on read
     # Derived from the patch by the repository on every save and base edit; a value passed in is not stored.
     status: VariantStatus = 'ok'
+    # Its own photo of the finished dish (#176), a stored path as `recipe.photo` is; None: it shows its base's.
+    # A column of the variant row, not part of the patch, so it is written only by the photo endpoints and the import.
+    photo: str | None = None
     created_at: str | None = None  # ISO 8601 UTC, set by the database
     updated_at: str | None = None
 
