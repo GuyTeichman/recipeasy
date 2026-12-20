@@ -22,7 +22,7 @@ from recipeasy import db
 from recipeasy.config import Settings
 from recipeasy.domain.errors import ConflictError
 from recipeasy.domain.extractor import ModelReply, PaidExtractor, Price, cost_microusd
-from recipeasy.providers.anthropic import FALLBACKS, MAX_TOKENS, PRICES
+from recipeasy.providers.anthropic import MAX_TOKENS
 
 UsageOutcome = Literal['ok', 'invalid_output', 'no_recipe', 'refused', 'truncated', 'error']
 
@@ -61,13 +61,6 @@ class CallPricing:
     price: Price
     fallback: Price | None
 
-    @classmethod
-    def from_settings(cls, settings: Settings) -> 'CallPricing':
-        """The configured model's prices (an unlisted model's from `RECIPEASY_ANTHROPIC_PRICE_*`)."""
-        model = settings.anthropic_model
-        fallback = FALLBACKS.get(model)
-        return cls(settings.anthropic_price(), PRICES[fallback] if fallback is not None else None)
-
 
 def worst_case_microusd(pricing: CallPricing, input_tokens: int) -> int:
     """The most one call with this input can cost: a full reply, and the fallback's full reply too."""
@@ -80,11 +73,6 @@ def worst_case_microusd(pricing: CallPricing, input_tokens: int) -> int:
 def likely_microusd(pricing: CallPricing, input_tokens: int) -> int:
     """What a call usually costs: the input and a typical reply, with no fallback."""
     return cost_microusd(pricing.price, input_tokens, TYPICAL_OUTPUT_TOKENS)
-
-
-def worst_case_usd(input_tokens: int, settings: Settings) -> Decimal:
-    """The worst case for the configured model, priced locally (for a dry run: nothing is counted or sent)."""
-    return usd(worst_case_microusd(CallPricing.from_settings(settings), input_tokens))
 
 
 def usd(microusd: int) -> Decimal:
@@ -183,6 +171,6 @@ def settle_abandoned(conn: sqlite3.Connection) -> int:
 def reply_cost(extractor: PaidExtractor, reply: ModelReply) -> int | None:
     """What a reply cost by its usage; None (keep the reservation) when the fallback answered, as the split of its
     tokens between the two models is not known here."""
-    if reply.fallback or reply.input_tokens is None or reply.output_tokens is None:
+    if not reply.usage_exact or reply.fallback or reply.input_tokens is None or reply.output_tokens is None:
         return None
     return cost_microusd(extractor.price, reply.input_tokens, reply.output_tokens)

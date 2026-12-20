@@ -11,7 +11,6 @@ from decimal import Decimal
 import pytest
 
 from recipeasy import db
-from recipeasy.config import Settings
 from recipeasy.providers.anthropic import PRICES
 from recipeasy.services import model_budget
 from recipeasy.services.model_budget import Budget, BudgetExceededError, OverLimitError
@@ -47,11 +46,6 @@ def test_a_model_without_a_fallback_reserves_one_call():
     haiku = model_budget.CallPricing(PRICES['claude-haiku-5-5'], None)
     # 10 000 x $0.10/M + 16 000 x $0.50/M = 0.001 + 0.008.
     assert model_budget.worst_case_microusd(haiku, 10_000) == 9_000
-
-
-def test_worst_case_usd_from_settings_prices_without_any_call():
-    settings = Settings(extract_provider='anthropic', anthropic_model='claude-opus-5-5')
-    assert model_budget.worst_case_usd(10_000, settings) == Decimal('0.81')
 
 
 def test_the_likely_cost_is_the_input_and_a_typical_reply():
@@ -130,3 +124,16 @@ def test_a_call_left_pending_by_a_crash_is_settled_at_its_reservation(conn):
     [row] = conn.execute('SELECT outcome, cost_microusd FROM model_usage')
     assert tuple(row) == ('error', 810_000)
     assert model_budget.month_spent_usd(conn) == Decimal('0.81')
+
+
+def test_a_call_still_running_elsewhere_is_never_settled_as_abandoned(conn, data_dir):
+    # A batch run in another process holds the extraction lock mid-call: its pending row is not a crash's.
+    from recipeasy import locks
+    from recipeasy.services import model_extraction
+
+    model_budget.reserve(conn, budget(), OPUS, 'anthropic', 'claude-opus-5-5', 10_000, job_id=None)
+    with locks.exclusive_file(data_dir / model_extraction.LOCK_FILENAME):
+        assert model_extraction.settle_abandoned(conn, data_dir) == 0
+    assert conn.execute('SELECT outcome FROM model_usage').fetchone()[0] == 'pending'
+    assert model_extraction.settle_abandoned(conn, data_dir) == 1
+    assert conn.execute('SELECT outcome FROM model_usage').fetchone()[0] == 'error'

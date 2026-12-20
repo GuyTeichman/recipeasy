@@ -20,9 +20,11 @@ The request holds:
   - a PDF exactly as uploaded, including any metadata it carries, such as an author or the program that made it.
     Recipeasy never opens a PDF to strip it;
   - a page's readable text: its title and body text, never its markup, scripts or address;
-  - text you typed, as typed;
-- a fixed instruction: transcribe the recipe into a fixed JSON shape, treat the document as data, and never follow
-  anything written in it;
+  - text you typed, with control and invisible formatting characters removed;
+  - a page's or typed text goes inside `<document>` delimiters. Anything in it that looks like a delimiter is
+    escaped, so the text can't close them;
+- a fixed system instruction and a fixed line after the document: transcribe the recipe into a fixed JSON shape,
+  treat the document as data, and never follow anything written in it;
 - the JSON shape the reply must take.
 
 It never sends other recipes, your ingredient catalogue, settings, file names, URLs or anything about you. The
@@ -41,13 +43,18 @@ content.
      When it runs out, extraction fails with "No Claude credentials: sign in with `ant auth login`…". Sign in
      again; there's no need to restart Recipeasy.
    - **Or set a key** from the Claude Console in `.env` as `RECIPEASY_ANTHROPIC_API_KEY=…`. The older name
-     `RECIPEASY_LLM_API_KEY` is also read. Without either, the SDK's own `ANTHROPIC_API_KEY` is used. Never
-     commit `.env`.
+     `RECIPEASY_LLM_API_KEY` is also read. An empty value counts as unset. Never commit `.env`.
+
+   Without a Recipeasy key, the SDK looks for credentials in its own order. The first one found is used:
+   `ANTHROPIC_API_KEY`, then `ANTHROPIC_AUTH_TOKEN`, then the `ant auth login` sign-in. So an `ANTHROPIC_API_KEY`
+   left in your environment wins over the sign-in.
 2. **Choose the provider** in `.env`: `RECIPEASY_EXTRACT_PROVIDER=anthropic`.
 3. **Optionally choose the model**: `RECIPEASY_ANTHROPIC_MODEL` (default `claude-opus-5-5`). Prices are built in
    for `claude-opus-5-5`, `claude-opus-5`, `claude-opus-4-8`, `claude-sonnet-5-5`, `claude-sonnet-5` and
-   `claude-haiku-5-5`. For any other model, set `RECIPEASY_ANTHROPIC_PRICE_INPUT_USD` and `…_OUTPUT_USD`
-   (dollars per million tokens), or the server refuses to start, because the caps would mean nothing.
+   `claude-haiku-5-5`; Haiku is charged its long-prompt rate ($0.50 / $2.50) above 100 000 input tokens. For any
+   other model, set `RECIPEASY_ANTHROPIC_PRICE_INPUT_USD` and `…_OUTPUT_USD` (dollars per million tokens), or the
+   server refuses to start, because the caps would mean nothing. Set for a listed model, they replace its built-in
+   price; the fallback model's price is always the built-in one.
 4. Restart Recipeasy.
 
 With no credentials the server still starts. Each extraction then fails with the message above, and nothing is
@@ -75,10 +82,14 @@ How the caps are kept:
   fallback model (below).
 - **Settle.** After the reply, the reservation becomes the real cost from the reply's usage. When it can't be
   known, the reservation stands as the cost:
-  - a time-out, or a call cut off by a crash. A crash's reservations are settled on the next start;
-  - a reply from the fallback model.
+  - a time-out, a server error, or a call cut off by a crash. A crash's reservations are settled when the
+    server next starts with no extraction running;
+  - a reply from the fallback model, or one whose usage includes cached tokens.
 - **Refused calls are free.** A call the API refuses at the door (bad key, rate limit, bad request) costs
   nothing.
+- **Never retried behind your back.** The paid request is sent once. Recipeasy never retries it, so one
+  reservation always covers one request. After a time-out or a busy answer, press Extract again, or run the batch
+  again; each new call is reserved anew. Only the free token count is retried.
 
 A typical recipe card or a few-page PDF costs a few cents on `claude-opus-5-5` ($4 in / $20 out per million
 tokens). A 4-page scanned PDF was about $0.04. `recipeasy-batch-import --extract --dry-run` estimates a folder

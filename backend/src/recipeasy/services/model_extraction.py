@@ -110,6 +110,16 @@ def _across_processes(data_dir: Path) -> Iterator[None]:
         raise ExtractionRunningError('another extraction is running; try again when it finishes') from exc
 
 
+def settle_abandoned(conn: sqlite3.Connection, data_dir: Path) -> int:
+    """Settle, at their reservation, the paid calls a crash left pending; how many. Only while no extraction is
+    running on this data dir (the lock is free): a batch run mid-call elsewhere keeps its row to settle itself."""
+    try:
+        with locks.exclusive_file(data_dir / LOCK_FILENAME):
+            return model_budget.settle_abandoned(conn)
+    except locks.LockHeldError:
+        return 0
+
+
 def document_for(job: ImportJob, data_dir: Path) -> ModelDocument:
     """The document a job sends: its original as stored, or a page's readable text. NotFoundError if it is gone."""
     path = imports.locate(data_dir, job.original_path)

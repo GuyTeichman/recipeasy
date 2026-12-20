@@ -78,7 +78,7 @@ def create_app(data_dir: Path | None = None, *, schedule_backups: bool = True) -
         # Sessions past their end are also deleted on each sign-in; this catches the ones nobody came back to.
         users.purge_expired(conn, now=datetime.now(UTC))
         # Model calls a crash left unsettled (#45): they count at their reservation, the safe side of the caps.
-        model_budget.settle_abandoned(conn)
+        model_extraction.settle_abandoned(conn, data_dir)
     finally:
         conn.close()
     app.state.db_path = data_dir / db.DATABASE_FILENAME
