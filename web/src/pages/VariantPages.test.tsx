@@ -1055,6 +1055,23 @@ describe('edit variant page', () => {
       expect(screen.queryByRole('img', { name: 'Photo of Shortbread · vegan' })).toBeNull();
     });
 
+    it('refetches the variant’s view after an upload, never the data the form starts from', async () => {
+      const calls = photoServer(null);
+      renderApp('/recipes/r1/variants/v-vegan/edit');
+      const gets = (path: string) =>
+        calls.filter((c) => c.method === 'GET' && c.path === path).length;
+      fireEvent.change(await screen.findByLabelText('Add a photo'), {
+        target: { files: [jpeg()] },
+      });
+      await screen.findByRole('img', { name: 'Photo of Shortbread · vegan' });
+
+      // The view (where the editor reads its stale changes) is refetched; the variant and its
+      // resolved form, which the form starts from, are updated in place or left alone.
+      await waitFor(() => expect(gets('/api/recipes/r1/variants/v-vegan/view')).toBe(2));
+      expect(gets('/api/recipes/r1/variants/v-vegan')).toBe(1);
+      expect(gets('/api/recipes/r1/variants/v-vegan/resolved')).toBe(1);
+    });
+
     it('shows a refused upload in the server’s words', async () => {
       photoServer(null);
       editApi({
