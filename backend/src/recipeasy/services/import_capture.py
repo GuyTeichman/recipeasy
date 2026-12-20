@@ -1,0 +1,199 @@
+"""Capturing an import (#39): store the original, create its job, and draft what rules can read (#41, #173).
+
+Plain functions over a connection and the data dir, so the HTTP routes and a batch command call the same code.
+Capture writes the original first, then inserts the job in a short transaction, so no database lock is held during
+a fetch; a failed insert deletes the file again, and the start-up sweep removes one left by a crash in between.
+"""
+
+import copy
+import logging
+import sqlite3
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from recipeasy import fetcher, imports
+from recipeasy.domain import draft as draft_schema
+from recipeasy.domain import ingredient_matching, schema_org, step_inputs, text_recipe
+from recipeasy.domain.html_text import page_heading, page_text
+from recipeasy.domain.ingredient_matching import CatalogueEntry, IngredientIndex
+from recipeasy.fetcher import FetchedPage, FetchError
+from recipeasy.repositories import catalogue as catalogue_repo
+from recipeasy.repositories import imports as imports_repo
+
+log = logging.getLogger(__name__)
+
+MAX_URL_CHARS = 2048
+NO_RECIPE_DATA = (
+    'the page has no schema.org Recipe data, and no ingredient list could be found in its text; '
+    'fill the recipe in by hand beside the original'
+)
+NO_RECIPE_TEXT = 'no ingredient list could be found in the text; fill the recipe in by hand beside the original'
+NO_RECIPE_TEXT_READ = 'the text could not be read into a draft; fill the recipe in by hand beside the original'
+NO_RECIPE_DATA_READ = (
+    "the page's schema.org Recipe data could not be read; fill the recipe in by hand beside the original"
+)
+
+
+class CaptureError(ValueError):
+    """A URL that was refused or failed, or a page that is not one to import; str() is the reason. No job was made."""
+
+
+def capture_file(conn: sqlite3.Connection, data_dir: Path, data: bytes, filename: str | None) -> str:
+    """Store an uploaded PDF or photo as a new import's original, with no draft yet; return the job's id.
+
+    The type is read from the content, never the file name, which is kept as display text only. A PDF is stored as
+    given and never opened; a photo is stored upright, at most 4096 px, its metadata stripped. Read at most
+    `imports.MAX_UPLOAD_BYTES + 1` bytes into `data`. Raises `imports.EmptyOriginalError`,
+    `imports.OriginalTooLargeError` or `imports.UnsupportedOriginalError`.
+    """
+    original = imports.prepare_upload(data)
+    return _store(conn, data_dir, original, source_kind='file', original_name=imports.display_name(filename))
+
+
+def capture_url(
+    conn: sqlite3.Connection, data_dir: Path, url: str, *, fetch_page: Callable[[str], FetchedPage] = fetcher.fetch_page
+) -> str:
+    """Fetch a public web page, store it as a new import's original and draft it; return the job's id.
+
+    Only the page itself is fetched (the fetcher's rules); nothing it links to is. CaptureError with the reason if it
+    is refused or fails, leaving no job and no file.
+    """
+    if len(url) > MAX_URL_CHARS:
+        raise CaptureError(f'the address is over {MAX_URL_CHARS} characters long')
+    try:
+        page = fetch_page(url)
+    except FetchError as exc:
+        raise CaptureError(str(exc)) from exc
+    if len(page.url) > MAX_URL_CHARS:
+        raise CaptureError(f'the page redirected to an address over {MAX_URL_CHARS} characters long')
+    try:
+        original = imports.prepare_page(page.body, page.media_type, page.charset)
+    except imports.OriginalError as exc:
+        raise CaptureError(str(exc)) from exc
+    job_id = _store(conn, data_dir, original, source_kind='url', source_url=url, final_url=page.url)
+    _extract_page(conn, job_id, page)
+    return job_id
+
+
+def capture_text(conn: sqlite3.Connection, data_dir: Path, text: str) -> str:
+    """Store typed or pasted text as a new import's original and draft it (#173); return the job's id.
+
+    Raises `imports.OriginalError` if it is blank or too long.
+    """
+    original = imports.prepare_text(text)
+    job_id = _store(conn, data_dir, original, source_kind='text')
+    _extract_text(conn, job_id, text, title=None, source=None, no_draft=NO_RECIPE_TEXT)
+    return job_id
+
+
+def _store(conn: sqlite3.Connection, data_dir: Path, original: imports.PreparedOriginal, **source: str | None) -> str:
+    """Write the original, then insert its job and return its id; the file is deleted again if the insert fails."""
+    stored = imports.save(data_dir, original)
+    try:
+        job_id = imports_repo.create_job(
+            conn,
+            original_path=stored,
+            media_type=original.media_type,
+            charset=original.charset,
+            size_bytes=len(original.data),
+            sha256=original.sha256,
+            **source,
+        )
+    except BaseException:
+        imports.remove(data_dir, stored)  # the database never pointed at it: no orphan
+        raise
+    # Never the content, the file name or the URL (whose query may carry a token): only what identifies the job.
+    log.info('import %s: %s, %d bytes, %s', job_id, source['source_kind'], len(original.data), original.media_type)
+    return job_id
+
+
+def _extract_page(conn: sqlite3.Connection, job_id: str, page: FetchedPage) -> None:
+    """Draft the page's schema.org Recipe data into the job, else its readable text (#41, #173); else record why.
+
+    A page with neither keeps no draft, for model extraction (#45) or the cook to fill in by hand. The extractors
+    are pure and bounded; should one still fail, the job keeps no draft rather than the capture failing.
+    """
+    try:
+        draft = schema_org.page_draft(page.body, page.charset, page.url)
+    except Exception:  # noqa: BLE001 - untrusted input; the stored original is still worth reviewing by hand
+        log.exception('import %s: reading the schema.org data failed', job_id)
+        imports_repo.attach_problem(conn, job_id, NO_RECIPE_DATA_READ)
+        return
+    if draft is None:
+        log.info('import %s: no schema.org Recipe data; reading its text', job_id)
+        try:
+            document = schema_org.decode_page(page.body, page.charset)
+            text, title = page_text(document), page_heading(document)
+        except Exception:  # noqa: BLE001 - untrusted input; the stored original is still worth reviewing by hand
+            log.exception('import %s: reading the page text failed', job_id)
+            imports_repo.attach_problem(conn, job_id, NO_RECIPE_TEXT_READ)
+            return
+        _extract_text(conn, job_id, text, title=title, source=page.url, no_draft=NO_RECIPE_DATA)
+        return
+    log.info('import %s: schema.org Recipe with %d lines, %d steps', job_id, len(draft['lines']), len(draft['steps']))
+    attach_draft(conn, job_id, draft)
+
+
+def _extract_text(
+    conn: sqlite3.Connection, job_id: str, text: str, *, title: str | None, source: str | None, no_draft: str
+) -> None:
+    """Draft plain text into the job (#173): typed text, or a page's readable text; without one, record `no_draft`."""
+    try:
+        found = text_recipe.text_draft(text, title=title, source=source)
+        draft = None if found.draft is None else draft_schema.validate_draft(found.draft)
+    except Exception:  # noqa: BLE001 - untrusted input; the stored original is still worth reviewing by hand
+        log.exception('import %s: reading the text failed', job_id)
+        imports_repo.attach_problem(conn, job_id, NO_RECIPE_TEXT_READ)
+        return
+    if draft is None:
+        log.info('import %s: no ingredient list in the text', job_id)
+        imports_repo.attach_problem(conn, job_id, no_draft)
+        return
+    log.info('import %s: text with %d lines, %d steps', job_id, len(draft['lines']), len(draft['steps']))
+    attach_draft(conn, job_id, draft)
+
+
+def prepare_draft(conn: sqlite3.Connection, job_id: str, draft: dict[str, Any]) -> dict[str, Any]:
+    """The draft with its lines matched to the catalogue (#43) and its steps' inputs suggested (#46)."""
+    try:
+        catalogue = catalogue_repo.catalogue_entries(conn)
+    except Exception:  # noqa: BLE001 - reading the catalogue may never cost the cook the draft
+        log.exception('import %s: reading the catalogue failed', job_id)
+        catalogue = []
+    draft = _match_ingredients(job_id, draft, catalogue)
+    return _suggest_step_inputs(job_id, draft, catalogue)
+
+
+def attach_draft(conn: sqlite3.Connection, job_id: str, draft: dict[str, Any]) -> None:
+    """Match the draft's lines to the catalogue (#43), suggest its steps' inputs (#46), and store it on the job."""
+    imports_repo.attach_extraction(conn, job_id, prepare_draft(conn, job_id, draft))
+
+
+def _match_ingredients(job_id: str, draft: dict, catalogue: list[CatalogueEntry]) -> dict:
+    """The draft with its lines matched to the catalogue as it is now (#43); unmatched if matching fails.
+
+    The matched draft must still pass validation (matching adds to every line, and a draft near 1 MiB could go
+    over): one that does not is dropped for the unmatched one, so matching can never cost the cook the draft.
+    """
+    try:
+        matched = ingredient_matching.match_draft(copy.deepcopy(draft), IngredientIndex(catalogue))
+        draft_schema.validate_draft(matched)
+    except Exception:  # noqa: BLE001 - the draft is still worth reviewing, its names matched by hand
+        log.exception('import %s: matching ingredients failed', job_id)
+        return draft
+    return matched
+
+
+def _suggest_step_inputs(job_id: str, draft: dict, catalogue: list[CatalogueEntry]) -> dict:
+    """The draft with each step's suggested inputs (#46); without any if suggesting fails or overfills it.
+
+    Like matching, suggesting may never cost the cook the draft: the steps are then left as plain text.
+    """
+    try:
+        suggested = step_inputs.suggest_step_inputs(copy.deepcopy(draft), catalogue)
+        draft_schema.validate_draft(suggested)
+    except Exception:  # noqa: BLE001 - plain-text steps, linked by hand, are still a full review
+        log.exception('import %s: suggesting step inputs failed', job_id)
+        return draft
+    return suggested

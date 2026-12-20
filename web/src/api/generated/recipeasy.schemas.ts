@@ -281,6 +281,14 @@ export interface ChosenRecipe {
 }
 
 /**
+ * An error a client tells apart by its `code`, with a human-readable message.
+ */
+export interface CodedMessage {
+  detail: string;
+  code: string;
+}
+
+/**
  * The top-level ingredient category an item is grouped under.
  */
 export interface ShoppingCategoryView {
@@ -718,6 +726,15 @@ export interface DraftCandidate {
 }
 
 /**
+ * A recipe a line's name may be (#45): an existing one, or another import of the same original. Exactly one.
+ */
+export interface DraftRecipeOffer {
+  recipe_id?: string | null;
+  /** An import still in review; saved, it becomes a recipe */
+  import_id?: string | null;
+}
+
+/**
  * An ingredient line of a draft: the line as written, and what was read from it (any part may be unset).
  */
 export interface DraftLine {
@@ -745,6 +762,11 @@ export interface DraftLine {
   /** The name proposed for a new ingredient when none matched; never created by itself */
   new_ingredient_name?: string | null;
   sub_recipe_id?: string | null;
+  /**
+   * Recipes whose title is the line's name, to offer as its sub-recipe; never linked by themselves
+   * @maxItems 5
+   */
+  recipe_offers?: DraftRecipeOffer[];
   optional?: boolean;
   prep_note?: string | null;
   /** A part with no entry is high */
@@ -855,6 +877,14 @@ export interface Draft {
   region?: DraftRegion;
   /** The source's picture, an http(s) address kept as text; never fetched */
   image_url?: string | null;
+  /** For a variant found beside its base in one original: the import holding the base */
+  variant_of_import?: string | null;
+  /**
+   * A variant's differences from its base, as the source writes them
+   * @maxItems 100
+   * @items.maxLength 10000
+   */
+  variant_changes?: string[];
   /** Whether `region` was inferred rather than chosen */
   region_inferred?: boolean;
   /**
@@ -912,6 +942,41 @@ export interface DuplicateOut {
  */
 export interface ErrorMessage {
   detail: string;
+}
+
+/**
+ * `off`: no provider is configured; `running`: a model is reading this import now
+ */
+export type ExtractionOutState = (typeof ExtractionOutState)[keyof typeof ExtractionOutState];
+
+export const ExtractionOutState = {
+  off: 'off',
+  available: 'available',
+  running: 'running',
+} as const;
+
+/**
+ * Null when off
+ */
+export type ExtractionOutProvider =
+  (typeof ExtractionOutProvider)[keyof typeof ExtractionOutProvider] | null;
+
+export const ExtractionOutProvider = {
+  anthropic: 'anthropic',
+  ollama: 'ollama',
+} as const;
+
+/**
+ * Model extraction for this import (#45): off, or which model would read it, and whether it is reading it now.
+ */
+export interface ExtractionOut {
+  /** `off`: no provider is configured; `running`: a model is reading this import now */
+  state: ExtractionOutState;
+  /** Null when off */
+  provider: ExtractionOutProvider;
+  model: string | null;
+  /** True: runs on this machine, so nothing leaves it and nothing is charged */
+  local: boolean | null;
 }
 
 /**
@@ -1001,6 +1066,20 @@ export const ImportJobOutSourceKind = {
 } as const;
 
 /**
+ * What the last model extraction left; null if a model has not read it
+ */
+export type ImportJobOutModelOutcome =
+  (typeof ImportJobOutModelOutcome)[keyof typeof ImportJobOutModelOutcome] | null;
+
+export const ImportJobOutModelOutcome = {
+  ok: 'ok',
+  invalid_output: 'invalid_output',
+  no_recipe: 'no_recipe',
+  refused: 'refused',
+  truncated: 'truncated',
+} as const;
+
+/**
  * An import job: where it came from, its original, and its draft (or the raw output that failed validation).
  */
 export interface ImportJobOut {
@@ -1036,6 +1115,11 @@ export interface ImportJobOut {
   updated_at: string;
   /** Other imports of the same original or the same final URL */
   duplicates: DuplicateOut[];
+  /** The import this one was extracted from, when a model found several recipes in one original */
+  extracted_from: string | null;
+  /** What the last model extraction left; null if a model has not read it */
+  model_outcome: ImportJobOutModelOutcome;
+  extraction: ExtractionOut;
 }
 
 export type ImportSummaryOutSourceKind =
@@ -2909,3 +2993,7 @@ export const SearchRecipesDerivedItem = {
   kosher_for_passover: 'kosher_for_passover',
   halal: 'halal',
 } as const;
+
+export type ExtractImportParams = {
+  replace?: boolean;
+};
