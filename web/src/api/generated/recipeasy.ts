@@ -8490,7 +8490,7 @@ export const extractImport = async (
 export const getExtractImportMutationKey = () => ['extractImport'] as const;
 
 export const getExtractImportMutationOptions = <
-  TError = ErrorType<ErrorMessage | CodedMessage>,
+  TError = ErrorType<CodedMessage | ErrorMessage>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
@@ -8527,7 +8527,7 @@ export const getExtractImportMutationOptions = <
 
 export type ExtractImportMutationResult = NonNullable<Awaited<ReturnType<typeof extractImport>>>;
 
-export type ExtractImportMutationError = ErrorType<ErrorMessage | CodedMessage>;
+export type ExtractImportMutationError = ErrorType<CodedMessage | ErrorMessage>;
 export type ExtractImportMutationVariables = { jobId: string; params?: ExtractImportParams };
 
 /**
@@ -8544,7 +8544,7 @@ export type ExtractImportMutationVariables = { jobId: string; params?: ExtractIm
  * @summary Extract Import
  */
 export const useExtractImport = <
-  TError = ErrorType<ErrorMessage | CodedMessage>,
+  TError = ErrorType<CodedMessage | ErrorMessage>,
   TContext = unknown,
 >(
   options?: {

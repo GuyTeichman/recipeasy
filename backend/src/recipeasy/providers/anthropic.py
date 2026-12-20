@@ -1,0 +1,212 @@
+"""The cloud provider (#45): Claude, through Anthropic's official SDK, reading one document under a fixed prompt.
+
+What is sent is the document and nothing else: a photo as an image block, a PDF as a document block (it is never
+opened here), or text as `document_for` cleaned and wrapped it in `<document>` delimiters; with
+`model_draft.SYSTEM_PROMPT` as the system prompt and `model_draft.OUTPUT_SCHEMA` as the required output format
+(structured outputs). No tools of any kind. The SDK's HTTP
+client is injected, so tests drive this over a mock transport and never reach the network.
+
+Thinking is adaptive (Claude Opus 5.5 cannot turn it off) at low effort: transcription needs little reasoning. A
+refusal is answered once more by a named fallback model on the server (`fallbacks`), whose price is known, so the
+cost caps stay exact. `stop_reason` is read before the content.
+"""
+
+import base64
+import math
+from fractions import Fraction
+from typing import Any
+
+import anthropic
+import httpx2
+
+from recipeasy.domain import model_draft
+from recipeasy.domain.extractor import (
+    DocumentRefusedError,
+    ExtractionFailedError,
+    ModelDocument,
+    ModelReply,
+    Price,
+    cost_microusd,
+)
+
+__all__ = ['AnthropicExtractor', 'PRICES', 'FALLBACKS', 'Price', 'cost_microusd']
+
+DEFAULT_MODEL = 'claude-opus-5-5'
+NO_CREDENTIALS = (
+    'No Claude credentials: sign in with `ant auth login` (it lasts about 8 hours) or set RECIPEASY_ANTHROPIC_API_KEY'
+)
+MAX_TOKENS = 16_000
+FALLBACK_BETA = 'server-side-fallback-2026-07-01'
+# The API's own limits on what one request may carry: an image of at most 5 MB, a request of at most 32 MB (a PDF
+# is sent base64, a third larger). Past them nothing is sent; a large PDF is split into page ranges first (#45).
+MAX_IMAGE_BYTES = 5 * 1024 * 1024
+MAX_REQUEST_BYTES = 32 * 1000 * 1000
+MAX_PDF_BYTES = (MAX_REQUEST_BYTES - 1_000_000) * 3 // 4
+MAX_TEXT_CHARS = 500_000
+
+
+def _price(input_usd: str, output_usd: str) -> Price:
+    return Price(Fraction(input_usd), Fraction(output_usd))
+
+
+# Anthropic's first-party prices per million tokens, as published on 2026-11-03 (re-checked 2026-12-20). A model
+# not listed here needs RECIPEASY_ANTHROPIC_PRICE_INPUT and _OUTPUT, or the caps would mean nothing.
+PRICES: dict[str, Price] = {
+    'claude-opus-5-5': _price('4', '20'),
+    'claude-opus-5': _price('5', '25'),
+    'claude-opus-4-8': _price('5', '25'),
+    'claude-sonnet-5-5': _price('2', '10'),
+    'claude-sonnet-5': _price('2', '10'),
+    'claude-haiku-5-5': _price('0.10', '0.50'),
+}
+# The model that answers on the server when the requested one declines, named rather than left to the API's
+# default, so its price is known and the caps can reserve for it. A model with no server-side fallback has none.
+FALLBACKS: dict[str, str] = {
+    'claude-opus-5-5': 'claude-opus-4-8',
+    'claude-sonnet-5-5': 'claude-sonnet-5',
+}
+
+
+class AnthropicExtractor:
+    """Claude reading one document per call; `http_client` is injected (a mock transport in tests)."""
+
+    provider = 'anthropic'
+    local = False
+
+    def __init__(
+        self,
+        *,
+        model: str,
+        price: Price,
+        api_key: str | None,
+        timeout_s: float,
+        http_client: httpx2.Client | None = None,
+    ) -> None:
+        self.model = model
+        self.price = price
+        fallback = FALLBACKS.get(model)
+        self.fallback_model = fallback
+        self.fallback_price = PRICES[fallback] if fallback is not None else None
+        self._api_key = api_key
+        self._timeout_s = timeout_s
+        self._http_client = http_client
+
+    def _client(self) -> anthropic.Anthropic:
+        """A client for one call. Built per call, not at start-up: with no key the SDK reads ANTHROPIC_API_KEY or the
+        `ant auth login` sign-in, which lasts hours and may be renewed meanwhile, or may be missing (an auth failure
+        then, never a server that will not start)."""
+        try:
+            return anthropic.Anthropic(
+                api_key=self._api_key, timeout=self._timeout_s, max_retries=2, http_client=self._http_client
+            )
+        except anthropic.CredentialsError as exc:
+            raise ExtractionFailedError('auth', NO_CREDENTIALS) from exc
+
+    # ---- the request ----
+
+    def check(self, document: ModelDocument) -> None:
+        """Refuse, unsent, a document over what one request may carry."""
+        if document.kind == 'image' and document.size > MAX_IMAGE_BYTES:
+            raise DocumentRefusedError(
+                f'the photo is {_mib(document.size)} MiB; Claude takes at most {_mib(MAX_IMAGE_BYTES)} MiB a photo'
+            )
+        if document.kind == 'pdf' and document.size > MAX_PDF_BYTES:
+            raise DocumentRefusedError(
+                f'the PDF is {_mib(document.size)} MiB; one request takes at most {_mib(MAX_PDF_BYTES)} MiB of PDF'
+            )
+        if document.kind == 'text' and document.size > MAX_TEXT_CHARS:
+            raise DocumentRefusedError(f'the text is over {MAX_TEXT_CHARS:,} characters long')
+
+    def _request(self) -> dict[str, Any]:
+        """Everything but the document: fixed for every call."""
+        return {
+            'model': self.model,
+            'system': model_draft.SYSTEM_PROMPT,
+            'thinking': {'type': 'adaptive'},
+            'output_config': {'effort': 'low', 'format': {'type': 'json_schema', 'schema': model_draft.OUTPUT_SCHEMA}},
+        }
+
+    def _messages(self, document: ModelDocument) -> list[dict[str, Any]]:
+        if document.kind == 'text':
+            block = {'type': 'text', 'text': document.text}  # cleaned and wrapped by document_for
+        else:
+            source = {
+                'type': 'base64',
+                'media_type': document.media_type,
+                'data': base64.standard_b64encode(document.data).decode('ascii'),
+            }
+            block = {'type': 'image' if document.kind == 'image' else 'document', 'source': source}
+        return [{'role': 'user', 'content': [block, {'type': 'text', 'text': model_draft.USER_INSTRUCTION}]}]
+
+    def count_input_tokens(self, document: ModelDocument) -> int:
+        """The exact input size of the request for `document`, from the free token-counting endpoint."""
+        try:
+            counted = self._client().messages.count_tokens(messages=self._messages(document), **self._request())
+        except anthropic.CredentialsError as exc:  # a sign-in that ran out mid-way
+            raise ExtractionFailedError('auth', NO_CREDENTIALS) from exc
+        except anthropic.APIError as exc:
+            raise _failure(exc) from exc
+        return counted.input_tokens
+
+    def extract(self, document: ModelDocument) -> ModelReply:
+        """Send the document for transcription; the reply's text is untrusted until parsed."""
+        fallback: dict[str, Any] = {}
+        if self.fallback_model is not None:
+            fallback = {
+                'betas': [FALLBACK_BETA],
+                'fallbacks': [{'model': self.fallback_model, 'max_tokens': MAX_TOKENS}],
+            }
+        try:
+            message = self._client().beta.messages.create(
+                max_tokens=MAX_TOKENS, messages=self._messages(document), **self._request(), **fallback
+            )
+        except anthropic.CredentialsError as exc:  # a sign-in that ran out mid-way
+            raise ExtractionFailedError('auth', NO_CREDENTIALS) from exc
+        except anthropic.APIError as exc:
+            raise _failure(exc) from exc
+        usage = message.usage
+        fell_back = any(
+            getattr(entry, 'type', None) == 'fallback_message' for entry in (getattr(usage, 'iterations', None) or [])
+        ) or (message.model != self.model)
+        stop = {'refusal': 'refusal', 'max_tokens': 'max_tokens'}.get(message.stop_reason or '', 'end')
+        text = '' if stop == 'refusal' else ''.join(b.text for b in message.content if b.type == 'text')
+        return ModelReply(
+            text=text,
+            stop=stop,
+            model=message.model,
+            input_tokens=usage.input_tokens,
+            output_tokens=usage.output_tokens,
+            fallback=fell_back,
+        )
+
+
+def _mib(size: int) -> str:
+    return f'{size / (1024 * 1024):.1f}'.rstrip('0').rstrip('.')
+
+
+def _failure(exc: anthropic.APIError) -> ExtractionFailedError:
+    """An SDK error in plain words; never its body, which may echo the request, and never the key."""
+    if isinstance(exc, anthropic.AuthenticationError | anthropic.PermissionDeniedError):
+        return ExtractionFailedError(
+            'auth',
+            'Claude refused the credentials: sign in again with `ant auth login`, or check RECIPEASY_ANTHROPIC_API_KEY',
+        )
+    if isinstance(exc, anthropic.RateLimitError | anthropic.OverloadedError):
+        retry = _retry_after(exc)
+        wait = f' in {retry} s' if retry is not None else ' later'
+        return ExtractionFailedError('busy', f'The model is busy; try again{wait}', retry_after_s=retry)
+    if isinstance(exc, anthropic.APIConnectionError):  # a timeout too
+        return ExtractionFailedError('unreachable', 'The model could not be reached; try again')
+    if isinstance(exc, anthropic.APIStatusError) and exc.status_code >= 500:
+        return ExtractionFailedError('unreachable', 'The model could not be reached; try again')
+    status = getattr(exc, 'status_code', None)
+    return ExtractionFailedError('failed', f'The model refused the request (HTTP {status}); nothing was read')
+
+
+def _retry_after(exc: anthropic.APIError) -> int | None:
+    response = getattr(exc, 'response', None)
+    value = response.headers.get('retry-after') if response is not None else None
+    try:
+        return max(1, math.ceil(float(value))) if value is not None else None
+    except ValueError:
+        return None

@@ -20,13 +20,13 @@ from pathlib import Path
 from recipeasy import batch_import, db, fetcher
 from recipeasy.batch_import import GatherError, Item, Library, Outcome, Report, printable
 from recipeasy.config import Settings
-from recipeasy.domain.extractor import ExtractionFailedError, Extractor
-from recipeasy.services import import_capture, model_extraction
+from recipeasy.domain.extractor import ExtractionFailedError, Extractor, PaidExtractor
+from recipeasy.services import import_capture, model_budget, model_extraction
 
 PROG = 'recipeasy-batch-import'
 BUSY_WAIT_S = 10
 MAX_BUSY_WAIT_S = 60
-# While the server extracts (up to its 120 s timeout) this run waits, checking every 10 s, then fails the item.
+# While the server extracts this run waits, checking every 10 s, then fails the item (a later run picks it up).
 RUNNING_WAIT_S = 10
 RUNNING_TRIES = 15
 
@@ -165,8 +165,7 @@ def print_summary(
                 print(f'  Estimated model cost for {len(files)} file(s): no estimate (no price set)', file=out)
             else:
                 estimate = sum(e for e in estimates if e is not None)
-                print(f'  Estimated model cost for {len(files)} file(s): about ${estimate:.2f} (rough, at most)',
-                      file=out)  # fmt: skip
+                print(f'  Estimated model cost for {len(files)} file(s): about ${estimate:.2f} (rough)', file=out)
             if pages:
                 print(f'  {pages} page(s) cost nothing unless they hold no recipe data', file=out)
     else:
@@ -213,8 +212,11 @@ class DatabaseLibrary(Library):
         self.extractor = (extractor or model_extraction.build_extractor(settings)) if extract else None
         if extract and self.extractor is None:
             raise batch_import.StopRun('model extraction is off: set RECIPEASY_EXTRACT_PROVIDER to use --extract')
-        # One extraction at a time in this process; the run is sequential, so it is never contended here.
+        # One extraction at a time in this process; the run is sequential, so it is never contended here. Across
+        # processes (the server) extract_job's lock file keeps it to one.
         self.slot = model_extraction.ExtractionSlot()
+        # The cloud's caps, the same as the server's: each call is reserved against them before it is sent.
+        self.budget = model_budget.Budget.from_settings(settings)
         self.fetch_page = fetch_page
         self.sleep = sleep
 
@@ -264,22 +266,43 @@ class DatabaseLibrary(Library):
         try:
             for _ in range(RUNNING_TRIES - 1):
                 try:
-                    return model_extraction.extract_job(
-                        self.conn, self.data_dir, job_id, self.extractor, slot=self.slot
-                    )
+                    return self._extract_job(job_id)
                 except model_extraction.ExtractionRunningError:
                     self.sleep(RUNNING_WAIT_S)  # the server is extracting something: wait for it to finish
-            return model_extraction.extract_job(self.conn, self.data_dir, job_id, self.extractor, slot=self.slot)
+            return self._extract_job(job_id)
+        except model_budget.BudgetExceededError as exc:  # the month's cap: every further call would be refused
+            raise batch_import.StopRun(str(exc)) from exc
         except ExtractionFailedError as exc:
             if exc.kind == 'auth':  # every further call would be refused too
                 raise batch_import.StopRun(str(exc)) from exc
             raise
 
+    def _extract_job(self, job_id: str) -> model_extraction.Extracted:
+        """One extraction; a file over the per-import cap raises model_budget.OverLimitError, failing that item."""
+        assert self.extractor is not None  # noqa: S101 - only called with --extract
+        return model_extraction.extract_job(
+            self.conn, self.data_dir, job_id, self.extractor, slot=self.slot, budget=self.budget
+        )
+
+    def _paid(self) -> PaidExtractor | None:
+        if self.extractor is None or self.extractor.local:
+            return None
+        return self.extractor  # type: ignore[return-value]
+
     def estimate_file_usd(self, data: bytes) -> float | None:
-        return None  # priced by the cloud provider's budget, which comes with its PR
+        """The likely cost of reading a file: its locally estimated input and a typical reply; nothing is sent."""
+        paid = self._paid()
+        if paid is None:
+            return 0.0  # a local model, or no model: free
+        pricing = model_budget.CallPricing(paid.price, paid.fallback_price)
+        tokens = batch_import.estimate_input_tokens(data)
+        return float(model_budget.usd(model_budget.likely_microusd(pricing, tokens)))
 
     def month_spent_usd(self) -> float | None:
-        return None
+        """This month's cloud spend, settled and reserved; None when no cloud model is used."""
+        if self._paid() is None:
+            return None
+        return float(model_budget.month_spent_usd(self.conn))
 
 
 def _real_library(conn: sqlite3.Connection, data_dir: Path, settings: Settings, *, extract: bool) -> Library:

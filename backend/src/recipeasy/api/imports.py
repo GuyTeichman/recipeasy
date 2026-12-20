@@ -28,7 +28,7 @@ from recipeasy.domain.extractor import DocumentRefusedError, ExtractionFailedErr
 from recipeasy.domain.html_text import page_text
 from recipeasy.repositories import imports as imports_repo
 from recipeasy.repositories.imports import ImportJob
-from recipeasy.services import import_capture, model_extraction
+from recipeasy.services import import_capture, model_budget, model_extraction
 from recipeasy.services.import_capture import (  # noqa: F401 - re-exported: the reasons tests and the web read
     NO_RECIPE_DATA,
     NO_RECIPE_DATA_READ,
@@ -444,7 +444,12 @@ _EXTRACT_ERRORS = {
         'it was edited while the model read it, and the reading was not stored; no code: the import is saved, or '
         'holds a draft from a newer Recipeasy',
     },
-    422: {'model': CodedMessage, 'description': '`document_refused`: the provider will not take this original'},
+    422: {
+        'model': CodedMessage,
+        'description': '`document_refused`: the provider will not take this original; `over_import_cap`: reading it '
+        'could cost more, or send more tokens, than one import may',
+    },
+    402: {'model': CodedMessage, 'description': "`over_budget`: it could pass this month's cap; nothing was sent"},
     502: {'model': CodedMessage, 'description': '`model_unreachable`, `model_auth` or `model_failed`; nothing changed'},
     503: {'model': CodedMessage, 'description': '`extraction_off`, or `model_busy` (with Retry-After)'},
 }
@@ -471,8 +476,13 @@ def extract_import(
         raise CodedError(503, 'extraction_off', 'Model extraction is off: set RECIPEASY_EXTRACT_PROVIDER to turn it on')
     try:
         model_extraction.extract_job(
-            conn, data_dir, job_id, extractor, slot=request.app.state.extraction, replace=replace
-        )
+            conn, data_dir, job_id, extractor, slot=request.app.state.extraction, replace=replace,
+            budget=request.app.state.budget,
+        )  # fmt: skip
+    except model_budget.BudgetExceededError as exc:
+        raise CodedError(402, 'over_budget', str(exc)) from exc
+    except model_budget.OverLimitError as exc:
+        raise CodedError(422, 'over_import_cap', str(exc)) from exc
     except model_extraction.ExtractionRunningError as exc:
         raise CodedError(409, 'extraction_running', str(exc)) from exc
     except model_extraction.HasDraftError as exc:

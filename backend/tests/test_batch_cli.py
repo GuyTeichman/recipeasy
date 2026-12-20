@@ -15,7 +15,7 @@ from model_fakes import FakeExtractor, ok, unreachable
 from PIL import Image
 from test_batch_gather import tiny_pdf
 
-from recipeasy import batch_cli, db
+from recipeasy import batch_cli, batch_import, db
 from recipeasy.domain.extractor import ExtractionFailedError
 from recipeasy.fetcher import fetch_page
 from recipeasy.services import model_extraction
@@ -346,11 +346,55 @@ def test_untrusted_text_reaches_the_terminal_without_control_characters(data_dir
     assert jobs(data_dir) == []
 
 
-def test_a_dry_run_with_no_price_says_so_rather_than_free(data_dir, cards):
-    _, out = run(data_dir, '--folder', str(cards), '--extract', '--dry-run', library=library(FakeExtractor()))
+def test_a_dry_run_prices_each_file_locally_and_sends_nothing(data_dir, cards):
+    model = FakeExtractor()  # $1 in / $5 out per million tokens
+    _, out = run(data_dir, '--folder', str(cards), '--extract', '--dry-run', library=library(model))
 
-    assert 'Estimated model cost for 2 file(s): no estimate (no price set)' in out
-    assert '$0.00' not in out
+    # Likely cost a file: its locally estimated input at $1/M, and a typical 3 000-token reply at $5/M (0.015).
+    files = [cards / 'honey-cake.pdf', cards / 'cakes' / 'sponge.png']
+    sizes = [batch_import.estimate_input_tokens(path.read_bytes()) for path in files]
+    expected = (sum(sizes) + 2 * 15_000) / 1_000_000
+    assert f'Estimated model cost for 2 file(s): about ${expected:.2f} (rough)' in out
+    assert 'no estimate' not in out
+    assert model.sent == [] and model.counted == []
+
+
+def test_the_monthly_cap_stops_the_run_cleanly_and_says_what_is_left(data_dir, cards, monkeypatch):
+    # Each call reserves its worst case, $0.081 (1 000 x $1/M + 16 000 x $5/M), kept as the fake reports no usage.
+    monkeypatch.setenv('RECIPEASY_MODEL_MONTHLY_CAP_USD', '0.1')
+    model = FakeExtractor()
+
+    code, out = run(data_dir, '--folder', str(cards), '--extract', library=library(model))
+
+    assert len(model.sent) == 1
+    assert 'RECIPEASY_MODEL_MONTHLY_CAP_USD' in out
+    assert '1 item(s) left; run the same command again to resume.' in out
+    assert 'Model spend this month: $0.08' in out
+    assert code == 1
+
+
+def test_a_file_over_the_per_import_cap_fails_alone_and_the_run_goes_on(data_dir, cards, monkeypatch):
+    monkeypatch.setenv('RECIPEASY_MODEL_IMPORT_CAP_USD', '0.05')
+    model = FakeExtractor()
+
+    code, out = run(data_dir, '--folder', str(cards), '--extract', library=library(model))
+
+    assert model.sent == []
+    assert out.count('RECIPEASY_MODEL_IMPORT_CAP_USD') == 4  # both files: as each runs, and again in the summary
+    assert [r['model_outcome'] for r in jobs(data_dir)] == [None, None]  # captured, left for a later run
+    assert 'Stopped' not in out
+    assert code == 1
+
+
+def test_the_summary_gives_the_months_spend(data_dir, cards):
+    model = FakeExtractor(
+        replies=[ok(input_tokens=2000, output_tokens=1000), ok(input_tokens=2000, output_tokens=1000)]
+    )
+
+    _, out = run(data_dir, '--folder', str(cards), '--extract', library=library(model))
+
+    # Each: 2 000 x $1/M + 1 000 x $5/M = $0.007; two files, $0.014.
+    assert 'Model spend this month: $0.01' in out
 
 
 def test_while_another_extraction_runs_the_run_waits_for_it_then_goes_on(data_dir, cards, monkeypatch):

@@ -6,8 +6,9 @@ Never a network: every reply here is invented, written in the shape `model_draft
 import json
 import threading
 from dataclasses import dataclass, field
+from fractions import Fraction
 
-from recipeasy.domain.extractor import DocumentRefusedError, ExtractionFailedError, ModelDocument, ModelReply
+from recipeasy.domain.extractor import DocumentRefusedError, ExtractionFailedError, ModelDocument, ModelReply, Price
 
 CARD = {
     'kind': 'recipe',
@@ -53,6 +54,15 @@ class FakeExtractor:
     # Set to hold extract() until released, to test what happens while one runs.
     gate: threading.Event | None = None
     started: threading.Event = field(default_factory=threading.Event)
+    # A paid provider's side (local=False): $1 in / $5 out per million tokens, no fallback, and the input it counts.
+    price: Price = field(default_factory=lambda: Price(Fraction(1), Fraction(5)))
+    fallback_price: Price | None = None
+    input_tokens: int = 1000
+    counted: list[ModelDocument] = field(default_factory=list)
+
+    def count_input_tokens(self, document: ModelDocument) -> int:
+        self.counted.append(document)
+        return self.input_tokens
 
     def check(self, document: ModelDocument) -> None:
         if self.refuse is not None:
