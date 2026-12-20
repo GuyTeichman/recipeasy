@@ -863,6 +863,45 @@ def test_a_pages_text_is_served_without_controls_or_bidi_overrides(app, client):
     assert client.get(f'/api/imports/{job["id"]}/text').text == 'Bake at 180'
 
 
+# An invented archived page, served the way an archive served a real one: the header says UTF-8, the archive's
+# toolbar is UTF-8, but the page itself is windows-1252 ("½" is the byte 0xBD), with no schema.org data and its
+# ingredients written name first. Read strictly as UTF-8, "2½" came out "2\ufffd".
+ARCHIVED_PAGE = (
+    b'<html><head><title>Invented fudge</title></head><body>'
+    + '<!-- BEGIN WAYBACK TOOLBAR INSERT --><div id="wm-ipp-base"><h1>The Wayback Machine – 2 captures</h1>'
+    '<div>Café</div></div><!-- END WAYBACK TOOLBAR INSERT -->'.encode()
+    + (
+        '<h1>Fudge</h1><h2>Ingredients</h2><ul><li>Sugar 2½ cups (500g)</li><li>Evaporated milk 6 fl oz</li>'
+        '<li>Butter 1 stick (112g)</li></ul><h2>Instructions</h2>'
+        '<p>Stir everything in a pan over a low heat until smooth.</p></body></html>'
+    ).encode('cp1252')
+)
+
+
+def test_an_archived_page_misdeclared_as_utf8_reads_its_name_first_lines(app, client):
+    def handler(request):
+        headers = {'content-type': 'text/html; charset=utf-8'}
+        return httpx.Response(200, headers=headers, stream=httpx.ByteStream(ARCHIVED_PAGE))
+
+    app.state.fetch_page = fake_fetch(handler=handler)
+    job = client.post('/api/imports/url', json={'url': 'https://example.com/fudge'}).json()
+    draft = job['draft']
+    assert job['draft_problem'] is None
+    assert draft['title'] == 'Fudge'  # the page's heading, not the toolbar's
+    # By hand: 2½ cups and 500 g cannot be compared, so the grams are kept, the cups the alternate.
+    keys = ('text', 'quantity_text', 'quantity', 'unit', 'name')
+    read = [tuple(line[key] for key in keys) for line in draft['lines']]
+    assert read == [
+        ('Sugar 2½ cups (500g)', '2½ cups (500g)', 500, 'g', 'Sugar'),
+        ('Evaporated milk 6 fl oz', '6 fl oz', 6, 'us_fl_oz', 'Evaporated milk'),
+        ('Butter 1 stick (112g)', '1 stick (112g)', 112, 'g', 'Butter'),
+    ]  # fmt: skip
+    assert '\ufffd' not in json.dumps(job, ensure_ascii=False)
+    text = client.get(f'/api/imports/{job["id"]}/text').text
+    assert 'Sugar 2½ cups (500g)' in text
+    assert 'Wayback' not in text and '\ufffd' not in text
+
+
 def test_typed_text_is_its_own_text_and_a_pdf_has_none(client, data_dir):
     job = import_text(client, 'Lemon drizzle\n<b>not markup</b>')
     assert client.get(f'/api/imports/{job["id"]}/text').text == 'Lemon drizzle\n<b>not markup</b>'
