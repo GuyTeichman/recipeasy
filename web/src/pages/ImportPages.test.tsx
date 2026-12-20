@@ -5,6 +5,7 @@ import { NOT_READ_ERROR } from '../import-review/review';
 import { fakeApi, type Routes } from '../test/fakeApi';
 import { renderApp } from '../test/render';
 import { UNITS } from '../test/units';
+import { REPLACE_QUESTION, REPLACE_TYPED_QUESTION } from '../import-review/extract';
 import { DISCARD_IMPORT_QUESTION } from './ImportReviewPage';
 
 afterEach(() => vi.restoreAllMocks());
@@ -1206,5 +1207,303 @@ describe('quantity checks on the import review (#143)', () => {
     expect(
       within(ingredient(2)).getByText(/^Amount not checked: its weight is unknown/),
     ).toBeInTheDocument();
+  });
+});
+
+const CLAUDE = {
+  state: 'available',
+  provider: 'anthropic',
+  model: 'claude-opus-5-5',
+  local: false,
+} as const;
+const ESTIMATE = { likely_usd: 0.0186, month_spent_usd: 0.081, monthly_cap_usd: 20 };
+
+/** A photo import with nothing drafted yet, which Claude can read. */
+function photoJob(overrides: Partial<ImportJobOut> = {}): ImportJobOut {
+  return job({
+    source_kind: 'file',
+    source_url: null,
+    final_url: null,
+    original_name: 'card.jpg',
+    media_type: 'image/jpeg',
+    draft: null,
+    draft_problem: null,
+    extraction: CLAUDE,
+    ...overrides,
+  });
+}
+
+/** What Claude read: an invented honey cake. */
+function honeyCake(): Draft {
+  return {
+    title: 'Invented honey cake',
+    confidence: { title: 'medium' },
+    lines: [],
+  } as unknown as Draft;
+}
+
+describe('reading the original with a model (#45)', () => {
+  it('shows no button when no model is set up, or for a recipe found in another import', async () => {
+    fakeApi(reviewRoutes());
+    renderApp('/imports/j1');
+    await screen.findByLabelText('Title');
+    expect(screen.queryByRole('button', { name: /^Read/ })).toBeNull();
+  });
+
+  it('names the model, where the original goes and the likely cost, then reads it into the form', async () => {
+    const calls = fakeApi(
+      reviewRoutes(
+        {
+          'GET /api/imports/j1/extract/estimate': () => [200, ESTIMATE],
+          'POST /api/imports/j1/extract': () => [200, photoJob({ draft: honeyCake() })],
+        },
+        photoJob(),
+      ),
+    );
+    renderApp('/imports/j1');
+
+    const button = await screen.findByRole('button', { name: 'Read with Claude' });
+    expect(
+      screen.getByText('Sends the original to Anthropic for claude-opus-5-5 to read.'),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByText('About $0.02. This month: $0.09 of $20.00.'),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Title')).toHaveValue('');
+
+    fireEvent.click(button);
+    await waitFor(() => expect(screen.getByLabelText('Title')).toHaveValue('Invented honey cake'));
+    const post = calls.find((c) => c.method === 'POST' && c.path === '/api/imports/j1/extract');
+    expect(post).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Read again with Claude' })).toBeInTheDocument();
+  });
+
+  it('replaces a draft only once the cook confirms', async () => {
+    const replaces: (string | null)[] = [];
+    fakeApi(
+      reviewRoutes(
+        {
+          'GET /api/imports/j1/extract/estimate': () => [200, ESTIMATE],
+          'POST /api/imports/j1/extract': (_body, query) => {
+            replaces.push(query.get('replace'));
+            return [200, photoJob({ draft: honeyCake() })];
+          },
+        },
+        photoJob({ draft: draft() }),
+      ),
+    );
+    const confirm = vi
+      .spyOn(window, 'confirm')
+      .mockReturnValueOnce(false)
+      .mockReturnValueOnce(true);
+    renderApp('/imports/j1');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Read again with Claude' }));
+    expect(confirm).toHaveBeenCalledWith(REPLACE_QUESTION);
+    expect(replaces).toEqual([]);
+    expect(screen.getByLabelText('Title')).toHaveValue('Test oat bars');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Read again with Claude' }));
+    await waitFor(() => expect(screen.getByLabelText('Title')).toHaveValue('Invented honey cake'));
+    expect(replaces).toEqual(['true']);
+  });
+
+  it('says it is reading, and stops a second press', async () => {
+    let answer: (value: [number, unknown]) => void = () => undefined;
+    const calls = fakeApi(
+      reviewRoutes(
+        {
+          'GET /api/imports/j1/extract/estimate': () => [200, ESTIMATE],
+          'POST /api/imports/j1/extract': () =>
+            new Promise((resolve) => {
+              answer = resolve;
+            }),
+        },
+        photoJob(),
+      ),
+    );
+    renderApp('/imports/j1');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Read with Claude' }));
+    expect(await screen.findByText('Reading… this can take a minute or two.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Read with Claude' })).toBeDisabled();
+    expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1);
+    answer([200, photoJob({ draft: honeyCake() })]);
+    await waitFor(() => expect(screen.getByLabelText('Title')).toHaveValue('Invented honey cake'));
+  });
+
+  it("says why a reading failed, in the server's words, and keeps the form", async () => {
+    fakeApi(
+      reviewRoutes(
+        {
+          'GET /api/imports/j1/extract/estimate': () => [200, ESTIMATE],
+          'POST /api/imports/j1/extract': () => [
+            402,
+            {
+              code: 'over_budget',
+              detail: 'this month $19.99 of $20.00 is spent or reserved',
+            },
+          ],
+        },
+        photoJob(),
+      ),
+    );
+    renderApp('/imports/j1');
+
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(true);
+    fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'Kept' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Read with Claude' }));
+    expect(confirm).toHaveBeenCalledWith(REPLACE_TYPED_QUESTION);
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This month $19.99 of $20.00 is spent or reserved.',
+    );
+    expect(screen.getByLabelText('Title')).toHaveValue('Kept');
+  });
+
+  it('says a local model runs on this PC, and asks for no estimate', async () => {
+    const calls = fakeApi(
+      reviewRoutes(
+        {},
+        photoJob({
+          extraction: { state: 'available', provider: 'ollama', model: 'llava', local: true },
+        }),
+      ),
+    );
+    renderApp('/imports/j1');
+
+    expect(
+      await screen.findByRole('button', { name: 'Read with the local model' }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Runs on this PC (llava): the original never leaves it, and it costs nothing.',
+      ),
+    ).toBeInTheDocument();
+    expect(calls.some((c) => c.path.endsWith('/estimate'))).toBe(false);
+  });
+
+  it('points a recipe found in another import back to that one', async () => {
+    fakeApi(reviewRoutes({}, photoJob({ draft: honeyCake(), extracted_from: 'j0' })));
+    renderApp('/imports/j1');
+
+    await screen.findByLabelText('Title');
+    expect(screen.queryByRole('button', { name: /^Read/ })).toBeNull();
+    expect(screen.getByRole('link', { name: 'the import it was found in' })).toHaveAttribute(
+      'href',
+      '/imports/j0',
+    );
+  });
+});
+
+describe('reading the original with a model: review of #215', () => {
+  it("never resets another import's form when a reading started elsewhere ends", async () => {
+    let answer: (value: [number, unknown]) => void = () => undefined;
+    fakeApi(
+      reviewRoutes(
+        {
+          'GET /api/imports/j1/extract/estimate': () => [200, ESTIMATE],
+          'POST /api/imports/j1/extract': () =>
+            new Promise((resolve) => {
+              answer = resolve;
+            }),
+          'GET /api/imports/j2': () => [
+            200,
+            job({ id: 'j2', original_url: '/api/imports/j2/original' }),
+          ],
+          'GET /api/imports/j2/text': () => [200, 'Test oat bars'],
+        },
+        photoJob(),
+      ),
+    );
+    const { router } = renderApp('/imports/j1');
+    fireEvent.click(await screen.findByRole('button', { name: 'Read with Claude' }));
+    await screen.findByText('Reading… this can take a minute or two.');
+
+    await router.navigate('/imports/j2');
+    await waitFor(() => expect(screen.getByLabelText('Title')).toHaveValue('Test oat bars'));
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'My j2 edit' } });
+    answer([200, photoJob({ draft: honeyCake() })]);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.getByLabelText('Title')).toHaveValue('My j2 edit');
+  });
+
+  it('asks before replacing what the cook typed, even with no draft', async () => {
+    const calls = fakeApi(
+      reviewRoutes(
+        {
+          'GET /api/imports/j1/extract/estimate': () => [200, ESTIMATE],
+          'POST /api/imports/j1/extract': () => [200, photoJob({ draft: honeyCake() })],
+        },
+        photoJob(),
+      ),
+    );
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false);
+    renderApp('/imports/j1');
+
+    fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'Typed' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Read with Claude' }));
+    expect(confirm).toHaveBeenCalledWith(REPLACE_TYPED_QUESTION);
+    expect(calls.some((c) => c.method === 'POST')).toBe(false);
+    expect(screen.getByLabelText('Title')).toHaveValue('Typed');
+  });
+
+  it('keeps the form out of reach while the model reads', async () => {
+    fakeApi(
+      reviewRoutes(
+        {
+          'GET /api/imports/j1/extract/estimate': () => [200, ESTIMATE],
+          'POST /api/imports/j1/extract': () => new Promise(() => undefined),
+        },
+        photoJob(),
+      ),
+    );
+    renderApp('/imports/j1');
+    const title = await screen.findByLabelText('Title');
+    expect(title.closest('[inert]')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Read with Claude' }));
+    await screen.findByText('Reading… this can take a minute or two.');
+    expect(screen.getByLabelText('Title').closest('[inert]')).not.toBeNull();
+  });
+
+  it('says plainly why the server would not read it, and reloads the import', async () => {
+    const calls = fakeApi(
+      reviewRoutes(
+        {
+          'GET /api/imports/j1/extract/estimate': () => [200, ESTIMATE],
+          'POST /api/imports/j1/extract': () => [
+            409,
+            {
+              code: 'has_draft',
+              detail: 'import 3f2a already has a draft; replace it to extract again',
+            },
+          ],
+        },
+        photoJob(),
+      ),
+    );
+    renderApp('/imports/j1');
+    fireEvent.click(await screen.findByRole('button', { name: 'Read with Claude' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'This import already has a draft: press Read again to replace it.',
+    );
+    await waitFor(() =>
+      expect(calls.filter((c) => c.method === 'GET' && c.path === '/api/imports/j1')).toHaveLength(
+        2,
+      ),
+    );
+  });
+
+  it('says when the import is being read elsewhere, and waits for it', async () => {
+    fakeApi(
+      reviewRoutes(
+        { 'GET /api/imports/j1/extract/estimate': () => [200, ESTIMATE] },
+        photoJob({ extraction: { ...CLAUDE, state: 'running' } }),
+      ),
+    );
+    renderApp('/imports/j1');
+    expect(
+      await screen.findByText('Being read in another window or a batch run…'),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Read with Claude' })).toBeDisabled();
   });
 });

@@ -456,6 +456,39 @@ _EXTRACT_ERRORS = {
 _FAILURES = {'unreachable': 'model_unreachable', 'auth': 'model_auth', 'failed': 'model_failed', 'busy': 'model_busy'}
 
 
+class ExtractionEstimate(BaseModel):
+    """What reading an import with a paid model is likely to cost, beside this month's spend and cap (#45)."""
+
+    likely_usd: float | None = Field(
+        description='Worked out locally from the original (nothing is sent): its input and a typical reply. Null for '
+        'a local model, which costs nothing'
+    )
+    month_spent_usd: float | None = Field(description="This calendar month's spend (UTC), settled and reserved")
+    monthly_cap_usd: float | None
+
+
+@router.get(
+    '/{job_id}/extract/estimate',
+    dependencies=[Owner],
+    responses=NOT_FOUND | {503: {'model': CodedMessage, 'description': '`extraction_off`'}},
+)
+def estimate_extraction(request: Request, conn: Connection, data_dir: DataDir, job_id: str) -> ExtractionEstimate:
+    """What the extract button shows before it is pressed: the likely cost, with nothing sent anywhere."""
+    extractor = request.app.state.extractor
+    if extractor is None:
+        raise CodedError(503, 'extraction_off', 'Model extraction is off: set RECIPEASY_EXTRACT_PROVIDER to turn it on')
+    imports_repo.get_job(conn, job_id)  # 404 for no such import, whatever the model
+    likely = model_extraction.likely_usd(conn, data_dir, job_id, extractor, request.app.state.budget)
+    if extractor.local:
+        return ExtractionEstimate(likely_usd=None, month_spent_usd=None, monthly_cap_usd=None)
+    budget = request.app.state.budget
+    return ExtractionEstimate(
+        likely_usd=likely,
+        month_spent_usd=float(model_budget.month_spent_usd(conn)),
+        monthly_cap_usd=float(budget.monthly_cap_usd),
+    )
+
+
 @router.post('/{job_id}/extract', dependencies=[Owner], responses=_EXTRACT_ERRORS)
 def extract_import(
     request: Request, conn: Connection, data_dir: DataDir, job_id: str, replace: bool = False

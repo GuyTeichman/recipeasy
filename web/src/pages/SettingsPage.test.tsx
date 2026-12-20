@@ -52,8 +52,12 @@ describe('settings', () => {
     fakeApi({
       'GET /api/settings/kitchen-region': () => [200, { region: 'us' }],
       'PUT /api/settings/kitchen-region': () => [500, { detail: 'boom' }],
-      // Backups read fine, so the only alert on the page is the kitchen region's.
+      // Backups and model usage read fine, so the only alert on the page is the kitchen region's.
       'GET /api/backup/status': () => [200, { state: 'not_configured', running: false }],
+      'GET /api/model-usage': () => [
+        200,
+        { provider: null, model: null, local: null, month_spent_usd: null, monthly_cap_usd: null },
+      ],
     });
     renderApp('/settings');
 
@@ -70,6 +74,41 @@ describe('settings', () => {
 function exportSection(): HTMLElement {
   return screen.getByRole('region', { name: 'Export and import' });
 }
+
+describe('model reading (#45)', () => {
+  it('names the model that reads imports and this month’s spend', async () => {
+    fakeApi({
+      'GET /api/model-usage': () => [
+        200,
+        {
+          provider: 'anthropic',
+          model: 'claude-opus-5-5',
+          local: false,
+          month_spent_usd: 1.234,
+          monthly_cap_usd: 20,
+        },
+      ],
+    });
+    renderApp('/settings');
+    const section = await screen.findByRole('region', { name: 'Reading imports with a model' });
+    expect(
+      await within(section).findByText(
+        'Imports are read by Claude (claude-opus-5-5) at Anthropic. This month: $1.24 of $20.00.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('says when it is off', async () => {
+    fakeApi({
+      'GET /api/model-usage': () => [
+        200,
+        { provider: null, model: null, local: null, month_spent_usd: null, monthly_cap_usd: null },
+      ],
+    });
+    renderApp('/settings');
+    expect(await screen.findByText(/^Off: imports are drafted by rules only/)).toBeInTheDocument();
+  });
+});
 
 describe('export and import', () => {
   afterEach(() => vi.restoreAllMocks());
