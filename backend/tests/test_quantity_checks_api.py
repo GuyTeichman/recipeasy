@@ -7,16 +7,28 @@ soda 0.933 g/ml; a US cup is 236.588 ml, a tbsp 14.7868 ml, a tsp 4.92892 ml. Re
 import pytest
 from fastapi.testclient import TestClient
 
-from recipeasy.domain.quantity_checks import BAKING_SODA, RANGES
+from recipeasy.domain.quantity_checks import BAKING_SODA, RANGES, SALT, YEAST
 from recipeasy.main import create_app
 
 ALL_PURPOSE = '6739b077-67da-449a-8c97-5a0254029b13'
+RYE = '5dc57c83-4634-488d-a54e-8c8124b04bd3'
 
 
 @pytest.fixture
 def client(tmp_path):
     with TestClient(create_app(data_dir=tmp_path)) as test_client:
         yield test_client
+
+
+def nothing(flour_g=None, checked=(), not_checked_reason=None, unweighed=()):
+    """A response with no hints."""
+    return {
+        'flour_g': flour_g,
+        'checked': list(checked),
+        'not_checked_reason': not_checked_reason,
+        'hints': [],
+        'unweighed': list(unweighed),
+    }
 
 
 def check(client, lines, region='us'):
@@ -76,16 +88,22 @@ def test_flour_in_a_free_text_unit_leaves_the_amounts_unchecked(client):
             {'key': 'l2', 'ingredient_id': BAKING_SODA, 'quantity': 3, 'unit': 'us_tbsp'},
         ],
     )
-    assert body == {'flour_g': None, 'checked': [], 'not_checked_reason': 'flour_weight_unknown', 'hints': []}
+    assert body == {
+        'flour_g': None,
+        'checked': [],
+        'not_checked_reason': 'flour_weight_unknown',
+        'hints': [],
+        'unweighed': [],
+    }
 
 
 def test_no_flour_says_so(client):
     body = check(client, [{'key': 'l2', 'ingredient_id': BAKING_SODA, 'quantity': 1, 'unit': 'us_tsp'}])
-    assert body == {'flour_g': None, 'checked': [], 'not_checked_reason': 'no_flour', 'hints': []}
+    assert body == nothing(flour_g=None, checked=[], not_checked_reason='no_flour', unweighed=[])
 
 
 def test_lines_with_nothing_to_weigh_are_skipped(client):
-    # Flour for dusting (no amount), a line with no ingredient, and an unknown id: none is flour, none a 500.
+    # Flour for dusting (no amount), a line with no ingredient, and an id no ingredient has: all are skipped.
     body = check(
         client,
         [
@@ -96,7 +114,7 @@ def test_lines_with_nothing_to_weigh_are_skipped(client):
             {'key': 'soda', 'ingredient_id': BAKING_SODA, 'quantity': 0.75, 'unit': 'us_tsp'},
         ],
     )
-    assert body == {'flour_g': 250, 'checked': ['soda'], 'not_checked_reason': None, 'hints': []}
+    assert body == nothing(flour_g=250, checked=['soda'], not_checked_reason=None, unweighed=[])
 
 
 def test_a_retyped_amount_is_read_as_saving_reads_it(client):
@@ -105,7 +123,13 @@ def test_a_retyped_amount_is_read_as_saving_reads_it(client):
         {'key': 'l1', 'ingredient_id': ALL_PURPOSE, 'quantity': 250, 'unit': 'g'},
         {'key': 'soda', 'ingredient_id': BAKING_SODA, 'quantity': None, 'quantity_text': '1/3', 'unit': 'us_tbsp'},
     ]
-    assert check(client, lines) == {'flour_g': 250, 'checked': ['soda'], 'not_checked_reason': None, 'hints': []}
+    assert check(client, lines) == {
+        'flour_g': 250,
+        'checked': ['soda'],
+        'not_checked_reason': None,
+        'hints': [],
+        'unweighed': [],
+    }
     # "2-3" reads as its high end, 3 tbsp: 41.388 g, 16.6 %, a hint.
     lines[1]['quantity_text'] = '2-3'
     hint = check(client, lines)['hints'][0]
@@ -124,7 +148,35 @@ def test_a_soda_line_in_an_unknown_unit_is_not_checked(client):
             {'key': 'soda', 'ingredient_id': BAKING_SODA, 'quantity': 1, 'unit': 'box'},
         ],
     )
-    assert body == {'flour_g': 250, 'checked': [], 'not_checked_reason': None, 'hints': []}
+    assert body == nothing(flour_g=250, checked=[], not_checked_reason=None, unweighed=['soda'])
+
+
+def test_flour_whose_amount_cannot_be_read_leaves_the_amounts_unchecked(client):
+    # Left out, "2 to about 3" cups would leave 50 g of rye as the whole flour and salt at 24 %: a false hint.
+    for text in ('2 to about 3', '1,000'):
+        body = check(
+            client,
+            [
+                {'key': 'l1', 'ingredient_id': ALL_PURPOSE, 'quantity': None, 'quantity_text': text, 'unit': 'us_cup'},
+                {'key': 'l2', 'ingredient_id': RYE, 'quantity': 50, 'unit': 'g'},
+                {'key': 'yeast', 'ingredient_id': YEAST, 'quantity': 1, 'unit': 'us_tsp'},
+                {'key': 'salt', 'ingredient_id': SALT, 'quantity': 2, 'unit': 'us_tsp'},
+            ],
+        )
+        assert body['not_checked_reason'] == 'flour_weight_unknown', text
+        assert body['hints'] == []
+
+
+def test_a_deleted_ingredient_is_skipped(client):
+    assert client.delete(f'/api/ingredients/{BAKING_SODA}').status_code == 204
+    body = check(
+        client,
+        [
+            {'key': 'l1', 'ingredient_id': ALL_PURPOSE, 'quantity': 250, 'unit': 'g'},
+            {'key': 'soda', 'ingredient_id': BAKING_SODA, 'quantity': 3, 'unit': 'us_tbsp'},
+        ],
+    )
+    assert body == nothing(flour_g=None, checked=[], not_checked_reason=None, unweighed=[])
 
 
 def test_more_than_500_lines_is_refused(client):

@@ -4,15 +4,17 @@ Leavening, salt and yeast are judged as a share of the recipe's flour weight, th
 bakers judge them by. Each range is kept here, keyed by the seeded ingredient's id, with its source;
 a cook-created ingredient is not checked (a nut flour is not wheat, and the table cannot know). A line
 is a hint only above twice its typical high, so a teaspoon written as a tablespoon (x3) is caught and
-ordinary variation is not. Too little is never a hint: whipped eggs, a pre-ferment or self-rising flour
-make a small amount right.
+ordinary variation is not. Salt is judged only beside a leavening or yeast, in a dough or batter: flour
+for dredging says nothing about a stew's salt. Too little is never a hint: whipped eggs, a pre-ferment
+or self-rising flour make a small amount right.
 
 Nothing here changes a value (rule 7). When the flour weight is unknown, nothing is checked and the
 result says so, so that silence is never read as "looks fine".
 """
 
+import math
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 
 from recipeasy.domain.units import UNITS, Unit
@@ -107,6 +109,8 @@ RANGES: dict[str, TypicalRange] = {
     ),
 }
 
+_RAISING = frozenset({BAKING_SODA, BAKING_POWDER, YEAST})
+
 # The spoon or cup a slip most likely meant: the next smaller measure of the same system. Only
 # smaller, because only too much is a hint.
 _SMALLER: dict[str, Unit] = {
@@ -161,11 +165,17 @@ class QuantityCheck:
     checked: list[str]
     not_checked_reason: NotCheckedReason | None
     hints: list[QuantityHint]
+    # Lines of a checked ingredient with an amount but no known weight (a free-text unit, no density), judged
+    # against a known flour weight: the review says they were not checked rather than nothing.
+    unweighed: list[str] = field(default_factory=list)
 
 
 def check_quantities(lines: Sequence[WeighedLine]) -> QuantityCheck:
     """Check each line of a checked ingredient against the recipe's flour weight; never changes a line."""
-    to_check = [line for line in lines if line.ingredient_id in RANGES]
+    # Salt is judged only in a dough or batter, which the table knows by its leavening or yeast: flour for
+    # dredging or thickening says nothing about how much salt a stew takes.
+    baking = any(line.ingredient_id in _RAISING for line in lines)
+    to_check = [line for line in lines if line.ingredient_id in RANGES and (baking or line.ingredient_id != SALT)]
     flour = [line for line in lines if line.ingredient_id in FLOUR_IDS]
     if not to_check:
         return QuantityCheck(flour_g=None, checked=[], not_checked_reason=None, hints=[])
@@ -173,12 +183,15 @@ def check_quantities(lines: Sequence[WeighedLine]) -> QuantityCheck:
     if any(line.grams is None for line in flour):
         return QuantityCheck(flour_g=None, checked=[], not_checked_reason='flour_weight_unknown', hints=[])
     flour_g = sum(line.grams for line in flour if line.grams is not None)
+    if not math.isfinite(flour_g):
+        return QuantityCheck(flour_g=None, checked=[], not_checked_reason='flour_weight_unknown', hints=[])
     if flour_g <= 0:
         return QuantityCheck(flour_g=None, checked=[], not_checked_reason='no_flour', hints=[])
 
-    checked, hints = [], []
+    checked, hints, unweighed = [], [], []
     for line in to_check:
         if line.grams is None:
+            unweighed.append(line.key)
             continue
         checked.append(line.key)
         typical = RANGES[line.ingredient_id]
@@ -200,7 +213,7 @@ def check_quantities(lines: Sequence[WeighedLine]) -> QuantityCheck:
                 suggestion=suggestion,
             )
         )
-    return QuantityCheck(flour_g=flour_g, checked=checked, not_checked_reason=None, hints=hints)
+    return QuantityCheck(flour_g=flour_g, checked=checked, not_checked_reason=None, hints=hints, unweighed=unweighed)
 
 
 def _suggestion(line: WeighedLine, share: float, typical: TypicalRange) -> Suggestion | None:

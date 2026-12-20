@@ -9343,6 +9343,14 @@
             },
             "type": "array",
             "title": "Hints"
+          },
+          "unweighed": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Unweighed",
+            "description": "Keys of lines of a checked ingredient whose amount has no known weight, so were not checked"
           }
         },
         "type": "object",
@@ -9350,7 +9358,8 @@
           "flour_g",
           "checked",
           "not_checked_reason",
-          "hints"
+          "hints",
+          "unweighed"
         ],
         "title": "QuantityCheckOut",
         "description": "The hints, the flour weight they were judged against, and the lines checked, or why none were."

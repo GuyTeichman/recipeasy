@@ -82,6 +82,9 @@ class QuantityCheckOut(BaseModel):
         description='Set when the recipe has lines to check but no flour weight to judge them by'
     )
     hints: list[QuantityHintOut]
+    unweighed: list[str] = Field(
+        description='Keys of lines of a checked ingredient whose amount has no known weight, so were not checked'
+    )
 
 
 @router.post('/quantity-checks', dependencies=[Owner])
@@ -92,14 +95,17 @@ def check_quantities(conn: Connection, body: QuantityCheckIn) -> QuantityCheckOu
     weighed = []
     for line in body.lines:
         ingredient = ingredients.get(line.ingredient_id or '')
-        quantity = _quantity(line)
-        if ingredient is None or quantity is None:
+        if ingredient is None:
             continue
+        quantity = _quantity(line)
+        if quantity is None and not (line.quantity_text or '').strip():
+            continue  # no amount at all: flour for dusting, salt to taste
         weighed.append(
             WeighedLine(
                 key=line.key,
                 ingredient_id=ingredient.id,
-                grams=_grams(quantity, line, ingredient, body.region),
+                # An amount that can't be read ("2 to about 3") has unknown grams; dropped, flour would be undercounted.
+                grams=None if quantity is None else _grams(quantity, line, ingredient, body.region),
                 quantity=quantity,
                 unit=_unit(line.unit),
             )
@@ -109,6 +115,7 @@ def check_quantities(conn: Connection, body: QuantityCheckIn) -> QuantityCheckOu
         flour_g=result.flour_g,
         checked=result.checked,
         not_checked_reason=result.not_checked_reason,
+        unweighed=result.unweighed,
         hints=[
             QuantityHintOut(
                 keys=hint.keys,
@@ -171,5 +178,6 @@ def _grams(quantity: float, line: QuantityCheckLine, ingredient: Ingredient, reg
         return None
     if normalised.unit.dimension is Dimension.VOLUME:
         density = ingredient.density_g_per_ml
-        return None if density is None else normalised.amount * density
+        grams = None if density is None else normalised.amount * density
+        return grams if grams is not None and math.isfinite(grams) else None
     return normalised.amount
