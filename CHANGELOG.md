@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- A variant can have its own photo of the finished dish (#176): `PUT`, `GET` and `DELETE /api/recipes/{id}/variants/{variant_id}/photo`, checked and stored as a recipe photo is (JPEG, PNG or WebP; upright, at most 2048 px, metadata stripped). A variant without one shows its base's photo, and its view says so (`photo_is_base`). The photo is the variant's own file, outside its patch, so the patch format stays version 1, and a variant written by a newer Recipeasy can still set or remove it. Deleting the variant deletes its photo. Variant photos are kept by the start-up clean-up, backed up and counted, and exported (`variants[].photo`; export format still version 1, and older exports import with none).
+
 ## [0.1.0] - 2026-12-20
 
 ### Added

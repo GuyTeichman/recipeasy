@@ -175,6 +175,7 @@ def _write_snapshot(conn: sqlite3.Connection, data_dir: Path, file: BinaryIO) ->
     paths = sorted(
         {r['photo'] for r in document['recipes'] if r['photo'] is not None}
         | {p['path'] for r in document['recipes'] for s in r['steps'] for p in s['photos']}
+        | {v['photo'] for v in document['variants'] if v['photo'] is not None}
     )
     files: dict[str, dict[str, Any]] = {}
     with zipfile.ZipFile(file, 'w') as archive:
@@ -361,6 +362,7 @@ def _variants(conn: sqlite3.Connection) -> list[dict[str, Any]]:
             # As stored, in its own format version: an import reads (and upgrades) it as a variant save does.
             'operations': json.loads(row['operations']),
             'status': row['status'],
+            'photo': row['photo'],
             'created_at': row['created_at'],
             'updated_at': row['updated_at'],
         }

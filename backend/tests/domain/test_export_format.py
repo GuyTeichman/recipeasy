@@ -232,7 +232,7 @@ def test_flags_are_checked_as_a_save_checks_them():
 def test_a_photo_must_be_listed_once_by_a_name_recipeasy_writes():
     name = 'photos/' + 'ab' * 16 + '.jpg'
     doc = document(files={name: {'sha256': 'f' * 64, 'size': 10}})
-    assert refusal(doc) == f'files.{name}: no recipe or step uses this file'
+    assert refusal(doc) == f'files.{name}: no recipe, variant or step uses this file'
     doc['recipes'][0]['photo'] = name
     validate(doc)
     doc['recipes'][1]['photo'] = name

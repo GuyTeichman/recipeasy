@@ -4,6 +4,7 @@ Read in the caller's snapshot, so the Markdown and `recipeasy.json` describe one
 """
 
 import sqlite3
+from dataclasses import replace
 
 from recipeasy.domain.errors import UnreadableError
 from recipeasy.domain.export_markdown import (
@@ -55,8 +56,12 @@ def markdown_files(conn: sqlite3.Connection) -> dict[str, str]:
         variant = readable.get(row['id'])
         resolved = _resolve(by_id[row['base_recipe_id']], variant, library) if variant is not None else None
         if resolved is not None:
+            # Its own photo, or none: the base's is on the base's page, which this one links to (#176).
             pages[row['id']] = RecipeFile(
-                resolved.recipe, variant_name=row['name'], base_file=names[row['base_recipe_id']], stale=resolved.stale
+                replace(resolved.recipe, photo=row['photo']),
+                variant_name=row['name'],
+                base_file=names[row['base_recipe_id']],
+                stale=resolved.stale,
             )
 
     links: dict[tuple[str, str | None], tuple[str, str | None]] = {
