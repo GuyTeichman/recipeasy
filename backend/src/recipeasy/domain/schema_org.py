@@ -588,39 +588,9 @@ class _Draft:
     def _yield(self) -> None:
         """Servings and a yield amount from `recipeYield`, one value or several ("4", "4 servings", "1 loaf")."""
         texts = [_clean(_plain(entry)) for entry in _entries(self.get('recipeYield') or self.get('yield'))]
-        texts = [text for text in texts if text]
-        servings = bare = amount = None
-        for text in texts:
-            if match := _SERVINGS.fullmatch(text):
-                low, high = int(match['low']), int(match['high']) if match['high'] else None
-                if low > 0 and (high is None or high >= low):
-                    said = match['word'] is not None or text.lower().startswith('serv')
-                    if said and servings is None:
-                        servings = (low, high)
-                    elif not said and bare is None:
-                        bare = (low, high)
-                    continue
-            if amount is None and (fraction := _fraction_yield(text)) is not None:
-                amount = fraction
-                continue
-            # A unit starting with a fraction ("½ cups" of "2½ cups") is the number's, not read here.
-            if amount is None and (match := _AMOUNT.fullmatch(text)) and not match['unit'][0].isnumeric():
-                quantity = float(match['quantity'].replace(',', '.'))
-                unit = ' '.join(match['unit'].split())
-                if quantity > 0 and len(unit) <= draft_schema.MAX_NAME:
-                    amount = (int(quantity) if quantity.is_integer() else quantity, unit)
-        d = self.draft
-        if servings is None and amount is None and bare is not None:
-            # A bare number alone is servings by convention, but the page does not say so. Beside an amount
-            # ("1" and "1 loaf") it is that amount's count.
-            servings = bare
-            self.confidence['servings_low'] = _MEDIUM
-        if servings is not None:
-            d['servings_low'], d['servings_high'] = servings
-        if amount is not None:
-            d['yield_quantity'], d['yield_unit'] = amount
-        if servings is None and amount is None and texts:
-            d['yield_label'] = self._fit('yield_label', texts[0], draft_schema.MAX_NAME)
+        fields, confidence = read_yield([text for text in texts if text])
+        self.draft.update(fields)
+        self.confidence.update(confidence)
 
     # -- times --
 
@@ -795,6 +765,52 @@ class _Draft:
         infer_draft_region(self.draft)
 
 
+def read_yield(texts: list[str]) -> tuple[dict[str, Any], dict[str, str]]:
+    """The draft's servings and yield fields read from yield texts ("4", "Serves 4-6", "1 loaf"), and their confidence.
+
+    A number with a servings word is servings; a number with any other word is the yield; a bare number is servings
+    only when nothing else is given, at medium confidence; anything else is the yield label (cut to fit, then low).
+    """
+    servings = bare = amount = None
+    for text in texts:
+        if match := _SERVINGS.fullmatch(text):
+            low, high = int(match['low']), int(match['high']) if match['high'] else None
+            if low > 0 and (high is None or high >= low):
+                said = match['word'] is not None or text.lower().startswith('serv')
+                if said and servings is None:
+                    servings = (low, high)
+                elif not said and bare is None:
+                    bare = (low, high)
+                continue
+        if amount is None and (fraction := _fraction_yield(text)) is not None:
+            amount = fraction
+            continue
+        # A unit starting with a fraction ("½ cups" of "2½ cups") is the number's, not read here.
+        if amount is None and (match := _AMOUNT.fullmatch(text)) and not match['unit'][0].isnumeric():
+            quantity = float(match['quantity'].replace(',', '.'))
+            unit = ' '.join(match['unit'].split())
+            if quantity > 0 and len(unit) <= draft_schema.MAX_NAME:
+                amount = (int(quantity) if quantity.is_integer() else quantity, unit)
+    fields: dict[str, Any] = {}
+    confidence: dict[str, str] = {}
+    if servings is None and amount is None and bare is not None:
+        # A bare number alone is servings by convention, but the source does not say so. Beside an amount
+        # ("1" and "1 loaf") it is that amount's count.
+        servings = bare
+        confidence['servings_low'] = _MEDIUM
+    if servings is not None:
+        fields['servings_low'], fields['servings_high'] = servings
+    if amount is not None:
+        fields['yield_quantity'], fields['yield_unit'] = amount
+    if servings is None and amount is None and texts:
+        label = texts[0]
+        if len(label) > draft_schema.MAX_NAME:
+            label = label[: draft_schema.MAX_NAME].rstrip()
+            confidence['yield_label'] = _LOW
+        fields['yield_label'] = label
+    return fields, confidence
+
+
 def _fraction_yield(text: str) -> tuple[float, str] | None:
     """A yield whose number has a fraction ("2½ cups", "1 1/2 loaves") as (quantity, unit); None for any other."""
     number = leading_amount(text)
@@ -843,6 +859,7 @@ def draft_line(text: str, group: str | None) -> dict[str, Any]:
         **dict.fromkeys(('quantity_text', 'quantity', 'unit', 'item_size', 'name', 'ingredient_id', 'sub_recipe_id')),
         'candidates': [],  # matched to the catalogue by the import, after extraction (#43)
         'new_ingredient_name': None,
+        'recipe_offers': [],  # recipes the name may be, offered by model extraction (#45)
         'optional': False,
         'prep_note': None,
         'confidence': {},

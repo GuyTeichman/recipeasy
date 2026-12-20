@@ -107,7 +107,7 @@ def test_a_url_job_needs_its_url_and_a_page_type(conn):
         pytest.param({'draft_version': 1}, id='draft_version without draft'),
         pytest.param({'draft': '{}', 'draft_version': 1, 'draft_raw': 'x'}, id='draft and draft_raw'),
         pytest.param({'size_bytes': 0}, id='empty original'),
-        pytest.param({'size_bytes': 20 * 1024 * 1024 + 1}, id='oversize original'),
+        pytest.param({'size_bytes': 64 * 1024 * 1024 + 1}, id='oversize original'),  # 20 MiB until 0021
         pytest.param({'id': 'NOT-A-UUID-NOT-A-UUID-NOT-A-UUID-1234'}, id='uppercase id'),
         pytest.param({'original_name': 'card.pdf'}, id='file name on typed text'),
         pytest.param({'charset': 'utf-8'}, id='charset on typed text'),
@@ -131,7 +131,7 @@ def test_a_saved_job_holds_no_draft(conn):
     assert conn.execute('SELECT count(*) FROM import_job').fetchone()[0] == 0  # the job goes with its recipe
 
 
-def test_original_paths_are_unique(conn):
+def test_original_paths_may_be_shared_since_0021(conn):
+    # Jobs drafted from one original share its file (#45); a capture still always writes a new one.
     insert(conn)
-    with pytest.raises(sqlite3.IntegrityError):
-        insert(conn)
+    insert(conn)

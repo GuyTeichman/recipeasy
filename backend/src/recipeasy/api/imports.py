@@ -7,7 +7,6 @@ database lock is held during a fetch; a failed insert deletes the file again, an
 left by a crash in between.
 """
 
-import copy
 import logging
 import uuid
 from typing import Annotated, Literal
@@ -19,35 +18,31 @@ from pydantic import BaseModel, ConfigDict, Field
 from recipeasy import imports
 from recipeasy.api.auth import Owner
 from recipeasy.api.deps import Connection, DataDir
-from recipeasy.api.errors import CONFLICT, NOT_FOUND, ErrorMessage
+from recipeasy.api.errors import CONFLICT, NOT_FOUND, CodedError, CodedMessage, ErrorMessage
 from recipeasy.api.recipes import RecipeIn, RecipeOut, TagKind
 from recipeasy.domain import draft as draft_schema
-from recipeasy.domain import ingredient_matching, schema_org, step_inputs, text_recipe
+from recipeasy.domain import schema_org
 from recipeasy.domain.catalogue import ItemSize, RegionKey
 from recipeasy.domain.errors import InvalidFieldError, NotFoundError
-from recipeasy.domain.html_text import page_heading, page_text
-from recipeasy.domain.ingredient_matching import CatalogueEntry, IngredientIndex
-from recipeasy.fetcher import FetchedPage, FetchError
-from recipeasy.repositories import catalogue as catalogue_repo
+from recipeasy.domain.extractor import DocumentRefusedError, ExtractionFailedError
+from recipeasy.domain.html_text import page_text
 from recipeasy.repositories import imports as imports_repo
 from recipeasy.repositories.imports import ImportJob
+from recipeasy.services import import_capture, model_extraction
+from recipeasy.services.import_capture import (  # noqa: F401 - re-exported: the reasons tests and the web read
+    NO_RECIPE_DATA,
+    NO_RECIPE_DATA_READ,
+    NO_RECIPE_TEXT,
+    NO_RECIPE_TEXT_READ,
+)
 
 router = APIRouter(prefix='/api/imports', tags=['imports'])
 log = logging.getLogger(__name__)
 
 MAX_URL_IMPORTS = 4
-NO_RECIPE_DATA = (
-    'the page has no schema.org Recipe data, and no ingredient list could be found in its text; '
-    'fill the recipe in by hand beside the original'
-)
-NO_RECIPE_TEXT = 'no ingredient list could be found in the text; fill the recipe in by hand beside the original'
-NO_RECIPE_TEXT_READ = 'the text could not be read into a draft; fill the recipe in by hand beside the original'
-NO_RECIPE_DATA_READ = (
-    "the page's schema.org Recipe data could not be read; fill the recipe in by hand beside the original"
-)
 # The readable text of a page, as the review shows it beside the form; past this it is cut.
 MAX_TEXT_SHOWN = 500_000
-MAX_URL_CHARS = 2048
+MAX_URL_CHARS = import_capture.MAX_URL_CHARS
 # Room for the multipart boundaries and part headers around the file itself.
 _MULTIPART_OVERHEAD = 64 * 1024
 # Typed text is at most 100 000 characters, each at most 6 bytes of JSON (a \uXXXX escape).
@@ -85,6 +80,7 @@ _Text = Annotated[str | None, Field(max_length=draft_schema.MAX_TEXT)]
 _Name = Annotated[str | None, Field(max_length=draft_schema.MAX_NAME)]
 _Number = Annotated[float | None, Field(ge=0, allow_inf_nan=False)]
 _Whole = Annotated[int | None, Field(ge=0)]
+_TextItem = Annotated[str, Field(max_length=draft_schema.MAX_TEXT)]
 
 
 # ---- the draft, version 1 (domain/draft.py is the authority; these describe it for the API) ----
@@ -97,6 +93,15 @@ class DraftCandidate(BaseModel):
 
     ingredient_id: str
     score: float = Field(ge=0, le=1, allow_inf_nan=False, description='0 to 1; a suggestion, never a match')
+
+
+class DraftRecipeOffer(BaseModel):
+    """A recipe a line's name may be (#45): an existing one, or another import of the same original. Exactly one."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    recipe_id: str | None = None
+    import_id: str | None = Field(default=None, description='An import still in review; saved, it becomes a recipe')
 
 
 class DraftLine(BaseModel):
@@ -127,6 +132,11 @@ class DraftLine(BaseModel):
         default=None, description='The name proposed for a new ingredient when none matched; never created by itself'
     )
     sub_recipe_id: str | None = None
+    recipe_offers: list[DraftRecipeOffer] = Field(
+        default_factory=list,
+        max_length=draft_schema.MAX_OFFERS,
+        description="Recipes whose title is the line's name, to offer as its sub-recipe; never linked by themselves",
+    )
     optional: bool = False
     prep_note: _Text = None
     confidence: dict[LinePart, Level] = Field(default_factory=dict, description='A part with no entry is high')
@@ -201,6 +211,14 @@ class Draft(BaseModel):
     image_url: Annotated[
         str | None, Field(max_length=draft_schema.MAX_URL, pattern=r'^[Hh][Tt][Tt][Pp][Ss]?://[^\s<>"]+$')
     ] = Field(default=None, description="The source's picture, an http(s) address kept as text; never fetched")
+    variant_of_import: str | None = Field(
+        default=None, description='For a variant found beside its base in one original: the import holding the base'
+    )
+    variant_changes: list[_TextItem] = Field(
+        default_factory=list,
+        max_length=draft_schema.MAX_CHANGES,
+        description="A variant's differences from its base, as the source writes them",
+    )
     region_inferred: bool = Field(default=False, description='Whether `region` was inferred rather than chosen')
     region_clues: list[Annotated[str, Field(max_length=draft_schema.MAX_NAME)]] = Field(
         default_factory=list, max_length=draft_schema.MAX_CLUES, description='What the region was inferred from'
@@ -220,6 +238,17 @@ class DuplicateOut(BaseModel):
     id: str
     status: Literal['review', 'saved']
     recipe_id: str | None
+
+
+class ExtractionOut(BaseModel):
+    """Model extraction for this import (#45): off, or which model would read it, and whether it is reading it now."""
+
+    state: Literal['off', 'available', 'running'] = Field(
+        description='`off`: no provider is configured; `running`: a model is reading this import now'
+    )
+    provider: Literal['anthropic', 'ollama'] | None = Field(description='Null when off')
+    model: str | None
+    local: bool | None = Field(description='True: runs on this machine, so nothing leaves it and nothing is charged')
 
 
 class ImportJobOut(BaseModel):
@@ -248,9 +277,16 @@ class ImportJobOut(BaseModel):
     created_at: str
     updated_at: str
     duplicates: list[DuplicateOut] = Field(description='Other imports of the same original or the same final URL')
+    extracted_from: str | None = Field(
+        description='The import this one was extracted from, when a model found several recipes in one original'
+    )
+    model_outcome: Literal['ok', 'invalid_output', 'no_recipe', 'refused', 'truncated'] | None = Field(
+        description='What the last model extraction left; null if a model has not read it'
+    )
+    extraction: ExtractionOut
 
     @classmethod
-    def from_domain(cls, job: ImportJob) -> 'ImportJobOut':
+    def from_domain(cls, job: ImportJob, extraction: ExtractionOut) -> 'ImportJobOut':
         """Describe a stored job, giving its original's URL rather than its stored path."""
         return cls(
             id=job.id,
@@ -272,7 +308,27 @@ class ImportJobOut(BaseModel):
             created_at=job.created_at,
             updated_at=job.updated_at,
             duplicates=[DuplicateOut(id=d.id, status=d.status, recipe_id=d.recipe_id) for d in job.duplicates],
+            extracted_from=job.extracted_from,
+            model_outcome=job.model_outcome,
+            extraction=extraction,
         )
+
+
+def _extraction(request: Request, job_id: str) -> ExtractionOut:
+    extractor = request.app.state.extractor
+    if extractor is None:
+        return ExtractionOut(state='off', provider=None, model=None, local=None)
+    running = request.app.state.extraction.job_id == job_id
+    return ExtractionOut(
+        state='running' if running else 'available',
+        provider=extractor.provider,
+        model=extractor.model,
+        local=extractor.local,
+    )
+
+
+def _job_out(request: Request, conn: Connection, job_id: str) -> ImportJobOut:
+    return ImportJobOut.from_domain(imports_repo.get_job(conn, job_id), _extraction(request, job_id))
 
 
 class ImportSummaryOut(BaseModel):
@@ -332,25 +388,12 @@ def create_import_from_url(request: Request, conn: Connection, data_dir: DataDir
         raise HTTPException(429, f'{MAX_URL_IMPORTS} URL imports are already running; try again when one finishes')
     # The slot is held through extraction too, which is the costly part after the fetch.
     try:
-        return _import_url(request, conn, data_dir, body)
+        job_id = import_capture.capture_url(conn, data_dir, body.url, fetch_page=request.app.state.fetch_page)
+    except import_capture.CaptureError as exc:
+        raise InvalidFieldError(('url',), str(exc)) from exc
     finally:
         slots.release()
-
-
-def _import_url(request: Request, conn: Connection, data_dir: DataDir, body: UrlImportIn) -> ImportJobOut:
-    try:
-        page = request.app.state.fetch_page(body.url)
-    except FetchError as exc:
-        raise InvalidFieldError(('url',), str(exc)) from exc
-    if len(page.url) > MAX_URL_CHARS:
-        raise InvalidFieldError(('url',), f'the page redirected to an address over {MAX_URL_CHARS} characters long')
-    try:
-        original = imports.prepare_page(page.body, page.media_type, page.charset)
-    except imports.OriginalError as exc:
-        raise InvalidFieldError(('url',), str(exc)) from exc
-    job_id = _store(conn, data_dir, original, source_kind='url', source_url=body.url, final_url=page.url)
-    _extract_page(conn, job_id, page)
-    return ImportJobOut.from_domain(imports_repo.get_job(conn, job_id))
+    return _job_out(request, conn, job_id)
 
 
 @router.post(
@@ -361,7 +404,7 @@ def _import_url(request: Request, conn: Connection, data_dir: DataDir, body: Url
     # Refuses a larger body from its Content-Length, or while it streams in, before it is stored anywhere.
     max_body_size=imports.MAX_UPLOAD_BYTES + _MULTIPART_OVERHEAD,
 )
-def create_import_from_file(conn: Connection, data_dir: DataDir, file: ImportFile) -> ImportJobOut:
+def create_import_from_file(request: Request, conn: Connection, data_dir: DataDir, file: ImportFile) -> ImportJobOut:
     """Store an uploaded PDF or photo as a new import's original.
 
     The type is read from the content, never the file name, which is kept as display text only. A PDF is stored
@@ -370,135 +413,74 @@ def create_import_from_file(conn: Connection, data_dir: DataDir, file: ImportFil
     """
     data = file.file.read(imports.MAX_UPLOAD_BYTES + 1)
     try:
-        original = imports.prepare_upload(data)
+        job_id = import_capture.capture_file(conn, data_dir, data, file.filename)
     except imports.EmptyOriginalError as exc:
         raise InvalidFieldError(('file',), str(exc)) from exc
-    name = imports.display_name(file.filename)
-    job_id = _store(conn, data_dir, original, source_kind='file', original_name=name)
-    return ImportJobOut.from_domain(imports_repo.get_job(conn, job_id))
+    return _job_out(request, conn, job_id)
 
 
 @router.post('/text', dependencies=[Owner], status_code=201, max_body_size=_MAX_TEXT_BODY)
-def create_import_from_text(conn: Connection, data_dir: DataDir, body: TextImportIn) -> ImportJobOut:
+def create_import_from_text(request: Request, conn: Connection, data_dir: DataDir, body: TextImportIn) -> ImportJobOut:
     """Store typed or pasted text (at most 100 000 characters) as a new import's original, and draft it. 422 if blank.
 
     The draft is read from the text's headings and ingredient lines (#173), every field marked unsure; with no
     ingredient list in the text there is no draft, and `draft_problem` says so.
     """
     try:
-        original = imports.prepare_text(body.text)
+        job_id = import_capture.capture_text(conn, data_dir, body.text)
     except imports.OriginalError as exc:
         raise InvalidFieldError(('text',), str(exc)) from exc
-    job_id = _store(conn, data_dir, original, source_kind='text')
-    _extract_text(conn, job_id, body.text, title=None, source=None, no_draft=NO_RECIPE_TEXT)
-    return ImportJobOut.from_domain(imports_repo.get_job(conn, job_id))
+    return _job_out(request, conn, job_id)
 
 
-def _store(conn: Connection, data_dir: DataDir, original: imports.PreparedOriginal, **source: str | None) -> str:
-    """Write the original, then insert its job and return its id; the file is deleted again if the insert fails."""
-    stored = imports.save(data_dir, original)
+# ---- model extraction (#45) ----
+
+_EXTRACT_ERRORS = {
+    404: {'model': ErrorMessage, 'description': 'No such import, or its original is gone'},
+    409: {
+        'model': CodedMessage,
+        'description': '`extraction_running`: another extraction is running; `has_draft`: the import has a draft '
+        'and `replace` was not set; no code: the import is saved',
+    },
+    422: {'model': CodedMessage, 'description': '`document_refused`: the provider will not take this original'},
+    502: {'model': CodedMessage, 'description': '`model_unreachable`, `model_auth` or `model_failed`; nothing changed'},
+    503: {'model': CodedMessage, 'description': '`extraction_off`, or `model_busy` (with Retry-After)'},
+}
+_FAILURES = {'unreachable': 'model_unreachable', 'auth': 'model_auth', 'failed': 'model_failed', 'busy': 'model_busy'}
+
+
+@router.post('/{job_id}/extract', dependencies=[Owner], responses=_EXTRACT_ERRORS)
+def extract_import(
+    request: Request, conn: Connection, data_dir: DataDir, job_id: str, replace: bool = False
+) -> ImportJobOut:
+    """Have the configured model read the import's original, and store what it read as the draft (#45).
+
+    Runs only when asked, one at a time on this server, inside the request. What is sent is the original exactly:
+    a photo as stored (metadata already stripped), a PDF as uploaded, a page's readable text (never its markup), or
+    the typed text; nothing else. The model only transcribes; the draft is read from its reply by our own parser,
+    matcher and rules, every field at most medium. Several recipes in one original give one import each, sharing
+    it (`extracted_from`). Model output that fails validation is kept as `draft_raw`. A failed call leaves the
+    import as it was. `replace` must be set to overwrite a draft (it then also discards the other imports an earlier
+    extraction made from it that are still in review).
+    """
+    extractor = request.app.state.extractor
+    if extractor is None:
+        raise CodedError(503, 'extraction_off', 'Model extraction is off: set RECIPEASY_EXTRACT_PROVIDER to turn it on')
     try:
-        job_id = imports_repo.create_job(
-            conn,
-            original_path=stored,
-            media_type=original.media_type,
-            charset=original.charset,
-            size_bytes=len(original.data),
-            sha256=original.sha256,
-            **source,
+        model_extraction.extract_job(
+            conn, data_dir, job_id, extractor, slot=request.app.state.extraction, replace=replace
         )
-    except BaseException:
-        imports.remove(data_dir, stored)  # the database never pointed at it: no orphan
-        raise
-    # Never the content, the file name or the URL (whose query may carry a token): only what identifies the job.
-    log.info('import %s: %s, %d bytes, %s', job_id, source['source_kind'], len(original.data), original.media_type)
-    return job_id
-
-
-def _extract_page(conn: Connection, job_id: str, page: FetchedPage) -> None:
-    """Draft the page's schema.org Recipe data into the job, else its readable text (#41, #173); else record why.
-
-    A page with neither keeps no draft, for model extraction (#45) or the cook to fill in by hand. The extractors
-    are pure and bounded; should one still fail, the job keeps no draft rather than the capture failing.
-    """
-    try:
-        draft = schema_org.page_draft(page.body, page.charset, page.url)
-    except Exception:  # noqa: BLE001 - untrusted input; the stored original is still worth reviewing by hand
-        log.exception('import %s: reading the schema.org data failed', job_id)
-        imports_repo.attach_problem(conn, job_id, NO_RECIPE_DATA_READ)
-        return
-    if draft is None:
-        log.info('import %s: no schema.org Recipe data; reading its text', job_id)
-        try:
-            document = schema_org.decode_page(page.body, page.charset)
-            text, title = page_text(document), page_heading(document)
-        except Exception:  # noqa: BLE001 - untrusted input; the stored original is still worth reviewing by hand
-            log.exception('import %s: reading the page text failed', job_id)
-            imports_repo.attach_problem(conn, job_id, NO_RECIPE_TEXT_READ)
-            return
-        _extract_text(conn, job_id, text, title=title, source=page.url, no_draft=NO_RECIPE_DATA)
-        return
-    log.info('import %s: schema.org Recipe with %d lines, %d steps', job_id, len(draft['lines']), len(draft['steps']))
-    _attach_draft(conn, job_id, draft)
-
-
-def _extract_text(
-    conn: Connection, job_id: str, text: str, *, title: str | None, source: str | None, no_draft: str
-) -> None:
-    """Draft plain text into the job (#173): typed text, or a page's readable text; without one, record `no_draft`."""
-    try:
-        found = text_recipe.text_draft(text, title=title, source=source)
-        draft = None if found.draft is None else draft_schema.validate_draft(found.draft)
-    except Exception:  # noqa: BLE001 - untrusted input; the stored original is still worth reviewing by hand
-        log.exception('import %s: reading the text failed', job_id)
-        imports_repo.attach_problem(conn, job_id, NO_RECIPE_TEXT_READ)
-        return
-    if draft is None:
-        log.info('import %s: no ingredient list in the text', job_id)
-        imports_repo.attach_problem(conn, job_id, no_draft)
-        return
-    log.info('import %s: text with %d lines, %d steps', job_id, len(draft['lines']), len(draft['steps']))
-    _attach_draft(conn, job_id, draft)
-
-
-def _attach_draft(conn: Connection, job_id: str, draft: dict) -> None:
-    """Match the draft's lines to the catalogue (#43), suggest its steps' inputs (#46), and store it on the job."""
-    try:
-        catalogue = catalogue_repo.catalogue_entries(conn)
-    except Exception:  # noqa: BLE001 - reading the catalogue may never cost the cook the draft
-        log.exception('import %s: reading the catalogue failed', job_id)
-        catalogue = []
-    draft = _match_ingredients(job_id, draft, catalogue)
-    imports_repo.attach_extraction(conn, job_id, _suggest_step_inputs(job_id, draft, catalogue))
-
-
-def _match_ingredients(job_id: str, draft: dict, catalogue: list[CatalogueEntry]) -> dict:
-    """The draft with its lines matched to the catalogue as it is now (#43); unmatched if matching fails.
-
-    The matched draft must still pass validation (matching adds to every line, and a draft near 1 MiB could go
-    over): one that does not is dropped for the unmatched one, so matching can never cost the cook the draft.
-    """
-    try:
-        matched = ingredient_matching.match_draft(copy.deepcopy(draft), IngredientIndex(catalogue))
-        draft_schema.validate_draft(matched)
-    except Exception:  # noqa: BLE001 - the draft is still worth reviewing, its names matched by hand
-        log.exception('import %s: matching ingredients failed', job_id)
-        return draft
-    return matched
-
-
-def _suggest_step_inputs(job_id: str, draft: dict, catalogue: list[CatalogueEntry]) -> dict:
-    """The draft with each step's suggested inputs (#46); without any if suggesting fails or overfills it.
-
-    Like matching, suggesting may never cost the cook the draft: the steps are then left as plain text.
-    """
-    try:
-        suggested = step_inputs.suggest_step_inputs(copy.deepcopy(draft), catalogue)
-        draft_schema.validate_draft(suggested)
-    except Exception:  # noqa: BLE001 - plain-text steps, linked by hand, are still a full review
-        log.exception('import %s: suggesting step inputs failed', job_id)
-        return draft
-    return suggested
+    except model_extraction.ExtractionRunningError as exc:
+        raise CodedError(409, 'extraction_running', str(exc)) from exc
+    except model_extraction.HasDraftError as exc:
+        raise CodedError(409, 'has_draft', str(exc)) from exc
+    except DocumentRefusedError as exc:
+        raise CodedError(422, 'document_refused', str(exc)) from exc
+    except ExtractionFailedError as exc:
+        status = 503 if exc.kind == 'busy' else 502
+        headers = {'Retry-After': str(exc.retry_after_s)} if exc.retry_after_s is not None else None
+        raise CodedError(status, _FAILURES[exc.kind], str(exc), headers=headers) from exc
+    return _job_out(request, conn, job_id)
 
 
 # ---- review ----
@@ -520,9 +502,9 @@ def list_imports(conn: Connection) -> list[ImportSummaryOut]:
 
 
 @router.get('/{job_id}', dependencies=[Owner], responses=NOT_FOUND)
-def get_import(conn: Connection, job_id: str) -> ImportJobOut:
+def get_import(request: Request, conn: Connection, job_id: str) -> ImportJobOut:
     """Read one import, with its draft and any other imports of the same original or final URL."""
-    return ImportJobOut.from_domain(imports_repo.get_job(conn, job_id))
+    return _job_out(request, conn, job_id)
 
 
 @router.get('/{job_id}/original', dependencies=[Owner], response_class=FileResponse, responses=_SERVED | NOT_FOUND)
@@ -569,13 +551,13 @@ def get_import_text(conn: Connection, data_dir: DataDir, job_id: str) -> PlainTe
 
 
 @router.put('/{job_id}/draft', dependencies=[Owner], responses=NOT_FOUND | CONFLICT, max_body_size=_MAX_DRAFT_BODY)
-def update_import_draft(conn: Connection, job_id: str, body: Draft) -> ImportJobOut:
+def update_import_draft(request: Request, conn: Connection, job_id: str, body: Draft) -> ImportJobOut:
     """Replace an import's draft with the reviewed one, which also drops any raw extractor output.
 
     409 once the import is saved, or if its stored draft was written by a newer Recipeasy.
     """
     imports_repo.update_draft(conn, job_id, body.model_dump(mode='json'))
-    return ImportJobOut.from_domain(imports_repo.get_job(conn, job_id))
+    return _job_out(request, conn, job_id)
 
 
 @router.post('/{job_id}/save', dependencies=[Owner], status_code=201, responses=NOT_FOUND | CONFLICT)
@@ -595,5 +577,6 @@ def save_import(conn: Connection, job_id: str, body: RecipeIn) -> RecipeOut:
 def discard_import(conn: Connection, data_dir: DataDir, job_id: str) -> Response:
     """Discard an import in review: its job and its original are deleted. 409 once saved (it goes with its recipe)."""
     stored = imports_repo.discard_job(conn, job_id)
-    imports.remove(data_dir, stored)  # only now that the delete has committed
+    if stored is not None:  # None: other jobs drafted from the same original still use it
+        imports.remove(data_dir, stored)  # only now that the delete has committed
     return Response(status_code=204)

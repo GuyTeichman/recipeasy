@@ -31,6 +31,21 @@ CONFLICT = {
 }
 
 
+class CodedMessage(BaseModel):
+    """An error a client tells apart by its `code`, with a human-readable message."""
+
+    detail: str
+    code: str
+
+
+class CodedError(Exception):
+    """An HTTP error with a machine-readable `code` beside its message, and any headers (Retry-After)."""
+
+    def __init__(self, status: int, code: str, detail: str, *, headers: dict[str, str] | None = None) -> None:
+        super().__init__(detail)
+        self.status, self.code, self.detail, self.headers = status, code, detail, headers
+
+
 class IdTakenOut(BaseModel):
     """A 409 for a create under an id that is already stored."""
 
@@ -143,6 +158,12 @@ def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(ConflictError)
     async def _conflict(request: Request, exc: ConflictError) -> JSONResponse:
         return JSONResponse(status_code=409, content={'detail': str(exc)})
+
+    @app.exception_handler(CodedError)
+    async def _coded(request: Request, exc: CodedError) -> JSONResponse:
+        return JSONResponse(
+            status_code=exc.status, content={'detail': exc.detail, 'code': exc.code}, headers=exc.headers
+        )
 
     @app.exception_handler(IdTakenError)
     async def _id_taken(request: Request, exc: IdTakenError) -> JSONResponse:

@@ -4174,6 +4174,99 @@
         }
       }
     },
+    "/api/imports/{job_id}/extract": {
+      "post": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Extract Import",
+        "description": "Have the configured model read the import's original, and store what it read as the draft (#45).\n\nRuns only when asked, one at a time on this server, inside the request. What is sent is the original exactly:\na photo as stored (metadata already stripped), a PDF as uploaded, a page's readable text (never its markup), or\nthe typed text; nothing else. The model only transcribes; the draft is read from its reply by our own parser,\nmatcher and rules, every field at most medium. Several recipes in one original give one import each, sharing\nit (`extracted_from`). Model output that fails validation is kept as `draft_raw`. A failed call leaves the\nimport as it was. `replace` must be set to overwrite a draft (it then also discards the other imports an earlier\nextraction made from it that are still in review).",
+        "operationId": "extract_import",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          },
+          {
+            "name": "replace",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Replace"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportJobOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such import, or its original is gone",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`extraction_running`: another extraction is running; `has_draft`: the import has a draft and `replace` was not set; no code: the import is saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`document_refused`: the provider will not take this original",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedMessage"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "`model_unreachable`, `model_auth` or `model_failed`; nothing changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedMessage"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`extraction_off`, or `model_busy` (with Retry-After)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedMessage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/imports": {
       "get": {
         "tags": [
@@ -5275,6 +5368,25 @@
         "title": "ChosenRecipe",
         "description": "A recipe, or one of its variants, on a list across several, scaled on its own."
       },
+      "CodedMessage": {
+        "properties": {
+          "detail": {
+            "type": "string",
+            "title": "Detail"
+          },
+          "code": {
+            "type": "string",
+            "title": "Code"
+          }
+        },
+        "type": "object",
+        "required": [
+          "detail",
+          "code"
+        ],
+        "title": "CodedMessage",
+        "description": "An error a client tells apart by its `code`, with a human-readable message."
+      },
       "CombinedShoppingItemView": {
         "properties": {
           "ingredient_id": {
@@ -5763,6 +5875,28 @@
             "title": "Image Url",
             "description": "The source's picture, an http(s) address kept as text; never fetched"
           },
+          "variant_of_import": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Variant Of Import",
+            "description": "For a variant found beside its base in one original: the import holding the base"
+          },
+          "variant_changes": {
+            "items": {
+              "type": "string",
+              "maxLength": 10000
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Variant Changes",
+            "description": "A variant's differences from its base, as the source writes them"
+          },
           "region_inferred": {
             "type": "boolean",
             "title": "Region Inferred",
@@ -5997,6 +6131,15 @@
             ],
             "title": "Sub Recipe Id"
           },
+          "recipe_offers": {
+            "items": {
+              "$ref": "#/components/schemas/DraftRecipeOffer"
+            },
+            "type": "array",
+            "maxItems": 5,
+            "title": "Recipe Offers",
+            "description": "Recipes whose title is the line's name, to offer as its sub-recipe; never linked by themselves"
+          },
           "optional": {
             "type": "boolean",
             "title": "Optional",
@@ -6046,6 +6189,37 @@
         ],
         "title": "DraftLine",
         "description": "An ingredient line of a draft: the line as written, and what was read from it (any part may be unset)."
+      },
+      "DraftRecipeOffer": {
+        "properties": {
+          "recipe_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipe Id"
+          },
+          "import_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Import Id",
+            "description": "An import still in review; saved, it becomes a recipe"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "DraftRecipeOffer",
+        "description": "A recipe a line's name may be (#45): an existing one, or another import of the same original. Exactly one."
       },
       "DraftStep": {
         "properties": {
@@ -6274,6 +6448,68 @@
         ],
         "title": "Excluded",
         "description": "Why a part is listed beside a total rather than added to it."
+      },
+      "ExtractionOut": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "off",
+              "available",
+              "running"
+            ],
+            "title": "State",
+            "description": "`off`: no provider is configured; `running`: a model is reading this import now"
+          },
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "anthropic",
+                  "ollama"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider",
+            "description": "Null when off"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "local": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Local",
+            "description": "True: runs on this machine, so nothing leaves it and nothing is charged"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state",
+          "provider",
+          "model",
+          "local"
+        ],
+        "title": "ExtractionOut",
+        "description": "Model extraction for this import (#45): off, or which model would read it, and whether it is reading it now."
       },
       "FlagOut": {
         "properties": {
@@ -6574,6 +6810,40 @@
             "type": "array",
             "title": "Duplicates",
             "description": "Other imports of the same original or the same final URL"
+          },
+          "extracted_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Extracted From",
+            "description": "The import this one was extracted from, when a model found several recipes in one original"
+          },
+          "model_outcome": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "ok",
+                  "invalid_output",
+                  "no_recipe",
+                  "refused",
+                  "truncated"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Outcome",
+            "description": "What the last model extraction left; null if a model has not read it"
+          },
+          "extraction": {
+            "$ref": "#/components/schemas/ExtractionOut"
           }
         },
         "type": "object",
@@ -6596,7 +6866,10 @@
           "recipe_id",
           "created_at",
           "updated_at",
-          "duplicates"
+          "duplicates",
+          "extracted_from",
+          "model_outcome",
+          "extraction"
         ],
         "title": "ImportJobOut",
         "description": "An import job: where it came from, its original, and its draft (or the raw output that failed validation)."
