@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-21
+
 ### Added
 - Quantity checks (#143): `POST /api/quantity-checks` flags an amount of baking soda, baking powder, salt or active dry yeast far above what recipes use, judged as a share of the recipe's flour weight, with the source of each typical range. When a smaller unit would fit, it asks about the likely slip ("Did the source mean 1 tsp?"). It never changes a value. With no flour weight it says the amounts were not checked.
 - The import review flags an unusual amount under its line (#143): "Check this amount. Baking soda here is 5.5 % of the flour weight; recipes usually use 0.9–1.8 %. Did the source mean 1 tsp?", with where the range comes from. The question is text, never a button that changes the amount, and a hint never blocks saving. "Looks right" hides it, and retyping the amount checks it again. The top of the review says how many amounts to check, or that none were checked because the recipe has no flour weight. A line whose amount has no known weight says it was not checked.
