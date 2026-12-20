@@ -436,7 +436,9 @@ def _yield(draft: dict[str, Any], reply: Transcription) -> None:
         return
     fields, read = read_yield(texts)
     trimmed = False
-    if 'yield_quantity' not in fields and yield_text is not None and (stated := _stated_yield(yield_text)):
+    # Only a yield the reader kept as a label: one it read as servings ("8 servings") is not a yield too.
+    as_label = yield_text is not None and 'yield_label' in read_yield([yield_text])[0]
+    if 'yield_quantity' not in fields and as_label and (stated := _stated_yield(yield_text)):
         quantity, unit, trimmed = stated
         fields.pop('yield_label', None)  # it was this text, now read
         read.pop('yield_label', None)
@@ -445,11 +447,15 @@ def _yield(draft: dict[str, Any], reply: Transcription) -> None:
     if from_notes and 'yield_quantity' not in fields:
         return  # a line of the notes that reads as no yield is left as a note
     low = 'yield_text' in reply.unsure or 'servings_text' in reply.unsure
+    if from_notes:
+        low = low or 'notes' in reply.unsure or 'description' in reply.unsure
     for field, value in fields.items():
         draft[field] = value
         if field != 'servings_high':  # the pair shares servings_low's level
             draft['confidence'][field] = _LOW if low or read.get(field) == _LOW else _MEDIUM
-    if trimmed and not from_notes:
+    unread = as_label and 'yield_quantity' not in fields and fields.get('yield_label') != yield_text
+    if (trimmed or unread) and not from_notes:
+        # Text the reading left out, or a yield beside servings that could not be read: kept, never dropped.
         _add_note(draft, yield_text, low=low)
 
 

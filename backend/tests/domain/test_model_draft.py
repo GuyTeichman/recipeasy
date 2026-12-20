@@ -484,3 +484,22 @@ def test_an_assembly_line_naming_a_whole_recipe_is_offered_it_never_linked():
     assert all(line['sub_recipe_id'] is None and line['ingredient_id'] is None for line in offered['lines'])
     assert whole['confidence'] == {'quantity': 'medium', 'unit': 'medium', 'name': 'medium'}
     draft_schema.validate_draft(offered)
+
+
+def test_a_yield_read_as_servings_is_not_also_a_yield():
+    d = draft_of(yield_text='8 servings', servings_text=None)
+    assert (d['servings_low'], d['yield_quantity'], d['yield_unit'], d['yield_label']) == (8, None, None, None)
+
+
+def test_a_yield_line_from_notes_the_model_was_unsure_of_is_low():
+    for field in ('notes', 'description'):
+        d = draft_of(yield_text=None, servings_text=None, unsure=[field], **{field: 'Makes two 8" layers'})
+        assert (d['confidence']['yield_quantity'], d['confidence']['yield_unit']) == ('low', 'low')
+
+
+@pytest.mark.parametrize('yield_text', ['Makes 2-3 dozen cookies', 'Enough for one 9-inch tart'])
+def test_a_yield_left_unread_beside_servings_is_kept_in_the_notes(yield_text):
+    d = draft_of(yield_text=yield_text, servings_text='Serves 12')
+    assert (d['servings_low'], d['yield_quantity'], d['yield_label']) == (12, None, None)
+    assert d['notes'] == yield_text
+    assert d['confidence']['notes'] == 'medium'

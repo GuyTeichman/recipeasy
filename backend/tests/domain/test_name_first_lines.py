@@ -218,3 +218,22 @@ def test_a_prep_phrase_after_the_unit_keeps_the_whole_line_as_its_name():
         None,
     )
     assert parsed.confidence['quantity'] is MEDIUM  # no amount read: perhaps one was missed
+
+
+@pytest.mark.parametrize(
+    'text',
+    [
+        'Chocolate 70% (100g)',  # the percentage is the chocolate's: never moved out of the name
+        'Milk 2% 1 cup (240ml)',
+        'Whisk in 2 eggs (100g)',  # a step, not an ingredient
+        'Set aside 1 cup (240ml)',
+    ],
+)
+def test_a_percentage_or_a_step_is_never_read_from_a_metric_bracket(text):
+    parsed = parse_ingredient_line(text)
+    assert (parsed.quantity_text, parsed.quantity, parsed.unit) == (None, None, None)
+
+
+def test_a_separator_before_a_size_word_is_not_kept_in_the_name():
+    parsed = parse_ingredient_line('Eggs - Large 4')
+    assert (parsed.quantity, parsed.item_size, parsed.name) == (4.0, 'l', 'Eggs')

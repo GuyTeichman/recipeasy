@@ -444,7 +444,7 @@ class _Parser:
         number = leading_amount(tail)
         if size is None or number is None:
             return None
-        short = name[: size.start()].rstrip()
+        short = name[: size.start()].rstrip().rstrip(_NAME_SEPARATORS).rstrip()
         if not any(char.isalpha() for char in short):
             return None  # "Large 4": the size word is all the name there is
         moved = f'{tail[: number.end]} {size.group(1)}{tail[number.end :]}'
@@ -468,6 +468,11 @@ class _Parser:
             return None  # nothing before the bracket, or another bracket: which figure is the amount is a guess
         if name.split()[-1].casefold() in _TYING_WORDS:
             return None
+        if '%' in before:
+            return None  # "Chocolate 70% (100g)", "Milk 2% 1 cup": the percentage is the name's
+        folded = ' '.join(name.casefold().split())
+        if any(folded == verb or folded.startswith(f'{verb} ') for verb in _INSTRUCTION_VERBS):
+            return None  # a step: "Whisk in 2 eggs (100g)"
         amount = self._whole_amount(inner)
         if amount is None or amount.is_range or amount.quantity is None or not _is_metric(amount):
             return None
