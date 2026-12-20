@@ -393,3 +393,24 @@ Pour into a lined tin and chill until set.
 )
 def test_a_short_or_noisy_run_with_no_heading_is_no_block(text):
     assert text_draft(text).problem == NO_INGREDIENTS
+
+
+def test_a_nutrition_panel_ends_an_ingredient_block():
+    text = (
+        'Ingredients\n200 g dark chocolate\n150 g butter\n3 eggs\nNutrition per serving\nFat 12 g\nSugar 20 g\n'
+        'Instructions\nMelt the chocolate with the butter and beat in the eggs.'
+    )
+    lines = text_draft(text).draft['lines']
+    assert [line['text'] for line in lines] == ['200 g dark chocolate', '150 g butter', '3 eggs']
+
+
+@pytest.mark.parametrize(
+    'text',
+    [
+        '10 Best Cookies\n5 Easy Dinners\n3 Ways to Bake Bread',  # a sidebar: counts with no unit
+        'Fat 12 g\nSugar 20 g\nSodium 300 mg\nProtein 4 g',  # a nutrition panel with no heading
+        'Nutrition\nCalories 250 kcal\nCarbohydrates 30 g\nSugar 20 g\nFiber 2 g',
+    ],
+)
+def test_runs_that_only_look_like_ingredients_are_no_block_without_a_heading(text):
+    assert text_draft(text).problem == NO_INGREDIENTS

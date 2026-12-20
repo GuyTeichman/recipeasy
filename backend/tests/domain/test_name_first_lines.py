@@ -122,3 +122,15 @@ def test_a_name_with_a_digit_is_not_read_name_first():
     assert parsed.confidence['name'] is MEDIUM
     flavoured = parse_ingredient_line('Cocoa 70 2 tbsp')
     assert (flavoured.quantity_text, flavoured.unit) == (None, None)
+
+
+@pytest.mark.parametrize('text', ['Flour - 2 cups', 'Flour – 2 cups', 'Flour: 2 cups', 'Flour — 2 cups'])
+def test_a_separator_between_the_name_and_the_amount_is_not_the_names(text):
+    parsed = parse_ingredient_line(text)
+    assert (parsed.quantity_text, parsed.quantity, parsed.unit, parsed.name) == ('2 cups', 2.0, 'us_cup', 'Flour')
+
+
+@pytest.mark.parametrize('text', ['Add 1 cup', 'Reserve 1 cup', 'Stir 2 tbsp', 'Bake 1 hour'])
+def test_an_instruction_ending_in_an_amount_is_not_read_name_first(text):
+    parsed = parse_ingredient_line(text)
+    assert (parsed.quantity_text, parsed.quantity, parsed.unit) == (None, None, None)

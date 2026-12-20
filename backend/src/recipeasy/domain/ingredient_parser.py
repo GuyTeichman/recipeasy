@@ -214,6 +214,16 @@ _SPACED_SLASH = re.compile(r'\s*/')
 _OF = re.compile(r'(?:of|של)\s+', re.IGNORECASE)
 # A one-letter "C" for a unit, which after a name may be degrees Celsius ("Oven 180 C").
 _CAPITAL_C = re.compile(r'(?<![^\W\d_])C(?![^\W\d_])')
+# Between a name and the amount after it: "Flour - 2 cups", "Flour: 2 cups".
+_NAME_SEPARATORS = ' -–—:'
+# A verb alone before an amount is a step, not an ingredient: "Add 1 cup", "Reserve 1 cup".
+_INSTRUCTION_VERBS = frozenset(
+    {
+        *('add', 'reserve', 'use', 'mix', 'stir', 'pour', 'whisk', 'beat', 'fold', 'bake', 'heat', 'combine'),
+        *('measure', 'set aside', 'take', 'remove', 'transfer', 'sift', 'melt', 'keep', 'save', 'divide', 'cook'),
+        *('boil', 'simmer', 'chill', 'cool', 'freeze', 'drizzle', 'sprinkle', 'top', 'spread', 'whip'),
+    }
+)
 # Words that mark a line optional, alone in brackets or as a piece of the note: English and Hebrew.
 _OPTIONAL_WORDS = frozenset({'optional', 'לא חובה', 'אופציונלי', 'אופציונאלי', 'רשות'})
 # "X או Y": an alternative to the ingredient (#181), kept in the note.
@@ -363,9 +373,10 @@ class _Parser:
         start = next((index for index, char in enumerate(self.line) if char.isnumeric()), None)
         if start is None or start == 0 or not self.line[start - 1].isspace():
             return None
-        name, tail = self.line[:start].strip(), self.line[start:]
-        if not any(char.isalpha() for char in name) or name.endswith(':'):
-            return None
+        # A separator between the name and the amount ("Flour - 2 cups", "Flour: 2 cups") is neither's.
+        name, tail = self.line[:start].strip().rstrip(_NAME_SEPARATORS).rstrip(), self.line[start:]
+        if not any(char.isalpha() for char in name) or name.casefold() in _INSTRUCTION_VERBS:
+            return None  # no name, or a step ("Add 1 cup", "Reserve 1 cup")
         # The name after the amount, so the amount is read as at the start of a line; it must end inside the tail.
         lead = _Parser(f'{tail} {name}', self.customary)._lead()
         if lead is None or lead.quantity_text is None or lead.end > len(tail):
