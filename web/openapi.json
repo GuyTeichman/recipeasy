@@ -3058,7 +3058,7 @@
           "variants"
         ],
         "summary": "Delete Variant",
-        "description": "Delete a variant; 409 while a recipe line uses it, or another variant's patch switches to it.\n\nOne written by a newer Recipeasy can be deleted even while variants switch to it (they then need review),\nbut not while a recipe line uses it.",
+        "description": "Delete a variant with its photo; 409 while a recipe line uses it, or another variant's patch switches to it.\n\nOne written by a newer Recipeasy can be deleted even while variants switch to it (they then need review),\nbut not while a recipe line uses it.",
         "operationId": "delete_variant",
         "parameters": [
           {
@@ -3096,6 +3096,242 @@
           },
           "409": {
             "description": "Name taken, entity in use, a cycle, or a stored row this version cannot read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/recipes/{recipe_id}/variants/{variant_id}/photo": {
+      "put": {
+        "tags": [
+          "variants"
+        ],
+        "summary": "Put Variant Photo",
+        "description": "Upload or replace a variant's own photo, stored as a recipe photo is (upright, ≤ 2048 px, metadata stripped).\n\nWorks for a variant written by a newer Recipeasy too: its patch is not touched. Takes no expected revision: a\nvariant has none, and its photo is not the base's own data, so the base's revision stays. 413 if too large, 415\nif not a JPEG, PNG or WebP image.",
+        "operationId": "put_variant_photo",
+        "parameters": [
+          {
+            "name": "recipe_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Recipe Id"
+            }
+          },
+          {
+            "name": "variant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Variant Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_put_variant_photo"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VariantPhotoOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "More bytes or pixels than the limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Not a readable JPEG, PNG or WebP image",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "variants"
+        ],
+        "summary": "Get Variant Photo",
+        "description": "Download a variant's own photo; 404 if it has none (never its base's). Cached for good at its `photo_url`.",
+        "operationId": "get_variant_photo",
+        "parameters": [
+          {
+            "name": "recipe_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Recipe Id"
+            }
+          },
+          {
+            "name": "variant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Variant Id"
+            }
+          },
+          {
+            "name": "v",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The version the photo URL carries; only the current one may be cached for good",
+              "title": "V"
+            },
+            "description": "The version the photo URL carries; only the current one may be cached for good"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The photo",
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "variants"
+        ],
+        "summary": "Delete Variant Photo",
+        "description": "Remove a variant's own photo, so its view shows the base's again; 204 also when it had none.",
+        "operationId": "delete_variant_photo",
+        "parameters": [
+          {
+            "name": "recipe_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Recipe Id"
+            }
+          },
+          {
+            "name": "variant_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Variant Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No entity with that id",
             "content": {
               "application/json": {
                 "schema": {
@@ -5212,6 +5448,22 @@
           "file"
         ],
         "title": "Body_put_recipe_photo"
+      },
+      "Body_put_variant_photo": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "contentMediaType": "application/octet-stream",
+            "title": "File",
+            "description": "A JPEG, PNG or WebP image: at most 10 MiB, and 120 megapixels (JPEG) or 40 (PNG, WebP)"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_put_variant_photo"
       },
       "CategoryIn": {
         "properties": {
@@ -11033,7 +11285,7 @@
           "op"
         ],
         "title": "SetMeta",
-        "description": "Override the given metadata fields; one given as null clears it. Fields left out keep the base's value.\n\nServings are set as a pair: `servings_low` and `servings_high` both given (high null for one\nnumber, both null to clear), so a variant's range is never half its own and half its base's.\nNo photo yet: a variant photo comes later, with the variant owning its file (ADR-0003)."
+        "description": "Override the given metadata fields; one given as null clears it. Fields left out keep the base's value.\n\nServings are set as a pair: `servings_low` and `servings_high` both given (high null for one\nnumber, both null to clear), so a variant's range is never half its own and half its base's.\nNo photo: a variant's own photo is a column of its row, outside the patch (#176, ADR-0003)."
       },
       "ShareView": {
         "properties": {
@@ -13231,6 +13483,18 @@
             "title": "Operations",
             "description": "As stored: only the fields each operation was given"
           },
+          "photo_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Photo Url",
+            "description": "Where to GET the variant's own photo, null when it has none (its view then shows the base's); the query changes with each upload, so a cached copy is never shown for a new photo"
+          },
           "created_at": {
             "type": "string",
             "title": "Created At"
@@ -13247,11 +13511,33 @@
           "name",
           "status",
           "operations",
+          "photo_url",
           "created_at",
           "updated_at"
         ],
         "title": "VariantOut",
         "description": "A stored variant: a named patch on its base recipe."
+      },
+      "VariantPhotoOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "A lowercase uuid"
+          },
+          "photo_url": {
+            "type": "string",
+            "title": "Photo Url",
+            "description": "Where to GET the variant's own photo, null when it has none (its view then shows the base's); the query changes with each upload, so a cached copy is never shown for a new photo"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "photo_url"
+        ],
+        "title": "VariantPhotoOut",
+        "description": "A variant's own photo after an upload; this shape also serves a variant whose patch cannot be read."
       },
       "VariantRef": {
         "properties": {
@@ -13410,6 +13696,18 @@
             "title": "Unreadable Reason",
             "description": "Why its patch cannot be read; null when it can"
           },
+          "photo_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Photo Url",
+            "description": "Where to GET the variant's own photo, null when it has none (its view then shows the base's); the query changes with each upload, so a cached copy is never shown for a new photo"
+          },
           "created_at": {
             "type": "string",
             "title": "Created At"
@@ -13426,6 +13724,7 @@
           "status",
           "stale_operation_count",
           "unreadable_reason",
+          "photo_url",
           "created_at",
           "updated_at"
         ],
@@ -13715,6 +14014,11 @@
             "type": "array",
             "title": "Steps"
           },
+          "photo_is_base": {
+            "type": "boolean",
+            "title": "Photo Is Base",
+            "description": "Whether `photo_url` is the base's photo, the variant having none of its own; false without a photo"
+          },
           "variant": {
             "$ref": "#/components/schemas/VariantRef"
           },
@@ -13759,11 +14063,12 @@
           "flags",
           "lines",
           "steps",
+          "photo_is_base",
           "variant",
           "stale_operations"
         ],
         "title": "VariantView",
-        "description": "The variant resolved, shown as the recipe view shows a recipe; `id` and `title` are its base's."
+        "description": "The variant resolved, shown as the recipe view shows a recipe; `id` and `title` are its base's.\n\n`photo_url` is the variant's own photo, or its base's when it has none."
       }
     }
   }

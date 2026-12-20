@@ -386,7 +386,10 @@ class _Plan:
         }
         recipes.restore_recipes(conn, renamed, step_photo_created=photo_times)
         for variant, format_version, kept in self.variants:
-            variants.restore_variant(conn, variant, format_version=format_version, operations=kept)
+            photo = photo_names[variant.photo] if variant.photo is not None else None
+            variants.restore_variant(
+                conn, replace(variant, photo=photo), format_version=format_version, operations=kept
+            )
         recipes.restore_line_variants(conn, renamed)
         # The status is worked out from each patch against its base, as every save does, never read from the file.
         variant_review.recheck_variant_ids(conn, [variant.id for variant, _, _ in self.variants])
@@ -484,6 +487,7 @@ def _variant(
         id=doc.id,
         base_recipe_id=doc.base_recipe_id,
         name=doc.name,
+        photo=doc.photo,  # its name in the export; `write` points it at the file as stored
         created_at=doc.created_at,
         updated_at=doc.updated_at,
     )

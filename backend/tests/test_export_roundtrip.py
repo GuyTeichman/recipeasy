@@ -100,7 +100,7 @@ def test_the_export_holds_the_library_by_value(source):
         'variants',
         'files',
     ]
-    assert (doc['format'], doc['format_version'], doc['schema_version']) == ('recipeasy-export', 1, 21)
+    assert (doc['format'], doc['format_version'], doc['schema_version']) == ('recipeasy-export', 1, 22)
     assert doc['settings'] == {'kitniyot': 'off', 'kitchen_region': 'eu'}
 
     ingredients = {i['name']: i for i in doc['ingredients']}
@@ -179,12 +179,14 @@ def test_the_export_holds_the_library_by_value(source):
         variant['name'],
         variant['format_version'],
         variant['status'],
+        'photo' in variant,
     ) == (
         hazelnut['id'],
         cream['id'],
         'Hazelnut',
         1,
         'ok',
+        False,  # no photo of its own (#176), so left out: an export 0.1.0 can still read
     )
     assert variant['operations'] == [
         {

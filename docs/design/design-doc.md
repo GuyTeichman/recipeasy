@@ -56,7 +56,7 @@ Recipes are stored once as a base; variants are stored as patches; a separate re
 | Ingredient | Name, aliases, optional plural name (#124), density (g/ml) and its source, weight per item (per size, for every region or for one, each with its source), default item size, measured as (weigh, pour or count, #169), leavening, category, diet and allergen flags | Shared across recipes; the basis for conversion, display and derived tags. The default item size is the size a count with none takes; a leavening line is flagged when its recipe is scaled. A plural or alias another ingredient has as its name, alias or plural is refused, so matching never finds two |
 | Ingredient category | Name, parent | Small hierarchy, e.g. dairy > butter, nuts > walnut. Managed at `/categories-and-tags` (#174): a move under itself or a category inside it is refused, and a category still holding ingredients or subcategories is deleted only once they are moved to another category or to none, in the same transaction |
 | Step | Action text, inputs (ingredient lines and/or earlier steps, each with an optional portion), duration, temperature, up to 6 photos (each with an optional caption) | Inputs are optional; a plain-text step is valid. A portion says how much of an input the step uses ("½" of the filling, "½ cup" of the milk); none means the whole (#76). Photos belong to the step: they survive edits and reordering, and go when the step goes |
-| Variant | Base recipe, name, patch format version, list of patch operations, status (ok / needs review) | Never a copy of the base; name unique per base |
+| Variant | Base recipe, name, patch format version, list of patch operations, status (ok / needs review), photo | Never a copy of the base; name unique per base. Its photo of the finished dish is a file it owns, outside the patch (#176); without one, it shows its base's, marked as such. Deleting the variant deletes the file |
 | Tag | Name, kind (type, cuisine, occasion, other) | Manual tags attach to a recipe; a variant can add or remove them. Diet and allergen tags are derived, never stored as tags. A tag can be renamed or change kind (its id stays), merged into another (every recipe and patch use moves onto the kept tag), or deleted (it comes off every recipe, and its add/remove operations leave every patch), each in one transaction that rebuilds the resolved rows (#174) |
 | Resolved recipe | One row per base and per named variant: final ingredient list, derived tags, searchable text, times | Rebuilt on change; the only thing search reads. Derived data: never exported, rebuilt at start-up when built by another version, and by `recipeasy-rebuild` |
 | Import job | Source (URL or file), original artefact, extracted draft, status | Keeps the original for side-by-side review |
@@ -69,8 +69,8 @@ Not stored on the server, so no table: shopping lists (#66, the selection in the
 - Replace, add, remove, or rescale an ingredient line.
 - Switch which variant of a sub-recipe a line uses.
 - Edit, add, or remove a step. A step replaced or removed takes its photos with it.
-- Add or remove a manual tag; override time or complexity. A variant photo comes later, with the variant
-  owning its file (ADR-0003).
+- Add or remove a manual tag; override time or complexity. A variant's own photo is not an operation: it
+  is a column of the variant row, a file the variant owns (#176, ADR-0003).
 
 Patches target line and step ids, not positions, so reordering the base does not break them. The
 operations are stored as a JSON array with a patch format version (now 1); the exact format, its

@@ -368,7 +368,8 @@ def test_an_unused_file_is_refused(client, data_dir, export):
         doc['files'][extra] = {'sha256': '0' * 64, 'size': 1}
         return {extra: b'x'}
 
-    assert refused(client, data_dir, with_document(export, add)) == f'files.{extra}: no recipe or step uses this file'
+    message = refused(client, data_dir, with_document(export, add))
+    assert message == f'files.{extra}: no recipe, variant or step uses this file'
 
 
 def test_photos_written_before_a_late_refusal_are_deleted(client, data_dir, export, monkeypatch):
