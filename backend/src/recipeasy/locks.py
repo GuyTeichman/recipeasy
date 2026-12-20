@@ -12,6 +12,7 @@ than keeping a bad snapshot.
 """
 
 import logging
+import os
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -69,3 +70,51 @@ def _drain(*, raise_errors: bool = False) -> None:
             files_lock.release()
         if failed is not None and raise_errors:
             raise failed
+
+
+class LockHeldError(Exception):
+    """Another process (or another holder in this one) holds the lock file."""
+
+
+@contextmanager
+def exclusive_file(path: Path) -> Iterator[None]:
+    """Hold an OS lock on the file at `path` for the block, across processes; LockHeldError at once if it is held.
+
+    The OS lets go if the process dies, so a crash never leaves it held.
+    """
+    descriptor = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        try:
+            lock_file(descriptor)
+        except OSError as exc:
+            raise LockHeldError(str(path)) from exc
+        try:
+            yield
+        finally:
+            unlock_file(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+if os.name == 'nt':
+    import msvcrt
+
+    def lock_file(descriptor: int) -> None:
+        """Lock the file's first byte, failing at once if it is held."""
+        msvcrt.locking(descriptor, msvcrt.LK_NBLCK, 1)
+
+    def unlock_file(descriptor: int) -> None:
+        """Let go of the lock taken by `lock_file`."""
+        os.lseek(descriptor, 0, os.SEEK_SET)
+        msvcrt.locking(descriptor, msvcrt.LK_UNLCK, 1)
+
+else:
+    import fcntl
+
+    def lock_file(descriptor: int) -> None:
+        """Lock the whole file, failing at once if it is held."""
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    def unlock_file(descriptor: int) -> None:
+        """Let go of the lock taken by `lock_file`."""
+        fcntl.flock(descriptor, fcntl.LOCK_UN)

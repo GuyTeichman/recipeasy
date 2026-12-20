@@ -4180,7 +4180,7 @@
           "imports"
         ],
         "summary": "Extract Import",
-        "description": "Have the configured model read the import's original, and store what it read as the draft (#45).\n\nRuns only when asked, one at a time on this server, inside the request. What is sent is the original exactly:\na photo as stored (metadata already stripped), a PDF as uploaded, a page's readable text (never its markup), or\nthe typed text; nothing else. The model only transcribes; the draft is read from its reply by our own parser,\nmatcher and rules, every field at most medium. Several recipes in one original give one import each, sharing\nit (`extracted_from`). Model output that fails validation is kept as `draft_raw`. A failed call leaves the\nimport as it was. `replace` must be set to overwrite a draft (it then also discards the other imports an earlier\nextraction made from it that are still in review).",
+        "description": "Have the configured model read the import's original, and store what it read as the draft (#45).\n\nRuns only when asked, one at a time on this server, inside the request. What is sent is the original exactly: a\nphoto as stored (metadata already stripped), a PDF as uploaded (its own metadata included), a page's readable text\n(never its markup), or the typed text; nothing else. The model only transcribes; the draft is read from its reply by\nour own parser, matcher and rules, every field at most medium. Several recipes in one original give one import each,\nsharing it (`extracted_from`). Model output that fails validation is kept as `draft_raw`. A failed call leaves the\nimport as it was. `replace` must be set to overwrite a draft; a reading that finds recipes then also discards the\nother imports an earlier extraction made from it that are still in review, and skips recipes already saved from\nthem. A reading that finds none keeps the draft, and says why in `draft_problem`.",
         "operationId": "extract_import",
         "parameters": [
           {
@@ -4225,7 +4225,7 @@
             }
           },
           "409": {
-            "description": "`extraction_running`: another extraction is running; `has_draft`: the import has a draft and `replace` was not set; no code: the import is saved",
+            "description": "`extraction_running`: another extraction is running; `has_draft`: the import has a draft and `replace` was not set; `is_sibling`: it was found in another import, read that one again; `changed`: it was edited while the model read it, and the reading was not stored; no code: the import is saved, or holds a draft from a newer Recipeasy",
             "content": {
               "application/json": {
                 "schema": {
