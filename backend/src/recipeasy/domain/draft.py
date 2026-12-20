@@ -42,6 +42,11 @@ TEMPERATURE_UNITS = ('C', 'F')
 # The ingredient-line parser's parts, and `ingredient`: how sure the match to the catalogue is (#43).
 LINE_PARTS = ('quantity', 'unit', 'item_size', 'name', 'prep_note', 'optional', 'ingredient')
 MAX_CANDIDATES = 5
+# Recipes a line's name may be (#45): an existing recipe, or another import drafted from the same original. Offered
+# only, never linked: `sub_recipe_id` is set by the cook alone.
+MAX_OFFERS = 5
+# A variant's differences from its base, as the source writes them (#45).
+MAX_CHANGES = 100
 STEP_PARTS = ('text', 'duration_s', 'temperature', 'temperature_unit')
 # A step's suggested inputs (#46): at most this many a step, each naming at most this many lines to pick from.
 MAX_SUGGESTIONS = 100
@@ -235,6 +240,16 @@ _CANDIDATE = _object(
     }
 )
 
+
+def _offer(value: Any, loc: Loc) -> dict[str, Any]:
+    offer = _OFFER_FIELDS(value, loc)
+    if (offer['recipe_id'] is None) == (offer['import_id'] is None):
+        raise DraftError(loc, 'must name either a recipe or an import')
+    return offer
+
+
+_OFFER_FIELDS = _object({'recipe_id': _Field(_id), 'import_id': _Field(_id)})
+
 _LINE = _object(
     {
         'text': _Field(_text(MAX_LINE_LENGTH), _REQUIRED, nullable=False),
@@ -249,6 +264,7 @@ _LINE = _object(
         'candidates': _Field(_list(_CANDIDATE, MAX_CANDIDATES), list, nullable=False),
         'new_ingredient_name': _Field(_NAME),
         'sub_recipe_id': _Field(_id),
+        'recipe_offers': _Field(_list(_offer, MAX_OFFERS), list, nullable=False),
         'optional': _Field(_flag, False, nullable=False),
         'prep_note': _Field(_TEXT),
         'confidence': _Field(_confidence(LINE_PARTS), dict, nullable=False),
@@ -309,6 +325,9 @@ _DRAFT = _object(
     | {
         # The source's picture, as an address only: never fetched by the import (#41).
         'image_url': _Field(_http_url),
+        # A variant found beside its base in one original (#45): the import holding the base, and the differences.
+        'variant_of_import': _Field(_id),
+        'variant_changes': _Field(_list(_TEXT, MAX_CHANGES), list, nullable=False),
         'region_inferred': _Field(_flag, False, nullable=False),
         'region_clues': _Field(_list(_NAME, MAX_CLUES), list, nullable=False),
         'tags': _Field(_list(_TAG, MAX_TAGS), list, nullable=False),
