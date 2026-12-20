@@ -45,6 +45,7 @@ import {
   extractFailure,
   extractLabel,
   REPLACE_QUESTION,
+  REPLACE_TYPED_QUESTION,
   whereText,
 } from '../import-review/extract';
 import {
@@ -85,9 +86,30 @@ interface AliasUndo {
 /** /imports/:importId: the draft in the recipe form, beside the original; save it as a recipe or discard it. */
 export function ImportReviewPage() {
   const { importId = '' } = useParams();
-  const job = useGetImport(importId);
+  // While a model reads it elsewhere (another window, a batch run), look again every few seconds.
+  const job = useGetImport(importId, {
+    query: {
+      refetchInterval: (query) => (query.state.data?.extraction.state === 'running' ? 5000 : false),
+    },
+  });
   // One more each time a model reads the import: its review starts afresh from the new draft.
   const [readings, setReadings] = useState(0);
+  // The import on screen now: a reading that ends after the cook moved on must not reset another one.
+  const shown = useRef(importId);
+  useEffect(() => {
+    shown.current = importId;
+  }, [importId]);
+  const onRead = (id: string) => {
+    if (id === shown.current) setReadings((n) => n + 1);
+  };
+  // A reading elsewhere that ends brings a new draft: start the review afresh from it.
+  const runningState = job.data?.extraction.state;
+  const [wasRunning, setWasRunning] = useState(false);
+  if (runningState === 'running' && !wasRunning) setWasRunning(true);
+  if (runningState !== undefined && runningState !== 'running' && wasRunning) {
+    setWasRunning(false);
+    setReadings((n) => n + 1);
+  }
   const ingredients = useListIngredients();
   const units = useListUnits({ query: { staleTime: Infinity } });
   // Matches and candidates carry only an id; the catalogue names them, as it is now.
@@ -145,7 +167,7 @@ export function ImportReviewPage() {
       // Another import's review, or a new reading of this one, starts afresh.
       key={`${importId}:${readings}`}
       job={job.data}
-      onRead={() => setReadings((n) => n + 1)}
+      onRead={onRead}
       names={names}
       known={known}
       units={units.data ?? NO_UNITS}
@@ -163,7 +185,7 @@ function ImportReview({
   onRead,
 }: {
   job: ImportJobOut;
-  onRead: () => void;
+  onRead: (importId: string) => void;
   names: ReadonlyMap<string, string>;
   known: ReadonlyMap<string, { name: string; aliases: readonly string[] }>;
   units: readonly UnitOut[];
@@ -198,6 +220,8 @@ function ImportReview({
     return aliasOffer(imported, line.item, known.get(line.item.id));
   };
   const [dirty, setDirty] = useState(false);
+  const [reading, setReading] = useState(false);
+  const busy = reading || job.extraction.state === 'running';
   const [discarding, setDiscarding] = useState(false);
   const [discardError, setDiscardError] = useState<string | null>(null);
   const allowLeaving = useUnsavedChangesWarning(dirty);
@@ -390,7 +414,13 @@ function ImportReview({
         <Link to="/imports">All imports</Link>
       </p>
       <h1>Review the import</h1>
-      <ModelReading job={job} onRead={onRead} />
+      <ModelReading
+        job={job}
+        dirty={dirty}
+        reading={reading}
+        setReading={setReading}
+        onRead={onRead}
+      />
       <p aria-live="polite" className={amountsSummary ? 'save-notice' : undefined}>
         {amountsSummary}
       </p>
@@ -407,7 +437,8 @@ function ImportReview({
           Could not load the list of units: type units by hand, or reload to try again.
         </p>
       )}
-      <div className="import-review">
+      {/* Out of reach while a model reads it: what is typed then would be replaced. */}
+      <div className="import-review" inert={busy}>
         <Original job={job} image={image} />
         <div className="import-form">
           <RecipeForm
@@ -563,16 +594,26 @@ function focusInput(path: string) {
   target?.focus();
 }
 
-/** Other imports of the same original or page: flagged, never refused. */
 /** Have the configured model read the original (#45): which model, where it goes, what it may cost. */
-function ModelReading({ job, onRead }: { job: ImportJobOut; onRead: () => void }) {
+function ModelReading({
+  job,
+  dirty,
+  reading,
+  setReading,
+  onRead,
+}: {
+  job: ImportJobOut;
+  dirty: boolean;
+  reading: boolean;
+  setReading: (reading: boolean) => void;
+  onRead: (importId: string) => void;
+}) {
   const queryClient = useQueryClient();
   const { extraction } = job;
   const sibling = job.extracted_from !== null;
   const paid = extraction.state !== 'off' && extraction.local === false;
   // Worked out on the server from the original: nothing is sent to the model for it.
   const estimate = useEstimateExtraction(job.id, { query: { enabled: paid && !sibling } });
-  const [reading, setReading] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
   if (extraction.state === 'off') return null;
   if (sibling) {
@@ -584,23 +625,29 @@ function ModelReading({ job, onRead }: { job: ImportJobOut; onRead: () => void }
     );
   }
   const again = job.draft !== null || job.draft_raw !== null;
-  const busy = reading || extraction.state === 'running';
+  const elsewhere = extraction.state === 'running' && !reading;
   const read = async () => {
-    if (again && !window.confirm(REPLACE_QUESTION)) return;
+    const question = again ? REPLACE_QUESTION : dirty ? REPLACE_TYPED_QUESTION : null;
+    if (question !== null && !window.confirm(question)) return;
     setReading(true);
     setFailure(null);
+    const importKey = getGetImportQueryKey(job.id);
     try {
       const out = await extractImport(job.id, again ? { replace: true } : undefined);
-      queryClient.setQueryData(getGetImportQueryKey(job.id), out);
-      await Promise.all([
+      // A reload of the import already on its way must not put the old draft back.
+      await queryClient.cancelQueries({ queryKey: importKey });
+      queryClient.setQueryData(importKey, out);
+      onRead(job.id);
+      void Promise.all([
         queryClient.invalidateQueries({ queryKey: getListImportsQueryKey() }),
         queryClient.invalidateQueries({ queryKey: getEstimateExtractionQueryKey(job.id) }),
         queryClient.invalidateQueries({ queryKey: getGetModelUsageQueryKey() }),
       ]);
-      onRead();
     } catch (error) {
       setFailure(extractFailure(error));
       setReading(false);
+      // The server may know better than this page (a draft, a reading elsewhere): look again.
+      void queryClient.invalidateQueries({ queryKey: importKey });
     }
   };
   const cost = costText(estimate.data);
@@ -615,10 +662,16 @@ function ModelReading({ job, onRead }: { job: ImportJobOut; onRead: () => void }
           </>
         )}
       </p>
-      <button type="button" disabled={busy} onClick={() => void read()}>
+      <button type="button" disabled={reading || elsewhere} onClick={() => void read()}>
         {extractLabel(extraction, again)}
       </button>
-      {busy && <p role="status">Reading… this can take a minute or two.</p>}
+      <p role="status">
+        {reading
+          ? 'Reading… this can take a minute or two.'
+          : elsewhere
+            ? 'Being read in another window or a batch run…'
+            : ''}
+      </p>
       {failure && (
         <p role="alert" className="inline-error">
           {failure}
@@ -628,6 +681,7 @@ function ModelReading({ job, onRead }: { job: ImportJobOut; onRead: () => void }
   );
 }
 
+/** Other imports of the same original or page: flagged, never refused. */
 function Duplicates({ job }: { job: ImportJobOut }) {
   if (job.duplicates.length === 0) return null;
   return (

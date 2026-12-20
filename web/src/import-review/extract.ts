@@ -13,6 +13,18 @@ import { sentence } from '../recipe-form/draft';
 export const REPLACE_QUESTION =
   'Read the original again? The draft here, and any changes you made to it, will be replaced.';
 
+export const REPLACE_TYPED_QUESTION =
+  'Read the original? What you typed here will be replaced by what the model reads.';
+
+/** The refusals the server names, in the cook's words (the server's own name an import by its id). */
+const REFUSALS: Record<string, string> = {
+  has_draft: 'This import already has a draft: press Read again to replace it.',
+  changed:
+    'The import was changed while the model read it, so the reading was not kept. Try again.',
+  extraction_running: 'Another reading is running. Try again when it is done.',
+  is_sibling: 'This recipe was found in another import: read that one again.',
+};
+
 const UNREACHABLE = 'Could not read it: check that the server is running, then try again.';
 
 function modelName(extraction: Pick<ExtractionOut, 'local'>): string {
@@ -65,6 +77,8 @@ export function usageText(usage: ModelUsageOut): string {
 /** Why the reading failed, in the server's words when it gave any. */
 export function extractFailure(error: unknown): string {
   const info = (error as { info?: unknown } | null)?.info;
-  const detail = (info as { detail?: unknown } | null | undefined)?.detail;
+  const { code, detail } = (info ?? {}) as { code?: unknown; detail?: unknown };
+  const refusal = typeof code === 'string' ? REFUSALS[code] : undefined;
+  if (refusal !== undefined) return refusal;
   return typeof detail === 'string' && detail !== '' ? sentence(detail) : UNREACHABLE;
 }

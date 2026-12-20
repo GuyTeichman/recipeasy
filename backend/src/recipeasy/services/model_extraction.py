@@ -35,6 +35,7 @@ from recipeasy.domain.extractor import (
     ModelDocument,
     ModelReply,
     PaidExtractor,
+    cost_microusd,
 )
 from recipeasy.domain.html_text import page_text
 from recipeasy.domain.ingredient_matching import fold
@@ -160,19 +161,29 @@ def document_for(job: ImportJob, data_dir: Path) -> ModelDocument:
     return ModelDocument('text', 'text/plain', text=model_draft.wrap_text(draft_schema.clean_text(text)))
 
 
-def likely_usd(conn: sqlite3.Connection, data_dir: Path, job_id: str, extractor: Extractor) -> float | None:
+def likely_usd(
+    conn: sqlite3.Connection, data_dir: Path, job_id: str, extractor: Extractor, budget: model_budget.Budget
+) -> float | None:
     """What reading an import usually costs, worked out here from its original: nothing is sent, and a PDF is not
-    opened. None for a local model (free). NotFoundError if there is no such import, or its original is gone."""
+    opened. A long PDF counts each part it would go in, with its own prompt and reply. None for a local model (free).
+    NotFoundError if there is no such import, or its original is gone."""
     if extractor.local:
         return None
     paid: PaidExtractor = extractor  # type: ignore[assignment]
     document = document_for(imports_repo.get_job(conn, job_id), data_dir)
+    parts = 1
     if document.kind == 'text':
-        tokens = batch_import.PROMPT_TOKENS + math.ceil(len(document.text) / 2)  # a token is 2 characters or more
+        content = math.ceil(len(document.text) / 2)  # a token is 2 characters or more
+    elif document.kind == 'pdf':
+        pages = batch_import.estimate_pdf_pages(document.data)
+        content = pages * batch_import.PDF_PAGE_TOKENS
+        per_request = max(paid.max_pdf_pages, 2)
+        parts = max(1, math.ceil(content / budget.max_input_tokens), math.ceil((pages - 1) / (per_request - 1)))
     else:
-        tokens = batch_import.estimate_input_tokens(document.data)
-    pricing = model_budget.CallPricing(paid.price, paid.fallback_price)
-    return float(model_budget.usd(model_budget.likely_microusd(pricing, tokens)))
+        content = batch_import.PHOTO_TOKENS
+    tokens_in = parts * batch_import.PROMPT_TOKENS + content
+    tokens_out = parts * model_budget.TYPICAL_OUTPUT_TOKENS
+    return float(model_budget.usd(cost_microusd(paid.price, tokens_in, tokens_out)))
 
 
 @dataclass(frozen=True)

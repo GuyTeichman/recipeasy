@@ -216,6 +216,11 @@ def _urls(folder: dict) -> list[str]:
     return urls
 
 
+def estimate_pdf_pages(data: bytes) -> int:
+    """A PDF's pages, by a byte search for its page objects (never a parse), else one per started 100 KiB."""
+    return len(_PDF_PAGE.findall(data)) or max(1, math.ceil(len(data) / _PDF_BYTES_A_PAGE))
+
+
 def estimate_input_tokens(data: bytes) -> int:
     """A rough upper estimate of the model's input for a file, worked out locally; a PDF is never opened.
 
@@ -223,8 +228,7 @@ def estimate_input_tokens(data: bytes) -> int:
     compressed object streams don't show, so a PDF with none found is counted at one page per started 100 KiB.
     """
     if data.startswith(b'%PDF-'):
-        pages = len(_PDF_PAGE.findall(data)) or max(1, math.ceil(len(data) / _PDF_BYTES_A_PAGE))
-        return PROMPT_TOKENS + pages * PDF_PAGE_TOKENS
+        return PROMPT_TOKENS + estimate_pdf_pages(data) * PDF_PAGE_TOKENS
     return PROMPT_TOKENS + PHOTO_TOKENS
 
 

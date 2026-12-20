@@ -478,7 +478,7 @@ def estimate_extraction(request: Request, conn: Connection, data_dir: DataDir, j
     if extractor is None:
         raise CodedError(503, 'extraction_off', 'Model extraction is off: set RECIPEASY_EXTRACT_PROVIDER to turn it on')
     imports_repo.get_job(conn, job_id)  # 404 for no such import, whatever the model
-    likely = model_extraction.likely_usd(conn, data_dir, job_id, extractor)
+    likely = model_extraction.likely_usd(conn, data_dir, job_id, extractor, request.app.state.budget)
     if extractor.local:
         return ExtractionEstimate(likely_usd=None, month_spent_usd=None, monthly_cap_usd=None)
     budget = request.app.state.budget
