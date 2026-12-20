@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Literal
 
 from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -37,6 +38,9 @@ class Settings(BaseSettings):
     # Access control (#47): with this on, the server refuses to start while no account exists, and refuses every
     # request if the accounts vanish while it runs, so a lost users table fails closed instead of opening the app.
     require_login: bool = False
+    # Model extraction (#45): which model reads PDFs, photos, and pages or text no rule could read. `none`, the
+    # default, turns it off: imports work as without it, the cook filling the form in beside the original.
+    extract_provider: Literal['none'] = 'none'
 
     @field_validator('data_dir')
     @classmethod

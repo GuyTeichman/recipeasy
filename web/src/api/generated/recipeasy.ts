@@ -31,6 +31,7 @@ import type {
   CategoryIn,
   CategoryOut,
   CategoryReplace,
+  CodedMessage,
   CombinedShoppingListIn,
   CombinedShoppingListView,
   DeleteCategoryParams,
@@ -40,6 +41,7 @@ import type {
   DerivedTagGuideOut,
   Draft,
   ErrorMessage,
+  ExtractImportParams,
   GetRecipePhotoParams,
   GetScaledRecipeParams,
   GetShoppingListParams,
@@ -8350,6 +8352,123 @@ export const useCreateImportFromText = <
   TContext
 > => {
   return useMutation(getCreateImportFromTextMutationOptions(options), queryClient);
+};
+
+export const getExtractImportUrl = (jobId: string, params?: ExtractImportParams) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/imports/${jobId}/extract?${stringifiedParams}`
+    : `/api/imports/${jobId}/extract`;
+};
+
+/**
+ * Have the configured model read the import's original, and store what it read as the draft (#45).
+ *
+ * Runs only when asked, one at a time on this server, inside the request. What is sent is the original exactly:
+ * a photo as stored (metadata already stripped), a PDF as uploaded, a page's readable text (never its markup), or
+ * the typed text; nothing else. The model only transcribes; the draft is read from its reply by our own parser,
+ * matcher and rules, every field at most medium. Several recipes in one original give one import each, sharing
+ * it (`extracted_from`). Model output that fails validation is kept as `draft_raw`. A failed call leaves the
+ * import as it was. `replace` must be set to overwrite a draft (it then also discards the other imports an earlier
+ * extraction made from it that are still in review).
+ * @summary Extract Import
+ */
+export const extractImport = async (
+  jobId: string,
+  params?: ExtractImportParams,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ImportJobOut> => {
+  return apiFetch<ImportJobOut>(getExtractImportUrl(jobId, params), {
+    ...options,
+    method: 'POST',
+  });
+};
+
+export const getExtractImportMutationKey = () => ['extractImport'] as const;
+
+export const getExtractImportMutationOptions = <
+  TError = ErrorType<ErrorMessage | CodedMessage>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof extractImport>>,
+    TError,
+    ExtractImportMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof extractImport>>,
+  TError,
+  ExtractImportMutationVariables,
+  TContext
+> => {
+  const mutationKey = getExtractImportMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof extractImport>>,
+    ExtractImportMutationVariables
+  > = (props) => {
+    const { jobId, params } = props ?? {};
+
+    return extractImport(jobId, params, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ExtractImportMutationResult = NonNullable<Awaited<ReturnType<typeof extractImport>>>;
+
+export type ExtractImportMutationError = ErrorType<ErrorMessage | CodedMessage>;
+export type ExtractImportMutationVariables = { jobId: string; params?: ExtractImportParams };
+
+/**
+ * Have the configured model read the import's original, and store what it read as the draft (#45).
+ *
+ * Runs only when asked, one at a time on this server, inside the request. What is sent is the original exactly:
+ * a photo as stored (metadata already stripped), a PDF as uploaded, a page's readable text (never its markup), or
+ * the typed text; nothing else. The model only transcribes; the draft is read from its reply by our own parser,
+ * matcher and rules, every field at most medium. Several recipes in one original give one import each, sharing
+ * it (`extracted_from`). Model output that fails validation is kept as `draft_raw`. A failed call leaves the
+ * import as it was. `replace` must be set to overwrite a draft (it then also discards the other imports an earlier
+ * extraction made from it that are still in review).
+ * @summary Extract Import
+ */
+export const useExtractImport = <
+  TError = ErrorType<ErrorMessage | CodedMessage>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof extractImport>>,
+      TError,
+      ExtractImportMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof extractImport>>,
+  TError,
+  ExtractImportMutationVariables,
+  TContext
+> => {
+  return useMutation(getExtractImportMutationOptions(options), queryClient);
 };
 
 export const getListImportsUrl = () => {

@@ -26,6 +26,7 @@ from recipeasy.api import imports as imports_api
 from recipeasy.fetcher import fetch_page
 from recipeasy.main import create_app
 from recipeasy.repositories import imports as imports_repo
+from recipeasy.services import import_capture
 
 ABC_SHA256 = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'
 SUGAR = '62172916-e38a-4e56-a9a8-ed8184544131'  # seeded by 0003
@@ -431,6 +432,7 @@ def test_a_draft_round_trips_with_exactly_its_values(client):
         'candidates': [{'ingredient_id': FLOUR, 'score': 0.5}],
         'new_ingredient_name': 'Flour',
         'sub_recipe_id': None,
+        'recipe_offers': [],
         'optional': False,
         'prep_note': 'sifted',
         'confidence': {'unit': 'medium'},
@@ -717,7 +719,7 @@ def test_a_page_with_recipe_data_gets_its_draft(app, client):
     assert (job['draft_version'], job['draft_raw'], job['draft_problem']) == (1, None, None)
     no_line_part = {'item_size': None, 'ingredient_id': None, 'sub_recipe_id': None, 'optional': False}
     no_line_part |= {'prep_note': None, 'group_label': None, 'status': 'parsed'}
-    no_line_part |= {'candidates': [], 'new_ingredient_name': None}
+    no_line_part |= {'candidates': [], 'new_ingredient_name': None, 'recipe_offers': []}
     no_step_part = {'duration_s': None, 'temperature': None, 'temperature_unit': None, 'confidence': {}}
     no_step_part |= {'suggested_inputs': []}  # the step names no line (#46)
     assert job['draft'] == {
@@ -736,6 +738,8 @@ def test_a_page_with_recipe_data_gets_its_draft(app, client):
         'notes': None,
         'region': 'eu',  # grams and °C, and nothing against them
         'image_url': None,
+        'variant_of_import': None,
+        'variant_changes': [],
         'region_inferred': True,
         'region_clues': ['grams', '°C'],
         'tags': [],
@@ -763,7 +767,7 @@ def test_a_matched_draft_that_fails_validation_is_kept_unmatched(app, client, mo
             line['new_ingredient_name'] = 'x' * 201
         return draft
 
-    monkeypatch.setattr(imports_api.ingredient_matching, 'match_draft', breaks)
+    monkeypatch.setattr(import_capture.ingredient_matching, 'match_draft', breaks)
     app.state.fetch_page = fake_fetch(handler=recipe_site)
     job = client.post('/api/imports/url', json={'url': 'https://example.com/lemon-cake'}).json()
     assert job['draft_raw'] is None and job['draft_problem'] is None
@@ -817,7 +821,7 @@ def test_a_catalogue_that_cannot_be_read_keeps_the_draft_unmatched(app, client, 
     def fails(conn):
         raise sqlite3.OperationalError('database is locked')
 
-    monkeypatch.setattr(imports_api.catalogue_repo, 'catalogue_entries', fails)
+    monkeypatch.setattr(import_capture.catalogue_repo, 'catalogue_entries', fails)
     app.state.fetch_page = fake_fetch(handler=sponge_site)
     response = client.post('/api/imports/url', json={'url': 'https://example.com/sponge'})
     assert response.status_code == 201, response.text
@@ -831,7 +835,7 @@ def test_a_draft_whose_suggestions_fail_keeps_its_matches(app, client, monkeypat
     def fails(draft, catalogue):
         raise RuntimeError('boom')
 
-    monkeypatch.setattr(imports_api.step_inputs, 'suggest_step_inputs', fails)
+    monkeypatch.setattr(import_capture.step_inputs, 'suggest_step_inputs', fails)
     app.state.fetch_page = fake_fetch(handler=sponge_site)
     job = client.post('/api/imports/url', json={'url': 'https://example.com/sponge'}).json()
     assert job['draft']['lines'][1]['ingredient_id'] == EGG
@@ -874,7 +878,7 @@ def test_an_extractor_failure_keeps_the_job_with_the_reason(app, client, monkeyp
     def broken(*args, **kwargs):
         raise RuntimeError('a bug, not the page')
 
-    monkeypatch.setattr(imports_api.schema_org, 'page_draft', broken)
+    monkeypatch.setattr(import_capture.schema_org, 'page_draft', broken)
     response = client.post('/api/imports/url', json={'url': 'http://example.com/r'})
     assert response.status_code == 201
     job = response.json()
@@ -917,7 +921,7 @@ def test_a_draft_put_keeps_an_image_url_and_clears_the_problem(app, client):
 
 def test_every_import_route_runs_in_the_threadpool():
     routes = [route for route in imports_api.router.routes if isinstance(route, APIRoute)]
-    assert len(routes) == 10
+    assert len(routes) == 11
     for route in routes:
         assert not inspect.iscoroutinefunction(route.endpoint), route.name
 
