@@ -13,6 +13,7 @@ text. Nothing else: no other recipe, no catalogue, no setting. The reply is untr
 import logging
 import sqlite3
 import threading
+import traceback
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -120,10 +121,13 @@ def document_for(job: ImportJob, data_dir: Path) -> ModelDocument:
     if job.media_type.startswith('image/'):
         return ModelDocument('image', job.media_type, data=data)
     if job.media_type == 'text/plain':
-        return ModelDocument('text', 'text/plain', text=data.decode('utf-8', errors='replace'))
-    # A page: its title and body as plain text, with every tag, script and style removed.
-    text = page_text(schema_org.decode_page(data, job.charset))
-    return ModelDocument('text', 'text/plain', text=draft_schema.clean_text(text))
+        text = data.decode('utf-8', errors='replace')
+    else:
+        # A page: its title and body as plain text, with every tag, script and style removed.
+        text = page_text(schema_org.decode_page(data, job.charset))
+    # Cleaned like any draft string (control and direction characters out), then inside the delimiters every
+    # provider sends text in: wrapped here, once, so no provider can forget it.
+    return ModelDocument('text', 'text/plain', text=model_draft.wrap_text(draft_schema.clean_text(text)))
 
 
 @dataclass(frozen=True)
@@ -150,7 +154,9 @@ def read_reply(reply: ModelReply) -> ReadReply:
     except (model_draft.ModelReplyError, draft_schema.DraftError) as exc:
         return ReadReply('invalid_output', raw=reply.text, problem=UNREADABLE.format(exc))
     except Exception as exc:  # a bug in our reading: the reply, paid for, is still kept for the cook
-        log.exception('a model reply could not be read: %s', type(exc).__name__)
+        # The frames only, never the exception's message, which may quote the reply.
+        frames = ''.join(traceback.format_tb(exc.__traceback__))
+        log.error('a model reply could not be read: %s\n%s', type(exc).__name__, frames)
         return ReadReply('invalid_output', raw=reply.text, problem=UNREADABLE_BUG)
     if not drafts:
         return ReadReply('no_recipe', problem=NO_RECIPE)

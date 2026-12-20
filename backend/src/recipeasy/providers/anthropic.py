@@ -1,8 +1,9 @@
 """The cloud provider (#45): Claude, through Anthropic's official SDK, reading one document under a fixed prompt.
 
 What is sent is the document and nothing else: a photo as an image block, a PDF as a document block (it is never
-opened here), or text inside `<document>` delimiters; with `model_draft.SYSTEM_PROMPT` as the system prompt and
-`model_draft.OUTPUT_SCHEMA` as the required output format (structured outputs). No tools of any kind. The SDK's HTTP
+opened here), or text as `document_for` cleaned and wrapped it in `<document>` delimiters; with
+`model_draft.SYSTEM_PROMPT` as the system prompt and `model_draft.OUTPUT_SCHEMA` as the required output format
+(structured outputs). No tools of any kind. The SDK's HTTP
 client is injected, so tests drive this over a mock transport and never reach the network.
 
 Thinking is adaptive (Claude Opus 5.5 cannot turn it off) at low effort: transcription needs little reasoning. A
@@ -127,7 +128,7 @@ class AnthropicExtractor:
 
     def _messages(self, document: ModelDocument) -> list[dict[str, Any]]:
         if document.kind == 'text':
-            block = {'type': 'text', 'text': model_draft.wrap_text(document.text)}
+            block = {'type': 'text', 'text': document.text}  # cleaned and wrapped by document_for
         else:
             source = {
                 'type': 'base64',

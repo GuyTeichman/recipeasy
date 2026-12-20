@@ -179,14 +179,14 @@ def test_the_export_holds_the_library_by_value(source):
         variant['name'],
         variant['format_version'],
         variant['status'],
-        variant['photo'],
+        'photo' in variant,
     ) == (
         hazelnut['id'],
         cream['id'],
         'Hazelnut',
         1,
         'ok',
-        None,  # no photo of its own (#176): it shows the buttercream's
+        False,  # no photo of its own (#176), so left out: an export 0.1.0 can still read
     )
     assert variant['operations'] == [
         {
