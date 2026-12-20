@@ -624,6 +624,15 @@ function ModelReading({
       </p>
     );
   }
+  if (extraction.local && job.media_type === 'application/pdf') {
+    // The server would refuse it unsent (providers/ollama.py): say so rather than offer a button that fails.
+    return (
+      <p className="model-reading">
+        The local model reads photos and text, not PDFs. Read a PDF with Claude, or import a photo
+        of each page.
+      </p>
+    );
+  }
   const again = job.draft !== null || job.draft_raw !== null;
   const elsewhere = extraction.state === 'running' && !reading;
   const read = async () => {
