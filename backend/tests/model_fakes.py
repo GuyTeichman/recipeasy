@@ -72,7 +72,10 @@ class FakeExtractor:
         self.counted.append(document)
         if self.tokens_per_page is None or document.kind != 'pdf':
             return self.input_tokens
-        pages = len(PdfReader(io.BytesIO(document.data)).pages)
+        reader = PdfReader(io.BytesIO(document.data))
+        if reader.is_encrypted:
+            raise ExtractionFailedError('failed', 'The model refused the request (HTTP 400): encrypted')
+        pages = len(reader.pages)
         if self.count_page_limit is not None and pages > self.count_page_limit:
             raise ExtractionFailedError('failed', f'The model refused the request (HTTP 400): {pages} pages')
         return pages * self.tokens_per_page

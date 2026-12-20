@@ -763,7 +763,8 @@ def test_a_pdf_over_the_input_limit_goes_in_parts_sharing_a_page_and_its_recipes
     caps(app, max_input=500)
     extractor.tokens_per_page = 100
     longer = CARD | {'steps': [*CARD['steps'], 'Cool in the tin.']}
-    extractor.replies = [ok(card()), ok(recipes(VANILLA, CHOCOLATE, longer))]  # CHOCOLATE: a variant of 0
+    # The honey cake runs across page 5: last in part 1, first in part 2.
+    extractor.replies = [ok(card()), ok(recipes(longer, VANILLA, CHOCOLATE | {'variant_of': 1}))]
     job = upload(client, long_pdf(9), 'book.pdf', 'application/pdf')
     out = client.post(f'/api/imports/{job["id"]}/extract')
     assert out.status_code == 200, out.text
@@ -836,7 +837,7 @@ def test_a_part_that_fails_after_another_was_read_keeps_what_was_read_and_says_w
     assert out.status_code == 200
     assert out.json()['draft']['title'] == 'Invented honey cake'
     assert out.json()['draft_problem'] == (
-        'Pages 5–9 were not read: The model could not be reached; try again. Read the import again to try them.'
+        'Pages 5–9 were not read: The model could not be reached; try again. Reading the import again reads all of it.'
     )
     assert [(row['outcome'], row['cost_microusd']) for row in ledger(data_dir)] == [('ok', 80_500), ('error', 80_500)]
 
@@ -891,3 +892,103 @@ def test_a_pdf_that_counts_but_cannot_be_split_is_refused_unsent(app, client, ex
     assert response.status_code == 422
     assert response.json()['detail'].endswith('the PDF took too long to read, so it could not be sent in parts')
     assert extractor.sent == [] and ledger(data_dir) == []
+
+
+# ---- review of #214 ----
+
+
+def honey(title='Invented honey cake', **changes):
+    return CARD | {'title': title} | changes
+
+
+def test_only_a_recipe_across_the_shared_page_is_joined_others_of_the_same_name_are_kept(app, client, extractor):
+    # Part 1 ends with the sauce on page 5, part 2 begins with it: one recipe. A second "Invented sauce" later in
+    # part 2 is another recipe, and is kept.
+    caps(app, max_input=500)
+    extractor.tokens_per_page = 100
+    sauce = honey('Invented sauce')
+    later = honey('Invented sauce', steps=['Another sauce entirely.'])
+    extractor.replies = [ok(recipes(honey('Invented scones'), sauce)), ok(recipes(sauce, honey('Rye'), later))]
+    job = upload(client, long_pdf(9), 'book.pdf', 'application/pdf')
+    assert client.post(f'/api/imports/{job["id"]}/extract').status_code == 200
+    assert titles(client, job['id']) == ['Invented sauce', 'Invented sauce', 'Invented scones', 'Rye']
+
+
+def test_joined_parts_never_make_a_variant_of_a_variant(app, client, extractor):
+    # Part 1: A is a variant of B. Part 2: B is a variant of A, and the fuller copy of each is kept.
+    caps(app, max_input=500)
+    extractor.tokens_per_page = 100
+    a = honey('Invented A', kind='variant', variant_of=2, changes=['less sugar'])
+    b = honey('Invented B')
+    b2 = honey('Invented B', kind='variant', variant_of=1, changes=['more sugar'], steps=[*CARD['steps'], 'More.'])
+    a2 = honey('Invented A')
+    extractor.replies = [ok(recipes(honey('Invented first'), a, b)), ok(recipes(b2, a2))]
+    job = upload(client, long_pdf(9), 'book.pdf', 'application/pdf')
+    assert client.post(f'/api/imports/{job["id"]}/extract').status_code == 200
+    jobs = [client.get(f'/api/imports/{i["id"]}').json() for i in client.get('/api/imports').json()]
+    bases = {j['draft']['title']: j['draft']['variant_of_import'] for j in jobs}
+    ids = {j['id']: j['draft']['title'] for j in jobs}
+    for title, base in bases.items():
+        if base is not None:
+            assert bases[ids[base]] is None, f'{title} is a variant of a variant'
+
+
+def test_halving_never_counts_or_sends_a_page_twice_more_than_the_shared_edges(app, client, extractor):
+    # 4 pages at 100, 100 a request: [1-2] [2-3] [3-4] are each over; halves (2,2) and (3,3) are made twice.
+    caps(app, max_input=100)
+    extractor.tokens_per_page = 100
+    extractor.replies = [ok(card()) for _ in range(4)]
+    job = upload(client, long_pdf(4), 'book.pdf', 'application/pdf')
+    assert client.post(f'/api/imports/{job["id"]}/extract').status_code == 200
+    assert pages_sent(extractor) == [[1], [2], [3], [4]]
+    assert len(extractor.counted) == 1 + 3 + 4  # whole, the 3 parts, the 4 single pages
+
+
+def test_a_pdf_needing_too_many_parts_is_refused_before_any_is_sent(app, client, extractor, monkeypatch):
+    from recipeasy.services import model_extraction
+
+    monkeypatch.setattr(model_extraction, 'MAX_PARTS', 3)
+    caps(app, max_input=100)
+    extractor.tokens_per_page = 100
+    job = upload(client, long_pdf(9), 'book.pdf', 'application/pdf')
+    response = client.post(f'/api/imports/{job["id"]}/extract')
+    assert response.status_code == 422 and response.json()['code'] == 'over_import_cap'
+    assert 'more than 3 parts' in response.json()['detail']
+    assert extractor.sent == []
+
+
+def test_halving_stops_once_the_parts_could_not_fit_the_import_cap(app, client, extractor):
+    # 9 pages at 100 tokens, 100 a request; $0.10 a import fits one part's worst case (80 100), not two.
+    caps(app, per_import='0.10', max_input=100)
+    extractor.tokens_per_page = 100
+    job = upload(client, long_pdf(9), 'book.pdf', 'application/pdf')
+    response = client.post(f'/api/imports/{job["id"]}/extract')
+    assert response.status_code == 422 and response.json()['code'] == 'over_import_cap'
+    assert len(extractor.counted) == 1 + 8  # the whole, then the first 8 parts: no halving
+    assert extractor.sent == []
+
+
+def test_when_no_part_finds_a_recipe_raw_output_is_kept_with_its_pages(app, client, extractor):
+    caps(app, max_input=500)
+    extractor.tokens_per_page = 100
+    extractor.replies = [ok(NO_RECIPE), ok('{"recipes": [{"title": "half')]
+    job = upload(client, long_pdf(9), 'book.pdf', 'application/pdf')
+    out = client.post(f'/api/imports/{job["id"]}/extract').json()
+    assert out['draft_raw'] == '{"recipes": [{"title": "half'
+    assert out['draft_problem'].startswith('Pages 1–5: The model found no recipe in this file. ')
+    assert 'Pages 5–9: The model output could not be read' in out['draft_problem']
+
+
+def test_an_encrypted_pdf_the_api_would_not_count_says_it_is_encrypted(client, extractor):
+    writer = PdfWriter()
+    for _ in range(3):
+        writer.add_blank_page(width=100, height=100)
+    writer.encrypt('invented')
+    out = io.BytesIO()
+    writer.write(out)
+    extractor.tokens_per_page = 10
+    extractor.count_page_limit = 0
+    job = upload(client, out.getvalue(), 'locked.pdf', 'application/pdf')
+    response = client.post(f'/api/imports/{job["id"]}/extract')
+    assert response.status_code == 422 and response.json()['code'] == 'document_refused'
+    assert 'encrypted' in response.json()['detail']
