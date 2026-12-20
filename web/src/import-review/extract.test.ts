@@ -107,3 +107,21 @@ describe('extractFailure', () => {
     );
   });
 });
+
+describe('extractFailure, by code', () => {
+  it('words each refusal the server names for the cook, never with an id', () => {
+    const answer = (code: string) => failure(409, { code, detail: 'import 3f2a: internal words' });
+    expect(extractFailure(answer('has_draft'))).toBe(
+      'This import already has a draft: press Read again to replace it.',
+    );
+    expect(extractFailure(answer('changed'))).toBe(
+      'The import was changed while the model read it, so the reading was not kept. Try again.',
+    );
+    expect(extractFailure(answer('extraction_running'))).toBe(
+      'Another reading is running. Try again when it is done.',
+    );
+    expect(extractFailure(answer('is_sibling'))).toBe(
+      'This recipe was found in another import: read that one again.',
+    );
+  });
+});
