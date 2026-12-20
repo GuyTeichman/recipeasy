@@ -24,7 +24,7 @@ from recipeasy.offsite import Offsite
 from recipeasy.repositories import imports as imports_repo
 from recipeasy.repositories import recipes as recipes_repo
 from recipeasy.repositories import resolved, users
-from recipeasy.services import export
+from recipeasy.services import export, model_extraction
 
 log = logging.getLogger(__name__)
 
@@ -89,6 +89,9 @@ def create_app(data_dir: Path | None = None, *, schedule_backups: bool = True) -
     app.state.fetch_page = fetcher.fetch_page
     # URL imports that may fetch at once; one past it is refused (429) rather than left waiting on a thread.
     app.state.url_imports = threading.BoundedSemaphore(imports_api.MAX_URL_IMPORTS)
+    # Model extraction (#45): the configured provider (None when off), and the one extraction allowed at a time.
+    app.state.extractor = model_extraction.build_extractor(settings)
+    app.state.extraction = model_extraction.ExtractionSlot()
     app.state.backup = BackupService(
         data_dir,
         settings.backup_dir,

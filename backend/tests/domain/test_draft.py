@@ -25,6 +25,8 @@ def test_an_empty_document_is_the_empty_draft_with_every_field():
         'notes': None,
         'region': None,
         'image_url': None,
+        'variant_of_import': None,
+        'variant_changes': [],
         'region_inferred': False,
         'region_clues': [],
         'tags': [],
@@ -81,6 +83,7 @@ def test_a_line_and_a_step_keep_their_values_and_gain_their_defaults():
             'candidates': [],
             'new_ingredient_name': None,
             'sub_recipe_id': None,
+            'recipe_offers': [],
             'optional': False,
             'prep_note': 'sifted',
             'confidence': {'unit': 'medium'},
@@ -301,3 +304,42 @@ def test_a_number_too_large_for_a_float_is_a_problem_not_a_crash(field):
 def test_a_lone_surrogate_is_removed_from_draft_text():
     assert clean_text('a\ud800b\udfffc') == 'abc'
     assert validate_draft({'title': 'Scones\ud83d'})['title'] == 'Scones'
+
+
+IMPORT = '3f1c2b9e-8d4a-4c3b-9e2f-1a2b3c4d5e6f'
+
+
+def test_a_line_may_offer_recipes_its_name_could_be_never_linking_one():
+    line = {'text': '1 vanilla sponge', 'recipe_offers': [{'recipe_id': SUGAR}, {'import_id': IMPORT}]}
+    read = validate_draft({'lines': [line]})['lines'][0]
+    assert read['recipe_offers'] == [{'recipe_id': SUGAR, 'import_id': None}, {'recipe_id': None, 'import_id': IMPORT}]
+    assert read['sub_recipe_id'] is None
+
+
+@pytest.mark.parametrize(
+    ('offer', 'problem'),
+    [
+        ({}, 'lines.0.recipe_offers.0: must name either a recipe or an import'),
+        ({'recipe_id': SUGAR, 'import_id': IMPORT}, 'lines.0.recipe_offers.0: must name either a recipe or an import'),
+        ({'recipe_id': 'Pound cake'}, 'lines.0.recipe_offers.0.recipe_id: must be an id'),
+        ({'recipe_id': SUGAR, 'title': 'x'}, 'lines.0.recipe_offers.0.title: is not a field'),
+    ],
+)
+def test_a_malformed_offer_is_refused(offer, problem):
+    with pytest.raises(DraftError) as raised:
+        validate_draft({'lines': [{'text': 'x', 'recipe_offers': [offer]}]})
+    assert str(raised.value) == problem
+
+
+def test_at_most_five_offers_a_line():
+    offers = [{'recipe_id': SUGAR}] * 6
+    with pytest.raises(DraftError, match='recipe_offers: must hold at most 5 items'):
+        validate_draft({'lines': [{'text': 'x', 'recipe_offers': offers}]})
+
+
+def test_a_variant_names_the_import_of_its_base_and_its_changes():
+    draft = validate_draft({'variant_of_import': IMPORT, 'variant_changes': ['Use cocoa for 30 g of the flour.']})
+    assert draft['variant_of_import'] == IMPORT
+    assert draft['variant_changes'] == ['Use cocoa for 30 g of the flour.']
+    with pytest.raises(DraftError, match='variant_of_import: must be an id'):
+        validate_draft({'variant_of_import': 'the vanilla one'})

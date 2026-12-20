@@ -53,6 +53,7 @@ def line(text, quantity_text=None, quantity=None, unit=None, name=None, *, group
         'candidates': [],
         'new_ingredient_name': None,
         'sub_recipe_id': None,
+        'recipe_offers': [],
         'optional': optional,
         'prep_note': prep_note,
         'confidence': confidence or {},

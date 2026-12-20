@@ -67,6 +67,10 @@ class ImportJob:
     created_at: str
     updated_at: str
     duplicates: tuple[Duplicate, ...]
+    # The job this one was extracted from, when a model found several recipes in one original (#45): both share it.
+    extracted_from: str | None = None
+    # What the last model extraction left (#45): ok, invalid_output, no_recipe, refused or truncated; None if none ran.
+    model_outcome: str | None = None
 
 
 @dataclass(frozen=True)
@@ -92,16 +96,42 @@ def create_job(
     source_url: str | None = None,
     final_url: str | None = None,
     original_name: str | None = None,
+    extracted_from: str | None = None,
 ) -> str:
     """Store a new job in review, with no draft yet, for an original already written; return its id."""
     job_id = str(uuid.uuid4())
     conn.execute(
         'INSERT INTO import_job (id, source_kind, source_url, final_url, original_name, original_path, media_type, '
-        'charset, size_bytes, sha256) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        'charset, size_bytes, sha256, extracted_from) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         (job_id, source_kind, source_url, final_url, original_name, original_path, media_type, charset, size_bytes,
-         sha256),
+         sha256, extracted_from),
     )  # fmt: skip
     return job_id
+
+
+def create_sibling(conn: sqlite3.Connection, job_id: str) -> str:
+    """Store a new job in review for another recipe found in a job's original, sharing its file; return its id."""
+    with db.transaction(conn):
+        row = _in_review(conn, job_id)
+        return create_job(
+            conn,
+            source_kind=row['source_kind'],
+            original_path=row['original_path'],
+            media_type=row['media_type'],
+            size_bytes=row['size_bytes'],
+            sha256=row['sha256'],
+            charset=row['charset'],
+            source_url=row['source_url'],
+            final_url=row['final_url'],
+            original_name=row['original_name'],
+            extracted_from=job_id,
+        )
+
+
+def discard_siblings_in_review(conn: sqlite3.Connection, job_id: str) -> int:
+    """Delete the jobs still in review that were extracted from `job_id`; return how many. Their file is its file."""
+    with db.transaction(conn):
+        return conn.execute("DELETE FROM import_job WHERE extracted_from = ? AND status = 'review'", (job_id,)).rowcount
 
 
 def get_job(conn: sqlite3.Connection, job_id: str) -> ImportJob:
@@ -111,8 +141,9 @@ def get_job(conn: sqlite3.Connection, job_id: str) -> ImportJob:
         draft_version, draft, raw, problem = _read_draft(conn, row)
         duplicates = conn.execute(
             'SELECT id, status, recipe_id FROM import_job '
-            'WHERE id != ? AND (sha256 = ? OR (final_url IS NOT NULL AND final_url = ?)) ORDER BY created_at, rowid',
-            (job_id, row['sha256'], row['final_url']),
+            'WHERE id != ? AND original_path != ? AND (sha256 = ? OR (final_url IS NOT NULL AND final_url = ?)) '
+            'ORDER BY created_at, rowid',
+            (job_id, row['original_path'], row['sha256'], row['final_url']),
         ).fetchall()
     return ImportJob(
         id=row['id'],
@@ -134,6 +165,8 @@ def get_job(conn: sqlite3.Connection, job_id: str) -> ImportJob:
         created_at=row['created_at'],
         updated_at=row['updated_at'],
         duplicates=tuple(Duplicate(d['id'], d['status'], d['recipe_id']) for d in duplicates),
+        extracted_from=row['extracted_from'],
+        model_outcome=row['model_outcome'],
     )
 
 
@@ -143,7 +176,8 @@ def list_jobs(conn: sqlite3.Connection) -> list[JobSummary]:
         'SELECT id, source_kind, original_name, source_url, final_url, created_at, '
         "CASE WHEN draft_version = ? THEN json_extract(draft, '$.title') END AS draft_title, "
         # The same test as get_job's list of duplicates, counted per job (sha256 is indexed).
-        '(SELECT count(*) FROM import_job AS other WHERE other.id != job.id AND (other.sha256 = job.sha256 '
+        '(SELECT count(*) FROM import_job AS other WHERE other.id != job.id '
+        'AND other.original_path != job.original_path AND (other.sha256 = job.sha256 '
         'OR (job.final_url IS NOT NULL AND other.final_url = job.final_url))) AS duplicates '
         "FROM import_job AS job WHERE status = 'review' ORDER BY created_at DESC, rowid DESC",
         (DRAFT_VERSION,),
@@ -205,6 +239,27 @@ def attach_extraction(conn: sqlite3.Connection, job_id: str, output: Any) -> Non
         _set_draft(conn, job_id, *values)
 
 
+def attach_raw(conn: sqlite3.Connection, job_id: str, raw: str, problem: str) -> None:
+    """Keep output that could not be read as a draft as raw text, with why, for the cook to fix by hand."""
+    values = (None, None, clean_text(raw)[:MAX_DRAFT_CHARS], clean_text(problem)[:MAX_PROBLEM_CHARS])
+    with db.transaction(conn):
+        _in_review(conn, job_id)
+        _set_draft(conn, job_id, *values)
+
+
+def record_model_outcome(conn: sqlite3.Connection, job_id: str, outcome: str) -> None:
+    """Note that a model has read the job, and what that left (#45), so it is never sent twice by accident."""
+    conn.execute(
+        f'UPDATE import_job SET model_outcome = ?, model_extracted_at = {_NOW}, updated_at = {_NOW} WHERE id = ?',
+        (outcome, job_id),
+    )
+
+
+def recipe_titles(conn: sqlite3.Connection) -> list[tuple[str, str]]:
+    """Every recipe's (id, title), for offering recipes a draft's lines may name (#45)."""
+    return [(row[0], row[1]) for row in conn.execute('SELECT id, title FROM recipe ORDER BY title, id')]
+
+
 def attach_problem(conn: sqlite3.Connection, job_id: str, problem: str) -> None:
     """Record that an extractor found nothing to draft, and why: the job keeps no draft, for the cook to fill in."""
     with db.transaction(conn):
@@ -241,15 +296,17 @@ def _mark_saved(conn: sqlite3.Connection, job_id: str, recipe_id: str) -> None:
         raise ConflictError(f'import {job_id} has already been saved')
 
 
-def discard_job(conn: sqlite3.Connection, job_id: str) -> str:
-    """Delete a job in review; return its original's stored path, for the caller to delete once this has committed.
+def discard_job(conn: sqlite3.Connection, job_id: str) -> str | None:
+    """Delete a job in review; return its original's stored path for the caller to delete once this has committed,
+    or None while another job drafted from the same original still refers to it.
 
     ConflictError for a saved job: its original goes with its recipe.
     """
     with db.transaction(conn):
         row = _in_review(conn, job_id)
         conn.execute("DELETE FROM import_job WHERE id = ? AND status = 'review'", (job_id,))
-        return row['original_path']
+        shared = conn.execute('SELECT 1 FROM import_job WHERE original_path = ?', (row['original_path'],)).fetchone()
+        return None if shared else row['original_path']
 
 
 def _row(conn: sqlite3.Connection, job_id: str) -> sqlite3.Row:
