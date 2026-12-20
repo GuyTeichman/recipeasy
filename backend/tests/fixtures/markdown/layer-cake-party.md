@@ -7,8 +7,6 @@ A variant of [Layer cake](layer-cake-{layer}.md).
 - Change 3 (change a line): the line it refers to is no longer in the recipe.
 - Change 4 (add a step): the step it refers to is no longer in the recipe.
 
-![Layer cake](../photos/{photo})
-
 - Makes: 1 cake
 - Serves: 12–16
 - Tags: Cake

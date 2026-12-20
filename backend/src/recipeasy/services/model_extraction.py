@@ -5,8 +5,9 @@ fills the job with the first and gives each further one a sibling job sharing th
 (`extracted_from`); a variant names its base's job, and a line naming another recipe is offered it, never linked.
 
 What is sent is exactly the job's original, or its text: a photo as stored (re-encoded, its metadata already
-stripped), a PDF as uploaded, a page's readable text (never its markup), or the typed text. Nothing else: no other
-recipe, no catalogue, no setting. The reply is untrusted until `model_draft.parse_reply` has checked it.
+stripped), a PDF as uploaded (its own metadata included), a page's readable text (never its markup), or the typed
+text. Nothing else: no other recipe, no catalogue, no setting. The reply is untrusted until
+`model_draft.parse_reply` has checked it.
 """
 
 import logging
@@ -18,13 +19,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from recipeasy import db, imports
+from recipeasy import db, imports, locks
 from recipeasy.config import Settings
 from recipeasy.domain import draft as draft_schema
 from recipeasy.domain import model_draft, schema_org
-from recipeasy.domain.errors import ConflictError, NotFoundError
+from recipeasy.domain.errors import ConflictError, NotFoundError, UnreadableError
 from recipeasy.domain.extractor import Extractor, ModelDocument, ModelReply
 from recipeasy.domain.html_text import page_text
+from recipeasy.domain.ingredient_matching import fold
 from recipeasy.domain.model_draft import RecipeName
 from recipeasy.repositories import imports as imports_repo
 from recipeasy.repositories.imports import ImportJob
@@ -38,6 +40,7 @@ NO_RECIPE = 'The model found no recipe in this file'
 REFUSED = 'The model declined this file'
 TRUNCATED = 'The recipe was too long for one extraction; fill in the rest by hand'
 UNREADABLE = 'The model output could not be read: {}'
+UNREADABLE_BUG = 'The model output could not be read'
 
 
 class ExtractionRunningError(ConflictError):
@@ -46,6 +49,14 @@ class ExtractionRunningError(ConflictError):
 
 class HasDraftError(ConflictError):
     """The job already has a draft (or raw output) and replacing it was not asked for."""
+
+
+class SiblingError(ConflictError):
+    """The job was found in another job's original: that one is read again, never the sibling alone."""
+
+
+class ChangedError(ConflictError):
+    """The job changed (an edit, a save) while the model read it: the reply is not stored over the change."""
 
 
 def build_extractor(settings: Settings) -> Extractor | None:
@@ -73,6 +84,20 @@ class ExtractionSlot:
             self._lock.release()
 
 
+LOCK_FILENAME = '.recipeasy-extraction.lock'
+
+
+@contextmanager
+def _across_processes(data_dir: Path) -> Iterator[None]:
+    """One extraction at a time on this data dir, whatever process runs it (the server, a batch run): an OS lock
+    on a file in the data dir, let go if the process dies. ExtractionRunningError at once if another holds it."""
+    try:
+        with locks.exclusive_file(data_dir / LOCK_FILENAME):
+            yield
+    except locks.LockHeldError as exc:
+        raise ExtractionRunningError('another extraction is running; try again when it finishes') from exc
+
+
 def document_for(job: ImportJob, data_dir: Path) -> ModelDocument:
     """The document a job sends: its original as stored, or a page's readable text. NotFoundError if it is gone."""
     path = imports.locate(data_dir, job.original_path)
@@ -97,6 +122,7 @@ class ReadReply:
     outcome: Outcome
     drafts: tuple[dict[str, Any], ...] = ()
     bases: tuple[int | None, ...] = ()
+    notes: tuple[str | None, ...] = ()  # what the cook must know beside each draft (a variant, text cut)
     raw: str | None = None
     problem: str | None = None
 
@@ -112,10 +138,14 @@ def read_reply(reply: ModelReply) -> ReadReply:
         drafts = model_draft.drafts_from_reply(parsed)
     except (model_draft.ModelReplyError, draft_schema.DraftError) as exc:
         return ReadReply('invalid_output', raw=reply.text, problem=UNREADABLE.format(exc))
+    except Exception as exc:  # a bug in our reading: the reply, paid for, is still kept for the cook
+        log.exception('a model reply could not be read: %s', type(exc).__name__)
+        return ReadReply('invalid_output', raw=reply.text, problem=UNREADABLE_BUG)
     if not drafts:
         return ReadReply('no_recipe', problem=NO_RECIPE)
     bases = tuple(model_draft.variant_base(parsed, index) for index in range(len(drafts)))
-    return ReadReply('ok', drafts=tuple(drafts), bases=bases)
+    notes = tuple(model_draft.review_note(parsed, index) for index in range(len(drafts)))
+    return ReadReply('ok', drafts=tuple(drafts), bases=bases, notes=notes)
 
 
 @dataclass(frozen=True)
@@ -143,12 +173,20 @@ def extract_job(
     False; `DocumentRefusedError` if the provider will not take it; `ExtractionFailedError` if the call failed.
     With `replace`, the siblings an earlier extraction made that are still in review are discarded.
     """
-    with slot.hold(job_id):
+    with slot.hold(job_id), _across_processes(data_dir):
         job = imports_repo.get_job(conn, job_id)
         if job.status != 'review':
             raise ConflictError(f'import {job_id} has already been saved')
-        if not replace and (job.draft is not None or job.draft_raw is not None):
+        if job.extracted_from is not None:
+            raise SiblingError(f'import {job_id} was found in import {job.extracted_from}; read that one again instead')
+        if job.draft_version is not None and job.draft_version != draft_schema.DRAFT_VERSION:
+            raise UnreadableError(
+                f'the draft of import {job_id} was written by a newer Recipeasy; it is not overwritten'
+            )
+        has_draft = job.draft_version is not None or job.draft_raw is not None
+        if not replace and has_draft:
             raise HasDraftError(f'import {job_id} already has a draft; replace it to extract again')
+        before = imports_repo.draft_state(conn, job_id)
         document = document_for(job, data_dir)
         extractor.check(document)
         reply = extractor.extract(document)
@@ -159,32 +197,53 @@ def extract_job(
             job_id, extractor.provider, reply.model, read.outcome, reply.input_tokens, reply.output_tokens,
             len(read.drafts),
         )  # fmt: skip
-        return _store(conn, job, read, replace=replace)
+        return _store(conn, job, read, before=before, has_draft=has_draft)
 
 
-def _store(conn: sqlite3.Connection, job: ImportJob, read: ReadReply, *, replace: bool) -> Extracted:
-    """Store what a reply left on the job (and new siblings), the model's outcome noted on each, in one transaction."""
+def _store(
+    conn: sqlite3.Connection, job: ImportJob, read: ReadReply, *, before: tuple[Any, ...], has_draft: bool
+) -> Extracted:
+    """Store what a reply left on the job (and new siblings), the model's outcome noted on each, in one transaction.
+
+    Only a reply with recipes replaces anything: one that found none, was refused, cut off or unreadable leaves a
+    job's draft and its siblings as they were, and only says why. A recipe already saved from a sibling is skipped.
+    ChangedError, storing nothing, if the job changed while the model read it.
+    """
     drafts = [prepare_draft(conn, job.id, draft) for draft in read.drafts]  # reads the catalogue; no write yet
     titles = imports_repo.recipe_titles(conn)
     with db.transaction(conn):
-        if replace:
-            imports_repo.discard_siblings_in_review(conn, job.id)
-        ids = [job.id] + [imports_repo.create_sibling(conn, job.id) for _ in drafts[1:]]
-        if read.outcome == 'ok':
-            existing = [RecipeName(title, recipe_id=recipe_id) for recipe_id, title in titles]
-            for index, draft in enumerate(drafts):
-                base = read.bases[index]
-                draft['variant_of_import'] = ids[base] if base is not None else None
-                siblings = [
-                    RecipeName(other['title'], import_id=ids[i])
-                    for i, other in enumerate(drafts)
-                    if i != index and other['title']
-                ]
-                imports_repo.attach_extraction(conn, ids[index], model_draft.offer_recipes(draft, existing + siblings))
-        elif read.raw is not None:
-            imports_repo.attach_raw(conn, job.id, read.raw, read.problem or '')
-        else:
-            imports_repo.attach_problem(conn, job.id, read.problem or '')
-        for job_id in ids:
+        if imports_repo.draft_state(conn, job.id) != before:
+            raise ChangedError(f'import {job.id} changed while the model read it; its reading was not stored')
+        if read.outcome != 'ok':
+            if read.raw is not None and not has_draft:
+                imports_repo.attach_raw(conn, job.id, read.raw, read.problem or '')
+            elif has_draft:
+                imports_repo.note_problem(conn, job.id, read.problem or '')
+            else:
+                imports_repo.attach_problem(conn, job.id, read.problem or '')
+            imports_repo.record_model_outcome(conn, job.id, read.outcome)
+            return Extracted(read.outcome, [job.id], read.problem)
+        imports_repo.discard_siblings_in_review(conn, job.id)
+        saved = {fold(title) for title in imports_repo.saved_sibling_titles(conn, job.id)}
+        ids: list[str | None] = [job.id]
+        for draft in drafts[1:]:
+            skip = fold(draft['title'] or '') in saved
+            ids.append(None if skip else imports_repo.create_sibling(conn, job.id))
+        existing = [RecipeName(title, recipe_id=recipe_id) for recipe_id, title in titles]
+        for index, draft in enumerate(drafts):
+            job_id = ids[index]
+            if job_id is None:
+                continue
+            base = read.bases[index]
+            draft['variant_of_import'] = ids[base] if base is not None else None
+            siblings = [
+                RecipeName(other['title'], import_id=other_id)
+                for other, other_id in zip(drafts, ids, strict=True)
+                if other_id is not None and other_id != job_id and other['title']
+            ]
+            imports_repo.attach_extraction(conn, job_id, model_draft.offer_recipes(draft, existing + siblings))
+            if read.notes[index] is not None:
+                imports_repo.note_problem(conn, job_id, read.notes[index])
             imports_repo.record_model_outcome(conn, job_id, read.outcome)
-    return Extracted(read.outcome, ids, read.problem)
+    stored = [job_id for job_id in ids if job_id is not None]
+    return Extracted(read.outcome, stored, read.problem)

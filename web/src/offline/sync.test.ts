@@ -34,6 +34,13 @@ const SERVER: Record<string, unknown> = {
   },
   '/api/recipes/r1/view?factor=1.25&units=metric_weight': view('r1', '/api/recipes/r1/photo?v=1'),
   '/api/recipes/r2/view?units=metric_weight': view('r2', '/api/recipes/r2/photo?v=1'),
+  // A second variant of r1 with its own photo (#176): its view gives that photo in place of the base's.
+  '/api/recipes/r1/variants/v2': { id: 'v2', operations: [] },
+  '/api/recipes/r1/variants/v2/view?units=metric_weight': view(
+    'r1',
+    '/api/recipes/r1/variants/v2/photo?v=2',
+  ),
+  '/api/recipes/r1/variants/v2/photo?v=2': 'jpeg-v2',
   '/api/recipes/r2/variants': [],
   '/api/recipes/r1/photo?v=1': 'jpeg-r1',
   '/api/recipes/r1/steps/s1/photos/p1?v=a': 'jpeg-p1',
@@ -240,6 +247,13 @@ describe('savePage', () => {
     );
   });
 
+  it("keeps a kept variant page's own photo, as its view gives it (#176)", async () => {
+    const cache = new FakeCache();
+    const { fetch } = server();
+    await savePage(deps(cache, fetch, { ...EMPTY_STATE, recent: ['r1/v2'] }), 'r1/v2');
+    expect(cache.paths()).toContain('/api/recipes/r1/variants/v2/photo?v=2');
+  });
+
   it("saves a variant page's base at the variant's own factor when it is scaled to a weight (#190)", async () => {
     const cache = new FakeCache();
     const scales = { 'r1/v1': { kind: 'weight', value: 1.5, unit: 'kg' } as const };
@@ -306,5 +320,10 @@ describe('photoUrls', () => {
         lines: [{ sub_recipe: sub }, { sub_recipe: null }] as never,
       } as never),
     ).toEqual(['/a.jpg', '/b.jpg', '/sub.jpg']);
+  });
+
+  it("lists a variant view's own photo, which it gives in place of the base's (#176)", () => {
+    const own = '/api/recipes/r1/variants/v2/photo?v=2';
+    expect(photoUrls({ photo_url: own, steps: [], lines: [] } as never)).toEqual([own]);
   });
 });

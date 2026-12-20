@@ -254,6 +254,8 @@ class VariantDoc(_Model):
     operations: list[Any]  # the patch as stored; read and checked as a variant save reads it, by the import
     # Informational: an import works it out again from the patch and the base.
     status: Literal['ok', 'needs_review'] = 'ok'
+    # Its own photo (#176), an entry of `files`. Left out by an export from before it: none, so it shows its base's.
+    photo: str | None = None
     created_at: Timestamp
     updated_at: Timestamp
 
@@ -278,7 +280,7 @@ class ExportDocument(_Model):
     tags: list[TagDoc] = Field(default_factory=list)
     recipes: list[RecipeDoc] = Field(default_factory=list)
     variants: list[VariantDoc] = Field(default_factory=list)
-    # Every photo a recipe or step refers to, by its name in the archive.
+    # Every photo a recipe, variant or step refers to, by its name in the archive.
     files: dict[str, FileDoc] = Field(default_factory=dict)
 
 
@@ -532,7 +534,7 @@ class _Checks:
                         raise invalid((*loc, 'operations', o, 'line', field), f'names no {what} in the export')
 
     def _photos(self) -> None:
-        """Every photo a recipe or step refers to is listed in `files` once, and every file listed is referred to."""
+        """Every photo a recipe, step or variant refers to is listed in `files` once, and every file listed is used."""
         for name in self.doc.files:  # first: a name is never used as a path, but one that is not ours is refused
             if not PHOTO_NAME.fullmatch(name):
                 raise invalid(
@@ -555,9 +557,12 @@ class _Checks:
             for s, step in enumerate(recipe.steps):
                 for p, photo in enumerate(step.photos):
                     use(('recipes', r, 'steps', s, 'photos', p, 'path'), photo.path)
+        for v, variant in enumerate(self.doc.variants):
+            if variant.photo is not None:
+                use(('variants', v, 'photo'), variant.photo)
         for name in self.doc.files:
             if name not in used:
-                raise invalid(('files', name), 'no recipe or step uses this file')
+                raise invalid(('files', name), 'no recipe, variant or step uses this file')
 
     def _no_recipe_contains_itself(self) -> None:
         """No recipe or variant contains itself, by the edges a save's cycle check follows (`recipes.reaches`).

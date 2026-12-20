@@ -163,6 +163,12 @@ h1 {
   background: #f3e3d1;
 }
 
+/* Whose photo it is, when not the page's own: a variant showing its base's (#176). */
+.recipe-photo figcaption {
+  margin-top: 0.25rem;
+  font-size: 0.875rem;
+}
+
 .recipe .back {
   margin: 0 0 0.5rem;
 }

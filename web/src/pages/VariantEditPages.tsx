@@ -36,6 +36,7 @@ import {
 } from '../variant/patch';
 import { SubRecipeVariantSelect } from '../variant/SubRecipeVariantSelect';
 import { useNames } from '../variant/useNames';
+import { VariantPhotoAfterSaving, VariantPhotoEditor } from '../variant/VariantPhoto';
 import { readQuantity } from '../recipe-form/readQuantity';
 
 const NO_UNITS: UnitOut[] = [];
@@ -371,9 +372,16 @@ function VariantEditor({
           onChange={setBroken}
         />
       )}
-      <p className="muted photo-note">
-        The photo and the step photos are the base recipe’s; a variant cannot have its own yet.
-      </p>
+      {variant ? (
+        <VariantPhotoEditor
+          recipeId={base.id}
+          variantId={variant.id}
+          title={variantTitle(base.title, variant.name)}
+          url={variant.photo_url}
+        />
+      ) : (
+        <VariantPhotoAfterSaving />
+      )}
       {units.isError && (
         <p role="alert" className="inline-error">
           Could not load the list of units: type units by hand, or reload to try again.

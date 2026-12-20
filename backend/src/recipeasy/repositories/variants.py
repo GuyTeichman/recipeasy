@@ -63,6 +63,7 @@ class VariantEntry:
     updated_at: str
     variant: Variant | None
     unreadable_reason: str | None
+    photo: str | None  # its own, read from the row: an unreadable variant can have one too
 
 
 def list_variant_entries(conn: sqlite3.Connection, base_recipe_id: str) -> list[VariantEntry]:
@@ -75,7 +76,9 @@ def list_variant_entries(conn: sqlite3.Connection, base_recipe_id: str) -> list[
             variant, reason = variant_from_row(row), None
         except UnreadableError as error:
             variant, reason = None, str(error)
-        entries.append(VariantEntry(row['id'], row['name'], row['created_at'], row['updated_at'], variant, reason))
+        entries.append(
+            VariantEntry(row['id'], row['name'], row['created_at'], row['updated_at'], variant, reason, row['photo'])
+        )
     return entries
 
 
@@ -119,15 +122,16 @@ def restore_variant(
 ) -> None:
     """Store a variant from an export with its id and timestamps, in the caller's transaction (#49).
 
-    Its operations are written in the current format, unless `operations` gives the stored form to keep (with its
+    Its photo is the stored path the caller saved the file under. Its operations are written in the current format,
+    unless `operations` gives the stored form to keep (with its
     `format_version`): a patch this Recipeasy cannot read is kept as it was, for a newer version to read. The
     caller has checked the patch as a save would. Its status is stored as 'ok': the caller works it out once every
     variant is stored (`variant_review.recheck_variant_ids`). Resolved rows are not rebuilt.
     """
     stored = operations if operations is not None else dump_operations(variant.operations)
     conn.execute(
-        'INSERT INTO variant (id, base_recipe_id, name, name_key, format_version, operations, status, created_at, '
-        "updated_at) VALUES (?, ?, ?, ?, ?, ?, 'ok', ?, ?)",
+        'INSERT INTO variant (id, base_recipe_id, name, name_key, format_version, operations, status, photo, '
+        "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'ok', ?, ?, ?)",
         (
             variant.id,
             variant.base_recipe_id,
@@ -135,6 +139,7 @@ def restore_variant(
             name_key(variant.name),
             format_version,
             json.dumps(stored),
+            variant.photo,
             variant.created_at,
             variant.updated_at,
         ),
@@ -172,9 +177,10 @@ def update_variant(conn: sqlite3.Connection, variant: Variant) -> Variant:
         return get_variant(conn, variant.id)
 
 
-def delete_variant(conn: sqlite3.Connection, variant_id: str, *, base_recipe_id: str | None = None) -> None:
+def delete_variant(conn: sqlite3.Connection, variant_id: str, *, base_recipe_id: str | None = None) -> str | None:
     """Delete a variant (of `base_recipe_id`, when given); refused with InUseError, naming them, while a recipe
-    line uses it, or another variant's patch switches to it.
+    line uses it, or another variant's patch switches to it. Returns its photo's stored path, or None, for the caller
+    to delete once this has committed.
 
     A row whose patch cannot be read can still be deleted while patches switch to it, since nothing could
     otherwise fix it; those variants are then marked `needs_review`, their switch now stale. A recipe line
@@ -203,6 +209,32 @@ def delete_variant(conn: sqlite3.Connection, variant_id: str, *, base_recipe_id:
         conn.execute('DELETE FROM variant WHERE id = ?', (variant_id,))
         variant_review.recheck_variant_ids(conn, switcher_ids)
         resolved.rebuild_all(conn)
+        return variant['photo']
+
+
+def get_variant_photo(conn: sqlite3.Connection, variant_id: str, *, base_recipe_id: str) -> str | None:
+    """The variant's own stored photo path, or None; NotFoundError if `base_recipe_id` has no such variant.
+
+    Read from the row, so it works for a variant whose patch cannot be read too.
+    """
+    return _row(conn, variant_id, base_recipe_id)['photo']
+
+
+def set_variant_photo(
+    conn: sqlite3.Connection, variant_id: str, photo: str | None, *, base_recipe_id: str
+) -> str | None:
+    """Point the variant at a stored photo path, or at none; return the path it had before.
+
+    Committed when this returns (unless called inside an enclosing transaction), so the caller can then delete the
+    old file knowing the database no longer refers to it. Only `photo` and `updated_at` are written: the patch, even
+    one this Recipeasy cannot read, stays exactly as stored, and the base's revision is not touched (a variant row is
+    not the base's own data).
+    """
+    with db.transaction(conn):
+        previous = get_variant_photo(conn, variant_id, base_recipe_id=base_recipe_id)
+        if previous != photo:
+            conn.execute(f'UPDATE variant SET photo = ?, updated_at = {_NOW} WHERE id = ?', (photo, variant_id))
+        return previous
 
 
 def _readable(row: sqlite3.Row) -> bool:
@@ -334,6 +366,7 @@ def variant_from_row(row: sqlite3.Row) -> Variant:
         name=row['name'],
         operations=operations,
         status=row['status'],
+        photo=row['photo'],
         created_at=row['created_at'],
         updated_at=row['updated_at'],
     )

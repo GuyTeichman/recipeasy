@@ -165,6 +165,27 @@ def test_a_variant_naming_no_other_recipe_is_kept_unlinked(base):
     assert drafts_from_reply(parsed)[1]['variant_changes'] == ['Use lime.']
 
 
+def test_variants_naming_each_other_are_both_kept_unlinked():
+    # A cycle, or a chain (a variant of a variant): the base must be a whole recipe, so neither link stands.
+    one = recipe(kind='variant', variant_of=1, title='Lemon cake', changes=['Use lemon.'])
+    two = recipe(kind='variant', variant_of=0, title='Lime cake', changes=['Use lime.'])
+    parsed = parse_reply(json.dumps({'recipes': [one, two]}))
+    assert [model_draft.variant_base(parsed, i) for i in (0, 1)] == [None, None]
+
+
+def test_a_variant_of_a_variant_is_kept_unlinked():
+    base = recipe(title='Vanilla cake')
+    lemon = recipe(kind='variant', variant_of=0, title='Lemon cake', changes=['Use lemon.'])
+    lime = recipe(kind='variant', variant_of=1, title='Lime cake', changes=['Use lime.'])
+    parsed = parse_reply(json.dumps({'recipes': [base, lemon, lime]}))
+    assert [model_draft.variant_base(parsed, i) for i in (0, 1, 2)] == [None, 0, None]
+
+
+def test_a_whole_recipe_naming_a_base_is_kept_unlinked():
+    parsed = parse_reply(json.dumps({'recipes': [recipe(), recipe(kind='recipe', variant_of=0)]}))
+    assert model_draft.variant_base(parsed, 1) is None
+
+
 def test_an_assembly_line_is_offered_the_recipes_its_name_could_be_never_linked():
     existing = '62172916-e38a-4e56-a9a8-ed8184544131'
     sibling = '3f1c2b9e-8d4a-4c3b-9e2f-1a2b3c4d5e6f'

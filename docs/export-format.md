@@ -13,7 +13,7 @@ An export holds the cook's own recipes. It is private data: keep it out of the r
 | Entry | What |
 |---|---|
 | `recipeasy.json` | The data, below. The only entry an import reads besides the photos. |
-| `photos/<name>` | Every photo a recipe or step refers to, its bytes as stored. |
+| `photos/<name>` | Every photo a recipe, variant or step refers to, its bytes as stored. |
 | `markdown/index.md` | Every recipe, its named variants under it, each a link to its file. |
 | `markdown/<slug>-<id>.md` | One recipe, or one named variant resolved on its base, to read. See below. |
 | `README.txt` | What this is, and where this page is. |
@@ -179,13 +179,14 @@ as `null` (or `false`, `[]`, `{}` for the fields that default to those).
 | `format_version` | integer | The **patch** format's version (ADR-0003), not this document's. |
 | `operations` | list | The patch as stored, in that patch format version. An import reads and upgrades it as a variant save does; a patch it cannot read (from a newer Recipeasy) is kept as it was, its variant marked as needing review. |
 | `status` | `"ok"` \| `"needs_review"` | As the exporting app had it. An import works it out again. |
+| `photo` | photo name \| null | The variant's own photo, an entry of `files` (#176); null, or left out by an export from before it: it shows its base's. |
 | `created_at`, `updated_at` | timestamp | |
 
 ### `files`
 
 An object from each photo's entry name (`photos/<32 hex>.jpg`, `.png` or `.webp`) to `{sha256, size}`: the hex
-SHA-256 and the byte count of the entry. Every photo a recipe or step refers to is listed once, and every file listed
-is referred to by exactly one recipe or step photo.
+SHA-256 and the byte count of the entry. Every photo a recipe, variant or step refers to is listed once, and every
+file listed is referred to by exactly one recipe, variant or step photo.
 
 ## The Markdown
 
@@ -195,6 +196,8 @@ with their grams in brackets when they are known and the line is not typed in a 
 that recipe's (or variant's) file; numbered steps, with their duration, temperature and photos (relative links into
 `photos/`); then the description and notes.
 
+- A recipe's file shows its photo. A variant's file shows its own photo, or none: its base's photo is in the base's
+  file, which it links to.
 - A variant with changes its patch could not apply starts with "Needs review: N changes could not be applied", and
   lists each with its place in the patch and why.
 - A variant whose patch cannot be read (a newer Recipeasy's, or damaged) gets no file; the index lists it as
