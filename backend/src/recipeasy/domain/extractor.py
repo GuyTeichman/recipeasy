@@ -6,7 +6,9 @@ only sends the document under `model_draft.SYSTEM_PROMPT` and asks for `model_dr
 and what it returns is raw text for `model_draft.parse_reply` to validate. Pure: these are only the shapes.
 """
 
+import math
 from dataclasses import dataclass
+from fractions import Fraction
 from typing import Literal, Protocol
 
 DocumentKind = Literal['image', 'pdf', 'text']
@@ -61,6 +63,19 @@ class ExtractionFailedError(Exception):
         self.retry_after_s = retry_after_s
 
 
+@dataclass(frozen=True)
+class Price:
+    """US dollars per million tokens, in and out: the same as millionths of a dollar per token."""
+
+    input: Fraction
+    output: Fraction
+
+
+def cost_microusd(price: Price, input_tokens: int, output_tokens: int) -> int:
+    """What a call costs in millionths of a dollar, rounded up: never under what is charged."""
+    return math.ceil(price.input * input_tokens + price.output * output_tokens)
+
+
 class Extractor(Protocol):
     """A configured model provider."""
 
@@ -74,4 +89,15 @@ class Extractor(Protocol):
 
     def extract(self, document: ModelDocument) -> ModelReply:
         """Send `document` for transcription and return the reply; ExtractionFailedError if there is none."""
+        ...
+
+
+class PaidExtractor(Extractor, Protocol):
+    """A provider charged per token (the cloud): its prices, and the exact input of a call before it is made."""
+
+    price: Price
+    fallback_price: Price | None  # the model that answers on the server if this one declines, if any
+
+    def count_input_tokens(self, document: ModelDocument) -> int:
+        """The exact input tokens of the call for `document`, from a free counting endpoint; nothing is read."""
         ...
