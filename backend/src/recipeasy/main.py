@@ -25,7 +25,7 @@ from recipeasy.offsite import Offsite
 from recipeasy.repositories import imports as imports_repo
 from recipeasy.repositories import recipes as recipes_repo
 from recipeasy.repositories import resolved, users
-from recipeasy.services import export, model_extraction
+from recipeasy.services import export, model_budget, model_extraction
 
 log = logging.getLogger(__name__)
 
@@ -78,6 +78,8 @@ def create_app(data_dir: Path | None = None, *, schedule_backups: bool = True) -
         resolved.ensure_current(conn)
         # Sessions past their end are also deleted on each sign-in; this catches the ones nobody came back to.
         users.purge_expired(conn, now=datetime.now(UTC))
+        # Model calls a crash left unsettled (#45): they count at their reservation, the safe side of the caps.
+        model_budget.settle_abandoned(conn)
     finally:
         conn.close()
     app.state.db_path = data_dir / db.DATABASE_FILENAME
@@ -93,6 +95,8 @@ def create_app(data_dir: Path | None = None, *, schedule_backups: bool = True) -
     # Model extraction (#45): the configured provider (None when off), and the one extraction allowed at a time.
     app.state.extractor = model_extraction.build_extractor(settings)
     app.state.extraction = model_extraction.ExtractionSlot()
+    # The cloud's cost caps (#45), read on every paid call; a local model has none.
+    app.state.budget = model_budget.Budget.from_settings(settings)
     app.state.backup = BackupService(
         data_dir,
         settings.backup_dir,

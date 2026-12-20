@@ -613,7 +613,12 @@ def test_another_process_extracting_blocks_this_one_before_anything_is_sent(clie
         try:
             with pytest.raises(model_extraction.ExtractionRunningError):
                 model_extraction.extract_job(
-                    conn, data_dir, other['id'], extractor, slot=model_extraction.ExtractionSlot()
+                    conn,
+                    data_dir,
+                    other['id'],
+                    extractor,
+                    slot=model_extraction.ExtractionSlot(),
+                    budget=client.app.state.budget,
                 )
         finally:
             conn.close()
@@ -622,3 +627,90 @@ def test_another_process_extracting_blocks_this_one_before_anything_is_sent(clie
         extractor.gate.set()
         worker.join(10)
     assert answers[0].status_code == 200
+
+
+# ---- the cloud's cost caps (services/model_budget.py), through the endpoint ----
+# The fake is priced $1 in / $5 out per million tokens and counts 1 000 input tokens, so a call's worst case is
+# 1 000 x 1 + 16 000 x 5 = 81 000 micro-dollars ($0.081).
+
+
+def ledger(data_dir):
+    conn = db.connect(data_dir / db.DATABASE_FILENAME)
+    try:
+        query = 'SELECT outcome, reserved_microusd, cost_microusd, input_tokens, output_tokens, import_job_id'
+        return [dict(row) for row in conn.execute(f'{query} FROM model_usage ORDER BY created_at')]
+    finally:
+        conn.close()
+
+
+def caps(app, monthly='20', per_import='3', max_input=200_000):
+    from decimal import Decimal
+
+    from recipeasy.services.model_budget import Budget
+
+    app.state.budget = Budget(Decimal(monthly), Decimal(per_import), max_input)
+
+
+def test_a_paid_call_is_counted_reserved_and_settled_at_its_usage(client, extractor, data_dir):
+    extractor.replies = [ok(input_tokens=1200, output_tokens=800)]
+    job = upload(client)
+    assert client.post(f'/api/imports/{job["id"]}/extract').status_code == 200
+    assert len(extractor.counted) == 1
+    # Settled: 1 200 x 1 + 800 x 5 = 5 200 micro-dollars.
+    assert ledger(data_dir) == [
+        {'outcome': 'ok', 'reserved_microusd': 81_000, 'cost_microusd': 5_200, 'input_tokens': 1200,
+         'output_tokens': 800, 'import_job_id': job['id']}
+    ]  # fmt: skip
+
+
+def test_the_monthly_cap_refuses_before_anything_is_sent(app, client, extractor, data_dir):
+    caps(app, monthly='0.1')
+    first, second = upload(client), upload(client, data=photo()[:-1] + b'\x00')
+    assert client.post(f'/api/imports/{first["id"]}/extract').status_code == 200  # $0.081 kept: no usage given
+    response = client.post(f'/api/imports/{second["id"]}/extract')
+    assert response.status_code == 402
+    assert response.json()['code'] == 'over_budget'
+    assert 'RECIPEASY_MODEL_MONTHLY_CAP_USD' in response.json()['detail']
+    assert len(extractor.sent) == 1
+    assert client.get(f'/api/imports/{second["id"]}').json()['model_outcome'] is None
+
+
+@pytest.mark.parametrize('limit', [{'per_import': '0.05'}, {'max_input': 999}])
+def test_the_per_import_cap_refuses_before_anything_is_sent(app, client, extractor, data_dir, limit):
+    caps(app, **limit)
+    job = upload(client)
+    response = client.post(f'/api/imports/{job["id"]}/extract')
+    assert response.status_code == 422
+    assert response.json()['code'] == 'over_import_cap'
+    assert extractor.sent == [] and ledger(data_dir) == []
+
+
+@pytest.mark.parametrize(
+    ('failure', 'cost'),
+    [
+        pytest.param(ExtractionFailedError('auth', 'refused'), 0, id='auth: not charged'),
+        pytest.param(ExtractionFailedError('busy', 'busy', retry_after_s=5), 0, id='busy: not charged'),
+        pytest.param(ExtractionFailedError('failed', 'bad request'), 0, id='refused request: not charged'),
+        pytest.param(unreachable(), 81_000, id='unreachable: may be charged, the reservation stands'),
+    ],
+)
+def test_a_failed_call_is_settled_on_the_safe_side(client, extractor, data_dir, failure, cost):
+    extractor.replies = [failure]
+    job = upload(client)
+    client.post(f'/api/imports/{job["id"]}/extract')
+    [row] = ledger(data_dir)
+    assert (row['outcome'], row['cost_microusd']) == ('error', cost)
+
+
+def test_a_document_refused_is_never_counted_or_reserved(client, extractor, data_dir):
+    extractor.refuse = 'too big'
+    job = upload(client)
+    assert client.post(f'/api/imports/{job["id"]}/extract').status_code == 422
+    assert extractor.counted == [] and ledger(data_dir) == []
+
+
+def test_a_local_model_is_never_counted_or_reserved(client, extractor, data_dir):
+    extractor.local = True
+    job = upload(client)
+    assert client.post(f'/api/imports/{job["id"]}/extract').status_code == 200
+    assert extractor.counted == [] and ledger(data_dir) == []

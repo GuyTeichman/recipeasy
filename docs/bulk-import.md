@@ -22,7 +22,8 @@ uv run recipeasy-batch-import [--folder PATH]... [--bookmarks-folder PATH]... [-
 - `--urls FILE`: one URL a line; blank lines and lines starting with `#` are left out.
 - `--extract`: have the model read the files, and the pages that hold no recipe data. Without it, files are
   captured and wait for the Extract button, and pages are drafted only from their recipe data.
-- `--dry-run`: list what would happen, with a rough estimate of the model's cost, and import nothing.
+- `--dry-run`: list what would happen, with a rough estimate of the model's likely cost, and import nothing.
+  The estimate is worked out locally from each file's size and pages; nothing is sent, not even to count.
 
 ## What happens to each item
 
@@ -38,11 +39,15 @@ uv run recipeasy-batch-import [--folder PATH]... [--bookmarks-folder PATH]... [-
   A draft you **discarded** in the app counts as not imported: the same command imports it again, and with
   `--extract` pays for it again, so move such files out of the folder before re-running.
 - **A failure** (a refused address, an unreadable file, the model unreachable) is reported and the run goes on.
-- **The cost caps** of the Settings page apply (with the Claude provider, #45). When the monthly cap is reached
-  the run stops cleanly and says how many items are left; run the same command again later (or after raising
-  the cap) to carry on.
-- **Don't press Extract in the app** on an import the command is working through with `--extract`: both
-  would send it to the model.
+- **The cost caps** apply, the same as the app's (`docs/model-extraction.md`). Each call's exact input is
+  counted first (free), and its worst case reserved against the caps before anything is sent. A file over the
+  per-import cap (`RECIPEASY_MODEL_IMPORT_CAP_USD`, `RECIPEASY_MODEL_MAX_INPUT_TOKENS`) fails alone and the
+  run goes on. When the monthly cap (`RECIPEASY_MODEL_MONTHLY_CAP_USD`) would be passed, the run stops cleanly
+  and says how many items are left: raise the cap in `.env` (it only stops the app, never Anthropic's own
+  billing) or wait for next month, and run the same command again to carry on.
+- **One model call at a time**, between the command and the app: while the app is extracting, the command
+  waits for it (checking every 10 s, up to about 2.5 minutes, then that item fails and a re-run picks it up),
+  and the app's Extract button says another extraction is running while the command sends one.
 - Folder links and junctions are not followed, and URLs holding control characters are skipped.
 
 At the end it prints a summary: drafts created, items skipped, failures with their reasons, what is left,
