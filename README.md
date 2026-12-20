@@ -75,7 +75,9 @@ HTTPS (Tailscale, or the mkcert fallback) and update it to a release, see [`docs
 
 Off by default. With `RECIPEASY_EXTRACT_PROVIDER=anthropic`, plus `ant auth login` or a key, an import's
 **Extract** button has Claude transcribe a PDF, a photo, or a page with no recipe data into a draft to review.
-It sends only that import's original or text to Anthropic's API, and only when you press it. Monthly and
+It sends only that import's original or text to Anthropic's API, and only when you press it. Or, with
+`RECIPEASY_EXTRACT_PROVIDER=ollama`, a model on this PC reads photos and text for free, and nothing leaves the
+machine. Monthly and
 per-import cost caps apply: raise the monthly one with `RECIPEASY_MODEL_MONTHLY_CAP_USD`. See
 [`docs/model-extraction.md`](docs/model-extraction.md) for exactly what is sent, the caps, and how to turn it on.
 

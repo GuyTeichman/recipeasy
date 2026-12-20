@@ -1507,3 +1507,25 @@ describe('reading the original with a model: review of #215', () => {
     expect(screen.getByRole('button', { name: 'Read with Claude' })).toBeDisabled();
   });
 });
+
+describe('a local model and a PDF (#45)', () => {
+  it('says the local model does not read PDFs, and offers no button', async () => {
+    fakeApi(
+      reviewRoutes(
+        {},
+        photoJob({
+          media_type: 'application/pdf',
+          original_name: 'card.pdf',
+          extraction: { state: 'available', provider: 'ollama', model: 'llava', local: true },
+        }),
+      ),
+    );
+    renderApp('/imports/j1');
+    expect(
+      await screen.findByText(
+        'The local model reads photos and text, not PDFs. Read a PDF with Claude, or import a photo of each page.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Read/ })).toBeNull();
+  });
+});

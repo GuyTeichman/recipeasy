@@ -61,6 +61,38 @@ content.
 With no credentials the server still starts. Each extraction then fails with the message above, and nothing is
 sent.
 
+## Turning it on: a local model (Ollama)
+
+A model on this PC reads photos and text. Nothing leaves the machine and nothing is charged, so the cost caps
+don't apply. It is slower than Claude and reads messy cards less well.
+
+1. Install [Ollama](https://ollama.com) and pull a vision model, for example `ollama pull qwen2.5vl:7b`.
+2. In `.env`: `RECIPEASY_EXTRACT_PROVIDER=ollama`, and `RECIPEASY_OLLAMA_MODEL=` the model you pulled
+   (default `qwen2.5vl:7b`).
+3. Optionally `RECIPEASY_OLLAMA_HOST` (default `http://127.0.0.1:11434`). It must be on this machine
+   (`127.0.0.1`, `localhost` or `[::1]`, any port). The server refuses to start otherwise, because the app tells
+   you the original never leaves this PC.
+4. Restart Recipeasy.
+
+What is sent, to Ollama only: a photo as stored (metadata stripped), or a page's readable text or typed text,
+cleaned and inside `<document>` delimiters. The same fixed system instruction and JSON shape go with it, with no
+tools. **A PDF is refused**, with a reason, before anything is sent: Ollama's vision models read images, and
+turning a PDF into page images would mean rendering an untrusted file here. Read PDFs with Claude, or import a
+photo of each page.
+
+Limits instead of caps:
+- `RECIPEASY_MODEL_TIMEOUT_S` (default 600 s a reading).
+- Photos up to 10 MiB, and text up to 40 000 characters.
+- A context of 32 768 tokens, asked for on each reading: Ollama's default is 4 096 on most PCs, and it drops what doesn't fit without saying so. A larger context needs more memory, so a small graphics card may run the model slowly or on the processor.
+- A reading that fills the context fails ("too long for the local model"), and nothing is kept: part of a recipe would pass for all of it.
+
+Failures:
+- If Ollama isn't running, the reading fails with "is Ollama running?".
+- If the model isn't pulled, it says to run `ollama pull <model>`.
+- If Ollama is busy, try again.
+
+Proxies are never used for the local model, whatever the environment or the system says. Neither are redirects. The request goes straight to the loopback address.
+
 ## Using it
 
 On an import's review page, a box above the form names the model and says where the original goes:
