@@ -891,3 +891,72 @@ def test_a_pdf_that_counts_but_cannot_be_split_is_refused_unsent(app, client, ex
     assert response.status_code == 422
     assert response.json()['detail'].endswith('the PDF took too long to read, so it could not be sent in parts')
     assert extractor.sent == [] and ledger(data_dir) == []
+
+
+# ---- what the extract button shows: the estimate, and the month's spend (#45) ----
+
+
+def test_the_estimate_is_worked_out_locally_and_sends_nothing(app, client, extractor):
+    job = upload(client)
+    response = client.get(f'/api/imports/{job["id"]}/extract/estimate')
+    assert response.status_code == 200
+    # A photo: 2 000 tokens of prompt + 1 600 of photo, and a typical 3 000-token reply at $1 / $5 a million:
+    # 3 600 + 15 000 = 18 600 micro-dollars.
+    assert response.json() == {'likely_usd': 0.0186, 'month_spent_usd': 0.0, 'monthly_cap_usd': 20.0}
+    assert extractor.counted == [] and extractor.sent == []
+
+
+def test_the_estimate_of_typed_text_counts_its_characters(app, client, extractor):
+    # 2 977 characters, 3 000 once inside its 23 characters of <document> delimiters: at most 1 500 tokens.
+    text = 'Invented flapjacks\n' + 'x' * 2_958
+    response = client.post('/api/imports/text', json={'text': text})
+    assert response.status_code == 201, response.text
+    out = client.get(f'/api/imports/{response.json()["id"]}/extract/estimate').json()
+    # 2 000 + 1 500 = 3 500 tokens in, + 15 000 for the reply = 18 500 micro-dollars.
+    assert out['likely_usd'] == 0.0185
+
+
+def test_the_months_spend_counts_what_is_reserved(app, client, extractor):
+    job = upload(client)
+    client.post(f'/api/imports/{job["id"]}/extract')  # no usage in the reply: its 81 000 reservation stands
+    out = client.get(f'/api/imports/{job["id"]}/extract/estimate').json()
+    assert out['month_spent_usd'] == 0.081
+    assert client.get('/api/model-usage').json() == {
+        'provider': 'anthropic',
+        'model': 'invented-model',
+        'local': False,
+        'month_spent_usd': 0.081,
+        'monthly_cap_usd': 20.0,
+    }
+
+
+def test_a_local_model_has_no_cost(app, client, extractor):
+    extractor.local, extractor.provider = True, 'ollama'
+    job = upload(client)
+    out = client.get(f'/api/imports/{job["id"]}/extract/estimate').json()
+    assert out == {'likely_usd': None, 'month_spent_usd': None, 'monthly_cap_usd': None}
+    assert client.get('/api/model-usage').json() == {
+        'provider': 'ollama',
+        'model': 'invented-model',
+        'local': True,
+        'month_spent_usd': None,
+        'monthly_cap_usd': None,
+    }
+
+
+def test_with_no_provider_there_is_no_estimate_and_no_usage(data_dir):
+    with TestClient(create_app(data_dir=data_dir)) as client:
+        job = upload(client)
+        response = client.get(f'/api/imports/{job["id"]}/extract/estimate')
+        assert response.status_code == 503 and response.json()['code'] == 'extraction_off'
+        assert client.get('/api/model-usage').json() == {
+            'provider': None,
+            'model': None,
+            'local': None,
+            'month_spent_usd': None,
+            'monthly_cap_usd': None,
+        }
+
+
+def test_the_estimate_of_a_missing_import_is_404(client):
+    assert client.get('/api/imports/nope/extract/estimate').status_code == 404

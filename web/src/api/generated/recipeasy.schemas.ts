@@ -950,6 +950,17 @@ export interface ErrorMessage {
 }
 
 /**
+ * What reading an import with a paid model is likely to cost, beside this month's spend and cap (#45).
+ */
+export interface ExtractionEstimate {
+  /** Worked out locally from the original (nothing is sent): its input and a typical reply. Null for a local model, which costs nothing */
+  likely_usd: number | null;
+  /** This calendar month's spend (UTC), settled and reserved */
+  month_spent_usd: number | null;
+  monthly_cap_usd: number | null;
+}
+
+/**
  * `off`: no provider is configured; `running`: a model is reading this import now
  */
 export type ExtractionOutState = (typeof ExtractionOutState)[keyof typeof ExtractionOutState];
@@ -1539,6 +1550,31 @@ export interface LineView {
   flags: FlagReason[];
   /** On a sub-recipe line: that recipe at the share the line asks for; null on any other line */
   sub_recipe: SubRecipeView | null;
+}
+
+/**
+ * Null when model extraction is off
+ */
+export type ModelUsageOutProvider =
+  (typeof ModelUsageOutProvider)[keyof typeof ModelUsageOutProvider] | null;
+
+export const ModelUsageOutProvider = {
+  anthropic: 'anthropic',
+  ollama: 'ollama',
+} as const;
+
+/**
+ * The configured model, and for a paid one this calendar month's spend (UTC) against its cap.
+ */
+export interface ModelUsageOut {
+  /** Null when model extraction is off */
+  provider: ModelUsageOutProvider;
+  model: string | null;
+  /** True: runs on this machine, so nothing leaves it and nothing is charged */
+  local: boolean | null;
+  /** Settled and reserved, by the app and batch runs together */
+  month_spent_usd: number | null;
+  monthly_cap_usd: number | null;
 }
 
 /**

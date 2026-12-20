@@ -4452,6 +4452,69 @@
         }
       }
     },
+    "/api/imports/{job_id}/extract/estimate": {
+      "get": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Estimate Extraction",
+        "description": "What the extract button shows before it is pressed: the likely cost, with nothing sent anywhere.",
+        "operationId": "estimate_extraction",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExtractionEstimate"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`extraction_off`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CodedMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/imports/{job_id}/extract": {
       "post": {
         "tags": [
@@ -4957,6 +5020,28 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/model-usage": {
+      "get": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Get Model Usage",
+        "description": "The model that reads imports, and this month's cloud spend against the cap.",
+        "operationId": "get_model_usage",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelUsageOut"
                 }
               }
             }
@@ -6752,6 +6837,53 @@
         ],
         "title": "Excluded",
         "description": "Why a part is listed beside a total rather than added to it."
+      },
+      "ExtractionEstimate": {
+        "properties": {
+          "likely_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Likely Usd",
+            "description": "Worked out locally from the original (nothing is sent): its input and a typical reply. Null for a local model, which costs nothing"
+          },
+          "month_spent_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Month Spent Usd",
+            "description": "This calendar month's spend (UTC), settled and reserved"
+          },
+          "monthly_cap_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Monthly Cap Usd"
+          }
+        },
+        "type": "object",
+        "required": [
+          "likely_usd",
+          "month_spent_usd",
+          "monthly_cap_usd"
+        ],
+        "title": "ExtractionEstimate",
+        "description": "What reading an import with a paid model is likely to cost, beside this month's spend and cap (#45)."
       },
       "ExtractionOut": {
         "properties": {
@@ -8553,6 +8685,82 @@
         ],
         "title": "MeasuredAs",
         "description": "How a baker with a scale and a marked jug measures an ingredient: what the default display shows it in (#169)."
+      },
+      "ModelUsageOut": {
+        "properties": {
+          "provider": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "anthropic",
+                  "ollama"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Provider",
+            "description": "Null when model extraction is off"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "local": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Local",
+            "description": "True: runs on this machine, so nothing leaves it and nothing is charged"
+          },
+          "month_spent_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Month Spent Usd",
+            "description": "Settled and reserved, by the app and batch runs together"
+          },
+          "monthly_cap_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Monthly Cap Usd"
+          }
+        },
+        "type": "object",
+        "required": [
+          "provider",
+          "model",
+          "local",
+          "month_spent_usd",
+          "monthly_cap_usd"
+        ],
+        "title": "ModelUsageOut",
+        "description": "The configured model, and for a paid one this calendar month's spend (UTC) against its cap."
       },
       "NeedsReviewView": {
         "properties": {

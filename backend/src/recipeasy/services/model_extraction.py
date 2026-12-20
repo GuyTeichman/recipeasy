@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from recipeasy import db, imports, locks, pdf_pages
+from recipeasy import batch_import, db, imports, locks, pdf_pages
 from recipeasy.config import Settings
 from recipeasy.domain import draft as draft_schema
 from recipeasy.domain import model_draft, schema_org
@@ -148,6 +148,21 @@ def document_for(job: ImportJob, data_dir: Path) -> ModelDocument:
     # Cleaned like any draft string (control and direction characters out), then inside the delimiters every
     # provider sends text in: wrapped here, once, so no provider can forget it.
     return ModelDocument('text', 'text/plain', text=model_draft.wrap_text(draft_schema.clean_text(text)))
+
+
+def likely_usd(conn: sqlite3.Connection, data_dir: Path, job_id: str, extractor: Extractor) -> float | None:
+    """What reading an import usually costs, worked out here from its original: nothing is sent, and a PDF is not
+    opened. None for a local model (free). NotFoundError if there is no such import, or its original is gone."""
+    if extractor.local:
+        return None
+    paid: PaidExtractor = extractor  # type: ignore[assignment]
+    document = document_for(imports_repo.get_job(conn, job_id), data_dir)
+    if document.kind == 'text':
+        tokens = batch_import.PROMPT_TOKENS + math.ceil(len(document.text) / 2)  # a token is 2 characters or more
+    else:
+        tokens = batch_import.estimate_input_tokens(document.data)
+    pricing = model_budget.CallPricing(paid.price, paid.fallback_price)
+    return float(model_budget.usd(model_budget.likely_microusd(pricing, tokens)))
 
 
 @dataclass(frozen=True)

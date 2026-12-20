@@ -42,6 +42,7 @@ import type {
   Draft,
   ErrorMessage,
   ExtractImportParams,
+  ExtractionEstimate,
   GetRecipePhotoParams,
   GetScaledRecipeParams,
   GetShoppingListParams,
@@ -60,6 +61,7 @@ import type {
   KitchenRegionSetting,
   KitniyotSetting,
   LookupIngredientParams,
+  ModelUsageOut,
   PasswordChangeIn,
   PutRecipePhotoParams,
   QuantityCheckIn,
@@ -8447,6 +8449,162 @@ export const useCreateImportFromText = <
   return useMutation(getCreateImportFromTextMutationOptions(options), queryClient);
 };
 
+export const getEstimateExtractionUrl = (jobId: string) => {
+  return `/api/imports/${jobId}/extract/estimate`;
+};
+
+/**
+ * What the extract button shows before it is pressed: the likely cost, with nothing sent anywhere.
+ * @summary Estimate Extraction
+ */
+export const estimateExtraction = async (
+  jobId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ExtractionEstimate> => {
+  return apiFetch<ExtractionEstimate>(getEstimateExtractionUrl(jobId), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getEstimateExtractionQueryKey = (jobId: string) => {
+  const queryKey = [`/api/imports/${jobId}/extract/estimate`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof estimateExtraction>>,
+    ErrorType<ErrorMessage | HTTPValidationError | CodedMessage>
+  >;
+};
+
+export const getEstimateExtractionQueryOptions = <
+  TData = Awaited<ReturnType<typeof estimateExtraction>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError | CodedMessage>,
+>(
+  jobId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof estimateExtraction>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getEstimateExtractionQueryKey(jobId);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof estimateExtraction>>> = ({ signal }) =>
+    estimateExtraction(jobId, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: jobId !== null && jobId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof estimateExtraction>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof estimateExtraction>>, TError>;
+  };
+};
+
+export type EstimateExtractionQueryResult = NonNullable<
+  Awaited<ReturnType<typeof estimateExtraction>>
+>;
+export type EstimateExtractionQueryError = ErrorType<
+  ErrorMessage | HTTPValidationError | CodedMessage
+>;
+
+/**
+ * What the extract button shows before it is pressed: the likely cost, with nothing sent anywhere.
+ * @summary Estimate Extraction
+ */
+export function useEstimateExtraction<
+  TData = Awaited<ReturnType<typeof estimateExtraction>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError | CodedMessage>,
+>(
+  jobId: string,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof estimateExtraction>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof estimateExtraction>>,
+          TError,
+          Awaited<ReturnType<typeof estimateExtraction>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof estimateExtraction>>, TError>;
+};
+/**
+ * What the extract button shows before it is pressed: the likely cost, with nothing sent anywhere.
+ * @summary Estimate Extraction
+ */
+export function useEstimateExtraction<
+  TData = Awaited<ReturnType<typeof estimateExtraction>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError | CodedMessage>,
+>(
+  jobId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof estimateExtraction>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof estimateExtraction>>,
+          TError,
+          Awaited<ReturnType<typeof estimateExtraction>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof estimateExtraction>>, TError>;
+};
+/**
+ * What the extract button shows before it is pressed: the likely cost, with nothing sent anywhere.
+ * @summary Estimate Extraction
+ */
+export function useEstimateExtraction<
+  TData = Awaited<ReturnType<typeof estimateExtraction>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError | CodedMessage>,
+>(
+  jobId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof estimateExtraction>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof estimateExtraction>>, TError>;
+};
+/**
+ * What the extract button shows before it is pressed: the likely cost, with nothing sent anywhere.
+ * @summary Estimate Extraction
+ */
+export function useEstimateExtraction<
+  TData = Awaited<ReturnType<typeof estimateExtraction>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError | CodedMessage>,
+>(
+  jobId: string,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof estimateExtraction>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof estimateExtraction>>, TError>;
+} {
+  const queryOptions = getEstimateExtractionQueryOptions(jobId, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof estimateExtraction>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
 export const getExtractImportUrl = (jobId: string, params?: ExtractImportParams) => {
   const normalizedParams = new URLSearchParams();
 
@@ -9455,6 +9613,145 @@ export const useSaveImport = <
 > => {
   return useMutation(getSaveImportMutationOptions(options), queryClient);
 };
+
+export const getGetModelUsageUrl = () => {
+  return `/api/model-usage`;
+};
+
+/**
+ * The model that reads imports, and this month's cloud spend against the cap.
+ * @summary Get Model Usage
+ */
+export const getModelUsage = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ModelUsageOut> => {
+  return apiFetch<ModelUsageOut>(getGetModelUsageUrl(), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getGetModelUsageQueryKey = () => {
+  const queryKey = [`/api/model-usage`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getModelUsage>>,
+    ErrorType<unknown>
+  >;
+};
+
+export const getGetModelUsageQueryOptions = <
+  TData = Awaited<ReturnType<typeof getModelUsage>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getModelUsage>>, TError, TData>>;
+  request?: SecondParameter<typeof apiFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetModelUsageQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getModelUsage>>> = ({ signal }) =>
+    getModelUsage({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getModelUsage>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getModelUsage>>, TError> };
+};
+
+export type GetModelUsageQueryResult = NonNullable<Awaited<ReturnType<typeof getModelUsage>>>;
+export type GetModelUsageQueryError = ErrorType<unknown>;
+
+/**
+ * The model that reads imports, and this month's cloud spend against the cap.
+ * @summary Get Model Usage
+ */
+export function useGetModelUsage<
+  TData = Awaited<ReturnType<typeof getModelUsage>>,
+  TError = ErrorType<unknown>,
+>(
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof getModelUsage>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getModelUsage>>,
+          TError,
+          Awaited<ReturnType<typeof getModelUsage>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getModelUsage>>, TError>;
+};
+/**
+ * The model that reads imports, and this month's cloud spend against the cap.
+ * @summary Get Model Usage
+ */
+export function useGetModelUsage<
+  TData = Awaited<ReturnType<typeof getModelUsage>>,
+  TError = ErrorType<unknown>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getModelUsage>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getModelUsage>>,
+          TError,
+          Awaited<ReturnType<typeof getModelUsage>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getModelUsage>>, TError>;
+};
+/**
+ * The model that reads imports, and this month's cloud spend against the cap.
+ * @summary Get Model Usage
+ */
+export function useGetModelUsage<
+  TData = Awaited<ReturnType<typeof getModelUsage>>,
+  TError = ErrorType<unknown>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getModelUsage>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getModelUsage>>, TError>;
+};
+/**
+ * The model that reads imports, and this month's cloud spend against the cap.
+ * @summary Get Model Usage
+ */
+export function useGetModelUsage<
+  TData = Awaited<ReturnType<typeof getModelUsage>>,
+  TError = ErrorType<unknown>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getModelUsage>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getModelUsage>>, TError>;
+} {
+  const queryOptions = getGetModelUsageQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getModelUsage>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
 
 export const getGetBackupStatusUrl = () => {
   return `/api/backup/status`;
