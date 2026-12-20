@@ -3,10 +3,13 @@
 Never a network: every reply here is invented, written in the shape `model_draft.OUTPUT_SCHEMA` asks for.
 """
 
+import io
 import json
 import threading
 from dataclasses import dataclass, field
 from fractions import Fraction
+
+from pypdf import PdfReader
 
 from recipeasy.domain.extractor import DocumentRefusedError, ExtractionFailedError, ModelDocument, ModelReply, Price
 
@@ -59,10 +62,20 @@ class FakeExtractor:
     fallback_price: Price | None = None
     input_tokens: int = 1000
     counted: list[ModelDocument] = field(default_factory=list)
+    # A real PDF can be counted by its pages instead: so many tokens a page, and refused (as the API refuses a PDF
+    # over its page limit) above `count_page_limit` pages.
+    tokens_per_page: int | None = None
+    count_page_limit: int | None = None
+    max_pdf_pages: int = 100
 
     def count_input_tokens(self, document: ModelDocument) -> int:
         self.counted.append(document)
-        return self.input_tokens
+        if self.tokens_per_page is None or document.kind != 'pdf':
+            return self.input_tokens
+        pages = len(PdfReader(io.BytesIO(document.data)).pages)
+        if self.count_page_limit is not None and pages > self.count_page_limit:
+            raise ExtractionFailedError('failed', f'The model refused the request (HTTP 400): {pages} pages')
+        return pages * self.tokens_per_page
 
     def check(self, document: ModelDocument) -> None:
         if self.refuse is not None:

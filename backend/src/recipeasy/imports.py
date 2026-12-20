@@ -5,7 +5,8 @@ page, an uploaded PDF or photo, or typed text. All of it is untrusted.
 
 - **Identified by content.** An upload's type comes from its first bytes, never from its file name or declared
   type. Only PDF, JPEG, PNG and WebP files are accepted; HTML is only ever fetched, never uploaded.
-- **Never opened or executed.** A PDF is stored as uploaded and not parsed here. A photo is decoded only by
+- **Never opened or executed.** A PDF is stored as uploaded and not parsed here (only a long one sent to a paid
+  model in parts is opened, by `pdf_pages` in a separate, limited process). A photo is decoded only by
   `photos.prepare`, with its pixel limits, and re-encoded without its metadata (GPS position, camera), at up
   to 4096 px so the print in a cookbook photo stays legible. Its hash is of the bytes as uploaded.
 - **Capped.** Pages at the fetcher's 5 MiB, PDFs at 20 MiB, photos at 10 MiB, typed text at 100 000 characters.

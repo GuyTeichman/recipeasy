@@ -4,6 +4,7 @@ The provider is replaced by `FakeExtractor` (tests/model_fakes.py), which record
 told; the real providers' requests are tested over fake transports in their own files.
 """
 
+import io
 import socket
 import threading
 from functools import partial
@@ -14,6 +15,7 @@ from fastapi.testclient import TestClient
 from images import encode
 from model_fakes import CARD, NO_RECIPE, FakeExtractor, card, ok, recipes, unreachable
 from PIL import Image
+from pypdf import PdfReader, PdfWriter
 
 from recipeasy import db
 from recipeasy.domain.errors import UnreadableError
@@ -714,3 +716,178 @@ def test_a_local_model_is_never_counted_or_reserved(client, extractor, data_dir)
     job = upload(client)
     assert client.post(f'/api/imports/{job["id"]}/extract').status_code == 200
     assert extractor.counted == [] and ledger(data_dir) == []
+
+
+# ---- a long PDF, sent to a paid model in parts (pdf_pages.py) ----
+
+
+def long_pdf(pages: int) -> bytes:
+    """An invented PDF of blank pages, page n being 100 + n points wide, so a part shows which pages it holds."""
+    writer = PdfWriter()
+    for n in range(1, pages + 1):
+        writer.add_blank_page(width=100 + n, height=200)
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+def pages_sent(extractor) -> list[list[int]]:
+    return [
+        [int(page.mediabox.width) - 100 for page in PdfReader(io.BytesIO(doc.data)).pages] for doc in extractor.sent
+    ]
+
+
+def titles(client, job_id) -> list[str]:
+    jobs = [client.get(f'/api/imports/{item["id"]}').json() for item in client.get('/api/imports').json()]
+    return sorted(job['draft']['title'] for job in jobs if job['draft'] is not None)
+
+
+def test_a_pdf_within_the_limits_is_sent_whole_and_never_opened(client, extractor, monkeypatch):
+    from recipeasy import pdf_pages
+
+    def never(*args, **kwargs):
+        raise AssertionError('the PDF was opened')
+
+    monkeypatch.setattr(pdf_pages, 'count', never)
+    monkeypatch.setattr(pdf_pages, 'split', never)
+    extractor.tokens_per_page = 100
+    data = long_pdf(3)
+    job = upload(client, data, 'card.pdf', 'application/pdf')
+    assert client.post(f'/api/imports/{job["id"]}/extract').status_code == 200
+    assert [doc.data for doc in extractor.sent] == [data]
+
+
+def test_a_pdf_over_the_input_limit_goes_in_parts_sharing_a_page_and_its_recipes_join(app, client, extractor, data_dir):
+    # 9 pages at 100 tokens = 900, over 500 a request: 2 parts, split at page 5, which both hold (a recipe running
+    # across it is whole in one of them).
+    caps(app, max_input=500)
+    extractor.tokens_per_page = 100
+    longer = CARD | {'steps': [*CARD['steps'], 'Cool in the tin.']}
+    extractor.replies = [ok(card()), ok(recipes(VANILLA, CHOCOLATE, longer))]  # CHOCOLATE: a variant of 0
+    job = upload(client, long_pdf(9), 'book.pdf', 'application/pdf')
+    out = client.post(f'/api/imports/{job["id"]}/extract')
+    assert out.status_code == 200, out.text
+    assert pages_sent(extractor) == [[1, 2, 3, 4, 5], [5, 6, 7, 8, 9]]
+    # Both parts saw the honey cake: the fuller one is kept, once.
+    assert titles(client, job['id']) == ['Chocolate chiffon cake', 'Invented honey cake', 'Vanilla chiffon cake']
+    # The variant's base is found within its own part's reply.
+    jobs = {j['draft']['title']: j for j in (client.get(f'/api/imports/{i["id"]}').json()
+                                              for i in client.get('/api/imports').json())}  # fmt: skip
+    assert jobs['Chocolate chiffon cake']['draft']['variant_of_import'] == jobs['Vanilla chiffon cake']['id']
+    assert jobs['Invented honey cake']['draft']['steps'][-1]['text'] == 'Cool in the tin.'
+    # Each part is reserved and settled on its own: 500 x 1 + 16 000 x 5 = 80 500 micro-dollars each.
+    assert [(row['outcome'], row['reserved_microusd'], row['import_job_id']) for row in ledger(data_dir)] == [
+        ('ok', 80_500, job['id']),
+        ('ok', 80_500, job['id']),
+    ]
+
+
+def test_a_part_still_over_the_limit_is_halved(app, client, extractor):
+    # 900 tokens over 300 a request: 3 parts, [1-4] [4-6] [6-9]; the 4-page ones (400) are halved.
+    caps(app, max_input=300)
+    extractor.tokens_per_page = 100
+    extractor.replies = [ok(card()) for _ in range(5)]
+    job = upload(client, long_pdf(9), 'book.pdf', 'application/pdf')
+    assert client.post(f'/api/imports/{job["id"]}/extract').status_code == 200
+    assert pages_sent(extractor) == [[1, 2], [2, 3, 4], [4, 5, 6], [6, 7], [7, 8, 9]]
+
+
+def test_a_pdf_over_the_models_page_limit_goes_in_parts(client, extractor):
+    # The API refuses to count it whole; parts of at most 4 pages each, sharing their edge pages.
+    extractor.tokens_per_page = 10
+    extractor.count_page_limit = extractor.max_pdf_pages = 4
+    extractor.replies = [ok(card()) for _ in range(3)]
+    job = upload(client, long_pdf(9), 'book.pdf', 'application/pdf')
+    assert client.post(f'/api/imports/{job["id"]}/extract').status_code == 200
+    assert pages_sent(extractor) == [[1, 2, 3, 4], [4, 5, 6], [6, 7, 8, 9]]
+
+
+def test_the_per_import_cap_covers_every_part(app, client, extractor, data_dir):
+    # Two parts of 80 500 micro-dollars at worst: $0.161, over a $0.10 cap, though each alone is under.
+    caps(app, per_import='0.10', max_input=500)
+    extractor.tokens_per_page = 100
+    job = upload(client, long_pdf(9), 'book.pdf', 'application/pdf')
+    response = client.post(f'/api/imports/{job["id"]}/extract')
+    assert response.status_code == 422
+    assert response.json()['code'] == 'over_import_cap'
+    assert 'in 2 parts' in response.json()['detail']
+    assert extractor.sent == [] and ledger(data_dir) == []
+
+
+def test_one_page_alone_over_the_limit_is_refused_unsent(app, client, extractor, data_dir):
+    caps(app, max_input=50)
+    extractor.tokens_per_page = 100
+    job = upload(client, long_pdf(2), 'book.pdf', 'application/pdf')
+    response = client.post(f'/api/imports/{job["id"]}/extract')
+    assert response.status_code == 422
+    assert response.json()['code'] == 'over_import_cap'
+    assert 'page 1 alone' in response.json()['detail']
+    assert extractor.sent == [] and ledger(data_dir) == []
+
+
+def test_a_part_that_fails_after_another_was_read_keeps_what_was_read_and_says_which_pages(
+    app, client, extractor, data_dir
+):
+    caps(app, max_input=500)
+    extractor.tokens_per_page = 100
+    extractor.replies = [ok(card()), unreachable()]
+    job = upload(client, long_pdf(9), 'book.pdf', 'application/pdf')
+    out = client.post(f'/api/imports/{job["id"]}/extract')
+    assert out.status_code == 200
+    assert out.json()['draft']['title'] == 'Invented honey cake'
+    assert out.json()['draft_problem'] == (
+        'Pages 5–9 were not read: The model could not be reached; try again. Read the import again to try them.'
+    )
+    assert [(row['outcome'], row['cost_microusd']) for row in ledger(data_dir)] == [('ok', 80_500), ('error', 80_500)]
+
+
+def test_a_first_part_that_fails_fails_the_extraction_and_sends_no_more(app, client, extractor):
+    caps(app, max_input=500)
+    extractor.tokens_per_page = 100
+    extractor.replies = [unreachable()]
+    job = upload(client, long_pdf(9), 'book.pdf', 'application/pdf')
+    assert client.post(f'/api/imports/{job["id"]}/extract').status_code == 502
+    assert len(extractor.sent) == 1
+    assert client.get(f'/api/imports/{job["id"]}').json()['draft'] is None
+
+
+def test_a_part_with_no_recipe_is_said_beside_the_others(app, client, extractor):
+    caps(app, max_input=500)
+    extractor.tokens_per_page = 100
+    extractor.replies = [ok(NO_RECIPE), ok(card())]
+    job = upload(client, long_pdf(9), 'book.pdf', 'application/pdf')
+    out = client.post(f'/api/imports/{job["id"]}/extract').json()
+    assert out['draft']['title'] == 'Invented honey cake'
+    assert out['draft_problem'].startswith('Pages 1–5: ')
+
+
+def test_a_pdf_the_api_will_not_count_and_that_cannot_be_opened_keeps_the_apis_answer(client, extractor):
+    extractor.tokens_per_page = 10
+    extractor.count_page_limit = 0  # any real PDF is refused; this one is not even a PDF
+    extractor.input_tokens = 0
+
+    def refuse(document):
+        raise ExtractionFailedError('failed', 'The model refused the request (HTTP 400)')
+
+    extractor.count_input_tokens = refuse
+    job = upload(client, PDF, 'card.pdf', 'application/pdf')
+    response = client.post(f'/api/imports/{job["id"]}/extract')
+    assert response.status_code == 502
+    assert response.json()['detail'] == 'The model refused the request (HTTP 400)'
+    assert extractor.sent == []
+
+
+def test_a_pdf_that_counts_but_cannot_be_split_is_refused_unsent(app, client, extractor, data_dir, monkeypatch):
+    from recipeasy import pdf_pages
+
+    def fail(*args, **kwargs):
+        raise pdf_pages.PdfPagesError('the PDF took too long to read')
+
+    monkeypatch.setattr(pdf_pages, 'split', fail)
+    caps(app, max_input=500)
+    extractor.tokens_per_page = 100
+    job = upload(client, long_pdf(9), 'book.pdf', 'application/pdf')
+    response = client.post(f'/api/imports/{job["id"]}/extract')
+    assert response.status_code == 422
+    assert response.json()['detail'].endswith('the PDF took too long to read, so it could not be sent in parts')
+    assert extractor.sent == [] and ledger(data_dir) == []

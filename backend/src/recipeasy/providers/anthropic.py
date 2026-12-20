@@ -40,6 +40,8 @@ MAX_IMAGE_BYTES = 5 * 1024 * 1024
 MAX_REQUEST_BYTES = 32 * 1000 * 1000
 MAX_PDF_BYTES = (MAX_REQUEST_BYTES - 1_000_000) * 3 // 4
 MAX_TEXT_CHARS = 500_000
+# The API's page limit for one PDF; a longer one goes in parts (services/model_extraction.py).
+MAX_PDF_PAGES = 100
 
 
 def _price(input_usd: str, output_usd: str) -> Price:
@@ -85,6 +87,7 @@ class AnthropicExtractor:
         fallback = FALLBACKS.get(model)
         self.fallback_model = fallback
         self.fallback_price = PRICES[fallback] if fallback is not None else None
+        self.max_pdf_pages = MAX_PDF_PAGES
         self._api_key = api_key
         self._timeout_s = timeout_s
         self._http_client = http_client
