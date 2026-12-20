@@ -26,6 +26,9 @@ from recipeasy.services import import_capture, model_extraction
 PROG = 'recipeasy-batch-import'
 BUSY_WAIT_S = 10
 MAX_BUSY_WAIT_S = 60
+# While the server extracts (up to its 120 s timeout) this run waits, checking every 10 s, then fails the item.
+RUNNING_WAIT_S = 10
+RUNNING_TRIES = 15
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -259,6 +262,13 @@ class DatabaseLibrary(Library):
     def _extract_once(self, job_id: str) -> model_extraction.Extracted:
         assert self.extractor is not None  # noqa: S101 - only called with --extract
         try:
+            for _ in range(RUNNING_TRIES - 1):
+                try:
+                    return model_extraction.extract_job(
+                        self.conn, self.data_dir, job_id, self.extractor, slot=self.slot
+                    )
+                except model_extraction.ExtractionRunningError:
+                    self.sleep(RUNNING_WAIT_S)  # the server is extracting something: wait for it to finish
             return model_extraction.extract_job(self.conn, self.data_dir, job_id, self.extractor, slot=self.slot)
         except ExtractionFailedError as exc:
             if exc.kind == 'auth':  # every further call would be refused too

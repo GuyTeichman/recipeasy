@@ -18,6 +18,7 @@ from test_batch_gather import tiny_pdf
 from recipeasy import batch_cli, db
 from recipeasy.domain.extractor import ExtractionFailedError
 from recipeasy.fetcher import fetch_page
+from recipeasy.services import model_extraction
 
 PUBLIC = '93.184.216.34'
 RECIPE_PAGE = (
@@ -350,3 +351,25 @@ def test_a_dry_run_with_no_price_says_so_rather_than_free(data_dir, cards):
 
     assert 'Estimated model cost for 2 file(s): no estimate (no price set)' in out
     assert '$0.00' not in out
+
+
+def test_while_another_extraction_runs_the_run_waits_for_it_then_goes_on(data_dir, cards, monkeypatch):
+    (cards / 'empty.pdf').unlink()
+    (cards / 'renamed.jpg').unlink()
+    (cards / 'cakes' / 'sponge.png').unlink()
+    real = model_extraction.extract_job
+    running = [model_extraction.ExtractionRunningError('another extraction is running')] * 2
+
+    def extract_job(*args, **kwargs):
+        if running:
+            raise running.pop()
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(model_extraction, 'extract_job', extract_job)
+    waits = []
+
+    code, _ = run(data_dir, '--folder', str(cards), '--extract', library=library(FakeExtractor(), waits))
+
+    assert code == 0
+    assert waits == [10, 10]
+    assert [r['model_outcome'] for r in jobs(data_dir)] == ['ok']
