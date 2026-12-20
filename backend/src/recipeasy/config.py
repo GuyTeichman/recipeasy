@@ -1,8 +1,12 @@
+from decimal import Decimal
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
-from pydantic import field_validator, model_validator
+from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+if TYPE_CHECKING:
+    from recipeasy.domain.extractor import Price
 
 # backend/src/recipeasy/config.py -> repo root. Paths in settings are anchored here so running from
 # `backend/` (the usual cwd for `uv run`) and from the repo root behave the same.
@@ -40,7 +44,32 @@ class Settings(BaseSettings):
     require_login: bool = False
     # Model extraction (#45): which model reads PDFs, photos, and pages or text no rule could read. `none`, the
     # default, turns it off: imports work as without it, the cook filling the form in beside the original.
-    extract_provider: Literal['none'] = 'none'
+    extract_provider: Literal['none', 'anthropic'] = 'none'
+    # `anthropic`: Claude, on Anthropic's API (docs/model-extraction.md says what is sent). Credentials: a key here
+    # (never in the repo), or unset: the SDK's own ANTHROPIC_API_KEY, or the `ant auth login` sign-in (about 8 hours).
+    # RECIPEASY_LLM_API_KEY is the older name, still read.
+    anthropic_api_key: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices('RECIPEASY_ANTHROPIC_API_KEY', 'RECIPEASY_LLM_API_KEY')
+    )
+    anthropic_model: str = 'claude-opus-5-5'
+    # Only for a model the app has no price for (providers/anthropic.py PRICES): dollars per million tokens.
+    anthropic_price_input_usd: Decimal | None = Field(default=None, ge=0)
+    anthropic_price_output_usd: Decimal | None = Field(default=None, ge=0)
+    # The cloud's cost caps (services/model_budget.py), in US dollars. Raise the monthly one freely: it only stops the
+    # app, never Anthropic's own billing. A local model has none.
+    model_monthly_cap_usd: Decimal = Field(default=Decimal('20'), ge=0)
+    model_import_cap_usd: Decimal = Field(default=Decimal('3'), ge=0)
+    model_max_input_tokens: int = Field(default=200_000, ge=1)
+    # How long one model call may take before it is given up (a whole cookbook page range can take minutes).
+    model_timeout_s: float = Field(default=600, gt=0, le=3600)
+
+    @field_validator('anthropic_api_key', mode='before')
+    @classmethod
+    def _empty_key_is_unset(cls, value: object) -> object:
+        # An empty `RECIPEASY_ANTHROPIC_API_KEY=` would send requests with no key, instead of using the sign-in.
+        if isinstance(value, SecretStr):
+            value = value.get_secret_value()
+        return None if isinstance(value, str) and not value.strip() else value
 
     @field_validator('data_dir')
     @classmethod
@@ -58,6 +87,35 @@ class Settings(BaseSettings):
     @classmethod
     def _anchor_optional_paths(cls, value: Path | None) -> Path | None:
         return value if value is None or value.is_absolute() else REPO_ROOT / value
+
+    def anthropic_price(self) -> 'Price':
+        """The configured Claude model's price: the app's table, or the two `RECIPEASY_ANTHROPIC_PRICE_*` settings."""
+        from fractions import Fraction
+
+        from recipeasy.domain.extractor import Price
+        from recipeasy.providers.anthropic import PRICES
+
+        if self.anthropic_price_input_usd is not None and self.anthropic_price_output_usd is not None:
+            return Price(Fraction(self.anthropic_price_input_usd), Fraction(self.anthropic_price_output_usd))
+        return PRICES[self.anthropic_model]
+
+    @model_validator(mode='after')
+    def _a_priced_model(self) -> 'Settings':
+        # A model with no known price would make the caps meaningless: refuse to start instead.
+        from recipeasy.providers.anthropic import PRICES
+
+        if (self.anthropic_price_input_usd is None) != (self.anthropic_price_output_usd is None):
+            raise ValueError('set both RECIPEASY_ANTHROPIC_PRICE_INPUT_USD and _OUTPUT_USD, or neither')
+        if (
+            self.extract_provider == 'anthropic'
+            and self.anthropic_model not in PRICES
+            and self.anthropic_price_input_usd is None
+        ):
+            raise ValueError(
+                f'no price is known for {self.anthropic_model}: set RECIPEASY_ANTHROPIC_PRICE_INPUT_USD and '
+                '_OUTPUT_USD (dollars per million tokens) so the cost caps can work'
+            )
+        return self
 
     @model_validator(mode='after')
     def _tls_needs_both(self) -> 'Settings':

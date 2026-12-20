@@ -6,7 +6,9 @@ only sends the document under `model_draft.SYSTEM_PROMPT` and asks for `model_dr
 and what it returns is raw text for `model_draft.parse_reply` to validate. Pure: these are only the shapes.
 """
 
+import math
 from dataclasses import dataclass
+from fractions import Fraction
 from typing import Literal, Protocol
 
 DocumentKind = Literal['image', 'pdf', 'text']
@@ -40,6 +42,9 @@ class ModelReply:
     output_tokens: int | None = None
     # Whether another model answered after the requested one declined (the cloud's refusal fallback).
     fallback: bool = False
+    # Whether the token counts above are the whole of what the call is charged at one model's price; when not (a
+    # fallback, several attempts, cache tokens), the cost caps keep the call's reservation as its cost.
+    usage_exact: bool = True
 
 
 class DocumentRefusedError(Exception):
@@ -61,6 +66,26 @@ class ExtractionFailedError(Exception):
         self.retry_after_s = retry_after_s
 
 
+@dataclass(frozen=True)
+class Price:
+    """US dollars per million tokens, in and out: the same as millionths of a dollar per token."""
+
+    input: Fraction
+    output: Fraction
+    # A long-prompt tier: a request whose input is over `long_above` tokens is charged these rates, in and out.
+    long_above: int | None = None
+    long_input: Fraction | None = None
+    long_output: Fraction | None = None
+
+
+def cost_microusd(price: Price, input_tokens: int, output_tokens: int) -> int:
+    """What a call costs in millionths of a dollar, rounded up: never under what is charged."""
+    rate_in, rate_out = price.input, price.output
+    if price.long_above is not None and input_tokens > price.long_above:
+        rate_in, rate_out = price.long_input or rate_in, price.long_output or rate_out
+    return math.ceil(rate_in * input_tokens + rate_out * output_tokens)
+
+
 class Extractor(Protocol):
     """A configured model provider."""
 
@@ -74,4 +99,15 @@ class Extractor(Protocol):
 
     def extract(self, document: ModelDocument) -> ModelReply:
         """Send `document` for transcription and return the reply; ExtractionFailedError if there is none."""
+        ...
+
+
+class PaidExtractor(Extractor, Protocol):
+    """A provider charged per token (the cloud): its prices, and the exact input of a call before it is made."""
+
+    price: Price
+    fallback_price: Price | None  # the model that answers on the server if this one declines, if any
+
+    def count_input_tokens(self, document: ModelDocument) -> int:
+        """The exact input tokens of the call for `document`, from a free counting endpoint; nothing is read."""
         ...

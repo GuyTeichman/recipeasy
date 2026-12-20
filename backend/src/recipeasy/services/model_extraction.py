@@ -25,12 +25,13 @@ from recipeasy.config import Settings
 from recipeasy.domain import draft as draft_schema
 from recipeasy.domain import model_draft, schema_org
 from recipeasy.domain.errors import ConflictError, NotFoundError, UnreadableError
-from recipeasy.domain.extractor import Extractor, ModelDocument, ModelReply
+from recipeasy.domain.extractor import ExtractionFailedError, Extractor, ModelDocument, ModelReply, PaidExtractor
 from recipeasy.domain.html_text import page_text
 from recipeasy.domain.ingredient_matching import fold
 from recipeasy.domain.model_draft import RecipeName
 from recipeasy.repositories import imports as imports_repo
 from recipeasy.repositories.imports import ImportJob
+from recipeasy.services import model_budget
 from recipeasy.services.import_capture import prepare_draft
 
 log = logging.getLogger(__name__)
@@ -62,6 +63,16 @@ class ChangedError(ConflictError):
 
 def build_extractor(settings: Settings) -> Extractor | None:
     """The provider configured in `RECIPEASY_EXTRACT_PROVIDER`; None when model extraction is off (`none`)."""
+    if settings.extract_provider == 'anthropic':
+        from recipeasy.providers.anthropic import AnthropicExtractor  # the SDK loads only when Claude is chosen
+
+        key = settings.anthropic_api_key
+        return AnthropicExtractor(
+            model=settings.anthropic_model,
+            price=settings.anthropic_price(),
+            api_key=key.get_secret_value() if key is not None else None,
+            timeout_s=settings.model_timeout_s,
+        )
     return None
 
 
@@ -97,6 +108,16 @@ def _across_processes(data_dir: Path) -> Iterator[None]:
             yield
     except locks.LockHeldError as exc:
         raise ExtractionRunningError('another extraction is running; try again when it finishes') from exc
+
+
+def settle_abandoned(conn: sqlite3.Connection, data_dir: Path) -> int:
+    """Settle, at their reservation, the paid calls a crash left pending; how many. Only while no extraction is
+    running on this data dir (the lock is free): a batch run mid-call elsewhere keeps its row to settle itself."""
+    try:
+        with locks.exclusive_file(data_dir / LOCK_FILENAME):
+            return model_budget.settle_abandoned(conn)
+    except locks.LockHeldError:
+        return 0
 
 
 def document_for(job: ImportJob, data_dir: Path) -> ModelDocument:
@@ -171,6 +192,7 @@ def extract_job(
     *,
     slot: ExtractionSlot,
     replace: bool = False,
+    budget: model_budget.Budget | None = None,
 ) -> Extracted:
     """Send a job's original (or its text) to the model and store what comes back on the job, and on new siblings.
 
@@ -178,7 +200,12 @@ def extract_job(
     original is gone); ConflictError once saved; HasDraftError if it has a draft or raw output and `replace` is
     False; `DocumentRefusedError` if the provider will not take it; `ExtractionFailedError` if the call failed.
     With `replace`, the siblings an earlier extraction made that are still in review are discarded.
+
+    A paid (cloud) provider needs `budget`: the call's exact input is counted (free) and its worst case reserved
+    against the caps before it is sent, raising `model_budget.OverLimitError` or `BudgetExceededError` unsent.
     """
+    if not extractor.local and budget is None:
+        raise ValueError('a paid model needs a budget: pass budget=Budget.from_settings(settings)')
     with slot.hold(job_id), _across_processes(data_dir):
         job = imports_repo.get_job(conn, job_id)
         if job.status != 'review':
@@ -195,8 +222,28 @@ def extract_job(
         before = imports_repo.draft_state(conn, job_id)
         document = document_for(job, data_dir)
         extractor.check(document)
-        reply = extractor.extract(document)
+        usage_id = _reserve(conn, extractor, document, job_id, budget)
+        try:
+            reply = extractor.extract(document)
+        except ExtractionFailedError as exc:
+            if usage_id is not None:
+                # Refused at the door (key, rate limit, a bad request): not charged. Unreachable or timed out: it
+                # may have been read and charged, so its reservation stands as its cost.
+                cost = None if exc.kind == 'unreachable' else 0
+                model_budget.settle(conn, usage_id, cost_microusd=cost, input_tokens=None, output_tokens=None,
+                                    outcome='error')  # fmt: skip
+            raise
+        except BaseException:
+            if usage_id is not None:
+                model_budget.settle(conn, usage_id, cost_microusd=None, input_tokens=None, output_tokens=None,
+                                    outcome='error')  # fmt: skip
+            raise
         read = read_reply(reply)
+        if usage_id is not None:
+            model_budget.settle(
+                conn, usage_id, cost_microusd=model_budget.reply_cost(extractor, reply),  # type: ignore[arg-type]
+                input_tokens=reply.input_tokens, output_tokens=reply.output_tokens, outcome=read.outcome,
+            )  # fmt: skip
         # Never the content: only what identifies the call.
         log.info(
             'import %s: %s %s read it: %s, %s in / %s out tokens, %d recipe(s)',
@@ -204,6 +251,22 @@ def extract_job(
             len(read.drafts),
         )  # fmt: skip
         return _store(conn, job, read, before=before, has_draft=has_draft)
+
+
+def _reserve(
+    conn: sqlite3.Connection,
+    extractor: Extractor,
+    document: ModelDocument,
+    job_id: str,
+    budget: model_budget.Budget | None,
+) -> str | None:
+    """Count a paid call's input and reserve its worst case; None for a local model (free, never reserved)."""
+    if extractor.local or budget is None:
+        return None
+    paid: PaidExtractor = extractor  # type: ignore[assignment]
+    tokens = paid.count_input_tokens(document)
+    pricing = model_budget.CallPricing(paid.price, paid.fallback_price)
+    return model_budget.reserve(conn, budget, pricing, paid.provider, paid.model, tokens, job_id)
 
 
 def _store(
