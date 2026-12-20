@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import {
+  checkQuantities,
   discardImport,
   getGetImportQueryKey,
   getIngredient,
@@ -16,9 +17,20 @@ import {
 import type {
   ImportJobOut,
   IngredientReplace,
+  QuantityCheckOut,
+  QuantityHintOut,
   RecipeReplace,
   UnitOut,
 } from '../api/generated/recipeasy.schemas';
+import {
+  CHECK_DELAY_MS,
+  checkRequest,
+  checkSummary,
+  hintKey,
+  hintText,
+  openHints,
+  suggestionText,
+} from '../import-review/quantityChecks';
 import { aliasOffer, aliasRefusal, asReplace, withAlias } from '../import-review/alias';
 import {
   activeMarks,
@@ -169,6 +181,30 @@ function ImportReview({
   const [discarding, setDiscarding] = useState(false);
   const [discardError, setDiscardError] = useState<string | null>(null);
   const allowLeaving = useUnsavedChangesWarning(dirty);
+
+  // Unusual amounts (#143): checked by the server as the cook edits, shown as hints, never applied.
+  const [quantityCheck, setQuantityCheck] = useState<QuantityCheckOut | 'failed' | null>(null);
+  const [dismissedHints, setDismissedHints] = useState<ReadonlySet<string>>(new Set());
+  const checkBody = JSON.stringify(checkRequest(current));
+  useEffect(() => {
+    let live = true;
+    const timer = setTimeout(() => {
+      checkQuantities(JSON.parse(checkBody)).then(
+        (result) => live && setQuantityCheck(result),
+        () => live && setQuantityCheck('failed'),
+      );
+    }, CHECK_DELAY_MS);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [checkBody]);
+  const checkResult = quantityCheck === 'failed' ? null : quantityCheck;
+  const hints = openHints(checkResult, current, dismissedHints);
+  const amountsSummary =
+    quantityCheck === 'failed'
+      ? 'Amounts not checked: the check could not reach the server.'
+      : checkSummary(checkResult, hints);
 
   const active = activeMarks(review.marks, initial, current, checked);
   const notes: Record<string, FieldNote> = {};
@@ -332,6 +368,9 @@ function ImportReview({
         <Link to="/imports">All imports</Link>
       </p>
       <h1>Review the import</h1>
+      <p aria-live="polite" className={amountsSummary ? 'save-notice' : undefined}>
+        {amountsSummary}
+      </p>
       <Duplicates job={job} />
       {job.draft_problem && <p className="save-notice">{sentence(job.draft_problem)}</p>}
       {job.draft_raw !== null && (
@@ -361,28 +400,43 @@ function ImportReview({
             validate={(draft) => reviewErrors(activeMarks(review.marks, initial, draft, checked))}
             lineHint={(line, choose) => {
               const imported = review.lines[line.key];
-              return imported ? (
-                <LineMatch
-                  line={line}
-                  imported={imported}
-                  choose={choose}
-                  catalogue={catalogue}
-                  alias={offerFor(line)}
-                  remembered={ticked(line)}
-                  aliasError={aliasErrors[line.key] ?? null}
-                  toggleRemember={() => {
-                    const id = line.item?.id;
-                    if (id === undefined) return;
-                    setRemember((was) => {
-                      const next = new Map(was);
-                      if (next.get(line.key) === id) next.delete(line.key);
-                      else next.set(line.key, id);
-                      return next;
-                    });
-                    setAliasErrors(({ [line.key]: _dropped, ...rest }) => rest);
-                  }}
-                />
-              ) : null;
+              const lineHints = hints.filter((hint) => hint.keys.includes(line.key));
+              return (
+                <>
+                  {lineHints.map((hint) => (
+                    <QuantityHintNote
+                      key={hintKey(hint)}
+                      hint={hint}
+                      ingredientName={names.get(hint.ingredient_id) ?? 'This ingredient'}
+                      units={units}
+                      lineLabel={markLabel(`lines.${line.key}`, current)}
+                      dismiss={() => setDismissedHints((was) => new Set([...was, hintKey(hint)]))}
+                    />
+                  ))}
+                  {imported && (
+                    <LineMatch
+                      line={line}
+                      imported={imported}
+                      choose={choose}
+                      catalogue={catalogue}
+                      alias={offerFor(line)}
+                      remembered={ticked(line)}
+                      aliasError={aliasErrors[line.key] ?? null}
+                      toggleRemember={() => {
+                        const id = line.item?.id;
+                        if (id === undefined) return;
+                        setRemember((was) => {
+                          const next = new Map(was);
+                          if (next.get(line.key) === id) next.delete(line.key);
+                          else next.set(line.key, id);
+                          return next;
+                        });
+                        setAliasErrors(({ [line.key]: _dropped, ...rest }) => rest);
+                      }}
+                    />
+                  )}
+                </>
+              );
             }}
             sectionNotes={{
               steps: (anySuggestion || skipped) && (
@@ -426,6 +480,48 @@ function ImportReview({
         </div>
       </div>
     </>
+  );
+}
+
+/**
+ * A hint that a line's amount is far from what recipes use: what was measured, what is typical and
+ * where that comes from, and the likely slip as a question. Words only: the cook retypes the amount
+ * if the original says otherwise, and "Looks right" hides the note. Nothing is changed or blocked.
+ */
+function QuantityHintNote({
+  hint,
+  ingredientName,
+  units,
+  lineLabel,
+  dismiss,
+}: {
+  hint: QuantityHintOut;
+  ingredientName: string;
+  units: readonly UnitOut[];
+  lineLabel: string;
+  dismiss: () => void;
+}) {
+  const question = suggestionText(hint, units);
+  return (
+    <div
+      className="review-note quantity-hint"
+      role="note"
+      aria-label={`Amount to check on ${lineLabel}`}
+    >
+      <span>
+        <strong>Check this amount.</strong> {hintText(hint, ingredientName)}
+        {question && <> {question}</>}
+        <span className="quantity-hint-source"> Typical range: {hint.source}.</span>
+      </span>
+      <button
+        type="button"
+        className="link-button"
+        aria-label={`The amount on ${lineLabel} looks right: hide this note`}
+        onClick={dismiss}
+      >
+        Looks right
+      </button>
+    </div>
   );
 }
 

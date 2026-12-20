@@ -96,6 +96,8 @@ function savedRecipe(): RecipeOut {
   return { id: 'r-new', warnings: [] } as unknown as RecipeOut;
 }
 
+const NOTHING_TO_CHECK = { flour_g: null, checked: [], not_checked_reason: null, hints: [] };
+
 function reviewRoutes(extra: Routes = {}, answer: ImportJobOut = job()): Routes {
   return {
     'GET /api/units': () => [200, UNITS],
@@ -107,6 +109,7 @@ function reviewRoutes(extra: Routes = {}, answer: ImportJobOut = job()): Routes 
       'Test oat bars\n<script>alert(1)</script> Bake until golden.',
     ],
     'GET /api/quantity-text': () => [200, { quantity: null, problem: null }],
+    'POST /api/quantity-checks': () => [200, NOTHING_TO_CHECK],
     'GET /api/imports': () => [200, []],
     'GET /api/recipes/r-new/view': () => [404, { detail: 'not in this test' }],
     ...extra,
@@ -950,5 +953,192 @@ describe('suggested step inputs', () => {
     for (const sent of (save.body as { steps: { input_lines: number[] }[] }).steps) {
       expect(sent.input_lines).toEqual([]);
     }
+  });
+});
+
+/** An invented soda bread: 2 cups of flour and a tablespoon of soda, where a teaspoon was likely meant. */
+function sodaJob(): ImportJobOut {
+  return job({
+    draft: {
+      title: 'Test soda bread',
+      region: 'us',
+      lines: [
+        {
+          text: '2 cups plain flour',
+          quantity_text: '2 cups',
+          quantity: 2,
+          unit: 'us_cup',
+          name: 'plain flour',
+          ingredient_id: 'i-flour',
+        },
+        {
+          text: '1 tbsp baking soda',
+          quantity_text: '1',
+          quantity: 1,
+          unit: 'us_tbsp',
+          name: 'baking soda',
+          ingredient_id: 'i-soda',
+        },
+      ],
+      steps: [{ text: 'Mix and bake.' }],
+    },
+  });
+}
+
+type CheckLine = {
+  key: string;
+  ingredient_id: string;
+  quantity: number | null;
+  quantity_text: string | null;
+};
+
+/**
+ * The server's check, worked by hand for this recipe: 2 cups flour is 249.84 g; 1 tbsp soda (13.796 g) is
+ * 5.52 % of it, and 1 tsp (4.5987 g) would be 1.84 %. Any other amount of soda here is no hint.
+ */
+function sodaCheck(body: unknown): [number, unknown] {
+  const lines = (body as { lines: CheckLine[] }).lines;
+  const soda = lines.find((line) => line.ingredient_id === 'i-soda');
+  const tablespoon = soda?.quantity === 1;
+  return [
+    200,
+    {
+      flour_g: 249.84,
+      checked: soda ? [soda.key] : [],
+      not_checked_reason: null,
+      hints:
+        soda && tablespoon
+          ? [
+              {
+                keys: [soda.key],
+                ingredient_id: 'i-soda',
+                share: 0.05522,
+                typical_low: 0.009,
+                typical_high: 0.018,
+                source: '¼–½ tsp per cup of flour (invented test source)',
+                suggestion: { quantity: 1, unit: 'us_tsp', share: 0.01841 },
+              },
+            ]
+          : [],
+    },
+  ];
+}
+
+const SODA_INGREDIENTS = [...INGREDIENTS, { id: 'i-soda', name: 'Baking soda', aliases: [] }];
+
+function sodaRoutes(extra: Routes = {}): Routes {
+  return reviewRoutes(
+    {
+      'GET /api/ingredients': () => [200, SODA_INGREDIENTS],
+      'POST /api/quantity-checks': sodaCheck,
+      ...extra,
+    },
+    sodaJob(),
+  );
+}
+
+describe('quantity checks on the import review (#143)', () => {
+  it('shows a hint under the line, with the likely slip as a question, never as a fix', async () => {
+    const calls = fakeApi(sodaRoutes());
+    renderApp('/imports/j1');
+
+    const note = await screen.findByRole('note', { name: 'Amount to check on line 2' });
+    expect(note).toHaveTextContent(
+      'Check this amount. Baking soda here is 5.5 % of the flour weight; recipes usually use 0.9–1.8 %. Did the source mean 1 tsp?',
+    );
+    expect(note).toHaveTextContent(
+      'Typical range: ¼–½ tsp per cup of flour (invented test source).',
+    );
+    expect(within(ingredient(2)).getByRole('note')).toBe(note);
+    // Words only: the one button hides the note; nothing offers to change the amount.
+    expect(within(note).getAllByRole('button')).toHaveLength(1);
+    expect(within(note).getByRole('button')).toHaveTextContent('Looks right');
+    expect(within(ingredient(2)).getByLabelText('Amount')).toHaveValue('1');
+    expect(screen.getByText('1 amount to check.')).toBeInTheDocument();
+    // The check was sent the lines as the import read them.
+    const sent = calls.find((c) => c.path === '/api/quantity-checks')!.body as {
+      region: string;
+      lines: CheckLine[];
+    };
+    expect(sent.region).toBe('us');
+    expect(
+      sent.lines.map((line) => [line.ingredient_id, line.quantity, line.quantity_text]),
+    ).toEqual([
+      ['i-flour', 2, '2 cups'],
+      ['i-soda', 1, '1'],
+    ]);
+  });
+
+  it('clears the hint once the cook retypes the amount', async () => {
+    const calls = fakeApi(sodaRoutes());
+    renderApp('/imports/j1');
+
+    await screen.findByRole('note', { name: 'Amount to check on line 2' });
+    fireEvent.change(within(ingredient(2)).getByLabelText('Amount'), { target: { value: '1/3' } });
+    await waitFor(() => expect(screen.queryByRole('note')).toBeNull());
+    expect(screen.queryByText('1 amount to check.')).toBeNull();
+    // Retyped text goes with no number, for the server to read as saving would.
+    const last = calls.filter((c) => c.path === '/api/quantity-checks').at(-1)!.body as {
+      lines: CheckLine[];
+    };
+    expect(last.lines[1]).toMatchObject({ quantity: null, quantity_text: '1/3' });
+  });
+
+  it('hides a hint the cook says looks right, and saves the amount as it stands', async () => {
+    const calls = fakeApi(sodaRoutes({ 'POST /api/imports/j1/save': () => [201, savedRecipe()] }));
+    const { router } = renderApp('/imports/j1');
+
+    const note = await screen.findByRole('note', { name: 'Amount to check on line 2' });
+    fireEvent.click(
+      within(note).getByRole('button', {
+        name: 'The amount on line 2 looks right: hide this note',
+      }),
+    );
+    expect(screen.queryByRole('note')).toBeNull();
+    expect(screen.queryByText('1 amount to check.')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/recipes/r-new'));
+    const save = calls.find((c) => c.path === '/api/imports/j1/save')!.body as {
+      lines: { quantity_text: string; quantity: number; unit: string }[];
+    };
+    expect(save.lines[1]).toMatchObject({ quantity_text: '1', quantity: 1, unit: 'us_tbsp' });
+  });
+
+  it('a hint never stops a save', async () => {
+    const calls = fakeApi(sodaRoutes({ 'POST /api/imports/j1/save': () => [201, savedRecipe()] }));
+    const { router } = renderApp('/imports/j1');
+
+    await screen.findByRole('note', { name: 'Amount to check on line 2' });
+    fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/recipes/r-new'));
+    const save = calls.find((c) => c.path === '/api/imports/j1/save')!.body as {
+      lines: { quantity_text: string; quantity: number; unit: string }[];
+    };
+    expect(save.lines[1]).toMatchObject({ quantity_text: '1', quantity: 1, unit: 'us_tbsp' });
+  });
+
+  it('says the amounts were not checked when there is no flour weight', async () => {
+    fakeApi(
+      sodaRoutes({
+        'POST /api/quantity-checks': () => [
+          200,
+          { flour_g: null, checked: [], not_checked_reason: 'no_flour', hints: [] },
+        ],
+      }),
+    );
+    renderApp('/imports/j1');
+
+    expect(await screen.findByText('Amounts not checked: no flour weight.')).toBeInTheDocument();
+    expect(screen.queryByRole('note')).toBeNull();
+  });
+
+  it('says the amounts were not checked when the check fails', async () => {
+    fakeApi(sodaRoutes({ 'POST /api/quantity-checks': () => [500, { detail: 'boom' }] }));
+    renderApp('/imports/j1');
+
+    expect(
+      await screen.findByText('Amounts not checked: the check could not reach the server.'),
+    ).toBeInTheDocument();
   });
 });

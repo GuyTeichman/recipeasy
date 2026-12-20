@@ -2279,6 +2279,11 @@ h3 {
   flex-basis: 16rem;
 }
 
+/* Where a quantity hint's typical range comes from: small, after the hint itself (#143). */
+.quantity-hint-source {
+  font-size: 0.8125rem;
+}
+
 .import-review {
   display: grid;
   gap: 1rem 2rem;
