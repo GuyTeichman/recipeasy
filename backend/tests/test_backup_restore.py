@@ -303,6 +303,29 @@ def test_a_restore_into_an_empty_dir_fills_it(library, data_dir, backup_dir, tmp
     assert len(list((target / 'photos').iterdir())) == 2
 
 
+def test_a_variant_photo_is_backed_up_counted_and_restored(library, data_dir, backup_dir, tmp_path):
+    # #176: a variant's own photo is a file the library refers to, as a recipe's is.
+    variant_url = f'/api/recipes/{library["recipe_id"]}/variants/{library["variant_id"]}'
+    with TestClient(create_app(data_dir=data_dir)) as client:
+        put = client.put(f'{variant_url}/photo', files={'file': ('v.jpg', jpeg('green'), 'image/jpeg')})
+        assert put.status_code == 200, put.text
+        variant_photo = hashlib.sha256(client.get(put.json()['photo_url']).content).hexdigest()
+    assert service(data_dir, backup_dir).run() is True
+    snapshot = backup_dir / latest(backup_dir)
+    manifest = json.loads((snapshot / 'MANIFEST.json').read_text(encoding='utf-8'))
+    # The recipe photo, the step photo and the variant photo.
+    assert manifest['counts'] == {'recipes': 2, 'variants': 1, 'photos': 3, 'originals': 1}
+    target = tmp_path / 'restored'
+
+    assert backup.restore_main([str(snapshot), '--data-dir', str(target)]) == 0
+
+    with TestClient(create_app(data_dir=target)) as client:
+        view = client.get(f'{variant_url}/view').json()
+        assert view['photo_is_base'] is False
+        assert hashlib.sha256(client.get(view['photo_url']).content).hexdigest() == variant_photo
+    assert len(list((target / 'photos').iterdir())) == 3
+
+
 def test_replace_moves_the_current_data_dir_aside_and_never_deletes_it(library, data_dir, backup_dir, tmp_path):
     assert service(data_dir, backup_dir).run() is True
     snapshot = backup_dir / latest(backup_dir)

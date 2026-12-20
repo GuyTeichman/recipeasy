@@ -229,3 +229,42 @@ def test_cost_is_usage_times_price_rounded_up():
     assert cost_microusd(PRICES['claude-opus-5-5'], 1234, 567) == 16_276
     # Haiku: 3 x 0.1 + 1 x 0.5 = 0.8 µ$, charged as 1.
     assert cost_microusd(PRICES['claude-haiku-5-5'], 3, 1) == 1
+
+
+# ---- credentials: a key, or the `ant auth login` sign-in; none is an auth failure at call time ----
+
+
+@pytest.fixture
+def no_credentials(monkeypatch, tmp_path):
+    for name in ('ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_PROFILE'):
+        monkeypatch.delenv(name, raising=False)
+    # Where the SDK looks for a signed-in profile: an empty folder, so there is none.
+    monkeypatch.setenv('ANTHROPIC_CONFIG_DIR', str(tmp_path))
+    for name in ('HOME', 'USERPROFILE', 'APPDATA', 'XDG_CONFIG_HOME'):
+        monkeypatch.setenv(name, str(tmp_path))
+
+
+def test_no_key_and_no_sign_in_is_an_auth_failure_at_call_time_not_at_start(no_credentials):
+    recorder = Recorder()
+    client = httpx2.Client(transport=httpx2.MockTransport(recorder))
+    model = AnthropicExtractor(
+        model='claude-opus-5-5', price=PRICES['claude-opus-5-5'], api_key=None, timeout_s=30, http_client=client
+    )  # built without credentials: the server starts, with extraction failing until there are some
+    for call in (model.count_input_tokens, model.extract):
+        with pytest.raises(ExtractionFailedError) as raised:
+            call(PNG)
+        assert raised.value.kind == 'auth'
+        assert 'ant auth login' in str(raised.value)
+        assert 'RECIPEASY_ANTHROPIC_API_KEY' in str(raised.value)
+    assert recorder.requests == []
+
+
+def test_the_key_setting_takes_either_name(monkeypatch):
+    from recipeasy.config import Settings
+
+    monkeypatch.setenv('RECIPEASY_LLM_API_KEY', KEY)
+    assert Settings(extract_provider='anthropic').anthropic_api_key.get_secret_value() == KEY
+    monkeypatch.delenv('RECIPEASY_LLM_API_KEY')
+    monkeypatch.setenv('RECIPEASY_ANTHROPIC_API_KEY', KEY)
+    assert Settings(extract_provider='anthropic').anthropic_api_key.get_secret_value() == KEY
+    assert KEY not in repr(Settings(extract_provider='anthropic'))

@@ -31,6 +31,9 @@ from recipeasy.domain.extractor import (
 __all__ = ['AnthropicExtractor', 'PRICES', 'FALLBACKS', 'Price', 'cost_microusd']
 
 DEFAULT_MODEL = 'claude-opus-5-5'
+NO_CREDENTIALS = (
+    'No Claude credentials: sign in with `ant auth login` (it lasts about 8 hours) or set RECIPEASY_ANTHROPIC_API_KEY'
+)
 MAX_TOKENS = 16_000
 FALLBACK_BETA = 'server-side-fallback-2026-07-01'
 # The API's own limits on what one request may carry: an image of at most 5 MB, a request of at most 32 MB (a PDF
@@ -83,8 +86,20 @@ class AnthropicExtractor:
         fallback = FALLBACKS.get(model)
         self.fallback_model = fallback
         self.fallback_price = PRICES[fallback] if fallback is not None else None
-        # api_key None: the SDK reads ANTHROPIC_API_KEY or a signed-in `ant auth login` profile itself.
-        self._client = anthropic.Anthropic(api_key=api_key, timeout=timeout_s, max_retries=2, http_client=http_client)
+        self._api_key = api_key
+        self._timeout_s = timeout_s
+        self._http_client = http_client
+
+    def _client(self) -> anthropic.Anthropic:
+        """A client for one call. Built per call, not at start-up: with no key the SDK reads ANTHROPIC_API_KEY or the
+        `ant auth login` sign-in, which lasts hours and may be renewed meanwhile, or may be missing (an auth failure
+        then, never a server that will not start)."""
+        try:
+            return anthropic.Anthropic(
+                api_key=self._api_key, timeout=self._timeout_s, max_retries=2, http_client=self._http_client
+            )
+        except anthropic.CredentialsError as exc:
+            raise ExtractionFailedError('auth', NO_CREDENTIALS) from exc
 
     # ---- the request ----
 
@@ -125,7 +140,9 @@ class AnthropicExtractor:
     def count_input_tokens(self, document: ModelDocument) -> int:
         """The exact input size of the request for `document`, from the free token-counting endpoint."""
         try:
-            counted = self._client.messages.count_tokens(messages=self._messages(document), **self._request())
+            counted = self._client().messages.count_tokens(messages=self._messages(document), **self._request())
+        except anthropic.CredentialsError as exc:  # a sign-in that ran out mid-way
+            raise ExtractionFailedError('auth', NO_CREDENTIALS) from exc
         except anthropic.APIError as exc:
             raise _failure(exc) from exc
         return counted.input_tokens
@@ -139,9 +156,11 @@ class AnthropicExtractor:
                 'fallbacks': [{'model': self.fallback_model, 'max_tokens': MAX_TOKENS}],
             }
         try:
-            message = self._client.beta.messages.create(
+            message = self._client().beta.messages.create(
                 max_tokens=MAX_TOKENS, messages=self._messages(document), **self._request(), **fallback
             )
+        except anthropic.CredentialsError as exc:  # a sign-in that ran out mid-way
+            raise ExtractionFailedError('auth', NO_CREDENTIALS) from exc
         except anthropic.APIError as exc:
             raise _failure(exc) from exc
         usage = message.usage
@@ -168,7 +187,8 @@ def _failure(exc: anthropic.APIError) -> ExtractionFailedError:
     """An SDK error in plain words; never its body, which may echo the request, and never the key."""
     if isinstance(exc, anthropic.AuthenticationError | anthropic.PermissionDeniedError):
         return ExtractionFailedError(
-            'auth', 'The API key was refused; check RECIPEASY_ANTHROPIC_API_KEY (or `ant auth login`)'
+            'auth',
+            'Claude refused the credentials: sign in again with `ant auth login`, or check RECIPEASY_ANTHROPIC_API_KEY',
         )
     if isinstance(exc, anthropic.RateLimitError | anthropic.OverloadedError):
         retry = _retry_after(exc)

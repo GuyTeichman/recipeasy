@@ -16,9 +16,11 @@ from model_fakes import CARD, NO_RECIPE, FakeExtractor, card, ok, recipes, unrea
 from PIL import Image
 
 from recipeasy import db
+from recipeasy.domain.errors import UnreadableError
 from recipeasy.domain.extractor import ExtractionFailedError, ModelReply
 from recipeasy.fetcher import fetch_page
 from recipeasy.main import create_app
+from recipeasy.repositories import imports as imports_repo
 
 PUBLIC = '93.184.216.34'
 PDF = b'%PDF-1.7\n% an invented two-page card\n'
@@ -423,3 +425,280 @@ def test_replacing_discards_the_siblings_still_in_review_and_keeps_saved_ones(cl
     assert replaced['draft']['title'] == 'Read again'
     assert [item['id'] for item in client.get('/api/imports').json()] == [job['id']]
     assert client.get(f'/api/imports/{listed["Invented layer cake"]}').json()['status'] == 'saved'
+
+
+# ---- what a reply may never overwrite (review of #204) ----
+
+
+def test_a_draft_saved_by_hand_while_the_model_reads_is_kept(client, extractor):
+    extractor.gate = threading.Event()
+    job = upload(client)
+    answers = []
+    worker = threading.Thread(target=lambda: answers.append(client.post(f'/api/imports/{job["id"]}/extract')))
+    worker.start()
+    assert extractor.started.wait(10)
+    typed = client.put(f'/api/imports/{job["id"]}/draft', json={'title': 'Typed by hand'})
+    assert typed.status_code == 200, typed.text
+    extractor.gate.set()
+    worker.join(10)
+    [answer] = answers
+    assert answer.status_code == 409
+    assert answer.json()['code'] == 'changed'
+    after = client.get(f'/api/imports/{job["id"]}').json()
+    assert after['draft']['title'] == 'Typed by hand'
+    assert after['model_outcome'] is None
+    assert [item['id'] for item in client.get('/api/imports').json()] == [job['id']]
+
+
+def test_a_sibling_is_never_extracted_on_its_own(client, extractor):
+    extractor.replies = [ok(recipes(VANILLA, LAYER))]
+    job = upload(client)
+    client.post(f'/api/imports/{job["id"]}/extract')
+    [sibling] = [item['id'] for item in client.get('/api/imports').json() if item['id'] != job['id']]
+    response = client.post(f'/api/imports/{sibling}/extract', params={'replace': 'true'})
+    assert response.status_code == 409
+    assert response.json()['code'] == 'is_sibling'
+    assert job['id'] in response.json()['detail']
+    assert len(extractor.sent) == 1
+    assert len(client.get('/api/imports').json()) == 2
+
+
+def test_reading_again_skips_a_recipe_already_saved_from_a_sibling(client, extractor):
+    extractor.replies = [ok(recipes(VANILLA, LAYER)), ok(recipes(VANILLA, LAYER))]
+    job = upload(client)
+    client.post(f'/api/imports/{job["id"]}/extract')
+    [sibling] = [item['id'] for item in client.get('/api/imports').json() if item['id'] != job['id']]
+    saved = client.post(f'/api/imports/{sibling}/save', json={'title': 'Invented layer cake'})
+    assert saved.status_code == 201, saved.text
+    again = client.post(f'/api/imports/{job["id"]}/extract', params={'replace': 'true'})
+    assert again.status_code == 200, again.text
+    # The layer cake is a recipe already: no second import of it.
+    assert [item['id'] for item in client.get('/api/imports').json()] == [job['id']]
+
+
+def test_a_draft_of_a_newer_version_is_never_replaced(client, extractor, data_dir):
+    job = upload(client)
+    conn = db.connect(data_dir / db.DATABASE_FILENAME)
+    try:
+        conn.execute("UPDATE import_job SET draft = '{}', draft_version = 99 WHERE id = ?", (job['id'],))
+    finally:
+        conn.close()
+    response = client.post(f'/api/imports/{job["id"]}/extract', params={'replace': 'true'})
+    assert response.status_code == 409
+    assert extractor.sent == []
+    row = job_row(data_dir, job['id'])
+    assert (row['draft'], row['draft_version']) == ('{}', 99)
+
+
+def test_any_failure_reading_a_reply_keeps_it_as_raw_text(client, extractor, monkeypatch):
+    from recipeasy.domain import model_draft
+
+    def broken(reply):
+        raise KeyError('an invented bug')
+
+    monkeypatch.setattr(model_draft, 'drafts_from_reply', broken)
+    job = upload(client)
+    response = client.post(f'/api/imports/{job["id"]}/extract')
+    assert response.status_code == 200, response.text
+    out = response.json()
+    assert out['model_outcome'] == 'invalid_output'
+    assert out['draft'] is None
+    assert out['draft_raw'] == card()
+    assert out['draft_problem'] == 'The model output could not be read'
+
+
+@pytest.mark.parametrize(
+    ('reply', 'outcome'),
+    [
+        pytest.param(ModelReply(text='', stop='refusal', model='invented-model'), 'refused', id='refused'),
+        pytest.param(ok(NO_RECIPE), 'no_recipe', id='no recipe'),
+        pytest.param(
+            ModelReply(text='{"recipes": [', stop='max_tokens', model='invented-model'), 'truncated', id='truncated'
+        ),  # fmt: skip
+        pytest.param(ok('not json'), 'invalid_output', id='invalid'),
+    ],
+)
+def test_reading_again_that_finds_nothing_keeps_the_draft_and_its_siblings(client, extractor, reply, outcome):
+    extractor.replies = [ok(recipes(VANILLA, LAYER)), reply]
+    job = upload(client)
+    first = client.post(f'/api/imports/{job["id"]}/extract').json()
+    response = client.post(f'/api/imports/{job["id"]}/extract', params={'replace': 'true'})
+    assert response.status_code == 200, response.text
+    out = response.json()
+    assert out['model_outcome'] == outcome
+    assert out['draft'] == first['draft']
+    assert out['draft_raw'] is None
+    assert out['draft_problem'] is not None  # why this reading left nothing, beside the draft it kept
+    assert len(client.get('/api/imports').json()) == 2
+
+
+@pytest.mark.parametrize(
+    'write',
+    [
+        pytest.param(lambda conn, job_id: imports_repo.attach_extraction(conn, job_id, {'title': 'X'}), id='draft'),
+        pytest.param(lambda conn, job_id: imports_repo.attach_raw(conn, job_id, 'raw', 'why'), id='raw'),
+        pytest.param(lambda conn, job_id: imports_repo.attach_problem(conn, job_id, 'why'), id='problem'),
+        pytest.param(lambda conn, job_id: imports_repo.note_problem(conn, job_id, 'why'), id='note'),
+    ],
+)
+def test_no_write_replaces_a_draft_of_a_newer_version(client, data_dir, write):
+    job = upload(client)
+    conn = db.connect(data_dir / db.DATABASE_FILENAME)
+    try:
+        conn.execute("UPDATE import_job SET draft = '{}', draft_version = 99 WHERE id = ?", (job['id'],))
+        with pytest.raises(UnreadableError):
+            write(conn, job['id'])
+    finally:
+        conn.close()
+    row = job_row(data_dir, job['id'])
+    assert (row['draft'], row['draft_version'], row['draft_raw'], row['draft_problem']) == ('{}', 99, None, None)
+
+
+def test_a_reading_that_finds_recipes_clears_an_earlier_problem(client, extractor):
+    extractor.replies = [ok(card()), ok(NO_RECIPE), ok(card(title='Read again'))]
+    job = upload(client)
+    client.post(f'/api/imports/{job["id"]}/extract')
+    assert client.post(f'/api/imports/{job["id"]}/extract', params={'replace': 'true'}).json()['draft_problem']
+    out = client.post(f'/api/imports/{job["id"]}/extract', params={'replace': 'true'}).json()
+    assert (out['draft']['title'], out['draft_problem'], out['model_outcome']) == ('Read again', None, 'ok')
+
+
+def test_a_variant_says_its_draft_holds_only_its_differences(client, extractor):
+    extractor.replies = [ok(recipes(VANILLA, CHOCOLATE))]
+    job = upload(client)
+    first = client.post(f'/api/imports/{job["id"]}/extract').json()
+    assert first['draft_problem'] is None
+    [sibling] = [item['id'] for item in client.get('/api/imports').json() if item['id'] != job['id']]
+    note = client.get(f'/api/imports/{sibling}').json()['draft_problem']
+    assert note == (
+        'A variant of Vanilla chiffon cake: this draft holds only what it changes. Add the rest of the recipe '
+        'before saving it.'
+    )
+
+
+def test_text_cut_to_fit_is_said_beside_the_draft(client, extractor):
+    long_line = '200 g flour, ' + 'sifted twice ' * 40
+    extractor.replies = [ok(card(ingredient_groups=[{'label': None, 'lines': [long_line]}]))]
+    job = upload(client)
+    out = client.post(f'/api/imports/{job["id"]}/extract').json()
+    assert out['draft'] is not None
+    assert out['draft_problem'] == 'Some text was too long for the draft and was cut: check it against the original.'
+
+
+def test_another_process_extracting_blocks_this_one_before_anything_is_sent(client, extractor, data_dir):
+    # A batch run in another process: its own slot, the same data dir. Simulated by a second slot of its own.
+    from recipeasy.services import model_extraction
+
+    extractor.gate = threading.Event()
+    job = upload(client)
+    other = upload(client, data=photo()[:-1] + b'\x00')
+    answers = []
+    worker = threading.Thread(target=lambda: answers.append(client.post(f'/api/imports/{job["id"]}/extract')))
+    worker.start()
+    try:
+        assert extractor.started.wait(10)
+        conn = db.connect(data_dir / db.DATABASE_FILENAME)
+        try:
+            with pytest.raises(model_extraction.ExtractionRunningError):
+                model_extraction.extract_job(
+                    conn,
+                    data_dir,
+                    other['id'],
+                    extractor,
+                    slot=model_extraction.ExtractionSlot(),
+                    budget=client.app.state.budget,
+                )
+        finally:
+            conn.close()
+        assert len(extractor.sent) == 1
+    finally:
+        extractor.gate.set()
+        worker.join(10)
+    assert answers[0].status_code == 200
+
+
+# ---- the cloud's cost caps (services/model_budget.py), through the endpoint ----
+# The fake is priced $1 in / $5 out per million tokens and counts 1 000 input tokens, so a call's worst case is
+# 1 000 x 1 + 16 000 x 5 = 81 000 micro-dollars ($0.081).
+
+
+def ledger(data_dir):
+    conn = db.connect(data_dir / db.DATABASE_FILENAME)
+    try:
+        query = 'SELECT outcome, reserved_microusd, cost_microusd, input_tokens, output_tokens, import_job_id'
+        return [dict(row) for row in conn.execute(f'{query} FROM model_usage ORDER BY created_at')]
+    finally:
+        conn.close()
+
+
+def caps(app, monthly='20', per_import='3', max_input=200_000):
+    from decimal import Decimal
+
+    from recipeasy.services.model_budget import Budget
+
+    app.state.budget = Budget(Decimal(monthly), Decimal(per_import), max_input)
+
+
+def test_a_paid_call_is_counted_reserved_and_settled_at_its_usage(client, extractor, data_dir):
+    extractor.replies = [ok(input_tokens=1200, output_tokens=800)]
+    job = upload(client)
+    assert client.post(f'/api/imports/{job["id"]}/extract').status_code == 200
+    assert len(extractor.counted) == 1
+    # Settled: 1 200 x 1 + 800 x 5 = 5 200 micro-dollars.
+    assert ledger(data_dir) == [
+        {'outcome': 'ok', 'reserved_microusd': 81_000, 'cost_microusd': 5_200, 'input_tokens': 1200,
+         'output_tokens': 800, 'import_job_id': job['id']}
+    ]  # fmt: skip
+
+
+def test_the_monthly_cap_refuses_before_anything_is_sent(app, client, extractor, data_dir):
+    caps(app, monthly='0.1')
+    first, second = upload(client), upload(client, data=photo()[:-1] + b'\x00')
+    assert client.post(f'/api/imports/{first["id"]}/extract').status_code == 200  # $0.081 kept: no usage given
+    response = client.post(f'/api/imports/{second["id"]}/extract')
+    assert response.status_code == 402
+    assert response.json()['code'] == 'over_budget'
+    assert 'RECIPEASY_MODEL_MONTHLY_CAP_USD' in response.json()['detail']
+    assert len(extractor.sent) == 1
+    assert client.get(f'/api/imports/{second["id"]}').json()['model_outcome'] is None
+
+
+@pytest.mark.parametrize('limit', [{'per_import': '0.05'}, {'max_input': 999}])
+def test_the_per_import_cap_refuses_before_anything_is_sent(app, client, extractor, data_dir, limit):
+    caps(app, **limit)
+    job = upload(client)
+    response = client.post(f'/api/imports/{job["id"]}/extract')
+    assert response.status_code == 422
+    assert response.json()['code'] == 'over_import_cap'
+    assert extractor.sent == [] and ledger(data_dir) == []
+
+
+@pytest.mark.parametrize(
+    ('failure', 'cost'),
+    [
+        pytest.param(ExtractionFailedError('auth', 'refused'), 0, id='auth: not charged'),
+        pytest.param(ExtractionFailedError('busy', 'busy', retry_after_s=5), 0, id='busy: not charged'),
+        pytest.param(ExtractionFailedError('failed', 'bad request'), 0, id='refused request: not charged'),
+        pytest.param(unreachable(), 81_000, id='unreachable: may be charged, the reservation stands'),
+    ],
+)
+def test_a_failed_call_is_settled_on_the_safe_side(client, extractor, data_dir, failure, cost):
+    extractor.replies = [failure]
+    job = upload(client)
+    client.post(f'/api/imports/{job["id"]}/extract')
+    [row] = ledger(data_dir)
+    assert (row['outcome'], row['cost_microusd']) == ('error', cost)
+
+
+def test_a_document_refused_is_never_counted_or_reserved(client, extractor, data_dir):
+    extractor.refuse = 'too big'
+    job = upload(client)
+    assert client.post(f'/api/imports/{job["id"]}/extract').status_code == 422
+    assert extractor.counted == [] and ledger(data_dir) == []
+
+
+def test_a_local_model_is_never_counted_or_reserved(client, extractor, data_dir):
+    extractor.local = True
+    job = upload(client)
+    assert client.post(f'/api/imports/{job["id"]}/extract').status_code == 200
+    assert extractor.counted == [] and ledger(data_dir) == []

@@ -312,7 +312,7 @@ def _exclusive(backup_dir: Path) -> Iterator[None]:
     descriptor = os.open(backup_dir / LOCK_FILENAME, os.O_RDWR | os.O_CREAT, 0o600)
     try:
         try:
-            _lock_file(descriptor)
+            locks.lock_file(descriptor)
         except OSError as exc:
             raise BackupError(
                 f'Another backup into {backup_dir} is running; this one was not started. Try again once it finishes.'
@@ -320,29 +320,9 @@ def _exclusive(backup_dir: Path) -> Iterator[None]:
         try:
             yield
         finally:
-            _unlock_file(descriptor)
+            locks.unlock_file(descriptor)
     finally:
         os.close(descriptor)
-
-
-if os.name == 'nt':
-    import msvcrt
-
-    def _lock_file(descriptor: int) -> None:
-        msvcrt.locking(descriptor, msvcrt.LK_NBLCK, 1)
-
-    def _unlock_file(descriptor: int) -> None:
-        os.lseek(descriptor, 0, os.SEEK_SET)
-        msvcrt.locking(descriptor, msvcrt.LK_UNLCK, 1)
-
-else:
-    import fcntl
-
-    def _lock_file(descriptor: int) -> None:
-        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-
-    def _unlock_file(descriptor: int) -> None:
-        fcntl.flock(descriptor, fcntl.LOCK_UN)
 
 
 def _check_target(data_dir: Path, backup_dir: Path, *, allow_same_device: bool) -> None:

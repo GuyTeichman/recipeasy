@@ -27,6 +27,7 @@ import type {
   BodyCreateImportFromFile,
   BodyImportLibrary,
   BodyPutRecipePhoto,
+  BodyPutVariantPhoto,
   CategoryIn,
   CategoryOut,
   CategoryReplace,
@@ -45,6 +46,7 @@ import type {
   GetScaledRecipeParams,
   GetShoppingListParams,
   GetStepPhotoParams,
+  GetVariantPhotoParams,
   GetVariantShoppingListParams,
   HTTPValidationError,
   Health200,
@@ -91,6 +93,7 @@ import type {
   UserCreate,
   VariantIn,
   VariantOut,
+  VariantPhotoOut,
   VariantReplace,
   VariantSummaryOut,
   VariantView,
@@ -5820,7 +5823,7 @@ export const getDeleteVariantUrl = (recipeId: string, variantId: string) => {
 };
 
 /**
- * Delete a variant; 409 while a recipe line uses it, or another variant's patch switches to it.
+ * Delete a variant with its photo; 409 while a recipe line uses it, or another variant's patch switches to it.
  *
  * One written by a newer Recipeasy can be deleted even while variants switch to it (they then need review),
  * but not while a recipe line uses it.
@@ -5881,7 +5884,7 @@ export type DeleteVariantMutationError = ErrorType<ErrorMessage | HTTPValidation
 export type DeleteVariantMutationVariables = { recipeId: string; variantId: string };
 
 /**
- * Delete a variant; 409 while a recipe line uses it, or another variant's patch switches to it.
+ * Delete a variant with its photo; 409 while a recipe line uses it, or another variant's patch switches to it.
  *
  * One written by a newer Recipeasy can be deleted even while variants switch to it (they then need review),
  * but not while a recipe line uses it.
@@ -5908,6 +5911,390 @@ export const useDeleteVariant = <
   TContext
 > => {
   return useMutation(getDeleteVariantMutationOptions(options), queryClient);
+};
+
+export const getPutVariantPhotoUrl = (recipeId: string, variantId: string) => {
+  return `/api/recipes/${recipeId}/variants/${variantId}/photo`;
+};
+
+/**
+ * Upload or replace a variant's own photo, stored as a recipe photo is (upright, ≤ 2048 px, metadata stripped).
+ *
+ * Works for a variant written by a newer Recipeasy too: its patch is not touched. 413 if too large, 415 if not a
+ * JPEG, PNG or WebP image.
+ * @summary Put Variant Photo
+ */
+export const putVariantPhoto = async (
+  recipeId: string,
+  variantId: string,
+  bodyPutVariantPhoto: BodyPutVariantPhoto,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<VariantPhotoOut> => {
+  const formData = new FormData();
+  formData.append(`file`, bodyPutVariantPhoto.file);
+
+  return apiFetch<VariantPhotoOut>(getPutVariantPhotoUrl(recipeId, variantId), {
+    ...options,
+    method: 'PUT',
+    body: formData,
+  });
+};
+
+export const getPutVariantPhotoMutationKey = () => ['putVariantPhoto'] as const;
+
+export const getPutVariantPhotoMutationOptions = <
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof putVariantPhoto>>,
+    TError,
+    PutVariantPhotoMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof putVariantPhoto>>,
+  TError,
+  PutVariantPhotoMutationVariables,
+  TContext
+> => {
+  const mutationKey = getPutVariantPhotoMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof putVariantPhoto>>,
+    PutVariantPhotoMutationVariables
+  > = (props) => {
+    const { recipeId, variantId, data } = props ?? {};
+
+    return putVariantPhoto(recipeId, variantId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type PutVariantPhotoMutationResult = NonNullable<
+  Awaited<ReturnType<typeof putVariantPhoto>>
+>;
+export type PutVariantPhotoMutationBody = BodyPutVariantPhoto;
+export type PutVariantPhotoMutationError = ErrorType<ErrorMessage | HTTPValidationError>;
+export type PutVariantPhotoMutationVariables = {
+  recipeId: string;
+  variantId: string;
+  data: BodyPutVariantPhoto;
+};
+
+/**
+ * Upload or replace a variant's own photo, stored as a recipe photo is (upright, ≤ 2048 px, metadata stripped).
+ *
+ * Works for a variant written by a newer Recipeasy too: its patch is not touched. 413 if too large, 415 if not a
+ * JPEG, PNG or WebP image.
+ * @summary Put Variant Photo
+ */
+export const usePutVariantPhoto = <
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof putVariantPhoto>>,
+      TError,
+      PutVariantPhotoMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof putVariantPhoto>>,
+  TError,
+  PutVariantPhotoMutationVariables,
+  TContext
+> => {
+  return useMutation(getPutVariantPhotoMutationOptions(options), queryClient);
+};
+
+export const getGetVariantPhotoUrl = (
+  recipeId: string,
+  variantId: string,
+  params?: GetVariantPhotoParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/recipes/${recipeId}/variants/${variantId}/photo?${stringifiedParams}`
+    : `/api/recipes/${recipeId}/variants/${variantId}/photo`;
+};
+
+/**
+ * Download a variant's own photo; 404 if it has none (never its base's). Cached for good at its `photo_url`.
+ * @summary Get Variant Photo
+ */
+export const getVariantPhoto = async (
+  recipeId: string,
+  variantId: string,
+  params?: GetVariantPhotoParams,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<Blob> => {
+  return apiFetch<Blob>(getGetVariantPhotoUrl(recipeId, variantId, params), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getGetVariantPhotoQueryKey = (
+  recipeId: string,
+  variantId: string,
+  params?: GetVariantPhotoParams,
+) => {
+  const queryKey = [
+    `/api/recipes/${recipeId}/variants/${variantId}/photo`,
+    ...(params ? [params] : []),
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getVariantPhoto>>,
+    ErrorType<ErrorMessage | HTTPValidationError>
+  >;
+};
+
+export const getGetVariantPhotoQueryOptions = <
+  TData = Awaited<ReturnType<typeof getVariantPhoto>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+>(
+  recipeId: string,
+  variantId: string,
+  params?: GetVariantPhotoParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getVariantPhoto>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetVariantPhotoQueryKey(recipeId, variantId, params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getVariantPhoto>>> = ({ signal }) =>
+    getVariantPhoto(recipeId, variantId, params, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled:
+      recipeId !== null && recipeId !== undefined && variantId !== null && variantId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof getVariantPhoto>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getVariantPhoto>>, TError>;
+  };
+};
+
+export type GetVariantPhotoQueryResult = NonNullable<Awaited<ReturnType<typeof getVariantPhoto>>>;
+export type GetVariantPhotoQueryError = ErrorType<ErrorMessage | HTTPValidationError>;
+
+/**
+ * Download a variant's own photo; 404 if it has none (never its base's). Cached for good at its `photo_url`.
+ * @summary Get Variant Photo
+ */
+export function useGetVariantPhoto<
+  TData = Awaited<ReturnType<typeof getVariantPhoto>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+>(
+  recipeId: string,
+  variantId: string,
+  params: undefined | GetVariantPhotoParams,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof getVariantPhoto>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getVariantPhoto>>,
+          TError,
+          Awaited<ReturnType<typeof getVariantPhoto>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getVariantPhoto>>, TError>;
+};
+/**
+ * Download a variant's own photo; 404 if it has none (never its base's). Cached for good at its `photo_url`.
+ * @summary Get Variant Photo
+ */
+export function useGetVariantPhoto<
+  TData = Awaited<ReturnType<typeof getVariantPhoto>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+>(
+  recipeId: string,
+  variantId: string,
+  params?: GetVariantPhotoParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getVariantPhoto>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getVariantPhoto>>,
+          TError,
+          Awaited<ReturnType<typeof getVariantPhoto>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getVariantPhoto>>, TError>;
+};
+/**
+ * Download a variant's own photo; 404 if it has none (never its base's). Cached for good at its `photo_url`.
+ * @summary Get Variant Photo
+ */
+export function useGetVariantPhoto<
+  TData = Awaited<ReturnType<typeof getVariantPhoto>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+>(
+  recipeId: string,
+  variantId: string,
+  params?: GetVariantPhotoParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getVariantPhoto>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getVariantPhoto>>, TError>;
+};
+/**
+ * Download a variant's own photo; 404 if it has none (never its base's). Cached for good at its `photo_url`.
+ * @summary Get Variant Photo
+ */
+export function useGetVariantPhoto<
+  TData = Awaited<ReturnType<typeof getVariantPhoto>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+>(
+  recipeId: string,
+  variantId: string,
+  params?: GetVariantPhotoParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getVariantPhoto>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getVariantPhoto>>, TError>;
+} {
+  const queryOptions = getGetVariantPhotoQueryOptions(recipeId, variantId, params, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getVariantPhoto>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getDeleteVariantPhotoUrl = (recipeId: string, variantId: string) => {
+  return `/api/recipes/${recipeId}/variants/${variantId}/photo`;
+};
+
+/**
+ * Remove a variant's own photo, so its view shows the base's again; 204 also when it had none.
+ * @summary Delete Variant Photo
+ */
+export const deleteVariantPhoto = async (
+  recipeId: string,
+  variantId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<void> => {
+  return apiFetch<void>(getDeleteVariantPhotoUrl(recipeId, variantId), {
+    ...options,
+    method: 'DELETE',
+  });
+};
+
+export const getDeleteVariantPhotoMutationKey = () => ['deleteVariantPhoto'] as const;
+
+export const getDeleteVariantPhotoMutationOptions = <
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof deleteVariantPhoto>>,
+    TError,
+    DeleteVariantPhotoMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof deleteVariantPhoto>>,
+  TError,
+  DeleteVariantPhotoMutationVariables,
+  TContext
+> => {
+  const mutationKey = getDeleteVariantPhotoMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof deleteVariantPhoto>>,
+    DeleteVariantPhotoMutationVariables
+  > = (props) => {
+    const { recipeId, variantId } = props ?? {};
+
+    return deleteVariantPhoto(recipeId, variantId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DeleteVariantPhotoMutationResult = NonNullable<
+  Awaited<ReturnType<typeof deleteVariantPhoto>>
+>;
+
+export type DeleteVariantPhotoMutationError = ErrorType<ErrorMessage | HTTPValidationError>;
+export type DeleteVariantPhotoMutationVariables = { recipeId: string; variantId: string };
+
+/**
+ * Remove a variant's own photo, so its view shows the base's again; 204 also when it had none.
+ * @summary Delete Variant Photo
+ */
+export const useDeleteVariantPhoto = <
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof deleteVariantPhoto>>,
+      TError,
+      DeleteVariantPhotoMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof deleteVariantPhoto>>,
+  TError,
+  DeleteVariantPhotoMutationVariables,
+  TContext
+> => {
+  return useMutation(getDeleteVariantPhotoMutationOptions(options), queryClient);
 };
 
 export const getViewVariantUrl = (
@@ -7986,13 +8373,14 @@ export const getExtractImportUrl = (jobId: string, params?: ExtractImportParams)
 /**
  * Have the configured model read the import's original, and store what it read as the draft (#45).
  *
- * Runs only when asked, one at a time on this server, inside the request. What is sent is the original exactly:
- * a photo as stored (metadata already stripped), a PDF as uploaded, a page's readable text (never its markup), or
- * the typed text; nothing else. The model only transcribes; the draft is read from its reply by our own parser,
- * matcher and rules, every field at most medium. Several recipes in one original give one import each, sharing
- * it (`extracted_from`). Model output that fails validation is kept as `draft_raw`. A failed call leaves the
- * import as it was. `replace` must be set to overwrite a draft (it then also discards the other imports an earlier
- * extraction made from it that are still in review).
+ * Runs only when asked, one at a time on this server, inside the request. What is sent is the original exactly: a
+ * photo as stored (metadata already stripped), a PDF as uploaded (its own metadata included), a page's readable text
+ * (never its markup), or the typed text; nothing else. The model only transcribes; the draft is read from its reply by
+ * our own parser, matcher and rules, every field at most medium. Several recipes in one original give one import each,
+ * sharing it (`extracted_from`). Model output that fails validation is kept as `draft_raw`. A failed call leaves the
+ * import as it was. `replace` must be set to overwrite a draft; a reading that finds recipes then also discards the
+ * other imports an earlier extraction made from it that are still in review, and skips recipes already saved from
+ * them. A reading that finds none keeps the draft, and says why in `draft_problem`.
  * @summary Extract Import
  */
 export const extractImport = async (
@@ -8052,13 +8440,14 @@ export type ExtractImportMutationVariables = { jobId: string; params?: ExtractIm
 /**
  * Have the configured model read the import's original, and store what it read as the draft (#45).
  *
- * Runs only when asked, one at a time on this server, inside the request. What is sent is the original exactly:
- * a photo as stored (metadata already stripped), a PDF as uploaded, a page's readable text (never its markup), or
- * the typed text; nothing else. The model only transcribes; the draft is read from its reply by our own parser,
- * matcher and rules, every field at most medium. Several recipes in one original give one import each, sharing
- * it (`extracted_from`). Model output that fails validation is kept as `draft_raw`. A failed call leaves the
- * import as it was. `replace` must be set to overwrite a draft (it then also discards the other imports an earlier
- * extraction made from it that are still in review).
+ * Runs only when asked, one at a time on this server, inside the request. What is sent is the original exactly: a
+ * photo as stored (metadata already stripped), a PDF as uploaded (its own metadata included), a page's readable text
+ * (never its markup), or the typed text; nothing else. The model only transcribes; the draft is read from its reply by
+ * our own parser, matcher and rules, every field at most medium. Several recipes in one original give one import each,
+ * sharing it (`extracted_from`). Model output that fails validation is kept as `draft_raw`. A failed call leaves the
+ * import as it was. `replace` must be set to overwrite a draft; a reading that finds recipes then also discards the
+ * other imports an earlier extraction made from it that are still in review, and skips recipes already saved from
+ * them. A reading that finds none keeps the draft, and says why in `draft_problem`.
  * @summary Extract Import
  */
 export const useExtractImport = <

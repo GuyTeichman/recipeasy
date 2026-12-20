@@ -317,7 +317,7 @@ class StepPhotoOut(BaseModel):
     @classmethod
     def from_domain(cls, recipe_id: str, step_id: str, photo: StepPhoto) -> 'StepPhotoOut':
         """Describe a stored step photo, giving its URL rather than its stored path."""
-        url = f'/api/recipes/{recipe_id}/steps/{step_id}/photos/{photo.id}?v={_photo_version(photo.path)}'
+        url = f'/api/recipes/{recipe_id}/steps/{step_id}/photos/{photo.id}?v={photo_version(photo.path)}'
         return cls(id=photo.id, url=url, caption=photo.caption)
 
 
@@ -559,10 +559,10 @@ def photo_url_of(recipe: Recipe) -> str | None:
     """Where to GET the recipe's photo, versioned by its stored name; None without one."""
     if recipe.photo is None:
         return None
-    return f'/api/recipes/{recipe.id}/photo?v={_photo_version(recipe.photo)}'
+    return f'/api/recipes/{recipe.id}/photo?v={photo_version(recipe.photo)}'
 
 
-def _photo_version(stored: str) -> str:
+def photo_version(stored: str) -> str:
     """The cache-busting version of a stored photo: its file name, random and new on every upload."""
     return stored.rsplit('/', 1)[-1].split('.', 1)[0]
 
@@ -918,16 +918,16 @@ def delete_recipe(conn: Connection, data_dir: DataDir, recipe_id: str) -> Respon
 # ---- photos ----
 
 # Room for the multipart boundaries and part headers around the file itself.
-_MULTIPART_OVERHEAD = 64 * 1024
+PHOTO_MULTIPART_OVERHEAD = 64 * 1024
 _PHOTO_CONTENT = {
     media_type: {'schema': {'type': 'string', 'format': 'binary'}} for media_type in photos.MEDIA_TYPES.values()
 }
 _PHOTO_FILE_DESCRIPTION = 'A JPEG, PNG or WebP image: at most 10 MiB, and 120 megapixels (JPEG) or 40 (PNG, WebP)'
-_SERVED_PHOTO = {200: {'description': 'The photo', 'content': _PHOTO_CONTENT}}
+SERVED_PHOTO = {200: {'description': 'The photo', 'content': _PHOTO_CONTENT}}
 PhotoFile = Annotated[UploadFile, File(description=_PHOTO_FILE_DESCRIPTION)]
 
 
-def _store_upload(data_dir: Path, file: UploadFile) -> str:
+def store_upload(data_dir: Path, file: UploadFile) -> str:
     """Check, re-encode and write an uploaded image; return its stored path (413/415 if refused)."""
     # Called from sync endpoints, so it runs in the threadpool: decoding never blocks the event loop.
     data = file.file.read(photos.MAX_PHOTO_BYTES + 1)
@@ -950,13 +950,13 @@ PhotoVersion = Annotated[
 ]
 
 
-def _serve(data_dir: Path, stored: str | None, missing: str, version: str | None) -> FileResponse:
+def serve_photo(data_dir: Path, stored: str | None, missing: str, version: str | None) -> FileResponse:
     """The stored photo as a response; NotFoundError(`missing`) if there is none or its file is gone."""
     # locate() accepts only a path the app itself wrote, so no other file in the data dir is ever served.
     path = photos.locate(data_dir, stored) if stored is not None else None
     if path is None:
         raise NotFoundError(missing)
-    current = version is not None and version == _photo_version(stored)
+    current = version is not None and version == photo_version(stored)
     return FileResponse(
         path,
         media_type=photos.media_type(stored),
@@ -973,7 +973,7 @@ def _serve(data_dir: Path, stored: str | None, missing: str, version: str | None
     dependencies=[Owner],
     responses=NOT_FOUND | REVISION_CONFLICT | TOO_LARGE | UNSUPPORTED,
     # Refuses a larger body from its Content-Length, or while it streams in, before it is stored anywhere.
-    max_body_size=photos.MAX_PHOTO_BYTES + _MULTIPART_OVERHEAD,
+    max_body_size=photos.MAX_PHOTO_BYTES + PHOTO_MULTIPART_OVERHEAD,
 )
 def put_recipe_photo(
     conn: Connection, data_dir: DataDir, recipe_id: str, file: PhotoFile, expected_revision: ExpectedRevision = None
@@ -986,7 +986,7 @@ def put_recipe_photo(
     """
     repo.get_photo(conn, recipe_id)  # an unknown recipe is a cheap 404, before the image is examined
     repo.check_revision(conn, recipe_id, expected_revision)  # and a stale one a cheap 409
-    stored = _store_upload(data_dir, file)
+    stored = store_upload(data_dir, file)
     try:
         previous = repo.set_photo(conn, recipe_id, stored, expected_revision=expected_revision)
     except BaseException:
@@ -1001,11 +1001,11 @@ def put_recipe_photo(
     '/recipes/{recipe_id}/photo',
     dependencies=[Reader],
     response_class=FileResponse,
-    responses=_SERVED_PHOTO | NOT_FOUND,
+    responses=SERVED_PHOTO | NOT_FOUND,
 )
 def get_recipe_photo(conn: Connection, data_dir: DataDir, recipe_id: str, v: PhotoVersion = None) -> FileResponse:
     """Download a recipe's photo; 404 if the recipe has none. Cached for good only at its `photo_url`."""
-    return _serve(data_dir, repo.get_photo(conn, recipe_id), f'recipe {recipe_id} has no photo', v)
+    return serve_photo(data_dir, repo.get_photo(conn, recipe_id), f'recipe {recipe_id} has no photo', v)
 
 
 @router.delete(
@@ -1044,7 +1044,7 @@ _STEP_PHOTO = '/recipes/{recipe_id}/steps/{step_id}/photos/{photo_id}'
     dependencies=[Owner],
     status_code=201,
     responses=NOT_FOUND | REVISION_CONFLICT | TOO_LARGE | UNSUPPORTED,
-    max_body_size=photos.MAX_PHOTO_BYTES + _MULTIPART_OVERHEAD,
+    max_body_size=photos.MAX_PHOTO_BYTES + PHOTO_MULTIPART_OVERHEAD,
 )
 def add_step_photo(
     conn: Connection,
@@ -1062,7 +1062,7 @@ def add_step_photo(
     """
     repo.check_step_photo_room(conn, recipe_id, step_id)  # cheap 404/409, before the image is examined
     repo.check_revision(conn, recipe_id, expected_revision)
-    stored = _store_upload(data_dir, file)
+    stored = store_upload(data_dir, file)
     try:
         photo = StepPhoto(str(uuid.uuid4()), stored, caption)
         repo.add_step_photo(conn, recipe_id, step_id, photo, expected_revision=expected_revision)
@@ -1072,13 +1072,13 @@ def add_step_photo(
     return RecipeOut.from_domain(repo.get_recipe(conn, recipe_id))
 
 
-@router.get(_STEP_PHOTO, dependencies=[Reader], response_class=FileResponse, responses=_SERVED_PHOTO | NOT_FOUND)
+@router.get(_STEP_PHOTO, dependencies=[Reader], response_class=FileResponse, responses=SERVED_PHOTO | NOT_FOUND)
 def get_step_photo(
     conn: Connection, data_dir: DataDir, recipe_id: str, step_id: str, photo_id: str, v: PhotoVersion = None
 ) -> FileResponse:
     """Download a step photo; 404 unless it is one of that step of that recipe. Cached for good only at its `url`."""
     stored = repo.get_step_photo(conn, recipe_id, step_id, photo_id).path
-    return _serve(data_dir, stored, f'step photo {photo_id} has no file', v)
+    return serve_photo(data_dir, stored, f'step photo {photo_id} has no file', v)
 
 
 @router.patch(_STEP_PHOTO, dependencies=[Owner], responses=NOT_FOUND | REVISION_CONFLICT)

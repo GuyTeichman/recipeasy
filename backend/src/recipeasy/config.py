@@ -2,7 +2,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
-from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 if TYPE_CHECKING:
@@ -45,9 +45,12 @@ class Settings(BaseSettings):
     # Model extraction (#45): which model reads PDFs, photos, and pages or text no rule could read. `none`, the
     # default, turns it off: imports work as without it, the cook filling the form in beside the original.
     extract_provider: Literal['none', 'anthropic'] = 'none'
-    # `anthropic`: Claude, on Anthropic's API (docs/model-extraction.md says what is sent). The key: never in the repo.
-    # Unset, the SDK's own ANTHROPIC_API_KEY or a signed-in `ant auth login` profile is used.
-    anthropic_api_key: SecretStr | None = None
+    # `anthropic`: Claude, on Anthropic's API (docs/model-extraction.md says what is sent). Credentials: a key here
+    # (never in the repo), or unset: the SDK's own ANTHROPIC_API_KEY, or the `ant auth login` sign-in (about 8 hours).
+    # RECIPEASY_LLM_API_KEY is the older name, still read.
+    anthropic_api_key: SecretStr | None = Field(
+        default=None, validation_alias=AliasChoices('RECIPEASY_ANTHROPIC_API_KEY', 'RECIPEASY_LLM_API_KEY')
+    )
     anthropic_model: str = 'claude-opus-5-5'
     # Only for a model the app has no price for (providers/anthropic.py PRICES): dollars per million tokens.
     anthropic_price_input_usd: Decimal | None = Field(default=None, ge=0)

@@ -135,3 +135,14 @@ def test_a_fixture_from_before_revisions_imports_every_recipe_at_revision_1(impo
     client, _, _ = imported
     revisions = {get(client, f'/api/recipes/{r["id"]}')['revision'] for r in get(client, '/api/recipes')}
     assert revisions == {1}
+
+
+def test_a_fixture_from_before_variant_photos_imports_every_variant_with_none(imported):
+    # v1 (schema 14) predates #176: no variant carries `photo`, so each shows its base's. The buttercream has none,
+    # so the Hazelnut view has no photo at all; its two photos are the layer cake's and a buttercream step's.
+    client, counts, _ = imported
+    assert get(client, f'/api/recipes/{BUTTERCREAM}/variants/{HAZELNUT}')['photo_url'] is None
+    assert [v['photo_url'] for v in get(client, f'/api/recipes/{BUTTERCREAM}/variants')] == [None]
+    view = get(client, f'/api/recipes/{BUTTERCREAM}/variants/{HAZELNUT}/view')
+    assert (view['photo_url'], view['photo_is_base']) == (None, False)
+    assert counts['photos'] == 2
