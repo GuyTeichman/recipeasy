@@ -26,10 +26,7 @@ from recipeasy.domain.extractor import (
     ModelDocument,
     ModelReply,
     Price,
-    cost_microusd,
 )
-
-__all__ = ['AnthropicExtractor', 'PRICES', 'FALLBACKS', 'Price', 'cost_microusd']
 
 DEFAULT_MODEL = 'claude-opus-5-5'
 NO_CREDENTIALS = (
@@ -57,7 +54,8 @@ PRICES: dict[str, Price] = {
     'claude-opus-4-8': _price('5', '25'),
     'claude-sonnet-5-5': _price('2', '10'),
     'claude-sonnet-5': _price('2', '10'),
-    'claude-haiku-5-5': _price('0.10', '0.50'),
+    # Over 100 000 input tokens the whole request is charged $0.50 / $2.50.
+    'claude-haiku-5-5': Price(Fraction('0.10'), Fraction('0.50'), 100_000, Fraction('0.50'), Fraction('2.50')),
 }
 # The model that answers on the server when the requested one declines, named rather than left to the API's
 # default, so its price is known and the caps can reserve for it. A model with no server-side fallback has none.
@@ -106,7 +104,7 @@ class AnthropicExtractor:
 
     def check(self, document: ModelDocument) -> None:
         """Refuse, unsent, a document over what one request may carry."""
-        if document.kind == 'image' and document.size > MAX_IMAGE_BYTES:
+        if document.kind == 'image' and 4 * math.ceil(document.size / 3) > MAX_IMAGE_BYTES:  # measured as base64
             raise DocumentRefusedError(
                 f'the photo is {_mib(document.size)} MiB; Claude takes at most {_mib(MAX_IMAGE_BYTES)} MiB a photo'
             )
@@ -157,19 +155,31 @@ class AnthropicExtractor:
                 'fallbacks': [{'model': self.fallback_model, 'max_tokens': MAX_TOKENS}],
             }
         try:
-            message = self._client().beta.messages.create(
-                max_tokens=MAX_TOKENS, messages=self._messages(document), **self._request(), **fallback
+            # Never retried by the SDK: a retried call could be charged twice under one reservation. Pressing Extract
+            # again, or re-running a batch, is a new call, reserved anew.
+            message = (
+                self._client()
+                .with_options(max_retries=0)
+                .beta.messages.create(
+                    max_tokens=MAX_TOKENS, messages=self._messages(document), **self._request(), **fallback
+                )
             )
         except anthropic.CredentialsError as exc:  # a sign-in that ran out mid-way
             raise ExtractionFailedError('auth', NO_CREDENTIALS) from exc
         except anthropic.APIError as exc:
             raise _failure(exc) from exc
         usage = message.usage
-        fell_back = any(
-            getattr(entry, 'type', None) == 'fallback_message' for entry in (getattr(usage, 'iterations', None) or [])
-        ) or (message.model != self.model)
+        iterations = getattr(usage, 'iterations', None) or []
+        fell_back = any(getattr(entry, 'type', None) == 'fallback_message' for entry in iterations) or (
+            message.model != self.model
+        )
+        cached = (usage.cache_creation_input_tokens or 0) + (usage.cache_read_input_tokens or 0)
         stop = {'refusal': 'refusal', 'max_tokens': 'max_tokens'}.get(message.stop_reason or '', 'end')
-        text = '' if stop == 'refusal' else ''.join(b.text for b in message.content if b.type == 'text')
+        # After a refusal mid-reply, the declined model's partial text stays before a `fallback` block: only what
+        # follows the last one is the answer.
+        blocks = list(message.content)
+        last = max((i for i, block in enumerate(blocks) if block.type == 'fallback'), default=-1)
+        text = '' if stop == 'refusal' else ''.join(b.text for b in blocks[last + 1 :] if b.type == 'text')
         return ModelReply(
             text=text,
             stop=stop,
@@ -177,6 +187,7 @@ class AnthropicExtractor:
             input_tokens=usage.input_tokens,
             output_tokens=usage.output_tokens,
             fallback=fell_back,
+            usage_exact=not fell_back and not cached and len(iterations) <= 1,
         )
 
 

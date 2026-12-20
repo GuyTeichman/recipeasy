@@ -63,6 +63,14 @@ class Settings(BaseSettings):
     # How long one model call may take before it is given up (a whole cookbook page range can take minutes).
     model_timeout_s: float = Field(default=600, gt=0, le=3600)
 
+    @field_validator('anthropic_api_key', mode='before')
+    @classmethod
+    def _empty_key_is_unset(cls, value: object) -> object:
+        # An empty `RECIPEASY_ANTHROPIC_API_KEY=` would send requests with no key, instead of using the sign-in.
+        if isinstance(value, SecretStr):
+            value = value.get_secret_value()
+        return None if isinstance(value, str) and not value.strip() else value
+
     @field_validator('data_dir')
     @classmethod
     def _anchor_relative_to_repo_root(cls, value: Path) -> Path:
