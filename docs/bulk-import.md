@@ -14,7 +14,7 @@ uv run recipeasy-batch-import [--folder PATH]... [--bookmarks-folder PATH]... [-
 
 - `--folder PATH`: every PDF and JPEG, PNG and WebP photo under the folder, at any depth. Other files are
   ignored; HEIC photos are listed as skipped (save them as JPEG first). Each file is still checked by its
-  content, with the app's limits: PDFs up to 20 MiB, photos up to 10 MiB.
+  content, with the app's limits: PDFs up to 64 MiB (a model reads a long one in parts), photos up to 10 MiB.
 - `--bookmarks-folder PATH`: the http(s) bookmarks in a Chrome folder and its subfolders. Name it by its name
   (`Recipes`) or, when two folders share a name, by more of its path (`Bookmarks bar/Recipes`). Chrome's
   default profile is read (`%LOCALAPPDATA%\Google\Chrome\User Data\Default\Bookmarks`); another profile's file

@@ -5,6 +5,11 @@ recipe data. The model only transcribes. Recipeasy's own parser, matcher and rul
 review like any other. Every field the model filled is at most *medium* confidence, and *low* where the model said
 it was unsure. Tags and diet or allergen claims never come from the model.
 
+The model copies a stated yield as written. Our rules read it ("Yield 1 Qt (3 1/2 cups) enough to fill an 8" cake"
+is 1 Qt; "Makes two 8" layers" is 2 `8" layers`), and any text that reading leaves out goes into the notes. An
+assembly line ("1 Recipe Chocolate Cake", "½ batch Ganache") is a portion of the recipe it names. The draft offers
+that recipe, existing or found in the same document, as a sub-recipe for you to link; it is never linked for you.
+
 Extraction is **off** by default (`RECIPEASY_EXTRACT_PROVIDER=none`), and imports work as before. Once it's on,
 it runs only when you ask: the **Extract** button on an import, or `recipeasy-batch-import --extract`
 ([`bulk-import.md`](bulk-import.md)). It never runs on its own.
@@ -18,8 +23,9 @@ The request holds:
   - a photo as Recipeasy stored it: re-encoded, at most 4096 px, with its metadata (location, camera) already
     stripped;
   - a PDF exactly as uploaded, including any metadata it carries, such as an author or the program that made it.
-    Recipeasy doesn't open a PDF to strip it. A PDF too long for one request (over 100 pages, or over
-    `RECIPEASY_MODEL_MAX_INPUT_TOKENS`) is sent in parts instead, one request each (see *Long PDFs*);
+    Recipeasy doesn't open a PDF to strip it. A PDF too long for one request (over 100 pages, over
+    `RECIPEASY_MODEL_MAX_INPUT_TOKENS`, or over the 32 MB one request may carry) is sent in parts instead, one
+    request each (see *Long PDFs*);
   - a page's readable text: its title and body text, never its markup, scripts or address;
   - text you typed, with control and invisible formatting characters removed;
   - a page's or typed text goes inside `<document>` delimiters. Anything in it that looks like a delimiter is
@@ -145,8 +151,10 @@ A typical recipe card or a few-page PDF costs a few cents on `claude-opus-5-5` (
 tokens). A 4-page scanned PDF was about $0.04. `recipeasy-batch-import --extract --dry-run` estimates a folder
 without sending anything.
 
-**Long PDFs.** A PDF over 100 pages (the API's limit), or over `RECIPEASY_MODEL_MAX_INPUT_TOKENS`, is sent in
-parts:
+**Long PDFs.** A PDF over 100 pages (the API's limit), over `RECIPEASY_MODEL_MAX_INPUT_TOKENS`, or over the
+32 MB one request may carry (about 22 MiB of PDF, sent base64), is sent in parts. A PDF may be imported up to
+64 MiB, so a ~50 MB scanned cookbook goes in at least three parts. One too large to send whole is never counted
+whole either:
 
 - Recipeasy splits it with pypdf, in a separate Python process with a time limit and a 256 MiB limit on what it
   writes. On Linux and macOS that process also gets memory and CPU limits. This is the only time Recipeasy opens
@@ -154,7 +162,7 @@ parts:
   files sit in the data dir only while it runs; any a crash leaves are removed at the next start.
 - The parts are as few and as even as the limits allow. Each part shares its last page with the next, so a
   recipe that runs across that page is whole in one of them.
-- A part still over the input limit is halved. A single page over it is refused, and so is a PDF that would
+- A part still over the input limit, or still too large to send, is halved. A single page over either is refused, and so is a PDF that would
   take more than 50 parts. Halving stops early once the parts counted so far couldn't fit the per-import cap.
 - Every part is counted before anything is sent. **All the parts together** must fit under the per-import cap:
   a long cookbook can need it raised. Each part is then reserved and settled like any call.

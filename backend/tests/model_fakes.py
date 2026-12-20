@@ -67,6 +67,8 @@ class FakeExtractor:
     tokens_per_page: int | None = None
     count_page_limit: int | None = None
     max_pdf_pages: int = 100
+    # The most PDF bytes one request may carry (Claude's 32 MB request, base64); None for no limit.
+    max_pdf_bytes: int | None = None
 
     def count_input_tokens(self, document: ModelDocument) -> int:
         self.counted.append(document)
@@ -83,6 +85,8 @@ class FakeExtractor:
     def check(self, document: ModelDocument) -> None:
         if self.refuse is not None:
             raise DocumentRefusedError(self.refuse)
+        if self.max_pdf_bytes is not None and document.kind == 'pdf' and document.size > self.max_pdf_bytes:
+            raise DocumentRefusedError(f'the PDF is over {self.max_pdf_bytes} bytes')
 
     def extract(self, document: ModelDocument) -> ModelReply:
         self.sent.append(document)

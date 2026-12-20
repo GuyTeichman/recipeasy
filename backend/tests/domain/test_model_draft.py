@@ -382,3 +382,124 @@ def test_a_refused_field_is_named_briefly_and_quoted():
     assert len(message) < 120
     assert 'save it now' not in message or message.count('save it now') <= 1
     assert message.startswith("'Your recipe")
+
+
+# ---- yield, as scanned pages state it ----
+# Invented yields in the shapes a baking blog prints. A yield the model copied is read by our rules: a cue word
+# ("Yield", "Makes") dropped, a number word read as its number, and the unit the words after it up to a bracket or
+# comma. What the reading leaves out is kept in the notes, so nothing written is lost. At most medium (rule 7).
+
+
+@pytest.mark.parametrize(
+    ('yield_text', 'quantity', 'unit', 'notes'),
+    [
+        (
+            'Yield 1 Qt (3 1/2 cups) enough to fill and ice an 8" cake',
+            1,
+            'Qt',
+            'Yield 1 Qt (3 1/2 cups) enough to fill and ice an 8" cake',
+        ),
+        ('Makes two 8" layers', 2, '8" layers', None),
+        ('Yields: 12 cupcakes', 12, 'cupcakes', None),
+        ('Makes about 3 cups, enough for one cake', 3, 'cups', 'Makes about 3 cups, enough for one cake'),
+        ('Yield 1 1/2 cups', 1.5, 'cups', None),
+    ],
+)
+def test_a_stated_yield_is_read_into_quantity_and_unit_at_medium(yield_text, quantity, unit, notes):
+    d = draft_of(yield_text=yield_text, servings_text=None)
+    assert (d['yield_quantity'], d['yield_unit'], d['yield_label']) == (quantity, unit, None)
+    assert (d['confidence']['yield_quantity'], d['confidence']['yield_unit']) == ('medium', 'medium')
+    assert d['notes'] == notes
+    if notes is not None:
+        assert d['confidence']['notes'] == 'medium'
+    draft_schema.validate_draft(d)
+
+
+def test_a_stated_yield_beside_servings_keeps_both():
+    d = draft_of(yield_text='Makes two 8" layers', servings_text='Serves 12')
+    assert (d['servings_low'], d['yield_quantity'], d['yield_unit']) == (12, 2, '8" layers')
+
+
+def test_a_stated_yield_the_model_was_unsure_of_is_low():
+    d = draft_of(yield_text='Makes two 8" layers', servings_text=None, unsure=['yield_text'])
+    assert (d['confidence']['yield_quantity'], d['confidence']['yield_unit']) == ('low', 'low')
+
+
+def test_a_stated_yield_joins_the_models_own_notes():
+    d = draft_of(yield_text='Yield 1 Qt (4 cups), to fill one cake', servings_text=None, notes='Keeps 3 days.')
+    assert d['notes'] == 'Keeps 3 days.\nYield 1 Qt (4 cups), to fill one cake'
+
+
+@pytest.mark.parametrize(
+    'yield_text',
+    [
+        'Enough for one 9-inch tart',  # no number
+        'Makes 2-3 dozen cookies',  # a range: the yield is one number
+        'Yield 1 Qt of a very rich and glossy chocolate cream',  # too many words to be a unit
+    ],
+)
+def test_a_yield_that_cannot_be_read_stays_its_label(yield_text):
+    d = draft_of(yield_text=yield_text, servings_text=None)
+    assert (d['yield_quantity'], d['yield_unit'], d['yield_label']) == (None, None, yield_text)
+    assert d['notes'] is None
+
+
+def test_a_yield_line_left_in_the_notes_is_read():
+    # The model copied the page's yield line into the notes rather than yield_text: it is still the yield.
+    d = draft_of(yield_text=None, servings_text=None, notes='Makes two 8" layers\nKeeps 3 days.')
+    assert (d['yield_quantity'], d['yield_unit']) == (2, '8" layers')
+    assert (d['confidence']['yield_quantity'], d['confidence']['yield_unit']) == ('medium', 'medium')
+    assert d['notes'] == 'Makes two 8" layers\nKeeps 3 days.'  # kept as written
+
+
+def test_the_instruction_asks_for_the_yield_and_servings_as_written():
+    assert '"yield_text"' in model_draft.USER_INSTRUCTION
+    assert '"servings_text"' in model_draft.USER_INSTRUCTION
+    assert model_draft.PROMPT_VERSION == 2
+
+
+# ---- assembly lines ----
+
+
+def test_an_assembly_line_naming_a_whole_recipe_is_offered_it_never_linked():
+    cake = '62172916-e38a-4e56-a9a8-ed8184544131'
+    sibling = '3f1c2b9e-8d4a-4c3b-9e2f-1a2b3c4d5e6f'
+    lines = ['1 Recipe Chocolate Cake', '1/2 Recipe Ganache', '1 batch Buttercream']
+    d = draft_of(ingredient_groups=[{'label': 'Assembly', 'lines': lines}], unsure=[])
+    offered = offer_recipes(
+        d,
+        [
+            RecipeName('Chocolate cake', recipe_id=cake),
+            RecipeName('Ganache', import_id=sibling),
+            RecipeName('Buttercream', import_id=sibling),
+        ],
+    )
+    whole, half, batch = offered['lines']
+    assert (whole['quantity'], whole['unit'], whole['name']) == (1, 'Recipe', 'Chocolate Cake')
+    assert (half['quantity'], half['unit'], half['name']) == (0.5, 'Recipe', 'Ganache')
+    assert (batch['quantity'], batch['unit'], batch['name']) == (1, 'batch', 'Buttercream')
+    assert whole['recipe_offers'] == [{'recipe_id': cake, 'import_id': None}]
+    assert half['recipe_offers'] == [{'recipe_id': None, 'import_id': sibling}]
+    assert batch['recipe_offers'] == [{'recipe_id': None, 'import_id': sibling}]
+    assert all(line['sub_recipe_id'] is None and line['ingredient_id'] is None for line in offered['lines'])
+    assert whole['confidence'] == {'quantity': 'medium', 'unit': 'medium', 'name': 'medium'}
+    draft_schema.validate_draft(offered)
+
+
+def test_a_yield_read_as_servings_is_not_also_a_yield():
+    d = draft_of(yield_text='8 servings', servings_text=None)
+    assert (d['servings_low'], d['yield_quantity'], d['yield_unit'], d['yield_label']) == (8, None, None, None)
+
+
+def test_a_yield_line_from_notes_the_model_was_unsure_of_is_low():
+    for field in ('notes', 'description'):
+        d = draft_of(yield_text=None, servings_text=None, unsure=[field], **{field: 'Makes two 8" layers'})
+        assert (d['confidence']['yield_quantity'], d['confidence']['yield_unit']) == ('low', 'low')
+
+
+@pytest.mark.parametrize('yield_text', ['Makes 2-3 dozen cookies', 'Enough for one 9-inch tart'])
+def test_a_yield_left_unread_beside_servings_is_kept_in_the_notes(yield_text):
+    d = draft_of(yield_text=yield_text, servings_text='Serves 12')
+    assert (d['servings_low'], d['yield_quantity'], d['yield_label']) == (12, None, None)
+    assert d['notes'] == yield_text
+    assert d['confidence']['notes'] == 'medium'

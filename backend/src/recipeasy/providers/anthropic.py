@@ -88,6 +88,7 @@ class AnthropicExtractor:
         self.fallback_model = fallback
         self.fallback_price = PRICES[fallback] if fallback is not None else None
         self.max_pdf_pages = MAX_PDF_PAGES
+        self.max_pdf_bytes = MAX_PDF_BYTES
         self._api_key = api_key
         self._timeout_s = timeout_s
         self._http_client = http_client

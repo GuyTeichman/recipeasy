@@ -9,7 +9,9 @@ page, an uploaded PDF or photo, or typed text. All of it is untrusted.
   model in parts is opened, by `pdf_pages` in a separate, limited process). A photo is decoded only by
   `photos.prepare`, with its pixel limits, and re-encoded without its metadata (GPS position, camera), at up
   to 4096 px so the print in a cookbook photo stays legible. Its hash is of the bytes as uploaded.
-- **Capped.** Pages at the fetcher's 5 MiB, PDFs at 20 MiB, photos at 10 MiB, typed text at 100 000 characters.
+- **Capped.** Pages at the fetcher's 5 MiB, PDFs at 64 MiB, photos at 10 MiB, typed text at 100 000 characters.
+  A PDF upload is streamed to disk in chunks (`save_upload`), never held whole; a model reads a long one in page
+  ranges (`pdf_pages`), which is why it may be so large.
 - **Named by the server.** Files are `imports/<uuid4 hex>.<ext>` (relative to the data dir), the extension from
   the sniffed type, and only names of exactly that shape are ever read back or deleted, so even a tampered
   database value cannot point the server at another file. They are written to a temp file and renamed.
@@ -24,19 +26,27 @@ import tempfile
 import time
 import unicodedata
 import uuid
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
+from typing import BinaryIO
 
 from recipeasy import locks, photos
 
 IMPORTS_DIR = 'imports'
-MAX_PDF_BYTES = 20 * 1024 * 1024
+# A scanned cookbook's PDF can be ~50 MB. 64 MiB is all `import_job.size_bytes` allows (migration 0021's CHECK):
+# a larger limit needs a migration first.
+MAX_PDF_BYTES = 64 * 1024 * 1024
 MAX_IMAGE_BYTES = photos.MAX_PHOTO_BYTES
+# A photo re-encoded at 4096 px is stored only up to this: a small palette PNG of noise can grow many times over.
+MAX_REENCODED_IMAGE_BYTES = 20 * 1024 * 1024
 # The largest upload of any kind; an upload is read up to one byte past it, so a larger one is seen as such.
 MAX_UPLOAD_BYTES = max(MAX_PDF_BYTES, MAX_IMAGE_BYTES)
 MAX_TEXT_CHARS = 100_000
+# Enough to tell a PDF ("%PDF-") from anything else before the rest is read; an upload is copied in such chunks.
+_SNIFF_BYTES = 16
+_CHUNK_BYTES = 1024 * 1024
 # Long enough for a photo of a cookbook page to stay readable, where a recipe photo stops at 2048.
 IMAGE_MAX_EDGE = 4096
 MAX_NAME_CHARS = 255
@@ -93,9 +103,10 @@ def prepare_upload(data: bytes) -> PreparedOriginal:
     if photos.sniff(data) is not None:
         # photos.prepare refuses more than 10 MiB (413) and an unreadable image (415) itself.
         photo = photos.prepare(data, max_edge=IMAGE_MAX_EDGE)
-        if len(photo.data) > MAX_PDF_BYTES:
+        if len(photo.data) > MAX_REENCODED_IMAGE_BYTES:
             # A small palette PNG of noise can grow many times over once rebuilt as RGB at 4096 px.
-            raise OriginalTooLargeError(f'the image is larger than {MAX_PDF_BYTES // (1024 * 1024)} MiB re-encoded')
+            limit = MAX_REENCODED_IMAGE_BYTES // (1024 * 1024)
+            raise OriginalTooLargeError(f'the image is larger than {limit} MiB re-encoded')
         return PreparedOriginal(photo.data, photo.extension, photo.media_type, digest)
     if len(data) > MAX_UPLOAD_BYTES:
         raise OriginalTooLargeError(f'the file is larger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MiB')
@@ -137,14 +148,57 @@ def display_name(name: str | None) -> str | None:
 
 def save(data_dir: Path, original: PreparedOriginal) -> str:
     """Write the original atomically under data_dir/imports with a random name; return its stored path."""
+    return _write(data_dir, original.extension, lambda file: file.write(original.data))
+
+
+@dataclass(frozen=True)
+class SavedOriginal:
+    """An upload checked and stored: its stored path, media type, size, and the hash of the bytes as received."""
+
+    stored: str
+    media_type: str
+    size: int
+    sha256: str
+
+
+def save_upload(data_dir: Path, upload: BinaryIO) -> SavedOriginal:
+    """Check an uploaded file by its content and store it, as `prepare_upload` then `save` would.
+
+    A PDF is copied to disk in chunks of at most 1 MiB as it is read, hashed on the way, and refused once it
+    passes MAX_PDF_BYTES, so at most a chunk of it is ever in memory; the part written is deleted. Anything else
+    is read only up to a photo's limit (and one byte past it), then checked as before.
+    """
+    head = upload.read(_SNIFF_BYTES)
+    if not head.startswith(b'%PDF-'):
+        original = prepare_upload(head + upload.read(MAX_IMAGE_BYTES + 1 - len(head)))
+        stored = save(data_dir, original)
+        return SavedOriginal(stored, original.media_type, len(original.data), original.sha256)
+    digest, size = hashlib.sha256(head), len(head)
+
+    def copy(file: BinaryIO) -> None:
+        nonlocal size
+        file.write(head)
+        while chunk := upload.read(_CHUNK_BYTES):
+            size += len(chunk)
+            if size > MAX_PDF_BYTES:
+                raise OriginalTooLargeError(f'the file is larger than {MAX_PDF_BYTES // (1024 * 1024)} MiB')
+            digest.update(chunk)
+            file.write(chunk)
+
+    stored = _write(data_dir, 'pdf', copy)
+    return SavedOriginal(stored, 'application/pdf', size, digest.hexdigest())
+
+
+def _write(data_dir: Path, extension: str, write: Callable[[BinaryIO], object]) -> str:
+    """Write a new file under data_dir/imports with `write`, atomically, with a random name; return its path."""
     folder = Path(data_dir) / IMPORTS_DIR
     folder.mkdir(parents=True, exist_ok=True)
-    name = f'{uuid.uuid4().hex}.{original.extension}'
+    name = f'{uuid.uuid4().hex}.{extension}'
     # Write a temp file in the same folder, then rename: the final name never holds a partial file.
     descriptor, temp = tempfile.mkstemp(dir=folder, prefix='.tmp-', suffix='.part')
     try:
         with os.fdopen(descriptor, 'wb') as file:
-            file.write(original.data)
+            write(file)
             file.flush()
             os.fsync(file.fileno())
         os.replace(temp, folder / name)

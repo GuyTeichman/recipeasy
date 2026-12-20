@@ -178,7 +178,8 @@ def likely_usd(
         pages = batch_import.estimate_pdf_pages(document.data)
         content = pages * batch_import.PDF_PAGE_TOKENS
         per_request = max(paid.max_pdf_pages, 2)
-        parts = max(1, math.ceil(content / budget.max_input_tokens), math.ceil((pages - 1) / (per_request - 1)))
+        by_pages = math.ceil((pages - 1) / (per_request - 1))
+        parts = max(1, math.ceil(content / budget.max_input_tokens), by_pages, _parts_by_size(paid, document))
     else:
         content = batch_import.PHOTO_TOKENS
     tokens_in = parts * batch_import.PROMPT_TOKENS + content
@@ -267,7 +268,8 @@ def extract_job(
             raise HasDraftError(f'import {job_id} already has a draft; replace it to extract again')
         before = imports_repo.draft_state(conn, job_id)
         document = document_for(job, data_dir)
-        extractor.check(document)
+        if _parts_by_size(extractor, document) == 1:
+            extractor.check(document)  # else each part is checked as it is split off
         parts = _parts(extractor, document, data_dir, budget)
         reads: list[tuple[Part, ReadReply]] = []
         stopped: str | None = None
@@ -311,17 +313,19 @@ def _parts(
     paid: PaidExtractor = extractor  # type: ignore[assignment]
     pricing = model_budget.CallPricing(paid.price, paid.fallback_price)
     whole: int | None = None
-    try:
-        whole = paid.count_input_tokens(document)
-    except ExtractionFailedError as exc:
-        if document.kind != 'pdf' or exc.kind != 'failed':
-            raise
-        refused: ExtractionFailedError | None = exc
-    else:
-        refused = None
-        if document.kind != 'pdf' or whole <= budget.max_input_tokens:
-            model_budget.check_import(budget, pricing, whole)
-            return [Part(document, tokens=whole)]
+    refused: ExtractionFailedError | None = None
+    by_size = _parts_by_size(paid, document)
+    if by_size == 1:  # a PDF too large to send whole is never counted whole either: the count is a request too
+        try:
+            whole = paid.count_input_tokens(document)
+        except ExtractionFailedError as exc:
+            if document.kind != 'pdf' or exc.kind != 'failed':
+                raise
+            refused = exc
+        else:
+            if document.kind != 'pdf' or whole <= budget.max_input_tokens:
+                model_budget.check_import(budget, pricing, whole)
+                return [Part(document, tokens=whole)]
     try:
         pages = pdf_pages.count(document.data, data_dir)
     except pdf_pages.PdfPagesError as exc:
@@ -330,7 +334,7 @@ def _parts(
         if refused is None:
             model_budget.check_import(budget, pricing, whole or 0)  # over the input limit: says so
         raise DocumentRefusedError(f'{exc}, so it could not be sent in parts') from exc
-    ranges = _even_ranges(pages, paid.max_pdf_pages, whole, budget.max_input_tokens)
+    ranges = _even_ranges(pages, paid.max_pdf_pages, whole, budget.max_input_tokens, min_parts=by_size)
     try:
         parts = _fit(paid, document.data, ranges, data_dir, budget, pricing)
     except pdf_pages.PdfPagesError as exc:
@@ -339,7 +343,17 @@ def _parts(
     return parts
 
 
-def _even_ranges(pages: int, per_request: int, tokens: int | None, max_tokens: int) -> list[tuple[int, int]]:
+def _parts_by_size(extractor: Extractor, document: ModelDocument) -> int:
+    """How many parts a PDF's bytes alone call for, at the least: 1 unless it is over what one request may carry."""
+    limit = None if extractor.local else getattr(extractor, 'max_pdf_bytes', None)
+    if document.kind != 'pdf' or limit is None or document.size <= limit:
+        return 1
+    return math.ceil(document.size / limit)
+
+
+def _even_ranges(
+    pages: int, per_request: int, tokens: int | None, max_tokens: int, *, min_parts: int = 1
+) -> list[tuple[int, int]]:
     """Page ranges of about equal length, each sharing its last page with the next, as few as the limits allow."""
     if pages == 1:
         return [(1, 1)]
@@ -347,7 +361,7 @@ def _even_ranges(pages: int, per_request: int, tokens: int | None, max_tokens: i
         raise ValueError('parts share a page, so a request must take at least 2 pages')
     by_pages = 1 if pages <= per_request else math.ceil((pages - 1) / (per_request - 1))
     by_tokens = math.ceil(tokens / max_tokens) if tokens else 1
-    count = min(max(by_pages, by_tokens), pages - 1)
+    count = min(max(by_pages, by_tokens, min_parts), pages - 1)
     edges = [1 + round(index * (pages - 1) / count) for index in range(count + 1)]
     return list(itertools.pairwise(edges))
 
@@ -360,7 +374,7 @@ def _fit(
     budget: model_budget.Budget,
     pricing: model_budget.CallPricing,
 ) -> list[Part]:
-    """Split the PDF into `ranges`, count each part, and halve any still over the input limit until all fit.
+    """Split the PDF into `ranges`, count each part, and halve any still over the input or byte limit until all fit.
 
     Bounded: never more than MAX_PARTS parts, each page range counted once, and halving stops as soon as what is
     already counted (a part over the limit costs at least what it would whole) could not fit the import cap.
@@ -377,7 +391,10 @@ def _fit(
         over: list[tuple[int, int, int]] = []
         for (first, last), part in zip(pending, pdf_pages.split(data, pending, data_dir), strict=True):
             document = ModelDocument('pdf', 'application/pdf', data=part)
-            extractor.check(document)
+            if extractor.max_pdf_bytes is not None and len(part) > extractor.max_pdf_bytes and first != last:
+                over.append((first, last, 0))  # too large to send, so to count: halved, its tokens not yet known
+                continue
+            extractor.check(document)  # a single page too large to send is refused here
             tokens = extractor.count_input_tokens(document)
             if tokens <= max_tokens:
                 fitted[first, last] = Part(document, first, last, tokens)

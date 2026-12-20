@@ -225,7 +225,7 @@ export interface BodyAddStepPhoto {
 }
 
 export interface BodyCreateImportFromFile {
-  /** A PDF (at most 20 MiB), or a JPEG, PNG or WebP photo (at most 10 MiB); HTML is never uploaded */
+  /** A PDF (at most 64 MiB), or a JPEG, PNG or WebP photo (at most 10 MiB); HTML is never uploaded */
   file: Blob | File;
 }
 
