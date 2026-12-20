@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
-from recipeasy import imports
+from recipeasy import imports, photos
 
 # What the app accepts as an upload, by suffix; the content is still checked by `imports.prepare_upload`.
 FILE_SUFFIXES = frozenset({'.pdf', '.jpg', '.jpeg', '.png', '.webp'})
@@ -365,6 +365,8 @@ def _one(item: Item, library: Library, *, extract: bool, dry_run: bool, read: Ca
         return _extracted(item, library, state.id)
 
     if dry_run:
+        if item.kind == 'file':
+            check_file(data)
         if item.kind == 'url':
             detail = 'would fetch the page; the model reads it only if it holds no recipe data'
             return Outcome(item, 'planned', detail if extract else 'would fetch the page')
@@ -383,6 +385,20 @@ def _one(item: Item, library: Library, *, extract: bool, dry_run: bool, read: Ca
         why = 'no recipe data on the page' if item.kind == 'url' else 'captured'
         return Outcome(item, 'waiting', f'{why}; waiting for extraction', (job_id,))
     return _extracted(item, library, job_id)
+
+
+def check_file(data: bytes) -> None:
+    """For the dry run: refuse a file the capture would refuse by its first bytes or size, with the same reason."""
+    if not data:
+        raise imports.EmptyOriginalError('the file is empty')
+    if data.startswith(b'%PDF-'):
+        limit = imports.MAX_PDF_BYTES
+    elif photos.sniff(data) is not None:
+        limit = imports.MAX_IMAGE_BYTES
+    else:
+        raise imports.UnsupportedOriginalError('the file is not a PDF, JPEG, PNG or WebP image')
+    if len(data) > limit:
+        raise imports.OriginalTooLargeError(f'the file is larger than {limit // (1024 * 1024)} MiB')
 
 
 def _planned(item: Item, library: Library, data: bytes, detail: str) -> Outcome:
