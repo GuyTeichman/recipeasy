@@ -77,14 +77,15 @@ port and data dir, and updating the app never touches your work in progress.
    ```powershell
    cd backend; uv sync --locked --no-dev; cd ..
    $tag = git describe --tags --exact-match
-   if (-not $tag) { throw 'No release tag is checked out: go back to step 2, or build the web app yourself (below).' }
-   Invoke-WebRequest "https://github.com/GuyTeichman/recipeasy/releases/download/$tag/recipeasy-web-$tag.tar.gz" -OutFile web.tar.gz
-   mkdir web\dist; tar -xzf web.tar.gz -C web\dist; del web.tar.gz
+   if ($tag) {
+       Invoke-WebRequest "https://github.com/GuyTeichman/recipeasy/releases/download/$tag/recipeasy-web-$tag.tar.gz" -OutFile web.tar.gz
+       mkdir web\dist; tar -xzf web.tar.gz -C web\dist; del web.tar.gz
+   } else { Write-Warning 'No release tag is checked out: go back to step 2, or build the web app yourself (below).' }
    ```
 
-   The download needs step 2 to have checked out a release tag; with none, `$tag` is empty and GitHub
-   answers "Not Found". Instead of downloading, you can build the web app yourself with
-   `npm ci; npm run build` in `web\`, which needs Node.
+   The download needs step 2 to have checked out a release tag; with none, it is skipped with a warning.
+   Instead of downloading, you can build the web app yourself with `npm ci; npm run build` in `web\`,
+   which needs Node.
 5. Try it: `cd backend; uv run --no-dev recipeasy`, then open <http://127.0.0.1:8321>. Stop it with Ctrl+C.
 6. Run it as a service: a scheduled task that starts with Windows, before anyone signs in. From an
    **elevated** PowerShell:
