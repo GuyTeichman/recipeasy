@@ -2,7 +2,7 @@
 
 import pytest
 
-from recipeasy.domain.html_text import page_text, strip_html
+from recipeasy.domain.html_text import page_heading, page_text, strip_html
 
 
 @pytest.mark.parametrize(
@@ -47,3 +47,28 @@ def test_deeply_nested_markup_is_read_without_exhausting_anything():
     depth = 100_000
     assert page_text('<div>' * depth + 'deep text' + '</div>' * depth) == 'deep text'
     assert strip_html('<template>' * depth + 'gone') == ''
+
+
+# An archived copy of a page (web.archive.org) carries the archive's toolbar between two comments; invented here
+# in the toolbar's shape, around an invented page.
+ARCHIVED = (
+    '<html><head><title>Invented fudge</title></head><body>'
+    '<!-- BEGIN WAYBACK TOOLBAR INSERT -->\n<script>__wm.rw(0);</script>'
+    '<div id="wm-ipp-base" lang="en"><div id="wm-ipp"><h1>The Wayback Machine</h1><table><tr>'
+    '<td>2 captures</td><td>12 Jan 2019 - 3 Mar 2020</td><td>JAN</td><td>FEB</td></tr></table></div></div>'
+    '<div id="wm-ipp-print">The Wayback Machine - https://web.archive.org/web/2019/https://example.com/</div>'
+    '\n<!-- END WAYBACK TOOLBAR INSERT -->'
+    '<h1>Fudge</h1><p>Sugar 1/2c (100g)</p></body></html>'
+)
+
+
+def test_an_archive_toolbar_is_not_read_as_page_text():
+    assert page_text(ARCHIVED) == 'Invented fudge\nFudge\nSugar 1/2c (100g)'
+
+
+def test_an_archive_toolbar_heading_is_not_the_pages():
+    assert page_heading(ARCHIVED) == 'Fudge'
+
+
+def test_an_unclosed_toolbar_comment_hides_only_what_follows_it():
+    assert page_text('<p>Salt 1 tsp</p><!-- BEGIN WAYBACK TOOLBAR INSERT --><p>toolbar</p>') == 'Salt 1 tsp'
