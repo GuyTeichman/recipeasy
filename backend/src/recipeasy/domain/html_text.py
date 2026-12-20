@@ -4,7 +4,8 @@ Every input is untrusted: a fetched page or a string from its embedded recipe da
 loaded or run; this only reads characters. The standard library's `html.parser` is used because it never builds
 a tree (so deep nesting cannot exhaust anything) and its time grows with the input's length. Entities are
 decoded, tags dropped, the contents of scripts, styles, templates and the like skipped, and block elements and
-`<br>` read as line breaks.
+`<br>` read as line breaks. An archived copy's toolbar (web.archive.org's, between its BEGIN and END WAYBACK
+TOOLBAR INSERT comments) is the archive's, not the page's, and is skipped too.
 """
 
 import html
@@ -28,6 +29,8 @@ _BLOCKS = frozenset(
 # An entity left over after decoding: the source escaped its markup twice ("&amp;amp;", "&amp;#39;").
 # Escaped markup ("&lt;p&gt;") decodes to tags, which a further pass removes, up to this many passes in all.
 _MAX_PASSES = 3
+# The comments web.archive.org puts around the toolbar it inserts into an archived page.
+_TOOLBAR_BEGIN, _TOOLBAR_END = 'BEGIN WAYBACK TOOLBAR INSERT', 'END WAYBACK TOOLBAR INSERT'
 _TAG = re.compile(r'<[A-Za-z/!]')
 _ENTITY = re.compile(r'&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});')
 
@@ -39,6 +42,10 @@ class _TextParser(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.parts: list[str] = []
         self._skipping: list[str] = []  # the skipped elements open around the current position, outermost first
+        self._in_toolbar = False
+
+    def handle_comment(self, data: str) -> None:
+        self._in_toolbar = _toolbar_after(data, self._in_toolbar)
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag in _BLOCKS:
@@ -59,8 +66,15 @@ class _TextParser(HTMLParser):
             self.parts.append('\n')
 
     def handle_data(self, data: str) -> None:
-        if not self._skipping:
+        if not self._skipping and not self._in_toolbar:
             self.parts.append(data)
+
+
+def _toolbar_after(comment: str, inside: bool) -> bool:
+    """Whether an archive's toolbar is open after this comment: its BEGIN comment opens it, its END one closes it."""
+    if _TOOLBAR_END in comment:
+        return False
+    return inside or _TOOLBAR_BEGIN in comment
 
 
 def _lines(markup: str) -> list[str]:
@@ -105,12 +119,16 @@ class _HeadingParser(HTMLParser):
         self.done_title = self.done_h1 = False
         self._inside: str | None = None
         self._skipping = 0
+        self._in_toolbar = False
+
+    def handle_comment(self, data: str) -> None:
+        self._in_toolbar = _toolbar_after(data, self._in_toolbar)
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag in _SKIPPED:
             self._skipping += 1
-        elif self._skipping:
-            return  # an <h1> in a template or a <title> in an svg is not the page's
+        elif self._skipping or self._in_toolbar:
+            return  # an <h1> in a template, a <title> in an svg or an archive's toolbar is not the page's
         elif tag == 'h1' and not self.done_h1 or tag == 'title' and not self.done_title:
             self._inside = tag
 
@@ -122,7 +140,7 @@ class _HeadingParser(HTMLParser):
             self._inside = None
 
     def handle_data(self, data: str) -> None:
-        if self._inside is not None and not self._skipping:
+        if self._inside is not None and not self._skipping and not self._in_toolbar:
             parts = self.h1 if self._inside == 'h1' else self.title
             if sum(map(len, parts)) < _MAX_HEADING:
                 parts.append(data)
