@@ -12,9 +12,9 @@ import pytest
 from model_fakes import card
 
 from recipeasy.domain import model_draft
-from recipeasy.domain.extractor import DocumentRefusedError, ExtractionFailedError, ModelDocument
+from recipeasy.domain.extractor import DocumentRefusedError, ExtractionFailedError, ModelDocument, cost_microusd
 from recipeasy.providers import anthropic as provider
-from recipeasy.providers.anthropic import PRICES, AnthropicExtractor, cost_microusd
+from recipeasy.providers.anthropic import PRICES, AnthropicExtractor
 
 KEY = 'sk-ant-invented-test-key-0000'
 PNG = ModelDocument('image', 'image/png', data=b'\x89PNG invented')
@@ -194,8 +194,7 @@ def test_an_error_answer_is_a_failure_in_plain_words(status, kind):
 
 
 def test_a_busy_answer_carries_when_to_try_again():
-    responses = [httpx2.Response(429, json={'type': 'error'}, headers={'retry-after': '0'}) for _ in range(2)]
-    responses.append(httpx2.Response(429, json={'type': 'error'}, headers={'retry-after': '30'}))
+    responses = [httpx2.Response(429, json={'type': 'error'}, headers={'retry-after': '30'})]  # never retried
     with pytest.raises(ExtractionFailedError) as raised:
         extractor(Recorder(*responses)).extract(PNG)
     assert raised.value.retry_after_s == 30
@@ -218,11 +217,12 @@ def test_an_unreachable_api_is_a_failure():
 
 
 def test_prices_are_pinned():
-    # Published per million tokens (2026-11-03): Opus 5.5 $4 in / $20 out, Sonnet 5.5 $2 / $10, Haiku 5.5 $0.10 / $0.50.
+    # Published per million tokens (2026-11-03): Opus 5.5 $4 in / $20 out, Sonnet 5.5 $2 / $10, Haiku 5.5 $0.10 / $0.50
+    # (up to 100 000 input tokens).
     assert cost_microusd(PRICES['claude-opus-5-5'], 1_000_000, 0) == 4_000_000
     assert cost_microusd(PRICES['claude-opus-5-5'], 0, 1_000_000) == 20_000_000
     assert cost_microusd(PRICES['claude-sonnet-5-5'], 1_000_000, 1_000_000) == 12_000_000
-    assert cost_microusd(PRICES['claude-haiku-5-5'], 1_000_000, 1_000_000) == 600_000
+    assert cost_microusd(PRICES['claude-haiku-5-5'], 100_000, 100_000) == 60_000  # 0.01 + 0.05, the short tier
 
 
 def test_cost_is_usage_times_price_rounded_up():
@@ -269,3 +269,95 @@ def test_the_key_setting_takes_either_name(monkeypatch):
     monkeypatch.setenv('RECIPEASY_ANTHROPIC_API_KEY', KEY)
     assert Settings(extract_provider='anthropic').anthropic_api_key.get_secret_value() == KEY
     assert KEY not in repr(Settings(extract_provider='anthropic'))
+
+
+# ---- review of #212: what one reservation may cover ----
+
+
+@pytest.mark.parametrize('status', [500, 529, 429, 408])
+def test_the_paid_call_is_never_retried_by_the_sdk(status):
+    # A retried call could be charged twice under one reservation: one attempt, then the failure.
+    recorder = Recorder(httpx2.Response(status, json={'type': 'error'}, headers={'retry-after': '0'}), ok())
+    with pytest.raises(ExtractionFailedError):
+        extractor(recorder).extract(PNG)
+    assert len(recorder.requests) == 1
+
+
+def test_a_timed_out_paid_call_is_not_retried():
+    attempts = []
+
+    def slow(request):
+        attempts.append(request)
+        raise httpx2.ReadTimeout('timed out', request=request)
+
+    client = httpx2.Client(transport=httpx2.MockTransport(slow))
+    model = AnthropicExtractor(
+        model='claude-opus-5-5', price=PRICES['claude-opus-5-5'], api_key=KEY, timeout_s=1, http_client=client
+    )
+    with pytest.raises(ExtractionFailedError) as raised:
+        model.extract(PNG)
+    assert raised.value.kind == 'unreachable'
+    assert len(attempts) == 1
+
+
+def test_the_free_count_is_still_retried():
+    recorder = Recorder(
+        httpx2.Response(529, json={'type': 'error'}, headers={'retry-after': '0'}),
+        httpx2.Response(200, json={'input_tokens': 42}),
+    )
+    assert extractor(recorder).count_input_tokens(PNG) == 42
+    assert len(recorder.requests) == 2
+
+
+def test_only_the_fallback_models_answer_is_read_after_a_refusal_mid_reply():
+    content = [
+        {'type': 'text', 'text': '{"recipes": [{"title": "Hal'},
+        {'type': 'fallback', 'from_model': 'claude-opus-5-5', 'to_model': 'claude-opus-4-8'},
+        {'type': 'text', 'text': card()},
+    ]
+    usage = {
+        'input_tokens': 10,
+        'output_tokens': 5,
+        'iterations': [
+            {'type': 'message', 'input_tokens': 10, 'output_tokens': 2},
+            {'type': 'fallback_message', 'input_tokens': 10, 'output_tokens': 3},
+        ],
+    }
+    body = message('', model='claude-opus-4-8', usage=usage) | {'content': content}
+    reply = extractor(Recorder(httpx2.Response(200, json=body))).extract(PNG)
+    assert reply.text == card()
+    assert reply.fallback is True and reply.usage_exact is False
+
+
+def test_cache_tokens_make_the_usage_inexact():
+    usage = {'input_tokens': 10, 'output_tokens': 5, 'cache_read_input_tokens': 100}
+    reply = extractor(Recorder(ok(usage=usage))).extract(PNG)
+    assert reply.usage_exact is False
+
+
+def test_a_plain_reply_has_exact_usage():
+    assert extractor(Recorder(ok())).extract(PNG).usage_exact is True
+
+
+def test_haiku_is_priced_at_its_long_prompt_tier_above_100k_input():
+    haiku = PRICES['claude-haiku-5-5']
+    # Up to 100 000 input tokens: $0.10 in / $0.50 out per million.
+    assert cost_microusd(haiku, 100_000, 1_000) == 10_000 + 500
+    # Above: $0.50 / $2.50, for the whole request: 100 001 x 0.5 = 50 000.5 -> 50 001 (up), + 1 000 x 2.5 = 2 500.
+    assert cost_microusd(haiku, 100_001, 1_000) == 52_501
+
+
+def test_a_photo_is_measured_as_sent_in_base64():
+    # 5 MiB is the limit on the base64 data: 3 932 160 raw bytes encode to exactly 5 MiB, one more is over.
+    fits = ModelDocument('image', 'image/jpeg', data=b'x' * 3_932_160)
+    over = ModelDocument('image', 'image/jpeg', data=b'x' * 3_932_161)
+    extractor(Recorder()).check(fits)
+    with pytest.raises(DocumentRefusedError):
+        extractor(Recorder()).check(over)
+
+
+def test_an_empty_key_setting_means_none_so_the_sign_in_is_used(monkeypatch):
+    from recipeasy.config import Settings
+
+    monkeypatch.setenv('RECIPEASY_ANTHROPIC_API_KEY', '  ')
+    assert Settings(extract_provider='anthropic').anthropic_api_key is None
