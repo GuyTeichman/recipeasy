@@ -62,6 +62,8 @@ import type {
   LookupIngredientParams,
   PasswordChangeIn,
   PutRecipePhotoParams,
+  QuantityCheckIn,
+  QuantityCheckOut,
   QuantityReadingOut,
   ReadQuantityTextParams,
   RecipeCreate,
@@ -5309,6 +5311,95 @@ export function useListUnits<
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+export const getCheckQuantitiesUrl = () => {
+  return `/api/quantity-checks`;
+};
+
+/**
+ * Check leavening, salt and yeast against the flour weight; reads the catalogue and changes nothing.
+ * @summary Check Quantities
+ */
+export const checkQuantities = async (
+  quantityCheckIn: QuantityCheckIn,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<QuantityCheckOut> => {
+  return apiFetch<QuantityCheckOut>(getCheckQuantitiesUrl(), {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(quantityCheckIn),
+  });
+};
+
+export const getCheckQuantitiesMutationKey = () => ['checkQuantities'] as const;
+
+export const getCheckQuantitiesMutationOptions = <
+  TError = ErrorType<HTTPValidationError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof checkQuantities>>,
+    TError,
+    CheckQuantitiesMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof checkQuantities>>,
+  TError,
+  CheckQuantitiesMutationVariables,
+  TContext
+> => {
+  const mutationKey = getCheckQuantitiesMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof checkQuantities>>,
+    CheckQuantitiesMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return checkQuantities(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type CheckQuantitiesMutationResult = NonNullable<
+  Awaited<ReturnType<typeof checkQuantities>>
+>;
+export type CheckQuantitiesMutationBody = QuantityCheckIn;
+export type CheckQuantitiesMutationError = ErrorType<HTTPValidationError>;
+export type CheckQuantitiesMutationVariables = { data: QuantityCheckIn };
+
+/**
+ * Check leavening, salt and yeast against the flour weight; reads the catalogue and changes nothing.
+ * @summary Check Quantities
+ */
+export const useCheckQuantities = <TError = ErrorType<HTTPValidationError>, TContext = unknown>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof checkQuantities>>,
+      TError,
+      CheckQuantitiesMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof checkQuantities>>,
+  TError,
+  CheckQuantitiesMutationVariables,
+  TContext
+> => {
+  return useMutation(getCheckQuantitiesMutationOptions(options), queryClient);
+};
 
 export const getListVariantsUrl = (recipeId: string) => {
   return `/api/recipes/${recipeId}/variants`;

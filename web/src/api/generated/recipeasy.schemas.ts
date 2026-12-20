@@ -1619,6 +1619,93 @@ export interface PortionTextIn {
   text: string;
 }
 
+export type QuantityCheckInRegion =
+  (typeof QuantityCheckInRegion)[keyof typeof QuantityCheckInRegion] | null;
+
+export const QuantityCheckInRegion = {
+  us: 'us',
+  eu: 'eu',
+} as const;
+
+/**
+ * A line to check, as the review holds it; one with no ingredient, no amount or an unknown unit is skipped.
+ */
+export interface QuantityCheckLine {
+  /**
+   * The client's key for the line; hints name lines by it
+   * @maxLength 200
+   */
+  key: string;
+  ingredient_id?: string | null;
+  quantity?: number | null;
+  /** Read as saving reads it when `quantity` is null (an amount the cook has retyped) */
+  quantity_text?: string | null;
+  /** A unit name or alias; none is a count */
+  unit?: string | null;
+  item_size?: ItemSize | null;
+}
+
+/**
+ * A recipe's lines, and the region its counted items are weighed in.
+ */
+export interface QuantityCheckIn {
+  region?: QuantityCheckInRegion;
+  /** @maxItems 500 */
+  lines: QuantityCheckLine[];
+}
+
+/**
+ * Set when the recipe has lines to check but no flour weight to judge them by
+ */
+export type QuantityCheckOutNotCheckedReason =
+  (typeof QuantityCheckOutNotCheckedReason)[keyof typeof QuantityCheckOutNotCheckedReason] | null;
+
+export const QuantityCheckOutNotCheckedReason = {
+  no_flour: 'no_flour',
+  flour_weight_unknown: 'flour_weight_unknown',
+} as const;
+
+/**
+ * The same number in the next smaller unit, which lands in the typical range: a question, never a fix.
+ */
+export interface SuggestionOut {
+  quantity: number;
+  /** Canonical unit name, e.g. us_tsp */
+  unit: string;
+  /** Its share of the flour weight, 0 to 1 */
+  share: number;
+}
+
+/**
+ * A line far above what recipes use, as a share of the flour weight (0 to 1).
+ */
+export interface QuantityHintOut {
+  /** The line; and the flour lines too when the flour may be what is wrong */
+  keys: string[];
+  ingredient_id: string;
+  share: number;
+  /** None: the range is "up to typical_high" */
+  typical_low: number | null;
+  typical_high: number;
+  /** Where the typical range comes from */
+  source: string;
+  suggestion: SuggestionOut | null;
+}
+
+/**
+ * The hints, the flour weight they were judged against, and the lines checked, or why none were.
+ */
+export interface QuantityCheckOut {
+  flour_g: number | null;
+  /** Keys of the lines checked; a line not listed was not judged at all */
+  checked: string[];
+  /** Set when the recipe has lines to check but no flour weight to judge them by */
+  not_checked_reason: QuantityCheckOutNotCheckedReason;
+  hints: QuantityHintOut[];
+  /** Keys of lines of a checked ingredient whose amount has no known weight, so were not checked */
+  unweighed: string[];
+}
+
 /**
  * What a line with this typed text and no `quantity` would store, or why it can't be saved.
  */

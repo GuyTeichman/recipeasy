@@ -2774,6 +2774,48 @@
         }
       }
     },
+    "/api/quantity-checks": {
+      "post": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Check Quantities",
+        "description": "Check leavening, salt and yeast against the flour weight; reads the catalogue and changes nothing.",
+        "operationId": "check_quantities",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuantityCheckIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuantityCheckOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/recipes/{recipe_id}/variants": {
       "get": {
         "tags": [
@@ -9157,6 +9199,244 @@
         "title": "PortionView",
         "description": "How much of an input a step uses, ready to show: \"½ of the jam (≈ 300 g)\", \"120 ml of the milk\"."
       },
+      "QuantityCheckIn": {
+        "properties": {
+          "region": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "us",
+                  "eu"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/QuantityCheckLine"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "title": "Lines"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "lines"
+        ],
+        "title": "QuantityCheckIn",
+        "description": "A recipe's lines, and the region its counted items are weighed in."
+      },
+      "QuantityCheckLine": {
+        "properties": {
+          "key": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Key",
+            "description": "The client's key for the line; hints name lines by it"
+          },
+          "ingredient_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ingredient Id"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity"
+          },
+          "quantity_text": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity Text",
+            "description": "Read as saving reads it when `quantity` is null (an amount the cook has retyped)"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit",
+            "description": "A unit name or alias; none is a count"
+          },
+          "item_size": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ItemSize"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "key"
+        ],
+        "title": "QuantityCheckLine",
+        "description": "A line to check, as the review holds it; one with no ingredient, no amount or an unknown unit is skipped."
+      },
+      "QuantityCheckOut": {
+        "properties": {
+          "flour_g": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flour G"
+          },
+          "checked": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Checked",
+            "description": "Keys of the lines checked; a line not listed was not judged at all"
+          },
+          "not_checked_reason": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "no_flour",
+                  "flour_weight_unknown"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Not Checked Reason",
+            "description": "Set when the recipe has lines to check but no flour weight to judge them by"
+          },
+          "hints": {
+            "items": {
+              "$ref": "#/components/schemas/QuantityHintOut"
+            },
+            "type": "array",
+            "title": "Hints"
+          },
+          "unweighed": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Unweighed",
+            "description": "Keys of lines of a checked ingredient whose amount has no known weight, so were not checked"
+          }
+        },
+        "type": "object",
+        "required": [
+          "flour_g",
+          "checked",
+          "not_checked_reason",
+          "hints",
+          "unweighed"
+        ],
+        "title": "QuantityCheckOut",
+        "description": "The hints, the flour weight they were judged against, and the lines checked, or why none were."
+      },
+      "QuantityHintOut": {
+        "properties": {
+          "keys": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Keys",
+            "description": "The line; and the flour lines too when the flour may be what is wrong"
+          },
+          "ingredient_id": {
+            "type": "string",
+            "title": "Ingredient Id"
+          },
+          "share": {
+            "type": "number",
+            "title": "Share"
+          },
+          "typical_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Typical Low",
+            "description": "None: the range is \"up to typical_high\""
+          },
+          "typical_high": {
+            "type": "number",
+            "title": "Typical High"
+          },
+          "source": {
+            "type": "string",
+            "title": "Source",
+            "description": "Where the typical range comes from"
+          },
+          "suggestion": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SuggestionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "keys",
+          "ingredient_id",
+          "share",
+          "typical_low",
+          "typical_high",
+          "source",
+          "suggestion"
+        ],
+        "title": "QuantityHintOut",
+        "description": "A line far above what recipes use, as a share of the flour weight (0 to 1)."
+      },
       "QuantityReadingOut": {
         "properties": {
           "quantity": {
@@ -12856,6 +13136,32 @@
         ],
         "title": "SubRecipeView",
         "description": "A sub-recipe as its line asks for it: scaled by `factor`, its lines in the same units, with its own flags."
+      },
+      "SuggestionOut": {
+        "properties": {
+          "quantity": {
+            "type": "number",
+            "title": "Quantity"
+          },
+          "unit": {
+            "type": "string",
+            "title": "Unit",
+            "description": "Canonical unit name, e.g. us_tsp"
+          },
+          "share": {
+            "type": "number",
+            "title": "Share",
+            "description": "Its share of the flour weight, 0 to 1"
+          }
+        },
+        "type": "object",
+        "required": [
+          "quantity",
+          "unit",
+          "share"
+        ],
+        "title": "SuggestionOut",
+        "description": "The same number in the next smaller unit, which lands in the typical range: a question, never a fix."
       },
       "SwitchSubVariant": {
         "properties": {

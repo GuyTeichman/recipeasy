@@ -14,6 +14,7 @@ from recipeasy.api import auth, catalogue, derived_tags, recipe_view, recipes, s
 from recipeasy.api import backup as backup_api
 from recipeasy.api import export as export_api
 from recipeasy.api import imports as imports_api
+from recipeasy.api import quantity_checks as quantity_checks_api
 from recipeasy.api import settings as settings_api
 from recipeasy.api import users as users_api
 from recipeasy.api.errors import install_error_handlers, reject_lone_surrogates
@@ -117,6 +118,7 @@ def create_app(data_dir: Path | None = None, *, schedule_backups: bool = True) -
     app.include_router(recipes.router)
     app.include_router(recipe_view.router)
     app.include_router(units.router)
+    app.include_router(quantity_checks_api.router)
     app.include_router(variants.router)
     app.include_router(shopping_list.router)
     app.include_router(shopping_list.combined_router)
