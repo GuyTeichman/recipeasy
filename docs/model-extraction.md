@@ -61,6 +61,23 @@ content.
 With no credentials the server still starts. Each extraction then fails with the message above, and nothing is
 sent.
 
+## Using it
+
+On an import's review page, a box above the form names the model and says where the original goes:
+"Sends the original to Anthropic for claude-opus-5-5 to read", or for a local model, "Runs on this PC". For
+Claude it also gives the likely cost and the month's spend so far. That estimate is worked out on the server from
+the original's size and pages. Nothing is sent to work it out, and a PDF isn't opened for it.
+
+- **Read with Claude** sends the original. The page shows "Reading…" until the drafts come back. That can take a
+  minute or two.
+- An import that already has a draft shows **Read again with Claude** instead. It asks first, because the draft
+  on the page, with any changes you made, is replaced.
+- A recipe found in another import's original says so, with a link to that import: read that one again.
+- If the reading fails, the reason is shown, such as the monthly cap reached, and the form is left as it was.
+
+**Settings** has a *Reading imports with a model* line: which model reads imports and, for Claude, this month's
+spend against the cap. Both come from `GET /api/model-usage` and `GET /api/imports/{id}/extract/estimate`.
+
 ## Cost caps
 
 Only the cloud has caps. Each call is checked before anything is sent:
@@ -89,7 +106,7 @@ How the caps are kept:
 - **Refused calls are free.** A call the API refuses at the door (bad key, rate limit, bad request) costs
   nothing.
 - **Never retried behind your back.** The paid request is sent once. Recipeasy never retries it, so one
-  reservation always covers one request. After a time-out or a busy answer, press Extract again, or run the batch
+  reservation always covers one request. After a time-out or a busy answer, press **Read with Claude** again, or run the batch
   again; each new call is reserved anew. Only the free token count is retried.
 
 A typical recipe card or a few-page PDF costs a few cents on `claude-opus-5-5` ($4 in / $20 out per million

@@ -5,6 +5,7 @@ import {
   getGetKitchenRegionSettingQueryKey,
   importLibrary,
   useGetKitchenRegionSetting,
+  useGetModelUsage,
   useListRecipes,
   usePutKitchenRegionSetting,
 } from '../api/generated/recipeasy';
@@ -15,6 +16,7 @@ import type {
 import { AccountSettings } from '../auth/AccountSettings';
 import { useCanWrite, useSession } from '../auth/session';
 import { BackupSettings } from '../backup/BackupSettings';
+import { usageText } from '../import-review/extract';
 import { EditLink } from '../offline/OfflineParts';
 import { REGION_LABELS } from '../recipe/format';
 
@@ -70,9 +72,30 @@ function OwnerSettings() {
           </EditLink>
         </p>
       </section>
+      <ModelUsage />
       <ExportImport />
       <BackupSettings />
     </>
+  );
+}
+
+/** Which model reads imports, and the cloud's spend this month against its cap (#45). */
+function ModelUsage() {
+  const usage = useGetModelUsage();
+  return (
+    <section aria-labelledby="model-heading" className="settings-section">
+      <h2 id="model-heading">Reading imports with a model</h2>
+      {usage.isPending && <p role="status">Loading…</p>}
+      {usage.isError && (
+        <p role="alert" className="inline-error">
+          Could not load it. Check that the server is running, then reload.
+        </p>
+      )}
+      {usage.data && <p>{usageText(usage.data)}</p>}
+      <p className="muted">
+        The model and its caps are set on the server; see docs/model-extraction.md.
+      </p>
+    </section>
   );
 }
 

@@ -8,7 +8,12 @@ const CLAUDE: ExtractionOut = {
   model: 'claude-opus-5-5',
   local: false,
 };
-const LOCAL: ExtractionOut = { state: 'available', provider: 'ollama', model: 'llava', local: true };
+const LOCAL: ExtractionOut = {
+  state: 'available',
+  provider: 'ollama',
+  model: 'llava',
+  local: true,
+};
 
 function failure(status: number, info: unknown) {
   return Object.assign(new Error(), { status, info });

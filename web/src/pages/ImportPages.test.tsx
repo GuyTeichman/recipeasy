@@ -1235,7 +1235,11 @@ function photoJob(overrides: Partial<ImportJobOut> = {}): ImportJobOut {
 
 /** What Claude read: an invented honey cake. */
 function honeyCake(): Draft {
-  return { title: 'Invented honey cake', confidence: { title: 'medium' }, lines: [] } as unknown as Draft;
+  return {
+    title: 'Invented honey cake',
+    confidence: { title: 'medium' },
+    lines: [],
+  } as unknown as Draft;
 }
 
 describe('reading the original with a model (#45)', () => {
@@ -1369,7 +1373,9 @@ describe('reading the original with a model (#45)', () => {
       await screen.findByRole('button', { name: 'Read with the local model' }),
     ).toBeInTheDocument();
     expect(
-      screen.getByText('Runs on this PC (llava): the original never leaves it, and it costs nothing.'),
+      screen.getByText(
+        'Runs on this PC (llava): the original never leaves it, and it costs nothing.',
+      ),
     ).toBeInTheDocument();
     expect(calls.some((c) => c.path.endsWith('/estimate'))).toBe(false);
   });
@@ -1380,8 +1386,9 @@ describe('reading the original with a model (#45)', () => {
 
     await screen.findByLabelText('Title');
     expect(screen.queryByRole('button', { name: /^Read/ })).toBeNull();
-    expect(
-      screen.getByRole('link', { name: 'the import it was found in' }),
-    ).toHaveAttribute('href', '/imports/j0');
+    expect(screen.getByRole('link', { name: 'the import it was found in' })).toHaveAttribute(
+      'href',
+      '/imports/j0',
+    );
   });
 });

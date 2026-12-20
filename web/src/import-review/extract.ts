@@ -40,7 +40,8 @@ function dollars(usd: number): string {
 /** The likely cost and the month so far; empty for a local model, or while it is not known. */
 export function costText(estimate: ExtractionEstimate | undefined): string {
   if (!estimate || estimate.likely_usd === null) return '';
-  const likely = estimate.likely_usd < 0.01 ? 'Under $0.01' : `About ${dollars(estimate.likely_usd)}`;
+  const likely =
+    estimate.likely_usd < 0.01 ? 'Under $0.01' : `About ${dollars(estimate.likely_usd)}`;
   const month =
     estimate.month_spent_usd === null || estimate.monthly_cap_usd === null
       ? ''

@@ -4,12 +4,16 @@ import { Link, useNavigate, useParams } from 'react-router';
 import {
   checkQuantities,
   discardImport,
+  extractImport,
+  getEstimateExtractionQueryKey,
   getGetImportQueryKey,
+  getGetModelUsageQueryKey,
   getIngredient,
   getListImportsQueryKey,
   saveImport,
   updateIngredient,
   useGetImport,
+  useEstimateExtraction,
   useGetImportText,
   useListIngredients,
   useListUnits,
@@ -36,6 +40,13 @@ import {
   suggestionText,
 } from '../import-review/quantityChecks';
 import { aliasOffer, aliasRefusal, asReplace, withAlias } from '../import-review/alias';
+import {
+  costText,
+  extractFailure,
+  extractLabel,
+  REPLACE_QUESTION,
+  whereText,
+} from '../import-review/extract';
 import {
   activeMarks,
   confirmedInputs,
@@ -75,6 +86,8 @@ interface AliasUndo {
 export function ImportReviewPage() {
   const { importId = '' } = useParams();
   const job = useGetImport(importId);
+  // One more each time a model reads the import: its review starts afresh from the new draft.
+  const [readings, setReadings] = useState(0);
   const ingredients = useListIngredients();
   const units = useListUnits({ query: { staleTime: Infinity } });
   // Matches and candidates carry only an id; the catalogue names them, as it is now.
@@ -129,9 +142,10 @@ export function ImportReviewPage() {
   }
   return (
     <ImportReview
-      // Another import's review starts afresh.
-      key={importId}
+      // Another import's review, or a new reading of this one, starts afresh.
+      key={`${importId}:${readings}`}
       job={job.data}
+      onRead={() => setReadings((n) => n + 1)}
       names={names}
       known={known}
       units={units.data ?? NO_UNITS}
@@ -146,8 +160,10 @@ function ImportReview({
   known,
   units,
   unitsFailed,
+  onRead,
 }: {
   job: ImportJobOut;
+  onRead: () => void;
   names: ReadonlyMap<string, string>;
   known: ReadonlyMap<string, { name: string; aliases: readonly string[] }>;
   units: readonly UnitOut[];
@@ -374,6 +390,7 @@ function ImportReview({
         <Link to="/imports">All imports</Link>
       </p>
       <h1>Review the import</h1>
+      <ModelReading job={job} onRead={onRead} />
       <p aria-live="polite" className={amountsSummary ? 'save-notice' : undefined}>
         {amountsSummary}
       </p>
@@ -547,6 +564,70 @@ function focusInput(path: string) {
 }
 
 /** Other imports of the same original or page: flagged, never refused. */
+/** Have the configured model read the original (#45): which model, where it goes, what it may cost. */
+function ModelReading({ job, onRead }: { job: ImportJobOut; onRead: () => void }) {
+  const queryClient = useQueryClient();
+  const { extraction } = job;
+  const sibling = job.extracted_from !== null;
+  const paid = extraction.state !== 'off' && extraction.local === false;
+  // Worked out on the server from the original: nothing is sent to the model for it.
+  const estimate = useEstimateExtraction(job.id, { query: { enabled: paid && !sibling } });
+  const [reading, setReading] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
+  if (extraction.state === 'off') return null;
+  if (sibling) {
+    return (
+      <p className="model-reading">
+        This recipe was found in another import&rsquo;s original. To read it again, read{' '}
+        <Link to={`/imports/${job.extracted_from}`}>the import it was found in</Link>.
+      </p>
+    );
+  }
+  const again = job.draft !== null || job.draft_raw !== null;
+  const busy = reading || extraction.state === 'running';
+  const read = async () => {
+    if (again && !window.confirm(REPLACE_QUESTION)) return;
+    setReading(true);
+    setFailure(null);
+    try {
+      const out = await extractImport(job.id, again ? { replace: true } : undefined);
+      queryClient.setQueryData(getGetImportQueryKey(job.id), out);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: getListImportsQueryKey() }),
+        queryClient.invalidateQueries({ queryKey: getEstimateExtractionQueryKey(job.id) }),
+        queryClient.invalidateQueries({ queryKey: getGetModelUsageQueryKey() }),
+      ]);
+      onRead();
+    } catch (error) {
+      setFailure(extractFailure(error));
+      setReading(false);
+    }
+  };
+  const cost = costText(estimate.data);
+  return (
+    <div className="model-reading">
+      <p>
+        <span>{whereText(extraction)}</span>
+        {cost && (
+          <>
+            {' '}
+            <span>{cost}</span>
+          </>
+        )}
+      </p>
+      <button type="button" disabled={busy} onClick={() => void read()}>
+        {extractLabel(extraction, again)}
+      </button>
+      {busy && <p role="status">Reading… this can take a minute or two.</p>}
+      {failure && (
+        <p role="alert" className="inline-error">
+          {failure}
+        </p>
+      )}
+    </div>
+  );
+}
+
 function Duplicates({ job }: { job: ImportJobOut }) {
   if (job.duplicates.length === 0) return null;
   return (

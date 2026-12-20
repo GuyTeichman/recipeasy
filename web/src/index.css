@@ -819,7 +819,8 @@ h3 {
 .photo-editor button,
 .conflict-actions button,
 .draft-actions button,
-.account-form button {
+.account-form button,
+.model-reading button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -850,6 +851,7 @@ h3 {
 .conflict-actions button:disabled,
 .draft-actions button:disabled,
 .account-form button:disabled,
+.model-reading button:disabled,
 .button-link:disabled,
 .file-input:disabled + label {
   cursor: default;
@@ -2438,6 +2440,23 @@ h3 {
 
 .raw-draft {
   margin: 0 0 1rem;
+}
+
+/* Having a model read the original (#45): where it goes and what it may cost, beside the button. */
+.model-reading {
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.model-reading p {
+  margin: 0 0 0.5rem;
+}
+
+.model-reading > :last-child {
+  margin-bottom: 0;
 }
 
 /* ---- shopping list ---- */
