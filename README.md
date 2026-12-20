@@ -71,6 +71,22 @@ Enable the git hooks once: `uv tool install pre-commit`, then `pre-commit instal
 http://127.0.0.1:8000. To run it as a service on the PC or a Raspberry Pi, reach it from the phone over
 HTTPS (Tailscale, or the mkcert fallback) and update it to a release, see [`docs/deploy.md`](docs/deploy.md).
 
+## Model extraction
+
+Off by default. With `RECIPEASY_EXTRACT_PROVIDER=anthropic`, plus `ant auth login` or a key, an import's
+**Extract** button has Claude transcribe a PDF, a photo, or a page with no recipe data into a draft to review.
+It sends only that import's original or text to Anthropic's API, and only when you press it. Monthly and
+per-import cost caps apply: raise the monthly one with `RECIPEASY_MODEL_MONTHLY_CAP_USD`. See
+[`docs/model-extraction.md`](docs/model-extraction.md) for exactly what is sent, the caps, and how to turn it on.
+
+## Bulk import
+
+`uv run recipeasy-batch-import` in `backend/` imports a folder of PDFs and photos, a Chrome bookmarks folder
+or a list of URLs in one go, each as a draft to review in the app; re-running it skips what is already
+imported. For example `--folder "D:\Recipes\Cards" --extract --dry-run` shows what a folder would cost the
+model, and `--bookmarks-folder "Bookmarks bar/Recipes"` drafts the pages' own recipe data for free. See
+[`docs/bulk-import.md`](docs/bulk-import.md).
+
 ## Your data stays out of this repo
 
 The code is public; recipes are not. The database, photos, import originals and backups live in

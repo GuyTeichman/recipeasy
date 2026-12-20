@@ -322,3 +322,95 @@ Notes:
         'Whip the cream well.',
         'Spread on the base.',
     ]
+
+
+# ---- name-first lines ("Heavy Cream 2 cups (475ml)"), as some blogs print them ----
+
+NAME_FIRST = """Pecan Pie Bars
+Invented for a test.
+Ingredients
+Heavy Cream 2 cups (475ml)
+Sugar 1/2c (100g)
+Egg Yolks 2 Large (36g)
+For the topping:
+Lightly Toasted Pecan Pieces 1 cup (110g)
+Salt 1/2 tsp (3g)
+Instructions
+Heat the oven and line a tin.
+Whisk the cream, sugar and yolks, pour into the tin and bake.
+"""
+
+
+def test_a_block_of_name_first_lines_is_read():
+    found = text_draft(NAME_FIRST)
+    assert found.problem is None
+    draft = draft_schema.validate_draft(found.draft)
+    # By hand: the metric bracket is kept where it is an amount after a measure; after a count it is a note.
+    assert [parts(line) for line in draft['lines']] == [
+        (None, '2 cups (475ml)', 475.0, 'ml', 'Heavy Cream'),
+        (None, '1/2c (100g)', 100.0, 'g', 'Sugar'),
+        (None, '2', 2.0, None, 'Egg Yolks'),
+        ('For the topping', '1 cup (110g)', 110.0, 'g', 'Lightly Toasted Pecan Pieces'),
+        ('For the topping', '1/2 tsp (3g)', 3.0, 'g', 'Salt'),
+    ]
+    assert draft['lines'][2]['item_size'] == 'l'
+    assert draft['lines'][2]['prep_note'] == '36g'
+    assert all(line['confidence']['name'] == 'medium' for line in draft['lines'])
+    assert draft['title'] == 'Pecan Pie Bars'
+    assert [step['text'] for step in draft['steps']] == [
+        'Heat the oven and line a tin.',
+        'Whisk the cream, sugar and yolks, pour into the tin and bake.',
+    ]
+
+
+def test_a_run_of_amount_lines_with_no_heading_is_a_block():
+    text = """Fudge
+Evaporated milk 6 fl oz
+Sugar 1/2c (100g)
+Semi Sweet Baking Chocolate 1lb (454g)
+Butter 1 stick (112g)
+Stir everything in a pan over a low heat until smooth.
+Pour into a lined tin and chill until set.
+"""
+    draft = draft_schema.validate_draft(text_draft(text).draft)
+    assert [parts(line) for line in draft['lines']] == [
+        (None, '6 fl oz', 6.0, 'us_fl_oz', 'Evaporated milk'),
+        (None, '1/2c (100g)', 100.0, 'g', 'Sugar'),
+        (None, '1lb (454g)', 454.0, 'g', 'Semi Sweet Baking Chocolate'),
+        (None, '1 stick (112g)', 112.0, 'g', 'Butter'),
+    ]
+    assert draft['title'] == 'Fudge'
+    assert len(draft['steps']) == 2
+
+
+@pytest.mark.parametrize(
+    'text',
+    [
+        'Notes\nSugar 1 cup\nButter 1 stick\nThat is all.',  # two amount lines with no heading: too few to tell
+        'Prep 10 min\nCook 20 min\nTotal 30 min\nServes 4',  # times and counts, never a block
+        'Yield 2 cups\nMakes 3 cups\nYields 1 cup',  # a yield read name first is no ingredient
+    ],
+)
+def test_a_short_or_noisy_run_with_no_heading_is_no_block(text):
+    assert text_draft(text).problem == NO_INGREDIENTS
+
+
+def test_a_nutrition_panel_ends_an_ingredient_block():
+    text = (
+        'Ingredients\n200 g dark chocolate\n150 g butter\n3 eggs\nNutrition per serving\nFat 12 g\nSugar 20 g\n'
+        'Instructions\nMelt the chocolate with the butter and beat in the eggs.'
+    )
+    lines = text_draft(text).draft['lines']
+    assert [line['text'] for line in lines] == ['200 g dark chocolate', '150 g butter', '3 eggs']
+
+
+@pytest.mark.parametrize(
+    'text',
+    [
+        '10 Best Cookies\n5 Easy Dinners\n3 Ways to Bake Bread',  # a sidebar: counts with no unit
+        'Fat 12 g\nSugar 20 g\nSodium 300 mg\nProtein 4 g',  # a nutrition panel with no heading
+        'Nutrition\nCalories 250 kcal\nCarbohydrates 30 g\nSugar 20 g\nFiber 2 g',
+    ],
+)
+def test_runs_that_only_look_like_ingredients_are_no_block_without_a_heading(text):
+    assert text_draft(text).problem == NO_INGREDIENTS
