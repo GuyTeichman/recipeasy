@@ -77,12 +77,15 @@ port and data dir, and updating the app never touches your work in progress.
    ```powershell
    cd backend; uv sync --locked --no-dev; cd ..
    $tag = git describe --tags --exact-match
-   Invoke-WebRequest "https://github.com/GuyTeichman/recipeasy/releases/download/$tag/recipeasy-web-$tag.tar.gz" -OutFile web.tar.gz
-   mkdir web\dist; tar -xzf web.tar.gz -C web\dist; del web.tar.gz
+   if ($tag) {
+       Invoke-WebRequest "https://github.com/GuyTeichman/recipeasy/releases/download/$tag/recipeasy-web-$tag.tar.gz" -OutFile web.tar.gz
+       mkdir web\dist; tar -xzf web.tar.gz -C web\dist; del web.tar.gz
+   } else { Write-Warning 'No release tag is checked out: go back to step 2, or build the web app yourself (below).' }
    ```
 
-   Or build it yourself with `npm ci; npm run build` in `web\`, which needs Node. Until the first
-   release that carries the web archive exists, do that: stay on `main` in step 2, and build.
+   The download needs step 2 to have checked out a release tag; with none, it is skipped with a warning.
+   Instead of downloading, you can build the web app yourself with `npm ci; npm run build` in `web\`,
+   which needs Node.
 5. Try it: `cd backend; uv run --no-dev recipeasy`, then open <http://127.0.0.1:8321>. Stop it with Ctrl+C.
 6. Run it as a service: a scheduled task that starts with Windows, before anyone signs in. From an
    **elevated** PowerShell:
@@ -141,9 +144,9 @@ drive ([backup.md](backup.md#setting-it-up)).
 
    ```bash
    (cd backend && uv sync --locked --no-dev)
-   tag=$(git describe --tags --exact-match)
+   tag=$(git describe --tags --exact-match) || echo 'No release tag is checked out: go back to step 2.' >&2
    mkdir -p web/dist
-   curl -fsSL "https://github.com/GuyTeichman/recipeasy/releases/download/$tag/recipeasy-web-$tag.tar.gz" | tar -xz -C web/dist
+   [ -n "$tag" ] && curl -fsSL "https://github.com/GuyTeichman/recipeasy/releases/download/$tag/recipeasy-web-$tag.tar.gz" | tar -xz -C web/dist
    ```
 
 5. Install the service. The unit is a template: fill in your user, the checkout and the data dir. It
