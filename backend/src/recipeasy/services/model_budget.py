@@ -113,7 +113,14 @@ def check_import(budget: Budget, pricing: CallPricing, input_tokens: int) -> int
 
 def check_parts(budget: Budget, pricing: CallPricing, parts_tokens: Sequence[int]) -> None:
     """OverLimitError if a document sent in parts is over a per-import cap: each part, or all of them together."""
-    worst = sum(check_import(budget, pricing, tokens) for tokens in parts_tokens)
+    for tokens in parts_tokens:
+        check_import(budget, pricing, tokens)
+    check_total(budget, pricing, parts_tokens)
+
+
+def check_total(budget: Budget, pricing: CallPricing, parts_tokens: Sequence[int]) -> None:
+    """OverLimitError if these parts' worst cases together are over the per-import cost cap."""
+    worst = sum(worst_case_microusd(pricing, tokens) for tokens in parts_tokens)
     if usd(worst) > budget.import_cap_usd:
         raise OverLimitError(
             f'reading it in {len(parts_tokens)} parts could cost up to ${usd(worst):.2f}; one import may cost at '

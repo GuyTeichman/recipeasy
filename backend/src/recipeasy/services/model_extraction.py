@@ -46,6 +46,9 @@ from recipeasy.services.import_capture import prepare_draft
 
 log = logging.getLogger(__name__)
 
+# The most parts a long PDF is sent in, so that a hostile one can't make it split, count and send without end.
+MAX_PARTS = 50
+
 Outcome = Literal['ok', 'invalid_output', 'no_recipe', 'refused', 'truncated']
 
 NO_RECIPE = 'The model found no recipe in this file'
@@ -125,6 +128,7 @@ def settle_abandoned(conn: sqlite3.Connection, data_dir: Path) -> int:
     running on this data dir (the lock is free): a batch run mid-call elsewhere keeps its row to settle itself."""
     try:
         with locks.exclusive_file(data_dir / LOCK_FILENAME):
+            pdf_pages.sweep(data_dir)  # a private PDF's copy left mid-split
             return model_budget.settle_abandoned(conn)
     except locks.LockHeldError:
         return 0
@@ -259,7 +263,7 @@ def extract_job(
                 # Some parts are read and paid for: keep them, and say which pages were not.
                 stopped = (
                     f'Pages {part.first}–{parts[-1].last} were not read: {str(exc).rstrip(".")}. '
-                    'Read the import again to try them.'
+                    'Reading the import again reads all of it.'
                 )
                 break
         read = _join(reads, stopped)
@@ -303,14 +307,15 @@ def _parts(
             return [Part(document, tokens=whole)]
     try:
         pages = pdf_pages.count(document.data, data_dir)
-    except pdf_pages.PdfPagesError:
-        if refused is not None:
-            raise refused from None
-        model_budget.check_import(budget, pricing, whole or 0)  # over the input limit: says so
-        raise
+    except pdf_pages.PdfPagesError as exc:
+        if refused is not None and exc.unreadable:
+            raise refused from None  # not a PDF we can read either: the API's answer says more
+        if refused is None:
+            model_budget.check_import(budget, pricing, whole or 0)  # over the input limit: says so
+        raise DocumentRefusedError(f'{exc}, so it could not be sent in parts') from exc
     ranges = _even_ranges(pages, paid.max_pdf_pages, whole, budget.max_input_tokens)
     try:
-        parts = _fit(paid, document.data, ranges, data_dir, budget.max_input_tokens)
+        parts = _fit(paid, document.data, ranges, data_dir, budget, pricing)
     except pdf_pages.PdfPagesError as exc:
         raise DocumentRefusedError(f'{exc}, so it could not be sent in parts') from exc
     model_budget.check_parts(budget, pricing, [part.tokens or 0 for part in parts])
@@ -321,7 +326,8 @@ def _even_ranges(pages: int, per_request: int, tokens: int | None, max_tokens: i
     """Page ranges of about equal length, each sharing its last page with the next, as few as the limits allow."""
     if pages == 1:
         return [(1, 1)]
-    per_request = max(per_request, 2)
+    if per_request < 2:
+        raise ValueError('parts share a page, so a request must take at least 2 pages')
     by_pages = 1 if pages <= per_request else math.ceil((pages - 1) / (per_request - 1))
     by_tokens = math.ceil(tokens / max_tokens) if tokens else 1
     count = min(max(by_pages, by_tokens), pages - 1)
@@ -330,13 +336,28 @@ def _even_ranges(pages: int, per_request: int, tokens: int | None, max_tokens: i
 
 
 def _fit(
-    extractor: PaidExtractor, data: bytes, ranges: list[tuple[int, int]], data_dir: Path, max_tokens: int
+    extractor: PaidExtractor,
+    data: bytes,
+    ranges: list[tuple[int, int]],
+    data_dir: Path,
+    budget: model_budget.Budget,
+    pricing: model_budget.CallPricing,
 ) -> list[Part]:
-    """Split the PDF into `ranges`, count each part, and halve any still over `max_tokens` until all fit."""
+    """Split the PDF into `ranges`, count each part, and halve any still over the input limit until all fit.
+
+    Bounded: never more than MAX_PARTS parts, each page range counted once, and halving stops as soon as what is
+    already counted (a part over the limit costs at least what it would whole) could not fit the import cap.
+    """
+    max_tokens = budget.max_input_tokens
     fitted: dict[tuple[int, int], Part] = {}
     pending = ranges
     while pending:
-        halves: list[tuple[int, int]] = []
+        if len(fitted) + len(pending) > MAX_PARTS:
+            raise model_budget.OverLimitError(
+                f'it would take more than {MAX_PARTS} parts to send; one import may send at most {MAX_PARTS} '
+                '(RECIPEASY_MODEL_MAX_INPUT_TOKENS sets how large a part may be)'
+            )
+        over: list[tuple[int, int, int]] = []
         for (first, last), part in zip(pending, pdf_pages.split(data, pending, data_dir), strict=True):
             document = ModelDocument('pdf', 'application/pdf', data=part)
             extractor.check(document)
@@ -348,11 +369,17 @@ def _fit(
                     f'page {first} alone is {tokens:,} tokens; one request may send at most {max_tokens:,} '
                     '(RECIPEASY_MODEL_MAX_INPUT_TOKENS)'
                 )
-            elif last - first == 1:
-                halves += [(first, first), (last, last)]
             else:
-                middle = (first + last) // 2
-                halves += [(first, middle), (middle, last)]
+                over.append((first, last, tokens))
+        lower_bound = [part.tokens or 0 for part in fitted.values()] + [tokens for _, _, tokens in over]
+        model_budget.check_total(budget, pricing, lower_bound)
+        halves: list[tuple[int, int]] = []
+        for first, last, _ in over:
+            middle = (first + last) // 2
+            for half in ((first, first), (last, last)) if last - first == 1 else ((first, middle), (middle, last)):
+                inside = any(a <= half[0] and half[1] <= b for a, b in fitted)
+                if not inside and half not in halves:
+                    halves.append(half)
         pending = halves
     return [fitted[key] for key in sorted(fitted)]
 
@@ -397,33 +424,46 @@ def _read_part(
 
 
 def _join(reads: list[tuple[Part, ReadReply]], stopped: str | None) -> ReadReply:
-    """One reading from the parts': their recipes in page order, a recipe two parts both found kept once (the
-    fuller), and beside the first draft which pages found nothing or were not read."""
+    """One reading from the parts': their recipes in page order, and beside the first draft which pages found
+    nothing or were not read.
+
+    Parts share only their edge page, so only the last recipe of a part and the first of the next can be the same
+    one; when their titles match, the fuller copy is kept. Recipes of the same name anywhere else are kept, both.
+    A variant whose base turns out to be a variant itself (each part saw a different side) stands alone instead.
+    """
     if len(reads) == 1 and stopped is None:
         return reads[0][1]
-    found = [(part, read) for part, read in reads if read.outcome == 'ok']
+    problems = [
+        f'Pages {part.first}–{part.last}: {(read.problem or "").rstrip(".")}.'
+        for part, read in reads
+        if read.outcome != 'ok'
+    ]
+    if stopped is not None:
+        problems.append(stopped)
+    said = ' '.join(problems) or None
+    found = [read for _, read in reads if read.outcome == 'ok']
     if not found:
-        return reads[0][1]
+        # Prefer a part whose paid reply is kept as raw text for the cook; its pages are named.
+        part, read = next(((p, r) for p, r in reads if r.raw is not None), reads[0])
+        return ReadReply(read.outcome, raw=read.raw, problem=said)
     entries: list[tuple[dict[str, Any], int | None, str | None]] = []
-    for _, read in found:
+    replaced: dict[int, int] = {}  # a draft found twice, at a shared page -> the one kept
+    previous_last: int | None = None
+    for read in found:
         offset = len(entries)
         for index, draft in enumerate(read.drafts):
             base = read.bases[index]
             entries.append((draft, None if base is None else offset + base, read.notes[index]))
-    replaced: dict[int, int] = {}  # a draft found twice -> the one kept
-    kept_by_title: dict[str, int] = {}
-    for index, (draft, _, _) in enumerate(entries):
-        title = fold(draft['title'] or '')
-        if not title:
-            continue
-        if title not in kept_by_title:
-            kept_by_title[title] = index
-            continue
-        other = kept_by_title[title]
-        if _fullness(draft) > _fullness(entries[other][0]):
-            replaced[other], kept_by_title[title] = index, index
-        else:
-            replaced[index] = other
+        if previous_last is not None and read.drafts:
+            first = offset
+            title = fold(entries[first][0]['title'] or '')
+            if title and title == fold(entries[previous_last][0]['title'] or ''):
+                if _fullness(entries[first][0]) > _fullness(entries[previous_last][0]):
+                    replaced[previous_last] = first
+                else:
+                    replaced[first] = previous_last
+        if read.drafts:
+            previous_last = len(entries) - 1
 
     def final(index: int) -> int:
         while index in replaced:
@@ -437,11 +477,9 @@ def _join(reads: list[tuple[Part, ReadReply]], stopped: str | None) -> ReadReply
         base = entries[index][1]
         base = None if base is None else position[final(base)]
         bases.append(None if base == position[index] else base)
-    problems = [f'Pages {part.first}–{part.last}: {read.problem}' for part, read in reads if read.outcome != 'ok']
-    if stopped is not None:
-        problems.append(stopped)
+    # A base is a whole recipe, never a variant (as model_draft._check_variant holds for one reply).
+    bases = [None if base is not None and bases[base] is not None else base for base in bases]
     notes = [entries[index][2] for index in kept]
-    said = ' '.join(problems) or None
     if said is not None:
         notes[0] = said if notes[0] is None else f'{notes[0]} {said}'
     drafts = tuple(entries[index][0] for index in kept)

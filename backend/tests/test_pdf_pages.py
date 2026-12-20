@@ -64,3 +64,24 @@ def test_a_pdf_that_takes_too_long_is_given_up(tmp_path):
     with pytest.raises(pdf_pages.PdfPagesError, match='took too long'):
         pdf_pages.count(pdf(2), tmp_path, timeout_s=0.001)
     assert list(tmp_path.iterdir()) == []
+
+
+def test_a_pdf_with_no_pages_is_refused(tmp_path):
+    with pytest.raises(pdf_pages.PdfPagesError, match='could not be read'):
+        pdf_pages.count(pdf(0), tmp_path)
+
+
+def test_splitting_stops_past_its_output_limit(tmp_path):
+    with pytest.raises(pdf_pages.PdfPagesError, match='could not be read'):
+        pdf_pages.split(pdf(3), [(1, 3)] * 4, tmp_path, max_output_bytes=100)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_work_left_by_a_crash_is_swept(tmp_path):
+    left = tmp_path / '.pdf-abc123'
+    left.mkdir()
+    (left / 'in.pdf').write_bytes(b'%PDF-1.7 private')
+    keep = tmp_path / 'imports'
+    keep.mkdir()
+    assert pdf_pages.sweep(tmp_path) == 1
+    assert list(tmp_path.iterdir()) == [keep]

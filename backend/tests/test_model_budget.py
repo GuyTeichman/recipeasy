@@ -137,3 +137,17 @@ def test_a_call_still_running_elsewhere_is_never_settled_as_abandoned(conn, data
     assert conn.execute('SELECT outcome FROM model_usage').fetchone()[0] == 'pending'
     assert model_extraction.settle_abandoned(conn, data_dir) == 1
     assert conn.execute('SELECT outcome FROM model_usage').fetchone()[0] == 'error'
+
+
+def test_a_split_left_by_a_crash_is_swept_at_start_only_while_nothing_extracts(conn, data_dir):
+    from recipeasy import locks
+    from recipeasy.services import model_extraction
+
+    left = data_dir / '.pdf-abc'
+    left.mkdir(parents=True)
+    (left / 'in.pdf').write_bytes(b'%PDF-1.7 invented')
+    with locks.exclusive_file(data_dir / model_extraction.LOCK_FILENAME):
+        model_extraction.settle_abandoned(conn, data_dir)
+    assert left.exists()  # another process may be splitting it now
+    model_extraction.settle_abandoned(conn, data_dir)
+    assert not left.exists()
