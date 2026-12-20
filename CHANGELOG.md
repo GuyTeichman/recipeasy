@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Bulk import (#45): `recipeasy-batch-import` imports a folder of PDFs and photos (`--folder`, at any depth), a Chrome bookmarks folder (`--bookmarks-folder "Bookmarks bar/Recipes"`, subfolders included) and a list of URLs (`--urls`), each as an import in review through the same capture as the Import page (public addresses only, the same size limits). Pages are drafted from their recipe data or text first, for free; with `--extract` the model reads the files and the pages with neither. It is resumable: a URL or a file with the same bytes already imported is skipped, and nothing the model has read is sent again. A failed item is reported and the run goes on; reaching the monthly cost cap stops it cleanly, to resume later. `--dry-run` lists what would happen with a rough cost estimate. See `docs/bulk-import.md`.
+
 ## [0.1.0] - 2026-12-20
 
 ### Added

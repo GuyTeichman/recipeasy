@@ -10,7 +10,9 @@ This module gathers the items and runs them; `batch_cli` wires it to the real se
 
 import hashlib
 import json
+import math
 import os
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -26,6 +28,14 @@ HEIC_SKIPPED = 'HEIC photos are not supported: save it as JPEG first'
 NOT_HTTP = 'not an http(s) address'
 MAX_URL_LIST_BYTES = 1024 * 1024
 MAX_BOOKMARKS_BYTES = 64 * 1024 * 1024
+
+# The dry run's rough, local estimate of what the model reads, in input tokens; nothing is sent to price it.
+PROMPT_TOKENS = 2_000  # the instructions and the reply's schema
+PDF_PAGE_TOKENS = 3_000  # a page goes to the model as its text and as an image
+PHOTO_TOKENS = 1_600  # a photo is scaled to about 1.15 megapixels: at most about 1 600 tokens
+_PDF_BYTES_A_PAGE = 100 * 1024  # when the pages can't be counted
+# A page object's dictionary, as written uncompressed; `/Pages` (the page tree) is not one.
+_PDF_PAGE = re.compile(rb'/Type\s*/Page(?![A-Za-z])')
 
 
 class GatherError(Exception):
@@ -193,6 +203,18 @@ def _urls(folder: dict) -> list[str]:
             urls.append(node['url'])
         stack.extend(reversed(_children(node)))
     return urls
+
+
+def estimate_input_tokens(data: bytes) -> int:
+    """A rough upper estimate of the model's input for a file, worked out locally; a PDF is never opened.
+
+    A PDF's pages are counted by a byte search for its page objects (a search, not a parse); pages packed in
+    compressed object streams don't show, so a PDF with none found is counted at one page per started 100 KiB.
+    """
+    if data.startswith(b'%PDF-'):
+        pages = len(_PDF_PAGE.findall(data)) or max(1, math.ceil(len(data) / _PDF_BYTES_A_PAGE))
+        return PROMPT_TOKENS + pages * PDF_PAGE_TOKENS
+    return PROMPT_TOKENS + PHOTO_TOKENS
 
 
 # ---- the run ----

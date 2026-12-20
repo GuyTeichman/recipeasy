@@ -155,3 +155,32 @@ def test_a_url_list_gives_one_url_a_line_skipping_blanks_comments_and_other_sche
         Item('url', 'https://puds.example/sticky-toffee'),
     ]
     assert gathered.skipped == [('ftp://old.example/file', 'not an http(s) address')]
+
+
+# ---- the dry run's local estimate ----
+
+
+def tiny_pdf(pages: int) -> bytes:
+    """An invented PDF with `pages` empty pages, written out by hand."""
+    kids = ' '.join(f'{3 + i} 0 R' for i in range(pages))
+    objects = [b'<< /Type /Catalog /Pages 2 0 R >>', f'<< /Type /Pages /Kids [{kids}] /Count {pages} >>'.encode()]
+    objects += [b'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>'] * pages
+    body = b''.join(f'{n} 0 obj\n'.encode() + obj + b'\nendobj\n' for n, obj in enumerate(objects, start=1))
+    return b'%PDF-1.4\n' + body + b'trailer\n<< /Root 1 0 R >>\n%%EOF\n'
+
+
+def test_a_pdf_is_estimated_per_page_counted_without_opening_it():
+    # 2 000 for the instructions, 3 000 a page.
+    assert batch_import.estimate_input_tokens(tiny_pdf(1)) == 5_000
+    assert batch_import.estimate_input_tokens(tiny_pdf(3)) == 11_000
+
+
+def test_a_pdf_whose_pages_cannot_be_seen_is_estimated_from_its_size():
+    # Pages packed in compressed object streams don't show: one page per started 100 KiB, at least one.
+    assert batch_import.estimate_input_tokens(b'%PDF-1.7\n' + b'x' * 10) == 5_000
+    assert batch_import.estimate_input_tokens(b'%PDF-1.7\n' + b'x' * 250_000) == 11_000
+
+
+def test_a_photo_is_estimated_at_its_most():
+    # A photo is scaled to about 1.15 megapixels before the model sees it: at most 1 600 tokens.
+    assert batch_import.estimate_input_tokens(b'\x89PNG\r\n\x1a\n...') == 3_600
