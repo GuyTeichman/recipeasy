@@ -96,7 +96,13 @@ function savedRecipe(): RecipeOut {
   return { id: 'r-new', warnings: [] } as unknown as RecipeOut;
 }
 
-const NOTHING_TO_CHECK = { flour_g: null, checked: [], not_checked_reason: null, hints: [] };
+const NOTHING_TO_CHECK = {
+  flour_g: null,
+  checked: [],
+  not_checked_reason: null,
+  hints: [],
+  unweighed: [],
+};
 
 function reviewRoutes(extra: Routes = {}, answer: ImportJobOut = job()): Routes {
   return {
@@ -999,7 +1005,9 @@ type CheckLine = {
 function sodaCheck(body: unknown): [number, unknown] {
   const lines = (body as { lines: CheckLine[] }).lines;
   const soda = lines.find((line) => line.ingredient_id === 'i-soda');
-  const tablespoon = soda?.quantity === 1;
+  // Read as the server would: the import's number, or a retyped whole number ("1/3" reads as none here).
+  const amount = soda ? (soda.quantity ?? Number(soda.quantity_text)) : NaN;
+  const tablespoon = amount >= 1;
   return [
     200,
     {
@@ -1020,6 +1028,7 @@ function sodaCheck(body: unknown): [number, unknown] {
               },
             ]
           : [],
+      unweighed: [],
     },
   ];
 }
@@ -1075,9 +1084,12 @@ describe('quantity checks on the import review (#143)', () => {
 
     await screen.findByRole('note', { name: 'Amount to check on line 2' });
     fireEvent.change(within(ingredient(2)).getByLabelText('Amount'), { target: { value: '1/3' } });
-    await waitFor(() => expect(screen.queryByRole('note')).toBeNull());
+    // Retyped text goes with no number, for the server to read as saving would; its answer: no hint.
+    await waitFor(() =>
+      expect(calls.filter((c) => c.path === '/api/quantity-checks')).toHaveLength(2),
+    );
+    expect(screen.queryByRole('note')).toBeNull();
     expect(screen.queryByText('1 amount to check.')).toBeNull();
-    // Retyped text goes with no number, for the server to read as saving would.
     const last = calls.filter((c) => c.path === '/api/quantity-checks').at(-1)!.body as {
       lines: CheckLine[];
     };
@@ -1096,6 +1108,8 @@ describe('quantity checks on the import review (#143)', () => {
     );
     expect(screen.queryByRole('note')).toBeNull();
     expect(screen.queryByText('1 amount to check.')).toBeNull();
+    // The button went with its note: focus moves to the amount it was about.
+    expect(within(ingredient(2)).getByLabelText('Amount')).toHaveFocus();
 
     fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/recipes/r-new'));
@@ -1123,7 +1137,7 @@ describe('quantity checks on the import review (#143)', () => {
       sodaRoutes({
         'POST /api/quantity-checks': () => [
           200,
-          { flour_g: null, checked: [], not_checked_reason: 'no_flour', hints: [] },
+          { flour_g: null, checked: [], not_checked_reason: 'no_flour', hints: [], unweighed: [] },
         ],
       }),
     );
@@ -1137,8 +1151,60 @@ describe('quantity checks on the import review (#143)', () => {
     fakeApi(sodaRoutes({ 'POST /api/quantity-checks': () => [500, { detail: 'boom' }] }));
     renderApp('/imports/j1');
 
+    expect(await screen.findByText('Amounts not checked: the check failed.')).toBeInTheDocument();
+  });
+
+  it('judges a retyped amount again, even after "Looks right"', async () => {
+    fakeApi(sodaRoutes());
+    renderApp('/imports/j1');
+
+    const note = await screen.findByRole('note', { name: 'Amount to check on line 2' });
+    fireEvent.click(within(note).getByRole('button', { name: /looks right/ }));
+    expect(screen.queryByRole('note')).toBeNull();
+    // "Looks right" vouched for 1 tbsp only: 2 tbsp is judged on its own.
+    fireEvent.change(within(ingredient(2)).getByLabelText('Amount'), { target: { value: '2' } });
     expect(
-      await screen.findByText('Amounts not checked: the check could not reach the server.'),
+      await screen.findByRole('note', { name: 'Amount to check on line 2' }),
+    ).toBeInTheDocument();
+  });
+
+  it('hides a hint while its line is being retyped, until the check answers again', async () => {
+    let answer: (value: [number, unknown]) => void = () => {};
+    let calls = 0;
+    fakeApi(
+      sodaRoutes({
+        'POST /api/quantity-checks': (body) => {
+          calls += 1;
+          return calls === 1 ? sodaCheck(body) : new Promise((resolve) => (answer = resolve));
+        },
+      }),
+    );
+    renderApp('/imports/j1');
+
+    await screen.findByRole('note', { name: 'Amount to check on line 2' });
+    fireEvent.change(within(ingredient(2)).getByLabelText('Amount'), { target: { value: '3' } });
+    // The answer about "1" no longer describes the line: its hint goes at once.
+    expect(screen.queryByRole('note')).toBeNull();
+    await waitFor(() => expect(calls).toBe(2));
+    answer([200, NOTHING_TO_CHECK]);
+  });
+
+  it('says on the line when its amount could not be weighed', async () => {
+    fakeApi(
+      sodaRoutes({
+        'POST /api/quantity-checks': (body) => {
+          const soda = (body as { lines: CheckLine[] }).lines[1]!;
+          return [200, { ...NOTHING_TO_CHECK, flour_g: 249.84, unweighed: [soda.key] }];
+        },
+      }),
+    );
+    renderApp('/imports/j1');
+
+    expect(
+      await screen.findByText('1 amount not checked: its weight is unknown.'),
+    ).toBeInTheDocument();
+    expect(
+      within(ingredient(2)).getByText(/^Amount not checked: its weight is unknown/),
     ).toBeInTheDocument();
   });
 });

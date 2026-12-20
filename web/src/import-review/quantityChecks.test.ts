@@ -3,13 +3,17 @@ import type { QuantityCheckOut, QuantityHintOut } from '../api/generated/recipea
 import { emptyDraft, type LineDraft, type RecipeDraft } from '../recipe-form/draft';
 import { UNITS } from '../test/units';
 import {
+  type CheckState,
   checkRequest,
   checkSummary,
+  currentLines,
+  dismissKey,
   hintText,
   openHints,
   percent,
   suggestionText,
   typicalText,
+  unweighedLines,
 } from './quantityChecks';
 
 const line = (key: string, overrides: Partial<LineDraft> = {}): LineDraft => ({
@@ -43,6 +47,7 @@ const result = (overrides: Partial<QuantityCheckOut> = {}): QuantityCheckOut => 
   checked: ['soda'],
   not_checked_reason: null,
   hints: [sodaHint()],
+  unweighed: [],
   ...overrides,
 });
 
@@ -111,11 +116,11 @@ describe('the hint’s words', () => {
     );
   });
 
-  it('asks about both amounts when the flour may be what is wrong', () => {
+  it('asks about every amount it names when the flour may be what is wrong', () => {
     // 1 tsp baking powder (4.60 g) beside 2 tsp flour (5.21 g): 88 %.
     const hint = sodaHint({ keys: ['bp', 'flour'], share: 0.8835, suggestion: null });
     expect(hintText(hint, 'Baking powder')).toBe(
-      'Baking powder is 88 % of the flour weight. Check both amounts.',
+      'Baking powder is 88 % of the flour weight. Check these amounts.',
     );
   });
 
@@ -133,21 +138,48 @@ describe('the hint’s words', () => {
   });
 });
 
-describe('openHints and checkSummary', () => {
+describe('openHints, unweighedLines and checkSummary', () => {
   const draft = draftWith(line('flour'), line('soda'));
-
-  it('counts the amounts to check', () => {
-    const open = openHints(result(), draft, new Set());
-    expect(open).toHaveLength(1);
-    expect(checkSummary(result(), open)).toBe('1 amount to check.');
-    const two = result({ hints: [sodaHint(), sodaHint({ keys: ['flour'] })] });
-    expect(checkSummary(two, openHints(two, draft, new Set()))).toBe('2 amounts to check.');
+  /** The answer to the check of `asked`: a check of the draft as it was then. */
+  const answered = (asked: RecipeDraft, overrides: Partial<QuantityCheckOut> = {}): CheckState => ({
+    sent: checkRequest(asked),
+    result: result(overrides),
   });
 
-  it('drops a dismissed hint, and one whose line is gone', () => {
-    expect(openHints(result(), draft, new Set(['soda']))).toEqual([]);
-    expect(openHints(result(), draftWith(line('flour')), new Set())).toEqual([]);
+  it('counts the amounts to check', () => {
+    const open = openHints(answered(draft), draft, new Set());
+    expect(open).toHaveLength(1);
+    expect(checkSummary(result(), open)).toBe('1 amount to check.');
+    const two = answered(draft, { hints: [sodaHint(), sodaHint({ keys: ['flour'] })] });
+    expect(checkSummary(two.result, openHints(two, draft, new Set()))).toBe('2 amounts to check.');
+  });
+
+  it('drops a hint whose line is gone, or has changed since it was judged', () => {
+    expect(openHints(answered(draft), draftWith(line('flour')), new Set())).toEqual([]);
+    const retyped = draftWith(line('flour'), line('soda', { quantityText: '1/3' }));
+    expect(openHints(answered(draft), retyped, new Set())).toEqual([]);
     expect(checkSummary(result(), [])).toBeNull();
+  });
+
+  it('keeps a dismissal to the amount the cook vouched for', () => {
+    const state = answered(draft);
+    const dismissed = new Set([dismissKey(sodaHint(), currentLines(draft))]);
+    expect(openHints(state, draft, dismissed)).toEqual([]);
+    // Retyped to 2 and judged again: still a hint, and not the one dismissed.
+    const twice = draftWith(line('flour'), line('soda', { quantityText: '2' }));
+    expect(openHints(answered(twice), twice, dismissed)).toHaveLength(1);
+  });
+
+  it('names the amounts it could not weigh', () => {
+    const state = answered(draft, { hints: [], unweighed: ['soda'] });
+    expect(unweighedLines(state, draft)).toEqual(['soda']);
+    expect(checkSummary(state.result, [], 1)).toBe('1 amount not checked: its weight is unknown.');
+    expect(checkSummary(result(), openHints(answered(draft), draft, new Set()), 2)).toBe(
+      '1 amount to check. 2 amounts not checked: their weight is unknown.',
+    );
+    expect(
+      unweighedLines(state, draftWith(line('flour'), line('soda', { unit: 'us_tsp' }))),
+    ).toEqual([]);
   });
 
   it('says when nothing was checked, never that the amounts look fine', () => {

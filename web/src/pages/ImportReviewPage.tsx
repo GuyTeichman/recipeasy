@@ -17,7 +17,7 @@ import {
 import type {
   ImportJobOut,
   IngredientReplace,
-  QuantityCheckOut,
+  QuantityCheckIn,
   QuantityHintOut,
   RecipeReplace,
   UnitOut,
@@ -25,10 +25,14 @@ import type {
 import {
   CHECK_DELAY_MS,
   checkRequest,
+  type CheckState,
   checkSummary,
-  hintKey,
+  currentLines,
+  dismissKey,
   hintText,
   openHints,
+  UNWEIGHED_TEXT,
+  unweighedLines,
   suggestionText,
 } from '../import-review/quantityChecks';
 import { aliasOffer, aliasRefusal, asReplace, withAlias } from '../import-review/alias';
@@ -183,14 +187,15 @@ function ImportReview({
   const allowLeaving = useUnsavedChangesWarning(dirty);
 
   // Unusual amounts (#143): checked by the server as the cook edits, shown as hints, never applied.
-  const [quantityCheck, setQuantityCheck] = useState<QuantityCheckOut | 'failed' | null>(null);
+  const [quantityCheck, setQuantityCheck] = useState<CheckState | 'failed' | null>(null);
   const [dismissedHints, setDismissedHints] = useState<ReadonlySet<string>>(new Set());
   const checkBody = JSON.stringify(checkRequest(current));
   useEffect(() => {
     let live = true;
     const timer = setTimeout(() => {
-      checkQuantities(JSON.parse(checkBody)).then(
-        (result) => live && setQuantityCheck(result),
+      const sent = JSON.parse(checkBody) as QuantityCheckIn;
+      checkQuantities(sent).then(
+        (result) => live && setQuantityCheck({ sent, result }),
         () => live && setQuantityCheck('failed'),
       );
     }, CHECK_DELAY_MS);
@@ -199,12 +204,13 @@ function ImportReview({
       clearTimeout(timer);
     };
   }, [checkBody]);
-  const checkResult = quantityCheck === 'failed' ? null : quantityCheck;
-  const hints = openHints(checkResult, current, dismissedHints);
+  const checkState = quantityCheck === 'failed' ? null : quantityCheck;
+  const hints = openHints(checkState, current, dismissedHints);
+  const unweighed = unweighedLines(checkState, current);
   const amountsSummary =
     quantityCheck === 'failed'
-      ? 'Amounts not checked: the check could not reach the server.'
-      : checkSummary(checkResult, hints);
+      ? 'Amounts not checked: the check failed.'
+      : checkSummary(checkState?.result ?? null, hints, unweighed.length);
 
   const active = activeMarks(review.marks, initial, current, checked);
   const notes: Record<string, FieldNote> = {};
@@ -405,14 +411,20 @@ function ImportReview({
                 <>
                   {lineHints.map((hint) => (
                     <QuantityHintNote
-                      key={hintKey(hint)}
+                      key={hint.keys.join(' ')}
                       hint={hint}
                       ingredientName={names.get(hint.ingredient_id) ?? 'This ingredient'}
                       units={units}
                       lineLabel={markLabel(`lines.${line.key}`, current)}
-                      dismiss={() => setDismissedHints((was) => new Set([...was, hintKey(hint)]))}
+                      dismiss={() => {
+                        const key = dismissKey(hint, currentLines(current));
+                        setDismissedHints((was) => new Set([...was, key]));
+                        // The note and its button go: focus moves to the amount it was about.
+                        focusInput(`lines.${line.key}.quantity_text`);
+                      }}
                     />
                   ))}
+                  {unweighed.includes(line.key) && <p className="review-note">{UNWEIGHED_TEXT}</p>}
                   {imported && (
                     <LineMatch
                       line={line}

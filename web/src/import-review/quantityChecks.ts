@@ -73,7 +73,7 @@ function unitText(name: string, units: readonly UnitOut[]): string {
  */
 export function hintText(hint: QuantityHintOut, ingredientName: string): string {
   if (hint.keys.length > 1) {
-    return `${ingredientName} is ${percent(hint.share)} of the flour weight. Check both amounts.`;
+    return `${ingredientName} is ${percent(hint.share)} of the flour weight. Check these amounts.`;
   }
   return `${ingredientName} here is ${percent(hint.share)} of the flour weight; recipes usually use ${typicalText(hint)}.`;
 }
@@ -85,33 +85,82 @@ export function suggestionText(hint: QuantityHintOut, units: readonly UnitOut[])
   return `Did the source mean ${amountText(suggestion.quantity)} ${unitText(suggestion.unit, units)}?`;
 }
 
-/** A hint's identity for dismissing it: the line it was found on. */
-export const hintKey = (hint: QuantityHintOut): string => hint.keys[0] ?? '';
+/** A check's answer, with the request it answers: a line edited since is not judged by it. */
+export interface CheckState {
+  sent: QuantityCheckIn;
+  result: QuantityCheckOut;
+}
 
-/** The hints still shown: those whose line is in the draft and that the cook has not dismissed. */
-export function openHints(
-  result: QuantityCheckOut | null,
-  draft: RecipeDraft,
-  dismissed: ReadonlySet<string>,
-): QuantityHintOut[] {
-  if (result === null) return [];
-  const keys = new Set(draft.lines.map((line) => line.key));
-  return result.hints.filter((hint) => keys.has(hintKey(hint)) && !dismissed.has(hintKey(hint)));
+/** Each line of a request, as it was judged, by key. */
+const sentLines = (request: QuantityCheckIn) =>
+  new Map(request.lines.map((line) => [line.key, JSON.stringify(line)]));
+
+/**
+ * What the current draft would send for each line, by key: compared with what was sent, it says
+ * which lines the answer still describes, and keys a dismissal to the amount the cook vouched for.
+ */
+export const currentLines = (draft: RecipeDraft) => sentLines(checkRequest(draft));
+
+/** Whether every line a hint names is still as it was when it was judged (or a stale hint would stay up). */
+function fresh(state: CheckState, now: ReadonlyMap<string, string>, keys: readonly string[]) {
+  const then = sentLines(state.sent);
+  return keys.every((key) => now.has(key) && now.get(key) === then.get(key));
 }
 
 /**
- * The review's summary of the check: how many amounts to check, or that none were checked and why.
- * Null when there is nothing to say: no result yet, or no line of an ingredient the check covers.
+ * What a dismissal is keyed by: the line and what it holds. "Looks right" vouches for that amount
+ * only, so a retyped amount is judged again.
+ */
+export const dismissKey = (hint: QuantityHintOut, now: ReadonlyMap<string, string>): string =>
+  `${hint.keys[0]}:${now.get(hint.keys[0] ?? '') ?? ''}`;
+
+/** The hints still shown: on lines unchanged since they were judged, and not dismissed for what they hold. */
+export function openHints(
+  state: CheckState | null,
+  draft: RecipeDraft,
+  dismissed: ReadonlySet<string>,
+): QuantityHintOut[] {
+  if (state === null) return [];
+  const now = currentLines(draft);
+  return state.result.hints.filter(
+    (hint) => fresh(state, now, hint.keys) && !dismissed.has(dismissKey(hint, now)),
+  );
+}
+
+/** The lines with an amount the check could not weigh, still as they were when it was asked. */
+export function unweighedLines(state: CheckState | null, draft: RecipeDraft): string[] {
+  if (state === null) return [];
+  const now = currentLines(draft);
+  return state.result.unweighed.filter((key) => fresh(state, now, [key]));
+}
+
+export const UNWEIGHED_TEXT =
+  'Amount not checked: its weight is unknown (a unit or density is missing), so it could not be compared with the flour.';
+
+/**
+ * The review's summary of the check: how many amounts to check or could not be checked, or that none
+ * were checked and why. Null when there is nothing to say: no answer yet, or nothing to report.
  */
 export function checkSummary(
   result: QuantityCheckOut | null,
   open: readonly QuantityHintOut[],
+  unweighed = 0,
 ): string | null {
   if (result === null) return null;
   if (result.not_checked_reason === 'no_flour') return 'Amounts not checked: no flour weight.';
   if (result.not_checked_reason === 'flour_weight_unknown') {
     return 'Amounts not checked: the flour’s weight is unknown (its unit or density is missing).';
   }
-  if (open.length === 0) return null;
-  return open.length === 1 ? '1 amount to check.' : `${open.length} amounts to check.`;
+  const parts = [];
+  if (open.length > 0) {
+    parts.push(open.length === 1 ? '1 amount to check.' : `${open.length} amounts to check.`);
+  }
+  if (unweighed > 0) {
+    parts.push(
+      unweighed === 1
+        ? '1 amount not checked: its weight is unknown.'
+        : `${unweighed} amounts not checked: their weight is unknown.`,
+    );
+  }
+  return parts.length === 0 ? null : parts.join(' ');
 }
