@@ -55,6 +55,35 @@ jobs:
       - name: No private data tracked
         run: uvx pre-commit run forbid-private-data --all-files
 
+  # Browser end-to-end tests (#222): the real backend, on a temporary data dir and a free port, serving the built
+  # web app, driven by Chromium through Playwright (pinned in e2e/pyproject.toml, as in tools/capture_ui.py).
+  e2e:
+    name: e2e
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: web/.nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build the web app
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+      - uses: astral-sh/setup-uv@v7
+      - name: Install the suite and Chromium
+        working-directory: e2e
+        run: |
+          uv sync --locked
+          uv run playwright install --with-deps chromium
+      - name: Run the browser tests
+        working-directory: e2e
+        run: uv run pytest -q
+
   web:
     name: web
     runs-on: ubuntu-latest

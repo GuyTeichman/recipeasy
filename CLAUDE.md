@@ -85,7 +85,8 @@ TDD catches a mismatch between test and code, not a misunderstanding they share.
 ```bash
 cd backend
 uv sync                      # install (creates backend/.venv)
-uv run pytest                # tests
+uv run pytest                # tests (tests/integration/: golden-path flows through the real app, #222)
+uv run pytest tests/integration   # just the golden paths (a few seconds)
 uv run ruff check . && uv run ruff format .
 uv run recipeasy             # serve on http://127.0.0.1:8000
 uv tool install pre-commit   # once per machine: a persistent install (a uvx hook breaks on cache clean)
@@ -101,12 +102,18 @@ npm run build                # static build in web/dist/
 npm run api                  # regenerate openapi.json + the typed client from the backend
 # from the repo root:
 uv run tools/capture_ui.py --install   # once per machine: browser for UI screenshots
+# e2e/ (browser end-to-end tests, #222; needs the web app built first: npm run build in web/):
+cd e2e
+uv sync && uv run playwright install chromium   # once per machine (the same pinned Playwright as capture_ui.py)
+uv run pytest                # starts its own backends on free ports with temp data, drives Chromium (~40 s)
 ```
 
-CI (`.github/workflows/ci.yml`) runs `test` (every pre-commit hook except the two data/secret ones, then pytest), `secrets` (gitleaks over the PR's
-commits, plus the `forbid-private-data` check over every tracked file) and `web` (format, lint,
-typecheck, Vitest, build, and a check that the generated API client matches the backend) on every PR; all three must pass
-(`test` and `secrets` are required by the ruleset; `web` is to be added to it). `.env` and the data dir are resolved from the repo root, whatever the cwd.
+CI (`.github/workflows/ci.yml`) runs `test` (every pre-commit hook except the two data/secret ones, then pytest, the
+integration flows included), `secrets` (gitleaks over the PR's
+commits, plus the `forbid-private-data` check over every tracked file), `web` (format, lint,
+typecheck, Vitest, build, and a check that the generated API client matches the backend) and `e2e` (builds the web
+app, installs Chromium, runs `e2e/`) on every PR; all must pass
+(`test` and `secrets` are required by the ruleset; `web` and `e2e` are to be added to it). `.env` and the data dir are resolved from the repo root, whatever the cwd.
 
 ## Style
 

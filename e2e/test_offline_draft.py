@@ -1,0 +1,55 @@
+"""A recipe started offline as a draft on the device, then uploaded when the server answers (#222).
+
+The draft lives in the browser (IndexedDB) and goes to the server through web/src/drafts/upload.ts, whose tests mock
+`fetch`. Here the upload meets the real server: the browser is taken offline with Playwright, the recipe typed, the
+browser brought back, and the draft uploaded from the Drafts page.
+"""
+
+import re
+
+from playwright.sync_api import Page, expect
+
+
+def test_a_recipe_typed_offline_is_kept_on_the_device_and_uploaded_when_back(page: Page, server):
+    assert server.api.post('/api/ingredients', json={'name': 'Test rye flour'}).status_code == 201
+    page.goto(server.url)
+    # Loaded once online, so the catalogue the form offers is on the device.
+    expect(page.get_by_role('link', name='New recipe')).to_be_visible()
+    page.goto(f'{server.url}/ingredients')
+    expect(page.get_by_text('Test rye flour')).to_be_visible()
+    page.get_by_role('link', name='Recipes', exact=True).click()
+
+    page.context.set_offline(True)
+    page.get_by_role('link', name='New recipe').click()
+    # Offline, a new recipe starts as a draft on this device.
+    page.wait_for_url(re.compile(r'/drafts/[^/]+$'))
+    expect(page.get_by_text('On this device only: not saved to the server.')).to_be_visible()
+    page.get_by_label('Title').fill('Invented rye crackers')
+    page.get_by_role('button', name='Add ingredient').click()
+    line = page.get_by_role('listitem', name='Ingredient 1')
+    line.get_by_label('Amount').fill('180')
+    line.get_by_label('Unit').select_option('g')
+    line.get_by_placeholder('Search ingredients').fill('Test rye flour')
+    page.get_by_role('list', name='Matches for line 1').get_by_role('button', name='Test rye flour').click()
+    # Done keeps the draft as typed and lists it with the device's drafts.
+    page.get_by_role('button', name='Done').click()
+    page.wait_for_url(re.compile(r'/drafts$'))
+    assert server.api.get('/api/recipes').json() == []  # nothing reached the server
+
+    page.context.set_offline(False)
+    page.get_by_role('button', name='Upload Invented rye crackers').click()
+    # "Uploaded: Invented rye crackers", linking to the recipe it became.
+    uploaded = page.locator('p', has_text='Uploaded:').get_by_role('link', name='Invented rye crackers')
+    expect(uploaded).to_be_visible()
+
+    # On the server now, as typed: 180 g of rye flour; and the device's draft is gone.
+    [summary] = server.api.get('/api/recipes').json()
+    stored = server.api.get(f'/api/recipes/{summary["id"]}').json()
+    assert stored['title'] == 'Invented rye crackers'
+    assert [
+        (line['quantity_text'], line['quantity'], line['unit'], line['ingredient_name']) for line in stored['lines']
+    ] == [('180', 180, 'g', 'Test rye flour')]
+    uploaded.click()
+    page.get_by_label('As entered').check()
+    expect(page.locator('section.ingredients li.line')).to_have_text(['180 g test rye flour'])
+    expect(page.get_by_role('link', name=re.compile(r'^Drafts'))).to_have_count(0)
