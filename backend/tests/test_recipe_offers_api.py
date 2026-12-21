@@ -165,3 +165,20 @@ def test_an_import_with_no_title_is_not_offered(client, extractor):
     draft = read(client, untitled)['draft'] | {'title': None}
     assert client.put(f'/api/imports/{untitled}/draft', json=draft).status_code == 200
     assert read(client, assembly)['draft']['lines'][0]['recipe_offers'] == []
+
+
+def test_a_linked_line_keeps_no_stale_offer(client, extractor):
+    # A draft put back with a line linked and an offer left on it from an import since discarded: read as it is
+    # now, the linked line is offered nothing, and the read never fails on the offer it cannot title.
+    assembly = imported(client, extractor, ASSEMBLY)
+    cake = imported(client, extractor, CAKE)
+    recipe = client.post('/api/recipes', json={'title': 'Sponge'}).json()['id']
+    draft = read(client, assembly)['draft']
+    draft['lines'][0] |= {'sub_recipe_id': recipe, 'recipe_offers': [{'recipe_id': None, 'import_id': cake}]}
+    assert client.put(f'/api/imports/{assembly}/draft', json=draft).status_code == 200
+    assert client.delete(f'/api/imports/{cake}').status_code == 204
+
+    out = read(client, assembly)
+    assert out['draft']['lines'][0]['sub_recipe_id'] == recipe
+    assert out['draft']['lines'][0]['recipe_offers'] == []
+    assert out['offered_recipes'] == []

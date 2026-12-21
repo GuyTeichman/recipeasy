@@ -579,7 +579,7 @@ def offer_recipes(draft: dict[str, Any], recipes: list[RecipeName]) -> dict[str,
     "2 vanilla sponges" offers Vanilla sponge. Past those exact matches, a little looser (`_loose_forms`): a
     possessive folded ("German's" as "German" or "Germans") and a leading "the", "a", "recipe" or "batch" left in the
     name ignored. Exact matches come first, each tier in the order `recipes` gives. Only ever an offer: the cook
-    picks (rule 7). A line already linked, or unparsed, is left alone; any other line's offers are replaced.
+    picks (rule 7). Every line's offers are replaced: a line already linked, or with no name, is offered none.
     """
     exact: dict[str, set[int]] = {}  # each form, to the positions in `recipes` of the titles it is a form of
     loose: dict[str, set[int]] = {}
@@ -590,6 +590,7 @@ def offer_recipes(draft: dict[str, Any], recipes: list[RecipeName]) -> dict[str,
             loose.setdefault(form, set()).add(at)
     for line in draft['lines']:
         if line['sub_recipe_id'] is not None or not line['name']:
+            line['recipe_offers'] = []  # nothing to offer; an offer kept from before may name what is gone
             continue
         found: list[int] = []
         for index, forms in ((exact, _forms(line['name'])), (loose, _loose_forms(line['name']))):
@@ -624,6 +625,6 @@ def _loose_forms(name: str) -> set[str]:
     words = words[start:]
     if not words:
         return set()
-    head = [word[:-1] if len(word) > 3 and word.endswith('s') and not word.endswith('ss') else word
+    head = [word[:-1] if len(word) > 3 and word.endswith('s') and not word.endswith(('ss', 'us')) else word
             for word in words[:-1]]  # fmt: skip
     return name_forms(' '.join([*head, words[-1]]))

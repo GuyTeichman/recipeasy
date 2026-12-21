@@ -570,3 +570,8 @@ def test_exact_matches_are_offered_first_and_at_most_five():
         {'recipe_id': i, 'import_id': None} for i in loose[:2]
     ]
     assert len(offers) == draft_schema.MAX_OFFERS == 5
+
+
+def test_a_word_ending_in_us_keeps_its_s_for_an_offer():
+    [hummus] = _ids(1)
+    assert _offered('1 Recipe Hummus dip', [RecipeName('Hummu dip', recipe_id=hummus)]) == []
