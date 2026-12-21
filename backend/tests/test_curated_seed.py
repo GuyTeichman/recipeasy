@@ -98,6 +98,28 @@ def test_the_seed_never_fills_an_animal_flag_against_a_recorded_animal_derived_n
     assert found['egg'] is False and found['gluten'] is False
 
 
+def test_the_seed_fills_no_animal_flag_no_against_the_cooks_animal_derived_yes(v24):
+    # The cook knows their sugar is refined with bone char: the catalogue's best case (animal_derived no) must not
+    # fill meat, slaughter by-product and the rest as no, or a recipe with it would read vegetarian.
+    sugar = BY_NAME['Granulated sugar'].id
+    edit(v24, sugar, flags={'animal_derived': True})
+    curated_seed.seed_curated(v24)
+    found = stored_flags(v24, sugar)
+    for key in ('meat', 'fish', 'shellfish', 'slaughter_byproduct', 'dairy', 'egg'):
+        assert key not in found, key
+    assert found['animal_derived'] is True
+    assert found['gluten'] is False and found['alcohol'] is False  # the rest is filled
+    assert len(found) == len(FLAG_KEYS) - 6
+
+
+def test_the_plan_fills_no_animal_flag_no_against_the_cooks_animal_derived_yes(v24):
+    mine = own(v24, 'Caster sugar', flags={'animal_derived': True})  # theirs, before 0026: its seed skipped ours
+    curated_seed.seed_curated(v24)
+    [fill] = [f for f in curated_seed.plan_fills(v24).fills if f.ingredient_id == mine.id]
+    assert not {'meat', 'fish', 'shellfish', 'slaughter_byproduct', 'dairy', 'egg'} & set(fill.flags)
+    assert fill.flags['gluten'] is False
+
+
 def test_the_seed_skips_a_renamed_catalogue_ingredient(v24):
     edit(v24, SALT, name='Smoked salt')
     curated_seed.seed_curated(v24)

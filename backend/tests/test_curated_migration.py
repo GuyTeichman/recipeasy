@@ -24,6 +24,8 @@ from recipeasy.services import curated_seed
 DARK_CHOCOLATE = '8cc60d06-7b86-49c3-a76c-fb9ab1f95107'
 SALT = 'be21422c-776d-4669-9c6b-7eebef36f62b'
 MINT_EXTRACT = '75faf705-8690-4b0a-80db-f9e63ece518f'
+SUGAR = '62172916-e38a-4e56-a9a8-ed8184544131'
+ANIMAL = ('meat', 'fish', 'shellfish', 'slaughter_byproduct', 'dairy', 'egg')
 BY_NAME = {entry.name: entry for entry in INGREDIENTS}
 
 
@@ -46,6 +48,7 @@ def the_cooks_changes(conn):
     )
     edit(DARK_CHOCOLATE, flags={'dairy': True})  # their brand: kept
     edit(SALT, name='Smoked salt')  # renamed: gets nothing
+    edit(SUGAR, flags={'animal_derived': True})  # bone char, as they know it: no animal flag filled no
     repo.delete_ingredient(conn, MINT_EXTRACT)  # deleted: never added back
     repo.create_ingredient(conn, Ingredient(str(uuid.uuid4()), 'Tahini', flags={'sesame': True}))  # a collision
     repo.create_ingredient(conn, Ingredient(str(uuid.uuid4()), 'My lemons', aliases=('לימון',)))  # an alias one
@@ -98,6 +101,12 @@ def test_the_migration_keeps_the_cooks_values_and_skips_collisions(tmp_path):
     assert chocolate['dairy'] is True and chocolate['animal_derived'] is True  # the cook's, and its save rule
     assert chocolate['soy'] is False  # unknown before: filled
     assert dict(repo.get_ingredient(conn, SALT).flags) == {}  # renamed: nothing
+    # The cook's animal_derived = yes on sugar stands against the catalogue's no: no animal flag is filled no
+    # (a recipe would then read vegetarian), every other one is.
+    sugar = dict(repo.get_ingredient(conn, SUGAR).flags)
+    assert sugar == {key: value for key, value in BY_NAME['Granulated sugar'].flags.items() if key not in ANIMAL} | {
+        'animal_derived': True
+    }
     assert conn.execute('SELECT 1 FROM ingredient WHERE id = ?', (MINT_EXTRACT,)).fetchone() is None
     # The cook's Tahini is untouched, and the curated one is not added.
     assert dict(repo.get_ingredient(conn, theirs['Tahini']).flags) == {'sesame': True}

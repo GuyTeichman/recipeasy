@@ -34,6 +34,12 @@ def fillable(recorded: Mapping[str, bool], curated: Mapping[str, bool]) -> dict[
     if recorded.get('animal_derived') is False:
         # A recorded no (stale, from before the save rule) is left alone: no animal flag is filled yes beside it.
         fills = {key: value for key, value in fills.items() if not (value and key in _IMPLY_ANIMAL_DERIVED)}
+    unexplained = not any(recorded.get(key) for key in _IMPLY_ANIMAL_DERIVED)
+    if recorded.get('animal_derived') is True and curated.get('animal_derived') is False and unexplained:
+        # The cook knows of an animal source the catalogue's best case lacks, and has not said which (bone-char
+        # sugar): no animal flag is filled no, or a recipe would read vegetarian on the catalogue's word against
+        # the cook's. A source they named (dairy yes on their chocolate) explains it, and the rest are filled.
+        fills = {key: value for key, value in fills.items() if value or key not in _IMPLY_ANIMAL_DERIVED}
     merged = {**recorded, **fills}
     if fills.get('animal_derived') is False and any(merged.get(key) for key in _IMPLY_ANIMAL_DERIVED):
         del fills['animal_derived']

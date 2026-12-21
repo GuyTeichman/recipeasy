@@ -181,7 +181,7 @@ _INGREDIENTS = (
     _i('5050b32b-81b3-4a50-bb3b-e4fae162369b', 'Active dry yeast', 'leavening', ('dry yeast',), unknown=YEAST),
     _i('98c27193-e780-4932-825d-f2cd7c7d56df', 'Instant yeast', 'leavening', ('instant dry yeast', 'שמרים יבשים'), unknown=YEAST),
     _i('bb56486b-ac6a-4885-b99e-be6a16079093', 'Fresh yeast', 'leavening', ('cake yeast', 'compressed yeast', 'שמרים טריים'), unknown=YEAST),
-    _i('ae179bbe-59fb-4d71-91be-dfb6819c4775', 'Sourdough starter', 'leavening', ('levain', 'מחמצת'), yes=('chametz',), unknown=('gluten',)),
+    _i('ae179bbe-59fb-4d71-91be-dfb6819c4775', 'Sourdough starter', 'leavening', ('levain', 'מחמצת'), unknown=('gluten', 'chametz', 'kitniyot')),  # wheat or rye; or rice: gluten free
     _i('7d0b4883-eb0e-46f9-b29c-65b6dd10fd4b', 'Baking powder', 'leavening', ('אבקת אפייה', 'אבקת אפיה')),
     _i('33b406e9-619c-4cfd-8344-1da1fdb8a231', 'Baking soda', 'leavening', ('bicarbonate of soda', 'sodium bicarbonate', 'סודה לשתייה', 'סודה לשתיה')),
     _i('841275e6-54a1-47a4-aa2f-06e3a00307f6', 'Cream of tartar', 'leavening', ('קרם טרטר',)),
@@ -480,7 +480,7 @@ def _no(*keys: str) -> dict[str, bool]:
 
 _ANIMAL_FREE = _no('meat', 'fish', 'shellfish', 'slaughter_byproduct', 'animal_derived', 'dairy', 'egg')
 _PLANT = {**_ANIMAL_FREE, **_no('not_kosher', 'not_halal', 'alcohol')}
-_PRODUCE = {**_PLANT, **_no('gluten', 'peanut', 'tree_nut', 'soy', 'sesame', 'chametz')}  # kitniyot: corn, peas
+_PRODUCE = {**_PLANT, **_no('gluten', 'peanut', 'tree_nut', 'sesame', 'chametz')}  # kitniyot: corn, peas; soy: edamame
 _MILK = {
     'dairy': True,
     'animal_derived': True,
@@ -493,7 +493,7 @@ CATEGORY_FLAGS: MappingProxyType[str, MappingProxyType[str, bool]] = MappingProx
     for key, flags in {
         'flours': _PLANT,
         'grains': _no('meat', 'fish', 'shellfish', 'slaughter_byproduct', 'dairy', 'alcohol', 'not_kosher', 'not_halal'),
-        'sugars': _no('meat', 'fish', 'shellfish', 'slaughter_byproduct', 'dairy', 'egg', 'alcohol', 'not_kosher', 'not_halal'),
+        'sugars': _no('meat', 'fish', 'shellfish', 'slaughter_byproduct', 'alcohol', 'not_kosher', 'not_halal'),  # dulce de leche, curd
         'dairy': _MILK,
         'butter': _MILK,
         'milk': _MILK,
@@ -502,7 +502,7 @@ CATEGORY_FLAGS: MappingProxyType[str, MappingProxyType[str, bool]] = MappingProx
         'eggs': {'egg': True, 'animal_derived': True, **_no('meat', 'fish', 'shellfish', 'slaughter_byproduct', 'dairy', 'alcohol', 'not_kosher', 'not_halal')},
         'leavening': _PLANT,
         'oils': _no('fish', 'shellfish', 'dairy', 'egg', 'alcohol'),
-        'seasonings': _PLANT,
+        'seasonings': {},  # stock powder, Worcestershire, anchovy paste: too broad to imply anything
         'spices': _PLANT,
         'herbs': _PLANT,
         'chocolate': _no('meat', 'fish', 'shellfish', 'slaughter_byproduct', 'egg', 'alcohol', 'not_kosher', 'not_halal'),
@@ -515,7 +515,7 @@ CATEGORY_FLAGS: MappingProxyType[str, MappingProxyType[str, bool]] = MappingProx
         'plant_milks': _PLANT,
         'meat': {'meat': True, 'animal_derived': True, **_no('fish', 'shellfish', 'dairy', 'egg', 'alcohol')},
         'fish': {'animal_derived': True, **_no('meat', 'dairy', 'egg', 'alcohol')},
-        'condiments': _no('meat', 'shellfish', 'slaughter_byproduct', 'dairy'),
+        'condiments': {},  # oyster sauce, tzatziki, fish sauce: too broad to imply anything
         'drinks': {'alcohol': True, 'not_halal': True, **_no('meat', 'fish', 'shellfish', 'egg')},
         'gelling': _no('shellfish', 'dairy', 'egg', 'alcohol'),
     }.items()
@@ -523,7 +523,9 @@ CATEGORY_FLAGS: MappingProxyType[str, MappingProxyType[str, bool]] = MappingProx
 # fmt: on
 """The flags each curated category implies, for every ingredient in it, under best-case semantics: the ingredient
 form fills them in when the cook picks the category, where still unknown, for the cook to check (#233). Nothing
-here is applied on save. A flag a member could break is left out (kitniyot for vegetables: corn, peas)."""
+here is applied on save. It also fills the cook's own ingredients, so a flag a plausible member could break is left
+out, curated or not (kitniyot and soy for vegetables: corn, edamame; dairy and egg for sugars: lemon curd), and a
+category too broad to say anything of every member implies nothing (seasonings, condiments)."""
 
 
 def implied_flags(category_id: str, name: str) -> MappingProxyType[str, bool]:

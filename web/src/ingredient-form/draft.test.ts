@@ -417,4 +417,24 @@ describe('prefillFromCategory', () => {
       prefilled: [],
     });
   });
+
+  it("never fills against the cook's animal_derived", () => {
+    const flour = { meat: false, dairy: false, egg: false, animal_derived: false, gluten: true };
+    // Dairy yes, then a plant category: animal_derived is not filled no beside it (the save would fail).
+    const dairyFirst = prefillFromCategory({ dairy: true }, [], flour);
+    expect(dairyFirst.flags).toEqual({ dairy: true, meat: false, egg: false, gluten: true });
+    expect(dairyFirst.prefilled).toEqual(['egg', 'gluten', 'meat']);
+    // animal_derived no, then Dairy: dairy is not filled yes beside it.
+    const plantFirst = prefillFromCategory({ animal_derived: false }, [], {
+      dairy: true,
+      animal_derived: true,
+      meat: false,
+    });
+    expect(plantFirst.flags).toEqual({ animal_derived: false, meat: false });
+    expect(plantFirst.prefilled).toEqual(['meat']);
+    // animal_derived yes with no animal flag named (bone-char sugar): no animal flag is filled no.
+    const boneChar = prefillFromCategory({ animal_derived: true }, [], flour);
+    expect(boneChar.flags).toEqual({ animal_derived: true, gluten: true });
+    expect(boneChar.prefilled).toEqual(['gluten']);
+  });
 });

@@ -8,8 +8,10 @@
 --   Wines and spirits) is added unless the cook has one of that name, which is then used instead.
 -- - A seeded ingredient (0003, 0004, 0019) still under its id and its seeded name gets only the flags it has no
 --   row for, and only the aliases no ingredient uses as a name, alias or plural. One the cook renamed gets nothing.
---   Two guards keep the animal_derived save rule true: no animal flag is filled yes beside a recorded
---   animal_derived = no, and animal_derived is not filled no beside an animal flag recorded yes.
+--   Three guards keep the animal_derived save rule true and the cook's knowledge first: no animal flag is filled
+--   yes beside a recorded animal_derived = no, animal_derived is not filled no beside an animal flag recorded yes,
+--   and no animal flag is filled no beside a recorded animal_derived = yes the catalogue's best case lacks and
+--   no recorded animal flag explains.
 -- - A new ingredient is added with its aliases and flags, no density or item weight, and weighed (the default),
 --   unless any of its names is already in use: then it is skipped whole, never merged into the cook's entry. An
 --   earlier seed the cook deleted is not added back.
@@ -1284,8 +1286,6 @@ INSERT INTO temp.seed_flag (ingredient_id, flag, value) VALUES
   ('ae179bbe-59fb-4d71-91be-dfb6819c4775', 'alcohol', 'no'),
   ('ae179bbe-59fb-4d71-91be-dfb6819c4775', 'not_kosher', 'no'),
   ('ae179bbe-59fb-4d71-91be-dfb6819c4775', 'not_halal', 'no'),
-  ('ae179bbe-59fb-4d71-91be-dfb6819c4775', 'chametz', 'yes'),
-  ('ae179bbe-59fb-4d71-91be-dfb6819c4775', 'kitniyot', 'no'),
   ('7d0b4883-eb0e-46f9-b29c-65b6dd10fd4b', 'meat', 'no'),
   ('7d0b4883-eb0e-46f9-b29c-65b6dd10fd4b', 'fish', 'no'),
   ('7d0b4883-eb0e-46f9-b29c-65b6dd10fd4b', 'shellfish', 'no'),
@@ -4481,7 +4481,18 @@ WHERE NOT EXISTS (SELECT 1 FROM ingredient_flag r WHERE r.ingredient_id = f.ingr
     f.flag = 'animal_derived' AND f.value = 'no'
     AND EXISTS (SELECT 1 FROM ingredient_flag r
                 WHERE r.ingredient_id = f.ingredient_id AND r.value = 'yes'
-                  AND r.flag IN ('meat', 'fish', 'shellfish', 'slaughter_byproduct', 'dairy', 'egg')));
+                  AND r.flag IN ('meat', 'fish', 'shellfish', 'slaughter_byproduct', 'dairy', 'egg')))
+  -- No animal flag filled no where the cook recorded animal_derived = yes, named no animal flag as its source,
+  -- and the catalogue says no: the cook knows of an animal source (bone-char sugar) the best case lacks.
+  AND NOT (
+    f.value = 'no' AND f.flag IN ('meat', 'fish', 'shellfish', 'slaughter_byproduct', 'dairy', 'egg')
+    AND EXISTS (SELECT 1 FROM ingredient_flag r
+                WHERE r.ingredient_id = f.ingredient_id AND r.flag = 'animal_derived' AND r.value = 'yes')
+    AND NOT EXISTS (SELECT 1 FROM ingredient_flag r
+                    WHERE r.ingredient_id = f.ingredient_id AND r.value = 'yes'
+                      AND r.flag IN ('meat', 'fish', 'shellfish', 'slaughter_byproduct', 'dairy', 'egg'))
+    AND EXISTS (SELECT 1 FROM temp.seed_flag c
+                WHERE c.ingredient_id = f.ingredient_id AND c.flag = 'animal_derived' AND c.value = 'no'));
 
 -- 3. Their new aliases, each only where free.
 INSERT INTO ingredient_alias (alias_key, alias, ingredient_id)
