@@ -389,6 +389,10 @@ def _stand_in_amount(quantity_text: str, unit: str | None) -> float | None:
 
 # The longest unit name is three words ("us fl oz"); brackets and punctuation around a word are no part of it.
 _MAX_UNIT_WORDS = 3
+# How far into the text a unit is looked for: past a word or two such as "heaped" or "level", no further.
+_MAX_SCANNED_WORDS = 4
+# One word of a unit name, as the line parser reads one ("fl.", "oz", a Hebrew abbreviation with its geresh "ג'").
+_UNIT_NAME_WORD = re.compile(r'[\u05d0-\u05ea]+["\'\u05f3\u05f4\u2019\u201c\u201d][\u05d0-\u05ea]*|[^\W\d_]+\.?')
 _SYSTEM_PREFIXES = ('us_', 'uk_', 'il_')
 
 
@@ -431,12 +435,17 @@ def text_unit_problem(quantity_text: str | None, unit: str | None) -> UnitMismat
 
 
 def _unit_word(rest: str) -> str | None:
-    """The unit name that `rest` starts with, longest first ("fl oz" before "fl"); None if it starts with none."""
-    words = rest.split()[:_MAX_UNIT_WORDS]
-    for count in range(len(words), 0, -1):
-        typed = ' '.join(words[:count]).strip('.,;:')
-        if _table_unit(typed) is not None:
-            return typed
+    """The first unit name among `rest`'s first few words, longest first ("fl oz" before "fl"); None if none.
+
+    Words are split as the line parser splits them, so "200g/7oz" names g and "1 cup(240ml)" a cup; a word in no
+    table before it ("2 heaped tbsp") is passed over, so the unit after it still counts.
+    """
+    words = _UNIT_NAME_WORD.findall(rest)[:_MAX_SCANNED_WORDS]
+    for start in range(len(words)):
+        for count in range(min(_MAX_UNIT_WORDS, len(words) - start), 0, -1):
+            typed = ' '.join(words[start : start + count])
+            if _table_unit(typed) is not None:
+                return typed
     return None
 
 

@@ -97,3 +97,16 @@ def page_image_fractions(box: PhotoBox, drawn: PageImage) -> Fractions:
         clamp((x1 - ix0) / (ix1 - ix0)),
         clamp((iy1 - y_bottom) / (iy1 - iy0)),
     )
+
+
+# How far the shape of the model's frame may stray from the image's or page's own and still be taken as that frame.
+FRAME_SHAPE_TOLERANCE = 0.1
+
+
+def frame_matches(box: PhotoBox, width: float, height: float) -> bool:
+    """Whether the model's frame has the shape of the real image or page, `width` × `height` (to 10%): a frame of
+    another shape (a page it saw turned, a confused model) says its box is not where it seems."""
+    if width <= 0 or height <= 0:
+        return False
+    real = width / height
+    return abs(box.width / box.height - real) <= FRAME_SHAPE_TOLERANCE * real

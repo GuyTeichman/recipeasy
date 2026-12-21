@@ -322,9 +322,13 @@ function importLine(
   }
 
   // The import kept the text's bracketed amount in the line's unit, not its leading number ("1/2
-  // tsp (3g)" as 3 g): the precise measure becomes the amount, the text a note beside it.
+  // tsp (3g)" as 3 g): the precise measure becomes the amount, the text a note beside it. Only a
+  // number that writes short and exactly ("3", "113.4"); "⅓ cup" kept as 0.3333… stays as written.
   const precise =
-    line.amount_in_brackets && line.quantity !== null && line.quantity !== undefined
+    line.amount_in_brackets &&
+    line.quantity !== null &&
+    line.quantity !== undefined &&
+    Number(line.quantity.toPrecision(6)) === line.quantity
       ? line.quantity
       : null;
 
@@ -363,7 +367,7 @@ function importLine(
     // The import's number goes with its text while that is unchanged; with no number, the server
     // reads the text itself, and refuses what it cannot read rather than store no amount.
     ...(line.quantity_text && line.quantity !== null && line.quantity !== undefined
-      ? { known: { quantityText, quantity: line.quantity } }
+      ? { known: { quantityText, quantity: line.quantity, unit: line.unit ?? null } }
       : {}),
     unit: line.unit ?? null,
     itemSize: line.item_size ?? null,

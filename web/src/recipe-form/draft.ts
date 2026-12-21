@@ -37,10 +37,11 @@ export interface LineDraft {
   /** As typed. The server reads the quantity from it (domain/ranges.py), so the form sends the text alone. */
   quantityText: string;
   /**
-   * A quantity known to go with one exact text: a stored line's, or an import's reading. It is sent
-   * while the text is unchanged, so text the server can't read ("2 to about 3") keeps its number.
+   * A quantity known to go with one exact text, in one unit: a stored line's, or an import's reading.
+   * It is sent while both are unchanged, so text the server can't read ("2 to about 3") keeps its
+   * number. Another unit makes it no longer that number's ("2 cups" is not 2 ml): the server reads it.
    */
-  known?: { quantityText: string; quantity: number | null };
+  known?: { quantityText: string; quantity: number | null; unit?: string | null };
   unit: string | null;
   itemSize: ItemSize | null;
   item: LineItem | null;
@@ -236,7 +237,7 @@ export function draftFromRecipe(
         id: line.id,
         groupLabel: text(line.group_label),
         quantityText,
-        known: { quantityText, quantity: line.quantity },
+        known: { quantityText, quantity: line.quantity, unit: line.unit },
         unit: line.unit,
         itemSize: line.item_size,
         item:
@@ -282,9 +283,13 @@ export function moveItem<T>(items: readonly T[], index: number, delta: number): 
   return moved;
 }
 
-/** Whether the line's text is still the one its known quantity goes with. */
+/** Whether the line's text, and its unit, are still the ones its known quantity goes with. */
 export function textUnchanged(line: LineDraft): boolean {
-  return line.known !== undefined && line.known.quantityText === line.quantityText;
+  return (
+    line.known !== undefined &&
+    line.known.quantityText === line.quantityText &&
+    (line.known.unit === undefined || line.known.unit === line.unit)
+  );
 }
 
 /** The draft without the line `key`, dropped from every step's inputs too. */

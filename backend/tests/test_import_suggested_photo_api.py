@@ -468,3 +468,69 @@ def test_taking_or_turning_down_an_offer_leaves_the_drafts_version_alone(client,
 
     for job_id, updated in states.items():
         assert answer(client.get(f'/api/imports/{job_id}'))['updated_at'] == updated
+
+
+# ---- after review: a frame of the wrong shape, one worker run a page, failures kept to the suggestion ----
+
+
+def test_a_box_in_a_frame_of_another_shape_gives_none(client, extractor, data_dir):
+    # The card is 400 x 300; a 150 x 200 frame is a turned or confused view, so its box is not where it seems.
+    extractor.replies = [ok(reply_with(HALF_BOX | {'width': 150, 'height': 200, 'left': 0, 'right': 150}))]
+    job = upload(client, encode(card_image(), 'PNG'), 'card.png', 'image/png')
+    assert read(client, job['id'])['suggested_photo_url'] is None
+    assert stored_photos(data_dir) == []
+
+
+def test_two_recipes_on_one_pdf_page_read_it_once(client, extractor, monkeypatch):
+    from recipeasy import pdf_pages
+
+    runs = []
+    real = pdf_pages.page_image
+    monkeypatch.setattr(pdf_pages, 'page_image', lambda *args, **kwargs: runs.append(args[1]) or real(*args, **kwargs))
+    extractor.replies = [
+        ok(recipes(CARD | {'photo': PAGE_BOX}, CARD | {'title': 'Invented scones', 'photo': PAGE_BOX}))
+    ]
+    job = upload(client, photo_pdf(), 'card.pdf', 'application/pdf')
+    read(client, job['id'])
+    assert runs == [1]
+
+
+def test_a_crop_that_cannot_be_stored_leaves_the_reading_stored_and_no_file(client, extractor, data_dir, monkeypatch):
+    real = photos.save
+    calls = []
+
+    def full_on_the_second(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == 2:
+            raise OSError('No space left on device')
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(photos, 'save', full_on_the_second)
+    extractor.replies = [
+        ok(recipes(CARD | {'photo': HALF_BOX}, CARD | {'title': 'Invented scones', 'photo': HALF_BOX}))
+    ]
+    job = upload(client, encode(card_image(), 'PNG'), 'card.png', 'image/png')
+
+    out = read(client, job['id'])
+
+    assert out['draft']['title'] == CARD['title']  # the reading, paid for, is stored
+    listed = {item['title']: item['id'] for item in answer(client.get('/api/imports'))}
+    offered = [answer(client.get(f'/api/imports/{job_id}'))['suggested_photo_url'] for job_id in listed.values()]
+    assert sorted(url is None for url in offered) == [False, True]  # the first kept its crop, the second has none
+    assert len(stored_photos(data_dir)) == 1
+
+
+def test_a_page_photo_that_cannot_be_stored_never_fails_the_capture(data_dir, monkeypatch):
+    def full(*args, **kwargs):
+        raise OSError('No space left on device')
+
+    monkeypatch.setattr(photos, 'save', full)
+    with url_client(data_dir, encode(card_image(), 'JPEG')) as client:
+        job = capture(client)
+        assert job['draft']['title'] == 'Invented almond loaf'
+        assert job['suggested_photo_url'] is None
+
+
+def test_a_photo_served_as_image_jpg_is_offered(data_dir):
+    with url_client(data_dir, encode(card_image(), 'JPEG'), image_type='image/jpg') as client:
+        assert capture(client)['suggested_photo_url'] is not None

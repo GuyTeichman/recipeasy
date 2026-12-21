@@ -110,13 +110,14 @@ def _suggest_page_photo(
     if not url:
         return
     prepared, note = photo_suggestion.from_page(url, fetch_image)
-    stored = None if prepared is None else photos.save(data_dir, prepared)
+    stored = None
     try:
+        stored = None if prepared is None else photos.save(data_dir, prepared)
         imports_repo.set_suggested_photo(conn, job_id, stored, note)
-    except BaseException:
+    except Exception:  # the job is stored and committed: a photo that cannot be kept is no reason to fail it
         if stored is not None:
             photos.remove(data_dir, stored)  # the database never pointed at it: no orphan
-        raise
+        log.warning('import %s: the page photo could not be stored', job_id, exc_info=True)
 
 
 def capture_text(conn: sqlite3.Connection, data_dir: Path, text: str) -> str:

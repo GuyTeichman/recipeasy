@@ -393,6 +393,10 @@ def test_a_bracketed_number_too_large_to_read_is_no_error():
         ('2', 'g'),  # no unit in the text: the number is in the line's unit
         ('100g', 'g'),
         ('2 heaped', 'us_tbsp'),  # no unit word after the number
+        ('2 heaped tbsp', 'us_tbsp'),  # a word in no table is passed over; the tablespoon is the line's
+        ('200g/7oz', 'g'),  # the first unit named is the line's
+        ('2 cloves, about 10 g', None),  # cloves are a count: the first unit named decides
+        ("100 ג'", 'g'),  # a Hebrew abbreviation of gram
         ('2 whole', 'egg'),  # count words differ freely ("whole" is a piece): both are counts
         ('2 eggs', None),  # no unit is a count, and a count word is a count too
         ('3 cloves', None),
@@ -421,6 +425,8 @@ def test_text_in_the_line_unit_or_naming_none_has_no_unit_problem(text, unit):
         ('1-2 cups', 'g', 'cups'),  # a range's high end is no more grams than a single number
         ('250g-300', 'ml', 'g'),  # the low end's unit word counts too
         ('1 stick', 'g', 'stick'),  # a stick is a count, a gram a weight
+        ('2 heaped tbsp', 'g', 'tbsp'),  # past "heaped", the tablespoon: 2 g is no one's 2 tbsp
+        ('1 cup(240ml)', 'g', 'cup'),  # no space before the bracket: still a cup, and 240 ml is not in g
     ],
 )
 def test_text_naming_another_unit_is_a_unit_problem(text, unit, named):
@@ -437,6 +443,7 @@ def test_text_naming_another_unit_is_a_unit_problem(text, unit, named):
         ('200 g', 'g', 'g'),  # stored with no unit it would be 200 pieces of flour, the g lost
         ('2 cups', 'cups', 'us_cup'),  # an unqualified cup is the US one
         ('1-2 kg', 'kg', 'kg'),
+        ('200g/7oz', 'g', 'g'),  # #228 with the ounces beside it: still 200 g, never 200 pieces
     ],
 )
 def test_text_naming_a_unit_on_a_line_with_none_is_a_unit_problem(text, named, offered):
