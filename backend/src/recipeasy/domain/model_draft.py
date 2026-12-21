@@ -316,7 +316,8 @@ def _step_uses(value: Any, steps: tuple[str, ...]) -> tuple[StepUse, ...]:
             continue
         key = (use.step, use.uses)
         if key in found:
-            found[key] = replace(found[key], portion=None)  # named twice: the whole, or what is left
+            if found[key] != use:  # named twice ("half … the rest"): the whole, or what is left
+                found[key] = replace(found[key], portion=None)
         elif per_step.get(use.step, 0) < MAX_STEP_SUGGESTIONS:
             found[key] = use
             per_step[use.step] = per_step.get(use.step, 0) + 1
@@ -333,13 +334,13 @@ def _step_use(entry: Any, steps: tuple[str, ...]) -> StepUse | None:
     if not isinstance(words, str):
         return None
     words = ' '.join(draft_schema.clean_text(words).split())
-    if not words or len(words) > draft_schema.MAX_NAME or words.casefold() not in _said(steps[step]):
+    if not words or len(words) > draft_schema.MAX_NAME or not _says(steps[step], words):
         return None  # words the step does not say name nothing in it
     if fraction is None:
         return StepUse(step, uses, words, None)
-    if isinstance(fraction, bool) or not isinstance(fraction, int | float) or not math.isfinite(fraction):
-        return None
-    if not 0 < fraction <= 1:
+    # The range alone: NaN and ±inf fail it, and an int too large for a float is compared without converting it
+    # (`math.isfinite` would raise on one).
+    if isinstance(fraction, bool) or not isinstance(fraction, int | float) or not 0 < fraction <= 1:
         return None
     if math.isclose(fraction, 1):
         return StepUse(step, uses, words, None)
@@ -354,9 +355,10 @@ def _index(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
-def _said(text: str) -> str:
-    """A step's text as its words are looked for in it: cleaned, spaces collapsed, case folded."""
-    return ' '.join(draft_schema.clean_text(text).split()).casefold()
+def _says(text: str, words: str) -> bool:
+    """Whether a step's text says `words`, whole words only ("e" is not in "egg"): spaces collapsed, case folded."""
+    said = ' '.join(draft_schema.clean_text(text).split()).casefold()
+    return re.search(rf'(?<!\w){re.escape(words.casefold())}(?!\w)', said) is not None
 
 
 def _check_variant(recipe: Transcription, index: int, recipes: list[Transcription]) -> Transcription:

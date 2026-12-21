@@ -642,6 +642,8 @@ def test_a_kitchen_fraction_is_the_suggested_portion_and_one_is_the_whole(fracti
         use(2, 0, 'the egg mixture') | {'uses': 0.5},
         use(2, 0, 'the egg mixture') | {'uses': '0'},
         use(2, 0, 'the beaten cream'),  # words the step does not say
+        use(2, 0, 'e'),  # inside a word, not words of the step
+        use(2, 0, 'egg mix'),
         use(2, 0, '   '),
         use(2, 0, 'the egg mixture') | {'words': None},
         use(2, 0, 'x' * 201),
@@ -659,7 +661,8 @@ def test_a_step_use_off_the_rules_is_dropped_and_the_draft_kept(entry):
 
 
 def test_nan_and_infinite_fractions_are_dropped():
-    for bad in ('NaN', 'Infinity', '-Infinity', '1e999'):
+    # A whole number too large for a float, which `math.isfinite` would raise on, is dropped too.
+    for bad in ('NaN', 'Infinity', '-Infinity', '1e999', '9' * 400, '-' + '9' * 400):
         text = reply(steps=CHIFFON_STEPS, unsure=[], step_uses=[]).replace(
             '"step_uses": []',
             f'"step_uses": [{{"step": 2, "uses": 0, "words": "the egg mixture", "fraction": {bad}}}]',
@@ -680,6 +683,12 @@ def test_a_step_named_twice_for_one_step_is_one_suggestion_of_the_whole():
     # "Fold … into half the whites, then the rest of the whites": half now and the rest later is all of it.
     found = step_suggestions([use(2, 1, 'half the whites', 0.5), use(2, 1, 'the rest of the whites')])
     assert found[2] == [suggested(1, 'half the whites')]
+
+
+def test_a_step_use_repeated_word_for_word_keeps_its_portion():
+    # The model saying the same thing twice is still half the whites, never the whole (rule 7).
+    found = step_suggestions([use(2, 1, 'half the whites', 0.5)] * 2)
+    assert found[2] == [suggested(1, 'half the whites', '½')]
 
 
 def test_too_many_step_uses_are_cut_to_the_bound():
