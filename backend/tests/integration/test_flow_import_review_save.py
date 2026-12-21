@@ -8,6 +8,8 @@ reads it: the stored recipe, its view, its scaled view, and search.
 
 import pytest
 from flows import EGG, FLOUR, form_line, get, post, put, review_body, serve_page, shown_amount, texts
+from images import encode
+from PIL import Image
 
 # An invented loaf with schema.org data: two lines, one step.
 LOAF_PAGE = (
@@ -126,7 +128,12 @@ def progress_line(draft_line, *, ingredient_id, quantity_text, checked):
     }
 
 
-def test_review_progress_kept_on_the_server_reopens_with_the_cooks_edits_and_saves_them(client, job):
+def test_review_progress_kept_on_the_server_reopens_with_the_cooks_edits_and_saves_them(client, job, data_dir):
+    # The cook adds a photo of the loaf (#220), saved with the import at once.
+    loaf = encode(Image.new('RGB', (80, 60), (190, 140, 80)), 'JPEG')
+    added = client.put(f'/api/imports/{job["id"]}/photo', files={'file': ('loaf.jpg', loaf, 'image/jpeg')})
+    assert added.status_code == 200, added.text
+    photo_url = added.json()['photo_url']
     # The cook retitles the loaf, picks the flour and types 250 g, then saves progress (PUT /draft) and leaves.
     draft = job['draft']
     flour, eggs = draft['lines']
@@ -138,7 +145,9 @@ def test_review_progress_kept_on_the_server_reopens_with_the_cooks_edits_and_sav
     ]
     put(client, f'/api/imports/{job["id"]}/draft', edited)
 
-    reopened = get(client, f'/api/imports/{job["id"]}')['draft']
+    back = get(client, f'/api/imports/{job["id"]}')
+    assert back['photo_url'] == photo_url  # saving progress kept the photo
+    reopened = back['draft']
     assert (reopened['title'], reopened['checked']) == ('Almond loaf, less flour', ['title'])
     first = reopened['lines'][0]
     # The typed text, no number beside it (the server reads it at save), the pick and the cook's checks.
@@ -156,6 +165,13 @@ def test_review_progress_kept_on_the_server_reopens_with_the_cooks_edits_and_sav
     assert [(line['quantity_text'], line['quantity']) for line in recipe['lines']] == [('250 g', 250), ('3', 3)]
     view = get(client, f'/api/recipes/{recipe["id"]}/view', units='as_entered')
     assert [line['text'] for line in view['lines']] == ['250 g', '3']
+    # The photo is the recipe's now: the same file, under the recipe's URL, and the import holds none.
+    version = photo_url.rsplit('v=', 1)[1]
+    assert recipe['photo_url'] == f'/api/recipes/{recipe["id"]}/photo?v={version}'
+    assert view['photo_url'] == recipe['photo_url']
+    assert client.get(recipe['photo_url']).status_code == 200
+    assert [p.stem for p in (data_dir / 'photos').iterdir()] == [version]
+    assert get(client, f'/api/imports/{job["id"]}')['photo_url'] is None
 
 
 def test_a_draft_holding_a_stale_number_beside_edited_text_still_cannot_save_it(client, job):
