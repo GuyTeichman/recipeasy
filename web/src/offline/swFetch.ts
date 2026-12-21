@@ -17,11 +17,12 @@ export const SYNC_HEADER = 'X-Recipeasy-Sync';
 
 /**
  * The API paths the offline copy may hold: recipes, their views, variants and photos, the list of
- * every variant the recipe list shows (#283), and the ingredient and unit lists a draft's form
- * picks from offline (#106). Never imports (their originals stay on the server), an ingredient's
- * own page, settings or search.
+ * every variant the recipe list shows (#283), the tags and shelf layout its shelves are built from
+ * (#285), and the ingredient and unit lists a draft's form picks from offline (#106). Never imports
+ * (their originals stay on the server), an ingredient's own page, other settings or search.
  */
-const OFFLINE_PATHS = /^\/api\/(recipes(\/|$)|variants$|ingredients$|units$)/;
+const OFFLINE_PATHS =
+  /^\/api\/(recipes(\/|$)|variants$|tags$|settings\/shelves$|ingredients$|units$)/;
 
 export function isOfflinePath(pathname: string): boolean {
   return OFFLINE_PATHS.test(pathname);

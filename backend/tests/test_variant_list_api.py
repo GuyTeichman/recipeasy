@@ -63,6 +63,9 @@ def test_each_variant_is_listed_by_its_own_name_with_its_bases_title_and_its_res
         'complexity': 3,
         'problem': None,
         'photo_url': None,
+        'tags': [],
+        'created_at': pandan['created_at'],
+        'updated_at': pandan['updated_at'],
     }
     assert listed[0]['base_title'] == 'Test shortbread'
     assert listed[0]['work_time_s'] == 900
@@ -112,3 +115,47 @@ def test_renaming_a_base_or_a_variant_and_deleting_one_show_at_once(client):
     assert [(entry['name'], entry['base_title']) for entry in listed] == [
         ('Green pandan ice cream', 'Test custard ice cream')
     ]
+
+
+def test_each_variant_carries_its_tags_after_its_patch(client):
+    # The shelves (#285) file a variant under its own tags: its base's, then its patch's add_tag and remove_tag.
+    sponge = recipe(
+        client, 'Test sponge', tags=[{'name': 'Cakes', 'kind': 'type'}, {'name': 'Invented summer', 'kind': 'occasion'}]
+    )
+    cakes, summer = (next(t for t in sponge['tags'] if t['name'] == name) for name in ('Cakes', 'Invented summer'))
+    syrup = ok(client.post('/api/tags', json={'name': 'Simple syrups', 'kind': 'type'}))
+    soaked = variant(
+        client,
+        sponge,
+        'Soaked sponge',
+        [{'op': 'add_tag', 'tag_id': syrup['id']}, {'op': 'remove_tag', 'tag_id': summer['id']}],
+    )
+    plain = variant(client, sponge, 'Plain sponge')
+
+    by_name = {entry['name']: entry for entry in ok(client.get('/api/variants'))}
+
+    # By name, as the recipe's tags are listed: Cakes, then Simple syrups; Invented summer is removed.
+    assert by_name['Soaked sponge']['tags'] == [
+        {'id': cakes['id'], 'name': 'Cakes', 'kind': 'type'},
+        {'id': syrup['id'], 'name': 'Simple syrups', 'kind': 'type'},
+    ]
+    assert by_name['Plain sponge']['tags'] == [
+        {'id': cakes['id'], 'name': 'Cakes', 'kind': 'type'},
+        {'id': summer['id'], 'name': 'Invented summer', 'kind': 'occasion'},
+    ]
+    assert by_name['Soaked sponge']['updated_at'] == soaked['updated_at']
+    assert by_name['Plain sponge']['created_at'] == plain['created_at']
+
+
+def test_editing_a_variant_moves_its_updated_at_on(client):
+    sponge = recipe(client, 'Test sponge')
+    soaked = variant(client, sponge, 'Soaked sponge')
+    edited = ok(
+        client.put(
+            f'/api/recipes/{sponge["id"]}/variants/{soaked["id"]}',
+            json={'name': 'Syrup-soaked sponge', 'operations': []},
+        )
+    )
+    (listed,) = ok(client.get('/api/variants'))
+    assert listed['updated_at'] == edited['updated_at'] > soaked['updated_at']
+    assert listed['created_at'] == soaked['created_at']

@@ -19,6 +19,9 @@ afterEach(async () => {
   // Each test starts online, with no pins or recent pages.
   resetConnection();
   localStorage.removeItem('recipeasy.offline');
+  // Each test starts in the default view, with no recent lucky picks (#285).
+  localStorage.removeItem('recipeasy.recipesView');
+  localStorage.removeItem('recipeasy.luckyRecent');
   reloadOfflineState();
   // Each test starts on a device that never signed in: no accounts, as before #47.
   resetSession();

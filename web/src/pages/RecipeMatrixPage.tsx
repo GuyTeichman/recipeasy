@@ -12,6 +12,8 @@ import {
   type Unplaced,
 } from '../matrix/matrix';
 import { RecipeScatter } from '../matrix/RecipeScatter';
+import { TagFilter } from '../matrix/TagFilter';
+import { ViewSwitch } from '../shelves/ShelfParts';
 
 /**
  * Recipes on a scatter plot of complexity against duration, filtered by manual tags. A tag takes in
@@ -49,7 +51,7 @@ export function RecipeMatrixPage() {
     <>
       <div className="page-heading">
         <h1>Recipe matrix</h1>
-        <Link to="/">All recipes</Link>
+        <ViewSwitch current="matrix" />
       </div>
       {/* The tags too: a bookmarked tag reached only through the hierarchy would otherwise be
           dropped, and the matrix shown unfiltered, until they load. A failed tag list just leaves
@@ -86,7 +88,7 @@ export function RecipeMatrixPage() {
               </div>
             </fieldset>
             <TagFilter
-              recipes={recipes.data}
+              items={recipes.data}
               allTags={allTags}
               chosen={chosenTags}
               onToggle={toggleTag}
@@ -106,53 +108,6 @@ export function RecipeMatrixPage() {
 }
 
 const NO_TAGS: TagNodeOut[] = [];
-
-function TagFilter({
-  recipes,
-  allTags,
-  chosen,
-  onToggle,
-  onClear,
-}: {
-  recipes: RecipeSummaryOut[];
-  allTags: TagNodeOut[];
-  chosen: string[];
-  onToggle: (id: string, on: boolean) => void;
-  onClear: () => void;
-}) {
-  const tags = tagsInUse(recipes, allTags);
-  return (
-    <fieldset>
-      <legend>Tags</legend>
-      {tags.length === 0 ? (
-        <p className="muted">No recipe has a tag yet.</p>
-      ) : (
-        <>
-          <p className="muted tag-filter-hint">
-            Show recipes with every chosen tag, or a tag under it.
-          </p>
-          <div className="tag-filter">
-            {tags.map((tag) => (
-              <label key={tag.id}>
-                <input
-                  type="checkbox"
-                  checked={chosen.includes(tag.id)}
-                  onChange={(event) => onToggle(tag.id, event.target.checked)}
-                />
-                {tag.name}
-              </label>
-            ))}
-          </div>
-        </>
-      )}
-      {chosen.length > 0 && (
-        <button type="button" className="button-link" onClick={onClear}>
-          Clear tags
-        </button>
-      )}
-    </fieldset>
-  );
-}
 
 function MatrixResult({
   recipes,

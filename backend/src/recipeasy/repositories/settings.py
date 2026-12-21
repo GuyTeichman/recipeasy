@@ -1,18 +1,29 @@
-"""App-wide settings (the `setting` table, one row per key): the kitniyot setting (#35) and the kitchen region (#67)."""
+"""App-wide settings (the `setting` table, one row per key): kitniyot (#35), kitchen region (#67), shelves (#285)."""
 
 import sqlite3
 
 from recipeasy import db
+from recipeasy.domain import shelves
 from recipeasy.domain.catalogue import REGIONS, Region
+from recipeasy.domain.shelves import ShelfLayout
 
 # A cycle, as with `catalogue`: `resolved` reads the setting, and changing it rebuilds `resolved`. Both use
 # the other's functions only at call time, so either may be imported first.
 from recipeasy.repositories import resolved
 
-__all__ = ['kitchen_region', 'kitniyot', 'restore_settings', 'set_kitchen_region', 'set_kitniyot']
+__all__ = [
+    'kitchen_region',
+    'kitniyot',
+    'restore_settings',
+    'set_kitchen_region',
+    'set_kitniyot',
+    'set_shelf_layout',
+    'shelf_layout',
+]
 
 _KITNIYOT = 'kitniyot'
 _KITCHEN_REGION = 'kitchen_region'
+_SHELVES = 'shelves'
 
 
 def kitniyot(conn: sqlite3.Connection) -> bool:
@@ -59,12 +70,58 @@ def set_kitchen_region(conn: sqlite3.Connection, region: Region | None) -> None:
             )
 
 
-def restore_settings(conn: sqlite3.Connection, *, kitniyot: bool, kitchen_region: Region | None) -> None:
-    """Store every setting from an export (#49), in the caller's transaction; resolved rows are not rebuilt."""
+def _tag_ids(conn: sqlite3.Connection) -> set[str]:
+    return {tag_id for (tag_id,) in conn.execute('SELECT id FROM tag')}
+
+
+def shelf_layout(conn: sqlite3.Connection) -> ShelfLayout:
+    """The Recipes page's shelf layout, without the shelves of tags since deleted; empty when unset or unreadable."""
+    row = conn.execute('SELECT value FROM setting WHERE key = ?', (_SHELVES,)).fetchone()
+    stored = shelves.decode(row[0]) if row is not None else None
+    return ShelfLayout() if stored is None else stored.known(_tag_ids(conn))
+
+
+def set_shelf_layout(conn: sqlite3.Connection, layout: ShelfLayout) -> ShelfLayout:
+    """Store the shelf layout, leaving out ids that name no tag; an empty one unsets it. Returns what is stored.
+
+    InvalidFieldError at an entry that is no shelf id, or repeats one.
+    """
+    shelves.check_layout(layout)
+    with db.transaction(conn):
+        kept = layout.known(_tag_ids(conn))
+        _store_shelves(conn, kept)
+    return kept
+
+
+def _store_shelves(conn: sqlite3.Connection, layout: ShelfLayout) -> None:
+    if layout.is_empty:
+        conn.execute('DELETE FROM setting WHERE key = ?', (_SHELVES,))
+    else:
+        conn.execute(
+            'INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value',
+            (_SHELVES, shelves.encode(layout)),
+        )
+
+
+def restore_settings(
+    conn: sqlite3.Connection,
+    *,
+    kitniyot: bool,
+    kitchen_region: Region | None,
+    shelf_layout: ShelfLayout | None = None,
+) -> None:
+    """Store every setting from an export (#49), in the caller's transaction; resolved rows are not rebuilt.
+
+    The shelf layout names the export's tags, which the caller checked, so it is stored as given.
+    """
     if kitchen_region is not None and kitchen_region not in REGIONS:
         raise ValueError(f'unknown region {kitchen_region!r}: use one of {sorted(REGIONS)}, or None')
+    if shelf_layout is not None:
+        shelves.check_layout(shelf_layout)
     with db.transaction(conn):
-        conn.execute('DELETE FROM setting WHERE key IN (?, ?)', (_KITNIYOT, _KITCHEN_REGION))
+        conn.execute('DELETE FROM setting WHERE key IN (?, ?, ?)', (_KITNIYOT, _KITCHEN_REGION, _SHELVES))
         conn.execute('INSERT INTO setting (key, value) VALUES (?, ?)', (_KITNIYOT, 'on' if kitniyot else 'off'))
         if kitchen_region is not None:
             conn.execute('INSERT INTO setting (key, value) VALUES (?, ?)', (_KITCHEN_REGION, kitchen_region))
+        if shelf_layout is not None:
+            _store_shelves(conn, shelf_layout)

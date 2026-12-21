@@ -35,6 +35,11 @@ describe('isOfflinePath', () => {
     // Every variant, which the recipe list shows beside the recipes (#283); nothing under it.
     expect(isOfflinePath('/api/variants')).toBe(true);
     expect(isOfflinePath('/api/variants/v1')).toBe(false);
+    // The tags and the shelf layout the shelves are built from (#285); no other tag path or setting.
+    expect(isOfflinePath('/api/tags')).toBe(true);
+    expect(isOfflinePath('/api/tags/usage')).toBe(false);
+    expect(isOfflinePath('/api/settings/shelves')).toBe(true);
+    expect(isOfflinePath('/api/settings/kitchen-region')).toBe(false);
   });
 });
 

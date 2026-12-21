@@ -21,7 +21,7 @@ export function tagParents(tags: readonly TagNodeOut[]): TagParents {
 }
 
 /** A tag's id and the ids of every tag above it, however far up: a recipe carrying it is under each. */
-function withAncestors(id: string, parents: TagParents): Set<string> {
+export function withAncestors(id: string, parents: TagParents): Set<string> {
   const found = new Set<string>();
   const stack = [id];
   for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
@@ -32,16 +32,21 @@ function withAncestors(id: string, parents: TagParents): Set<string> {
   return found;
 }
 
+/** Anything carrying manual tags: a recipe, or a variant as the recipe list shows it (#285). */
+export interface Tagged {
+  tags: readonly TagOut[];
+}
+
 /**
  * The recipes under every one of `tagIds` (all of them, so each chosen tag narrows the list); all
  * recipes when none is chosen. A recipe is under each tag it carries and every tag above those in
  * the type tag hierarchy (#272): Frostings takes in a recipe tagged Swiss meringue buttercream.
  */
-export function filterByTags(
-  recipes: RecipeSummaryOut[],
+export function filterByTags<T extends Tagged>(
+  recipes: readonly T[],
   tagIds: readonly string[],
   parents: TagParents = new Map(),
-): RecipeSummaryOut[] {
+): T[] {
   return recipes.filter((recipe) => {
     const under = new Set(recipe.tags.flatMap((tag) => [...withAncestors(tag.id, parents)]));
     return tagIds.every((id) => under.has(id));
@@ -53,7 +58,7 @@ export function filterByTags(
  * tags above those in the hierarchy (looked up in `tags`), so Swiss meringue buttercream on a recipe
  * offers Frostings too.
  */
-export function tagsInUse(recipes: RecipeSummaryOut[], tags: readonly TagNodeOut[] = []): TagOut[] {
+export function tagsInUse(recipes: readonly Tagged[], tags: readonly TagNodeOut[] = []): TagOut[] {
   const parents = tagParents(tags);
   const known = new Map(tags.map((tag) => [tag.id, tag]));
   const byId = new Map<string, TagOut>();

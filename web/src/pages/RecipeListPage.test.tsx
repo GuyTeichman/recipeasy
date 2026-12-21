@@ -41,6 +41,9 @@ function variantEntry(fields: Partial<VariantListEntryOut>): VariantListEntryOut
     complexity: null,
     problem: null,
     photo_url: null,
+    tags: [],
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
     ...fields,
   };
 }
@@ -56,13 +59,14 @@ function stubLists(recipes: RecipeSummaryOut[], variants: VariantListEntryOut[] 
   );
 }
 
+// The List view (#283), chosen in the address: Shelves is the default since #285.
 describe('recipe list', () => {
   it('lists each recipe as a link to its view, with its times', async () => {
     stubLists([
       summary({ id: 'a', title: 'Fig galette', work_time_s: 1200, total_time_s: 5400 }),
       summary({ id: 'b', title: 'Quince tart' }),
     ]);
-    renderApp('/');
+    renderApp('/?view=list');
 
     const items = await screen.findAllByRole('listitem');
     expect(items).toHaveLength(2);
@@ -82,7 +86,7 @@ describe('recipe list', () => {
         aliases: ['Depression cake', 'Wacky cake'],
       }),
     ]);
-    renderApp('/');
+    renderApp('/?view=list');
     const link = (await screen.findAllByRole('listitem'))[0]!;
     expect(within(link).getByRole('link')).toHaveTextContent(
       /^Vegan chocolate cakeAlso known as Depression cake, Wacky cake$/,
@@ -94,7 +98,7 @@ describe('recipe list', () => {
       summary({ id: 'a', title: 'Fig galette', photo_url: '/api/recipes/a/photo?v=abc' }),
       summary({ id: 'b', title: 'Quince tart' }),
     ]);
-    renderApp('/');
+    renderApp('/?view=list');
 
     const items = await screen.findAllByRole('listitem');
     const thumbnail = items[0]!.querySelector('img');
@@ -112,7 +116,7 @@ describe('recipe list', () => {
 
   it('falls back to the placeholder when the photo fails to load', async () => {
     stubLists([summary({ id: 'a', photo_url: '/api/recipes/a/photo?v=gone' })]);
-    renderApp('/');
+    renderApp('/?view=list');
 
     const [item] = await screen.findAllByRole('listitem');
     fireEvent.error(item!.querySelector('img')!);
@@ -123,7 +127,7 @@ describe('recipe list', () => {
 
   it('says so when there are no recipes', async () => {
     stubLists([]);
-    renderApp('/');
+    renderApp('/?view=list');
     expect(await screen.findByText('No recipes yet.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'New recipe' })).toHaveAttribute(
       'href',
@@ -147,7 +151,7 @@ describe('recipe list', () => {
         }),
       ],
     );
-    renderApp('/');
+    renderApp('/?view=list');
 
     const items = await screen.findAllByRole('listitem');
     // Sorted with the recipes by name: Fig, Pandan, Vanilla, not grouped under its base.
@@ -168,7 +172,7 @@ describe('recipe list', () => {
       [summary({ id: 'b', title: 'Vanilla ice cream' })],
       [variantEntry({ id: 'p', recipe_id: 'b', photo_url: '/api/recipes/b/photo?v=base' })],
     );
-    renderApp('/');
+    renderApp('/?view=list');
 
     const items = await screen.findAllByRole('listitem');
     expect(items[0]!.querySelector('img')).toHaveAttribute('src', '/api/recipes/b/photo?v=base');
@@ -180,7 +184,7 @@ describe('recipe list', () => {
         ? [200, [summary({ id: 'a', title: 'Fig galette' })]]
         : [502, { detail: 'Bad Gateway' }],
     );
-    renderApp('/');
+    renderApp('/?view=list');
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the variants');
     expect(screen.getAllByRole('listitem')).toHaveLength(1);
@@ -188,7 +192,7 @@ describe('recipe list', () => {
 
   it('reports a failed request', async () => {
     stubFetch(502, { detail: 'Bad Gateway' });
-    renderApp('/');
+    renderApp('/?view=list');
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load recipes');
   });
 });

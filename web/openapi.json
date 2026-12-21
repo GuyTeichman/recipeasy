@@ -4341,6 +4341,68 @@
         }
       }
     },
+    "/api/settings/shelves": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Get Shelf Layout Setting",
+        "description": "Read the shelf layout; both lists empty when unset. A shelf whose tag was deleted is left out.",
+        "operationId": "get_shelf_layout_setting",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShelfLayoutSetting"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Put Shelf Layout Setting",
+        "description": "Replace the shelf layout; both lists empty unsets it. An id naming no tag is left out; a repeat is a 422.",
+        "operationId": "put_shelf_layout_setting",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShelfLayoutSetting"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ShelfLayoutSetting"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/imports/url": {
       "post": {
         "tags": [
@@ -13650,6 +13712,40 @@
         "title": "ShareView",
         "description": "One chosen recipe's share of an ingredient: its totals alone, summed by the same rules."
       },
+      "ShelfLayoutSetting": {
+        "properties": {
+          "order": {
+            "items": {
+              "type": "string",
+              "pattern": "^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|untagged)$",
+              "description": "A type tag's id (a lowercase uuid), or 'untagged' for the Untagged shelf"
+            },
+            "type": "array",
+            "maxItems": 1000,
+            "title": "Order",
+            "description": "Shelves in the order the page shows them. A shelf left out comes after these, in the default order (Cakes, Pastries, Cookies, ... then the rest by name, Untagged last)"
+          },
+          "hidden": {
+            "items": {
+              "type": "string",
+              "pattern": "^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|untagged)$",
+              "description": "A type tag's id (a lowercase uuid), or 'untagged' for the Untagged shelf"
+            },
+            "type": "array",
+            "maxItems": 1000,
+            "title": "Hidden",
+            "description": "Shelves left off the page, and out of its lucky draw"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "order",
+          "hidden"
+        ],
+        "title": "ShelfLayoutSetting",
+        "description": "How the Recipes page arranges its shelves (#285): the cook's order, and the shelves hidden from it."
+      },
       "ShoppingAmountsView": {
         "properties": {
           "totals": {
@@ -16058,6 +16154,23 @@
             ],
             "title": "Photo Url",
             "description": "Its own photo, or its base's when it has none; null when neither has"
+          },
+          "tags": {
+            "items": {
+              "$ref": "#/components/schemas/TagOut"
+            },
+            "type": "array",
+            "title": "Tags",
+            "description": "Its manual tags after its patch: its base's, then the patch's add_tag and remove_tag, by name"
+          },
+          "created_at": {
+            "type": "string",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "title": "Updated At",
+            "description": "When the variant itself was last saved; an edit of its base does not move it"
           }
         },
         "type": "object",
@@ -16070,7 +16183,10 @@
           "total_time_s",
           "complexity",
           "problem",
-          "photo_url"
+          "photo_url",
+          "tags",
+          "created_at",
+          "updated_at"
         ],
         "title": "VariantListEntryOut",
         "description": "A variant of some recipe as the recipe list shows it, read from its resolved row (#283)."

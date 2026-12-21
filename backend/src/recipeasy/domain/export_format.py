@@ -33,6 +33,7 @@ from recipeasy.domain.errors import InvalidFieldError
 from recipeasy.domain.names import name_key
 from recipeasy.domain.patch import Seconds, Servings
 from recipeasy.domain.recipe import recipe_name_key
+from recipeasy.domain.shelves import MAX_SHELVES, SHELF_ID, UNTAGGED
 from recipeasy.domain.tag_hierarchy import graph_problem
 
 __all__ = [
@@ -105,11 +106,23 @@ class _Model(BaseModel):
     model_config = ConfigDict(extra='forbid', frozen=True, strict=True)
 
 
+ShelfId = Annotated[str, Field(pattern=SHELF_ID)]
+
+
+class ShelvesDoc(_Model):
+    """The Recipes page's shelf layout (#285): shelves by tag id, or 'untagged'; each names a tag in the export."""
+
+    order: Annotated[list[ShelfId], Field(max_length=MAX_SHELVES)]
+    hidden: Annotated[list[ShelfId], Field(max_length=MAX_SHELVES)]
+
+
 class SettingsDoc(_Model):
     """The app settings; a key left out is the setting's default."""
 
     kitniyot: Literal['on', 'off'] = 'on'
     kitchen_region: RegionKey | None = None
+    # Left out while unset, and by an export from before shelves: the page then shows its default layout.
+    shelves: ShelvesDoc | None = None
 
 
 class CategoryDoc(_Model):
@@ -415,6 +428,7 @@ class _Checks:
         self._ingredients()
         self._names(((('tags', i, 'name'), t.name) for i, t in enumerate(self.doc.tags)), 'tag')
         self._tag_hierarchy()
+        self._shelves()
         self._recipes()
         self._recipe_names()
         self._variants()
@@ -450,6 +464,21 @@ class _Checks:
             position = next(i for i, t in enumerate(self.doc.tags) if t.id == child)
             loc: Loc = ('tags', position, 'parents') if index is None else ('tags', position, 'parents', index)
             raise invalid(loc, message)
+
+    def _shelves(self) -> None:
+        """The shelf layout names tags in the export, each once per list."""
+        layout = self.doc.settings.shelves
+        if layout is None:
+            return
+        for field in ('order', 'hidden'):
+            seen: set[str] = set()
+            for index, shelf in enumerate(getattr(layout, field)):
+                loc = ('settings', 'shelves', field, index)
+                if shelf != UNTAGGED and shelf not in self.tags:
+                    raise invalid(loc, 'names no tag in the export')
+                if shelf in seen:
+                    raise invalid(loc, 'names a shelf listed already')
+                seen.add(shelf)
 
     def _categories(self) -> None:
         self._names(((('categories', i, 'name'), c.name) for i, c in enumerate(self.doc.categories)), 'category')
