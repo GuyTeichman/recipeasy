@@ -153,7 +153,15 @@ function parseScale(value: unknown): Scale | null {
     return isWeightUnit(unit) && isValidScale(kind, amount) ? { kind, value: amount, unit } : null;
   }
   if (kind !== 'factor' && kind !== 'yield') return null;
-  return isValidScale(kind, amount) ? { kind, value: amount } : null;
+  if (!isValidScale(kind, amount)) return null;
+  // A target in an extra yield (#257) keeps its unit; one that is not a short text is dropped, never
+  // read as a target in the main yield.
+  if (kind === 'yield' && unit !== undefined) {
+    return typeof unit === 'string' && unit.trim() !== '' && unit.length <= 200
+      ? { kind, value: amount, unit }
+      : null;
+  }
+  return { kind, value: amount };
 }
 
 /** A stored state, checked field by field; anything unreadable is the empty state. */

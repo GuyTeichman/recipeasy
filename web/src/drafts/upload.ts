@@ -77,10 +77,12 @@ async function keep(draft: LocalDraft, changes: Partial<LocalDraft>): Promise<Up
  * line and step ids (a new draft's have none yet; order and every other field still count), the
  * quantity it reads from the text, and the region when it is the server's to infer.
  */
-function savedBody(form: RecipeDraft, inferRegion: boolean): unknown {
-  const body = toRequest(form);
+function savedBody(form: RecipeDraft, inferRegion: boolean, keepsExtraYields = false): unknown {
+  const { extra_yields: extraYields, ...body } = toRequest(form);
   return {
     ...body,
+    // A draft from before extra yields sends none, so the server's are kept: they cannot differ.
+    ...(!keepsExtraYields && { extra_yields: extraYields }),
     ...(inferRegion && { region: null, region_inferred: true }),
     lines: body.lines.map(({ id: _id, quantity: _quantity, ...line }) => line),
     steps: body.steps.map(({ id: _id, ...step }) => step),
@@ -95,8 +97,9 @@ function savedBody(form: RecipeDraft, inferRegion: boolean): unknown {
  */
 function alreadySaved(draft: LocalDraft, current: RecipeOut): boolean {
   const infer = draft.form.region === null || draft.form.regionInferred;
-  const mine = savedBody(draft.form, infer);
-  const server = savedBody(draftFromRecipe(current), infer);
+  const keeps = draft.form.extraYields === undefined;
+  const mine = savedBody(draft.form, infer, keeps);
+  const server = savedBody(draftFromRecipe(current), infer, keeps);
   return JSON.stringify(mine) === JSON.stringify(server);
 }
 

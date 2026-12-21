@@ -18,7 +18,8 @@ export const GRAMS_PER: Record<WeightUnit, number> = {
  */
 export type Scale =
   | { kind: 'factor'; value: number }
-  | { kind: 'yield'; value: number }
+  /** `unit`: one of the recipe's extra yields' units (#257); none for its main yield. */
+  | { kind: 'yield'; value: number; unit?: string }
   | { kind: 'weight'; value: number; unit: WeightUnit };
 
 /** Whether a value is one of the weight units a target weight can be given in. */
@@ -94,7 +95,11 @@ export function scaleFromParams(params: URLSearchParams): Scale | null {
   if (isValidScale('factor', factor)) return { kind: 'factor', value: factor };
   // The unscaled yield is not known yet; the backend refuses a target too far off, shown inline.
   const target = parseAmount(params.get('yield') ?? '');
-  if (isValidScale('yield', target)) return { kind: 'yield', value: target };
+  const yieldUnit = params.get('yield_unit')?.trim();
+  if (isValidScale('yield', target))
+    return yieldUnit
+      ? { kind: 'yield', value: target, unit: yieldUnit }
+      : { kind: 'yield', value: target };
   const weight = parseAmount(params.get('weight') ?? '');
   const unit = params.get('weight_unit');
   if (isWeightUnit(unit) && isValidScale('weight', weight))
@@ -107,22 +112,26 @@ export function scaleToParams(scale: Scale | null, current: URLSearchParams): UR
   const next = new URLSearchParams(current);
   next.delete('factor');
   next.delete('yield');
+  next.delete('yield_unit');
   next.delete('weight');
   next.delete('weight_unit');
   if (scale !== null) next.set(scale.kind, String(scale.value));
   if (scale?.kind === 'weight') next.set('weight_unit', scale.unit);
+  if (scale?.kind === 'yield' && scale.unit !== undefined) next.set('yield_unit', scale.unit);
   return next;
 }
 
 /** The view endpoint's query parameters for a scale. */
-export type ScaleQuery = { factor?: number; yield_amount?: number; yield_unit?: WeightUnit };
+export type ScaleQuery = { factor?: number; yield_amount?: number; yield_unit?: string };
 
 /** The view endpoint's query parameters for a scale: a target weight is a yield in a weight unit. */
 export function scaleToQuery(scale: Scale | null): ScaleQuery {
   if (scale === null) return {};
   if (scale.kind === 'factor') return { factor: scale.value };
   if (scale.kind === 'weight') return { yield_amount: scale.value, yield_unit: scale.unit };
-  return { yield_amount: scale.value };
+  return scale.unit === undefined
+    ? { yield_amount: scale.value }
+    : { yield_amount: scale.value, yield_unit: scale.unit };
 }
 
 /**

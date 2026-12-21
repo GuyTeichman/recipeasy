@@ -56,6 +56,7 @@ const BASE_FIELDS: ReadonlySet<string> = new Set([
   'yield_quantity',
   'yield_unit',
   'yield_label',
+  'extra_yields',
   'tin_size',
   'region',
   'source',

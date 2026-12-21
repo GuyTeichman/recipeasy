@@ -21,6 +21,10 @@ interface ScaleControlProps {
   /** The shown (scaled) yield, and its unit; null when the recipe has no yield to scale to. */
   yieldQuantity: number | null;
   yieldUnit: string | null;
+  /** The shown (scaled) extra yields (#257), each a target the recipe can be scaled to as well. */
+  extraYields?: readonly { quantity: number; unit: string }[];
+  /** The extra yield's unit a target yield the page opened with is in; none for the main yield. */
+  initialYieldUnit?: string;
   /** What the shown (scaled) recipe weighs; null when it was never weighed (#175). */
   measuredWeightG: number | null;
   /** Whether the backend takes a target weight against that measured weight (`targets_measured_weight`). */
@@ -36,6 +40,9 @@ function trimmed(value: number): string {
   return String(Number(value.toFixed(2)));
 }
 
+/** A yield unit as the backend compares one: case and spacing aside. */
+const unitKey = (unit: string) => unit.trim().split(/\s+/).join(' ').toLowerCase();
+
 /** The unit a weight reads best in: kilograms from 1 kg up, else grams. */
 const naturalUnit = (grams: number): WeightUnit => (grams >= 1000 ? 'kg' : 'g');
 
@@ -47,21 +54,40 @@ export function ScaleControl({
   factor,
   yieldQuantity,
   yieldUnit,
+  extraYields = [],
+  initialYieldUnit,
   measuredWeightG,
   targetsMeasuredWeight,
   initialKind = 'factor',
   initialWeightUnit,
   onChange,
 }: ScaleControlProps) {
-  const canTargetYield = yieldQuantity !== null && yieldUnit !== null;
+  // Every yield a target can be in: the main one (sent with no unit), then the extra ones (#257).
+  const yields = [
+    ...(yieldQuantity !== null && yieldUnit !== null
+      ? [{ quantity: yieldQuantity, unit: yieldUnit, main: true }]
+      : []),
+    ...extraYields.map((extra) => ({ ...extra, main: false })),
+  ];
+  const canTargetYield = yields.length > 0;
+  const opened =
+    initialYieldUnit === undefined
+      ? yields.findIndex((option) => option.main)
+      : yields.findIndex(
+          (option) => !option.main && unitKey(option.unit) === unitKey(initialYieldUnit),
+        );
+  const [yieldIndex, setYieldIndex] = useState(() => Math.max(opened, 0));
+  const chosenYield = yields[yieldIndex] ?? yields[0];
   // The unscaled yield and weight: a target is checked through the factor it implies.
-  const baseYield = yieldQuantity !== null ? yieldQuantity / factor : null;
+  const baseYield = chosenYield !== undefined ? chosenYield.quantity / factor : null;
   const baseWeight = weightBase(measuredWeightG, targetsMeasuredWeight, factor);
   const canTargetWeight = baseWeight !== null;
   // The weight shown now, in grams.
   const shownWeight = baseWeight === null ? null : baseWeight * factor;
+  // A target in a yield this page does not offer (an extra yield's unit on a list without them) shows as a factor.
   const startKind =
-    (initialKind === 'yield' && !canTargetYield) || (initialKind === 'weight' && !canTargetWeight)
+    (initialKind === 'yield' && (!canTargetYield || opened < 0)) ||
+    (initialKind === 'weight' && !canTargetWeight)
       ? 'factor'
       : initialKind;
   const [kind, setKind] = useState<Scale['kind']>(startKind);
@@ -71,7 +97,7 @@ export function ScaleControl({
   const shownIn = (next: Scale['kind'], inUnit: WeightUnit) =>
     trimmed(
       next === 'yield'
-        ? (yieldQuantity ?? 1)
+        ? (chosenYield?.quantity ?? 1)
         : next === 'weight'
           ? (shownWeight ?? 0) / GRAMS_PER[inUnit]
           : factor,
@@ -100,7 +126,16 @@ export function ScaleControl({
   const scaleOf = (amount: number, inUnit: WeightUnit): Scale | null => {
     if (kind === 'factor') return amount === 1 ? null : { kind, value: amount };
     if (kind === 'weight') return { kind, value: amount, unit: inUnit };
-    return { kind, value: amount };
+    return chosenYield === undefined || chosenYield.main
+      ? { kind, value: amount }
+      : { kind, value: amount, unit: chosenYield.unit };
+  };
+
+  const chooseYield = (index: number) => {
+    clearTimeout(timer.current);
+    setYieldIndex(index);
+    // The same batch in the other yield's terms: nothing changes until the number is edited.
+    setText(trimmed(yields[index]?.quantity ?? 1));
   };
 
   const edit = (value: string) => {
@@ -131,7 +166,7 @@ export function ScaleControl({
     const per = kind === 'weight' ? GRAMS_PER[unit] : 1;
     const low = String(Number((base / MAX_FACTOR / per).toPrecision(3)));
     const high = String(Number(((base * MAX_FACTOR) / per).toPrecision(3)));
-    const label = kind === 'weight' ? unit : (yieldUnit ?? '');
+    const label = kind === 'weight' ? unit : (chosenYield?.unit ?? '');
     hint = `Enter an amount from ${low} to ${high} ${label}.`.replace(' .', '.');
   }
 
@@ -190,8 +225,22 @@ export function ScaleControl({
             aria-invalid={!valid}
             aria-describedby={valid ? undefined : hintId}
           />
-          {kind === 'yield' && <span>{yieldUnit}</span>}
+          {kind === 'yield' && yields.length === 1 && <span>{chosenYield?.unit}</span>}
         </label>
+        {kind === 'yield' && yields.length > 1 && (
+          <select
+            className="scale-unit"
+            aria-label="Yield unit"
+            value={yieldIndex}
+            onChange={(event) => chooseYield(Number(event.target.value))}
+          >
+            {yields.map((option, index) => (
+              <option key={index} value={index}>
+                {option.unit}
+              </option>
+            ))}
+          </select>
+        )}
         {kind === 'weight' && (
           <select
             className="scale-unit"

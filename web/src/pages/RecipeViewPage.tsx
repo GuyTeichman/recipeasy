@@ -10,6 +10,8 @@ import {
 } from '../api/generated/recipeasy';
 import {
   DisplayPreference,
+  type ExtraYieldView,
+  type FlagReason,
   type LineView,
   type RecipeView,
   type RegionClueOut,
@@ -44,6 +46,7 @@ import {
   REGION_LABELS,
   sourceUrl,
   UNIT_LABELS,
+  yieldWithAside,
 } from '../recipe/format';
 import { baseScale, type Scale, scaleFromParams, scaleToParams, viewParams } from '../recipe/scale';
 import { addPath } from '../shopping/selection';
@@ -131,6 +134,7 @@ export function RecipeViewPage() {
   const scaleKind = scale?.kind;
   const scaleValue = scale?.value;
   const scaleUnit = scale?.kind === 'weight' ? scale.unit : undefined;
+  const scaleYieldUnit = scale?.kind === 'yield' ? scale.unit : undefined;
   useEffect(() => {
     if (!loaded) return;
     const shown: Scale | null =
@@ -140,9 +144,11 @@ export function RecipeViewPage() {
           ? scaleUnit === undefined
             ? null
             : { kind: scaleKind, value: scaleValue, unit: scaleUnit }
-          : { kind: scaleKind, value: scaleValue };
+          : scaleKind === 'yield' && scaleYieldUnit !== undefined
+            ? { kind: scaleKind, value: scaleValue, unit: scaleYieldUnit }
+            : { kind: scaleKind, value: scaleValue };
     noteViewed(page, shown);
-  }, [loaded, page, scaleKind, scaleValue, scaleUnit]);
+  }, [loaded, page, scaleKind, scaleValue, scaleUnit, scaleYieldUnit]);
 
   if (recipe === undefined) {
     if (!view.isError) return <p role="status">Loading recipe…</p>;
@@ -211,6 +217,8 @@ export function RecipeViewPage() {
     </div>
   );
   const scaleQuery = scaleToParams(scale, new URLSearchParams()).toString();
+  const extraTarget = scale?.kind === 'yield' && scale.unit !== undefined;
+  const showsScale = loaded && !view.isError;
   const shoppingPath = `${pagePath(recipe.id, asVariant?.variant.id)}/shopping-list${scaleQuery ? `?${scaleQuery}` : ''}`;
 
   return (
@@ -223,14 +231,22 @@ export function RecipeViewPage() {
           <Link to={shoppingPath} className="button-link">
             Shopping list
           </Link>
-          {/* Onto the list across several recipes, at the scale shown, keeping what is on it already. */}
-          <Link
-            to={addPath({ recipeId: recipe.id, variantId: asVariant?.variant.id ?? null, scale })}
-            state={{ title }}
-            className="button-link"
-          >
-            Add to shopping list
-          </Link>
+          {/* Onto the list across several recipes, at the scale shown, keeping what is on it already.
+              The list keeps a target in the main yield only: one in an extra yield goes as the factor
+              shown, so only once the page shows that target (not while it loads, nor once refused). */}
+          {!(extraTarget && !showsScale) && (
+            <Link
+              to={addPath({
+                recipeId: recipe.id,
+                variantId: asVariant?.variant.id ?? null,
+                scale: extraTarget ? { kind: 'factor', value: recipe.factor } : scale,
+              })}
+              state={{ title }}
+              className="button-link"
+            >
+              Add to shopping list
+            </Link>
+          )}
           <EditLink to={editPath} className="button-link" draftable={!asVariant}>
             {asVariant ? 'Edit variant' : 'Edit'}
           </EditLink>
@@ -276,6 +292,8 @@ export function RecipeViewPage() {
           factor={recipe.factor}
           yieldQuantity={recipe.yield_quantity}
           yieldUnit={recipe.yield_unit}
+          extraYields={recipe.extra_yields}
+          initialYieldUnit={scale?.kind === 'yield' ? scale.unit : undefined}
           measuredWeightG={recipe.measured_weight_g}
           targetsMeasuredWeight={recipe.targets_measured_weight}
           initialKind={scale?.kind}
@@ -453,7 +471,16 @@ function Metadata({
   return (
     <>
       <dl className="metadata">
-        {recipe.yield_text && <Fact term="Makes">{recipe.yield_text}</Fact>}
+        {recipe.yield_text && (
+          <Fact term="Makes">
+            <Yields
+              yieldText={recipe.yield_text}
+              tinSize={recipe.tin_size}
+              flags={recipe.flags}
+              extraYields={recipe.extra_yields}
+            />
+          </Fact>
+        )}
         {metaFact('Serves', 'servings', (view) => view.servings_text || null)}
         {metaFact('Weighs', 'measured_weight_g', (view) => view.measured_weight_text || null)}
         {metaFact('Work time', 'work_time_s', formatted('work_time_s', formatDuration))}
@@ -463,7 +490,7 @@ function Metadata({
           'complexity',
           formatted('complexity', (value) => `${value} / 10`),
         )}
-        {recipe.tin_size && (
+        {recipe.tin_size && !(recipe.yield_text && recipe.extra_yields.length > 0) && (
           <Fact term="Tin">
             {recipe.tin_size}
             <Flags flags={recipe.flags} />
@@ -597,6 +624,42 @@ function InferredRegion({ recipe, region }: { recipe: RecipeView; region: Region
       </span>
       {error}
     </>
+  );
+}
+
+/**
+ * What the recipe makes: its yield, and with extra yields (#257) each of them after it, every one with
+ * its tin and its flags: "2 layers (8″ round) · or 18 cupcakes (muffin tin)". Without extra yields
+ * this is the yield alone, its tin shown on its own line as before.
+ */
+function Yields({
+  yieldText,
+  tinSize,
+  flags,
+  extraYields,
+}: {
+  yieldText: string;
+  tinSize: string | null;
+  flags: FlagReason[];
+  extraYields: ExtraYieldView[];
+}) {
+  if (extraYields.length === 0) return <>{yieldText}</>;
+  // A flag sits under its yield, so once one is flagged each yield takes its own line, read "or …".
+  const stacked = flags.length > 0 || extraYields.some((extra) => extra.flags.length > 0);
+  return (
+    <span className={stacked ? 'yields stacked' : 'yields'}>
+      <span className="yield">
+        {yieldWithAside(yieldText, tinSize)}
+        <Flags flags={flags} />
+      </span>
+      {extraYields.map((extra, index) => (
+        <span key={index} className="yield">
+          {stacked ? 'or ' : ' · or '}
+          {yieldWithAside(extra.text, extra.note, extra.tin)}
+          <Flags flags={extra.flags} />
+        </span>
+      ))}
+    </span>
   );
 }
 
@@ -785,6 +848,16 @@ function SubRecipe({ id, sub }: { id: string; sub: SubRecipeView }) {
   return (
     <div id={id} className="sub-recipe">
       <p className="muted">{made}</p>
+      {sub.extra_yields.length > 0 && (
+        <div className="muted sub-recipe-yields">
+          {sub.extra_yields.map((extra, index) => (
+            <div key={index}>
+              or {yieldWithAside(extra.text, extra.note, extra.tin)}
+              <Flags flags={extra.flags} />
+            </div>
+          ))}
+        </div>
+      )}
       {sub.tin_size && <p className="muted">Tin: {sub.tin_size}</p>}
       <Flags flags={sub.flags} />
       {sub.lines.length === 0 ? (
@@ -928,7 +1001,7 @@ function offlineScales(saved: Scale | undefined, yieldUnit: string | null): stri
         ? ` and at ${formatFactor(saved.value)}`
         : saved.kind === 'weight'
           ? ` and for ${saved.value} ${saved.unit}`
-          : ` and for ${saved.value}${yieldUnit ? ` ${yieldUnit}` : ''}`;
+          : ` and for ${saved.value}${(saved.unit ?? yieldUnit) ? ` ${saved.unit ?? yieldUnit}` : ''}`;
   return `Offline: saved on this device unscaled${also}. Other scales and units need a connection.`;
 }
 
