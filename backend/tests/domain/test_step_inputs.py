@@ -211,15 +211,37 @@ def test_suggest_step_inputs_fills_every_step_of_a_draft_and_keeps_it_valid():
     assert [step['suggested_inputs'] for step in suggested['steps']] == [
         [],
         [
-            {'lines': [0], 'mention': 'butter', 'portion': None, 'confidence': 'high'},
-            {'lines': [1], 'mention': 'sugar', 'portion': None, 'confidence': 'medium'},
-            {'lines': [2], 'mention': 'eggs', 'portion': None, 'confidence': 'high'},
+            {'lines': [0], 'steps': [], 'mention': 'butter', 'portion': None, 'confidence': 'high'},
+            {'lines': [1], 'steps': [], 'mention': 'sugar', 'portion': None, 'confidence': 'medium'},
+            {'lines': [2], 'steps': [], 'mention': 'eggs', 'portion': None, 'confidence': 'high'},
         ],
         [
             # Named twice (half, then the rest): no portion.
-            {'lines': [3], 'mention': 'flour', 'portion': None, 'confidence': 'medium'},
-            {'lines': [4], 'mention': 'lemons', 'portion': None, 'confidence': 'high'},
+            {'lines': [3], 'steps': [], 'mention': 'flour', 'portion': None, 'confidence': 'medium'},
+            {'lines': [4], 'steps': [], 'mention': 'lemons', 'portion': None, 'confidence': 'high'},
         ],
+    ]
+    assert validate_draft(suggested) == suggested
+
+
+def test_suggesting_keeps_the_earlier_steps_a_model_suggested_after_the_lines_it_finds():
+    # A model's reading (#230) suggests step 1 for "the egg mixture"; the rules add the lines, which come first.
+    from_model = {'lines': [], 'steps': [0], 'mention': 'the egg mixture', 'portion': None, 'confidence': 'medium'}
+    stale = {'lines': [0], 'steps': [], 'mention': 'butter', 'portion': None, 'confidence': 'high'}
+    draft = validate_draft(
+        {
+            'lines': SPONGE,
+            'steps': [
+                {'text': 'Whisk the eggs.'},
+                {'text': 'Fold the egg mixture into the flour.', 'suggested_inputs': [stale, from_model]},
+            ],
+        }
+    )
+    suggested = suggest_step_inputs(draft, CATALOGUE)
+    # The line suggestions are worked out afresh (the stale butter one goes); the model's step suggestion stays.
+    assert suggested['steps'][1]['suggested_inputs'] == [
+        {'lines': [3], 'steps': [], 'mention': 'flour', 'portion': None, 'confidence': 'medium'},
+        from_model,
     ]
     assert validate_draft(suggested) == suggested
 

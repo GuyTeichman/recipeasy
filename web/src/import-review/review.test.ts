@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { Draft } from '../api/generated/recipeasy.schemas';
-import { type RecipeDraft, removeLine, toRequest, validateDraft } from '../recipe-form/draft';
+import {
+  type RecipeDraft,
+  moveItem,
+  removeLine,
+  removeStep,
+  toRequest,
+  validateDraft,
+} from '../recipe-form/draft';
 import {
   activeMarks,
   confirmedInputs,
@@ -601,6 +608,7 @@ describe('suggested step inputs', () => {
       {
         key: expect.any(String),
         lineKeys: [butter],
+        stepKeys: [],
         mention: 'butter',
         portion: '½',
         confidence: 'high',
@@ -608,6 +616,7 @@ describe('suggested step inputs', () => {
       {
         key: expect.any(String),
         lineKeys: [oats],
+        stepKeys: [],
         mention: 'oats',
         portion: null,
         confidence: 'high',
@@ -617,6 +626,7 @@ describe('suggested step inputs', () => {
       {
         key: expect.any(String),
         lineKeys: [brown, white],
+        stepKeys: [],
         mention: 'sugar',
         portion: null,
         confidence: 'low',
@@ -680,6 +690,154 @@ describe('suggested step inputs', () => {
   it('leaves out a suggestion naming a line the draft does not have', () => {
     const imported = crumble();
     imported.steps![2]!.suggested_inputs = [{ lines: [9], mention: 'salt' }];
+    const { draft, review } = reviewFromImport(imported, NAMES);
+    expect(review.suggestions[draft.steps[2]!.key]).toBeUndefined();
+  });
+});
+
+/** An invented sponge roll a model read (#230): step 3 uses step 1's egg mixture, step 4 half of step 2. */
+function roll(): Draft {
+  return {
+    lines: [{ text: '200 ml cream', quantity_text: '200 ml', name: 'cream' }],
+    steps: [
+      { text: 'Whisk the eggs and sugar.' },
+      { text: 'Whip the cream.' },
+      {
+        text: 'Fold the flour into the egg mixture.',
+        suggested_inputs: [
+          { steps: [0], mention: 'the egg mixture', portion: null, confidence: 'medium' },
+        ],
+      },
+      {
+        text: 'Spread with half the whipped cream.',
+        suggested_inputs: [
+          { lines: [0], mention: 'cream', portion: '½', confidence: 'medium' },
+          { steps: [1], mention: 'half the whipped cream', portion: '½', confidence: 'medium' },
+        ],
+      },
+    ],
+  };
+}
+
+/** The draft once the cook confirms the earlier step `stepKey` uses, as the review screen does. */
+function confirmStep(
+  draft: RecipeDraft,
+  stepKey: string,
+  usedKey: string,
+  portion: string | null,
+): RecipeDraft {
+  return {
+    ...draft,
+    steps: draft.steps.map((step) =>
+      step.key === stepKey ? { ...step, ...confirmedInputs(step, usedKey, portion, 'step') } : step,
+    ),
+  };
+}
+
+describe('suggested earlier steps (#230)', () => {
+  it('names each suggested step by its form key, nothing yet an input', () => {
+    const { draft, review } = reviewFromImport(roll(), NAMES);
+    const [whisk, whip, fold, spread] = draft.steps.map((s) => s.key);
+    const cream = draft.lines[0]!.key;
+    expect(draft.steps.map((s) => s.inputStepKeys)).toEqual([[], [], [], []]);
+    expect(review.suggestions[fold!]).toEqual([
+      {
+        key: expect.any(String),
+        lineKeys: [],
+        stepKeys: [whisk],
+        mention: 'the egg mixture',
+        portion: null,
+        confidence: 'medium',
+      },
+    ]);
+    expect(review.suggestions[spread!]).toEqual([
+      expect.objectContaining({ lineKeys: [cream], stepKeys: [] }),
+      expect.objectContaining({ lineKeys: [], stepKeys: [whip], portion: '½' }),
+    ]);
+  });
+
+  it('confirms an earlier step as an input with its portion, which saving sends as the form does', () => {
+    const { draft, review } = reviewFromImport(roll(), NAMES);
+    const [whisk, whip, fold, spread] = draft.steps.map((s) => s.key);
+    let next = confirmStep(draft, fold!, whisk!, null);
+    next = confirmStep(next, spread!, whip!, '½');
+    expect(next.steps[2]).toMatchObject({ inputStepKeys: [whisk], portions: {} });
+    expect(next.steps[3]).toMatchObject({
+      inputLineKeys: [],
+      inputStepKeys: [whip],
+      portions: { [whip!]: '½' },
+    });
+    expect(toRequest(next).steps.map((s) => [s.input_steps, s.portions])).toEqual([
+      [[], []],
+      [[], []],
+      [[0], []],
+      [[1], [{ step: 1, text: '½' }]],
+    ]);
+    // Confirmed, it is no longer shown; the step's line suggestion still is.
+    expect(openSuggestions(review.suggestions, next, fold!)).toEqual([]);
+    expect(openSuggestions(review.suggestions, next, spread!).map((s) => s.mention)).toEqual([
+      'cream',
+    ]);
+  });
+
+  it('keeps a portion the cook typed for the step', () => {
+    const { draft } = reviewFromImport(roll(), NAMES);
+    const [, whip, , spread] = draft.steps.map((s) => s.key);
+    const typed = {
+      ...draft,
+      steps: draft.steps.map((s) =>
+        s.key === spread ? { ...s, inputStepKeys: [whip!], portions: { [whip!]: '⅓' } } : s,
+      ),
+    };
+    const next = confirmStep(typed, spread!, whip!, '½');
+    expect(next.steps[3]).toMatchObject({ inputStepKeys: [whip], portions: { [whip!]: '⅓' } });
+  });
+
+  it('shows a step suggestion only while its step is still an earlier one', () => {
+    const { draft, review } = reviewFromImport(roll(), NAMES);
+    const fold = draft.steps[2]!.key;
+    expect(openSuggestions(review.suggestions, draft, fold)).toHaveLength(1);
+    // The egg-mixture step removed, or moved after the fold: the suggestion names nothing it can use.
+    expect(
+      openSuggestions(review.suggestions, removeStep(draft, draft.steps[0]!.key), fold),
+    ).toEqual([]);
+    const moved = { ...draft, steps: moveItem(moveItem(draft.steps, 0, 1), 1, 1) };
+    expect(moved.steps.map((s) => s.key)).toEqual([1, 2, 0, 3].map((i) => draft.steps[i]!.key));
+    expect(openSuggestions(review.suggestions, moved, fold)).toEqual([]);
+  });
+
+  it('saves open step suggestions with progress by the steps’ places now', () => {
+    const { draft: initial, review } = reviewFromImport(roll(), NAMES);
+    // The cook removes the first step: whip is now step 0, the fold 1, the spread 2.
+    const current = removeStep(initial, initial.steps[0]!.key);
+    const result = progressDraft(review, initial, current, new Set(), review.suggestions);
+    if (!('draft' in result)) throw new Error(result.problem);
+    expect(result.draft.steps!.map((s) => s.suggested_inputs)).toEqual([
+      [],
+      [], // its step was removed
+      [
+        { lines: [0], steps: [], mention: 'cream', portion: '½', confidence: 'medium' },
+        {
+          lines: [],
+          steps: [0],
+          mention: 'half the whipped cream',
+          portion: '½',
+          confidence: 'medium',
+        },
+      ],
+    ]);
+    const back = reviewFromImport(result.draft, NAMES);
+    expect(back.review.suggestions[back.draft.steps[2]!.key]![1]).toMatchObject({
+      stepKeys: [back.draft.steps[0]!.key],
+    });
+  });
+
+  it('leaves out a suggestion naming a step the draft does not have, or no earlier one', () => {
+    const imported = roll();
+    imported.steps![2]!.suggested_inputs = [
+      { steps: [9], mention: 'the batter' },
+      { steps: [3], mention: 'the cream' },
+    ];
     const { draft, review } = reviewFromImport(imported, NAMES);
     expect(review.suggestions[draft.steps[2]!.key]).toBeUndefined();
   });
