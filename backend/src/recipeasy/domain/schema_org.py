@@ -857,7 +857,18 @@ def draft_line(text: str, group: str | None) -> dict[str, Any]:
         'text': kept,
         'status': parsed.status.value,
         'group_label': group,
-        **dict.fromkeys(('quantity_text', 'quantity', 'unit', 'item_size', 'name', 'ingredient_id', 'sub_recipe_id')),
+        **dict.fromkeys(
+            (
+                'quantity_text',
+                'quantity',
+                'unit',
+                'item_size',
+                'name',
+                'ingredient_id',
+                'sub_recipe_id',
+                'sub_recipe_variant_id',
+            )
+        ),
         'candidates': [],  # matched to the catalogue by the import, after extraction (#43)
         'new_ingredient_name': None,
         'recipe_offers': [],  # recipes the name may be, offered by model extraction (#45)

@@ -827,4 +827,49 @@ describe('saving progress (#220)', () => {
         'To save progress, fix or clear the yield, the servings: they are not numbers the draft can keep (never below zero, and whole for times, servings and complexity).',
     });
   });
+
+  it('marks a line low again when what the cook checked has since been deleted', () => {
+    // Saved with the ingredient checked; the server reads a deleted ingredient back as none.
+    const imported: Draft = {
+      lines: [
+        { text: '2 eggs', quantity_text: '2', quantity: 2, name: 'eggs', checked: ['ingredient'] },
+        { text: 'a pinch of mystery', status: 'unparsed', checked: ['quantity', 'ingredient'] },
+      ],
+    };
+    const { draft, review } = reviewFromImport(imported, NAMES);
+    const [eggs, mystery] = draft.lines.map((l) => l.key);
+    expect(review.marks).toEqual({
+      [`lines.${eggs}.item`]: 'low',
+      [`lines.${mystery}.item`]: 'low',
+    });
+  });
+
+  it('keeps the recipe variant a line links to', () => {
+    const imported: Draft = {
+      lines: [
+        {
+          text: '1 lime curd',
+          name: 'lime curd',
+          sub_recipe_id: 'r-curd',
+          sub_recipe_variant_id: 'v-lime',
+          checked: ['name', 'ingredient'],
+        },
+      ],
+    };
+    const titles = new Map([['r-curd', 'Test lemon curd']]);
+    const { draft: initial, review } = reviewFromImport(imported, NAMES, [], titles);
+    expect(initial.lines[0]?.item).toEqual({
+      kind: 'recipe',
+      id: 'r-curd',
+      name: 'Test lemon curd',
+      variantId: 'v-lime',
+    });
+    expect(review.marks).toEqual({});
+    const result = progressDraft(review, initial, initial, new Set(), review.suggestions);
+    if (!('draft' in result)) throw new Error(result.problem);
+    expect(result.draft.lines?.[0]).toMatchObject({
+      sub_recipe_id: 'r-curd',
+      sub_recipe_variant_id: 'v-lime',
+    });
+  });
 });
