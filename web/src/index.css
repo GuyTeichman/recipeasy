@@ -199,6 +199,20 @@ h1 {
   font-weight: 400;
 }
 
+/* Each yield on its own line once one is flagged: its flags sit under it (#258). */
+.yields.stacked .yield {
+  display: block;
+}
+
+.yields.stacked .yield + .yield {
+  margin-top: 0.25rem;
+}
+
+/* The recipe form's other yields: each row's inputs side by side where they fit. */
+.extra-yields .field-row {
+  align-items: flex-end;
+}
+
 .tags {
   display: flex;
   flex-wrap: wrap;

@@ -642,15 +642,17 @@ function Yields({
   extraYields: ExtraYieldView[];
 }) {
   if (extraYields.length === 0) return <>{yieldText}</>;
+  // A flag sits under its yield, so once one is flagged each yield takes its own line, read "or …".
+  const stacked = flags.length > 0 || extraYields.some((extra) => extra.flags.length > 0);
   return (
-    <span className="yields">
+    <span className={stacked ? 'yields stacked' : 'yields'}>
       <span className="yield">
         {yieldWithAside(yieldText, tinSize)}
         <Flags flags={flags} />
       </span>
       {extraYields.map((extra, index) => (
         <span key={index} className="yield">
-          {' · or '}
+          {stacked ? 'or ' : ' · or '}
           {yieldWithAside(extra.text, extra.note, extra.tin)}
           <Flags flags={extra.flags} />
         </span>
