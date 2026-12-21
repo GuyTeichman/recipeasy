@@ -146,3 +146,10 @@ def test_a_fixture_from_before_variant_photos_imports_every_variant_with_none(im
     view = get(client, f'/api/recipes/{BUTTERCREAM}/variants/{HAZELNUT}/view')
     assert (view['photo_url'], view['photo_is_base']) == (None, False)
     assert counts['photos'] == 2
+
+
+def test_a_fixture_from_before_aliases_imports_every_recipe_with_none_and_is_searched_by_title(imported):
+    # v1 (schema 14) predates #268: no recipe carries `aliases`, so each has none, and a search names no alias.
+    client, _, _ = imported
+    assert {tuple(r['aliases']) for r in get(client, '/api/recipes')} == {()}
+    assert all(hit['matched_alias'] is None for hit in get(client, '/api/search', q='butter'))

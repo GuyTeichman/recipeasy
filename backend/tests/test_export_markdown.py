@@ -484,3 +484,16 @@ def test_extra_yields_follow_what_it_makes():
         '- Makes: 2 layers\n- Or makes: 18 cupcakes (muffin tin)\n- Or makes: 1.2 l (to fill; loaf \\[tin\\])\n' in page
     )
     assert 'Tin: 8″ round' in page
+
+
+def test_a_recipes_file_names_its_aliases_under_its_title_and_a_variants_does_not():
+    # Invented: a vegan chocolate cake also known as Depression cake and *Wacky* cake (its stars escaped).
+    recipe = Recipe(
+        id='5d1c6a2e-7b3f-4e8a-9c0d-1e2f3a4b5c6d',
+        title='Vegan chocolate cake',
+        aliases=('Depression cake', '*Wacky* cake'),
+    )
+    page = recipe_markdown(RecipeFile(recipe), links={}, densities={})
+    assert page.startswith('# Vegan chocolate cake\n\nAlso known as: Depression cake, \\*Wacky\\* cake\n')
+    variant = recipe_markdown(RecipeFile(recipe, variant_name='Gluten-free'), links={}, densities={})
+    assert 'Also known as' not in variant

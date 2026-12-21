@@ -289,6 +289,9 @@ function ResultCard({ hit, guide }: { hit: SearchHitOut; guide?: DerivedTagGuide
           Variant of <Link to={`/recipes/${hit.recipe_id}`}>{hit.title}</Link>
         </p>
       )}
+      {hit.matched_alias !== null && (
+        <p className="muted result-alias">Also known as {hit.matched_alias}</p>
+      )}
       {hit.problem !== null && PROBLEMS[hit.problem] !== undefined && (
         <p className="field-note">{PROBLEMS[hit.problem]}</p>
       )}

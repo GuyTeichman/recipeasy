@@ -422,6 +422,7 @@ def _recipe(
                 ExtraYield(quantity=extra.quantity, unit=extra.unit, note=extra.note, tin=extra.tin)
                 for extra in doc.extra_yields
             ),
+            aliases=tuple(doc.aliases),
             servings_low=doc.servings_low,
             servings_high=doc.servings_high,
             measured_weight_g=doc.measured_weight_g,

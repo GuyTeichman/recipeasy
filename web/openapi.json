@@ -10728,6 +10728,16 @@
             "title": "Extra Yields",
             "description": "The same batch as the main yield, stated in other terms, in order: \"6 cups\", \"30 cupcakes\" (to frost), \"18 cupcakes\" (muffin tin). At most 5, and only beside a main yield. A line of another recipe may ask for an amount in any of them: one the main yield cannot be converted to is taken against the first extra yield that can"
           },
+          "aliases": {
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "type": "array",
+            "maxItems": 10,
+            "title": "Aliases",
+            "description": "Other names the recipe is known by, in order: \"Depression cake\", \"Wacky cake\". At most 10, each at most 200 characters. Searched like the title, and offered on import like it. Compared with case, spacing, punctuation and accents folded, no two recipes share one, and none is another recipe's title: a collision is a 422 on the alias (or, on a title that is another recipe's alias, on the title)"
+          },
           "work_time_s": {
             "anyOf": [
               {
@@ -10969,6 +10979,16 @@
             "title": "Extra Yields",
             "description": "The same batch as the main yield, stated in other terms, in order: \"6 cups\", \"30 cupcakes\" (to frost), \"18 cupcakes\" (muffin tin). At most 5, and only beside a main yield. A line of another recipe may ask for an amount in any of them: one the main yield cannot be converted to is taken against the first extra yield that can"
           },
+          "aliases": {
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "type": "array",
+            "maxItems": 10,
+            "title": "Aliases",
+            "description": "Other names the recipe is known by, in order: \"Depression cake\", \"Wacky cake\". At most 10, each at most 200 characters. Searched like the title, and offered on import like it. Compared with case, spacing, punctuation and accents folded, no two recipes share one, and none is another recipe's title: a collision is a 422 on the alias (or, on a title that is another recipe's alias, on the title)"
+          },
           "work_time_s": {
             "anyOf": [
               {
@@ -11199,6 +11219,14 @@
             "title": "Extra Yields",
             "description": "The same batch as the main yield, stated in other terms, in order: \"6 cups\", \"30 cupcakes\" (to frost), \"18 cupcakes\" (muffin tin). At most 5, and only beside a main yield. A line of another recipe may ask for an amount in any of them: one the main yield cannot be converted to is taken against the first extra yield that can"
           },
+          "aliases": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Aliases",
+            "description": "Other names the recipe is known by, in order: \"Depression cake\", \"Wacky cake\". At most 10, each at most 200 characters. Searched like the title, and offered on import like it. Compared with case, spacing, punctuation and accents folded, no two recipes share one, and none is another recipe's title: a collision is a 422 on the alias (or, on a title that is another recipe's alias, on the title)"
+          },
           "work_time_s": {
             "anyOf": [
               {
@@ -11387,6 +11415,7 @@
           "yield_unit",
           "yield_label",
           "extra_yields",
+          "aliases",
           "work_time_s",
           "total_time_s",
           "complexity",
@@ -11469,6 +11498,16 @@
             "maxItems": 5,
             "title": "Extra Yields",
             "description": "The same batch as the main yield, stated in other terms, in order: \"6 cups\", \"30 cupcakes\" (to frost), \"18 cupcakes\" (muffin tin). At most 5, and only beside a main yield. A line of another recipe may ask for an amount in any of them: one the main yield cannot be converted to is taken against the first extra yield that can. Left out, the stored ones are kept; [] removes them"
+          },
+          "aliases": {
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "type": "array",
+            "maxItems": 10,
+            "title": "Aliases",
+            "description": "Other names the recipe is known by, in order: \"Depression cake\", \"Wacky cake\". At most 10, each at most 200 characters. Searched like the title, and offered on import like it. Compared with case, spacing, punctuation and accents folded, no two recipes share one, and none is another recipe's title: a collision is a 422 on the alias (or, on a title that is another recipe's alias, on the title). Left out, the stored ones are kept; [] removes them"
           },
           "work_time_s": {
             "anyOf": [
@@ -11726,6 +11765,14 @@
             "title": "Extra Yields",
             "description": "The same batch as the main yield, stated in other terms, in order: \"6 cups\", \"30 cupcakes\" (to frost), \"18 cupcakes\" (muffin tin). At most 5, and only beside a main yield. A line of another recipe may ask for an amount in any of them: one the main yield cannot be converted to is taken against the first extra yield that can"
           },
+          "aliases": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Aliases",
+            "description": "Other names the recipe is known by, in order: \"Depression cake\", \"Wacky cake\". At most 10, each at most 200 characters. Searched like the title, and offered on import like it. Compared with case, spacing, punctuation and accents folded, no two recipes share one, and none is another recipe's title: a collision is a 422 on the alias (or, on a title that is another recipe's alias, on the title)"
+          },
           "work_time_s": {
             "anyOf": [
               {
@@ -11865,6 +11912,7 @@
           "yield_unit",
           "yield_label",
           "extra_yields",
+          "aliases",
           "work_time_s",
           "total_time_s",
           "complexity",
@@ -11892,6 +11940,14 @@
           "title": {
             "type": "string",
             "title": "Title"
+          },
+          "aliases": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Aliases",
+            "description": "Other names the recipe is known by, in order (#268); a variant's view has its base's"
           },
           "description": {
             "anyOf": [
@@ -12179,6 +12235,7 @@
         "required": [
           "id",
           "title",
+          "aliases",
           "description",
           "factor",
           "units",
@@ -12691,6 +12748,18 @@
               }
             ],
             "description": "Derived diet and allergen tags; null when hidden (a patch in its tree needs review, or a problem)"
+          },
+          "matched_alias": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Matched Alias",
+            "description": "The base recipe's alias (#268) the search found it by: the first holding a word of the query that its title and variant name do not; null when they hold every word, or with no query"
           }
         },
         "type": "object",
@@ -12704,7 +12773,8 @@
           "complexity",
           "problem",
           "tags",
-          "derived_tags"
+          "derived_tags",
+          "matched_alias"
         ],
         "title": "SearchHitOut",
         "description": "A base recipe (`variant_id` null) or one of its named variants that a search found."
@@ -15332,6 +15402,14 @@
             "type": "string",
             "title": "Title"
           },
+          "aliases": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Aliases",
+            "description": "Other names the recipe is known by, in order (#268); a variant's view has its base's"
+          },
           "description": {
             "anyOf": [
               {
@@ -15634,6 +15712,7 @@
         "required": [
           "id",
           "title",
+          "aliases",
           "description",
           "factor",
           "units",

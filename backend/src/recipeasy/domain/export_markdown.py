@@ -165,6 +165,8 @@ def recipe_markdown(
     """
     recipe = page.recipe
     out = [f'# {_inline(recipe.title)}' + (f': {_inline(page.variant_name)}' if page.variant_name else '')]
+    if page.variant_name is None and recipe.aliases:  # a recipe's other names (#268); a variant has its own name
+        out += ['', 'Also known as: ' + ', '.join(_inline(alias) for alias in recipe.aliases)]
     if page.base_file is not None:
         out += ['', f'A variant of [{_inline(recipe.title)}]({page.base_file}).']
     if page.stale:

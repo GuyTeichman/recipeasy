@@ -44,8 +44,9 @@ __all__ = [
     'stored_derived_tags',
 ]
 
-# 2: derived diet and allergen tags (#35); 3: full-text search text (#36); 4: contents_complete for exclusions (#132)
-BUILD_VERSION = 4
+# 2: derived diet and allergen tags (#35); 3: full-text search text (#36); 4: contents_complete for exclusions (#132);
+# 5: recipe aliases in the search text (#268)
+BUILD_VERSION = 5
 """The build of the resolved rows this code writes; a stored one that differs is rebuilt at start-up."""
 
 
@@ -126,7 +127,14 @@ def _build(conn: sqlite3.Connection) -> list[ResolvedRow]:
         found = readable[row['id']]
         if isinstance(found, UnreadableError):
             built.append(
-                problem_row(base.id, row['id'], title=base.title, variant_name=row['name'], problem='unreadable')
+                problem_row(
+                    base.id,
+                    row['id'],
+                    title=base.title,
+                    variant_name=row['name'],
+                    problem='unreadable',
+                    aliases=base.aliases,
+                )
             )
         else:
             built.append(_row(base, found, row['name'], library, kitniyot))
@@ -142,7 +150,14 @@ def _row(
     except (ScalingError, UnreadableError):
         # Too deep or too large to follow (saving allows it), or a line using a variant this version cannot read.
         variant_id = None if variant is None else variant.id
-        return problem_row(recipe.id, variant_id, title=recipe.title, variant_name=variant_name, problem='unresolvable')
+        return problem_row(
+            recipe.id,
+            variant_id,
+            title=recipe.title,
+            variant_name=variant_name,
+            problem='unresolvable',
+            aliases=recipe.aliases,
+        )
 
 
 def _insert(conn: sqlite3.Connection, row: ResolvedRow) -> None:

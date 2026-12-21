@@ -52,6 +52,10 @@ class SearchHitOut(BaseModel):
     derived_tags: DerivedTagsOut | None = Field(
         description='Derived diet and allergen tags; null when hidden (a patch in its tree needs review, or a problem)'
     )
+    matched_alias: str | None = Field(
+        description="The base recipe's alias (#268) the search found it by: the first holding a word of the query "
+        'that its title and variant name do not; null when they hold every word, or with no query'
+    )
 
     @classmethod
     def from_domain(cls, hit: repo.SearchHit) -> 'SearchHitOut':
@@ -67,6 +71,7 @@ class SearchHitOut(BaseModel):
             problem=hit.problem,
             tags=[TagOut(id=tag.id, name=tag.name, kind=tag.kind) for tag in hit.tags],
             derived_tags=DerivedTagsOut.from_domain(hit.derived),
+            matched_alias=hit.matched_alias,
         )
 
 

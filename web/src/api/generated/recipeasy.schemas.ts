@@ -2020,6 +2020,12 @@ export interface RecipeCreate {
    * @maxItems 5
    */
   extra_yields?: ExtraYieldIn[];
+  /**
+   * Other names the recipe is known by, in order: "Depression cake", "Wacky cake". At most 10, each at most 200 characters. Searched like the title, and offered on import like it. Compared with case, spacing, punctuation and accents folded, no two recipes share one, and none is another recipe's title: a collision is a 422 on the alias (or, on a title that is another recipe's alias, on the title)
+   * @maxItems 10
+   * @items.maxLength 200
+   */
+  aliases?: string[];
   work_time_s?: number | null;
   /** At least `work_time_s` */
   total_time_s?: number | null;
@@ -2070,6 +2076,12 @@ export interface RecipeIn {
    * @maxItems 5
    */
   extra_yields?: ExtraYieldIn[];
+  /**
+   * Other names the recipe is known by, in order: "Depression cake", "Wacky cake". At most 10, each at most 200 characters. Searched like the title, and offered on import like it. Compared with case, spacing, punctuation and accents folded, no two recipes share one, and none is another recipe's title: a collision is a 422 on the alias (or, on a title that is another recipe's alias, on the title)
+   * @maxItems 10
+   * @items.maxLength 200
+   */
+  aliases?: string[];
   work_time_s?: number | null;
   /** At least `work_time_s` */
   total_time_s?: number | null;
@@ -2180,6 +2192,8 @@ export interface RecipeOut {
   yield_label: string | null;
   /** The same batch as the main yield, stated in other terms, in order: "6 cups", "30 cupcakes" (to frost), "18 cupcakes" (muffin tin). At most 5, and only beside a main yield. A line of another recipe may ask for an amount in any of them: one the main yield cannot be converted to is taken against the first extra yield that can */
   extra_yields: ExtraYieldOut[];
+  /** Other names the recipe is known by, in order: "Depression cake", "Wacky cake". At most 10, each at most 200 characters. Searched like the title, and offered on import like it. Compared with case, spacing, punctuation and accents folded, no two recipes share one, and none is another recipe's title: a collision is a 422 on the alias (or, on a title that is another recipe's alias, on the title) */
+  aliases: string[];
   work_time_s: number | null;
   total_time_s: number | null;
   complexity: number | null;
@@ -2271,6 +2285,12 @@ export interface RecipeReplace {
    * @maxItems 5
    */
   extra_yields?: ExtraYieldIn[];
+  /**
+   * Other names the recipe is known by, in order: "Depression cake", "Wacky cake". At most 10, each at most 200 characters. Searched like the title, and offered on import like it. Compared with case, spacing, punctuation and accents folded, no two recipes share one, and none is another recipe's title: a collision is a 422 on the alias (or, on a title that is another recipe's alias, on the title). Left out, the stored ones are kept; [] removes them
+   * @maxItems 10
+   * @items.maxLength 200
+   */
+  aliases?: string[];
   work_time_s: number | null;
   total_time_s: number | null;
   complexity: number | null;
@@ -2315,6 +2335,8 @@ export interface RecipeSummaryOut {
   yield_label: string | null;
   /** The same batch as the main yield, stated in other terms, in order: "6 cups", "30 cupcakes" (to frost), "18 cupcakes" (muffin tin). At most 5, and only beside a main yield. A line of another recipe may ask for an amount in any of them: one the main yield cannot be converted to is taken against the first extra yield that can */
   extra_yields: ExtraYieldOut[];
+  /** Other names the recipe is known by, in order: "Depression cake", "Wacky cake". At most 10, each at most 200 characters. Searched like the title, and offered on import like it. Compared with case, spacing, punctuation and accents folded, no two recipes share one, and none is another recipe's title: a collision is a 422 on the alias (or, on a title that is another recipe's alias, on the title) */
+  aliases: string[];
   work_time_s: number | null;
   total_time_s: number | null;
   complexity: number | null;
@@ -2393,6 +2415,8 @@ export interface RecipeView {
   /** A lowercase uuid */
   id: string;
   title: string;
+  /** Other names the recipe is known by, in order (#268); a variant's view has its base's */
+  aliases: string[];
   description: string | null;
   factor: number;
   units: DisplayPreference;
@@ -2644,6 +2668,8 @@ export interface SearchHitOut {
   tags: TagOut[];
   /** Derived diet and allergen tags; null when hidden (a patch in its tree needs review, or a problem) */
   derived_tags: DerivedTagsOut | null;
+  /** The base recipe's alias (#268) the search found it by: the first holding a word of the query that its title and variant name do not; null when they hold every word, or with no query */
+  matched_alias: string | null;
 }
 
 export type UserOutRole = (typeof UserOutRole)[keyof typeof UserOutRole];
@@ -3119,6 +3145,8 @@ export interface VariantView {
   /** A lowercase uuid */
   id: string;
   title: string;
+  /** Other names the recipe is known by, in order (#268); a variant's view has its base's */
+  aliases: string[];
   description: string | null;
   factor: number;
   units: DisplayPreference;

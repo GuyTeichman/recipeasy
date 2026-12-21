@@ -11,7 +11,7 @@ tokenizer cuts them, and each word is quoted and given a `*` (a prefix match: "c
 "Chocolate"). Quotes, brackets, `-`, `NEAR(` and the like are not word characters, so they cannot
 form an operator or a syntax error. Every word must match (FTS5's implicit AND).
 
-Each row (built in `domain.resolved`) indexes five columns, weighted when ranking: its title and
+Each row (built in `domain.resolved`) indexes five columns, weighted when ranking: its title, aliases (#268) and
 variant name, its manual tags, its ingredients (through every sub-recipe: their titles, and each
 ingredient's name and aliases, so "hazelnut" finds a layer cake whose filling has hazelnuts), its
 description and notes, and its own steps. Steps, notes and tags of a sub-recipe stay with the sub-recipe's own row.
@@ -24,7 +24,7 @@ import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-__all__ = ['COLUMN_WEIGHTS', 'SearchText', 'joined', 'match_expression', 'normalise', 'terms']
+__all__ = ['COLUMN_WEIGHTS', 'SearchText', 'joined', 'match_expression', 'matched_alias', 'normalise', 'terms']
 
 COLUMN_WEIGHTS = (10.0, 5.0, 3.0, 1.0, 1.0)
 """bm25 weights of the indexed columns, in `SearchText`'s order: they tilt ranking towards the title."""
@@ -72,3 +72,19 @@ def match_expression(query: str) -> str | None:
 def joined(pieces: Iterable[str | None]) -> str:
     """The pieces given (blank ones left out), each normalised, one per line: one indexed column."""
     return '\n'.join(normalise(piece) for piece in pieces if piece)
+
+
+def matched_alias(query: str, names: Iterable[str | None], aliases: Iterable[str]) -> str | None:
+    """The first alias holding a word of `query` (as a prefix) that none of `names` (title, variant name) holds.
+
+    What a search result shows to say why it was found (#268): "wacky" finds Vegan chocolate cake by its alias
+    Wacky cake. None when the names hold every word, or no alias holds the others.
+    """
+    wanted = terms(query)
+    named = [word for name in names if name for word in terms(name)]
+    missing = [term for term in wanted if not any(word.startswith(term) for word in named)]
+    for alias in aliases:
+        held = terms(alias)
+        if any(word.startswith(term) for term in missing for word in held):
+            return alias
+    return None

@@ -106,6 +106,7 @@ def test_recipe_with_step_inputs_groups_optional_and_free_text_unit(client):
     lines = {line['id']: line for line in recipe['lines']}
     steps = recipe['steps']
 
+    assert recipe['aliases'] == ['Lemon drizzle cake']  # another name (#268)
     assert {line['group_label'] for line in recipe['lines']} == {'Cake', 'Drizzle'}
     # 3 medium eggs: counted, sized, in an EU recipe; 3 × 51 g (the seeded EU medium-egg weight) = 153 g.
     assert recipe['region'] == 'eu'

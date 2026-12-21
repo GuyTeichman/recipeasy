@@ -10,7 +10,7 @@ from typing import Literal
 
 from recipeasy.domain.catalogue import REGIONS, Ingredient, Region, Tag
 from recipeasy.domain.errors import InvalidFieldError
-from recipeasy.domain.names import name_key
+from recipeasy.domain.names import fold, name_key
 from recipeasy.domain.ranges import (
     QuantityTextError,
     quantity_from_text,
@@ -22,6 +22,8 @@ from recipeasy.domain.ranges import (
 from recipeasy.domain.units import Dimension, Quantity, UnitError, UnknownUnitError, convert, get_unit, normalise
 
 __all__ = [
+    'MAX_ALIASES',
+    'MAX_ALIAS_LENGTH',
     'MAX_EXTRA_YIELDS',
     'MAX_EXTRA_YIELD_TEXT',
     'same_measure',
@@ -45,6 +47,7 @@ __all__ = [
     'validate_line',
     'validate_recipe',
     'quantity_given_by_text',
+    'recipe_name_key',
 ]
 
 MULTIPLE_UNIT = 'x'
@@ -62,6 +65,22 @@ MAX_EXTRA_YIELDS = 5
 
 MAX_EXTRA_YIELD_TEXT = 200
 """The longest unit, note or tin an extra yield may have: a few words, like the yield they stand beside."""
+
+MAX_ALIASES = 10
+"""How many other names a recipe may be known by (#268)."""
+
+MAX_ALIAS_LENGTH = 200
+"""The longest alias: a dish's name, a few words."""
+
+
+def recipe_name_key(name: str) -> str:
+    """How a recipe's title and aliases are compared (#268): as offers fold them (case, spacing, punctuation, accents).
+
+    Plurals are not folded: "Wacky cakes" may name another recipe than "Wacky cake" does. Empty when the name has
+    no letter or digit.
+    """
+    return fold(name)
+
 
 ItemSize = Literal['each', 's', 'm', 'l', 'xl']
 """Size of a counted item; the ingredient has a weight per size, and a missing one is unknown."""
@@ -195,6 +214,10 @@ class Recipe:
     # The same batch in other terms, in the cook's order (#257). The main yield (with the tin size) comes first
     # wherever a yield is chosen: an amount of the recipe, a target to scale to.
     extra_yields: tuple[ExtraYield, ...] = ()
+    # Other names the recipe is known by, in the cook's order (#268): "Wacky cake" for a vegan chocolate cake.
+    # Searched and offered on import like the title; no two recipes share one (`recipe_name_key`), and none is
+    # another recipe's title. Recipes only: a variant has its own name.
+    aliases: tuple[str, ...] = ()
     lines: tuple[IngredientLine, ...] = ()
     steps: tuple[Step, ...] = ()
     # The tin or pan the recipe is written for, as free text ("23 cm round"). Its size does not
@@ -392,6 +415,7 @@ def validate_recipe(recipe: Recipe) -> None:
     if recipe.yield_quantity is not None and recipe.yield_label is not None:
         raise InvalidFieldError(('yield_label',), 'a yield is a quantity and unit or a label, not both')
     _validate_extra_yields(recipe)
+    _validate_aliases(recipe)
     _validate_servings_and_weight(recipe)
     if recipe.work_time_s is not None and recipe.total_time_s is not None and recipe.total_time_s < recipe.work_time_s:
         raise InvalidFieldError(('total_time_s',), 'total time must not be shorter than work time')
@@ -404,6 +428,24 @@ def validate_recipe(recipe: Recipe) -> None:
             raise InvalidFieldError(('tags', index, 'name'), 'tag name must not be blank')
         if key in seen:
             raise InvalidFieldError(('tags', index, 'name'), f'tag {tag.name!r} is listed twice')
+        seen.add(key)
+
+
+def _validate_aliases(recipe: Recipe) -> None:
+    """At most MAX_ALIASES, each with a letter or digit, at most MAX_ALIAS_LENGTH, none twice and none the title."""
+    if len(recipe.aliases) > MAX_ALIASES:
+        raise InvalidFieldError(('aliases',), f'a recipe has at most {MAX_ALIASES} other names')
+    seen = {recipe_name_key(recipe.title)}
+    for index, alias in enumerate(recipe.aliases):
+        loc = ('aliases', index)
+        key = recipe_name_key(alias)
+        if not key:
+            raise InvalidFieldError(loc, 'another name needs a letter or a digit')
+        if len(alias) > MAX_ALIAS_LENGTH:
+            raise InvalidFieldError(loc, f'another name is at most {MAX_ALIAS_LENGTH} characters')
+        if key in seen:
+            same = 'the title' if key == recipe_name_key(recipe.title) else 'another name above it'
+            raise InvalidFieldError(loc, f'{alias!r} is the same name as {same}')
         seen.add(key)
 
 

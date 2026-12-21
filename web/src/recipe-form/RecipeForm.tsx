@@ -9,6 +9,7 @@ import {
 import { REGION_LABELS } from '../recipe/format';
 import {
   chooseRegion,
+  emptyAlias,
   emptyExtraYield,
   emptyLine,
   emptyStep,
@@ -37,7 +38,9 @@ import {
 import { type Catalogue, IngredientPicker } from './IngredientPicker';
 import { UnitPicker } from './UnitPicker';
 import { findUnit, isMultiple } from './units';
+import { AliasField } from './AliasField';
 import { AmountNote, type ReadQuantity } from './AmountNote';
+import type { TakenNames } from './names';
 
 export interface RecipeFormProps {
   /** The draft to start from: blank, a stored recipe, or an import to review. */
@@ -112,6 +115,11 @@ export interface RecipeFormProps {
   unchecked?: boolean;
   /** Errors to show from the start: the server's refusal of an uploaded draft. */
   initialErrors?: FieldErrors;
+  /**
+   * The names other recipes have (#268), so an other name or a title one of them has is refused
+   * as it is typed, not only when the server refuses the save. Omitted, only the server checks.
+   */
+  takenNames?: TakenNames;
 }
 
 /** A note on an input: words that describe it, and a control to act on the note. */
@@ -165,6 +173,7 @@ const TOP_FIELDS = new Set([
   'yield_unit',
   'yield_label',
   'extra_yields',
+  'aliases',
   'work_time_s',
   'total_time_s',
   'complexity',
@@ -218,6 +227,7 @@ export function RecipeForm({
   validate,
   unchecked = false,
   initialErrors,
+  takenNames,
 }: RecipeFormProps) {
   const [draft, setDraft] = useState(initial);
   const [errors, setErrors] = useState<FieldErrors>(() => initialErrors ?? {});
@@ -425,7 +435,7 @@ export function RecipeForm({
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     // The form's own message wins on an input both check.
-    const found = unchecked ? {} : { ...validate?.(draft), ...validateDraft(draft) };
+    const found = unchecked ? {} : { ...validate?.(draft), ...validateDraft(draft, takenNames) };
     setErrors(found);
     if (Object.keys(found).length > 0) {
       focusTarget.current = 'first-error';
@@ -499,6 +509,7 @@ export function RecipeForm({
     if (TOP_FIELDS.has(path)) return false;
     const [section, key] = path.split('.');
     if (section === 'extra_yields') return !draft.extraYields?.some((extra) => extra.key === key);
+    if (section === 'aliases') return !draft.aliases?.some((alias) => alias.key === key);
     const items =
       section === 'lines' || section === 'steps' || section === 'tags' ? draft[section] : null;
     return !items?.some((item) => item.key === key);
@@ -534,6 +545,25 @@ export function RecipeForm({
         <h2 id="details-heading">Details</h2>
         {sectionNotes.details}
         {text('title', 'title', 'Title', { required: true, className: 'title-input' })}
+        {draft.aliases !== undefined && !readOnlyFields?.has('aliases') && (
+          <AliasField
+            aliases={draft.aliases}
+            title={draft.title}
+            taken={takenNames}
+            errors={errors}
+            onAdd={(name) =>
+              update({ ...draft, aliases: [...(draft.aliases ?? []), emptyAlias(name)] }, 'aliases')
+            }
+            onRemove={(key) => {
+              update(
+                { ...draft, aliases: (draft.aliases ?? []).filter((alias) => alias.key !== key) },
+                `aliases.${key}`,
+                'aliases',
+              );
+              focusTarget.current = 'f-aliases-new';
+            }}
+          />
+        )}
         <div className="field">
           <label htmlFor={inputId('description')}>Description</label>
           <textarea

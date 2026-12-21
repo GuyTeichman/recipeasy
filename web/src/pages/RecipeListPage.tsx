@@ -48,6 +48,9 @@ function RecipeCard({ recipe }: { recipe: RecipeSummaryOut }) {
       <RecipeThumbnail url={recipe.photo_url} />
       <span className="recipe-card-body">
         <span className="recipe-card-title">{recipe.title}</span>
+        {recipe.aliases.length > 0 && (
+          <span className="muted">Also known as {recipe.aliases.join(', ')}</span>
+        )}
         {times.length > 0 && <span className="muted">{times.join(' · ')}</span>}
       </span>
     </Link>

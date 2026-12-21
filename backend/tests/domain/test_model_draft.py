@@ -788,3 +788,43 @@ def test_the_model_is_asked_for_the_earlier_steps_each_step_uses():
     assert schema['additionalProperties'] is False
     assert set(schema['required']) == set(schema['properties']) == {'step', 'uses', 'words', 'fraction'}
     assert '"step_uses"' in model_draft.USER_INSTRUCTION
+
+
+# ---- offers by a saved recipe's aliases (#268) ----
+
+
+def test_a_line_naming_a_saved_recipes_alias_is_offered_that_recipe():
+    [buttermilk] = _ids(1)
+    recipes = [RecipeName('Chocolate Buttermilk Cake', recipe_id=buttermilk, aliases=('Chocolate Cake',))]
+    assert _offered('1 Recipe Chocolate Cake', recipes) == [{'recipe_id': buttermilk, 'import_id': None}]
+    # Folded as a title is: plural last word, case and punctuation.
+    assert _offered('2 chocolate-cakes', recipes) == [{'recipe_id': buttermilk, 'import_id': None}]
+    # And in the loose tier: a leading "the" and a trailing "recipe" are dropped on both sides.
+    assert _offered('1 the Chocolate Cake Recipe', recipes) == [{'recipe_id': buttermilk, 'import_id': None}]
+
+
+def test_exact_titles_rank_before_exact_aliases_and_both_before_loose_matches():
+    [by_alias, by_title, loosely, unrelated] = _ids(4)
+    recipes = [
+        # Listed first, but only its alias is the line's name: it comes second.
+        RecipeName('Devil cake', recipe_id=by_alias, aliases=('Wacky cake',)),
+        RecipeName('Wacky cake', recipe_id=by_title),
+        # Only loosely: its alias is "The wacky cake recipe", which folds to the line's name once "the" and
+        # "recipe" are dropped; its title matches nothing.
+        RecipeName('Depression cake', recipe_id=loosely, aliases=('The wacky cake recipe',)),
+        RecipeName('Wacky cookies', recipe_id=unrelated, aliases=('Crazy cake',)),
+    ]
+    assert _offered('1 wacky cake', recipes) == [
+        {'recipe_id': by_title, 'import_id': None},
+        {'recipe_id': by_alias, 'import_id': None},
+        {'recipe_id': loosely, 'import_id': None},
+    ]
+
+
+def test_a_recipe_matching_by_title_and_alias_is_offered_once_and_offers_stay_at_five():
+    ids = _ids(7)
+    recipes = [RecipeName(f'Sponge {n}', recipe_id=ids[n], aliases=('Plain sponge',)) for n in range(6)]
+    recipes.append(RecipeName('Plain sponge', recipe_id=ids[6], aliases=('plain sponges',)))
+    offers = _offered('1 plain sponge', recipes)
+    # The title match first, then the first four alias matches in the order given: five in all, each once.
+    assert offers == [{'recipe_id': ids[n], 'import_id': None} for n in (6, 0, 1, 2, 3)]

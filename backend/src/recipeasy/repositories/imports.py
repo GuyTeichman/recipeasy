@@ -264,20 +264,23 @@ def record_model_outcome(conn: sqlite3.Connection, job_id: str, outcome: str) ->
     )
 
 
-def recipe_titles(conn: sqlite3.Connection) -> list[tuple[str, str]]:
-    """Every recipe's (id, title), for offering recipes a draft's lines may name (#45)."""
-    return [(row[0], row[1]) for row in conn.execute('SELECT id, title FROM recipe ORDER BY title, id')]
+def saved_recipe_names(conn: sqlite3.Connection) -> list[RecipeName]:
+    """Every saved recipe's names, its title and aliases (#268), for offering recipes a draft's lines may name (#45)."""
+    rows = conn.execute('SELECT id, title FROM recipe ORDER BY title, id').fetchall()
+    aliases = recipes_repo.aliases_of(conn, [row['id'] for row in rows])
+    return [RecipeName(row['title'], recipe_id=row['id'], aliases=aliases.get(row['id'], ())) for row in rows]
 
 
 def offerable_recipes(conn: sqlite3.Connection, *, besides: str) -> list[RecipeName]:
-    """What a draft's lines may be offered as sub-recipes: every saved recipe, then every other import in review whose
-    draft has a title (oldest first), never the job `besides` itself. Two queries, read once per request.
+    """What a draft's lines may be offered as sub-recipes: every saved recipe (by its title and aliases, #268), then
+    every other import in review whose draft has a title (oldest first), never the job `besides` itself. Three
+    queries, read once per request.
 
     A job once saved is no longer in review, and its recipe is among the saved ones, so an offer of it turns into
     the recipe; a job discarded is gone.
     """
     with db.read_snapshot(conn):
-        saved = [RecipeName(title, recipe_id=recipe_id) for recipe_id, title in recipe_titles(conn)]
+        saved = saved_recipe_names(conn)
         rows = conn.execute(
             "SELECT id, json_extract(draft, '$.title') AS title FROM import_job "
             "WHERE status = 'review' AND draft_version = ? AND id != ? ORDER BY created_at, rowid",

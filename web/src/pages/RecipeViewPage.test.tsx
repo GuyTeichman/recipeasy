@@ -46,6 +46,7 @@ function biscuits(): RecipeView {
     yield_unit: 'biscuits',
     yield_label: null,
     extra_yields: [],
+    aliases: [],
     yield_text: '24 biscuits',
     work_time_s: 1200,
     total_time_s: 2700,
@@ -154,6 +155,21 @@ beforeEach(() => {
 });
 
 describe('recipe view', () => {
+  it('shows the other names a recipe is known by under its title (#268)', async () => {
+    stubView(() => ({ ...biscuits(), aliases: ['Shortbread rounds', 'Petticoat tails'] }));
+    renderApp('/recipes/r1');
+    expect(
+      await screen.findByText('Also known as: Shortbread rounds, Petticoat tails'),
+    ).toBeVisible();
+  });
+
+  it('shows no line for a recipe with no other names', async () => {
+    stubView();
+    renderApp('/recipes/r1');
+    await screen.findByRole('link', { name: 'Edit' });
+    expect(screen.queryByText(/Also known as/)).not.toBeInTheDocument();
+  });
+
   it('links to the editor', async () => {
     stubView();
     renderApp('/recipes/r1');

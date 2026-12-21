@@ -20,6 +20,7 @@ import {
   type RecipeDraft,
 } from './draft';
 import { UNITS } from '../test/units';
+import { takenNames } from './names';
 
 function line(id: string, name: string, overrides: Partial<LineOut> = {}): LineOut {
   return {
@@ -68,6 +69,7 @@ function shortbread(): RecipeOut {
     yield_unit: 'fingers',
     yield_label: null,
     extra_yields: [],
+    aliases: [],
     work_time_s: 900,
     total_time_s: 3600,
     complexity: 2,
@@ -825,5 +827,91 @@ describe('extra yields (#257)', () => {
       draft,
     );
     expect(errors).toEqual({ [`extra_yields.${second.key}.unit`]: 'Unit must not be blank.' });
+  });
+});
+
+describe('other names (#268)', () => {
+  const cake = (): RecipeOut => ({
+    ...shortbread(),
+    title: 'Vegan chocolate cake',
+    aliases: ['Depression cake', 'Wacky cake'],
+  });
+  const taken = takenNames([
+    { id: 'other', title: 'Swiss meringue buttercream', aliases: ['SMBC'] },
+  ]);
+
+  it('reads them in order and sends them back trimmed', () => {
+    const draft = draftFromRecipe(cake());
+    expect(draft.aliases?.map((alias) => alias.name)).toEqual(['Depression cake', 'Wacky cake']);
+    const [first, second] = draft.aliases!;
+    expect(
+      toRequest({ ...draft, aliases: [second!, { ...first!, name: '  Crazy cake ' }] }).aliases,
+    ).toEqual(['Wacky cake', 'Crazy cake']);
+  });
+
+  it('leaves them out of a draft kept from before them, so saving it keeps the stored ones', () => {
+    const { aliases: _, ...old } = draftFromRecipe(cake());
+    expect('aliases' in toRequest(old as RecipeDraft)).toBe(false);
+    expect(toRequest(draftFromRecipe(shortbread())).aliases).toEqual([]);
+  });
+
+  it('checks each against the title, the ones before it and the names other recipes have', () => {
+    const draft = draftFromRecipe(cake());
+    const [first, second] = draft.aliases!;
+    const errors = validateDraft(
+      {
+        ...draft,
+        aliases: [
+          first!,
+          { ...second!, name: 'depression-CAKE' },
+          { key: 'a3', name: 'Vegan Chocolate Cake' },
+          { key: 'a4', name: 'smbc' },
+          { key: 'a5', name: 'Swiss meringue buttercream' },
+          { key: 'a6', name: ' ?! ' },
+          { key: 'a7', name: 'x'.repeat(201) },
+        ],
+      },
+      taken,
+    );
+    expect(errors).toEqual({
+      [`aliases.${second!.key}`]: 'That name is listed already.',
+      'aliases.a3': 'That is the title already.',
+      'aliases.a4': 'Already another name of “Swiss meringue buttercream”.',
+      'aliases.a5': 'Already the title of “Swiss meringue buttercream”.',
+      'aliases.a6': 'Type a name with a letter or a digit, or remove it.',
+      'aliases.a7': 'Keep it to 200 characters or fewer.',
+    });
+  });
+
+  it("refuses a title that is another recipe's other name, never one that is only its title", () => {
+    const draft = { ...draftFromRecipe(cake()), title: 'S.M.B.C' };
+    expect(validateDraft({ ...draft, title: 'SMBC' }, taken).title).toBe(
+      'Already another name of “Swiss meringue buttercream”: pick another title.',
+    );
+    // Titles may repeat, as they always could.
+    expect(validateDraft({ ...draft, title: 'Swiss meringue buttercream' }, taken).title).toBe(
+      undefined,
+    );
+  });
+
+  it('places a server error on the name it names, or on the list', () => {
+    const draft = draftFromRecipe(cake());
+    const second = draft.aliases![1]!;
+    expect(
+      mapServerErrors(
+        [
+          {
+            loc: ['body', 'aliases', 1],
+            msg: "'Wacky cake' is the title of 'Crazy cake'",
+            type: 'x',
+          },
+          { loc: ['body', 'aliases'], msg: 'a recipe has at most 10 other names', type: 'x' },
+        ],
+        draft,
+      ),
+    ).toEqual({
+      [`aliases.${second.key}`]: "'Wacky cake' is the title of 'Crazy cake'.",
+      aliases: 'A recipe has at most 10 other names.',
+    });
   });
 });

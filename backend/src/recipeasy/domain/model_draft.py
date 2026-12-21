@@ -742,11 +742,15 @@ def _step(text: str, unsure: bool) -> dict[str, Any]:
 
 @dataclass(frozen=True)
 class RecipeName:
-    """A recipe a line could name: a saved one (`recipe_id`) or another import still in review (`import_id`)."""
+    """A recipe a line could name: a saved one (`recipe_id`) or another import still in review (`import_id`).
+
+    `aliases` are a saved recipe's other names (#268), offered by as its title is, a tier below it.
+    """
 
     title: str
     recipe_id: str | None = None
     import_id: str | None = None
+    aliases: tuple[str, ...] = ()
 
 
 def offer_recipes(draft: dict[str, Any], recipes: list[RecipeName]) -> dict[str, Any]:
@@ -755,23 +759,30 @@ def offer_recipes(draft: dict[str, Any], recipes: list[RecipeName]) -> dict[str,
     Names are compared as ingredient matching folds them (case, punctuation, accents, the last word's plural), so
     "2 vanilla sponges" offers Vanilla sponge. Past those exact matches, a little looser (`_loose_forms`): a
     possessive folded ("German's" as "German" or "Germans"), a leading "the", "a", "recipe" or "batch" left in the
-    name ignored, and a trailing "recipe" ("Swiss Buttercream Recipe") too. Exact matches come first, each tier in
-    the order `recipes` gives. Only ever an offer: the cook picks (rule 7). Every line's offers are replaced: a line
-    already linked, or with no name, is offered none.
+    name ignored, and a trailing "recipe" ("Swiss Buttercream Recipe") too. A saved recipe's aliases (#268) are
+    names it is offered by too: exact title matches come first, then exact alias matches, then loose matches of
+    either, each tier in the order `recipes` gives, a recipe offered once. Only ever an offer: the cook picks
+    (rule 7). Every line's offers are replaced: a line already linked, or with no name, is offered none.
     """
     exact: dict[str, set[int]] = {}  # each form, to the positions in `recipes` of the titles it is a form of
-    loose: dict[str, set[int]] = {}
+    alias: dict[str, set[int]] = {}  # the same, of the aliases
+    loose: dict[str, set[int]] = {}  # the loose forms of titles and aliases alike
     for at, recipe in enumerate(recipes):
         for form in _forms(recipe.title):
             exact.setdefault(form, set()).add(at)
-        for form in _loose_forms(recipe.title):
-            loose.setdefault(form, set()).add(at)
+        for name in recipe.aliases:
+            for form in _forms(name):
+                alias.setdefault(form, set()).add(at)
+        for name in (recipe.title, *recipe.aliases):
+            for form in _loose_forms(name):
+                loose.setdefault(form, set()).add(at)
     for line in draft['lines']:
         if line['sub_recipe_id'] is not None or not line['name']:
             line['recipe_offers'] = []  # nothing to offer; an offer kept from before may name what is gone
             continue
         found: list[int] = []
-        for index, forms in ((exact, _forms(line['name'])), (loose, _loose_forms(line['name']))):
+        forms_of_name = _forms(line['name'])
+        for index, forms in ((exact, forms_of_name), (alias, forms_of_name), (loose, _loose_forms(line['name']))):
             tier = set().union(*(index.get(form, set()) for form in forms))
             found += sorted(tier.difference(found))
         line['recipe_offers'] = [

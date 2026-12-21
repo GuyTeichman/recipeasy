@@ -25,7 +25,6 @@ new ingredient would get, for the cook to accept or change; nothing is ever crea
 Pure: the catalogue comes in as entries, and nothing here touches the database.
 """
 
-import unicodedata
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -34,7 +33,7 @@ from typing import Any
 from recipeasy.domain.draft import MAX_CANDIDATES, MAX_NAME
 from recipeasy.domain.inflection import hebrew_singulars, singulars
 from recipeasy.domain.ingredient_parser import Confidence
-from recipeasy.domain.names import name_key
+from recipeasy.domain.names import fold, name_key
 
 MIN_SCORE = 0.4
 
@@ -50,9 +49,6 @@ PREPARATION_WORDS = frozenset(
 QUALITY_WORDS = frozenset('ripe large small jumbo'.split())
 HARMLESS_MODIFIERS = PREPARATION_WORDS | QUALITY_WORDS
 
-# Removed rather than read as a space, so "confectioners' sugar" is "confectioners sugar". Hebrew's geresh and
-# gershayim are its apostrophe and quotation mark.
-_APOSTROPHES = frozenset('\'’ʼ׳״"')
 _LEVELS = (Confidence.HIGH, Confidence.MEDIUM, Confidence.LOW)
 
 
@@ -90,21 +86,6 @@ class IngredientMatch:
 
 
 _NOTHING = IngredientMatch(None, Confidence.LOW, (), None)
-
-
-def fold(name: str, *, marks: bool = False) -> str:
-    """A name as spelling-insensitive matching compares it: name key, punctuation as spaces, marks dropped.
-
-    With `marks`, accents and other marks are kept (composed again), so only case, spacing and punctuation fold.
-    """
-    out = []
-    for ch in unicodedata.normalize('NFKD', name_key(name)):
-        kind = unicodedata.category(ch)[0]
-        if kind in 'LN' or (kind == 'M' and marks):
-            out.append(ch)
-        elif kind != 'M' and ch not in _APOSTROPHES:
-            out.append(' ')
-    return unicodedata.normalize('NFC', ' '.join(''.join(out).split()))
 
 
 def name_forms(folded: str) -> set[str]:

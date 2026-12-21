@@ -35,7 +35,8 @@ from recipeasy.domain.catalogue import Tag
 from recipeasy.domain.derived_tags import TAG_KEYS, DerivedTags
 from recipeasy.domain.errors import InvalidFieldError
 from recipeasy.domain.resolved import Problem
-from recipeasy.domain.search import COLUMN_WEIGHTS, match_expression, normalise
+from recipeasy.domain.search import COLUMN_WEIGHTS, match_expression, matched_alias, normalise
+from recipeasy.repositories.recipes import aliases_of
 from recipeasy.repositories.resolved import stored_derived_tags
 
 __all__ = ['Filters', 'SearchHit', 'rebuild_index', 'search']
@@ -55,6 +56,7 @@ class SearchHit:
     problem: Problem | None
     tags: tuple[Tag, ...]  # its final manual tags, by name key
     derived: DerivedTags | None  # None when hidden: never the base's
+    matched_alias: str | None = None  # the base's alias it was found by, when its names do not hold a word (#268)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -159,6 +161,7 @@ def search(conn: sqlite3.Connection, query: str, filters: Filters = Filters()) -
             (ids,),
         ):
             derived_rows.setdefault(found['resolved_id'], []).append(found)
+        aliases = aliases_of(conn, {row['recipe_id'] for row in rows}) if expression is not None else {}
     # bm25 is lower for a better match; ties (and an unranked listing) fall back to the title order.
     rows.sort(
         key=lambda row: (
@@ -185,6 +188,7 @@ def search(conn: sqlite3.Connection, query: str, filters: Filters = Filters()) -
             derived=None
             if row['kosher_label'] is None
             else stored_derived_tags(row['kosher_label'], derived_rows.get(row['id'], ())),
+            matched_alias=matched_alias(query, (row['title'], row['variant_name']), aliases.get(row['recipe_id'], ())),
         )
         for row in rows
     ]

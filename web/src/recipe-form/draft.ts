@@ -12,6 +12,7 @@ import type {
   UnitOut,
   ValidationError,
 } from '../api/generated/recipeasy.schemas';
+import { recipeNameKey, type TakenNames } from './names';
 import { findUnit } from './units';
 
 /** What an ingredient line uses: a catalogue ingredient or another recipe (a sub-recipe). */
@@ -82,6 +83,16 @@ export interface ExtraYieldDraft {
 /** How many extra yields a recipe may have, as the backend allows (MAX_EXTRA_YIELDS). */
 export const MAX_EXTRA_YIELDS = 5;
 
+/** One other name the recipe is known by (#268), as typed. `key` names it inside the form. */
+export interface AliasDraft {
+  key: string;
+  name: string;
+}
+
+/** How many other names a recipe may have, and how long each, as the backend allows. */
+export const MAX_ALIASES = 10;
+export const MAX_ALIAS_LENGTH = 200;
+
 export interface TagDraft {
   key: string;
   name: string;
@@ -100,6 +111,11 @@ export interface RecipeDraft {
    * yields (#257): such a draft knows nothing of them, so saving it leaves the stored ones alone.
    */
   extraYields?: ExtraYieldDraft[];
+  /**
+   * Other names it is known by, in order (#268). Undefined in a draft kept on the device from
+   * before aliases: saving it leaves the stored ones alone.
+   */
+  aliases?: AliasDraft[];
   /** Minutes, as typed. */
   workTime: string;
   totalTime: string;
@@ -152,6 +168,7 @@ export function reserveKeys(draft: RecipeDraft): void {
     ...draft.steps,
     ...draft.tags,
     ...(draft.extraYields ?? []),
+    ...(draft.aliases ?? []),
   ]) {
     const n = /^new-(\d+)$/.exec(item.key)?.[1];
     if (n !== undefined) counter = Math.max(counter, Number(n));
@@ -199,6 +216,10 @@ export function emptyExtraYield(): ExtraYieldDraft {
   return { key: newKey(), quantity: '', unit: '', note: '', tin: '' };
 }
 
+export function emptyAlias(name = ''): AliasDraft {
+  return { key: newKey(), name };
+}
+
 export function emptyTag(): TagDraft {
   return { key: newKey(), name: '', kind: 'type' };
 }
@@ -212,6 +233,7 @@ export function emptyDraft(): RecipeDraft {
     yieldUnit: '',
     yieldLabel: '',
     extraYields: [],
+    aliases: [],
     workTime: '',
     totalTime: '',
     complexity: '',
@@ -254,6 +276,7 @@ export function draftFromRecipe(
       note: text(extra.note),
       tin: text(extra.tin),
     })),
+    aliases: recipe.aliases.map((name) => ({ key: newKey(), name })),
     workTime: minutes(recipe.work_time_s),
     totalTime: minutes(recipe.total_time_s),
     complexity: number(recipe.complexity),
@@ -426,9 +449,48 @@ const toSeconds = (value: string) => {
 };
 
 /** Problems the browser can find before sending: required fields, numbers, step order. */
-export function validateDraft(draft: RecipeDraft): FieldErrors {
+/**
+ * Why `name` cannot be one of the draft's other names (#268), or null if it can: no letter or digit,
+ * too long, the title, one of `others` (the draft's other aliases), or a name another recipe has
+ * (`taken`). Compared as the server compares them (`recipeNameKey`); the server has the last word.
+ */
+export function aliasProblem(
+  name: string,
+  title: string,
+  others: readonly string[],
+  taken?: TakenNames,
+): string | null {
+  const key = recipeNameKey(name);
+  if (key === '') return 'Type a name with a letter or a digit, or remove it.';
+  if (name.trim().length > MAX_ALIAS_LENGTH)
+    return `Keep it to ${MAX_ALIAS_LENGTH} characters or fewer.`;
+  if (key === recipeNameKey(title)) return 'That is the title already.';
+  if (others.some((other) => recipeNameKey(other) === key)) return 'That name is listed already.';
+  const owner = taken?.aliases.get(key);
+  if (owner !== undefined) return `Already another name of “${owner}”.`;
+  const titled = taken?.titles.get(key);
+  if (titled !== undefined) return `Already the title of “${titled}”.`;
+  return null;
+}
+
+/**
+ * The form's own checks before saving. `taken` names other recipes' titles and aliases, so a name
+ * another recipe has is caught here as well as by the server.
+ */
+export function validateDraft(draft: RecipeDraft, taken?: TakenNames): FieldErrors {
   const errors: FieldErrors = {};
   if (blank(draft.title)) errors.title = 'Give the recipe a title.';
+  const titleOwner = taken?.aliases.get(recipeNameKey(draft.title));
+  if (titleOwner !== undefined)
+    errors.title = `Already another name of “${titleOwner}”: pick another title.`;
+  const aliases = draft.aliases ?? [];
+  aliases.forEach((alias, index) => {
+    const earlier = aliases.slice(0, index).map((other) => other.name);
+    const problem = aliasProblem(alias.name, draft.title, earlier, taken);
+    if (problem !== null) errors[`aliases.${alias.key}`] = problem;
+  });
+  if (aliases.length > MAX_ALIASES)
+    errors.aliases = `A recipe has at most ${MAX_ALIASES} other names.`;
 
   const yieldQuantity = parseNumber(draft.yieldQuantity);
   if (yieldQuantity !== null && !(yieldQuantity > 0)) {
@@ -589,6 +651,10 @@ export function toRequest(draft: RecipeDraft): RecipeReplace {
         tin: orNull(extra.tin),
       })),
     }),
+    // Likewise left out by a draft from before aliases (#268).
+    ...(draft.aliases !== undefined && {
+      aliases: draft.aliases.map((alias) => alias.name.trim()),
+    }),
     work_time_s: toSeconds(draft.workTime),
     total_time_s: toSeconds(draft.totalTime),
     complexity: parseNumber(draft.complexity),
@@ -678,6 +744,11 @@ export function mapServerErrors(detail: ValidationError[], submitted: RecipeDraf
             : `extra_yields.${item.key}`,
         message,
       );
+      continue;
+    }
+    if (section === 'aliases') {
+      const item = typeof index === 'number' ? submitted.aliases?.[index] : undefined;
+      add(item === undefined ? 'aliases' : `aliases.${item.key}`, message);
       continue;
     }
     if (section === 'lines' || section === 'steps' || section === 'tags') {

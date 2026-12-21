@@ -26,6 +26,7 @@ function scone(revision = 1, overrides: Partial<RecipeOut> = {}): RecipeOut {
     yield_unit: 'scones',
     yield_label: null,
     extra_yields: [],
+    aliases: [],
     work_time_s: null,
     total_time_s: null,
     complexity: null,
