@@ -15,6 +15,7 @@ from recipeasy.domain.ranges import (
     quantity_from_text,
     quantity_text_problem,
     range_low_end,
+    text_unit_problem,
     words_after_number,
 )
 
@@ -375,3 +376,71 @@ def test_a_bracketed_number_too_large_to_read_is_no_error():
     text = f'1 stick ({"1" * 400}/1 g)'
     assert quantity_text_problem(text, 1, 'stick') is None
     assert quantity_from_text(text, unit='g') == 1
+
+
+# ---- text naming a unit other than the line's: never stored in the line's unit ----
+
+
+@pytest.mark.parametrize(
+    ('text', 'unit'),
+    [
+        ('1/2 tsp (3g)', 'g'),  # the lone bracketed 3 g stands in: no disagreement
+        ('1/2 tsp (3g)', 'us_tsp'),  # "tsp" is the US teaspoon
+        ('1/2c (100g)', 'g'),  # "c" is the cup, but the bracketed 100 g stands in
+        ('6 fl oz', 'us_fl_oz'),  # "fl oz" is the US fluid ounce
+        ('1 cup', 'uk_cup'),  # the cook's word for the line's cup: the UK twin of the US cup
+        ('2 tsp', 'il_tsp'),  # likewise the Israeli teaspoon
+        ('2', 'g'),  # no unit in the text: the number is in the line's unit
+        ('100g', 'g'),
+        ('2 heaped', 'us_tbsp'),  # no unit word after the number
+        ('2 whole', 'egg'),  # count words differ freely ("whole" is a piece): both are counts
+        ('2 eggs', None),  # no unit is a count, and a count word is a count too
+        ('3 cloves', None),
+        ('1 can', None),  # "can" is in no table: free text, nothing to compare
+        ('2', None),
+        ('2 cups', 'cans'),  # a free-text unit: nothing to compare
+        ('2 cups', 'x'),  # a sub-recipe multiple: not a table unit
+        ('a pinch', 'g'),  # no number
+        ('', 'g'),
+        (None, 'g'),
+    ],
+)
+def test_text_in_the_line_unit_or_naming_none_has_no_unit_problem(text, unit):
+    assert text_unit_problem(text, unit) is None
+
+
+@pytest.mark.parametrize(
+    ('text', 'unit', 'named'),
+    [
+        ('1/2 cup', 'g', 'cup'),  # read alone it is 0.5, which in g would be 0.5 g of a half cup
+        ('1/2 tsp', 'g', 'tsp'),  # the bracket was edited away
+        ('1/2 tsp (about 3g)', 'g', 'tsp'),  # "about 3g" is no lone bracketed amount
+        ('1/2c', 'g', 'c'),
+        ('6 fl oz', 'oz', 'fl oz'),  # a fluid ounce is no ounce of weight
+        ('2 cups', 'ml', 'cups'),  # same dimension, still not the line's unit: 2 ml is not 2 cups
+        ('1-2 cups', 'g', 'cups'),  # a range's high end is no more grams than a single number
+        ('250g-300', 'ml', 'g'),  # the low end's unit word counts too
+        ('1 stick', 'g', 'stick'),  # a stick is a count, a gram a weight
+    ],
+)
+def test_text_naming_another_unit_is_a_unit_problem(text, unit, named):
+    mismatch = text_unit_problem(text, unit)
+    assert mismatch is not None
+    assert mismatch.message == (
+        f"{text!r} is in {named}, but the line's unit is {unit}: set the unit to {named}, or type the amount in {unit}"
+    )
+
+
+@pytest.mark.parametrize(
+    ('text', 'named', 'offered'),
+    [
+        ('200 g', 'g', 'g'),  # stored with no unit it would be 200 pieces of flour, the g lost
+        ('2 cups', 'cups', 'us_cup'),  # an unqualified cup is the US one
+        ('1-2 kg', 'kg', 'kg'),
+    ],
+)
+def test_text_naming_a_unit_on_a_line_with_none_is_a_unit_problem(text, named, offered):
+    mismatch = text_unit_problem(text, None)
+    assert mismatch is not None
+    assert mismatch.message == f'{text!r} is in {named}, but the line has no unit: set the unit to {named}'
+    assert mismatch.unit.name == offered  # the unit a form can offer to set

@@ -1126,6 +1126,25 @@
               "title": "Sub Recipe"
             },
             "description": "For a sub-recipe line, which must be one number"
+          },
+          {
+            "name": "unit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The line's unit, as a line sends it",
+              "title": "Unit"
+            },
+            "description": "The line's unit, as a line sends it"
           }
         ],
         "responses": {
@@ -6864,6 +6883,12 @@
             "title": "Confidence",
             "description": "A part with no entry is high"
           },
+          "amount_in_brackets": {
+            "type": "boolean",
+            "title": "Amount In Brackets",
+            "description": "Whether `quantity` is the text's lone bracketed amount in `unit`, not its leading number ('1/2 tsp (3g)' kept as 3 g): a form can show the precise measure in its place. Worked out when the draft is served, never stored; ignored when sent",
+            "default": false
+          },
           "checked": {
             "items": {
               "type": "string",
@@ -8458,7 +8483,7 @@
               }
             ],
             "title": "Quantity",
-            "description": "For a range, the high end; null for 'to taste', or 'as needed' on a sub-recipe line. Leave it out to have it read from `quantity_text` (a number, a range's high end, or a lone bracketed amount in `unit`; null when the text has none)"
+            "description": "For a range, the high end; null for 'to taste', or 'as needed' on a sub-recipe line. Leave it out to have it read from `quantity_text` (a number, a range's high end, or a lone bracketed amount in `unit`; null when the text has none; refused when the text names another unit than `unit`, as '1/2 cup' on a line in g)"
           },
           "unit": {
             "anyOf": [
@@ -8770,7 +8795,7 @@
               }
             ],
             "title": "Quantity",
-            "description": "For a range, the high end; null for 'to taste', or 'as needed' on a sub-recipe line. Leave it out to have it read from `quantity_text` (a number, a range's high end, or a lone bracketed amount in `unit`; null when the text has none)"
+            "description": "For a range, the high end; null for 'to taste', or 'as needed' on a sub-recipe line. Leave it out to have it read from `quantity_text` (a number, a range's high end, or a lone bracketed amount in `unit`; null when the text has none; refused when the text names another unit than `unit`, as '1/2 cup' on a line in g)"
           },
           "unit": {
             "anyOf": [
@@ -10123,6 +10148,18 @@
             ],
             "title": "Problem",
             "description": "Why the text would be refused (422 on quantity_text); null if it would not"
+          },
+          "text_unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text Unit",
+            "description": "When the text is refused for naming another unit than the line's ('200 g' with no unit): that unit, by its canonical name, for a form to offer as the line's; null otherwise"
           }
         },
         "type": "object",

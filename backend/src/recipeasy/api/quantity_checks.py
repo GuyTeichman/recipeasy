@@ -15,10 +15,9 @@ from recipeasy.api.auth import Owner
 from recipeasy.api.deps import Connection
 from recipeasy.domain import quantity_checks
 from recipeasy.domain.catalogue import Ingredient, ItemSize, RegionKey
-from recipeasy.domain.errors import NotFoundError
+from recipeasy.domain.errors import InvalidFieldError, NotFoundError
 from recipeasy.domain.quantity_checks import FLOUR_IDS, RANGES, NotCheckedReason, WeighedLine
-from recipeasy.domain.ranges import QuantityTextError, quantity_from_text
-from recipeasy.domain.recipe import IngredientLine, normalise_line
+from recipeasy.domain.recipe import IngredientLine, normalise_line, quantity_given_by_text
 from recipeasy.domain.units import Dimension, Unit, UnitError, get_unit
 from recipeasy.repositories import catalogue
 
@@ -155,9 +154,9 @@ def _quantity(line: QuantityCheckLine) -> float | None:
     if line.quantity is not None:
         return line.quantity
     try:
-        return quantity_from_text(line.quantity_text, unit=line.unit)
-    except QuantityTextError:
-        return None
+        return quantity_given_by_text(line.quantity_text, line.unit, sub_recipe=False, loc=())
+    except InvalidFieldError:
+        return None  # refused on save: "1,000", or "1/2 cup" on a line in g
 
 
 def _grams(quantity: float, line: QuantityCheckLine, ingredient: Ingredient, region: str | None) -> float | None:
