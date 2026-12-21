@@ -7,7 +7,9 @@ database lock is held during a fetch; a failed insert deletes the file again, an
 left by a crash in between.
 """
 
+import dataclasses
 import logging
+import math
 import uuid
 from typing import Annotated, Literal
 
@@ -21,11 +23,12 @@ from recipeasy.api.deps import Connection, DataDir
 from recipeasy.api.errors import CONFLICT, NOT_FOUND, CodedError, CodedMessage, ErrorMessage
 from recipeasy.api.recipes import RecipeIn, RecipeOut, TagKind
 from recipeasy.domain import draft as draft_schema
-from recipeasy.domain import schema_org
+from recipeasy.domain import model_draft, schema_org
 from recipeasy.domain.catalogue import ItemSize, RegionKey
 from recipeasy.domain.errors import InvalidFieldError, NotFoundError
 from recipeasy.domain.extractor import DocumentRefusedError, ExtractionFailedError
 from recipeasy.domain.html_text import page_text
+from recipeasy.domain.ranges import QuantityTextError, quantity_from_text
 from recipeasy.repositories import imports as imports_repo
 from recipeasy.repositories.imports import ImportJob
 from recipeasy.services import import_capture, model_budget, model_extraction
@@ -96,12 +99,20 @@ class DraftCandidate(BaseModel):
 
 
 class DraftRecipeOffer(BaseModel):
-    """A recipe a line's name may be (#45): an existing one, or another import of the same original. Exactly one."""
+    """A recipe a line's name may be (#45): a saved one, or another import still in review. Exactly one."""
 
     model_config = ConfigDict(extra='forbid')
 
     recipe_id: str | None = None
     import_id: str | None = Field(default=None, description='An import still in review; saved, it becomes a recipe')
+
+
+class OfferedRecipeOut(BaseModel):
+    """The title of a recipe, or of an import in review, that a draft's line is offered."""
+
+    recipe_id: str | None
+    import_id: str | None = Field(description='An import still in review: to save before a line can use it')
+    title: str
 
 
 class DraftLine(BaseModel):
@@ -132,6 +143,9 @@ class DraftLine(BaseModel):
         default=None, description='The name proposed for a new ingredient when none matched; never created by itself'
     )
     sub_recipe_id: str | None = None
+    sub_recipe_variant_id: str | None = Field(
+        default=None, description='The variant of `sub_recipe_id` the cook linked, if any; never set by an import'
+    )
     recipe_offers: list[DraftRecipeOffer] = Field(
         default_factory=list,
         max_length=draft_schema.MAX_OFFERS,
@@ -140,6 +154,43 @@ class DraftLine(BaseModel):
     optional: bool = False
     prep_note: _Text = None
     confidence: dict[LinePart, Level] = Field(default_factory=dict, description='A part with no entry is high')
+    amount_in_brackets: bool = Field(
+        default=False,
+        description="Whether `quantity` is the text's lone bracketed amount in `unit`, not its leading number "
+        "('1/2 tsp (3g)' kept as 3 g): a form can show the precise measure in its place. Worked out when the draft "
+        'is served, never stored; ignored when sent',
+    )
+    checked: list[LinePart] = Field(
+        default_factory=list,
+        description='Parts the cook confirmed in the review (#220): no longer unsure; `confidence` is kept as read',
+    )
+
+
+def _amount_in_brackets(line: DraftLine) -> bool:
+    """Whether the line's quantity is its text's bracketed amount in its unit, where the leading number says other."""
+    if line.quantity is None or not line.quantity_text:
+        return False
+    try:
+        in_unit = quantity_from_text(line.quantity_text, unit=line.unit)
+        alone = quantity_from_text(line.quantity_text)
+    except QuantityTextError:
+        return False
+    # Only text that gives the quantity in the line's unit backs it: a stale number beside edited text is no measure.
+    return (
+        in_unit is not None
+        and math.isclose(in_unit, line.quantity, rel_tol=1e-6)
+        and (alone is None or not math.isclose(alone, line.quantity, rel_tol=1e-6))
+    )
+
+
+def _served(draft: 'Draft') -> 'Draft':
+    """The stored draft as served: each line saying whether its quantity is its text's bracketed amount."""
+    lines = [line.model_copy(update={'amount_in_brackets': _amount_in_brackets(line)}) for line in draft.lines]
+    return draft.model_copy(update={'lines': lines})
+
+
+# Served, never stored: a draft sent back is stored without it.
+_NOT_STORED = {'lines': {'__all__': {'amount_in_brackets'}}}
 
 
 class DraftSuggestedInput(BaseModel):
@@ -159,6 +210,16 @@ class DraftSuggestedInput(BaseModel):
     confidence: Level = Field(default='high', description='`low` for a choice between lines')
 
 
+class DraftPortion(BaseModel):
+    """How much of one of a draft step's inputs it uses, as typed (#220): a line or another step, by index."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    line: _Whole = None
+    step: _Whole = None
+    text: str = Field(max_length=draft_schema.MAX_NAME)
+
+
 class DraftStep(BaseModel):
     """A step of a draft."""
 
@@ -173,6 +234,23 @@ class DraftStep(BaseModel):
         default_factory=list,
         max_length=draft_schema.MAX_SUGGESTIONS,
         description='Lines the text seems to use, for the cook to confirm; none is an input until confirmed',
+    )
+    checked: list[StepPart] = Field(
+        default_factory=list,
+        description='Parts the cook confirmed in the review (#220): no longer unsure; `confidence` is kept as read',
+    )
+    input_lines: list[Annotated[int, Field(ge=0)]] = Field(
+        default_factory=list,
+        max_length=draft_schema.MAX_LINES,
+        description="What the cook made the step use (#220): indexes into the draft's `lines`",
+    )
+    input_steps: list[Annotated[int, Field(ge=0)]] = Field(
+        default_factory=list, max_length=draft_schema.MAX_STEPS, description='Indexes of other steps in `steps`'
+    )
+    portions: list[DraftPortion] = Field(
+        default_factory=list,
+        max_length=draft_schema.MAX_LINES + draft_schema.MAX_STEPS,
+        description='How much of an input it uses, as typed; checked when the recipe is saved',
     )
 
 
@@ -227,6 +305,11 @@ class Draft(BaseModel):
     lines: list[DraftLine] = Field(default_factory=list, max_length=draft_schema.MAX_LINES)
     steps: list[DraftStep] = Field(default_factory=list, max_length=draft_schema.MAX_STEPS)
     confidence: dict[RecipePart, Level] = Field(default_factory=dict, description='A field with no entry is high')
+    checked: list[RecipePart] = Field(
+        default_factory=list,
+        description='Parts the cook confirmed in the review (#220): no longer unsure; `confidence` is kept as read',
+    )
+    measured_weight_g: _Number = Field(default=None, description='What the whole recipe weighs, if the cook weighed it')
 
 
 # ---- responses ----
@@ -284,9 +367,14 @@ class ImportJobOut(BaseModel):
         description='What the last model extraction left; null if a model has not read it'
     )
     extraction: ExtractionOut
+    offered_recipes: list[OfferedRecipeOut] = Field(
+        default_factory=list, description="The title of each recipe or import the draft's lines are offered"
+    )
 
     @classmethod
-    def from_domain(cls, job: ImportJob, extraction: ExtractionOut) -> 'ImportJobOut':
+    def from_domain(
+        cls, job: ImportJob, extraction: ExtractionOut, offered: list[OfferedRecipeOut] | None = None
+    ) -> 'ImportJobOut':
         """Describe a stored job, giving its original's URL rather than its stored path."""
         return cls(
             id=job.id,
@@ -301,7 +389,7 @@ class ImportJobOut(BaseModel):
             size_bytes=job.size_bytes,
             sha256=job.sha256,
             draft_version=job.draft_version,
-            draft=Draft.model_validate(job.draft) if job.draft is not None else None,
+            draft=_served(Draft.model_validate(job.draft)) if job.draft is not None else None,
             draft_raw=job.draft_raw,
             draft_problem=job.draft_problem,
             recipe_id=job.recipe_id,
@@ -311,6 +399,7 @@ class ImportJobOut(BaseModel):
             extracted_from=job.extracted_from,
             model_outcome=job.model_outcome,
             extraction=extraction,
+            offered_recipes=offered or [],
         )
 
 
@@ -328,7 +417,17 @@ def _extraction(request: Request, job_id: str) -> ExtractionOut:
 
 
 def _job_out(request: Request, conn: Connection, job_id: str) -> ImportJobOut:
-    return ImportJobOut.from_domain(imports_repo.get_job(conn, job_id), _extraction(request, job_id))
+    job = imports_repo.get_job(conn, job_id)
+    if job.draft is None or job.status != 'review':
+        return ImportJobOut.from_domain(job, _extraction(request, job_id))
+    # Offers are worked out now, not kept from extraction: an import read later in a batch, or one saved since,
+    # is offered as it is now (the stored offers are replaced; nothing is written).
+    recipes = imports_repo.offerable_recipes(conn, besides=job_id)
+    draft = model_draft.offer_recipes(job.draft, recipes)
+    titles = {(recipe.recipe_id, recipe.import_id): recipe.title for recipe in recipes}
+    offered = {(offer['recipe_id'], offer['import_id']) for line in draft['lines'] for offer in line['recipe_offers']}
+    out = [OfferedRecipeOut(recipe_id=key[0], import_id=key[1], title=titles[key]) for key in sorted(offered, key=str)]
+    return ImportJobOut.from_domain(dataclasses.replace(job, draft=draft), _extraction(request, job_id), out)
 
 
 class ImportSummaryOut(BaseModel):
@@ -606,7 +705,7 @@ def update_import_draft(request: Request, conn: Connection, job_id: str, body: D
 
     409 once the import is saved, or if its stored draft was written by a newer Recipeasy.
     """
-    imports_repo.update_draft(conn, job_id, body.model_dump(mode='json'))
+    imports_repo.update_draft(conn, job_id, body.model_dump(mode='json', exclude=_NOT_STORED))
     return _job_out(request, conn, job_id)
 
 

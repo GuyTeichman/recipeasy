@@ -46,6 +46,7 @@ __all__ = [
     'quantity_text_problem',
     'range_low_end',
     'scaled_low_end',
+    'text_unit_problem',
     'words_after_number',
 ]
 
@@ -384,6 +385,88 @@ def _stand_in_amount(quantity_text: str, unit: str | None) -> float | None:
     if bracket_unit is None or bracket_unit != _line_unit(unit) or len(readings) != 1 or readings[0] <= 0:
         return None
     return readings[0]
+
+
+# The longest unit name is three words ("us fl oz"); brackets and punctuation around a word are no part of it.
+_MAX_UNIT_WORDS = 3
+# How far into the text a unit is looked for: past a word or two such as "heaped" or "level", no further.
+_MAX_SCANNED_WORDS = 4
+# One word of a unit name, as the line parser reads one ("fl.", "oz", a Hebrew abbreviation with its geresh "ג'").
+_UNIT_NAME_WORD = re.compile(r'[\u05d0-\u05ea]+["\'\u05f3\u05f4\u2019\u201c\u201d][\u05d0-\u05ea]*|[^\W\d_]+\.?')
+_SYSTEM_PREFIXES = ('us_', 'uk_', 'il_')
+
+
+class UnitMismatch(NamedTuple):
+    """Text naming a unit the line is not in: why, and the unit the text names (to offer as the line's)."""
+
+    message: str
+    unit: Unit
+
+
+def text_unit_problem(quantity_text: str | None, unit: str | None) -> UnitMismatch | None:
+    """Text read for its number that names a unit other than the line's ("1/2 cup" on a line in g); None if none.
+
+    `quantity_from_text` reads only the number, so "1/2 cup" on a line in g would store 0.5 g, and "200 g" on a
+    line with no unit 200 pieces. A lone bracketed amount in the line's unit stands in for the quantity ("1/2 tsp
+    (3g)" in g is 3 g), so such text has no problem. The unit word is the one right after the leading number (or
+    a range's low end), in the unit table; the line's US, UK or Israeli twin is the cook's word for it ("1 cup"
+    of a UK cup), and counts never disagree ("2 whole" eggs, "3 cloves" with no unit). A line in a free-text unit
+    ("cans") or a multiple has nothing to compare with.
+    """
+    if quantity_text is None or not quantity_text.strip():
+        return None
+    bare = unit is None or not unit.strip()
+    try:
+        line_unit = get_unit('piece' if bare else unit)
+    except UnitError:
+        return None
+    if _stand_in_amount(quantity_text, unit) is not None:
+        return None
+    lead = leading_amount(quantity_text)
+    if lead is None:
+        return None
+    for typed in (lead.low_unit, _unit_word(quantity_text[lead.end :])):
+        named = _table_unit(typed)
+        if named is not None and not _same_measure(named, line_unit):
+            the_line = 'the line has no unit' if bare else f"the line's unit is {unit}"
+            fix = f'set the unit to {typed}' + ('' if bare else f', or type the amount in {unit}')
+            return UnitMismatch(f'{quantity_text!r} is in {typed}, but {the_line}: {fix}', named)
+    return None
+
+
+def _unit_word(rest: str) -> str | None:
+    """The first unit name among `rest`'s first few words, longest first ("fl oz" before "fl"); None if none.
+
+    Words are split as the line parser splits them, so "200g/7oz" names g and "1 cup(240ml)" a cup; a word in no
+    table before it ("2 heaped tbsp") is passed over, so the unit after it still counts.
+    """
+    words = _UNIT_NAME_WORD.findall(rest)[:_MAX_SCANNED_WORDS]
+    for start in range(len(words)):
+        for count in range(min(_MAX_UNIT_WORDS, len(words) - start), 0, -1):
+            typed = ' '.join(words[start : start + count])
+            if _table_unit(typed) is not None:
+                return typed
+    return None
+
+
+def _table_unit(typed: str | None) -> Unit | None:
+    if typed is None:
+        return None
+    try:
+        return get_unit(typed)
+    except UnitError:
+        return None
+
+
+def _same_measure(a: Unit, b: Unit) -> bool:
+    """The same unit, its US/UK/Israeli twin, or both counts."""
+    if a == b or (a.dimension is Dimension.COUNT and b.dimension is Dimension.COUNT):
+        return True
+    return _without_system(a.name) == _without_system(b.name)
+
+
+def _without_system(name: str) -> str:
+    return next((name.removeprefix(p) for p in _SYSTEM_PREFIXES if name.startswith(p)), name)
 
 
 class QuantityTextError(ValueError):

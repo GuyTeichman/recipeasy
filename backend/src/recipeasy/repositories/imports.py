@@ -28,6 +28,7 @@ from recipeasy.domain.draft import (
     validate_draft,
 )
 from recipeasy.domain.errors import ConflictError, InvalidFieldError, NotFoundError, UnreadableError
+from recipeasy.domain.model_draft import RecipeName
 from recipeasy.domain.recipe import Recipe
 from recipeasy.repositories import recipes as recipes_repo
 
@@ -255,6 +256,25 @@ def recipe_titles(conn: sqlite3.Connection) -> list[tuple[str, str]]:
     return [(row[0], row[1]) for row in conn.execute('SELECT id, title FROM recipe ORDER BY title, id')]
 
 
+def offerable_recipes(conn: sqlite3.Connection, *, besides: str) -> list[RecipeName]:
+    """What a draft's lines may be offered as sub-recipes: every saved recipe, then every other import in review whose
+    draft has a title (oldest first), never the job `besides` itself. Two queries, read once per request.
+
+    A job once saved is no longer in review, and its recipe is among the saved ones, so an offer of it turns into
+    the recipe; a job discarded is gone.
+    """
+    with db.read_snapshot(conn):
+        saved = [RecipeName(title, recipe_id=recipe_id) for recipe_id, title in recipe_titles(conn)]
+        rows = conn.execute(
+            "SELECT id, json_extract(draft, '$.title') AS title FROM import_job "
+            "WHERE status = 'review' AND draft_version = ? AND id != ? ORDER BY created_at, rowid",
+            (DRAFT_VERSION, besides),
+        ).fetchall()
+    drafts = [RecipeName(row['title'], import_id=row['id']) for row in rows
+              if isinstance(row['title'], str) and row['title'].strip()]  # fmt: skip
+    return saved + drafts
+
+
 def attach_problem(conn: sqlite3.Connection, job_id: str, problem: str) -> None:
     """Record that an extractor found nothing to draft, and why: the job keeps no draft, for the cook to fill in."""
     with db.transaction(conn):
@@ -394,7 +414,7 @@ def _read_draft(
 
 
 def _unmatch_missing(conn: sqlite3.Connection, draft: dict[str, Any]) -> dict[str, Any]:
-    """The draft with every ingredient or sub-recipe id that no longer exists set to null (unmatched).
+    """The draft with every ingredient, sub-recipe or sub-recipe variant id that no longer exists set to null.
 
     An ingredient match lost this way reads as unmatched, low; a candidate since deleted is no longer offered.
     """
@@ -416,6 +436,19 @@ def _unmatch_missing(conn: sqlite3.Connection, draft: dict[str, Any]) -> dict[st
                 line[column] = None
                 if column == 'ingredient_id':
                     line['confidence']['ingredient'] = 'low'
+                else:
+                    line['sub_recipe_variant_id'] = None  # a variant goes with its recipe
             if column == 'ingredient_id':
                 line['candidates'] = [c for c in line['candidates'] if c['ingredient_id'] in found]
+    # A variant since deleted, or no longer of that recipe, leaves the line linked to the recipe itself.
+    for line in lines:
+        variant = line['sub_recipe_variant_id']
+        if (
+            variant is not None
+            and conn.execute(
+                'SELECT 1 FROM variant WHERE id = ? AND base_recipe_id = ?', (variant, line['sub_recipe_id'])
+            ).fetchone()
+            is None
+        ):
+            line['sub_recipe_variant_id'] = None
     return draft

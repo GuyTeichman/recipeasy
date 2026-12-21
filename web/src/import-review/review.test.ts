@@ -9,6 +9,7 @@ import {
   markText,
   NOT_READ_ERROR,
   openSuggestions,
+  progressDraft,
   reviewErrors,
   reviewFromImport,
   tied,
@@ -169,6 +170,64 @@ describe('reviewFromImport', () => {
     expect(unparsed?.known).toBeUndefined();
   });
 
+  it('shows the precise measure as the amount when it is the bracketed one', () => {
+    const { draft, review } = reviewFromImport(
+      {
+        lines: [
+          // The parser keeps the bracketed 3 g; read alone, the text is the leading ½.
+          {
+            text: 'Salt 1/2 tsp (3g)',
+            quantity_text: '1/2 tsp (3g)',
+            quantity: 3,
+            unit: 'g',
+            amount_in_brackets: true,
+          },
+          // The text gives the quantity itself: kept as written.
+          {
+            text: '6 fl oz milk',
+            quantity_text: '6 fl oz',
+            quantity: 6,
+            unit: 'us_fl_oz',
+            amount_in_brackets: false,
+          },
+          // A bracketed third of a cup: 0.3333… writes neither short nor exactly, so kept as written.
+          {
+            text: 'Milk 5 tbsp (1/3 cup)',
+            quantity_text: '5 tbsp (1/3 cup)',
+            quantity: 1 / 3,
+            unit: 'us_cup',
+            amount_in_brackets: true,
+          },
+          // No number in the text: kept as written.
+          { text: 'a pinch of salt', quantity_text: 'a pinch', unit: null },
+          { text: 'Oil 2 to about 3 tbsp', quantity_text: '2 to about 3', unit: 'us_tbsp' },
+        ],
+      },
+      NAMES,
+    );
+    const [salt, milk, third, pinch, oil] = draft.lines;
+    expect(salt).toMatchObject({
+      quantityText: '3',
+      known: { quantityText: '3', quantity: 3, unit: 'g' },
+      unit: 'g',
+    });
+    expect(review.lines[salt!.key]?.originalAmount).toBe('1/2 tsp (3g)');
+    expect(milk).toMatchObject({
+      quantityText: '6 fl oz',
+      known: { quantityText: '6 fl oz', quantity: 6 },
+    });
+    expect(review.lines[milk!.key]?.originalAmount).toBeNull();
+    expect(third).toMatchObject({ quantityText: '5 tbsp (1/3 cup)' });
+    expect(review.lines[third!.key]?.originalAmount).toBeNull();
+    expect(pinch).toMatchObject({ quantityText: 'a pinch' });
+    expect(pinch?.known).toBeUndefined();
+    expect(oil).toMatchObject({ quantityText: '2 to about 3' });
+    expect(review.lines[oil!.key]?.originalAmount).toBeNull();
+    // Saved unchanged, the line sends the stored 3 with the text that says so.
+    const body = toRequest(draft);
+    expect(body.lines[0]).toMatchObject({ quantity_text: '3', quantity: 3, unit: 'g' });
+  });
+
   it('marks every field below high on its form path, the lower of two on one input', () => {
     const { draft, review } = reviewFromImport(scones(), NAMES);
     const [flour, butter, pate, dragonfruit, unparsed] = draft.lines.map((l) => l.key);
@@ -221,6 +280,8 @@ describe('reviewFromImport', () => {
         { id: 'i-pate2', name: 'Pâté', score: 1 },
       ],
       newIngredientName: null,
+      originalAmount: null,
+      recipeOffers: [],
     });
     expect(dragonfruit?.candidates).toEqual([{ id: 'i-sugar', name: 'Caster sugar', score: 0.41 }]);
     expect(dragonfruit?.newIngredientName).toBe('Dragonfruit');
@@ -229,6 +290,37 @@ describe('reviewFromImport', () => {
       unparsed: true,
     });
     expect(review.regionClues).toEqual(['cups', '°F']);
+  });
+
+  it('keeps the recipes a line is offered, by title, saved ones and drafts apart', () => {
+    const { draft, review } = reviewFromImport(
+      {
+        lines: [
+          {
+            text: '1 Recipe Chocolate Cake',
+            unit: 'Recipe',
+            name: 'Chocolate Cake',
+            recipe_offers: [
+              { recipe_id: 'r-cake', import_id: null },
+              { recipe_id: null, import_id: 'j-cake' },
+              // Titled by nothing the server sent (gone since): left out.
+              { recipe_id: 'r-gone', import_id: null },
+            ],
+          },
+        ],
+      },
+      NAMES,
+      [
+        { recipe_id: 'r-cake', import_id: null, title: 'Chocolate cake' },
+        { recipe_id: null, import_id: 'j-cake', title: 'Chocolate Cake (draft)' },
+      ],
+    );
+    const [line] = draft.lines;
+    expect(line?.item).toBeNull(); // offered, never picked for the cook
+    expect(review.lines[line?.key ?? '']?.recipeOffers).toEqual([
+      { kind: 'recipe', id: 'r-cake', title: 'Chocolate cake' },
+      { kind: 'import', id: 'j-cake', title: 'Chocolate Cake (draft)' },
+    ]);
   });
 
   it('reads a match whose ingredient is gone as unmatched and low', () => {
@@ -246,7 +338,8 @@ describe('reviewFromImport', () => {
     const { draft, review } = reviewFromImport(null, NAMES);
     expect(draft.title).toBe('');
     expect(draft.lines).toEqual([]);
-    expect(review).toEqual({ marks: {}, lines: {}, regionClues: [], suggestions: {} });
+    expect(review).toMatchObject({ marks: {}, lines: {}, regionClues: [], suggestions: {} });
+    expect(review.imported).toBeNull();
   });
 
   it('builds the same request body the recipe form sends once the lines are picked', () => {
@@ -589,5 +682,253 @@ describe('suggested step inputs', () => {
     imported.steps![2]!.suggested_inputs = [{ lines: [9], mention: 'salt' }];
     const { draft, review } = reviewFromImport(imported, NAMES);
     expect(review.suggestions[draft.steps[2]!.key]).toBeUndefined();
+  });
+});
+
+describe('saving progress (#220)', () => {
+  it('stores the edits and the checked marks beside the confidence the import read', () => {
+    const { draft: initial, review } = reviewFromImport(scones(), NAMES);
+    const [flour, butter, pate, dragonfruit, unparsed] = initial.lines;
+    const [rub, bake] = initial.steps;
+    // The cook marks the work time checked, changes the flour's unit (medium), picks an ingredient for
+    // the pâte, and marks the bake temperature (low) checked; the yield unit (low) is left alone.
+    const current: RecipeDraft = {
+      ...initial,
+      title: 'Test cheese scones, larger',
+      lines: [
+        { ...flour!, unit: 'g', quantityText: '250' },
+        butter!,
+        { ...pate!, item: { kind: 'ingredient', id: 'i-pate', name: 'Pâte' } },
+        dragonfruit!,
+        unparsed!,
+      ],
+    };
+    const checked = new Set(['work_time_s', `steps.${bake!.key}.temperature`]);
+    const result = progressDraft(review, initial, current, checked, review.suggestions);
+    if (!('draft' in result)) throw new Error(result.problem);
+    const saved = result.draft;
+
+    expect(saved.title).toBe('Test cheese scones, larger');
+    // The import's confidence, untouched; the cook's confirmations, beside it.
+    expect(saved.confidence).toEqual({ work_time_s: 'medium', yield_unit: 'low' });
+    expect(saved.checked).toEqual(['title', 'work_time_s']);
+    expect(saved.work_time_s).toBe(900);
+    expect(saved.lines?.map((line) => line.checked)).toEqual([
+      ['quantity', 'unit'],
+      [],
+      ['name', 'ingredient'],
+      [],
+      [],
+    ]);
+    expect(saved.lines?.[0]).toMatchObject({
+      text: '2 cups plain flour',
+      quantity_text: '250',
+      // The text changed, so its number is no longer known: the server reads "250" itself.
+      quantity: null,
+      unit: 'g',
+      ingredient_id: 'i-flour',
+      confidence: { unit: 'medium' },
+    });
+    expect(saved.lines?.[2]).toMatchObject({
+      text: '100 g pate',
+      ingredient_id: 'i-pate',
+      candidates: [
+        { ingredient_id: 'i-pate', score: 1 },
+        { ingredient_id: 'i-pate2', score: 1 },
+      ],
+      confidence: { ingredient: 'low' },
+    });
+    expect(saved.lines?.[4]).toMatchObject({ status: 'unparsed', quantity_text: null });
+    expect(saved.steps?.map((step) => step.checked)).toEqual([
+      [],
+      ['temperature', 'temperature_unit'],
+    ]);
+    expect(saved.steps?.[1]).toMatchObject({ temperature: 425, temperature_unit: 'F' });
+    expect(saved.steps?.[0]?.text).toBe(rub!.text);
+    expect(saved.image_url).toBe('https://cdn.example.test/scones.jpg');
+    expect(saved.region_clues).toEqual(['cups', '°F']);
+
+    // Coming back: the same values, and only the marks the cook has not answered.
+    const back = reviewFromImport(saved, NAMES);
+    const [flour2, butter2, pate2, dragonfruit2, unparsed2] = back.draft.lines.map((l) => l.key);
+    const [, bake2] = back.draft.steps.map((s) => s.key);
+    expect(back.review.marks).toEqual({
+      yield_unit: 'low',
+      [`lines.${butter2}.item`]: 'medium',
+      [`lines.${dragonfruit2}.item`]: 'low',
+      [`lines.${unparsed2}.quantity_text`]: 'low',
+      [`lines.${unparsed2}.item`]: 'low',
+    });
+    expect(back.draft.title).toBe('Test cheese scones, larger');
+    expect(back.draft.lines[0]).toMatchObject({ quantityText: '250', unit: 'g' });
+    expect(back.draft.lines[0]?.known).toBeUndefined();
+    expect(back.draft.lines[2]?.item).toEqual({ kind: 'ingredient', id: 'i-pate', name: 'Pâte' });
+    // A picked ingredient is the cook's, never "matched by the import".
+    expect(back.review.lines[pate2!]?.matchedId).toBeNull();
+    expect(back.review.lines[flour2!]?.matchedId).toBe('i-flour');
+    expect(bake2).toBeDefined();
+  });
+
+  it('reads a draft saved before checked marks as it always did', () => {
+    // scones() has no `checked` anywhere: every mark stands (as the marks test above lists).
+    const { review } = reviewFromImport(scones(), NAMES);
+    expect(Object.keys(review.marks)).toHaveLength(9);
+  });
+
+  it('keeps step inputs, their portions and the open suggestions, by the places they have now', () => {
+    const imported: Draft = {
+      lines: [
+        {
+          text: '100 g brown sugar',
+          quantity_text: '100 g',
+          quantity: 100,
+          unit: 'g',
+          name: 'brown sugar',
+        },
+        {
+          text: '50 g white sugar',
+          quantity_text: '50 g',
+          quantity: 50,
+          unit: 'g',
+          name: 'white sugar',
+        },
+        { text: '2 eggs', quantity_text: '2', quantity: 2, name: 'eggs' },
+      ],
+      steps: [
+        {
+          text: 'Beat the eggs with half the sugar.',
+          suggested_inputs: [
+            { lines: [2], mention: 'eggs' },
+            { lines: [0, 1], mention: 'sugar', portion: '½', confidence: 'low' },
+          ],
+        },
+        { text: 'Fold in the rest.' },
+      ],
+    };
+    const { draft: initial, review } = reviewFromImport(imported, NAMES);
+    const [brown, white, eggs] = initial.lines;
+    const [beat, fold] = initial.steps;
+    // The cook confirms the eggs, removes the white sugar, and makes the second step use the first.
+    let current = removeLine(initial, white!.key);
+    current = {
+      ...current,
+      steps: [
+        { ...beat!, ...confirmedInputs(beat!, eggs!.key, null) },
+        { ...fold!, inputStepKeys: [beat!.key], portions: { [beat!.key]: '½' } },
+      ],
+    };
+    const suggestions = { [beat!.key]: review.suggestions[beat!.key]!.slice(1) };
+    const result = progressDraft(review, initial, current, new Set(), suggestions);
+    if (!('draft' in result)) throw new Error(result.problem);
+    const steps = result.draft.steps!;
+    // Lines now: brown sugar (0), eggs (1). The sugar choice keeps only the brown sugar, at 0.
+    expect(steps[0]).toMatchObject({
+      input_lines: [1],
+      input_steps: [],
+      portions: [],
+      suggested_inputs: [{ lines: [0], mention: 'sugar', portion: '½', confidence: 'low' }],
+    });
+    expect(steps[1]).toMatchObject({
+      input_lines: [],
+      input_steps: [0],
+      portions: [{ line: null, step: 0, text: '½' }],
+      suggested_inputs: [],
+    });
+
+    const back = reviewFromImport(result.draft, NAMES).draft;
+    const [brown2, eggs2] = back.lines.map((l) => l.key);
+    const [beat2, fold2] = back.steps;
+    expect(back.lines.map((l) => l.quantityText)).toEqual(['100 g', '2']);
+    expect(beat2?.inputLineKeys).toEqual([eggs2]);
+    expect(fold2).toMatchObject({ inputStepKeys: [beat2!.key], portions: { [beat2!.key]: '½' } });
+    expect(brown2).toBeDefined();
+    expect(brown).toBeDefined();
+  });
+
+  it('marks every part of a line or step the cook added as theirs', () => {
+    const { draft: initial, review } = reviewFromImport(scones(), NAMES);
+    const added = {
+      key: 'added-line',
+      groupLabel: '',
+      quantityText: '1 tsp',
+      unit: 'tsp',
+      itemSize: null,
+      item: { kind: 'ingredient' as const, id: 'i-sugar', name: 'Caster sugar' },
+      optional: false,
+      prepNote: '',
+    };
+    const current = { ...initial, lines: [...initial.lines, added] };
+    const result = progressDraft(review, initial, current, new Set(), {});
+    if (!('draft' in result)) throw new Error(result.problem);
+    const line = result.draft.lines!.at(-1)!;
+    expect(line).toMatchObject({ text: '', name: 'Caster sugar', ingredient_id: 'i-sugar' });
+    expect(line.checked).toEqual([
+      'quantity',
+      'unit',
+      'item_size',
+      'name',
+      'ingredient',
+      'prep_note',
+      'optional',
+    ]);
+    const back = reviewFromImport(result.draft, NAMES);
+    const key = back.draft.lines.at(-1)!.key;
+    // Nothing as written beside it, and no mark on it.
+    expect(back.review.lines[key]).toBeUndefined();
+    expect(Object.keys(back.review.marks).filter((path) => path.includes(key))).toEqual([]);
+  });
+
+  it('names a number the draft cannot keep instead of saving it', () => {
+    const { draft: initial, review } = reviewFromImport(scones(), NAMES);
+    const current = { ...initial, servingsLow: '2.5', yieldQuantity: 'lots' };
+    expect(progressDraft(review, initial, current, new Set(), {})).toEqual({
+      problem:
+        'To save progress, fix or clear the yield, the servings: they are not numbers the draft can keep (never below zero, and whole for times, servings and complexity).',
+    });
+  });
+
+  it('marks a line low again when what the cook checked has since been deleted', () => {
+    // Saved with the ingredient checked; the server reads a deleted ingredient back as none.
+    const imported: Draft = {
+      lines: [
+        { text: '2 eggs', quantity_text: '2', quantity: 2, name: 'eggs', checked: ['ingredient'] },
+        { text: 'a pinch of mystery', status: 'unparsed', checked: ['quantity', 'ingredient'] },
+      ],
+    };
+    const { draft, review } = reviewFromImport(imported, NAMES);
+    const [eggs, mystery] = draft.lines.map((l) => l.key);
+    expect(review.marks).toEqual({
+      [`lines.${eggs}.item`]: 'low',
+      [`lines.${mystery}.item`]: 'low',
+    });
+  });
+
+  it('keeps the recipe variant a line links to', () => {
+    const imported: Draft = {
+      lines: [
+        {
+          text: '1 lime curd',
+          name: 'lime curd',
+          sub_recipe_id: 'r-curd',
+          sub_recipe_variant_id: 'v-lime',
+          checked: ['name', 'ingredient'],
+        },
+      ],
+    };
+    const titles = new Map([['r-curd', 'Test lemon curd']]);
+    const { draft: initial, review } = reviewFromImport(imported, NAMES, [], titles);
+    expect(initial.lines[0]?.item).toEqual({
+      kind: 'recipe',
+      id: 'r-curd',
+      name: 'Test lemon curd',
+      variantId: 'v-lime',
+    });
+    expect(review.marks).toEqual({});
+    const result = progressDraft(review, initial, initial, new Set(), review.suggestions);
+    if (!('draft' in result)) throw new Error(result.problem);
+    expect(result.draft.lines?.[0]).toMatchObject({
+      sub_recipe_id: 'r-curd',
+      sub_recipe_variant_id: 'v-lime',
+    });
   });
 });

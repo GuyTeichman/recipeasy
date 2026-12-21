@@ -11,11 +11,13 @@ import {
   getIngredient,
   getListImportsQueryKey,
   saveImport,
+  updateImportDraft,
   updateIngredient,
   useGetImport,
   useEstimateExtraction,
   useGetImportText,
   useListIngredients,
+  useListRecipes,
   useListUnits,
 } from '../api/generated/recipeasy';
 import type {
@@ -53,9 +55,11 @@ import {
   confirmedInputs,
   type ImportedLine,
   externalLink,
+  type RecipeOffer,
   markLabel,
   markText,
   openSuggestions,
+  progressDraft,
   reviewErrors,
   reviewFromImport,
   type StepSuggestion,
@@ -112,6 +116,12 @@ export function ImportReviewPage() {
   }
   const ingredients = useListIngredients();
   const units = useListUnits({ query: { staleTime: Infinity } });
+  // Names a sub-recipe the cook picked before saving progress (#220); without the list, "Recipe".
+  const recipes = useListRecipes();
+  const recipeTitles = useMemo(
+    () => new Map((recipes.data ?? []).map((r) => [r.id, r.title])),
+    [recipes.data],
+  );
   // Matches and candidates carry only an id; the catalogue names them, as it is now.
   const names = useMemo(
     () => new Map((ingredients.data ?? []).map((i) => [i.id, i.name])),
@@ -145,7 +155,7 @@ export function ImportReviewPage() {
       </p>
     );
   }
-  if (job.isPending || ingredients.isPending || units.isPending) {
+  if (job.isPending || ingredients.isPending || units.isPending || recipes.isPending) {
     return <p role="status">Loading import…</p>;
   }
   if (job.data.status === 'saved') {
@@ -169,6 +179,7 @@ export function ImportReviewPage() {
       job={job.data}
       onRead={onRead}
       names={names}
+      recipeTitles={recipeTitles}
       known={known}
       units={units.data ?? NO_UNITS}
       unitsFailed={units.isError}
@@ -179,6 +190,7 @@ export function ImportReviewPage() {
 function ImportReview({
   job,
   names,
+  recipeTitles,
   known,
   units,
   unitsFailed,
@@ -187,6 +199,7 @@ function ImportReview({
   job: ImportJobOut;
   onRead: (importId: string) => void;
   names: ReadonlyMap<string, string>;
+  recipeTitles: ReadonlyMap<string, string>;
   known: ReadonlyMap<string, { name: string; aliases: readonly string[] }>;
   units: readonly UnitOut[];
   unitsFailed: boolean;
@@ -195,7 +208,9 @@ function ImportReview({
   const queryClient = useQueryClient();
   const catalogue = useCatalogue();
   // Built once: the form keeps its own draft, and lines are known by the keys made here.
-  const [{ draft: initial, review }] = useState(() => reviewFromImport(job.draft, names));
+  const [{ draft: initial, review }] = useState(() =>
+    reviewFromImport(job.draft, names, job.offered_recipes, recipeTitles),
+  );
   const [current, setCurrent] = useState<RecipeDraft>(initial);
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
   // The step inputs suggested from each step's text, less those the cook removed or skipped (#46).
@@ -224,7 +239,15 @@ function ImportReview({
   const busy = reading || job.extraction.state === 'running';
   const [discarding, setDiscarding] = useState(false);
   const [discardError, setDiscardError] = useState<string | null>(null);
-  const allowLeaving = useUnsavedChangesWarning(dirty);
+  // What "Save progress" last stored (#220): leaving asks only about what came after it. Checked
+  // marks count too, since they are stored with the draft.
+  const snapshot = (draft: RecipeDraft, marks: ReadonlySet<string>) =>
+    JSON.stringify([draft, [...marks].sort()]);
+  const [stored, setStored] = useState(() => snapshot(initial, new Set()));
+  const unsaved = snapshot(current, checked) !== stored;
+  const [savingProgress, setSavingProgress] = useState(false);
+  const [progressNote, setProgressNote] = useState<{ text: string; failed: boolean } | null>(null);
+  const allowLeaving = useUnsavedChangesWarning(unsaved);
 
   // Unusual amounts (#143): checked by the server as the cook edits, shown as hints, never applied.
   const [quantityCheck, setQuantityCheck] = useState<CheckState | 'failed' | null>(null);
@@ -383,6 +406,49 @@ function ImportReview({
     void queryClient.invalidateQueries();
   };
 
+  /**
+   * Store the review as it stands in the import's draft, edits and checked marks with it (#220): the
+   * import stays in review, and coming back to it brings both back. Nothing is saved as a recipe.
+   */
+  const saveProgress = async () => {
+    const built = progressDraft(review, initial, current, checked, suggestions);
+    if ('problem' in built) {
+      setProgressNote({ text: built.problem, failed: true });
+      return;
+    }
+    const sent = snapshot(current, checked);
+    setSavingProgress(true);
+    setProgressNote(null);
+    try {
+      const out = await updateImportDraft(job.id, built.draft);
+      // The form keeps its state; the cache holds what is stored, for the next visit.
+      queryClient.setQueryData(getGetImportQueryKey(job.id), out);
+      void queryClient.invalidateQueries({ queryKey: getListImportsQueryKey() });
+      setStored(sent);
+      setProgressNote({ text: 'Progress saved. The import stays in review.', failed: false });
+    } catch (error) {
+      const status = (error as { status?: number }).status;
+      const detail = (error as { info?: { detail?: unknown } }).info?.detail;
+      const first = Array.isArray(detail)
+        ? (detail[0] as { msg?: unknown; loc?: unknown } | undefined)
+        : { msg: detail };
+      const place = progressPlace(first?.loc);
+      setProgressNote({
+        text:
+          typeof first?.msg === 'string'
+            ? `Progress not saved: ${place}${place ? first.msg : sentence(first.msg)}`
+            : 'Progress not saved. Check that the server is running, then try again.',
+        failed: true,
+      });
+      // Saved as a recipe meanwhile (another tab): show that rather than a form that cannot save.
+      if (status === 409) {
+        void queryClient.invalidateQueries({ queryKey: getGetImportQueryKey(job.id) });
+      }
+    } finally {
+      setSavingProgress(false);
+    }
+  };
+
   const discard = async () => {
     if (!window.confirm(DISCARD_IMPORT_QUESTION)) return;
     setDiscarding(true);
@@ -457,6 +523,9 @@ function ImportReview({
               const lineHints = hints.filter((hint) => hint.keys.includes(line.key));
               return (
                 <>
+                  {imported?.originalAmount && (
+                    <p className="field-hint">From the original: {imported.originalAmount}</p>
+                  )}
                   {lineHints.map((hint) => (
                     <QuantityHintNote
                       key={hint.keys.join(' ')}
@@ -527,11 +596,29 @@ function ImportReview({
               />
             )}
             cancel={
-              <button type="button" disabled={discarding} onClick={() => void discard()}>
-                {discarding ? 'Discarding…' : 'Discard import'}
-              </button>
+              <>
+                <button
+                  type="button"
+                  disabled={savingProgress || discarding}
+                  onClick={() => void saveProgress()}
+                >
+                  {savingProgress ? 'Saving progress…' : 'Save progress'}
+                </button>
+                <button type="button" disabled={discarding} onClick={() => void discard()}>
+                  {discarding ? 'Discarding…' : 'Discard import'}
+                </button>
+              </>
             }
           />
+          {/* "Saved" stands only until the next edit; a failure stays until the next try. */}
+          {progressNote && (progressNote.failed || !unsaved) && (
+            <p
+              role={progressNote.failed ? 'alert' : 'status'}
+              className={progressNote.failed ? 'inline-error' : 'save-notice'}
+            >
+              {progressNote.text}
+            </p>
+          )}
           {discardError && (
             <p role="alert" className="inline-error">
               {discardError}
@@ -810,6 +897,9 @@ function LineMatch({
       </p>
       {line.item === null ? (
         <>
+          {imported.recipeOffers.length > 0 && (
+            <RecipeOffers name={name} offers={imported.recipeOffers} pick={pick} />
+          )}
           {imported.unparsed ? (
             <p>Not read: fill in the amount and the ingredient from the line as written.</p>
           ) : imported.candidates.length === 0 ? (
@@ -881,6 +971,55 @@ function LineMatch({
         </>
       )}
     </div>
+  );
+}
+
+/**
+ * The recipes a line's name may be, offered and never picked for the cook: a saved recipe is picked
+ * with one tap; another import still in review cannot be used until it is saved, so it opens in a
+ * new tab, with a word on saving it first. Once saved there, reloading this page offers its recipe.
+ */
+function RecipeOffers({
+  name,
+  offers,
+  pick,
+}: {
+  name: string;
+  offers: readonly RecipeOffer[];
+  pick: (item: LineItem) => void;
+}) {
+  const anyDraft = offers.some((offer) => offer.kind === 'import');
+  return (
+    <>
+      <p>A recipe by that name, to use as this line’s sub-recipe:</p>
+      <ul className="candidates" aria-label={`Recipes for “${name}”`}>
+        {offers.map((offer) =>
+          offer.kind === 'recipe' ? (
+            <li key={`r-${offer.id}`}>
+              <button
+                type="button"
+                onClick={() => pick({ kind: 'recipe', id: offer.id, name: offer.title })}
+              >
+                {offer.title}
+              </button>
+            </li>
+          ) : (
+            <li key={`i-${offer.id}`}>
+              <Link to={`/imports/${offer.id}`} target="_blank" rel="noopener">
+                {offer.title}
+              </Link>{' '}
+              <span className="muted">— still a draft: save it first</span>
+            </li>
+          ),
+        )}
+      </ul>
+      {anyDraft && (
+        <p className="field-hint">
+          Save the draft it names first (it opens in a new tab), then reload this page to use its
+          recipe here.
+        </p>
+      )}
+    </>
   );
 }
 
@@ -1056,4 +1195,19 @@ function NewIngredient({
       )}
     </div>
   );
+}
+
+const PROGRESS_PARTS: Record<string, string> = { lines: 'ingredient', steps: 'step' };
+
+/**
+ * Where in the draft the server refused it, in the cook's words ("ingredient 2, prep note: "), from
+ * a 422's `loc` (`['body', 'lines', 1, 'prep_note']`); empty when it names no line or step.
+ */
+function progressPlace(loc: unknown): string {
+  if (!Array.isArray(loc)) return '';
+  const [, list, index, field] = loc as unknown[];
+  const part = typeof list === 'string' ? PROGRESS_PARTS[list] : undefined;
+  if (part === undefined || typeof index !== 'number') return '';
+  const name = typeof field === 'string' ? `, ${field.replaceAll('_', ' ')}` : '';
+  return `${part} ${index + 1}${name}: `;
 }

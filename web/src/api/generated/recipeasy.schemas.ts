@@ -676,6 +676,25 @@ export const DraftRegion = {
   eu: 'eu',
 } as const;
 
+export type DraftCheckedItem = (typeof DraftCheckedItem)[keyof typeof DraftCheckedItem];
+
+export const DraftCheckedItem = {
+  title: 'title',
+  description: 'description',
+  yield_quantity: 'yield_quantity',
+  yield_unit: 'yield_unit',
+  yield_label: 'yield_label',
+  servings_low: 'servings_low',
+  servings_high: 'servings_high',
+  work_time_s: 'work_time_s',
+  total_time_s: 'total_time_s',
+  complexity: 'complexity',
+  tin_size: 'tin_size',
+  source: 'source',
+  notes: 'notes',
+  region: 'region',
+} as const;
+
 export type DraftTagKind = (typeof DraftTagKind)[keyof typeof DraftTagKind];
 
 export const DraftTagKind = {
@@ -731,13 +750,25 @@ export interface DraftCandidate {
 }
 
 /**
- * A recipe a line's name may be (#45): an existing one, or another import of the same original. Exactly one.
+ * A recipe a line's name may be (#45): a saved one, or another import still in review. Exactly one.
  */
 export interface DraftRecipeOffer {
   recipe_id?: string | null;
   /** An import still in review; saved, it becomes a recipe */
   import_id?: string | null;
 }
+
+export type DraftLineCheckedItem = (typeof DraftLineCheckedItem)[keyof typeof DraftLineCheckedItem];
+
+export const DraftLineCheckedItem = {
+  quantity: 'quantity',
+  unit: 'unit',
+  item_size: 'item_size',
+  name: 'name',
+  prep_note: 'prep_note',
+  optional: 'optional',
+  ingredient: 'ingredient',
+} as const;
 
 /**
  * An ingredient line of a draft: the line as written, and what was read from it (any part may be unset).
@@ -767,6 +798,8 @@ export interface DraftLine {
   /** The name proposed for a new ingredient when none matched; never created by itself */
   new_ingredient_name?: string | null;
   sub_recipe_id?: string | null;
+  /** The variant of `sub_recipe_id` the cook linked, if any; never set by an import */
+  sub_recipe_variant_id?: string | null;
   /**
    * Recipes whose title is the line's name, to offer as its sub-recipe; never linked by themselves
    * @maxItems 5
@@ -781,6 +814,10 @@ export interface DraftLine {
       'high' | 'medium' | 'low'
     >
   >;
+  /** Whether `quantity` is the text's lone bracketed amount in `unit`, not its leading number ('1/2 tsp (3g)' kept as 3 g): a form can show the precise measure in its place. Worked out when the draft is served, never stored; ignored when sent */
+  amount_in_brackets?: boolean;
+  /** Parts the cook confirmed in the review (#220): no longer unsure; `confidence` is kept as read */
+  checked?: DraftLineCheckedItem[];
 }
 
 export type DraftStepTemperatureUnit =
@@ -839,6 +876,25 @@ export interface DraftSuggestedInput {
   confidence?: DraftSuggestedInputConfidence;
 }
 
+export type DraftStepCheckedItem = (typeof DraftStepCheckedItem)[keyof typeof DraftStepCheckedItem];
+
+export const DraftStepCheckedItem = {
+  text: 'text',
+  duration_s: 'duration_s',
+  temperature: 'temperature',
+  temperature_unit: 'temperature_unit',
+} as const;
+
+/**
+ * How much of one of a draft step's inputs it uses, as typed (#220): a line or another step, by index.
+ */
+export interface DraftPortion {
+  line?: number | null;
+  step?: number | null;
+  /** @maxLength 200 */
+  text: string;
+}
+
 /**
  * A step of a draft.
  */
@@ -857,6 +913,25 @@ export interface DraftStep {
    * @maxItems 100
    */
   suggested_inputs?: DraftSuggestedInput[];
+  /** Parts the cook confirmed in the review (#220): no longer unsure; `confidence` is kept as read */
+  checked?: DraftStepCheckedItem[];
+  /**
+   * What the cook made the step use (#220): indexes into the draft's `lines`
+   * @maxItems 500
+   * @items.minimum 0
+   */
+  input_lines?: number[];
+  /**
+   * Indexes of other steps in `steps`
+   * @maxItems 200
+   * @items.minimum 0
+   */
+  input_steps?: number[];
+  /**
+   * How much of an input it uses, as typed; checked when the recipe is saved
+   * @maxItems 700
+   */
+  portions?: DraftPortion[];
 }
 
 /**
@@ -924,6 +999,10 @@ export interface Draft {
       'high' | 'medium' | 'low'
     >
   >;
+  /** Parts the cook confirmed in the review (#220): no longer unsure; `confidence` is kept as read */
+  checked?: DraftCheckedItem[];
+  /** What the whole recipe weighs, if the cook weighed it */
+  measured_weight_g?: number | null;
 }
 
 export type DuplicateOutStatus = (typeof DuplicateOutStatus)[keyof typeof DuplicateOutStatus];
@@ -1096,6 +1175,16 @@ export const ImportJobOutModelOutcome = {
 } as const;
 
 /**
+ * The title of a recipe, or of an import in review, that a draft's line is offered.
+ */
+export interface OfferedRecipeOut {
+  recipe_id: string | null;
+  /** An import still in review: to save before a line can use it */
+  import_id: string | null;
+  title: string;
+}
+
+/**
  * An import job: where it came from, its original, and its draft (or the raw output that failed validation).
  */
 export interface ImportJobOut {
@@ -1136,6 +1225,8 @@ export interface ImportJobOut {
   /** What the last model extraction left; null if a model has not read it */
   model_outcome: ImportJobOutModelOutcome;
   extraction: ExtractionOut;
+  /** The title of each recipe or import the draft's lines are offered */
+  offered_recipes?: OfferedRecipeOut[];
 }
 
 export type ImportSummaryOutSourceKind =
@@ -1340,7 +1431,7 @@ export interface LineIn {
   group_label?: string | null;
   /** As typed ("2-3", "a pinch"). A number or range in it must agree with `quantity` (a range ends at it), or a bracketed amount in `unit` must ("1 stick (113 g)" saved as 113 g) */
   quantity_text?: string | null;
-  /** For a range, the high end; null for 'to taste', or 'as needed' on a sub-recipe line. Leave it out to have it read from `quantity_text` (a number, a range's high end, or a lone bracketed amount in `unit`; null when the text has none) */
+  /** For a range, the high end; null for 'to taste', or 'as needed' on a sub-recipe line. Leave it out to have it read from `quantity_text` (a number, a range's high end, or a lone bracketed amount in `unit`; null when the text has none; refused when the text names another unit than `unit`, as '1/2 cup' on a line in g) */
   quantity?: number | null;
   /** A unit name or alias, or free text; null is a bare count. On a sub-recipe line a multiple: 'x', '×', 'times', 'recipe(s)', 'batch(es)' or null, all stored as 'x' */
   unit?: string | null;
@@ -1396,7 +1487,7 @@ export interface LineOut {
 export interface LineReplace {
   group_label: string | null;
   quantity_text: string | null;
-  /** For a range, the high end; null for 'to taste', or 'as needed' on a sub-recipe line. Leave it out to have it read from `quantity_text` (a number, a range's high end, or a lone bracketed amount in `unit`; null when the text has none) */
+  /** For a range, the high end; null for 'to taste', or 'as needed' on a sub-recipe line. Leave it out to have it read from `quantity_text` (a number, a range's high end, or a lone bracketed amount in `unit`; null when the text has none; refused when the text names another unit than `unit`, as '1/2 cup' on a line in g) */
   quantity?: number | null;
   unit: string | null;
   item_size: ItemSize | null;
@@ -1750,6 +1841,8 @@ export interface QuantityReadingOut {
   quantity: number | null;
   /** Why the text would be refused (422 on quantity_text); null if it would not */
   problem: string | null;
+  /** When the text is refused for naming another unit than the line's ('200 g' with no unit): that unit, by its canonical name, for a form to offer as the line's; null otherwise */
+  text_unit?: string | null;
 }
 
 /**
@@ -2968,6 +3061,8 @@ export type ReadQuantityTextParams = {
   text: string;
   /** For a sub-recipe line, which must be one number */
   sub_recipe?: boolean;
+  /** The line's unit, as a line sends it */
+  unit?: string | null;
 };
 
 export type GetScaledRecipeParams = {

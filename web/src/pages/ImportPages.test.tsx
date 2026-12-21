@@ -7,6 +7,7 @@ import { renderApp } from '../test/render';
 import { UNITS } from '../test/units';
 import { REPLACE_QUESTION, REPLACE_TYPED_QUESTION } from '../import-review/extract';
 import { DISCARD_IMPORT_QUESTION } from './ImportReviewPage';
+import { DISCARD_QUESTION } from '../recipe-form/useUnsavedChangesWarning';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -352,6 +353,54 @@ describe('import review page', () => {
       'Caster sugar · 41% alike',
     );
     expect(calls.some((c) => c.path === '/api/ingredients' && c.method === 'POST')).toBe(false);
+  });
+
+  it('shows an imported dual-unit amount as its precise measure, and sends an edit for the server to read in the line unit', async () => {
+    // The line as the parser drafts "Salt 1/2 tsp (3g)": the bracketed 3 g kept in g, its leading number ½.
+    const salt = {
+      text: 'Salt 1/2 tsp (3g)',
+      quantity_text: '1/2 tsp (3g)',
+      quantity: 3,
+      unit: 'g',
+      name: 'Salt',
+      ingredient_id: 'i-sugar',
+      amount_in_brackets: true,
+    };
+    const reads: [string | null, string | null][] = [];
+    const calls = fakeApi(
+      reviewRoutes(
+        {
+          'GET /api/quantity-text': (_body, query) => {
+            reads.push([query.get('text'), query.get('unit')]);
+            // As the server reads it in grams: the lone bracketed 3 g.
+            return [200, { quantity: 3, problem: null }];
+          },
+          'POST /api/imports/j1/save': () => [201, savedRecipe()],
+        },
+        job({ draft: { ...draft(), lines: [salt] } }),
+      ),
+    );
+    const { router } = renderApp('/imports/j1');
+
+    await screen.findByLabelText('Title');
+    const line = ingredient(1);
+    expect(within(line).getByLabelText('Amount')).toHaveValue('3');
+    expect(within(line).getByText('From the original: 1/2 tsp (3g)')).toBeInTheDocument();
+    expect(within(line).getByRole('status')).toHaveTextContent('= 3 g');
+
+    fireEvent.change(within(line).getByLabelText('Amount'), {
+      target: { value: '1/2 tsp (3 g)' },
+    });
+    await waitFor(() => expect(reads).toContainEqual(['1/2 tsp (3 g)', 'g']));
+    expect(within(line).getByRole('status')).toHaveTextContent('= 3 g');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/recipes/r-new'));
+    const body = calls.find((c) => c.path === '/api/imports/j1/save')?.body as RecipeOut;
+    const sent = body.lines[0];
+    // The edited text goes alone, with its unit, for the server to read: never the ½ before the bracket.
+    expect(sent).toMatchObject({ quantity_text: '1/2 tsp (3 g)', unit: 'g' });
+    expect(Object.keys(sent ?? {})).not.toContain('quantity');
   });
 
   it('offers to remember a corrected line as an alias, off by default, saved with the recipe (#177)', async () => {
@@ -843,6 +892,131 @@ describe('import review page', () => {
   });
 });
 
+describe('saving progress on the import review (#220)', () => {
+  it('stores the edits and the checked marks, stays in review, and no longer asks before leaving', async () => {
+    const calls = fakeApi(
+      reviewRoutes({
+        'PUT /api/imports/j1/draft': (body) => [200, job({ draft: body as Draft })],
+      }),
+    );
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const { router } = renderApp('/imports/j1');
+
+    fireEvent.change(await screen.findByLabelText('Title'), {
+      target: { value: 'Test oat bars, chewy' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Mark work time as checked' }));
+    // Unsaved: leaving asks, and staying keeps the form.
+    await router.navigate('/imports');
+    await waitFor(() => expect(confirm).toHaveBeenCalledWith(DISCARD_QUESTION));
+    expect(screen.getByLabelText('Title')).toHaveValue('Test oat bars, chewy');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save progress' }));
+    expect(await screen.findByText('Progress saved. The import stays in review.')).toHaveAttribute(
+      'role',
+      'status',
+    );
+    const put = calls.find((c) => c.method === 'PUT');
+    const sent = put?.body as Draft;
+    expect(sent.title).toBe('Test oat bars, chewy');
+    // What the import read is kept as it read it; the cook's word sits beside it.
+    expect(sent.confidence).toEqual({ work_time_s: 'medium' });
+    expect(sent.checked).toEqual(['title', 'work_time_s']);
+    expect(sent.lines?.map((line) => line.checked)).toEqual([[], [], []]);
+    expect(sent.lines?.[1]?.candidates).toHaveLength(2);
+    // Nothing was saved as a recipe.
+    expect(calls.some((c) => c.path === '/api/imports/j1/save')).toBe(false);
+
+    confirm.mockClear();
+    await router.navigate('/imports');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/imports'));
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it('comes back with the edits and without the marks the cook checked', async () => {
+    const saved: Draft = {
+      ...draft(),
+      title: 'Test oat bars, chewy',
+      checked: ['work_time_s'],
+      lines: draft().lines!.map((line, index) =>
+        index === 1 ? { ...line, ingredient_id: 'i-pate', checked: ['name', 'ingredient'] } : line,
+      ),
+    };
+    fakeApi(reviewRoutes({}, job({ draft: saved })));
+    renderApp('/imports/j1');
+
+    expect(await screen.findByLabelText('Title')).toHaveValue('Test oat bars, chewy');
+    expect(screen.getByLabelText('Work time (min)')).not.toHaveAccessibleDescription();
+    // The ingredient the cook picked is theirs, never "matched by the import".
+    expect(within(ingredient(2)).getByText('Picked by you.')).toBeInTheDocument();
+    expect(within(ingredient(2)).queryByText(/^Low confidence/)).toBeNull();
+    // What the cook has not answered is still marked.
+    expect(
+      within(ingredient(1)).getByText(/^Medium confidence: read with an assumption/),
+    ).toBeInTheDocument();
+  });
+
+  it('says why progress was not saved, and keeps asking before leaving', async () => {
+    fakeApi(
+      reviewRoutes({
+        'PUT /api/imports/j1/draft': () => [
+          422,
+          {
+            detail: [{ loc: ['body', 'title'], msg: 'must be at most 200 characters', type: 'x' }],
+          },
+        ],
+      }),
+    );
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const { router } = renderApp('/imports/j1');
+    fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'Changed' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save progress' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Progress not saved: Must be at most 200 characters.',
+    );
+    await router.navigate('/imports');
+    await waitFor(() => expect(confirm).toHaveBeenCalledWith(DISCARD_QUESTION));
+  });
+  it('names the line the server refused', async () => {
+    fakeApi(
+      reviewRoutes({
+        'PUT /api/imports/j1/draft': () => [
+          422,
+          {
+            detail: [
+              {
+                loc: ['body', 'lines', 1, 'prep_note'],
+                msg: 'Must be at most 200 characters.',
+                type: 'x',
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    renderApp('/imports/j1');
+    fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'Changed' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save progress' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Progress not saved: ingredient 2, prep note: Must be at most 200 characters.',
+    );
+  });
+
+  it('stops saying progress is saved once the form changes again', async () => {
+    fakeApi(
+      reviewRoutes({
+        'PUT /api/imports/j1/draft': (body) => [200, job({ draft: body as Draft })],
+      }),
+    );
+    renderApp('/imports/j1');
+    fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'Changed' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save progress' }));
+    expect(await screen.findByText('Progress saved. The import stays in review.')).toBeVisible();
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Changed again' } });
+    expect(screen.queryByText('Progress saved. The import stays in review.')).toBeNull();
+  });
+});
+
 /** An invented shortbread whose steps carry suggested inputs (#46); every line is matched. */
 function shortbread(): Draft {
   const sugar = (quantity: number, group: string) => ({
@@ -951,8 +1125,9 @@ describe('suggested step inputs', () => {
     expect(screen.getAllByRole('list', { name: /^Suggested ingredients/ })).toHaveLength(3);
     fireEvent.click(screen.getByRole('button', { name: 'Skip all suggestions' }));
     expect(screen.queryAllByRole('list', { name: /^Suggested ingredients/ })).toHaveLength(0);
-    await waitFor(() => expect(screen.getByRole('status')).toHaveFocus());
-    expect(screen.getByRole('status')).toHaveTextContent('Suggestions skipped');
+    const skipped = await screen.findByText(/^Suggestions skipped/);
+    await waitFor(() => expect(skipped).toHaveFocus());
+    expect(skipped).toHaveAttribute('role', 'status');
 
     fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/recipes/r-new'));
@@ -1527,5 +1702,89 @@ describe('a local model and a PDF (#45)', () => {
       ),
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Read/ })).toBeNull();
+  });
+});
+
+describe('recipes offered for an assembly line', () => {
+  /** An invented layer cake's assembly: its cake saved already, its filling still a draft. */
+  function assembly(): ImportJobOut {
+    return job({
+      draft: {
+        title: 'Invented layer cake',
+        lines: [
+          {
+            text: '1 Recipe Chocolate Cake',
+            quantity_text: '1',
+            quantity: 1,
+            unit: 'Recipe',
+            name: 'Chocolate Cake',
+            new_ingredient_name: 'Chocolate Cake',
+            recipe_offers: [{ recipe_id: 'r-cake', import_id: null }],
+            confidence: { unit: 'medium', ingredient: 'low' },
+          },
+          {
+            text: '1 Recipe German Chocolate Filling/Icing',
+            quantity_text: '1',
+            quantity: 1,
+            unit: 'Recipe',
+            name: 'German Chocolate Filling/Icing',
+            new_ingredient_name: 'German Chocolate Filling/Icing',
+            recipe_offers: [{ recipe_id: null, import_id: 'j-filling' }],
+            confidence: { unit: 'medium', ingredient: 'low' },
+          },
+        ],
+      },
+      offered_recipes: [
+        { recipe_id: 'r-cake', import_id: null, title: 'Chocolate cake' },
+        { recipe_id: null, import_id: 'j-filling', title: "German's Chocolate Filling/Icing" },
+      ],
+    });
+  }
+
+  it('links a saved recipe with one tap, and points a draft to its import to save first', async () => {
+    const calls = fakeApi(
+      reviewRoutes({ 'POST /api/imports/j1/save': () => [201, savedRecipe()] }, assembly()),
+    );
+    const { router } = renderApp('/imports/j1');
+
+    await screen.findByLabelText('Title');
+    // Offered, not picked: each line starts with nothing picked.
+    expect(
+      within(ingredient(1)).getByText(/^Low confidence: no ingredient matched/),
+    ).toBeInTheDocument();
+    const cake = within(ingredient(1)).getByRole('list', { name: 'Recipes for “Chocolate Cake”' });
+    fireEvent.click(within(cake).getByRole('button', { name: 'Chocolate cake' }));
+    expect(within(ingredient(1)).getByText('Picked by you.')).toBeInTheDocument();
+    expect(within(ingredient(1)).queryByText(/^Low confidence/)).toBeNull();
+
+    // A draft cannot be linked yet: its import opens apart, with a word on saving it first.
+    const filling = ingredient(2);
+    const link = within(filling).getByRole('link', { name: "German's Chocolate Filling/Icing" });
+    expect(link).toHaveAttribute('href', '/imports/j-filling');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(within(filling).getByText(/still a draft: save it first/)).toBeInTheDocument();
+    expect(within(filling).getByText(/then reload this page/)).toBeInTheDocument();
+    expect(within(filling).queryByRole('button', { name: /German's/ })).toBeNull();
+    // The new ingredient the line proposes is still there, beside the offer, created only on request.
+    expect(within(filling).getByLabelText('Or create a new ingredient')).toHaveValue(
+      'German Chocolate Filling/Icing',
+    );
+
+    // Nothing is saved for the filling on the offer's word: the line must be settled first.
+    fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await waitFor(() =>
+      expect(
+        within(ingredient(2)).getByText('Choose an ingredient or recipe.'),
+      ).toBeInTheDocument(),
+    );
+    expect(calls.some((c) => c.path === '/api/imports/j1/save')).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove line 2' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/recipes/r-new'));
+    const save = calls.find((c) => c.path === '/api/imports/j1/save');
+    expect(save?.body).toMatchObject({
+      lines: [{ quantity_text: '1', sub_recipe_id: 'r-cake', ingredient_id: null }],
+    });
   });
 });
