@@ -557,6 +557,10 @@ def _step(text: str, unsure: bool) -> dict[str, Any]:
         'temperature_unit': None,
         'confidence': {'text': level},
         'suggested_inputs': [],
+        'checked': [],  # the cook's, in review (#220)
+        'input_lines': [],
+        'input_steps': [],
+        'portions': [],
     }
 
 

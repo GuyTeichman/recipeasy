@@ -53,10 +53,12 @@ def line(text, quantity_text=None, quantity=None, unit=None, name=None, *, group
         'candidates': [],
         'new_ingredient_name': None,
         'sub_recipe_id': None,
+        'sub_recipe_variant_id': None,
         'recipe_offers': [],
         'optional': optional,
         'prep_note': prep_note,
         'confidence': confidence or {},
+        'checked': [],
     }
 
 
@@ -68,6 +70,10 @@ def step(text, *, duration_s=None, confidence=None):
         'temperature_unit': None,
         'confidence': confidence or {},
         'suggested_inputs': [],  # suggested once the lines are matched (#46), not by the page's reader
+        'checked': [],  # what the cook confirms or makes it use in the review (#220)
+        'input_lines': [],
+        'input_steps': [],
+        'portions': [],
     }
 
 

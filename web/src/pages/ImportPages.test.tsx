@@ -7,6 +7,7 @@ import { renderApp } from '../test/render';
 import { UNITS } from '../test/units';
 import { REPLACE_QUESTION, REPLACE_TYPED_QUESTION } from '../import-review/extract';
 import { DISCARD_IMPORT_QUESTION } from './ImportReviewPage';
+import { DISCARD_QUESTION } from '../recipe-form/useUnsavedChangesWarning';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -840,6 +841,131 @@ describe('import review page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Discard import' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/imports'));
     expect(calls.filter((c) => c.method === 'DELETE')).toHaveLength(1);
+  });
+});
+
+describe('saving progress on the import review (#220)', () => {
+  it('stores the edits and the checked marks, stays in review, and no longer asks before leaving', async () => {
+    const calls = fakeApi(
+      reviewRoutes({
+        'PUT /api/imports/j1/draft': (body) => [200, job({ draft: body as Draft })],
+      }),
+    );
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const { router } = renderApp('/imports/j1');
+
+    fireEvent.change(await screen.findByLabelText('Title'), {
+      target: { value: 'Test oat bars, chewy' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Mark work time as checked' }));
+    // Unsaved: leaving asks, and staying keeps the form.
+    await router.navigate('/imports');
+    await waitFor(() => expect(confirm).toHaveBeenCalledWith(DISCARD_QUESTION));
+    expect(screen.getByLabelText('Title')).toHaveValue('Test oat bars, chewy');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save progress' }));
+    expect(await screen.findByText('Progress saved. The import stays in review.')).toHaveAttribute(
+      'role',
+      'status',
+    );
+    const put = calls.find((c) => c.method === 'PUT');
+    const sent = put?.body as Draft;
+    expect(sent.title).toBe('Test oat bars, chewy');
+    // What the import read is kept as it read it; the cook's word sits beside it.
+    expect(sent.confidence).toEqual({ work_time_s: 'medium' });
+    expect(sent.checked).toEqual(['title', 'work_time_s']);
+    expect(sent.lines?.map((line) => line.checked)).toEqual([[], [], []]);
+    expect(sent.lines?.[1]?.candidates).toHaveLength(2);
+    // Nothing was saved as a recipe.
+    expect(calls.some((c) => c.path === '/api/imports/j1/save')).toBe(false);
+
+    confirm.mockClear();
+    await router.navigate('/imports');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/imports'));
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it('comes back with the edits and without the marks the cook checked', async () => {
+    const saved: Draft = {
+      ...draft(),
+      title: 'Test oat bars, chewy',
+      checked: ['work_time_s'],
+      lines: draft().lines!.map((line, index) =>
+        index === 1 ? { ...line, ingredient_id: 'i-pate', checked: ['name', 'ingredient'] } : line,
+      ),
+    };
+    fakeApi(reviewRoutes({}, job({ draft: saved })));
+    renderApp('/imports/j1');
+
+    expect(await screen.findByLabelText('Title')).toHaveValue('Test oat bars, chewy');
+    expect(screen.getByLabelText('Work time (min)')).not.toHaveAccessibleDescription();
+    // The ingredient the cook picked is theirs, never "matched by the import".
+    expect(within(ingredient(2)).getByText('Picked by you.')).toBeInTheDocument();
+    expect(within(ingredient(2)).queryByText(/^Low confidence/)).toBeNull();
+    // What the cook has not answered is still marked.
+    expect(
+      within(ingredient(1)).getByText(/^Medium confidence: read with an assumption/),
+    ).toBeInTheDocument();
+  });
+
+  it('says why progress was not saved, and keeps asking before leaving', async () => {
+    fakeApi(
+      reviewRoutes({
+        'PUT /api/imports/j1/draft': () => [
+          422,
+          {
+            detail: [{ loc: ['body', 'title'], msg: 'must be at most 200 characters', type: 'x' }],
+          },
+        ],
+      }),
+    );
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const { router } = renderApp('/imports/j1');
+    fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'Changed' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save progress' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Progress not saved: Must be at most 200 characters.',
+    );
+    await router.navigate('/imports');
+    await waitFor(() => expect(confirm).toHaveBeenCalledWith(DISCARD_QUESTION));
+  });
+  it('names the line the server refused', async () => {
+    fakeApi(
+      reviewRoutes({
+        'PUT /api/imports/j1/draft': () => [
+          422,
+          {
+            detail: [
+              {
+                loc: ['body', 'lines', 1, 'prep_note'],
+                msg: 'Must be at most 200 characters.',
+                type: 'x',
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    renderApp('/imports/j1');
+    fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'Changed' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save progress' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Progress not saved: ingredient 2, prep note: Must be at most 200 characters.',
+    );
+  });
+
+  it('stops saying progress is saved once the form changes again', async () => {
+    fakeApi(
+      reviewRoutes({
+        'PUT /api/imports/j1/draft': (body) => [200, job({ draft: body as Draft })],
+      }),
+    );
+    renderApp('/imports/j1');
+    fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'Changed' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save progress' }));
+    expect(await screen.findByText('Progress saved. The import stays in review.')).toBeVisible();
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Changed again' } });
+    expect(screen.queryByText('Progress saved. The import stays in review.')).toBeNull();
   });
 });
 
