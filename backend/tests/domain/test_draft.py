@@ -178,7 +178,7 @@ def test_a_draft_may_be_looser_than_a_recipe():
         ({'region_clues': ['x' * 201]}, 'region_clues.0: must be at most 200 characters'),
         (
             {'lines': [{'text': 'x'}], 'steps': [{'text': 'x', 'suggested_inputs': [{'lines': [], 'mention': 'x'}]}]},
-            'steps.0.suggested_inputs.0.lines: must hold at least 1 item',
+            'steps.0.suggested_inputs.0: must name lines or an earlier step',
         ),
         (
             {'lines': [{'text': 'x'}], 'steps': [{'text': 'x', 'suggested_inputs': [{'lines': [1], 'mention': 'x'}]}]},
@@ -216,6 +216,40 @@ def test_a_draft_may_be_looser_than_a_recipe():
             },
             'steps.0.suggested_inputs.0.confidence: must be one of high, medium, low',
         ),
+        # A suggested earlier step (#230): only an earlier one, named once, and never beside lines.
+        (
+            {'steps': [{'text': 'x'}, {'text': 'y', 'suggested_inputs': [{'steps': [1], 'mention': 'y'}]}]},
+            'steps.1.suggested_inputs.0.steps.0: is not an earlier step of this draft',
+        ),
+        (
+            {'steps': [{'text': 'x', 'suggested_inputs': [{'steps': [1], 'mention': 'x'}]}, {'text': 'y'}]},
+            'steps.0.suggested_inputs.0.steps.0: is not an earlier step of this draft',
+        ),
+        (
+            {'steps': [{'text': 'x'}, {'text': 'y', 'suggested_inputs': [{'steps': [5], 'mention': 'y'}]}]},
+            'steps.1.suggested_inputs.0.steps.0: is not an earlier step of this draft',
+        ),
+        (
+            {'steps': [{'text': 'x'}, {'text': 'y', 'suggested_inputs': [{'steps': [0, 0], 'mention': 'y'}]}]},
+            'steps.1.suggested_inputs.0.steps.1: names a step twice',
+        ),
+        (
+            {
+                'lines': [{'text': 'x'}],
+                'steps': [
+                    {'text': 'x'},
+                    {'text': 'y', 'suggested_inputs': [{'lines': [0], 'steps': [0], 'mention': 'y'}]},
+                ],
+            },
+            'steps.1.suggested_inputs.0: must name lines or an earlier step, not both',
+        ),
+        (
+            {
+                'steps': [{'text': 'x'}] * 7
+                + [{'text': 'y', 'suggested_inputs': [{'steps': [0, 1, 2, 3, 4, 5], 'mention': 'y'}]}]
+            },
+            'steps.7.suggested_inputs.0.steps: must hold at most 5 items',
+        ),
         ([], 'the draft must be an object'),
     ],
 )
@@ -241,8 +275,43 @@ def test_a_step_keeps_its_suggested_inputs_with_their_defaults():
         }
     )
     assert draft['steps'][0]['suggested_inputs'] == [
-        {'lines': [2], 'mention': 'eggs', 'portion': None, 'confidence': 'high'},
-        {'lines': [0, 1], 'mention': 'sugar', 'portion': '½', 'confidence': 'low'},
+        {'lines': [2], 'steps': [], 'mention': 'eggs', 'portion': None, 'confidence': 'high'},
+        {'lines': [0, 1], 'steps': [], 'mention': 'sugar', 'portion': '½', 'confidence': 'low'},
+    ]
+
+
+def test_a_step_may_be_suggested_an_earlier_step_it_uses():
+    # Model extraction (#230): "Fold the egg mixture into half the batter" uses step 1's eggs and step 2's batter.
+    draft = validate_draft(
+        {
+            'steps': [
+                {'text': 'Whisk the eggs.'},
+                {'text': 'Make the batter.'},
+                {
+                    'text': 'Fold the egg mixture into half the batter.',
+                    'suggested_inputs': [
+                        {'steps': [0], 'mention': 'the egg mixture', 'confidence': 'medium'},
+                        {'steps': [1], 'mention': 'the batter', 'portion': '½', 'confidence': 'medium'},
+                    ],
+                },
+            ],
+        }
+    )
+    assert draft['steps'][2]['suggested_inputs'] == [
+        {'lines': [], 'steps': [0], 'mention': 'the egg mixture', 'portion': None, 'confidence': 'medium'},
+        {'lines': [], 'steps': [1], 'mention': 'the batter', 'portion': '½', 'confidence': 'medium'},
+    ]
+
+
+def test_a_draft_stored_before_step_suggestions_reads_its_line_suggestions_unchanged():
+    # As a version 1 draft was stored before #230: each suggestion names lines, and has no `steps`.
+    stored = (
+        '{"lines": [{"text": "2 eggs", "name": "eggs"}], "steps": [{"text": "Beat the eggs.", '
+        '"suggested_inputs": [{"lines": [0], "mention": "eggs", "portion": null, "confidence": "high"}]}]}'
+    )
+    draft = parse_draft_text(stored)
+    assert draft['steps'][0]['suggested_inputs'] == [
+        {'lines': [0], 'steps': [], 'mention': 'eggs', 'portion': None, 'confidence': 'high'}
     ]
 
 

@@ -24,7 +24,8 @@ A suggestion is only ever offered, never saved on its own, and it claims no more
   whatever is left.
 
 **Not suggested:** an earlier step's output ("add to the egg mixture"). Which step made "the egg mixture" cannot be
-read reliably from the words, so that link is left to the cook.
+read reliably from the words, so that link is left to the cook, or to a model that read the whole recipe (#230):
+the steps it suggests are kept beside the lines found here.
 
 Pure and bounded: one pass over each step's words, looking up only names that start with the word at hand; a
 fraction is looked for in at most `_PORTION_WINDOW` characters before a name.
@@ -295,11 +296,22 @@ def _portion(text: str, start: int) -> str | None:
 
 
 def suggest_step_inputs(draft: dict[str, Any], catalogue: Iterable[CatalogueEntry]) -> dict[str, Any]:
-    """Fill in every step's `suggested_inputs` from its text, against the draft's lines; return the draft."""
+    """Fill in every step's line suggestions from its text, against the draft's lines; return the draft.
+
+    Earlier steps a model suggested (#230) are kept, after the lines: words alone never suggest a step.
+    """
     suggester = StepInputSuggester(draft.get('lines', []), catalogue)
     for step in draft.get('steps', []):
+        kept = [suggestion for suggestion in step.get('suggested_inputs', []) if suggestion.get('steps')]
+        found = suggester.suggest(step.get('text') or '')[: max(0, MAX_SUGGESTIONS - len(kept))]
         step['suggested_inputs'] = [
-            {'lines': list(s.lines), 'mention': s.mention, 'portion': s.portion, 'confidence': s.confidence}
-            for s in suggester.suggest(step.get('text') or '')
-        ]
+            {
+                'lines': list(s.lines),
+                'steps': [],
+                'mention': s.mention,
+                'portion': s.portion,
+                'confidence': s.confidence,
+            }
+            for s in found
+        ] + kept
     return draft

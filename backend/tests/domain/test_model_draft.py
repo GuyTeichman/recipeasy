@@ -34,6 +34,7 @@ SAMPLE = {
     'starts_before_document': False,
     'continues_after_document': False,
     'unsure': ['ingredient_groups.0.lines.1', 'total_time_min'],
+    'step_uses': [],
 }
 
 
@@ -455,7 +456,7 @@ def test_a_yield_line_left_in_the_notes_is_read():
 def test_the_instruction_asks_for_the_yield_and_servings_as_written():
     assert '"yield_text"' in model_draft.USER_INSTRUCTION
     assert '"servings_text"' in model_draft.USER_INSTRUCTION
-    assert model_draft.PROMPT_VERSION == 2
+    assert model_draft.PROMPT_VERSION == 3
 
 
 # ---- assembly lines ----
@@ -575,3 +576,124 @@ def test_exact_matches_are_offered_first_and_at_most_five():
 def test_a_word_ending_in_us_keeps_its_s_for_an_offer():
     [hummus] = _ids(1)
     assert _offered('1 Recipe Hummus dip', [RecipeName('Hummu dip', recipe_id=hummus)]) == []
+
+
+# ---- earlier steps a step uses (#230): offered for the cook to confirm, never linked ----
+
+CHIFFON_STEPS = [
+    'Whisk the egg yolks with the sugar until pale.',  # 0: makes "the egg mixture"
+    'Beat the whites to stiff peaks.',  # 1
+    'Fold the egg mixture into half the whites, then the rest of the whites.',  # 2: uses 0 whole, 1 whole
+    'Pour half the batter into the tin.',  # 3: no earlier step named as such
+]
+
+
+def use(step: int, uses: int, words: str, fraction: float | None = None) -> dict:
+    return {'step': step, 'uses': uses, 'words': words, 'fraction': fraction}
+
+
+def step_suggestions(step_uses, steps=CHIFFON_STEPS) -> list[list[dict]]:
+    """Each step's suggestions of earlier steps, as the draft holds them."""
+    d = draft_of(steps=steps, step_uses=step_uses, unsure=[])
+    return [[x for x in step['suggested_inputs'] if x['steps']] for step in d['steps']]
+
+
+def suggested(uses: int, mention: str, portion: str | None = None) -> dict:
+    return {'lines': [], 'steps': [uses], 'mention': mention, 'portion': portion, 'confidence': 'medium'}
+
+
+def test_a_step_the_model_says_uses_an_earlier_step_is_offered_it_at_medium():
+    steps = ['Whisk the eggs and sugar.', 'Melt the butter.', 'Fold half the butter into the egg mixture.']
+    found = step_suggestions([use(2, 0, 'the egg mixture'), use(2, 1, 'half the butter', 0.5)], steps)
+    # At most medium, as everything the model fills (rule 7); half is the portion ½.
+    assert found == [[], [], [suggested(0, 'the egg mixture'), suggested(1, 'half the butter', '½')]]
+    d = draft_of(steps=steps, step_uses=[use(2, 0, 'the egg mixture')], unsure=[])
+    assert all(step['input_steps'] == [] and step['portions'] == [] for step in d['steps'])  # never linked
+    draft_schema.validate_draft(d)
+
+
+@pytest.mark.parametrize(
+    ('fraction', 'portion'),
+    [(0.5, '½'), (1 / 3, '⅓'), (0.33, '⅓'), (0.667, '⅔'), (0.25, '¼'), (0.75, '¾'), (1, None), (1.0, None)],
+)
+def test_a_kitchen_fraction_is_the_suggested_portion_and_one_is_the_whole(fraction, portion):
+    steps = ['Make the batter.', 'Pour some of the batter into the tin.']
+    assert step_suggestions([use(1, 0, 'the batter', fraction)], steps)[1] == [suggested(0, 'the batter', portion)]
+
+
+@pytest.mark.parametrize(
+    'entry',
+    [
+        use(2, 2, 'the egg mixture'),  # itself
+        use(2, 3, 'the egg mixture'),  # a later step
+        use(0, 1, 'the sugar'),  # a later step, from the first
+        use(2, 9, 'the egg mixture'),  # past the last step
+        use(9, 0, 'the egg mixture'),  # no such step
+        use(2, -1, 'the egg mixture'),  # a negative index
+        use(-2, 0, 'the egg mixture'),
+        use(2, 0, 'the egg mixture', 0),  # nothing of it
+        use(2, 0, 'the egg mixture', -0.5),
+        use(2, 0, 'the egg mixture', 1.5),  # more than the whole
+        use(2, 0, 'the egg mixture', 0.4),  # no portion a suggestion can say: dropped, never the whole
+        use(2, 0, 'the egg mixture', float('inf')),  # written as Infinity, which Python's JSON reads
+        use(2, 0, 'the egg mixture') | {'fraction': '½'},  # text, not a number
+        use(2, 0, 'the egg mixture') | {'fraction': True},
+        use(2, 0, 'the egg mixture') | {'step': True},  # a flag is not an index
+        use(2, 0, 'the egg mixture') | {'uses': 0.5},
+        use(2, 0, 'the egg mixture') | {'uses': '0'},
+        use(2, 0, 'the beaten cream'),  # words the step does not say
+        use(2, 0, '   '),
+        use(2, 0, 'the egg mixture') | {'words': None},
+        use(2, 0, 'x' * 201),
+        {'step': 2, 'uses': 0, 'fraction': None},  # a field left out
+        use(2, 0, 'the egg mixture') | {'link': True},  # a field not asked for
+        'step 2 uses step 0',
+        [2, 0],
+        None,
+    ],
+)
+def test_a_step_use_off_the_rules_is_dropped_and_the_draft_kept(entry):
+    # Beside a good entry, which is kept: one bad entry never costs the others, nor the draft.
+    found = step_suggestions([entry, use(2, 1, 'the whites')])
+    assert found == [[], [], [suggested(1, 'the whites')], []]
+
+
+def test_nan_and_infinite_fractions_are_dropped():
+    for bad in ('NaN', 'Infinity', '-Infinity', '1e999'):
+        text = reply(steps=CHIFFON_STEPS, unsure=[], step_uses=[]).replace(
+            '"step_uses": []',
+            f'"step_uses": [{{"step": 2, "uses": 0, "words": "the egg mixture", "fraction": {bad}}}]',
+        )
+        [d] = drafts_from_reply(parse_reply(text))
+        assert all(step['suggested_inputs'] == [] for step in d['steps']), bad
+
+
+def test_step_uses_that_are_not_a_list_or_are_missing_give_none():
+    for step_uses in ({'step': 2}, 'none', None, 3):
+        assert step_suggestions(step_uses) == [[], [], [], []]
+    missing = {k: v for k, v in recipe(steps=CHIFFON_STEPS, unsure=[]).items() if k != 'step_uses'}
+    [d] = drafts_from_reply(parse_reply(json.dumps({'recipes': [missing]})))
+    assert all(step['suggested_inputs'] == [] for step in d['steps'])
+
+
+def test_a_step_named_twice_for_one_step_is_one_suggestion_of_the_whole():
+    # "Fold … into half the whites, then the rest of the whites": half now and the rest later is all of it.
+    found = step_suggestions([use(2, 1, 'half the whites', 0.5), use(2, 1, 'the rest of the whites')])
+    assert found[2] == [suggested(1, 'half the whites')]
+
+
+def test_too_many_step_uses_are_cut_to_the_bound():
+    steps = [f'Make part {n}.' for n in range(12)] + ['Stack every part.']
+    every = [use(12, n, 'every part') for n in range(12)]
+    found = step_suggestions(every, steps)
+    assert found[12] == [suggested(n, 'every part') for n in range(model_draft.MAX_STEP_SUGGESTIONS)]
+    # Past the most read in all, the rest is dropped unread.
+    many = [use(12, 0, 'every part')] * (model_draft.MAX_STEP_USES + 1000)
+    assert step_suggestions(many, steps)[12] == [suggested(0, 'every part')]
+
+
+def test_the_model_is_asked_for_the_earlier_steps_each_step_uses():
+    schema = model_draft.RECIPE_SCHEMA['properties']['step_uses']['items']
+    assert schema['additionalProperties'] is False
+    assert set(schema['required']) == set(schema['properties']) == {'step', 'uses', 'words', 'fraction'}
+    assert '"step_uses"' in model_draft.USER_INSTRUCTION
