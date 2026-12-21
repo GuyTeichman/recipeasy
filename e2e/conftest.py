@@ -41,7 +41,7 @@ def free_port() -> int:
         return sock.getsockname()[1]
 
 
-def start_server(data_dir: Path) -> tuple[subprocess.Popen, Server]:
+def start_server(data_dir: Path, model_reply: Path | None = None) -> tuple[subprocess.Popen, Server]:
     port = free_port()
     # Only what the tests decide: a developer's .env must not turn on backups, a model, TLS or sign-in here.
     env = os.environ | {
@@ -55,8 +55,9 @@ def start_server(data_dir: Path) -> tuple[subprocess.Popen, Server]:
         'RECIPEASY_REQUIRE_LOGIN': 'false',
         'RECIPEASY_EXTRACT_PROVIDER': 'none',
     }
+    model = [] if model_reply is None else ['--model-reply', str(model_reply)]
     process = subprocess.Popen(
-        [sys.executable, str(SERVE), '--data-dir', str(data_dir), '--port', str(port)], env=env, cwd=ROOT
+        [sys.executable, str(SERVE), '--data-dir', str(data_dir), '--port', str(port), *model], env=env, cwd=ROOT
     )
     url = f'http://127.0.0.1:{port}'
     server = Server(url, httpx.Client(base_url=url, timeout=10), data_dir)
@@ -101,11 +102,12 @@ def built_web_app() -> None:
 
 @pytest.fixture
 def start(tmp_path) -> Iterator:
-    """Start a server on a fresh data dir; any number per test, each stopped when the test ends."""
+    """Start a server on a fresh data dir; any number per test, each stopped when the test ends. `model_reply`: a
+    file the mocked model answers every reading with (`serve_app.InventedModel`)."""
     running: list[tuple[subprocess.Popen, Server]] = []
 
-    def starter(name: str = 'data') -> Server:
-        process, server = start_server(tmp_path / name)
+    def starter(name: str = 'data', model_reply: Path | None = None) -> Server:
+        process, server = start_server(tmp_path / name, model_reply)
         running.append((process, server))
         return server
 

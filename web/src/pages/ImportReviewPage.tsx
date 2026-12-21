@@ -16,6 +16,7 @@ import {
   useGetImport,
   useEstimateExtraction,
   useGetImportText,
+  useListImports,
   useListIngredients,
   useListRecipes,
   useListUnits,
@@ -26,6 +27,7 @@ import type {
   QuantityCheckIn,
   QuantityHintOut,
   RecipeReplace,
+  RecipeSummaryOut,
   UnitOut,
 } from '../api/generated/recipeasy.schemas';
 import {
@@ -51,6 +53,8 @@ import {
   whereText,
 } from '../import-review/extract';
 import { ImportPhoto } from '../import-review/ImportPhoto';
+import { SaveAsVariant, SaveWithVariations } from '../import-review/VariantSave';
+import { variationsOf } from '../import-review/variantProposal';
 import {
   activeMarks,
   confirmedInputs,
@@ -80,6 +84,7 @@ export const DISCARD_IMPORT_QUESTION =
   'Discard this import? Its draft and its original will be deleted, and nothing is saved.';
 
 const NO_UNITS: UnitOut[] = [];
+const NO_RECIPES: RecipeSummaryOut[] = [];
 
 /** An ingredient as it was before an alias was added to it, to put back if the recipe is not saved. */
 interface AliasUndo {
@@ -184,6 +189,7 @@ export function ImportReviewPage() {
       onRead={onRead}
       names={names}
       recipeTitles={recipeTitles}
+      recipes={recipes.data ?? NO_RECIPES}
       taken={taken}
       known={known}
       units={units.data ?? NO_UNITS}
@@ -196,6 +202,7 @@ function ImportReview({
   job,
   names,
   recipeTitles,
+  recipes,
   taken,
   known,
   units,
@@ -206,6 +213,7 @@ function ImportReview({
   onRead: (importId: string) => void;
   names: ReadonlyMap<string, string>;
   recipeTitles: ReadonlyMap<string, string>;
+  recipes: readonly RecipeSummaryOut[];
   taken: TakenNames;
   known: ReadonlyMap<string, { name: string; aliases: readonly string[] }>;
   units: readonly UnitOut[];
@@ -256,6 +264,15 @@ function ImportReview({
   const [photoBusy, setPhotoBusy] = useState(false);
   const [progressNote, setProgressNote] = useState<{ text: string; failed: boolean } | null>(null);
   const allowLeaving = useUnsavedChangesWarning(unsaved);
+  // The variations read beside this draft (#290): saved with it as its variants, if the cook says so.
+  const imports = useListImports();
+  const variations = variationsOf(imports.data ?? [], job.id);
+  /** After a save as a variant, or of a base with its variations: the base recipe, with its variants. */
+  const onVariantSaved = (recipeId: string) => {
+    allowLeaving();
+    navigate(`/recipes/${recipeId}`);
+    void queryClient.invalidateQueries();
+  };
 
   // Unusual amounts (#143): checked by the server as the cook edits, shown as hints, never applied.
   const [quantityCheck, setQuantityCheck] = useState<CheckState | 'failed' | null>(null);
@@ -505,6 +522,30 @@ function ImportReview({
           <summary>What was read, which could not be used</summary>
           <pre className="original-text">{job.draft_raw}</pre>
         </details>
+      )}
+      {job.draft !== null && (
+        // As the form: out of reach while a model reads it, or while a photo change is on its way.
+        <div inert={busy || photoBusy}>
+          {variations.length > 0 ? (
+            <SaveWithVariations
+              job={job}
+              variations={variations}
+              unsaved={unsaved}
+              names={names}
+              recipeTitles={recipeTitles}
+              onSaved={onVariantSaved}
+            />
+          ) : (
+            <SaveAsVariant
+              job={job}
+              unsaved={unsaved}
+              names={names}
+              recipeTitles={recipeTitles}
+              recipes={recipes}
+              onSaved={onVariantSaved}
+            />
+          )}
+        </div>
       )}
       {unitsFailed && (
         <p role="alert" className="inline-error">

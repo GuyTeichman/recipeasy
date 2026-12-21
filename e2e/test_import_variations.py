@@ -1,0 +1,132 @@
+"""Import a page holding a base and two variations → review → "Save base + all variations" → the base recipe shows
+both variants, each resolved to the page's changes (#290).
+
+The page is `pages/sponge-card.html`; the model is mocked at the `Extractor` (`serve_app.InventedModel`), answering
+with three recipes as a real model is told to: the base whole, each variation as its changes only. Every recipe is
+invented, and nothing is sent anywhere.
+"""
+
+import json
+import re
+
+from playwright.sync_api import Page, expect
+
+ID = '[0-9a-f-]{36}'
+
+# In the shape `model_draft.OUTPUT_SCHEMA` asks for.
+SPONGE = {
+    'kind': 'recipe',
+    'variant_of': None,
+    'title': 'Invented sponge',
+    'description': None,
+    'yield_text': None,
+    'servings_text': None,
+    'work_time_min': None,
+    'total_time_min': None,
+    'tin_size': None,
+    'ingredient_groups': [{'label': None, 'lines': ['200 g all-purpose flour', '100 g butter', '150 g sugar']}],
+    'steps': ['Cream the butter and sugar until pale.', 'Fold in the flour and bake for 30 minutes.'],
+    'notes': None,
+    'changes': [],
+    'starts_before_document': False,
+    'continues_after_document': False,
+    'unsure': [],
+    'step_uses': [],
+}
+LEMON = SPONGE | {
+    'kind': 'variant',
+    'variant_of': 0,
+    'title': 'Invented lemon sponge',
+    'ingredient_groups': [{'label': None, 'lines': ['1 lemon']}],
+    'steps': ['Grate the lemon zest into the creamed butter.'],
+}
+COCOA = SPONGE | {
+    'kind': 'variant',
+    'variant_of': 0,
+    'title': 'Invented cocoa sponge',
+    'ingredient_groups': [{'label': None, 'lines': ['250 g all-purpose flour', '30 g cocoa powder']}],
+    'steps': [],
+}
+
+
+def test_a_base_and_its_variations_read_from_one_page_are_saved_together(page: Page, start, tmp_path):
+    reply = tmp_path / 'reply.json'
+    reply.write_text(json.dumps({'recipes': [SPONGE, LEMON, COCOA]}), encoding='utf-8')
+    server = start(model_reply=reply)
+
+    page.goto(f'{server.url}/imports')
+    page.get_by_label('Address of the page').fill('https://recipes.example/sponge-card')
+    page.get_by_role('button', name='Import', exact=True).click()
+    page.wait_for_url(re.compile(rf'/imports/{ID}$'))
+    # The page has no recipe data, so the import drafted it from its text alone; the model reads it again.
+    page.once('dialog', lambda dialog: dialog.accept())
+    page.get_by_role('button', name='Read again with the local model').click()
+    expect(page.get_by_label('Title', exact=True)).to_have_value('Invented sponge', timeout=20_000)
+
+    # The base's page lists the two variations read beside it, both ticked, each proposed against this draft.
+    variations = page.get_by_role('region', name='Its variations')
+    lemon = variations.get_by_role('checkbox', name='Invented lemon sponge')
+    cocoa = variations.get_by_role('checkbox', name='Invented cocoa sponge')
+    expect(lemon).to_be_checked()
+    expect(cocoa).to_be_checked()
+    # The lemon is added after the base's last line, a guess (no line of its own before it); the cocoa sponge
+    # changes the flour (×1.25) and adds the cocoa.
+    lemon_item = variations.locator('.variation-checklist > li').filter(
+        has=page.get_by_role('checkbox', name='Invented lemon sponge')
+    )
+    expect(lemon_item).to_contain_text('Changes 1 ingredient and 1 step; 2 guesses to check.')
+    cocoa_item = variations.locator('.variation-checklist > li').filter(
+        has=page.get_by_role('checkbox', name='Invented cocoa sponge')
+    )
+    expect(cocoa_item).to_contain_text('Changes 2 ingredients.')
+    cocoa_item.get_by_text('Its changes').click()
+    expect(cocoa_item.locator('.proposal-row').first).to_contain_text('Amount changed (×1.25)')
+
+    variations.get_by_role('button', name='Save base + all variations').click()
+
+    # The base recipe, with both variants.
+    page.wait_for_url(re.compile(rf'/recipes/{ID}(\?.*)?$'))
+    expect(page.get_by_role('heading', level=1)).to_have_text('Invented sponge')
+    switcher = page.get_by_role('navigation', name='Base recipe and variants')
+    expect(switcher.get_by_role('link', name='Invented lemon sponge')).to_be_visible()
+    expect(switcher.get_by_role('link', name='Invented cocoa sponge')).to_be_visible()
+    page.get_by_label('As entered').check()
+    lines = page.locator('section.ingredients li.line')
+    expect(lines).to_have_count(3)
+    expect(lines.nth(0)).to_contain_text('200 g')
+
+    # The cocoa sponge: 250 g flour (200 × 1.25), the cocoa after it, the base's butter and sugar kept.
+    switcher.get_by_role('link', name='Invented cocoa sponge').click()
+    page.wait_for_url(re.compile(rf'/recipes/{ID}/variants/{ID}(\?.*)?$'))
+    expect(page.get_by_role('heading', level=1)).to_have_text('Invented cocoa sponge')
+    lines = page.locator('section.ingredients li.line')
+    expect(lines).to_have_count(4)
+    expect(lines.nth(0)).to_contain_text('250 g')
+    expect(lines.nth(0)).to_contain_text('flour', ignore_case=True)
+    expect(lines.nth(1)).to_contain_text('30 g')
+    expect(lines.nth(1)).to_contain_text('cocoa', ignore_case=True)
+    expect(lines.nth(2)).to_contain_text('butter', ignore_case=True)
+    expect(lines.nth(3)).to_contain_text('sugar', ignore_case=True)
+
+    # The lemon sponge: the base's lines with the lemon last, and the zest step after the base's two.
+    page.get_by_role('navigation', name='Base recipe and variants').get_by_role(
+        'link', name='Invented lemon sponge'
+    ).click()
+    expect(page.get_by_role('heading', level=1)).to_have_text('Invented lemon sponge')
+    lines = page.locator('section.ingredients li.line')
+    expect(lines).to_have_count(4)
+    expect(lines.nth(0)).to_contain_text('200 g')
+    expect(lines.nth(3)).to_contain_text('lemon', ignore_case=True)
+
+    # And the server holds what the pages show: one recipe, two variants, every import saved.
+    [recipe] = server.api.get('/api/recipes').json()
+    variants = server.api.get(f'/api/recipes/{recipe["id"]}/variants').json()
+    assert sorted(v['name'] for v in variants) == ['Invented cocoa sponge', 'Invented lemon sponge']
+    assert server.api.get('/api/imports').json() == []
+    lemon_variant = next(v for v in variants if v['name'] == 'Invented lemon sponge')
+    view = server.api.get(f'/api/recipes/{recipe["id"]}/variants/{lemon_variant["id"]}/view').json()
+    assert [step['text'] for step in view['steps']] == [
+        'Cream the butter and sugar until pale.',
+        'Fold in the flour and bake for 30 minutes.',
+        'Grate the lemon zest into the creamed butter.',
+    ]

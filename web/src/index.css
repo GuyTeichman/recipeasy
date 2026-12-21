@@ -3362,3 +3362,187 @@ h3 {
 .breadcrumb {
   margin: 0 0 0.5rem;
 }
+
+/* ---- saving an import as a variant (#290) ---- */
+
+.variant-save {
+  margin: 0 0 1rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: var(--card);
+}
+
+.variant-save > summary {
+  min-height: 2.75rem;
+  display: flex;
+  align-items: center;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.variant-save h2 {
+  margin: 0.25rem 0;
+  font-size: 1.125rem;
+}
+
+.variant-save h4 {
+  margin: 0.75rem 0 0.25rem;
+}
+
+.variant-save > button,
+.variant-save details > button,
+.variant-save > details > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem; /* a comfortable touch target */
+  margin: 0.5rem 0;
+  padding: 0.25rem 1rem;
+  border: 1px solid var(--accent);
+  border-radius: 0.5rem;
+  font: inherit;
+  font-weight: 600;
+  color: #fff;
+  background: var(--accent);
+  cursor: pointer;
+}
+
+.variant-save button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.variant-save select,
+.variant-save input[type='text'] {
+  width: 100%;
+  min-height: 2.75rem;
+  font: inherit;
+}
+
+.variant-base {
+  margin: 0 0 0.5rem;
+  border: none;
+  padding: 0;
+}
+
+.variant-base legend {
+  font-weight: 600;
+}
+
+.variant-save .radio,
+.variant-save .acknowledge,
+.variation-tick {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  min-height: 2.75rem;
+}
+
+.proposal-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* One ingredient or step: what it is now, what it was, its change named in words (never colour alone). */
+.proposal-row {
+  display: flex;
+  flex-direction: column;
+  margin: 0 0 0.375rem;
+  padding: 0.25rem 0.5rem;
+  border-left: 4px solid var(--line);
+  font-size: 0.9375rem;
+}
+
+.proposal-row .change-label {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.proposal-row.change-added {
+  border-left-color: #3d7a3a;
+}
+
+.proposal-row.change-removed {
+  border-left-color: #8a1c12;
+}
+
+.proposal-row.change-changed,
+.proposal-row.change-replaced {
+  border-left-color: var(--accent);
+}
+
+.proposal-row .was {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.proposal-row .guess {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--flag-ink);
+}
+
+.proposal-row:has(.guess) {
+  border-left-color: var(--flag-border);
+  background: var(--flag-bg);
+}
+
+.fix-pairing {
+  font-size: 0.875rem;
+}
+
+.fix-pairing summary {
+  min-height: 2.25rem;
+  display: flex;
+  align-items: center;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.left-out {
+  margin: 0.5rem 0;
+  padding: 0.5rem 0.75rem;
+  border-left: 4px solid var(--flag-border);
+  border-radius: 0.25rem;
+  font-size: 0.9375rem;
+  color: var(--flag-ink);
+  background: var(--flag-bg);
+}
+
+.left-out p,
+.left-out ul {
+  margin: 0.25rem 0;
+}
+
+.variation-checklist {
+  margin: 0.5rem 0;
+  padding: 0;
+  list-style: none;
+}
+
+.variation-checklist > li {
+  margin: 0 0 0.5rem;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: #fff;
+}
+
+.variation-checklist > li.needs-cook {
+  border-color: var(--flag-border);
+}
+
+.variation-checklist p {
+  margin: 0.125rem 0 0.25rem;
+}
+
+.variation-checklist details > summary {
+  min-height: 2.75rem;
+  display: flex;
+  align-items: center;
+  color: var(--accent);
+  cursor: pointer;
+}
