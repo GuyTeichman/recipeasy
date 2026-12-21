@@ -203,6 +203,11 @@ Search reads only the resolved recipe table, so a base and each of its variants 
 
 Decided in #11. Each tag is computed from per-ingredient **flags**. A flag is recorded as *yes* or *no*; no record means unknown.
 
+**Flags record the best case** (the author's decision on #233). A flag says what a *suitable* product of the ingredient is, so a recipe's tags report what it *can* be: dark chocolate can be dairy free, so its `dairy` is *no*, and a chocolate cake of dark chocolate, flour and oil reads dairy free. Checking that the brand bought is that product (the label, the certification, traces) is the cook's job. Three things keep this from overclaiming:
+- A fact that holds whatever the product stays *yes*: butter is dairy, wheat flour has gluten and is chametz, vanilla extract has alcohol, gelatin is a slaughter by-product, pork is not kosher. What *defines* the ingredient counts as such a fact (pasta is wheat, beer is malted grain), while an additive some brands use does not (milk in dark chocolate, soy lecithin).
+- A flag with no clear best case is left unknown, never guessed (the kosher status of gelatin; seeds whose kitniyot status authorities dispute).
+- An unrecorded flag still makes a tag unknown.
+
 | Flag | *Yes* for |
 |---|---|
 | `meat` | Flesh, fat, stock or bones of land animals and birds (lard, suet, chicken stock) |
@@ -252,7 +257,8 @@ Further rules:
 - **Kitniyot** is an app setting: on (Ashkenazi custom) by default, off (Sephardi custom). It is stored in the database (the `setting` table, one row per key, which later settings share) and included in export. Changing it rebuilds every resolved recipe.
 - **Contents not written down.** A sub-recipe with no ingredient lines has unknown contents, not none: no tag of a recipe using it can read *yes* (a recorded *yes* elsewhere can still make it *no*).
 - **Optional only.** A tag that fails only because of optional lines is stored as *no* with *optional only*, so the page can say "contains optional tree nuts". The meat/dairy/parve label counts optional lines with no such mark.
-- **Seeded values.** The seed catalogue records only *yes* values certain from the ingredient's name (dairy for butters, milks and creams; egg; gluten and chametz for wheat and rye flours and oats; tree nuts; peanut; kitniyot for cornstarch, corn syrup and peanut butter; slaughter by-product for gelatin; alcohol for vanilla extract), each animal flag with `animal_derived`. A *yes* can only make a tag fail, so no tag reads *yes* until the cook records the *no* values.
+- **Seeded values.** Migration 0011 seeded only *yes* values certain from the ingredient's name (dairy for butters, milks and creams; egg; gluten and chametz for wheat and rye flours and oats; tree nuts; peanut; kitniyot for cornstarch, corn syrup and peanut butter; slaughter by-product for gelatin; alcohol for vanilla extract), each animal flag with `animal_derived`.
+- **The curated catalogue** (#233, migration 0025). About 200 common baking and cooking ingredients with every flag recorded for the best case, kept as a reviewable data module (`recipeasy/curated_catalogue.py`): the seeded entries, matched by id, and the ones the catalogue lacked. The migration adds the missing ones (skipping, never merging, one whose name or alias the cook already has) and fills a flag of a seeded entry only while it is unknown and the entry still has its seeded name: never a value the cook recorded. `recipeasy-ingredients fill-flags` does the same for the cook's own ingredients, matched by name or alias: it previews what it would fill, and writes only with `--apply`.
 - **Stored and served.** Each resolved recipe whose derived tags show stores every tag's value and its kosher label; one whose tags are hidden (a patch in its tree needs review, or a tree that cannot be resolved) stores none. The recipe and variant views return them (`derived_tags`, null when hidden), and `GET /api/derived-tags` lists the tags, the flags they read, the disclaimer and the sourcing note.
 - **Flags are classified directly.** Apart from the `animal_derived` rule above, no flag is filled in from another; for example, `soy` = *yes* does not set `kitniyot`. A missing value reads unknown, so nothing unsafe follows.
 - **Pescatarian fails on fish gelatin and isinglass** because they sit under `slaughter_byproduct`. That is wrong in the safe direction, and accepted.
@@ -525,7 +531,7 @@ The app is private by default, treats everything it imports as untrusted, and ne
 
 - Diet and allergen tags are derived, never read "yes" when data is missing, and are hidden on variants that need review.
 - Imports are reviewed against the original before saving.
-- The app states that derived tags depend on how ingredients are classified and do not cover traces or brand differences.
+- The app states that derived tags depend on how ingredients are classified, report what a recipe can be with suitable products, and leave checking the brand (and traces) to the cook.
 
 ## Recipe flow chart
 

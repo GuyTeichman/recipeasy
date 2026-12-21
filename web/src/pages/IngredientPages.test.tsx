@@ -116,6 +116,64 @@ describe('ingredient list', () => {
     fireEvent.change(search, { target: { value: 'saffron' } });
     expect(screen.getByText('No ingredient matches “saffron”.')).toBeInTheDocument();
   });
+
+  it('counts the flags each ingredient leaves unknown, and filters to those with any', async () => {
+    // The guide lists six flags. Butter records all six; tahini records two of them (and a flag
+    // the guide does not list, which counts for nothing); the plain one records none.
+    const butter: IngredientOut = {
+      ...quailEgg(),
+      id: 'i-butter',
+      name: 'Butter',
+      aliases: [],
+      flags: {
+        meat: false,
+        animal_derived: true,
+        dairy: true,
+        egg: false,
+        gluten: false,
+        soy: false,
+      },
+    };
+    const tahini: IngredientOut = {
+      ...quailEgg(),
+      id: 'i-tahini',
+      name: 'Tahini',
+      aliases: [],
+      flags: { gluten: false, soy: false, legacy_flag: true },
+    };
+    const plain: IngredientOut = {
+      ...quailEgg(),
+      id: 'i-plain',
+      name: 'Plain',
+      aliases: [],
+      flags: {},
+    };
+    fakeApi({
+      'GET /api/ingredients': () => [200, [butter, tahini, plain]],
+      'GET /api/derived-tags': () => [200, GUIDE],
+    });
+    renderApp('/ingredients');
+
+    const row = async (name: string) =>
+      (await screen.findByRole('link', { name })).closest('li') as HTMLElement;
+    expect(await within(await row('Tahini')).findByText('4 flags unknown')).toBeInTheDocument();
+    expect(within(await row('Plain')).getByText('6 flags unknown')).toBeInTheDocument();
+    expect(within(await row('Butter')).queryByText(/unknown/)).toBeNull();
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Only ingredients with unknown flags' }));
+    expect(screen.queryByRole('link', { name: 'Butter' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Tahini' })).toBeInTheDocument();
+    expect(screen.getByText('2 of 3 ingredients')).toBeInTheDocument();
+  });
+
+  it('lists the ingredients without counts when the flag list cannot be loaded', async () => {
+    const butter: IngredientOut = { ...quailEgg(), id: 'i-butter', name: 'Butter', flags: {} };
+    fakeApi({ 'GET /api/ingredients': () => [200, [butter]] });
+    renderApp('/ingredients');
+    expect(await screen.findByRole('link', { name: 'Butter' })).toBeInTheDocument();
+    expect(screen.queryByText(/unknown/)).toBeNull();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+  });
 });
 
 describe('edit ingredient page', () => {

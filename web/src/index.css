@@ -1717,6 +1717,21 @@ h3 {
   font-weight: 600;
 }
 
+.unknown-filter {
+  margin-top: 0.75rem;
+}
+
+/* How many flags an ingredient leaves unknown: a quiet badge after its names. */
+.unknown-flags {
+  display: inline-block;
+  margin-left: 0.5rem;
+  padding: 0 0.5rem;
+  border-radius: 999px;
+  background: var(--line);
+  font-size: 0.85em;
+  white-space: nowrap;
+}
+
 .save-status:empty {
   margin: 0;
 }

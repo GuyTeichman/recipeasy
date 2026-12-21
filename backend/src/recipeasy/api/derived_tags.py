@@ -11,9 +11,9 @@ from recipeasy.repositories import settings
 router = APIRouter(prefix='/api', tags=['derived tags'])
 
 DISCLAIMER = (
-    'Diet and allergen tags are worked out from how each ingredient is classified. They do not cover traces, '
-    'cross-contamination or differences between brands. A tag reads "unknown" until every ingredient it depends '
-    'on is classified.'
+    'Diet and allergen tags are worked out from how each ingredient is classified, and show what the recipe can be '
+    'with suitable products: check that the brands you buy are, including traces and cross-contamination. A tag '
+    'reads "unknown" until every ingredient it depends on is classified.'
 )
 SOURCING_NOTE = 'Assumes suitably sourced ingredients.'
 
