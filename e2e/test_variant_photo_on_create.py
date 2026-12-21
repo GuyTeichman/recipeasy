@@ -89,7 +89,7 @@ def test_a_variant_whose_photo_upload_fails_is_kept_and_its_page_retries_the_pho
 
     notice.get_by_role('button', name='Try again').click()
 
-    photo = page.get_by_role('img', name='Photo of Invented ginger loaf · Sticky')
+    photo = page.get_by_role('img', name='Photo of Sticky')
     expect(photo).to_be_visible()
     expect(photo).to_have_attribute('src', re.compile(rf'/api/recipes/{base["id"]}/variants/{variant_id}/photo'))
     expect(notice).to_have_count(0)
