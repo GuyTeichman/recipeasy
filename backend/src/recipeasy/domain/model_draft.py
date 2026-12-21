@@ -565,7 +565,7 @@ def _step(text: str, unsure: bool) -> dict[str, Any]:
 
 @dataclass(frozen=True)
 class RecipeName:
-    """A recipe a line could name: an existing one (`recipe_id`) or one drafted from the same original (`import_id`)."""
+    """A recipe a line could name: a saved one (`recipe_id`) or another import still in review (`import_id`)."""
 
     title: str
     recipe_id: str | None = None
@@ -576,21 +576,29 @@ def offer_recipes(draft: dict[str, Any], recipes: list[RecipeName]) -> dict[str,
     """The draft with each line whose name is a recipe's title offered that recipe, at most five; never linked.
 
     Names are compared as ingredient matching folds them (case, punctuation, accents, the last word's plural), so
-    "2 vanilla sponges" offers Vanilla sponge. A line already linked, or unparsed, is left alone.
+    "2 vanilla sponges" offers Vanilla sponge. Past those exact matches, a little looser (`_loose_forms`): a
+    possessive folded ("German's" as "German" or "Germans") and a leading "the", "a", "recipe" or "batch" left in the
+    name ignored. Exact matches come first, each tier in the order `recipes` gives. Only ever an offer: the cook
+    picks (rule 7). Every line's offers are replaced: a line already linked, or with no name, is offered none.
     """
-    by_form: dict[str, list[RecipeName]] = {}
-    for recipe in recipes:
+    exact: dict[str, set[int]] = {}  # each form, to the positions in `recipes` of the titles it is a form of
+    loose: dict[str, set[int]] = {}
+    for at, recipe in enumerate(recipes):
         for form in _forms(recipe.title):
-            by_form.setdefault(form, []).append(recipe)
+            exact.setdefault(form, set()).add(at)
+        for form in _loose_forms(recipe.title):
+            loose.setdefault(form, set()).add(at)
     for line in draft['lines']:
         if line['sub_recipe_id'] is not None or not line['name']:
+            line['recipe_offers'] = []  # nothing to offer; an offer kept from before may name what is gone
             continue
-        found: list[RecipeName] = []
-        for form in _forms(line['name']):
-            found += [recipe for recipe in by_form.get(form, []) if recipe not in found]
+        found: list[int] = []
+        for index, forms in ((exact, _forms(line['name'])), (loose, _loose_forms(line['name']))):
+            tier = set().union(*(index.get(form, set()) for form in forms))
+            found += sorted(tier.difference(found))
         line['recipe_offers'] = [
-            {'recipe_id': recipe.recipe_id, 'import_id': recipe.import_id}
-            for recipe in found[: draft_schema.MAX_OFFERS]
+            {'recipe_id': recipes[at].recipe_id, 'import_id': recipes[at].import_id}
+            for at in found[: draft_schema.MAX_OFFERS]
         ]
     return draft
 
@@ -598,3 +606,25 @@ def offer_recipes(draft: dict[str, Any], recipes: list[RecipeName]) -> dict[str,
 def _forms(name: str) -> set[str]:
     folded = fold(name[: draft_schema.MAX_NAME])
     return name_forms(folded) if folded else set()
+
+
+# Words a name may keep before the recipe's title ("1 the ganache", "a batch of ganache"): ignored when offering.
+_LEADING_WORDS = frozenset({'the', 'a', 'an', 'recipe', 'recipes', 'batch', 'batches', 'of'})
+
+
+def _loose_forms(name: str) -> set[str]:
+    """The forms a name is offered by beyond `_forms`: leading filler words dropped, and each word but the last
+    without a final "s", so a possessive and its plain word meet ("german's" folds to "germans", then "german").
+
+    The last word keeps `name_forms`' plural rules. Both sides of a comparison are folded alike.
+    """
+    words = fold(name[: draft_schema.MAX_NAME]).split()
+    start = 0
+    while start < len(words) - 1 and words[start] in _LEADING_WORDS:
+        start += 1
+    words = words[start:]
+    if not words:
+        return set()
+    head = [word[:-1] if len(word) > 3 and word.endswith('s') and not word.endswith(('ss', 'us')) else word
+            for word in words[:-1]]  # fmt: skip
+    return name_forms(' '.join([*head, words[-1]]))
