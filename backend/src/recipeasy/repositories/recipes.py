@@ -197,13 +197,15 @@ def delete_recipe(conn: sqlite3.Connection, recipe_id: str) -> list[str]:
             raise InUseError(patch_uses.in_use_message(f'recipe {recipe.title!r}', users))
         paths = [recipe.photo] if recipe.photo is not None else []
         paths += [photo.path for step in recipe.steps for photo in step.photos]
-        # An original is deleted with its job, unless another job drafted from it still uses it (#45).
+        # An original is deleted with its job, unless another job drafted from it still uses it (#45). A job going with
+        # this recipe too (a variant's import records its base, #275) keeps nothing: it is deleted in the same cascade.
         paths += [
             row[0]
             for row in conn.execute(
-                'SELECT original_path FROM import_job AS job WHERE recipe_id = ? AND NOT EXISTS '
+                'SELECT DISTINCT original_path FROM import_job AS job WHERE recipe_id = ? AND NOT EXISTS '
                 '(SELECT 1 FROM import_job AS other '
-                'WHERE other.original_path = job.original_path AND other.id != job.id)',
+                'WHERE other.original_path = job.original_path AND other.id != job.id '
+                'AND other.recipe_id IS NOT job.recipe_id)',
                 (recipe_id,),
             )
         ]

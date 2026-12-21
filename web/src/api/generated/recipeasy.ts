@@ -79,6 +79,9 @@ import type {
   RecipeView,
   RegionIn,
   RevisionChangedOut,
+  SaveAsVariantIn,
+  SaveWithBaseIn,
+  SavedWithBaseOut,
   ScaledRecipeOut,
   SearchHitOut,
   SearchRecipesParams,
@@ -104,6 +107,8 @@ import type {
   VariantIn,
   VariantOut,
   VariantPhotoOut,
+  VariantProposalIn,
+  VariantProposalOut,
   VariantReplace,
   VariantSummaryOut,
   VariantView,
@@ -10372,6 +10377,307 @@ export const useAcceptImportSuggestedPhoto = <
   TContext
 > => {
   return useMutation(getAcceptImportSuggestedPhotoMutationOptions(options), queryClient);
+};
+
+export const getProposeImportVariantUrl = (jobId: string) => {
+  return `/api/imports/${jobId}/variant-proposal`;
+};
+
+/**
+ * Propose the patch that makes this import's draft a variant of a base; nothing is written.
+ *
+ * With no base given, the draft's `variant_of_import` is (its recipe once saved). 409 if the import is saved or has
+ * no draft; 422 when there is no base to compare with.
+ * @summary Propose Import Variant
+ */
+export const proposeImportVariant = async (
+  jobId: string,
+  variantProposalIn: VariantProposalIn,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<VariantProposalOut> => {
+  return apiFetch<VariantProposalOut>(getProposeImportVariantUrl(jobId), {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(variantProposalIn),
+  });
+};
+
+export const getProposeImportVariantMutationKey = () => ['proposeImportVariant'] as const;
+
+export const getProposeImportVariantMutationOptions = <
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof proposeImportVariant>>,
+    TError,
+    ProposeImportVariantMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof proposeImportVariant>>,
+  TError,
+  ProposeImportVariantMutationVariables,
+  TContext
+> => {
+  const mutationKey = getProposeImportVariantMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof proposeImportVariant>>,
+    ProposeImportVariantMutationVariables
+  > = (props) => {
+    const { jobId, data } = props ?? {};
+
+    return proposeImportVariant(jobId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type ProposeImportVariantMutationResult = NonNullable<
+  Awaited<ReturnType<typeof proposeImportVariant>>
+>;
+export type ProposeImportVariantMutationBody = VariantProposalIn;
+export type ProposeImportVariantMutationError = ErrorType<ErrorMessage | HTTPValidationError>;
+export type ProposeImportVariantMutationVariables = { jobId: string; data: VariantProposalIn };
+
+/**
+ * Propose the patch that makes this import's draft a variant of a base; nothing is written.
+ *
+ * With no base given, the draft's `variant_of_import` is (its recipe once saved). 409 if the import is saved or has
+ * no draft; 422 when there is no base to compare with.
+ * @summary Propose Import Variant
+ */
+export const useProposeImportVariant = <
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof proposeImportVariant>>,
+      TError,
+      ProposeImportVariantMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof proposeImportVariant>>,
+  TError,
+  ProposeImportVariantMutationVariables,
+  TContext
+> => {
+  return useMutation(getProposeImportVariantMutationOptions(options), queryClient);
+};
+
+export const getSaveImportAsVariantUrl = (jobId: string) => {
+  return `/api/imports/${jobId}/save-as-variant`;
+};
+
+/**
+ * Save the import as a variant of a saved recipe, and mark it saved; its review photo becomes the variant's.
+ *
+ * Every variant rule applies, as for `POST /api/recipes/{id}/variants`: 422 at an operation whose target the base
+ * does not have, 409 if the name is taken or the import is saved already; nothing is written then. The import
+ * records the base as the recipe it was saved as.
+ * @summary Save Import As Variant
+ */
+export const saveImportAsVariant = async (
+  jobId: string,
+  saveAsVariantIn: SaveAsVariantIn,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<VariantOut> => {
+  return apiFetch<VariantOut>(getSaveImportAsVariantUrl(jobId), {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(saveAsVariantIn),
+  });
+};
+
+export const getSaveImportAsVariantMutationKey = () => ['saveImportAsVariant'] as const;
+
+export const getSaveImportAsVariantMutationOptions = <
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof saveImportAsVariant>>,
+    TError,
+    SaveImportAsVariantMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof saveImportAsVariant>>,
+  TError,
+  SaveImportAsVariantMutationVariables,
+  TContext
+> => {
+  const mutationKey = getSaveImportAsVariantMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof saveImportAsVariant>>,
+    SaveImportAsVariantMutationVariables
+  > = (props) => {
+    const { jobId, data } = props ?? {};
+
+    return saveImportAsVariant(jobId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SaveImportAsVariantMutationResult = NonNullable<
+  Awaited<ReturnType<typeof saveImportAsVariant>>
+>;
+export type SaveImportAsVariantMutationBody = SaveAsVariantIn;
+export type SaveImportAsVariantMutationError = ErrorType<ErrorMessage | HTTPValidationError>;
+export type SaveImportAsVariantMutationVariables = { jobId: string; data: SaveAsVariantIn };
+
+/**
+ * Save the import as a variant of a saved recipe, and mark it saved; its review photo becomes the variant's.
+ *
+ * Every variant rule applies, as for `POST /api/recipes/{id}/variants`: 422 at an operation whose target the base
+ * does not have, 409 if the name is taken or the import is saved already; nothing is written then. The import
+ * records the base as the recipe it was saved as.
+ * @summary Save Import As Variant
+ */
+export const useSaveImportAsVariant = <
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof saveImportAsVariant>>,
+      TError,
+      SaveImportAsVariantMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof saveImportAsVariant>>,
+  TError,
+  SaveImportAsVariantMutationVariables,
+  TContext
+> => {
+  return useMutation(getSaveImportAsVariantMutationOptions(options), queryClient);
+};
+
+export const getSaveImportWithBaseUrl = (jobId: string) => {
+  return `/api/imports/${jobId}/save-with-base`;
+};
+
+/**
+ * Save a base import as a recipe and this import as its variant, in one transaction: if either fails, neither is.
+ *
+ * The base is saved from its draft as stored, every recipe rule applying (422 under `base_import`); the variant
+ * from `operations`, or the proposal made now. 409 if either import is saved already, or the base draft changed
+ * since `base_updated_at`.
+ * @summary Save Import With Base
+ */
+export const saveImportWithBase = async (
+  jobId: string,
+  saveWithBaseIn: SaveWithBaseIn,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<SavedWithBaseOut> => {
+  return apiFetch<SavedWithBaseOut>(getSaveImportWithBaseUrl(jobId), {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(saveWithBaseIn),
+  });
+};
+
+export const getSaveImportWithBaseMutationKey = () => ['saveImportWithBase'] as const;
+
+export const getSaveImportWithBaseMutationOptions = <
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof saveImportWithBase>>,
+    TError,
+    SaveImportWithBaseMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof saveImportWithBase>>,
+  TError,
+  SaveImportWithBaseMutationVariables,
+  TContext
+> => {
+  const mutationKey = getSaveImportWithBaseMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof saveImportWithBase>>,
+    SaveImportWithBaseMutationVariables
+  > = (props) => {
+    const { jobId, data } = props ?? {};
+
+    return saveImportWithBase(jobId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SaveImportWithBaseMutationResult = NonNullable<
+  Awaited<ReturnType<typeof saveImportWithBase>>
+>;
+export type SaveImportWithBaseMutationBody = SaveWithBaseIn;
+export type SaveImportWithBaseMutationError = ErrorType<ErrorMessage | HTTPValidationError>;
+export type SaveImportWithBaseMutationVariables = { jobId: string; data: SaveWithBaseIn };
+
+/**
+ * Save a base import as a recipe and this import as its variant, in one transaction: if either fails, neither is.
+ *
+ * The base is saved from its draft as stored, every recipe rule applying (422 under `base_import`); the variant
+ * from `operations`, or the proposal made now. 409 if either import is saved already, or the base draft changed
+ * since `base_updated_at`.
+ * @summary Save Import With Base
+ */
+export const useSaveImportWithBase = <
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof saveImportWithBase>>,
+      TError,
+      SaveImportWithBaseMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof saveImportWithBase>>,
+  TError,
+  SaveImportWithBaseMutationVariables,
+  TContext
+> => {
+  return useMutation(getSaveImportWithBaseMutationOptions(options), queryClient);
 };
 
 export const getGetModelUsageUrl = () => {

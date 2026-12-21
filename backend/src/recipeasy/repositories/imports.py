@@ -12,7 +12,7 @@ unmatched (null).
 import json
 import sqlite3
 import uuid
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from typing import Any, NamedTuple
 from urllib.parse import urlsplit
@@ -30,7 +30,9 @@ from recipeasy.domain.draft import (
 from recipeasy.domain.errors import ConflictError, InvalidFieldError, NotFoundError, UnreadableError
 from recipeasy.domain.model_draft import RecipeName
 from recipeasy.domain.recipe import Recipe
+from recipeasy.domain.variant import Variant
 from recipeasy.repositories import recipes as recipes_repo
+from recipeasy.repositories import variants as variants_repo
 
 _NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
 MAX_PROBLEM_CHARS = 1000
@@ -315,13 +317,19 @@ def draft_state(conn: sqlite3.Connection, job_id: str) -> tuple[Any, ...]:
 
 
 def saved_sibling_titles(conn: sqlite3.Connection, job_id: str) -> list[str]:
-    """The titles of the recipes saved from jobs extracted from `job_id` (#45), so reading it again skips them."""
+    """The titles of the recipes saved from jobs extracted from `job_id` (#45), so reading it again skips them.
+
+    A job saved as a variant records its base (#275), not the variant, so the names of that base's variants count
+    too: a sibling saved as a variant is not drafted again. (A variant of the same base made by hand under a sibling's
+    title is skipped as well: the library already has a recipe of that name.)
+    """
+    saved = " WHERE import_job.extracted_from = ? AND import_job.status = 'saved'"
     return [
         row[0]
         for row in conn.execute(
-            'SELECT recipe.title FROM import_job JOIN recipe ON recipe.id = import_job.recipe_id'
-            " WHERE import_job.extracted_from = ? AND import_job.status = 'saved'",
-            (job_id,),
+            'SELECT recipe.title FROM import_job JOIN recipe ON recipe.id = import_job.recipe_id' + saved + ' UNION '
+            'SELECT variant.name FROM import_job JOIN variant ON variant.base_recipe_id = import_job.recipe_id' + saved,
+            (job_id, job_id),
         )
     ]
 
@@ -355,6 +363,33 @@ def save_job(conn: sqlite3.Connection, job_id: str, recipe: Recipe, *, minted_id
         # another connection can see. The recipe is created with it, so its revision stays the first.
         conn.execute('UPDATE recipe SET photo = ? WHERE id = ?', (photo, saved.id))
         return SavedJob(recipes_repo.get_recipe(conn, saved.id), unused)
+
+
+class SavedVariantJob(NamedTuple):
+    """The variant a saved job became, and a suggested photo it never took, to delete once the save has committed."""
+
+    variant: Variant
+    unused_photo: str | None
+
+
+def save_job_as_variant(conn: sqlite3.Connection, job_id: str, create: Callable[[], Variant]) -> SavedVariantJob:
+    """Create the variant `create` stores and mark the job saved, in one transaction; return the variant as stored.
+
+    The job records the variant's base as the recipe it was saved as: the schema links a saved job to a recipe only
+    (#275), and a variant lives no longer than its base, so the job and its original go when the base does. The photo
+    added in the review becomes the variant's own, as a recipe's import gives the recipe its photo. ConflictError if
+    the job is saved already; then nothing is written.
+    """
+    with db.transaction(conn):
+        row = _in_review(conn, job_id)
+        photo, unused = row['photo'], row['suggested_photo']
+        variant = create()
+        _mark_saved(conn, job_id, variant.base_recipe_id)
+        if photo is not None:
+            # One file, one owner, at every moment another connection can see: the job's column is cleared above.
+            conn.execute('UPDATE variant SET photo = ? WHERE id = ?', (photo, variant.id))
+            variant = variants_repo.get_variant(conn, variant.id)
+        return SavedVariantJob(variant, unused)
 
 
 def _mark_saved(conn: sqlite3.Connection, job_id: str, recipe_id: str) -> None:
