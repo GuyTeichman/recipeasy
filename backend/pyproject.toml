@@ -9,12 +9,12 @@ requires-python = ">=3.13"
 dependencies = [
     "anthropic>=2.23.0",
     "argon2-cffi>=25.1.0",
-    "fastapi>=0.168.0",
+    "fastapi>=0.168.3",
     "httpx>=0.29.0",
     "pillow>=13.0.0",
     "pydantic-settings>=2.16.4",
     "pypdf>=7.4",
-    "python-multipart>=0.0.34",
+    "python-multipart>=0.0.37",
     "uvicorn[standard]>=0.58.0",
 ]
 
@@ -39,14 +39,14 @@ build-backend = "uv_build"
 dev = [
     "httpx>=0.29.0",
     "pytest>=9.2.0",
-    "ruff>=0.17.7",
+    "ruff>=0.17.8",
     "trustme>=1.2.1",
 ]
 # The browser end-to-end tests in ../e2e (#222): not a default group, so `uv sync` and the `test` job install no
 # browser driver. Run them with `uv run --project backend --group e2e pytest e2e` from the repo root. Pinned like
 # tools/capture_ui.py: the Chromium build `playwright install` fetches matches this version.
 e2e = [
-    "playwright==1.58.0",
+    "playwright==1.66.1",
 ]
 
 [tool.pytest.ini_options]
