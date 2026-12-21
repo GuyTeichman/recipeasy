@@ -807,6 +807,60 @@ def test_a_pdf_over_the_bytes_one_request_carries_goes_in_parts_never_sent_whole
     assert all(len(doc.data) <= extractor.max_pdf_bytes for doc in extractor.sent)
 
 
+def shared_images_pdf(pages: int, image_bytes: int) -> bytes:
+    """An invented PDF as a browser prints one: page n (100 + n points wide) draws only image /I{n-1} (10 + n - 1
+    pixels wide), but every page shares one resources dictionary listing all the images."""
+    import random
+
+    from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject, NumberObject
+
+    writer = PdfWriter()
+    listed = DictionaryObject()
+    for n in range(pages):
+        width = 10 + n
+        img = DecodedStreamObject()
+        img.set_data(random.Random(n).randbytes(width * (image_bytes // width)))  # random: no filter shrinks it
+        img.update({
+            NameObject('/Type'): NameObject('/XObject'),
+            NameObject('/Subtype'): NameObject('/Image'),
+            NameObject('/Width'): NumberObject(width),
+            NameObject('/Height'): NumberObject(image_bytes // width),
+            NameObject('/ColorSpace'): NameObject('/DeviceGray'),
+            NameObject('/BitsPerComponent'): NumberObject(8),
+        })  # fmt: skip
+        listed[NameObject(f'/I{n}')] = writer._add_object(img)
+    shared = writer._add_object(DictionaryObject({NameObject('/XObject'): listed}))
+    for n in range(pages):
+        page = writer.add_blank_page(width=101 + n, height=200)
+        content = DecodedStreamObject()
+        content.set_data(f'q 10 0 0 10 0 0 cm /I{n} Do Q'.encode())
+        page[NameObject('/Contents')] = writer._add_object(content)
+        page[NameObject('/Resources')] = shared
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+def test_a_pdf_whose_pages_share_every_image_goes_in_parts_each_under_the_limit(client, extractor):
+    # The golden path a real browser-printed cookbook took: captured, then read in parts. Copied as they are, its
+    # pages would each carry all 8 images (~160 kB), over the 60 kB a request may carry, however small the part;
+    # each part must carry only its own pages' images (~20 kB a page) to get through.
+    data = shared_images_pdf(8, 20_000)
+    assert len(data) > 8 * 20_000
+    extractor.max_pdf_bytes = 60_000
+    job = upload(client, data, 'book.pdf', 'application/pdf')
+    out = client.post(f'/api/imports/{job["id"]}/extract')
+    assert out.status_code == 200, out.text
+    assert out.json()['draft']['title'] == 'Invented honey cake'
+    assert extractor.sent and all(len(doc.data) <= 60_000 for doc in extractor.sent)
+    assert sorted({page for part in pages_sent(extractor) for page in part}) == list(range(1, 9))  # all read
+    for doc in extractor.sent:
+        for page in PdfReader(io.BytesIO(doc.data)).pages:
+            n = int(page.mediabox.width) - 101  # page n + 1, which draws image n
+            images = page['/Resources'].get_object()['/XObject'].get_object()
+            assert {name: int(ref.get_object()['/Width']) for name, ref in images.items()} == {f'/I{n}': 10 + n}
+
+
 def test_a_single_page_over_the_bytes_one_request_carries_is_refused_unsent(client, extractor, data_dir):
     extractor.max_pdf_bytes = 100  # less than any page of a PDF
     job = upload(client, long_pdf(3), 'book.pdf', 'application/pdf')

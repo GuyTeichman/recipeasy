@@ -404,6 +404,36 @@ describe('RecipeForm', () => {
     expect(saved(onSubmit).lines[0]).toMatchObject({ quantity_text: '200 g', unit: 'g' });
   });
 
+  it('reads an unchanged amount again once its unit changes, never sending the old number', async () => {
+    // "2 cups" stored as 2 us_cup; in ml, 2 would be 2 ml: the server reads (and here refuses) it.
+    const readQuantity = vi.fn<ReadQuantity>(async () => ({
+      quantity: null,
+      problem:
+        "'2 cups' is in cups, but the line's unit is ml: set the unit to cups, or type the amount in ml",
+      text_unit: 'us_cup',
+    }));
+    const draft = flapjack();
+    const [oats] = draft.lines as [LineDraft];
+    const milk: LineDraft = {
+      ...oats,
+      quantityText: '2 cups',
+      known: { quantityText: '2 cups', quantity: 2, unit: 'us_cup' },
+      unit: 'us_cup',
+    };
+    const onSubmit = renderForm({ ...draft, lines: [milk], steps: [] }, undefined, {
+      readQuantity,
+    });
+    const line = screen.getByRole('listitem', { name: 'Ingredient 1' });
+    expect(within(line).getByRole('status')).toHaveTextContent(/^= 2 cup \(US\)$/);
+
+    fireEvent.change(within(line).getByLabelText('Unit'), { target: { value: 'ml' } });
+    await waitFor(() => expect(readQuantity).toHaveBeenCalledWith('2 cups', false, 'ml'));
+    expect(await within(line).findByText(/is in cups, but the line's unit is ml/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+    expect(Object.keys(saved(onSubmit).lines[0] ?? {})).not.toContain('quantity');
+  });
+
   it('says under each amount what the line will store, in its unit', async () => {
     // The server's readings, worked out by hand: the lone bracketed 120 g stands in on a line in g; in
     // cups the leading 1/2 is the amount; "1/2 cup" alone names another unit than g.
