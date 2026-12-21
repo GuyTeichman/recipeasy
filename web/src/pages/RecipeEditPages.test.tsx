@@ -725,6 +725,41 @@ describe('step photos on the edit page', () => {
     expect(calls.some((c) => c.method === 'PUT')).toBe(false);
   });
 
+  it('keeps a saved step’s photos with it when a step is inserted before it', async () => {
+    const calls = editPage(withStepPhotos([photo(1, 'Shaggy dough')]), {
+      'PUT /api/recipes/r-soda': () => [200, withStepPhotos([photo(1)])],
+    });
+    renderApp('/recipes/r-soda/edit');
+    await stepPhotos();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Insert step before step 1' }));
+
+    // The new step 1 has no photos until it is saved; mixing, now step 2, keeps its own.
+    const first = screen.getByRole('listitem', { name: 'Step 1' });
+    expect(within(first).queryByRole('group', { name: /^Photos for step/ })).toBeNull();
+    const mix = screen.getByRole('listitem', { name: 'Step 2' });
+    expect(within(mix).getByRole('textbox', { name: 'Step 2' })).toHaveValue('Mix and bake.');
+    expect(
+      within(within(mix).getByRole('group', { name: 'Photos for step 2' })).getByLabelText(
+        'Caption for photo 1 of step 2',
+      ),
+    ).toHaveValue('Shaggy dough');
+
+    fireEvent.change(within(first).getByRole('textbox', { name: 'Step 1' }), {
+      target: { value: 'Heat the oven.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'PUT')).toBe(true));
+    // The saved step goes with its id, so the server keeps its photo on it.
+    const put = calls.find((c) => c.method === 'PUT')!.body as {
+      steps: { id?: string; text: string; input_lines: number[] }[];
+    };
+    expect(put.steps.map((s) => [s.id ?? null, s.text, s.input_lines])).toEqual([
+      [null, 'Heat the oven.', []],
+      ['s-mix', 'Mix and bake.', [0]],
+    ]);
+  });
+
   it('does not save a caption that was not changed', async () => {
     const calls = editPage(withStepPhotos([photo(1, 'Same')]), {});
     renderApp('/recipes/r-soda/edit');

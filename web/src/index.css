@@ -1085,6 +1085,40 @@ h3 {
   list-style: none;
 }
 
+/* Room above each step for its "Insert step" button, which sits in that gap. */
+.step-list {
+  gap: 2.75rem;
+  padding-top: 2.75rem;
+}
+
+.step-list:empty {
+  padding-top: 0;
+}
+
+.recipe-form .insert-step {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 1px);
+  left: 0;
+  gap: 0.5rem;
+  border: none;
+  font-size: 0.875rem;
+  color: var(--muted);
+  background: none;
+}
+
+/* A dashed rule either side of the label, so it reads as a place between steps. */
+.recipe-form .insert-step::before,
+.recipe-form .insert-step::after {
+  content: '';
+  flex: 1;
+  border-top: 1px dashed var(--line);
+}
+
+.recipe-form .insert-step:hover {
+  color: var(--accent);
+}
+
 .edit-item {
   position: relative;
   padding: 0.75rem;

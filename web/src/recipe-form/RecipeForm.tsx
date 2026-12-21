@@ -12,7 +12,7 @@ import {
   emptyAlias,
   emptyExtraYield,
   emptyLine,
-  emptyStep,
+  insertStep,
   emptyTag,
   type ExtraYieldDraft,
   type FieldErrors,
@@ -433,6 +433,13 @@ export function RecipeForm({
     const direction = delta < 0 ? 'up' : 'down';
     const other = delta < 0 ? 'down' : 'up';
     focusTarget.current = `${inputId(`${section}.${key}`)}-${atEnd ? other : direction}`;
+  };
+
+  /** Insert an empty step at `index` (the step count adds it last) and focus its text. */
+  const insertStepAt = (index: number) => {
+    const next = insertStep(draft, index);
+    update(next);
+    focusTarget.current = inputId(`steps.${next.steps[index]!.key}.text`);
   };
 
   const submit = async (event: FormEvent) => {
@@ -863,7 +870,7 @@ export function RecipeForm({
         <h2 id="method-heading">Method</h2>
         {sectionNotes.steps}
         {draft.steps.length === 0 && <p className="muted">No steps yet.</p>}
-        <ol className="edit-list">
+        <ol className="edit-list step-list">
           {draft.steps.map((step, index) => {
             const path = `steps.${step.key}`;
             const label = `step ${index + 1}`;
@@ -875,6 +882,15 @@ export function RecipeForm({
             ];
             return (
               <li key={step.key} className="edit-item" aria-label={`Step ${index + 1}`}>
+                {/* Sits in the gap above the step; first in the item, so it is tabbed to first. */}
+                <button
+                  type="button"
+                  className="insert-step"
+                  aria-label={`Insert step before step ${index + 1}`}
+                  onClick={() => insertStepAt(index)}
+                >
+                  <span aria-hidden="true">+</span> Insert step
+                </button>
                 <div className="field">
                   <label htmlFor={inputId(`${path}.text`)}>Step {index + 1}</label>
                   <textarea
@@ -1053,7 +1069,7 @@ export function RecipeForm({
           type="button"
           id="add-steps"
           className="add"
-          onClick={() => update({ ...draft, steps: [...draft.steps, emptyStep()] })}
+          onClick={() => insertStepAt(draft.steps.length)}
         >
           Add step
         </button>

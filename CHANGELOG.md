@@ -16,6 +16,9 @@ All notable changes to this project are documented here. The format follows
 - An import suggests the other names a recipe is given: "also known as Wacky cake" read by the model, or a page's schema.org `alternateName` (#270). They show as suggestions under "Also known as" in the review; none is added until you tap it, one another recipe already has says whose it is and cannot be added, and only the names you add are saved.
 - Type tags form a hierarchy (#272): a type tag can sit under up to 3 others, so searching or filtering the recipe matrix by Frostings finds a recipe tagged Swiss meringue buttercream, and excluding Buttercreams drops it. Cuisine and occasion tags stay flat. A new install starts with a starter set of baking types (cakes, frostings, fillings, glazes and syrups, meringues, pastries, cookies, breads and more) already arranged; an existing library gets them too, skipping any whose name it already uses and never changing its own tags. Over the API for now (`parents` on `GET`/`PUT /api/tags`); deleting a tag moves the tags under it up to its parents, and merging moves its links onto the kept tag. Exports carry each tag's parents, and an older export imports with the starter set
 
+### Changed
+- A step can be inserted where it goes, not only added at the end (#278). Every form with a method (the recipe form, the import review, a draft kept on the device, the variant form) has an "Insert step" place above each step, and "Add step" still adds one at the end; either puts the cursor in the new step's text. In a variant, an inserted step is placed after the step before it, or first, so a step can now go before the base's first step without moving it up step by step. A step's inputs and photos stay with it when one is inserted before it.
+
 ## [0.3.2] - 2026-12-21
 
 ### Fixed
