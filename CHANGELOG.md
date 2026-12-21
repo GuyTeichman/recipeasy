@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- A PDF page whose content is compressed with a wrong checksum now offers its dish photo, and is split as any other page (#254). Some PDF writers end their compressed streams with a wrong Adler-32 checksum; Recipeasy refused such a page, so a photo the model marked on it could not be cut. The compressed data must still be whole: a stream cut short, corrupt or past the size limit is refused as before. Images compressed the same way were already read.
+
 ## [0.3.1] - 2026-12-21
 
 ### Fixed

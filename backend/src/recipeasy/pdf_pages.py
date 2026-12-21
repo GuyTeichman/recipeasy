@@ -511,8 +511,6 @@ def _content(page) -> bytes | None:  # noqa: ANN001
 
 def _decoded(stream) -> bytes | None:  # noqa: ANN001
     """One content stream (a page's, or a form's), decoded as `_content` says; None if it cannot be, fully."""
-    import zlib  # noqa: PLC0415
-
     filters = stream.get('/Filter')
     filters = filters.get_object() if filters is not None else []
     filters = list(filters) if isinstance(filters, list) else [filters]
@@ -520,12 +518,32 @@ def _decoded(stream) -> bytes | None:  # noqa: ANN001
     if not filters:
         return raw
     if filters == ['/FlateDecode'] and stream.get('/DecodeParms') is None:
-        inflate = zlib.decompressobj()
-        data = inflate.decompress(raw, _MAX_CONTENT_BYTES)
-        if not inflate.eof or inflate.unconsumed_tail:
-            return None  # cut short, or too big to read here
-        return data
+        return _inflated(raw, _MAX_CONTENT_BYTES)
     return None
+
+
+def _inflated(raw: bytes, limit: int) -> bytes | None:
+    """Zlib data inflated whole, at most `limit` bytes of it; None if cut short, corrupt, past the limit or not zlib.
+
+    The Adler-32 checksum after the deflate data goes unchecked: some PDF writers get it wrong (#254), and pypdf and
+    viewers read such streams. The deflate data itself must still be read to its end, so nothing is taken on trust.
+    """
+    import zlib  # noqa: PLC0415
+
+    if len(raw) < 2:
+        return None
+    method, flags = raw[0], raw[1]
+    # the header: deflate (8) with a window of at most 32 KiB, its check bits right, and no preset dictionary
+    if method & 0x0F != 8 or method >> 4 > 7 or (method << 8 | flags) % 31 or flags & 0x20:
+        return None
+    inflate = zlib.decompressobj(-zlib.MAX_WBITS)  # raw deflate: the header is read above, the checksum not at all
+    try:
+        data = inflate.decompress(raw[2:], limit)
+    except zlib.error:
+        return None  # corrupt deflate data
+    if not inflate.eof or inflate.unconsumed_tail:
+        return None  # cut short, or too big to read here
+    return data
 
 
 if __name__ == '__main__':
