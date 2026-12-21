@@ -43,6 +43,7 @@ from typing import Any
 from recipeasy.domain import draft as draft_schema
 from recipeasy.domain.derived_tags import tag_definitions
 from recipeasy.domain.html_text import strip_html
+from recipeasy.domain.inflection import fold_unit
 from recipeasy.domain.ingredient_parser import (
     MAX_LINE_LENGTH,
     Confidence,
@@ -844,6 +845,9 @@ def read_yield(texts: list[str], *, split: bool = True) -> tuple[dict[str, Any],
             # Yields in one measure ("1.5 l, or 6 cups") could not be saved: read as one yield, as before.
             fields['extra_yields'] = []
             return read_yield(original, split=False) if split else (fields, confidence)
+    elif extras and split:
+        # Servings take no extra yield ("Serves 8 or 2 loaves"): read whole, as before, so no word is dropped.
+        return read_yield(original, split=False)
     return fields, confidence
 
 
@@ -854,14 +858,18 @@ def measured_apart(main_unit: str | None, extras: list[dict[str, Any]]) -> bool:
         unit = extra['unit']
         if unit is None:
             continue  # a range, its unit for the cook to set
-        if any(same_measure(unit, other) for other in taken):
+        # "1 loaf" beside "2 loaves" is one measure too, though saving compares words exactly.
+        if any(same_measure(unit, other) or fold_unit(unit) == fold_unit(other) for other in taken):
             return False
         taken.append(unit)
     return True
 
 
 # An "or" between two statements of one batch: "6 cups, or 30 cupcakes", "2 layers or 18 cupcakes".
-_OR = re.compile(r'\s*[,;]?\s+or\s+', re.IGNORECASE)
+# Read on text whose whitespace is collapsed: no two runs of it to backtrack between.
+_OR = re.compile(r'(?:[,;])? or ', re.IGNORECASE)
+# Longer text than this is never split: a yield statement is short, and the reading stays linear.
+_MAX_SPLIT_TEXT = draft_schema.MAX_NAME * (MAX_EXTRA_YIELDS + 1)
 # Words before an extra yield's amount, kept as its note: "enough for", "enough to frost", "about".
 _EXTRA_CUE = re.compile(
     r'(?:(?:enough\s+(?:for|to\s+[^\W\d_]+)|about|approx\.?|approximately|around|makes|yields?)\s+)+', re.IGNORECASE
@@ -881,13 +889,37 @@ def split_yields(text: str, *, low: bool = False) -> tuple[str, list[dict[str, A
     cupcakes" is "Yield 6 cups" and 30 cupcakes (note "enough for"). The text unsplit, and none, unless every part
     after the first reads as an extra yield and there are at most MAX_EXTRA_YIELDS: "12 muffins or so" is one yield.
     """
-    parts = _OR.split(text)
-    if len(parts) < 2 or len(parts) - 1 > MAX_EXTRA_YIELDS or not parts[0].strip():
+    flat = ' '.join(text.split())
+    if len(flat) > _MAX_SPLIT_TEXT:
         return text, []
+    parts = _outside_brackets(flat)
+    if len(parts) < 2 or len(parts) - 1 > MAX_EXTRA_YIELDS or not _names_what_it_makes(parts[0]):
+        return text, []
+    if any(part.count('(') != part.count(')') for part in parts):
+        return text, []  # a bracket left open: where it ends is a guess
     extras = [read_extra_yield(part, low=low) for part in parts[1:]]
     if any(extra is None for extra in extras):
         return text, []
-    return parts[0].strip(), [extra for extra in extras if extra is not None]
+    return parts[0], [extra for extra in extras if extra is not None]
+
+
+def _outside_brackets(text: str) -> list[str]:
+    """The text cut at each "or" outside brackets: "6 cups (about 1.5 l, or 30 cupcakes)" is one part."""
+    parts, start = [], 0
+    for match in _OR.finditer(text):
+        if text.count('(', 0, match.start()) == text.count(')', 0, match.start()):
+            parts.append(text[start : match.start()].strip())
+            start = match.end()
+    parts.append(text[start:].strip())
+    return parts
+
+
+def _names_what_it_makes(main: str) -> bool:
+    """Whether a main part says what it makes: words after its number ("6 cups"), or words alone ("one cake").
+    "Makes 12" of "Makes 12 or 24 muffins" does not: its noun is the other part's."""
+    if not main:
+        return False
+    return re.search(r'\d', main) is None or re.search(r'\d[^\W_]*\D*?[^\W\d_]', main) is not None
 
 
 def read_extra_yield(text: str, *, low: bool = False) -> dict[str, Any] | None:
@@ -919,9 +951,11 @@ def read_extra_yield(text: str, *, low: bool = False) -> dict[str, Any] | None:
     unit = ' '.join(unit_text.split())
     if quantity is None or quantity <= 0 or not unit[:1].isalpha() or is_multiple_unit(unit):
         return None
+    if '(' in unit or ')' in unit:
+        return None
     if len(unit.split()) > _MAX_EXTRA_UNIT_WORDS:
         return None
-    after = after.strip().lstrip(',;').strip()
+    after = after.strip().lstrip(',;-–—').strip()
     notes, tin = [said] if said else [], None
     if after.startswith('(') and after.endswith(')') and after.count('(') == 1:
         inside = after[1:-1].strip()

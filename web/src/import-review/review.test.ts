@@ -1122,6 +1122,13 @@ describe('extra yields in the review (#259)', () => {
     };
   }
 
+  it('reads the value of a real part only, never an inherited property', () => {
+    const { draft } = reviewFromImport(buttercream(), NAMES);
+    const frost = draft.extraYields![0]!.key;
+    expect(valueAt(draft, `extra_yields.${frost}.unit`)).toBe('"cupcakes"');
+    expect(valueAt(draft, `extra_yields.${frost}.__proto__`)).toBeUndefined();
+  });
+
   it('fills a row for each, a range left for the cook to set, each part marked', () => {
     const { draft, review } = reviewFromImport(buttercream(), NAMES);
     const [frost, range] = draft.extraYields!;

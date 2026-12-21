@@ -492,7 +492,7 @@ export function valueAt(draft: RecipeDraft, path: string): string | undefined {
     const extra = draft.extraYields?.find((e) => e.key === key);
     if (extra === undefined) return undefined;
     if (field === undefined) return JSON.stringify(extra);
-    return field in EXTRA_YIELD_PARTS
+    return Object.hasOwn(EXTRA_YIELD_PARTS, field)
       ? JSON.stringify(extra[field as keyof typeof EXTRA_YIELD_PARTS])
       : undefined;
   }

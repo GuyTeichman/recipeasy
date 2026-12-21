@@ -12,7 +12,7 @@ import pytest
 
 from recipeasy.domain import draft as draft_schema
 from recipeasy.domain.model_draft import drafts_from_reply, parse_reply
-from recipeasy.domain.schema_org import page_draft
+from recipeasy.domain.schema_org import page_draft, split_yields
 
 MEDIUM = {'quantity': 'medium', 'unit': 'medium'}
 
@@ -157,3 +157,49 @@ def test_servings_in_recipe_yield_are_no_extra_yield():
     d = page_yield(['8', '8 servings', '24 cookies'])
     assert (d['servings_low'], d['yield_quantity'], d['yield_unit']) == (8, 24, 'cookies')
     assert d['extra_yields'] == []
+
+
+# ---- after review: nothing dropped, nothing split it should not be ----
+
+
+@pytest.mark.parametrize('text', ['Serves 8 or 2 loaves', '8 servings, or 2 loaves'])
+def test_servings_with_an_or_keep_every_word_as_before(text):
+    # Servings take no extra yield: the text is read whole, as before, its "or 2 loaves" never dropped.
+    d = page_yield(text)
+    assert d['extra_yields'] == []
+    assert d['yield_label'] == text
+    m = model_draft(text)
+    assert m['extra_yields'] == []
+    assert text in (m['yield_label'] or '') + (m['notes'] or '')
+
+
+def test_an_or_inside_brackets_is_never_split():
+    d = model_draft('Makes 6 cups (about 1.5 l, or 30 cupcakes)')
+    assert d['extra_yields'] == []
+    assert page_yield('6 cups (about 1.5 l, or 30 cupcakes)')['extra_yields'] == []
+    assert model_draft('Makes 6 cups, or 18 cupcakes (muffin tin')['extra_yields'] == []  # unbalanced
+
+
+def test_a_main_part_with_no_unit_is_not_split():
+    # "Makes 12 or 24 mini muffins": the 12 has no noun of its own.
+    assert model_draft('Makes 12 or 24 mini muffins')['extra_yields'] == []
+
+
+def test_two_spellings_of_one_count_are_one_measure():
+    assert model_draft('Makes 2 loaves or 1 loaf')['extra_yields'] == []
+
+
+def test_a_dash_after_an_extra_yield_is_not_kept_in_its_note():
+    [extra] = model_draft('Yield 6 cups, or enough for 30 cupcakes - frosted generously')['extra_yields']
+    assert extra['note'] == 'enough for; frosted generously'
+
+
+def test_a_long_run_of_spaces_is_read_at_once():
+    # A regex that backtracks over whitespace would take seconds here; the text is collapsed and capped first.
+    import time
+
+    start = time.perf_counter()
+    split_yields('Makes 1 cup' + ' ' * 20_000 + 'x')
+    split_yields('6 cups,' + ' ' * 20_000 + 'or' + ' ' * 20_000 + 'x')
+    page_yield('6 cups' + ' ' * 20_000 + 'or 30 cupcakes')
+    assert time.perf_counter() - start < 1

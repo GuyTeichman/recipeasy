@@ -616,13 +616,13 @@ def _yield(draft: dict[str, Any], reply: Transcription) -> None:
 
 
 def _main_yield(yield_text: str | None, servings_text: str | None) -> tuple[dict[str, Any], dict[str, str], bool, bool]:
-    """The servings and main yield read from these texts, their confidence, whether `_stated_yield` left text out,
-    and whether the reader kept the yield as a label."""
-    fields, read = read_yield([text for text in (yield_text, servings_text) if text is not None])
+    """The servings and main yield read from these texts, unsplit (`_yield` splits first), their confidence, whether
+    `_stated_yield` left text out, and whether the reader kept the yield as a label."""
+    fields, read = read_yield([text for text in (yield_text, servings_text) if text is not None], split=False)
     fields.pop('extra_yields', None)  # an "or" is split before this; another amount is no yield the model copied
     trimmed = False
     # Only a yield the reader kept as a label: one it read as servings ("8 servings") is not a yield too.
-    as_label = yield_text is not None and 'yield_label' in read_yield([yield_text])[0]
+    as_label = yield_text is not None and 'yield_label' in read_yield([yield_text], split=False)[0]
     if 'yield_quantity' not in fields and as_label and (stated := _stated_yield(yield_text)):
         quantity, unit, trimmed = stated
         fields.pop('yield_label', None)  # it was this text, now read
