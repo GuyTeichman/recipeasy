@@ -317,6 +317,27 @@ describe('a list across several recipes', () => {
     ]);
   });
 
+  it("names a variant by its own name, with its base's only when another chosen recipe shares it (#283)", () => {
+    const vegan = (recipe_id: string, title: string, id: string) =>
+      source({ recipe_id, title, variant: { id, name: 'Vegan', status: 'ok' } });
+    // Variant names are unique within a base only: two bases' "Vegan" need their bases to tell apart.
+    expect(
+      sourceLabels([
+        vegan('r1', 'Cake', 'v1'),
+        vegan('r2', 'Cookies', 'v2'),
+        source({ title: 'Dip' }),
+      ]),
+    ).toEqual(['Cake · Vegan', 'Cookies · Vegan', 'Dip']);
+    // A recipe titled the same as a variant's name, too.
+    expect(
+      sourceLabels([vegan('r1', 'Cake', 'v1'), source({ recipe_id: 'r3', title: 'Vegan' })]),
+    ).toEqual(['Cake · Vegan', 'Vegan']);
+    // The same variant chosen twice is still told apart by its scale, under its own name.
+    expect(
+      sourceLabels([vegan('r1', 'Cake', 'v1'), { ...vegan('r1', 'Cake', 'v1'), factor: 2 }]),
+    ).toEqual(['Vegan (1×)', 'Vegan (2×)']);
+  });
+
   it("shows where an item's totals come from, each chosen recipe's share", () => {
     const list = combinedList();
     const labels = sourceLabels(list.sources);

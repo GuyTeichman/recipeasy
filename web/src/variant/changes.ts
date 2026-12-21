@@ -22,8 +22,8 @@ export interface VariantChanges {
 
 /**
  * A variant named together with its base: "Sponge · Oily". Only where it is named inside another
- * recipe (a sub-recipe that needs review); its own page, the lists and the shopping list name it by
- * its own name alone (#283).
+ * recipe (a sub-recipe that needs review), or beside another chosen recipe of the same name on a
+ * shopping list; its own page and the lists name it by its own name alone (#283).
  */
 export function variantTitle(baseTitle: string, variantName: string): string {
   return `${baseTitle} · ${variantName}`;

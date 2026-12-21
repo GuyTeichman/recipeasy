@@ -180,9 +180,20 @@ export function listText(list: ShoppingListView, title: string): string {
 
 // --- a list across several recipes -----------------------------------------------------------------
 
-/** A chosen recipe's name: its title, or a variant's own name ("Vegan cookies"), as its page has it (#283). */
-function sourceTitle(source: ShoppingSourceView): string {
-  return source.variant?.name ?? source.title;
+/**
+ * Each chosen recipe's name: its title, or a variant's own name ("Vegan cookies"), as its page has
+ * it (#283). A variant's name is unique only among its base's variants, so where another chosen
+ * recipe or variant goes by the same name, the variant is named with its base ("Cookies · Vegan").
+ */
+function sourceTitles(sources: ShoppingSourceView[]): string[] {
+  const which = (source: ShoppingSourceView) => `${source.recipe_id}/${source.variant?.id ?? ''}`;
+  const own = sources.map((source) => source.variant?.name ?? source.title);
+  return sources.map((source, index) =>
+    source.variant !== null &&
+    sources.some((other, at) => own[at] === own[index] && which(other) !== which(source))
+      ? variantTitle(source.title, source.variant.name)
+      : own[index]!,
+  );
 }
 
 /**
@@ -191,7 +202,7 @@ function sourceTitle(source: ShoppingSourceView): string {
  */
 export function sourceLabels(sources: ShoppingSourceView[]): string[] {
   const count = (labels: string[], label: string) => labels.filter((l) => l === label).length;
-  const names = sources.map(sourceTitle);
+  const names = sourceTitles(sources);
   const scaled = sources.map((source, index) => {
     const name = names[index]!;
     return count(names, name) > 1 ? `${name} (${formatFactor(source.factor)})` : name;
