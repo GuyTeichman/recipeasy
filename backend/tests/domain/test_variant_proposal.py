@@ -13,6 +13,7 @@ draft's lines and steps, value by value.
 """
 
 import itertools
+from dataclasses import replace
 
 import pytest
 
@@ -31,7 +32,7 @@ from recipeasy.domain.patch import (
     SetMeta,
     apply,
 )
-from recipeasy.domain.recipe import IngredientLine, Recipe, Step
+from recipeasy.domain.recipe import IngredientLine, Portion, Recipe, Step
 from recipeasy.domain.variant_proposal import (
     LinePairing,
     ProblemReason,
@@ -559,3 +560,102 @@ def test_a_portion_typed_in_the_draft_is_kept_in_the_lines_unit():
     assert operation.step.portions[L_SUGAR].model_dump() == {'kind': 'amount', 'value': 75, 'unit': 'g'}
     result = applied(proposal)
     assert result.steps[0].portion(L_SUGAR).value == pytest.approx(75)
+
+
+# ---- after review ----
+
+
+def test_a_reworded_step_keeps_its_amount_of_a_rescaled_line_scaled():
+    # The cream step takes 50 g of the 100 g butter. The draft doubles the butter and rewords the step, naming no
+    # inputs: the step keeps the base's inputs, and its 50 g scales with the line to 100 g, as the rescale scales it.
+    base = Recipe(
+        id=BASE_ID,
+        title='Invented vanilla sponge',
+        lines=(stored(L_BUTTER, 0, 100, 'g', BUTTER), stored(L_SUGAR, 1, 150, 'g', SUGAR)),
+        steps=(
+            Step(
+                id=S_CREAM,
+                position=0,
+                text='Cream half the butter with the sugar.',
+                input_line_ids=(L_BUTTER, L_SUGAR),
+                portions=((L_BUTTER, Portion('amount', 50)),),
+            ),
+        ),
+    )
+    lines = [line('200 g butter', 200, 'g', BUTTER), line('150 g sugar', 150, 'g', SUGAR)]
+
+    proposal = proposal_for(draft(lines, [{'text': 'Cream half the butter with all the sugar.'}]), base=base)
+
+    result = applied(proposal, base)
+    assert result.lines[0].quantity == 200
+    assert result.steps[0].portion(L_BUTTER).value == pytest.approx(100)
+
+
+def test_an_amount_a_line_cannot_hold_is_a_problem_not_an_error():
+    # A draft allows a quantity of 0 (validate_draft already refuses a typed amount over 200 characters).
+    lines = base_lines()
+    lines[0] = lines[0] | {'quantity': 0}
+
+    proposal = proposal_for(draft(lines))
+
+    assert [(p.index, p.reason) for p in proposal.problems] == [(0, ProblemReason.AMOUNT)]
+
+
+def test_a_base_line_of_quantity_0_is_never_divided_by():
+    base = Recipe(id=BASE_ID, title='Invented sponge', lines=(stored(L_FLOUR, 0, 200, 'g', FLOUR),))
+    base = Recipe(id=BASE_ID, title=base.title, lines=(replace(base.lines[0], quantity=0.0),))
+
+    proposal = proposal_for(draft([line('250 g flour', 250, 'g', FLOUR)], []), base=base)
+
+    assert [op.op for op in proposal.operations] == ['replace_line']
+
+
+def test_a_step_time_too_long_is_reported_and_left_unset():
+    steps = [*BASE_STEPS[:2], {'text': BASE_STEPS[2]['text'], 'duration_s': 400 * 24 * 3600}]
+
+    proposal = proposal_for(draft(steps=steps))
+
+    assert [(p.part, p.index, p.field) for p in proposal.problems] == [('step', 2, 'duration_s')]
+    assert proposal.operations == ()  # the base's 30 minutes stay
+
+
+def test_a_line_written_without_its_group_pairs_only_as_a_guess_and_never_between_two():
+    base = Recipe(
+        id=BASE_ID,
+        title='Invented crumble cake',
+        lines=(
+            stored(L_BUTTER, 0, 100, 'g', BUTTER, group_label='Cake'),
+            stored(L_SUGAR, 1, 50, 'g', BUTTER, group_label='Streusel'),
+        ),
+    )
+    # Butter twice in the base, once with no group in a changes-only draft: which one is a choice, never made.
+    two = proposal_for(draft([line('75 g butter', 75, 'g', BUTTER)], []), whole=False, base=base)
+    assert [op.op for op in two.operations] == ['add_line']
+    # With one butter only, it pairs, as a guess.
+    one_base = Recipe(id=BASE_ID, title='Invented cake', lines=(base.lines[0],))
+    one = proposal_for(draft([line('75 g butter', 75, 'g', BUTTER)], []), whole=False, base=one_base)
+    assert one.lines[0] == LinePairing(L_BUTTER, 0, 'rescale', False, 'ingredient_other_group')
+
+
+def test_a_base_line_held_by_an_unread_line_of_its_name_is_never_swapped_away():
+    # "eggs" names no ingredient yet: the base's Egg is held (plural or not), so the vanilla added in its place is an
+    # add, never a swap of the eggs. The butter's removal is no longer sure while a draft line is unread.
+    lines = [*base_lines()[:3], {'text': '3 eggs', 'quantity_text': '3', 'quantity': 3, 'name': 'eggs'}]
+    lines.append(line('1 tsp vanilla', 1, 'tsp', VANILLA))
+
+    proposal = proposal_for(draft(lines, BASE_STEPS))
+
+    assert LinePairing(L_EGGS, None, 'kept', False, 'name') in proposal.lines
+    assert [op.op for op in proposal.operations] == ['add_line']
+
+
+def test_a_changes_only_draft_asks_the_cook_to_check_each_change_its_source_words():
+    document = draft([line('300 g flour', 300, 'g', FLOUR)], [], variant_changes=['Leave out the eggs.'])
+
+    proposal = proposal_for(document, whole=False)
+
+    [problem] = proposal.problems
+    assert (problem.reason, problem.field) == (ProblemReason.CHANGES_TEXT, 'variant_changes')
+    assert 'Leave out the eggs.' in problem.message
+    # A whole draft lists every line, so its words add nothing to check.
+    assert proposal_for(document).problems == ()

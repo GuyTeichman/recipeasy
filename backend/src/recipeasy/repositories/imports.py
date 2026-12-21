@@ -317,13 +317,19 @@ def draft_state(conn: sqlite3.Connection, job_id: str) -> tuple[Any, ...]:
 
 
 def saved_sibling_titles(conn: sqlite3.Connection, job_id: str) -> list[str]:
-    """The titles of the recipes saved from jobs extracted from `job_id` (#45), so reading it again skips them."""
+    """The titles of the recipes saved from jobs extracted from `job_id` (#45), so reading it again skips them.
+
+    A job saved as a variant records its base (#275), not the variant, so the names of that base's variants count
+    too: a sibling saved as a variant is not drafted again. (A variant of the same base made by hand under a sibling's
+    title is skipped as well: the library already has a recipe of that name.)
+    """
+    saved = " WHERE import_job.extracted_from = ? AND import_job.status = 'saved'"
     return [
         row[0]
         for row in conn.execute(
-            'SELECT recipe.title FROM import_job JOIN recipe ON recipe.id = import_job.recipe_id'
-            " WHERE import_job.extracted_from = ? AND import_job.status = 'saved'",
-            (job_id,),
+            'SELECT recipe.title FROM import_job JOIN recipe ON recipe.id = import_job.recipe_id' + saved + ' UNION '
+            'SELECT variant.name FROM import_job JOIN variant ON variant.base_recipe_id = import_job.recipe_id' + saved,
+            (job_id, job_id),
         )
     ]
 

@@ -10744,6 +10744,7 @@
           "no_name",
           "new_tag",
           "meta",
+          "changes_text",
           "does_not_apply"
         ],
         "title": "ProblemReason",

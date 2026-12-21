@@ -86,6 +86,8 @@ NOT_EXPRESSED_FIELDS = ('yield', 'extra_yields', 'tin_size', 'description', 'not
 _SIMILAR = 0.6
 _SIMILAR_IN_PLACE = 0.3
 _MIN_FACTOR, _MAX_FACTOR = 0.001, 1000.0  # the patch format's bounds on a rescale
+_MAX_DURATION_S = 366 * 24 * 60 * 60  # as the patch format bounds a step's time
+_MAX_QUANTITY_TEXT = 200  # as the patch format bounds a line's typed amount
 
 
 class ProblemReason(StrEnum):
@@ -100,6 +102,7 @@ class ProblemReason(StrEnum):
     NO_NAME = 'no_name'  # a draft with no title, which would be the variant's name
     NEW_TAG = 'new_tag'  # a tag the library does not have: a patch adds only an existing one
     META = 'meta'  # a time, servings or weight a variant cannot set (out of range)
+    CHANGES_TEXT = 'changes_text'  # a change the source states in words, which a changes-only draft may not list
     DOES_NOT_APPLY = 'does_not_apply'  # an operation stale on the base it was proposed for (never expected)
 
 
@@ -129,6 +132,7 @@ class DraftReading:
     problems: tuple[Problem, ...]
     unread_names: Mapping[int, str] = field(default_factory=dict)
     unsure: frozenset[str] = frozenset()
+    changes: tuple[str, ...] = ()  # the variant's differences from its base, as the source words them
 
 
 Change = Literal['same', 'rescale', 'replace', 'swap', 'add', 'remove', 'kept']
@@ -215,7 +219,8 @@ def read_draft(draft: Mapping[str, Any], *, recipe_id: str, mint: Callable[[str,
     unsure = frozenset(
         part for part, level in (draft.get('confidence') or {}).items() if level == 'low' and part not in checked
     )
-    return DraftReading(recipe, tuple(line_index), tuple(step_index), tuple(problems), unread, unsure)
+    changes = tuple(draft.get('variant_changes') or ())
+    return DraftReading(recipe, tuple(line_index), tuple(step_index), tuple(problems), unread, unsure, changes)
 
 
 def _unsure_parts(raw: Mapping[str, Any]) -> list[str]:
@@ -253,6 +258,12 @@ def _read_line(raw: Mapping[str, Any], index: int, line_id: str, problems: list[
         except InvalidFieldError as error:
             problems.append(Problem('line', index, ProblemReason.AMOUNT, f'"{text}": {error.message}'))
             return None
+    # A draft is looser than a recipe: an amount a line (or a patch's line body) cannot hold is the cook's to fix.
+    if (quantity is not None and not (math.isfinite(quantity) and quantity > 0)) or len(
+        raw.get('quantity_text') or ''
+    ) > _MAX_QUANTITY_TEXT:
+        problems.append(Problem('line', index, ProblemReason.AMOUNT, f'"{text}": the amount cannot be saved as it is'))
+        return None
     return IngredientLine(
         id=line_id,
         position=0,
@@ -314,7 +325,15 @@ def _read_step(
             problems.append(
                 Problem('step', index, ProblemReason.PORTION, f'step {index + 1}: "{portion["text"]}": {error.message}')
             )
+    duration = raw.get('duration_s')
+    if duration is not None and duration > _MAX_DURATION_S:
+        problems.append(
+            Problem('step', index, ProblemReason.UNSURE, f'step {index + 1}: its time is too long', field='duration_s')
+        )
+        duration = None
     temperature, temperature_unit = raw.get('temperature'), raw.get('temperature_unit')
+    if temperature is not None and not math.isfinite(temperature):
+        temperature = None
     if temperature is None:
         temperature_unit = None
     elif temperature_unit is None:
@@ -323,7 +342,7 @@ def _read_step(
         id=step_id,
         position=0,
         text=text,
-        duration_s=raw.get('duration_s'),
+        duration_s=duration,
         temperature=temperature,
         temperature_unit=temperature_unit,
         input_line_ids=input_lines,
@@ -405,7 +424,8 @@ def propose(
     problems = list(draft.problems)
     builder = _Builder(base, draft, whole, category_of, new_id)
     builder.pair_lines()
-    builder.hold_unread_lines()
+    builder.hold_unread_lines()  # before swaps: a held line is never swapped for another
+    builder.pair_swaps()
     builder.line_operations()
     builder.pair_steps()
     builder.step_operations()
@@ -414,6 +434,19 @@ def propose(
     meta = _meta_operation(base, draft.recipe, draft.unsure, problems)
     if meta is not None:
         operations.append(meta)
+    if not whole:
+        # What a changes-only draft leaves out is kept, so a removal the source states only in words ("leave out the
+        # walnuts") would be lost: each such change is the cook's to check against the proposal, never assumed covered.
+        problems += [
+            Problem(
+                'recipe',
+                None,
+                ProblemReason.CHANGES_TEXT,
+                f'the source says "{change}": check the proposal does this',
+                field='variant_changes',
+            )
+            for change in draft.changes
+        ]
     name = (draft.recipe.title or '').strip() or None
     if name is None:
         problems.append(Problem('recipe', None, ProblemReason.NO_NAME, 'the draft has no title to name the variant'))
@@ -473,6 +506,7 @@ class _Builder:
         self.result_line_id: dict[int, str] = {}  # draft line -> its id in the variant
         self.result_step_id: dict[int, str] = {}
         self.removed_lines: set[str] = set()
+        self.rescaled: dict[str, float] = {}  # base line id -> the factor the patch rescales it by
         self.removed_steps: set[str] = set()
         self.operations: list[Operation] = []
 
@@ -488,13 +522,13 @@ class _Builder:
         return draft_group == _group(self.blines[b]) or (not self.whole and not draft_group)
 
     def pair_lines(self) -> None:
-        """Pair by ingredient in its group, then across groups, then swaps by place and category."""
+        """Pair by ingredient in its group (certain), then across groups or with no group given (a guess)."""
         for d, line in enumerate(self.dlines):
             for b, base_line in enumerate(self.blines):
                 if (
                     b not in self.line_of_base
                     and _source_key(base_line) == _source_key(line)
-                    and self._same_group(b, d)
+                    and _group(base_line) == _group(line)
                 ):
                     self._pair_line(d, b, True, 'ingredient')
                     break
@@ -511,7 +545,6 @@ class _Builder:
             ]
             if drafts == [d]:
                 self._pair_line(d, bases[0], False, 'ingredient_other_group')
-        self._pair_swaps()
 
     def _line_slots(self, lines: Sequence[IngredientLine], paired: Mapping[int, int], base_side: bool) -> dict:
         """Each unpaired line's place: (group, the paired line before it in its group, its rank among the unpaired)."""
@@ -529,7 +562,8 @@ class _Builder:
             rank[key] = rank.get(key, 0) + 1
         return slots
 
-    def _pair_swaps(self) -> None:
+    def pair_swaps(self) -> None:
+        """Pair the rest as swaps, by place and top category; a held line takes no part."""
         base_slots = self._line_slots(self.blines, self.line_of_base, True)
         draft_slots = self._line_slots(self.dlines, self.line_of_draft, False)
         count_b: dict[tuple, int] = {}
@@ -553,7 +587,7 @@ class _Builder:
             basis = 'place_and_category' if place and category else 'place' if place else 'category'
             return int(place) + int(category), basis
 
-        free_b = [b for b in range(len(self.blines)) if b not in self.line_of_base]
+        free_b = [b for b in range(len(self.blines)) if b not in self.line_of_base and b not in self.held]
         free_d = [d for d in range(len(self.dlines)) if d not in self.line_of_draft]
         scores = {(b, d): score(b, d) for b in free_b for d in free_d}
         for (b, d), (value, basis) in scores.items():
@@ -569,14 +603,14 @@ class _Builder:
     def hold_unread_lines(self) -> None:
         """Keep a base line a draft line of its name could not be read for: removing it would be a guess."""
         for name in self.draft.unread_names.values():
-            key = fold(name)
+            key = _name_key(name)
             found = [
                 b
                 for b, line in enumerate(self.blines)
                 if b not in self.line_of_base
                 and b not in self.held
                 and line.ingredient_name
-                and fold(line.ingredient_name) == key
+                and _name_key(line.ingredient_name) == key
             ]
             if len(found) == 1:
                 self.held.add(found[0])
@@ -630,6 +664,7 @@ class _Builder:
         elif (factor := _rescale_factor(base_line, target)) is not None:
             change = 'rescale'
             operations.append(RescaleLine(op='rescale_line', line_id=base_line.id, factor=factor))
+            self.rescaled[base_line.id] = factor
         else:
             change = 'replace'
             operations.append(ReplaceLine(op='replace_line', line_id=base_line.id, line=LineBody(**_line_body(target))))
@@ -661,7 +696,9 @@ class _Builder:
             if b in self.held:
                 found.append(LinePairing(line.id, None, 'kept', False, 'name'))
             else:
-                found.append(LinePairing(line.id, None, 'remove' if self.whole else 'kept', True, None))
+                # A removal is sure only when every draft line was read: one that was not may be this line.
+                sure = not self.draft.unread_names
+                found.append(LinePairing(line.id, None, 'remove' if self.whole else 'kept', sure, None))
         return found
 
     # -- steps --
@@ -762,6 +799,9 @@ class _Builder:
             base_lines = {line.id: line for line in self.blines}
             for input_id, portion in base_step.portions:
                 if input_id in input_lines:
+                    # An amount of a line the patch rescales scales with it, as applying the rescale scaled it.
+                    if portion.kind == 'amount' and input_id in self.rescaled:
+                        portion = Portion('amount', portion.value * self.rescaled[input_id])
                     portions[input_id] = _portion_body(portion, base_lines[input_id].unit)
                 elif input_id in input_steps:
                     portions[input_id] = _portion_body(portion, None)
@@ -802,6 +842,12 @@ class _Builder:
         if self.whole and _out_of_order([self.step_of_draft[d] for d in sorted(self.step_of_draft)]):
             found.append('step_order')
         return tuple(found)
+
+
+def _name_key(name: str) -> str:
+    """A name as a held line is found by: folded, a final 's' dropped on both sides ("eggs" is Egg)."""
+    key = fold(name)
+    return key[:-1] if key.endswith('s') and len(key) > 3 else key
 
 
 def _out_of_order(indexes: list[int]) -> bool:
@@ -885,7 +931,7 @@ def _same_meaning(base: IngredientLine, line: IngredientLine) -> bool:
 
 def _rescale_factor(base: IngredientLine, line: IngredientLine) -> float | None:
     """The factor taking the base line's amount to the line's, when only the amount differs and a rescale says it."""
-    if not _same_except_amount(base, line) or base.quantity is None or line.quantity is None:
+    if not _same_except_amount(base, line) or not base.quantity or line.quantity is None:
         return None
     factor = line.quantity / base.quantity
     if not (_MIN_FACTOR <= factor <= _MAX_FACTOR) or not _same_low_end(base, line, factor):

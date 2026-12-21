@@ -1945,6 +1945,7 @@ export const ProblemReason = {
   no_name: 'no_name',
   new_tag: 'new_tag',
   meta: 'meta',
+  changes_text: 'changes_text',
   does_not_apply: 'does_not_apply',
 } as const;
 

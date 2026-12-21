@@ -50,7 +50,7 @@ def reviewed(draft: dict, ingredients: list[str]) -> dict:
     return draft | {'lines': [{k: v for k, v in line.items() if k != 'amount_in_brackets'} for line in lines]}
 
 
-def test_a_variant_read_beside_its_base_saves_as_a_variant_and_both_are_found(client, extractor):
+def test_a_variant_read_beside_its_base_saves_as_a_variant_and_both_are_found(client, extractor, data_dir):
     extractor.replies = [ok(recipes(SPONGE, CHOCOLATE))]
     response = client.post('/api/imports/file', files={'file': ('card.pdf', PDF, 'application/pdf')})
     assert response.status_code == 201, response.text
@@ -70,7 +70,13 @@ def test_a_variant_read_beside_its_base_saves_as_a_variant_and_both_are_found(cl
     proposal = post(client, f'/api/imports/{variant_item["id"]}/variant-proposal', {}, status=200)
     assert proposal['base']['kind'] == 'import' and proposal['base']['import_id'] == base_job['id']
     assert proposal['draft_holds'] == 'changes_only'
-    assert (proposal['complete'], proposal['name']) == (True, 'Invented chocolate sponge')
+    assert proposal['name'] == 'Invented chocolate sponge'
+    # The card's change in words is for the cook to check against the proposal (a changes-only draft keeps what it
+    # leaves out, so a removal said only in words would be lost): not complete until the cook sends the operations.
+    assert proposal['complete'] is False
+    assert [(p['reason'], p['field']) for p in proposal['problems']] == [('changes_text', 'variant_changes')]
+    no_operations = {'base_import_id': base_job['id']}
+    post(client, f'/api/imports/{variant_item["id"]}/save-with-base', no_operations, status=422)
     # 250 / 200 = 1.25 more flour; the cocoa after the flour; the new step last (no draft step before it: a guess).
     assert [op['op'] for op in proposal['operations']] == ['rescale_line', 'add_line', 'add_step']
     assert proposal['operations'][0]['factor'] == 1.25
@@ -120,3 +126,50 @@ def test_a_variant_read_beside_its_base_saves_as_a_variant_and_both_are_found(cl
         [('Invented vanilla sponge', None), ('Invented vanilla sponge', 'Invented chocolate sponge')], key=str
     )
     assert search(client, 'cocoa') == [('Invented vanilla sponge', 'Invented chocolate sponge')]
+
+    # Deleting the recipe takes both imports with it, and so their one original: neither keeps it for the other.
+    originals = [path for path in data_dir.rglob('*') if path.is_file() and path.read_bytes() == PDF]
+    assert len(originals) == 1
+    response = client.delete(f'/api/recipes/{recipe["id"]}/variants/{variant["id"]}')
+    assert response.status_code == 204, response.text
+    assert originals[0].exists()  # the imports went with the base, not the variant
+    response = client.delete(f'/api/recipes/{recipe["id"]}')
+    assert response.status_code == 204, response.text
+    assert not originals[0].exists()
+
+
+def test_reading_the_card_again_drafts_no_second_copy_of_a_variant_already_saved(client, extractor):
+    # The variant is saved as a variant of a sponge already in the library; its import records that base, not the
+    # variant, so reading the card again must still know the chocolate sponge is saved.
+    extractor.replies = [ok(recipes(SPONGE, CHOCOLATE)), ok(recipes(SPONGE, CHOCOLATE))]
+    response = client.post('/api/imports/file', files={'file': ('card.pdf', PDF, 'application/pdf')})
+    assert response.status_code == 201, response.text
+    base_job = response.json()
+    post(client, f'/api/imports/{base_job["id"]}/extract', None, status=200)
+    [variant_item] = [item for item in get(client, '/api/imports') if item['id'] != base_job['id']]
+    variant_draft = get(client, f'/api/imports/{variant_item["id"]}')['draft']
+    put(client, f'/api/imports/{variant_item["id"]}/draft', reviewed(variant_draft, [FLOUR, COCOA]))
+    sponge = post(
+        client,
+        '/api/recipes',
+        {
+            'title': 'Invented vanilla sponge',
+            'lines': [
+                {'quantity_text': '200 g', 'unit': 'g', 'ingredient_id': FLOUR},
+                {'quantity_text': '100 g', 'unit': 'g', 'ingredient_id': BUTTER},
+            ],
+            'steps': [{'text': 'Mix and bake.'}],
+        },
+    )
+    proposal = post(
+        client, f'/api/imports/{variant_item["id"]}/variant-proposal', {'base_recipe_id': sponge['id']}, status=200
+    )
+    post(
+        client,
+        f'/api/imports/{variant_item["id"]}/save-as-variant',
+        {'base_recipe_id': sponge['id'], 'name': proposal['name'], 'operations': proposal['operations']},
+    )
+
+    post(client, f'/api/imports/{base_job["id"]}/extract?replace=true', None, status=200)
+
+    assert [item['id'] for item in get(client, '/api/imports')] == [base_job['id']]
