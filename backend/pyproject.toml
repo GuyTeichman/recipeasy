@@ -41,6 +41,12 @@ dev = [
     "ruff>=0.17.7",
     "trustme>=1.2.1",
 ]
+# The browser end-to-end tests in ../e2e (#222): not a default group, so `uv sync` and the `test` job install no
+# browser driver. Run them with `uv run --project backend --group e2e pytest e2e` from the repo root. Pinned like
+# tools/capture_ui.py: the Chromium build `playwright install` fetches matches this version.
+e2e = [
+    "playwright==1.58.0",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
