@@ -220,9 +220,19 @@ def _decode(body: bytes, name: str, errors: str) -> str | None:
 
 
 def page_draft(body: bytes, charset: str | None, url: str) -> dict[str, Any] | None:
-    """The draft a fetched page's schema.org Recipe data gives, or None when it has none."""
-    found = find_recipe(decode_page(body, charset))
-    return None if found is None else recipe_draft(found, url=url)
+    """The draft a fetched page's schema.org Recipe data gives, or None when it has none.
+
+    Where the page offers its amounts in a metric option as well (a recipe plugin's unit systems), the lines take
+    those (`metric_option`).
+    """
+    document = decode_page(body, charset)
+    found = find_recipe(document)
+    if found is None:
+        return None
+    # Imported here: the metric option redrafts lines with this module's `draft_line`.
+    from recipeasy.domain.metric_option import prefer_metric
+
+    return prefer_metric(document, recipe_draft(found, url=url), draft_line)
 
 
 @dataclass(frozen=True)
