@@ -33,13 +33,13 @@ SUGAR = '62172916-e38a-4e56-a9a8-ed8184544131'  # seeded by 0003
 FLOUR = '6739b077-67da-449a-8c97-5a0254029b13'  # seeded by 0003
 EGG = 'a3a6b963-6907-4629-95a0-320bde2fd067'  # seeded by 0003
 # What "flour" alone is offered from the seed, scored by hand in test_ingredient_matching_seeded.py: All-purpose
-# (as "AP flour"), rye, cake, bread and almond flour.
+# (as "AP flour"), oat, rye, cake and chickpea flour (as "gram flour").
 FLOUR_CANDIDATES = [
     (FLOUR, 0.8),
+    ('6506edec-7428-41e6-b2fa-baf5d769ae09', 0.75),
     ('5dc57c83-4634-488d-a54e-8c8124b04bd3', 0.75),
     ('71ebd429-28c7-464e-b8bc-46356e0dfd41', 0.71),
-    ('e3710840-4774-4b9f-adc0-640d6e334df5', 0.67),
-    ('bdcf2432-1546-42d9-997d-67d8d28d32be', 0.63),
+    ('4bb5f5a1-d775-4fea-80c6-2e3c04e87b0e', 0.71),
 ]
 # 74 bytes of markup around a 64-byte paragraph minus the 19 bytes counted with it, plus a newline:
 # '<html><body><h1>Lemon drizzle</h1><p>' is 37, the paragraph 64, '</p></body></html>' 18, '\n' 1: 120 bytes.

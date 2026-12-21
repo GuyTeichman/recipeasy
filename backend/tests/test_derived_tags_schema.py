@@ -8,11 +8,12 @@ import sqlite3
 import uuid
 
 import pytest
+from before_curated import migrated_before_curated
 
 from recipeasy import db
 from recipeasy.domain.derived_tags import FLAG_KEYS
-from recipeasy.main import create_app
 from recipeasy.repositories import resolved
+from recipeasy.services import curated_seed
 
 
 def new_id() -> str:
@@ -60,7 +61,9 @@ def test_the_kitniyot_setting_starts_on(conn):
     assert [tuple(row) for row in conn.execute('SELECT key, value FROM setting')] == [('kitniyot', 'on')]
 
 
-def test_only_certain_yes_values_are_seeded(conn):
+def test_only_certain_yes_values_are_seeded(tmp_path):
+    # 0011's seed, as it stood until the curated catalogue (#233) recorded every flag for the best case.
+    conn = migrated_before_curated(tmp_path)
     assert flags_of(conn, BUTTER) == {'dairy': 'yes', 'animal_derived': 'yes'}
     assert flags_of(conn, FLOUR) == {'gluten': 'yes', 'chametz': 'yes'}
     assert flags_of(conn, EGG) == {'egg': 'yes', 'animal_derived': 'yes'}
@@ -150,7 +153,14 @@ def test_0011_upgrades_a_version_10_database_and_keeps_its_data(tmp_path):
     conn = migrated_to_version_10(tmp_path)
     ids = insert_version_10_data(conn)
 
-    assert db.migrate(conn)[0] == 11  # later migrations may follow
+    # Up to the curated catalogue (#233), which records the best case for every flag (tests/test_curated_migration.py):
+    # what 0011 seeded and how the start-up builds the tags from it is what is checked here.
+    before_curated = tmp_path / 'migrations-before-curated'
+    before_curated.mkdir()
+    for found in db.MIGRATIONS_DIR.glob('*.sql'):
+        if int(found.name[:4]) < curated_seed.MIGRATION:
+            shutil.copy(found, before_curated / found.name)
+    assert db.migrate(conn, before_curated)[0] == 11  # later migrations may follow
     assert conn.execute('PRAGMA foreign_key_check').fetchall() == []
     assert conn.execute('SELECT count(*) FROM recipe').fetchone()[0] == 1
     assert conn.execute('SELECT count(*) FROM ingredient_line').fetchone()[0] == 2
@@ -165,11 +175,8 @@ def test_0011_upgrades_a_version_10_database_and_keeps_its_data(tmp_path):
         assert conn.execute(f'SELECT count(*) FROM {table}').fetchone()[0] == 0, table
     assert conn.execute('SELECT count(*) FROM recipe_tag').fetchone()[0] == 1  # the cook's own tag stays
     assert resolved.stored_build_version(conn) == 0
-    conn.close()
 
-    create_app(data_dir=tmp_path)
-
-    conn = db.connect(tmp_path / db.DATABASE_FILENAME)
+    assert resolved.ensure_current(conn)  # what the start-up does
     assert resolved.stored_build_version(conn) == resolved.BUILD_VERSION
     row = conn.execute('SELECT * FROM resolved_recipe WHERE recipe_id = ?', (ids['shortbread'],)).fetchone()
     # Butter (dairy, animal_derived yes; the rest unknown) and flour (gluten, chametz yes; the rest unknown):

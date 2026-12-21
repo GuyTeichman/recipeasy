@@ -59,8 +59,8 @@ def test_created_ingredient_reads_back_with_every_field(conn):
     pantry = add_category(conn, 'Middle Eastern pantry')
     created = add_ingredient(
         conn,
-        'Tahini',
-        aliases=('Tahina', 'sesame paste'),
+        'Muhammara',
+        aliases=('Muhammra', 'pepper paste'),
         category_id=pantry.id,
         density_g_per_ml=0.95,
         density_source='invented for the test',
@@ -72,8 +72,8 @@ def test_created_ingredient_reads_back_with_every_field(conn):
 
     stored = repo.get_ingredient(conn, created.id)
     assert stored == created
-    assert stored.name == 'Tahini'
-    assert stored.aliases == ('Tahina', 'sesame paste')
+    assert stored.name == 'Muhammara'
+    assert stored.aliases == ('Muhammra', 'pepper paste')
     assert stored.category_id == pantry.id
     assert stored.density_g_per_ml == 0.95
     assert stored.density_source == 'invented for the test'
@@ -105,7 +105,7 @@ def test_unknown_flag_writes_no_row_never_no(conn):
     # Rule 7: an unrecorded flag must stay unknown in the database, not turn into 'no'.
     add_flag(conn, 'contains_nuts')
     add_flag(conn, 'contains_gluten')
-    created = add_ingredient(conn, 'Pistachio', flags={'contains_nuts': True})
+    created = add_ingredient(conn, 'Pinyon', flags={'contains_nuts': True})
     rows = conn.execute('SELECT flag, value FROM ingredient_flag WHERE ingredient_id = ?', (created.id,)).fetchall()
     assert [tuple(r) for r in rows] == [('contains_nuts', 'yes')]
     assert repo.get_ingredient(conn, created.id).flag('contains_gluten') is None
@@ -148,32 +148,32 @@ def test_duplicate_name_is_refused_case_insensitively(conn):
 
 
 def test_name_equal_to_another_ingredients_alias_is_refused(conn):
-    add_ingredient(conn, 'Tahini', aliases=('Sesame paste',))
-    with pytest.raises(NameTakenError, match=r"alias of 'Tahini'"):
-        add_ingredient(conn, 'sesame PASTE')
+    add_ingredient(conn, 'Muhammara', aliases=('Pepper paste',))
+    with pytest.raises(NameTakenError, match=r"alias of 'Muhammara'"):
+        add_ingredient(conn, 'pepper PASTE')
 
 
 def test_alias_equal_to_another_ingredients_name_is_refused(conn):
-    add_ingredient(conn, 'Tahini')
-    with pytest.raises(NameTakenError, match=r"'Tahini'"):
-        add_ingredient(conn, 'Sesame paste', aliases=('tahini',))
+    add_ingredient(conn, 'Muhammara')
+    with pytest.raises(NameTakenError, match=r"'Muhammara'"):
+        add_ingredient(conn, 'Pepper paste', aliases=('muhammara',))
 
 
 def test_alias_equal_to_another_ingredients_alias_is_refused(conn):
-    add_ingredient(conn, 'Tahini', aliases=('Tahina',))
-    with pytest.raises(NameTakenError, match=r"alias of 'Tahini'"):
-        add_ingredient(conn, 'Sesame paste', aliases=('TAHINA',))
+    add_ingredient(conn, 'Muhammara', aliases=('Muhammra',))
+    with pytest.raises(NameTakenError, match=r"alias of 'Muhammara'"):
+        add_ingredient(conn, 'Pepper paste', aliases=('MUHAMMRA',))
 
 
 def test_alias_repeating_the_ingredients_own_name_is_invalid(conn):
     with pytest.raises(InvalidFieldError) as info:
-        add_ingredient(conn, 'Tahini', aliases=('Tahina', 'tahini'))
+        add_ingredient(conn, 'Muhammara', aliases=('Muhammra', 'muhammara'))
     assert info.value.loc == ('aliases', 1)
 
 
 def test_alias_listed_twice_is_invalid(conn):
     with pytest.raises(InvalidFieldError) as info:
-        add_ingredient(conn, 'Tahini', aliases=('Tahina', 'TAHINA'))
+        add_ingredient(conn, 'Muhammara', aliases=('Muhammra', 'MUHAMMRA'))
     assert info.value.loc == ('aliases', 1)
 
 
@@ -186,17 +186,17 @@ def test_blank_name_is_invalid(conn, name):
 
 def test_blank_alias_is_invalid(conn):
     with pytest.raises(InvalidFieldError) as info:
-        add_ingredient(conn, 'Tahini', aliases=(' ',))
+        add_ingredient(conn, 'Muhammara', aliases=(' ',))
     assert info.value.loc == ('aliases', 0)
 
 
 def test_refused_create_writes_nothing(conn):
-    add_ingredient(conn, 'Tahini')
+    add_ingredient(conn, 'Muhammara')
     before = conn.execute('SELECT count(*) FROM ingredient').fetchone()[0]
     with pytest.raises(NameTakenError):
-        add_ingredient(conn, 'Sesame paste', aliases=('Sesame butter', 'tahini'))
+        add_ingredient(conn, 'Pepper paste', aliases=('Pepper butter', 'muhammara'))
     assert conn.execute('SELECT count(*) FROM ingredient').fetchone()[0] == before
-    assert conn.execute("SELECT count(*) FROM ingredient_alias WHERE alias_key = 'sesame butter'").fetchone()[0] == 0
+    assert conn.execute("SELECT count(*) FROM ingredient_alias WHERE alias_key = 'pepper butter'").fetchone()[0] == 0
 
 
 # ---- ingredients: references must exist ----
@@ -204,13 +204,13 @@ def test_refused_create_writes_nothing(conn):
 
 def test_unknown_category_is_invalid(conn):
     with pytest.raises(InvalidFieldError) as info:
-        add_ingredient(conn, 'Tahini', category_id=new_id())
+        add_ingredient(conn, 'Muhammara', category_id=new_id())
     assert info.value.loc == ('category_id',)
 
 
 def test_undefined_flag_is_invalid(conn):
     with pytest.raises(InvalidFieldError) as info:
-        add_ingredient(conn, 'Tahini', flags={'contains_unicorn': True})
+        add_ingredient(conn, 'Muhammara', flags={'contains_unicorn': True})
     assert info.value.loc == ('flags', 'contains_unicorn')
 
 
@@ -218,9 +218,9 @@ def test_undefined_flag_is_invalid(conn):
 
 
 def test_find_by_name_or_alias_through_the_name_key(conn):
-    tahini = add_ingredient(conn, 'Tahini', aliases=('Sesame paste',))
-    assert repo.find_ingredient(conn, ' TAHINI ').id == tahini.id
-    assert repo.find_ingredient(conn, 'sesame Paste').id == tahini.id
+    muhammara = add_ingredient(conn, 'Muhammara', aliases=('Pepper paste',))
+    assert repo.find_ingredient(conn, ' MUHAMMARA ').id == muhammara.id
+    assert repo.find_ingredient(conn, 'pepper Paste').id == muhammara.id
 
 
 def test_find_unknown_name_returns_none(conn):
@@ -247,8 +247,8 @@ def test_update_replaces_every_field(conn):
     nuts = add_category(conn, 'Tree nuts')
     created = add_ingredient(
         conn,
-        'Pistachio',
-        aliases=('Pistachios', 'Pista'),
+        'Pinyon',
+        aliases=('Pinyons', 'Pista'),
         density_g_per_ml=0.5,
         density_source='old',
         default_item_size=ItemSize.EACH,
@@ -259,7 +259,7 @@ def test_update_replaces_every_field(conn):
         conn,
         Ingredient(
             id=created.id,
-            name='Pistachio kernel',
+            name='Pinyon kernel',
             aliases=('Pista', 'Green almond'),
             category_id=nuts.id,
             density_g_per_ml=0.55,
@@ -273,7 +273,7 @@ def test_update_replaces_every_field(conn):
 
     stored = repo.get_ingredient(conn, created.id)
     assert stored == updated
-    assert stored.name == 'Pistachio kernel'
+    assert stored.name == 'Pinyon kernel'
     assert stored.aliases == ('Pista', 'Green almond')
     assert stored.category_id == nuts.id
     assert stored.density_g_per_ml == 0.55
@@ -282,7 +282,7 @@ def test_update_replaces_every_field(conn):
     assert dict(stored.item_weights) == {(ItemSize.L, None): ItemWeight(1.0, 'new')}
     # contains_sesame was dropped from the update: it is unknown again, not 'no'.
     assert dict(stored.flags) == {'contains_nuts': True}
-    assert repo.find_ingredient(conn, 'Pistachios') is None
+    assert repo.find_ingredient(conn, 'Pinyons') is None
     assert repo.find_ingredient(conn, 'green almond').id == created.id
 
 
@@ -302,22 +302,22 @@ def test_update_bumps_updated_at_only(conn):
 
 
 def test_update_may_keep_its_own_name_and_aliases(conn):
-    created = add_ingredient(conn, 'Tahini', aliases=('Tahina',))
-    updated = repo.update_ingredient(conn, Ingredient(id=created.id, name='TAHINI', aliases=('tahina',)))
-    assert (updated.name, updated.aliases) == ('TAHINI', ('tahina',))
+    created = add_ingredient(conn, 'Muhammara', aliases=('Muhammra',))
+    updated = repo.update_ingredient(conn, Ingredient(id=created.id, name='MUHAMMARA', aliases=('muhammra',)))
+    assert (updated.name, updated.aliases) == ('MUHAMMARA', ('muhammra',))
 
 
 def test_update_may_swap_a_name_and_an_alias(conn):
-    created = add_ingredient(conn, 'Tahini', aliases=('Tahina',))
-    updated = repo.update_ingredient(conn, Ingredient(id=created.id, name='Tahina', aliases=('Tahini',)))
-    assert (updated.name, updated.aliases) == ('Tahina', ('Tahini',))
+    created = add_ingredient(conn, 'Muhammara', aliases=('Muhammra',))
+    updated = repo.update_ingredient(conn, Ingredient(id=created.id, name='Muhammra', aliases=('Muhammara',)))
+    assert (updated.name, updated.aliases) == ('Muhammra', ('Muhammara',))
 
 
 def test_update_to_another_ingredients_name_is_refused_and_changes_nothing(conn):
-    add_ingredient(conn, 'Tahini')
+    add_ingredient(conn, 'Muhammara')
     sumac = add_ingredient(conn, 'Sumac', aliases=('Sumak',))
     with pytest.raises(NameTakenError):
-        repo.update_ingredient(conn, Ingredient(id=sumac.id, name='tahini'))
+        repo.update_ingredient(conn, Ingredient(id=sumac.id, name='muhammara'))
     assert repo.get_ingredient(conn, sumac.id) == sumac
 
 
@@ -333,15 +333,15 @@ def test_delete_removes_the_ingredient_and_what_it_owns(conn):
     add_flag(conn, 'contains_sesame')
     created = add_ingredient(
         conn,
-        'Tahini',
-        aliases=('Tahina',),
+        'Muhammara',
+        aliases=('Muhammra',),
         item_weights={ItemSize.EACH: ItemWeight(15.0)},
         flags={'contains_sesame': True},
     )
     repo.delete_ingredient(conn, created.id)
     with pytest.raises(NotFoundError):
         repo.get_ingredient(conn, created.id)
-    assert repo.find_ingredient(conn, 'tahina') is None
+    assert repo.find_ingredient(conn, 'muhammra') is None
     for table in ('ingredient_alias', 'ingredient_item_weight', 'ingredient_flag'):
         assert conn.execute(f'SELECT count(*) FROM {table} WHERE ingredient_id = ?', (created.id,)).fetchone()[0] == 0
 
@@ -364,8 +364,8 @@ def test_delete_missing_ingredient_raises_not_found(conn):
 
 def test_category_reads_back(conn):
     nuts = add_category(conn, 'Tree nuts')
-    pistachios = add_category(conn, 'Pistachios', parent_id=nuts.id)
-    assert repo.get_category(conn, pistachios.id) == IngredientCategory(pistachios.id, 'Pistachios', nuts.id)
+    pinyons = add_category(conn, 'Pinyons', parent_id=nuts.id)
+    assert repo.get_category(conn, pinyons.id) == IngredientCategory(pinyons.id, 'Pinyons', nuts.id)
     assert repo.get_category(conn, nuts.id) == IngredientCategory(nuts.id, 'Tree nuts', None)
 
 
@@ -428,7 +428,7 @@ def test_category_may_move_under_a_sibling_branch(conn):
 
 def test_delete_category_with_ingredients_is_refused(conn):
     nuts = add_category(conn, 'Tree nuts')
-    add_ingredient(conn, 'Pistachio', category_id=nuts.id)
+    add_ingredient(conn, 'Pinyon', category_id=nuts.id)
     with pytest.raises(InUseError, match=r"'Tree nuts' still has 1 ingredient\(s\) and 0 subcategory"):
         repo.delete_category(conn, nuts.id)
     assert repo.get_category(conn, nuts.id) == nuts
@@ -436,7 +436,7 @@ def test_delete_category_with_ingredients_is_refused(conn):
 
 def test_delete_category_with_subcategories_is_refused(conn):
     nuts = add_category(conn, 'Tree nuts')
-    add_category(conn, 'Pistachios', parent_id=nuts.id)
+    add_category(conn, 'Pinyons', parent_id=nuts.id)
     with pytest.raises(InUseError, match=r'0 ingredient\(s\) and 1 subcategory'):
         repo.delete_category(conn, nuts.id)
 

@@ -189,6 +189,38 @@ export function withFlag(
 }
 
 /**
+ * The flags after picking a category (#233): the ones it implies fill those still unknown, for the
+ * cook to check. `prefilled` is what an earlier pick filled and the cook has not touched since;
+ * those go back to unknown first, so picking another category replaces only them. A value the cook
+ * chose is never changed, nor a flag listed in `chosen` (one the cook set, unknown included).
+ * The fill never argues with the cook's animal_derived, the guards the server's catalogue fill
+ * uses (`curated_seed.fillable`): no animal flag yes beside their animal_derived no (a save would
+ * be refused), no animal_derived no beside an animal flag yes, and no animal flag no beside their
+ * animal_derived yes with no animal flag yes to explain it (bone-char sugar must not read vegan).
+ * Returns the new flags and what this pick filled.
+ */
+export function prefillFromCategory(
+  flags: Record<string, boolean>,
+  prefilled: readonly string[],
+  implied: Record<string, boolean>,
+  chosen: readonly string[] = [],
+): { flags: Record<string, boolean>; prefilled: string[] } {
+  const next = { ...flags };
+  for (const key of prefilled) delete next[key];
+  const animal = (key: string) => ANIMAL_FLAGS.includes(key);
+  const unexplained = !ANIMAL_FLAGS.some((key) => next[key] === true);
+  const filled = Object.keys(implied).filter((key) => {
+    if (key in next || chosen.includes(key)) return false;
+    const value = implied[key] === true;
+    if (value && animal(key) && next.animal_derived === false) return false;
+    if (!value && key === 'animal_derived' && !unexplained) return false;
+    return !(!value && animal(key) && next.animal_derived === true && unexplained);
+  });
+  for (const key of filled) next[key] = implied[key] === true;
+  return { flags: sortedFlags(next), prefilled: filled.sort() };
+}
+
+/**
  * The flags with their keys in one order, so the same flags always compare equal as JSON (the
  * dirty check, `recipeEffects`) however they were set: unknown, then yes again, is no change.
  */

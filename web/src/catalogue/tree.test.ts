@@ -6,6 +6,7 @@ const cat = (id: string, name: string, parent_id: string | null = null): Categor
   id,
   name,
   parent_id,
+  implied_flags: {},
 });
 
 // Pantry > (Tree nuts > Pistachios, Flours), and Baking apart; given out of order on purpose.

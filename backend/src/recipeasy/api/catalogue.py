@@ -11,6 +11,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validat
 from recipeasy.api.auth import Owner, Reader
 from recipeasy.api.deps import Connection
 from recipeasy.api.errors import CONFLICT, NOT_FOUND
+from recipeasy.curated_catalogue import implied_flags
 from recipeasy.domain.catalogue import (
     Ingredient,
     IngredientCategory,
@@ -222,11 +223,21 @@ class CategoryOut(CategoryReplace):
     """A stored ingredient category."""
 
     id: Id
+    implied_flags: dict[str, bool] = Field(
+        description='The flags the curated catalogue says every ingredient in this category has (best case), which '
+        'the ingredient form fills in where still unknown, for the cook to check. Empty for a category it does not '
+        'know. Never applied on save.'
+    )
 
     @classmethod
     def from_domain(cls, category: IngredientCategory) -> 'CategoryOut':
         """Describe a domain category."""
-        return cls(id=category.id, name=category.name, parent_id=category.parent_id)
+        return cls(
+            id=category.id,
+            name=category.name,
+            parent_id=category.parent_id,
+            implied_flags=dict(implied_flags(category.id, category.name)),
+        )
 
 
 def _new_id() -> str:

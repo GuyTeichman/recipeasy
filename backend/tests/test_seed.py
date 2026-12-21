@@ -116,7 +116,7 @@ def test_recipe_with_step_inputs_groups_optional_and_free_text_unit(client):
     lemons = line_for(recipe, 'Lemon')
     assert (lemons['quantity_text'], lemons['quantity'], lemons['unit']) == ('3', 3, None)
     assert lemons['normalised_quantity'] is None
-    thyme = line_for(recipe, 'Fresh thyme')
+    thyme = line_for(recipe, 'Lemon thyme')
     assert (thyme['quantity_text'], thyme['quantity'], thyme['unit']) == ('2', 2, 'sprigs')
     assert thyme['normalised_quantity'] is None
     vanilla = line_for(recipe, 'Vanilla extract')
@@ -130,7 +130,7 @@ def test_recipe_with_step_inputs_groups_optional_and_free_text_unit(client):
     assert (bake['duration_s'], bake['temperature'], bake['temperature_unit']) == (50 * 60, 180, 'C')
     assert {lines[i]['ingredient_name'] for i in drizzle['input_line_ids']} == {
         'Powdered sugar',
-        'Fresh thyme',
+        'Lemon thyme',
         'Lemon',
     }
     assert last['input_step_ids'] == [bake['id'], drizzle['id']]
@@ -187,11 +187,13 @@ def test_recipe_built_from_sub_recipes(client):
 def test_seed_creates_new_catalogue_ingredients(client):
     names = {i['name'] for i in client.get('/api/ingredients').json()}
 
-    assert {'Lemon', 'Fresh thyme', 'Egg', 'Rolled oats'} <= names
-    lemon = client.get('/api/ingredients/lookup', params={'name': 'Lemon'}).json()
-    # No invented weight: an unknown stays unknown (rule 7).
-    assert lemon['item_weights'] == {}
-    assert lemon['flags'] == {}
+    assert {'Lemon', 'Lemon thyme', 'Egg', 'Rolled oats'} <= names
+    thyme = client.get('/api/ingredients/lookup', params={'name': 'Lemon thyme'}).json()
+    # No invented weight or flag: an unknown stays unknown (rule 7).
+    assert thyme['aliases'] == ['lemon thyme sprigs']
+    assert (thyme['item_weights'], thyme['flags']) == ({}, {})
+    # The catalogue's Lemon (#233) is used as it is: the seed adds no second one.
+    assert [i['name'] for i in client.get('/api/ingredients').json()].count('Lemon') == 1
 
 
 def test_the_photo_exists_and_is_served(client, seeded):

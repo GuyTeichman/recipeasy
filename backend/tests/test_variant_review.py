@@ -52,7 +52,7 @@ class Sponge:
     """A stored sponge (flour, butter, sugar; cream, fold, bake) and an oil variant that targets its butter."""
 
     def __init__(self, conn):
-        flour, butter, sugar = (add_ingredient(conn, name) for name in ('Flour', 'Butter', 'Caster sugar'))
+        flour, butter, sugar = (add_ingredient(conn, name) for name in ('Flour', 'Butter', 'Rock sugar'))
         self.oil = add_ingredient(conn, 'Sunflower oil')
         self.flour, self.butter, self.sugar = grams(200, flour), grams(200, butter), grams(180, sugar)
         self.cream = Step(id=new_id(), position=0, text='Cream the butter and sugar.')
@@ -242,7 +242,7 @@ class JamSponge:
 
 def test_a_base_edit_that_lets_the_patch_apply_again_clears_needs_review(conn):
     jammy = JamSponge(conn)
-    sugar = add_ingredient(conn, 'Caster sugar')
+    sugar = add_ingredient(conn, 'Rock sugar')
     # The jam line becomes plain sugar: switching its sub-recipe's variant no longer makes sense.
     as_sugar = replace(
         jammy.jam_line, sub_recipe_id=None, ingredient_id=sugar.id, quantity_text='400 g', quantity=400, unit='g'

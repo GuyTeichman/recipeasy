@@ -34,7 +34,7 @@ def seeded(client, name):
 def custard(client):
     """Sample vanilla custard: every kind of egg line, plus a counted ingredient not shown as a count."""
     egg, white, yolk = seeded(client, 'Egg'), seeded(client, 'Egg white'), seeded(client, 'Egg yolk')
-    pod = post(client, '/api/ingredients', {'name': 'Vanilla pod', 'item_weights': {'each': {'weight_g': 3}}})
+    pod = post(client, '/api/ingredients', {'name': 'Tonka bean', 'item_weights': {'each': {'weight_g': 3}}})
     return post(
         client,
         '/api/recipes',
@@ -73,7 +73,7 @@ def test_metric_weight_shows_egg_counts_first_with_their_grams(client, custard):
         ('150 g', None, None),  # typed in grams: shown as entered
         ('2–3', '66–99 g', None),  # 2-3 whites x 33 g, each end on its own
         ('1', None, 'missing_weight_per_item'),  # no XL yolk weight: as today, as entered with a note
-        ('3 g', None, None),  # a vanilla pod is a count, but not shown as one: grams, as today
+        ('3 g', None, None),  # a tonka bean is a count, but not shown as one: grams, as today
         # ¼ US cup = 59.15 ml x 1.027 g/ml (0003's egg density) = 60.74 g -> 61 g: a volume, as today.
         ('61 g', None, None),
     ]

@@ -1,4 +1,4 @@
-"""Matching import names against the seeded catalogue (migrations 0003 and 0004), read through the repository (#43).
+"""Matching import names against the seeded catalogue (0003, 0004 and #233's), through the repository (#43).
 
 Expected ingredients are the seed's own names; scores are worked out by hand from the trigram rule described in
 tests/domain/test_ingredient_matching.py.
@@ -69,17 +69,17 @@ def test_seeded_names_match(seeded, index, name, expected, confidence):
 
 
 def test_flour_alone_is_never_guessed_but_the_closest_flours_are_offered(seeded, index):
-    # "flour": 6 trigrams, all in each of these. "AP flour" (an alias): 3 + 6 = 9, 12 / 15 = 0.8; "rye flour"
-    # 4 + 6 = 10, 12 / 16 = 0.75; "cake flour" 5 + 6, 12 / 17 = 0.71; "bread flour" 6 + 6, 12 / 18 = 0.67;
-    # "almond flour" 7 + 6, 12 / 19 = 0.63. Next would be "plain flour" (All-purpose again) and the rest lower.
+    # "flour": 6 trigrams, all in each of these. "AP flour" (an alias): 3 + 6 = 9, 12 / 15 = 0.8; "oat flour" and
+    # "rye flour" 4 + 6 = 10, 12 / 16 = 0.75; "cake flour", "gram flour" (Chickpea flour's alias) and "rice flour"
+    # 5 + 6, 12 / 17 = 0.71. Ties go by name, and five are offered: Rice flour is the sixth.
     result = index.match('flour')
     assert result.ingredient_id is None and result.confidence is Confidence.LOW
     assert [(name_of(seeded, c.ingredient_id), c.score) for c in result.candidates] == [
         ('All-purpose flour', 0.8),
+        ('Oat flour', 0.75),
         ('Rye flour', 0.75),
         ('Cake flour', 0.71),
-        ('Bread flour', 0.67),
-        ('Almond flour', 0.63),
+        ('Chickpea flour', 0.71),
     ]
     assert result.new_ingredient_name == 'Flour'
 

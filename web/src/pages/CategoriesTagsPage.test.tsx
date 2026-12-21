@@ -13,10 +13,10 @@ const PATH = '/categories-and-tags';
 
 // Pantry > Tree nuts > Pistachios, and Baking apart. Tree nuts holds two ingredients.
 const CATEGORIES: CategoryOut[] = [
-  { id: 'c-pantry', name: 'Test pantry', parent_id: null },
-  { id: 'c-nuts', name: 'Test tree nuts', parent_id: 'c-pantry' },
-  { id: 'c-pist', name: 'Test pistachios', parent_id: 'c-nuts' },
-  { id: 'c-baking', name: 'Test baking', parent_id: null },
+  { id: 'c-pantry', name: 'Test pantry', parent_id: null, implied_flags: {} },
+  { id: 'c-nuts', name: 'Test tree nuts', parent_id: 'c-pantry', implied_flags: {} },
+  { id: 'c-pist', name: 'Test pistachios', parent_id: 'c-nuts', implied_flags: {} },
+  { id: 'c-baking', name: 'Test baking', parent_id: null, implied_flags: {} },
 ];
 
 const ingredient = (id: string, name: string, category_id: string | null) =>
@@ -82,7 +82,7 @@ describe('categories', () => {
     const calls = api({
       'POST /api/ingredient-categories': () => [
         201,
-        { id: 'c-flour', name: 'Test flours', parent_id: 'c-pantry' },
+        { id: 'c-flour', name: 'Test flours', parent_id: 'c-pantry', implied_flags: {} },
       ],
     });
     renderApp(PATH);
