@@ -234,6 +234,11 @@ export interface BodyImportLibrary {
   file: Blob | File;
 }
 
+export interface BodyPutImportPhoto {
+  /** A JPEG, PNG or WebP image: at most 10 MiB, and 120 megapixels (JPEG) or 40 (PNG, WebP) */
+  file: Blob | File;
+}
+
 export interface BodyPutRecipePhoto {
   /** A JPEG, PNG or WebP image: at most 10 MiB, and 120 megapixels (JPEG) or 40 (PNG, WebP) */
   file: Blob | File;
@@ -1234,6 +1239,8 @@ export interface ImportJobOut {
   extraction: ExtractionOut;
   /** The title of each recipe or import the draft's lines are offered */
   offered_recipes?: OfferedRecipeOut[];
+  /** Where to GET the photo the cook added in the review, versioned like a recipe photo; saved with the recipe. Null if none */
+  photo_url?: string | null;
 }
 
 export type ImportSummaryOutSourceKind =
@@ -3249,4 +3256,9 @@ export const SearchRecipesDerivedItem = {
 
 export type ExtractImportParams = {
   replace?: boolean;
+};
+
+export type GetImportPhotoParams = {
+  /** The version the photo URL carries; only the current one may be cached for good */
+  v?: string | null;
 };

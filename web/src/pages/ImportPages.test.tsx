@@ -6,6 +6,7 @@ import { fakeApi, type Routes } from '../test/fakeApi';
 import { renderApp } from '../test/render';
 import { UNITS } from '../test/units';
 import { REPLACE_QUESTION, REPLACE_TYPED_QUESTION } from '../import-review/extract';
+import { REMOVE_IMPORT_PHOTO_QUESTION } from '../import-review/ImportPhoto';
 import { DISCARD_IMPORT_QUESTION } from './ImportReviewPage';
 import { DISCARD_QUESTION } from '../recipe-form/useUnsavedChangesWarning';
 
@@ -889,6 +890,93 @@ describe('import review page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Discard import' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/imports'));
     expect(calls.filter((c) => c.method === 'DELETE')).toHaveLength(1);
+  });
+});
+
+describe('a photo added in the review (#220)', () => {
+  const jpeg = () =>
+    new File([new Uint8Array([0xff, 0xd8, 0xff])], 'bars.jpg', { type: 'image/jpeg' });
+  const PHOTO = '/api/imports/j1/photo?v=0123456789abcdef0123456789abcdef';
+
+  it('uploads at once, shows it, and keeps what the cook typed', async () => {
+    const calls = fakeApi(
+      reviewRoutes({ 'PUT /api/imports/j1/photo': () => [200, job({ photo_url: PHOTO })] }),
+    );
+    renderApp('/imports/j1');
+    expect(await screen.findByText('No photo yet.')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Test oat bars, chewy' } });
+
+    fireEvent.change(screen.getByLabelText('Add a photo'), { target: { files: [jpeg()] } });
+
+    expect(
+      await screen.findByRole('img', { name: 'Photo of Test oat bars, chewy' }),
+    ).toHaveAttribute('src', PHOTO);
+    expect(calls.filter((c) => c.method === 'PUT').map((c) => c.path)).toEqual([
+      '/api/imports/j1/photo',
+    ]);
+    expect(screen.getByLabelText('Title')).toHaveValue('Test oat bars, chewy');
+    expect(screen.getByLabelText('Replace photo')).toBeInTheDocument();
+    // Nothing is saved as a recipe until the cook says so.
+    expect(calls.some((c) => c.path === '/api/imports/j1/save')).toBe(false);
+  });
+
+  it('shows the photo an earlier visit added, and removes it when asked', async () => {
+    const calls = fakeApi(
+      reviewRoutes(
+        { 'DELETE /api/imports/j1/photo': () => [204, null] },
+        job({ photo_url: PHOTO }),
+      ),
+    );
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+    renderApp('/imports/j1');
+    expect(await screen.findByRole('img', { name: 'Photo of Test oat bars' })).toHaveAttribute(
+      'src',
+      PHOTO,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove photo' }));
+
+    expect(await screen.findByText('No photo yet.')).toBeInTheDocument();
+    expect(confirm).toHaveBeenCalledWith(REMOVE_IMPORT_PHOTO_QUESTION);
+    expect(calls.some((c) => c.method === 'DELETE' && c.path === '/api/imports/j1/photo')).toBe(
+      true,
+    );
+  });
+
+  it('holds the form while a photo is on its way, so a save cannot leave it out', async () => {
+    let finish: () => void = () => undefined;
+    const uploaded = new Promise<void>((resolve) => (finish = resolve));
+    fakeApi(
+      reviewRoutes({
+        'PUT /api/imports/j1/photo': async () => {
+          await uploaded;
+          return [200, job({ photo_url: PHOTO })];
+        },
+      }),
+    );
+    renderApp('/imports/j1');
+    fireEvent.change(await screen.findByLabelText('Add a photo'), { target: { files: [jpeg()] } });
+
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Save recipe' }).closest('[inert]')).not.toBeNull(),
+    );
+    finish();
+    await screen.findByRole('img', { name: 'Photo of Test oat bars' });
+    expect(screen.getByRole('button', { name: 'Save recipe' }).closest('[inert]')).toBeNull();
+  });
+
+  it('says why an upload was refused', async () => {
+    fakeApi(
+      reviewRoutes({
+        'PUT /api/imports/j1/photo': () => [415, { detail: 'Not a JPEG, PNG or WebP image' }],
+      }),
+    );
+    renderApp('/imports/j1');
+    fireEvent.change(await screen.findByLabelText('Add a photo'), { target: { files: [jpeg()] } });
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Could not upload the photo: Not a JPEG, PNG or WebP image.',
+    );
+    expect(screen.getByText('No photo yet.')).toBeInTheDocument();
   });
 });
 

@@ -50,6 +50,7 @@ import {
   REPLACE_TYPED_QUESTION,
   whereText,
 } from '../import-review/extract';
+import { ImportPhoto } from '../import-review/ImportPhoto';
 import {
   activeMarks,
   confirmedInputs,
@@ -246,6 +247,7 @@ function ImportReview({
   const [stored, setStored] = useState(() => snapshot(initial, new Set()));
   const unsaved = snapshot(current, checked) !== stored;
   const [savingProgress, setSavingProgress] = useState(false);
+  const [photoBusy, setPhotoBusy] = useState(false);
   const [progressNote, setProgressNote] = useState<{ text: string; failed: boolean } | null>(null);
   const allowLeaving = useUnsavedChangesWarning(unsaved);
 
@@ -507,112 +509,123 @@ function ImportReview({
       <div className="import-review" inert={busy}>
         <Original job={job} image={image} />
         <div className="import-form">
-          <RecipeForm
-            initial={initial}
-            units={units}
-            catalogue={catalogue}
-            readQuantity={readQuantity}
-            onSubmit={onSubmit}
-            submitLabel="Save recipe"
-            onDirtyChange={setDirty}
-            onDraftChange={setCurrent}
-            fieldNotes={notes}
-            validate={(draft) => reviewErrors(activeMarks(review.marks, initial, draft, checked))}
-            lineHint={(line, choose) => {
-              const imported = review.lines[line.key];
-              const lineHints = hints.filter((hint) => hint.keys.includes(line.key));
-              return (
-                <>
-                  {imported?.originalAmount && (
-                    <p className="field-hint">From the original: {imported.originalAmount}</p>
-                  )}
-                  {lineHints.map((hint) => (
-                    <QuantityHintNote
-                      key={hint.keys.join(' ')}
-                      hint={hint}
-                      ingredientName={names.get(hint.ingredient_id) ?? 'This ingredient'}
-                      units={units}
-                      lineLabel={markLabel(`lines.${line.key}`, current)}
-                      dismiss={() => {
-                        const key = dismissKey(hint, currentLines(current));
-                        setDismissedHints((was) => new Set([...was, key]));
-                        // The note and its button go: focus moves to the amount it was about.
-                        focusInput(`lines.${line.key}.quantity_text`);
-                      }}
-                    />
-                  ))}
-                  {unweighed.includes(line.key) && <p className="review-note">{UNWEIGHED_TEXT}</p>}
-                  {imported && (
-                    <LineMatch
-                      line={line}
-                      imported={imported}
-                      choose={choose}
-                      catalogue={catalogue}
-                      alias={offerFor(line)}
-                      remembered={ticked(line)}
-                      aliasError={aliasErrors[line.key] ?? null}
-                      toggleRemember={() => {
-                        const id = line.item?.id;
-                        if (id === undefined) return;
-                        setRemember((was) => {
-                          const next = new Map(was);
-                          if (next.get(line.key) === id) next.delete(line.key);
-                          else next.set(line.key, id);
-                          return next;
-                        });
-                        setAliasErrors(({ [line.key]: _dropped, ...rest }) => rest);
-                      }}
-                    />
-                  )}
-                </>
-              );
-            }}
-            sectionNotes={{
-              steps: (anySuggestion || skipped) && (
-                <SuggestionsNote
-                  skipped={skipped}
-                  skip={() => {
-                    setSuggestions({});
-                    setSkipped(true);
-                  }}
-                />
-              ),
-            }}
-            stepHint={(step, stepNumber, { change, lineLabel }) => (
-              <StepSuggestions
-                stepNumber={stepNumber}
-                suggestions={openSuggestions(suggestions, current, step.key)}
-                lineLabel={(lineKey) => {
-                  // A line with nothing picked yet is named as the original names it.
-                  const picked = current.lines.find((line) => line.key === lineKey)?.item;
-                  const name = picked ? null : review.lines[lineKey]?.name;
-                  return name ? `${lineLabel(lineKey)} ${name}` : lineLabel(lineKey);
-                }}
-                stepLabel={(stepKey) =>
-                  `step ${current.steps.findIndex((s) => s.key === stepKey) + 1}`
-                }
-                confirm={(key, inputKey, portion, kind) => {
-                  change(confirmedInputs(step, inputKey, portion, kind));
-                  dropSuggestion(step.key, key); // a choice is made once one of its lines is picked
-                }}
-                drop={(key) => dropSuggestion(step.key, key)}
-              />
-            )}
-            cancel={
-              <>
-                <button
-                  type="button"
-                  disabled={savingProgress || discarding}
-                  onClick={() => void saveProgress()}
-                >
-                  {savingProgress ? 'Saving progress…' : 'Save progress'}
-                </button>
-                <button type="button" disabled={discarding} onClick={() => void discard()}>
-                  {discarding ? 'Discarding…' : 'Discard import'}
-                </button>
-              </>
-            }
+          {/* Saved at once, apart from the form: the import keeps it until the recipe is saved. */}
+          <ImportPhoto
+            job={job}
+            title={current.title.trim() || 'This recipe'}
+            onBusyChange={setPhotoBusy}
           />
+          {/* Held while a photo change is on its way: a save or discard meanwhile would leave it out. */}
+          <div inert={photoBusy}>
+            <RecipeForm
+              initial={initial}
+              units={units}
+              catalogue={catalogue}
+              readQuantity={readQuantity}
+              onSubmit={onSubmit}
+              submitLabel="Save recipe"
+              onDirtyChange={setDirty}
+              onDraftChange={setCurrent}
+              fieldNotes={notes}
+              validate={(draft) => reviewErrors(activeMarks(review.marks, initial, draft, checked))}
+              lineHint={(line, choose) => {
+                const imported = review.lines[line.key];
+                const lineHints = hints.filter((hint) => hint.keys.includes(line.key));
+                return (
+                  <>
+                    {imported?.originalAmount && (
+                      <p className="field-hint">From the original: {imported.originalAmount}</p>
+                    )}
+                    {lineHints.map((hint) => (
+                      <QuantityHintNote
+                        key={hint.keys.join(' ')}
+                        hint={hint}
+                        ingredientName={names.get(hint.ingredient_id) ?? 'This ingredient'}
+                        units={units}
+                        lineLabel={markLabel(`lines.${line.key}`, current)}
+                        dismiss={() => {
+                          const key = dismissKey(hint, currentLines(current));
+                          setDismissedHints((was) => new Set([...was, key]));
+                          // The note and its button go: focus moves to the amount it was about.
+                          focusInput(`lines.${line.key}.quantity_text`);
+                        }}
+                      />
+                    ))}
+                    {unweighed.includes(line.key) && (
+                      <p className="review-note">{UNWEIGHED_TEXT}</p>
+                    )}
+                    {imported && (
+                      <LineMatch
+                        line={line}
+                        imported={imported}
+                        choose={choose}
+                        catalogue={catalogue}
+                        alias={offerFor(line)}
+                        remembered={ticked(line)}
+                        aliasError={aliasErrors[line.key] ?? null}
+                        toggleRemember={() => {
+                          const id = line.item?.id;
+                          if (id === undefined) return;
+                          setRemember((was) => {
+                            const next = new Map(was);
+                            if (next.get(line.key) === id) next.delete(line.key);
+                            else next.set(line.key, id);
+                            return next;
+                          });
+                          setAliasErrors(({ [line.key]: _dropped, ...rest }) => rest);
+                        }}
+                      />
+                    )}
+                  </>
+                );
+              }}
+              sectionNotes={{
+                steps: (anySuggestion || skipped) && (
+                  <SuggestionsNote
+                    skipped={skipped}
+                    skip={() => {
+                      setSuggestions({});
+                      setSkipped(true);
+                    }}
+                  />
+                ),
+              }}
+              stepHint={(step, stepNumber, { change, lineLabel }) => (
+                <StepSuggestions
+                  stepNumber={stepNumber}
+                  suggestions={openSuggestions(suggestions, current, step.key)}
+                  lineLabel={(lineKey) => {
+                    // A line with nothing picked yet is named as the original names it.
+                    const picked = current.lines.find((line) => line.key === lineKey)?.item;
+                    const name = picked ? null : review.lines[lineKey]?.name;
+                    return name ? `${lineLabel(lineKey)} ${name}` : lineLabel(lineKey);
+                  }}
+                  stepLabel={(stepKey) =>
+                    `step ${current.steps.findIndex((s) => s.key === stepKey) + 1}`
+                  }
+                  confirm={(key, inputKey, portion, kind) => {
+                    change(confirmedInputs(step, inputKey, portion, kind));
+                    dropSuggestion(step.key, key); // a choice is made once one of its lines is picked
+                  }}
+                  drop={(key) => dropSuggestion(step.key, key)}
+                />
+              )}
+              cancel={
+                <>
+                  <button
+                    type="button"
+                    disabled={savingProgress || discarding}
+                    onClick={() => void saveProgress()}
+                  >
+                    {savingProgress ? 'Saving progress…' : 'Save progress'}
+                  </button>
+                  <button type="button" disabled={discarding} onClick={() => void discard()}>
+                    {discarding ? 'Discarding…' : 'Discard import'}
+                  </button>
+                </>
+              }
+            />
+          </div>
           {/* "Saved" stands only until the next edit; a failure stays until the next try. */}
           {progressNote && (progressNote.failed || !unsaved) && (
             <p
