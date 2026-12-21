@@ -7,6 +7,7 @@ returns is trusted either: the parent reads back only a page count and the part 
 """
 
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -131,18 +132,124 @@ def _work(args: list[str]) -> dict:
         budget = int(args[5])  # counted here too: Windows has no file-size limit
         try:
             for index, (first, last) in enumerate(ranges):
-                writer = PdfWriter()
-                for number in range(first, last + 1):
-                    writer.add_page(reader.pages[number - 1])
                 path = Path(args[4]) / f'part-{index}.pdf'
-                with open(path, 'wb') as out:
-                    writer.write(out)
+                try:
+                    _write_part(PdfWriter(), reader.pages[first - 1 : last], path, prune=True)
+                except Exception:  # noqa: BLE001 (pruning failed on an odd file: send the pages as they are)
+                    _write_part(PdfWriter(), reader.pages[first - 1 : last], path, prune=False)
                 budget -= path.stat().st_size
                 if budget < 0:
                     return {'error': 'unreadable'}
         except Exception:  # noqa: BLE001
             return {'error': 'unreadable'}
     return {'pages': pages}
+
+
+def _write_part(writer, pages, path: Path, *, prune: bool) -> None:  # noqa: ANN001 (pypdf types: worker only)
+    """Write `pages` as one PDF; with `prune`, each page keeps only the images it draws, and what no page uses
+    any more is left out."""
+    for page in pages:
+        copied = writer.add_page(page)
+        if prune:
+            _keep_drawn_images(copied)
+    if prune:
+        writer.compress_identical_objects(remove_duplicates=False, remove_unreferenced=True)
+    with open(path, 'wb') as out:
+        writer.write(out)
+
+
+# `/Name Do`: draws the XObject of that name. A name is a slash then regular characters (PDF 32000 7.3.5, 7.2.2).
+_DRAWS = re.compile(rb'(/[^\s/\[\]()<>{}%]+)\s+Do\b')
+_DO = re.compile(rb'\bDo\b')
+
+
+def _keep_drawn_images(page) -> None:  # noqa: ANN001 (a pypdf PageObject; pypdf is imported in the worker only)
+    """Give a copied page its own resources, listing only the images its content draws.
+
+    A browser-printed PDF can give every page one shared resources dictionary naming every page's image, though
+    each page draws only its own; copied as it is, every part carries them all and is as big as the whole PDF.
+    Pruned only when it is surely safe: the whole content is read, every `Do` in it pairs with a plainly written
+    name, each names an image, and nothing else can draw from the page's resources (a form, pattern, soft mask,
+    Type3 glyph or an appearance stream without its own resources can). Otherwise the page goes as it is. Only
+    the part written changes; the original is never touched.
+    """
+    try:
+        resources = page['/Resources'].get_object()
+        listed = resources['/XObject'].get_object()
+        if _others_can_draw(page, resources):
+            return
+        content = _content(page)
+        names = _DRAWS.findall(content or b'')
+        if not names or len(names) != len(_DO.findall(content)):
+            return  # nothing drawn (or nothing read), or a Do this reading cannot pair with its name: leave it whole
+        drawn = {name.decode('ascii') for name in names}
+        if any(name not in listed or listed[name].get_object().get('/Subtype') != '/Image' for name in drawn):
+            return
+        from pypdf.generic import DictionaryObject, NameObject  # noqa: PLC0415 (only the worker loads pypdf)
+
+        own = DictionaryObject({key: value for key, value in resources.items() if key != '/XObject'})
+        own[NameObject('/XObject')] = DictionaryObject({NameObject(name): listed.raw_get(name) for name in drawn})
+        page[NameObject('/Resources')] = own
+    except Exception:  # noqa: BLE001 (anything odd in an untrusted file: the page goes as it is)
+        return
+
+
+def _others_can_draw(page, resources) -> bool:  # noqa: ANN001
+    """Whether something besides the page's content may draw an XObject from its resources."""
+    from pypdf.generic import StreamObject  # noqa: PLC0415 (only the worker loads pypdf)
+
+    if resources.get('/Pattern'):
+        return True  # a tiling pattern's cell is content of its own
+    for state in _resolved(resources.get('/ExtGState'), {}).values():
+        if state.get_object().get('/SMask', '/None') != '/None':
+            return True  # a soft mask is a form
+    for font in _resolved(resources.get('/Font'), {}).values():
+        if font.get_object().get('/Subtype') == '/Type3':
+            return True  # its glyphs are content streams
+    for annot in _resolved(page.get('/Annots'), []):
+        for entry in _resolved(annot.get_object().get('/AP'), {}).values():
+            entry = entry.get_object()
+            streams = [entry] if isinstance(entry, StreamObject) else entry.values()  # one, or one per state
+            if any('/Resources' not in stream.get_object() for stream in streams):
+                return True  # an appearance with no resources of its own may use the page's
+    return False
+
+
+def _resolved(value, empty):  # noqa: ANN001, ANN202
+    return value.get_object() if value is not None else empty
+
+
+_MAX_CONTENT_BYTES = 64 * 1024 * 1024
+
+
+def _content(page) -> bytes | None:  # noqa: ANN001
+    """The page's whole content, decoded here rather than by pypdf, which gives back what it could read of a broken
+    or cut-off stream without saying so; None unless every stream is plain or Flate and read to its end."""
+    import zlib  # noqa: PLC0415
+
+    contents = page.get('/Contents')
+    if contents is None:
+        return None
+    contents = contents.get_object()
+    streams = contents if isinstance(contents, list) else [contents]
+    parts = []
+    for ref in streams:
+        stream = ref.get_object()
+        filters = stream.get('/Filter')
+        filters = filters.get_object() if filters is not None else []
+        filters = list(filters) if isinstance(filters, list) else [filters]
+        raw = stream._data  # the stream's bytes as stored  # noqa: SLF001 (pypdf has no public name for them)
+        if not filters:
+            parts.append(raw)
+        elif filters == ['/FlateDecode'] and stream.get('/DecodeParms') is None:
+            inflate = zlib.decompressobj()
+            data = inflate.decompress(raw, _MAX_CONTENT_BYTES)
+            if not inflate.eof or inflate.unconsumed_tail:
+                return None  # cut short, or too big to read here
+            parts.append(data)
+        else:
+            return None
+    return b'\n'.join(parts)  # a page's content streams join as if one, with whitespace between
 
 
 if __name__ == '__main__':
