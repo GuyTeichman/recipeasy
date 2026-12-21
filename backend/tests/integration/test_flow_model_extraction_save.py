@@ -9,7 +9,7 @@ returns in the app). Its replies are JSON in the shape `model_draft.OUTPUT_SCHEM
 """
 
 import pytest
-from flows import EGG, FLOUR, get, post, texts
+from flows import EGG, FLOUR, form_line, get, post, review_body, texts
 from images import encode
 from model_fakes import CARD, FakeExtractor, ok, recipes
 from PIL import Image
@@ -62,18 +62,15 @@ def test_a_photo_read_by_the_model_saves_as_the_recipe_the_cook_reviewed(client,
     assert honey['confidence']
     # The cook picks flour, keeps the eggs, makes a honey ingredient, and reads the honey as 120 g on the photo.
     honey_id = post(client, '/api/ingredients', {'name': 'Test wildflower honey'})['id']
-    body = {
-        'title': draft['title'],
-        'servings_low': draft['servings_low'],
-        'work_time_s': draft['work_time_s'],
-        'total_time_s': draft['total_time_s'],
-        'lines': [
-            {'quantity_text': '200 g', 'quantity': 200, 'unit': 'g', 'ingredient_id': FLOUR},
-            {'quantity_text': '3', 'quantity': 3, 'unit': None, 'ingredient_id': eggs['ingredient_id'] or EGG},
-            {'quantity_text': '120 g', 'unit': 'g', 'ingredient_id': honey_id},
+    body = review_body(
+        draft,
+        [
+            form_line(flour, ingredient_id=FLOUR),
+            form_line(eggs, ingredient_id=eggs['ingredient_id'] or EGG),
+            form_line(honey, ingredient_id=honey_id, quantity_text='120 g'),
         ],
-        'steps': [{'text': step['text']} for step in draft['steps']],
-    }
+    )
+    assert 'quantity' not in body['lines'][2]
     recipe = post(client, f'/api/imports/{job["id"]}/save', body)
 
     view = get(client, f'/api/recipes/{recipe["id"]}/view', units='as_entered')
@@ -101,33 +98,20 @@ def test_two_recipes_on_one_photo_save_as_a_layer_cake_built_on_its_sponge(clien
     assert layer_draft['lines'][0]['recipe_offers'] == [{'recipe_id': None, 'import_id': job['id']}]
     assert layer_draft['lines'][0]['sub_recipe_id'] is None
 
-    sponge = post(
-        client,
-        f'/api/imports/{job["id"]}/save',
-        {
-            'title': sponge_draft['title'],
-            'yield_quantity': 1,
-            'yield_unit': 'sponge',
-            'lines': [
-                {'quantity_text': '200 g', 'quantity': 200, 'unit': 'g', 'ingredient_id': FLOUR},
-                {'quantity_text': '3', 'quantity': 3, 'unit': None, 'ingredient_id': EGG},
-            ],
-        },
-    )
+    flour, eggs = sponge_draft['lines']
+    sponge_lines = [form_line(flour, ingredient_id=FLOUR), form_line(eggs, ingredient_id=EGG)]
+    # The cook gives the sponge a yield the card left out: 1 sponge.
+    body = review_body(sponge_draft, sponge_lines, yield_quantity=1, yield_unit='sponge')
+    sponge = post(client, f'/api/imports/{job["id"]}/save', body)
     # Saved, the sponge is offered as the recipe it became.
     layer_draft = get(client, f'/api/imports/{layer_job["id"]}')['draft']
     assert layer_draft['lines'][0]['recipe_offers'] == [{'recipe_id': sponge['id'], 'import_id': None}]
 
     # The cook takes the offer: 2 x the sponge.
-    layer = post(
-        client,
-        f'/api/imports/{layer_job["id"]}/save',
-        {
-            'title': layer_draft['title'],
-            'lines': [{'quantity_text': '2', 'unit': 'x', 'sub_recipe_id': sponge['id']}],
-            'steps': [{'text': 'Stack the sponges.', 'input_lines': [0]}],
-        },
-    )
+    body = review_body(layer_draft, [form_line(layer_draft['lines'][0], sub_recipe_id=sponge['id'], quantity_text='2')])
+    body['lines'][0]['unit'] = 'x'  # "2 invented chiffon sponges": the cook makes it 2 x the recipe
+    body['steps'][0]['input_lines'] = [0]
+    layer = post(client, f'/api/imports/{layer_job["id"]}/save', body)
     # Scaled by 1.5: 3 sponges, so 600 g flour and 9 eggs.
     tree = get(client, f'/api/recipes/{layer["id"]}/scaled', factor=1.5)
     [sponge_tree] = tree['sub_recipes']

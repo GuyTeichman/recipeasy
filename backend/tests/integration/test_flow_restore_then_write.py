@@ -6,7 +6,7 @@ follows both.
 """
 
 from fastapi.testclient import TestClient
-from flows import edit_line, get, ingredient, post, put, search, texts
+from flows import edit_line, form_line, get, ingredient, post, put, review_body, search, texts
 
 from recipeasy import backup
 from recipeasy.backup import BackupService
@@ -53,14 +53,16 @@ def test_a_restored_library_takes_edits_and_new_imports(client, app, data_dir, t
         view = get(again, f'/api/recipes/{crumble["id"]}/variants/{variant["id"]}/view', units='as_entered')
         assert texts(view) == [('Test rolled oats', '240 g'), ('Test salted butter', '100 g')]
         # A new typed import, saved in the restored library.
-        job = post(again, '/api/imports/text', {'text': 'Invented oat milk\n\n100 g oats\n\nBlend and strain.'})
+        job = post(
+            again,
+            '/api/imports/text',
+            {'text': 'Invented oat milk\n\nIngredients\n100 g oats\n\nMethod\nBlend and strain.\n'},
+        )
+        [oat_line] = job['draft']['lines']
         saved = post(
             again,
             f'/api/imports/{job["id"]}/save',
-            {
-                'title': 'Invented oat milk',
-                'lines': [{'ingredient_id': oats['id'], 'quantity_text': '100 g', 'unit': 'g'}],
-            },
+            review_body(job['draft'], [form_line(oat_line, ingredient_id=oats['id'])]),
         )
         view = get(again, f'/api/recipes/{saved["id"]}/view', units='as_entered')
         assert texts(view) == [('Test rolled oats', '100 g')]

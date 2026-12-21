@@ -9,7 +9,7 @@ transport.
 import io
 
 from fastapi.testclient import TestClient
-from flows import EGG, FLOUR, get, post, serve_page
+from flows import EGG, FLOUR, form_line, get, post, review_body, serve_page
 from model_fakes import FakeExtractor
 from test_batch_gather import tiny_pdf
 
@@ -60,19 +60,9 @@ def test_a_folder_and_a_url_list_batched_from_the_terminal_are_reviewed_and_save
             ('1', 1),
         ]
         # The cook saves the biscuits with a quarter more flour: 150 → 190 g.
-        biscuits = post(
-            client,
-            f'/api/imports/{biscuits_job["id"]}/save',
-            {
-                'title': 'Invented oat biscuits',
-                'source': biscuits_job['draft']['source'],
-                'lines': [
-                    {'quantity_text': '190 g', 'unit': 'g', 'ingredient_id': FLOUR},
-                    {'quantity_text': '1', 'quantity': 1, 'unit': None, 'ingredient_id': EGG},
-                ],
-                'steps': [{'text': 'Mix.'}, {'text': 'Bake for 12 minutes.'}],
-            },
-        )
+        flour, egg = biscuits_job['draft']['lines']
+        lines = [form_line(flour, ingredient_id=FLOUR, quantity_text='190 g'), form_line(egg, ingredient_id=EGG)]
+        biscuits = post(client, f'/api/imports/{biscuits_job["id"]}/save', review_body(biscuits_job['draft'], lines))
         # Doubled: 380 g flour, 2 eggs.
         view = get(client, f'/api/recipes/{biscuits["id"]}/view', units='as_entered', factor=2)
         assert [line['text'] for line in view['lines']] == ['380 g', '2']
