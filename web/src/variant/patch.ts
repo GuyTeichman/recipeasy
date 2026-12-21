@@ -56,6 +56,11 @@ export interface DiffInput {
   tagIds: ReadonlyMap<string, string>;
   /** A new lowercase uuid, for each added line and step. */
   mintId: () => string;
+  /**
+   * Base lines and steps the variant removes that the cook brings back: their stored removal is not
+   * sent, so the base's line or step applies again (#281).
+   */
+  restore?: ReadonlySet<string>;
 }
 
 export interface Diff {
@@ -233,6 +238,7 @@ function baseOrderKept(baseIds: readonly string[], draftKeys: readonly string[])
 /** The patch that turns `base` into `draft`; see the module comment for what it can express. */
 export function diffToOperations(input: DiffInput): Diff {
   const { base, initial, draft, previous, stale, keep, tagIds, mintId } = input;
+  const restore = input.restore ?? new Set<string>();
   const baseDraft = draftFromRecipe(base);
   const baseRequest = toRequest(baseDraft);
   const draftRequest = toRequest(draft);
@@ -259,6 +265,8 @@ export function diffToOperations(input: DiffInput): Diff {
   // Operations stored before, by target, in their order; stale ones are the page's to keep or drop.
   const live = previous.filter((_, index) => !stale.has(index));
   const previousFor = (id: string) => live.filter((op) => targetOf(op) === id);
+  const storedRemoval = (kind: 'remove_line' | 'remove_step', id: string) =>
+    previousFor(id).some((op) => op.op === kind);
 
   // Ids: a stored line or step keeps its id (a base one, or one an earlier save added); new ones get one.
   const lineIds = new Map(draft.lines.map((line) => [line.key, line.id ?? mintId()]));
@@ -269,7 +277,18 @@ export function diffToOperations(input: DiffInput): Diff {
   const baseLines = new Map(base.lines.map((line, index) => [line.id, baseRequest.lines[index]]));
   const initialLines = byKey(initial.lines);
   const draftKeys = new Set(draft.lines.map((line) => line.key));
-  const removedLines = new Set(baseLineIds.filter((id) => !draftKeys.has(id)));
+  // A base line is removed only if the cook took it out of the form, or the variant already removes it
+  // (and it is not being restored). One the form never showed (the base gained it after the form
+  // opened) is the base's to keep: the variant holds no operation for it (#281).
+  const initialLineKeys = new Set(initial.lines.map((line) => line.key));
+  const removedLines = new Set(
+    baseLineIds.filter(
+      (id) =>
+        !draftKeys.has(id) &&
+        !restore.has(id) &&
+        (initialLineKeys.has(id) || storedRemoval('remove_line', id)),
+    ),
+  );
   for (const id of removedLines) add({ op: 'remove_line', line_id: id }, `lines.${id}`);
   if (!baseOrderKept(baseLineIds, [...draftKeys])) inexpressible.push('line_order');
 
@@ -331,7 +350,15 @@ export function diffToOperations(input: DiffInput): Diff {
   // ---- steps ----
   const baseStepIds = base.steps.map((step) => step.id);
   const draftStepKeys = new Set(draft.steps.map((step) => step.key));
-  const removedSteps = new Set(baseStepIds.filter((id) => !draftStepKeys.has(id)));
+  const initialStepKeys = new Set(initial.steps.map((step) => step.key));
+  const removedSteps = new Set(
+    baseStepIds.filter(
+      (id) =>
+        !draftStepKeys.has(id) &&
+        !restore.has(id) &&
+        (initialStepKeys.has(id) || storedRemoval('remove_step', id)),
+    ),
+  );
   for (const id of removedSteps) add({ op: 'remove_step', step_id: id }, `steps.${id}`);
   if (!baseOrderKept(baseStepIds, [...draftStepKeys])) inexpressible.push('step_order');
 
@@ -465,7 +492,8 @@ export function diffToOperations(input: DiffInput): Diff {
   const sameOps = (a: readonly Operation[], b: readonly Operation[]) =>
     JSON.stringify(a.map((op) => JSON.stringify(op)).sort()) ===
     JSON.stringify(b.map((op) => JSON.stringify(op)).sort());
-  const unedited = JSON.stringify(draft) === JSON.stringify(initial);
+  // A restored line or step changes the patch though the form is as it opened.
+  const unedited = restore.size === 0 && JSON.stringify(draft) === JSON.stringify(initial);
   const originOf = (op: Operation) => {
     const target = targetOf(op);
     const found = out.find(([o]) => JSON.stringify(o) === JSON.stringify(op));

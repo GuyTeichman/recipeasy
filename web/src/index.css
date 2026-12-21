@@ -3112,3 +3112,26 @@ h3 {
 .kept-screens:not([hidden]) {
   display: contents;
 }
+
+/* A variant editor's list of the base's lines and steps the variant leaves out (#281). */
+.removed-from-base {
+  margin: 0 0 1rem;
+  padding: 0.5rem 1rem 0.75rem;
+  border-left: 4px solid var(--muted);
+  border-radius: 0.25rem;
+}
+
+.removed-from-base h2 {
+  margin: 0.25rem 0;
+  font-size: 1.125rem;
+}
+
+.removed-from-base .broken-list button {
+  min-height: 2.75rem;
+  padding: 0.25rem 1rem;
+  border: 1px solid var(--muted);
+  border-radius: 0.5rem;
+  font: inherit;
+  background: #fff;
+  cursor: pointer;
+}

@@ -1634,3 +1634,64 @@ describe('step portions under a rescale, and errors on new items (review of #112
     expect(diff(draft, { base: portioned, initial, previous: ops }).operations).toEqual([ops[0]]);
   });
 });
+
+describe('base lines and steps the form never showed (#281)', () => {
+  /** The base after the variant was made: a salt line and a dusting step added. */
+  function grown(): RecipeOut {
+    const base = shortbread();
+    return {
+      ...base,
+      lines: [...base.lines, line('l-salt', 'salt', { quantity_text: '1 g', quantity: 1 })],
+      steps: [...base.steps, step('s-dust', 'Dust with sugar.', { input_line_ids: ['l-salt'] })],
+    };
+  }
+  const swap: Operation[] = [
+    {
+      op: 'replace_line',
+      line_id: 'l-butter',
+      line: { quantity_text: '90 g', quantity: 90, unit: 'g', ingredient_id: 'i-oil' },
+    },
+  ];
+  /** The form opened on the base as it was: no salt line, no dusting step. */
+  const openedBefore = baseDraft;
+
+  it('removes no base line or step that was not in the form it started from', () => {
+    // An edit elsewhere, so the patch is rebuilt from the form rather than sent back as stored.
+    const draft = editLine(openedBefore(), 'l-flour', { prepNote: 'sifted' });
+    const result = diff(draft, { base: grown(), previous: swap });
+    expect(result.operations.filter((op) => op.op.startsWith('remove'))).toEqual([]);
+  });
+
+  it('still removes a base line or step the cook took out of the form', () => {
+    const draft = removeStep(removeLine(openedBefore(), 'l-sugar'), 's-cream');
+    const result = diff(draft, { base: grown(), previous: swap });
+    expect(result.operations.filter((op) => op.op.startsWith('remove'))).toEqual([
+      { op: 'remove_line', line_id: 'l-sugar' },
+      { op: 'remove_step', step_id: 's-cream' },
+    ]);
+  });
+
+  it('keeps a removal the variant already stores, and drops it for a line or step being restored', () => {
+    const previous: Operation[] = [
+      ...swap,
+      { op: 'remove_line', line_id: 'l-salt' },
+      { op: 'remove_step', step_id: 's-dust' },
+    ];
+    // The variant resolved: without the salt line and the dusting step.
+    const initial = draftFromRecipe(grown(), titles);
+    const opened = {
+      ...initial,
+      lines: initial.lines.filter((l) => l.key !== 'l-salt'),
+      steps: initial.steps.filter((s) => s.key !== 's-dust'),
+    };
+    const input = { base: grown(), initial: opened, previous };
+    expect(diff(opened, input).operations).toEqual(previous);
+    expect(diff(opened, { ...input, restore: new Set(['l-salt']) }).operations).toEqual([
+      ...swap,
+      { op: 'remove_step', step_id: 's-dust' },
+    ]);
+    expect(diff(opened, { ...input, restore: new Set(['l-salt', 's-dust']) }).operations).toEqual(
+      swap,
+    );
+  });
+});

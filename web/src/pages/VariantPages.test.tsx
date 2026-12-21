@@ -1,4 +1,5 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient } from '@tanstack/react-query';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type {
   LineOut,
@@ -392,6 +393,10 @@ describe('variant view', () => {
         .map((li) => li.textContent),
     ).toEqual(['VeganAdded', 'BiscuitRemoved']);
     expect(screen.getByText('10 min').parentElement).toHaveTextContent('10 minChanged');
+    // Says how to bring a removed one back (#281).
+    expect(screen.getByText(/^Marked lines and steps differ/)).toHaveTextContent(
+      'To bring back a removed one, edit the variant and restore it.',
+    );
   });
 
   it('shows the removed lines at the variant’s own factor when it is scaled to a weight (#190)', async () => {
@@ -1406,5 +1411,177 @@ describe('edit variant page', () => {
       ).toBeInTheDocument();
       expect(calls.filter((c) => c.method !== 'GET')).toEqual([]);
     });
+  });
+});
+
+describe('a variant edited after its base was (#281)', () => {
+  // The base gains notes, a salt line and a dusting step after the variant was made; the variant only
+  // swaps the butter for coconut oil, so it holds no operation for any of them.
+  const swap: VariantOut['operations'] = [
+    {
+      op: 'replace_line',
+      line_id: 'butter',
+      line: { quantity_text: '90 g', quantity: 90, unit: 'g', ingredient_id: 'i-oil' },
+    },
+  ];
+  const dust = {
+    id: 's-dust',
+    text: 'Dust with sugar.',
+    duration_s: null,
+    temperature: null,
+    temperature_unit: null,
+    input_line_ids: ['salt'],
+    input_step_ids: ['s-bake'],
+    portions: {},
+    photos: [],
+  };
+
+  function baseAfter(): RecipeOut {
+    const base = shortbread();
+    return {
+      ...base,
+      revision: 2,
+      notes: 'Rest the dough overnight.',
+      lines: [...base.lines, lineOut('salt', 'Sea salt', '1 g', 1)],
+      steps: [...base.steps, dust],
+    };
+  }
+
+  /** The variant resolved against a base: the butter line is coconut oil; the rest is the base's. */
+  function resolvedOn(base: RecipeOut, removed: ReadonlySet<string> = new Set()): RecipeOut {
+    return {
+      ...base,
+      lines: base.lines
+        .filter((line) => !removed.has(line.id))
+        .map((line) =>
+          line.id === 'butter'
+            ? { ...lineOut('butter', 'Coconut oil', '90 g', 90), ingredient_id: 'i-oil' }
+            : line,
+        ),
+      steps: base.steps
+        .filter((step) => !removed.has(step.id))
+        .map((step) => ({
+          ...step,
+          input_line_ids: step.input_line_ids.filter((id) => !removed.has(id)),
+          input_step_ids: step.input_step_ids.filter((id) => !removed.has(id)),
+        })),
+    };
+  }
+
+  /** A server whose base can be edited between requests, as the cook's other tab would. */
+  function server(operations: VariantOut['operations'], start: RecipeOut) {
+    const state = { base: start };
+    const variant = (): VariantOut => ({ ...vegan(), name: 'coconut', operations });
+    const removed = new Set(
+      operations.flatMap((op) =>
+        op.op === 'remove_line' ? [op.line_id] : op.op === 'remove_step' ? [op.step_id] : [],
+      ),
+    );
+    const calls = api({
+      'GET /api/recipes': () => [200, [state.base]],
+      'GET /api/recipes/r1': () => [200, state.base],
+      'GET /api/recipes/r1/variants/v-vegan': () => [200, variant()],
+      'GET /api/recipes/r1/variants/v-vegan/resolved': () => [200, resolvedOn(state.base, removed)],
+      'GET /api/recipes/r1/variants/v-vegan/view': () => [
+        200,
+        { ...veganView(), variant: { id: 'v-vegan', name: 'coconut', status: 'ok' } },
+      ],
+      'PUT /api/recipes/r1/variants/v-vegan': (body) => [
+        200,
+        { ...variant(), ...(body as object) },
+      ],
+    });
+    return { state, calls };
+  }
+
+  const putBody = (calls: { method: string; body: unknown }[]) =>
+    calls.find((c) => c.method === 'PUT')?.body;
+
+  it('opened again after the base gained notes, a line and a step, inherits them and saves the patch as stored', async () => {
+    const { state, calls } = server(swap, shortbread());
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { router } = renderApp('/recipes/r1/variants/v-vegan/edit', queryClient);
+    expect(await screen.findByLabelText('Variant name')).toHaveValue('coconut');
+
+    // The cook leaves, edits the base (its save refreshes every query), and opens the editor again:
+    // the cache still holds the variant as it resolved before.
+    await act(() => router.navigate('/recipes/r1'));
+    state.base = baseAfter();
+    await act(() => queryClient.invalidateQueries());
+    await act(() => router.navigate('/recipes/r1/variants/v-vegan/edit'));
+
+    // The form shows the variant as it resolves now: the base's new notes, line and step, inherited.
+    await waitFor(() =>
+      expect(screen.getByLabelText('Notes')).toHaveValue('Rest the dough overnight.'),
+    );
+    const ingredients = screen.getAllByRole('listitem', { name: /^Ingredient \d$/ });
+    expect(ingredients).toHaveLength(4);
+    expect(within(ingredients[3]!).getByLabelText('Amount')).toHaveValue('1 g');
+    expect(screen.getByDisplayValue('Dust with sugar.')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save variant' }));
+    await waitFor(() => expect(putBody(calls)).toBeDefined());
+    // Nothing the cook did not touch is refused, and nothing the form never showed is removed.
+    expect(putBody(calls)).toEqual({ name: 'coconut', operations: swap });
+    expect(screen.queryByText(/a variant cannot change/)).toBeNull();
+  });
+
+  it('keeps the form it opened with when the base changes under it, and saves no removal of the new line', async () => {
+    const { state, calls } = server(swap, shortbread());
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    renderApp('/recipes/r1/variants/v-vegan/edit', queryClient);
+    expect(await screen.findByLabelText('Variant name')).toHaveValue('coconut');
+
+    // The base is edited elsewhere while the form is open, and the page's queries refetch.
+    state.base = baseAfter();
+    await act(() => queryClient.invalidateQueries());
+    await waitFor(() =>
+      expect(
+        calls.filter((c) => c.path === '/api/recipes/r1/variants/v-vegan/resolved'),
+      ).toHaveLength(2),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save variant' }));
+    await waitFor(() => expect(putBody(calls)).toBeDefined());
+    // Compared with the base it was opened on, the patch is unchanged; the server applies it to the
+    // base as it is now, so the new line and step are inherited.
+    expect(putBody(calls)).toEqual({ name: 'coconut', operations: swap });
+  });
+
+  it('lists the base lines and steps the variant removes, and restores one when asked', async () => {
+    const wrong: VariantOut['operations'] = [
+      ...swap,
+      { op: 'remove_line', line_id: 'salt' },
+      { op: 'remove_step', step_id: 's-dust' },
+    ];
+    const { calls } = server(wrong, baseAfter());
+    renderApp('/recipes/r1/variants/v-vegan/edit');
+
+    const panel = await screen.findByRole('region', { name: 'Removed from the base' });
+    expect(within(panel).getByText('1 g Sea salt')).toBeInTheDocument();
+    expect(within(panel).getByText('Step 3: Dust with sugar.')).toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole('button', { name: 'Restore 1 g Sea salt' }));
+    expect(within(panel).getByText('Will be restored')).toBeInTheDocument();
+    fireEvent.click(
+      within(panel).getByRole('button', { name: 'Restore Step 3: Dust with sugar.' }),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save variant' }));
+    await waitFor(() => expect(putBody(calls)).toBeDefined());
+    expect(putBody(calls)).toEqual({ name: 'coconut', operations: swap });
+  });
+
+  it('keeps a removal the cook does not restore', async () => {
+    const removal: VariantOut['operations'] = [...swap, { op: 'remove_line', line_id: 'salt' }];
+    const { calls } = server(removal, baseAfter());
+    renderApp('/recipes/r1/variants/v-vegan/edit');
+
+    const panel = await screen.findByRole('region', { name: 'Removed from the base' });
+    fireEvent.click(within(panel).getByRole('button', { name: 'Restore 1 g Sea salt' }));
+    // Changed its mind: undone, the removal stays.
+    fireEvent.click(within(panel).getByRole('button', { name: 'Keep 1 g Sea salt removed' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save variant' }));
+    await waitFor(() => expect(putBody(calls)).toBeDefined());
+    expect(putBody(calls)).toEqual({ name: 'coconut', operations: removal });
   });
 });

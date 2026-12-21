@@ -98,6 +98,20 @@ function useRecipeTitles(): ReadonlyMap<string, string> | null {
   );
 }
 
+/**
+ * Whether the editor for `key` has opened: once `ready` (every query answered, none refetching), it
+ * stays open. A cached answer from before a base edit would fill the form with the variant as it
+ * was, while a refetch replaced the base the patch is worked out against: a field the cook never
+ * touched would read as changed, and a base line the form never showed as removed (#281). So the
+ * form waits for the server's answers, then keeps them (VariantEditor) whatever a later refetch says.
+ */
+function useOpenedOnce(key: string, ready: boolean): boolean {
+  const [openedFor, setOpenedFor] = useState<string | null>(null);
+  // Set while rendering, as React allows for state derived from props: no frame shows the old form.
+  if (ready && openedFor !== key) setOpenedFor(key);
+  return openedFor === key || ready;
+}
+
 /** /recipes/:recipeId/variants/new: the base in the form; saving creates the variant's patch. */
 export function NewVariantPage() {
   const { recipeId = '' } = useParams();
@@ -107,6 +121,7 @@ export function NewVariantPage() {
     () => (base.data && titles ? draftFromRecipe(base.data, titles) : null),
     [base.data, titles],
   );
+  const opened = useOpenedOnce(recipeId, initial !== null && !base.isFetching);
   if (base.isError) {
     return base.error.status === 404 ? (
       <NotFound what="Recipe" />
@@ -116,7 +131,9 @@ export function NewVariantPage() {
       </p>
     );
   }
-  if (base.data === undefined || initial === null) return <p role="status">Loading recipe…</p>;
+  if (base.data === undefined || initial === null || !opened) {
+    return <p role="status">Loading recipe…</p>;
+  }
   return <VariantEditor key={recipeId} base={base.data} initial={initial} resolvedTags={[]} />;
 }
 
@@ -140,6 +157,10 @@ export function EditVariantPage() {
         : null,
     [resolved.data, titles, base.data, variant.data, view.data],
   );
+  const opened = useOpenedOnce(
+    variantId,
+    initial !== null && [base, variant, resolved, view].every((query) => !query.isFetching),
+  );
   const failed = [base, variant, resolved, view].find((query) => query.isError);
   if (failed?.error) {
     const { status, info } = failed.error as { status?: number; info?: { detail?: unknown } };
@@ -162,7 +183,8 @@ export function EditVariantPage() {
     variant.data === undefined ||
     view.data === undefined ||
     resolved.data === undefined ||
-    initial === null
+    initial === null ||
+    !opened
   ) {
     return <p role="status">Loading variant…</p>;
   }
@@ -186,11 +208,9 @@ interface BrokenOp {
 }
 
 function VariantEditor({
-  base,
-  initial,
   variant,
-  stale = [],
   resolvedTags,
+  ...opening
 }: {
   base: RecipeOut;
   initial: RecipeDraft;
@@ -199,6 +219,16 @@ function VariantEditor({
   /** The tags the variant has now, so a kept one needs no lookup. */
   resolvedTags: readonly TagOut[];
 }) {
+  // The base, form, patch and broken operations as the editor opened on them, kept together: the
+  // patch is worked out against the base the form was filled from, never one a later refetch brings
+  // (#281). The server applies it to the base as it is then, so a line the base gains meanwhile is
+  // inherited. The variant's name and photo are read live.
+  const [{ base, initial, stale, previous }] = useState(() => ({
+    base: opening.base,
+    initial: opening.initial,
+    stale: opening.stale ?? [],
+    previous: variant?.operations ?? [],
+  }));
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const units = useListUnits({ query: { staleTime: Infinity } });
@@ -219,20 +249,24 @@ function VariantEditor({
   useEffect(() => {
     photoNow.current = photo;
   }, [photo]);
+  // Base lines and steps the variant removes that the cook is bringing back (#281).
+  const [restored, setRestored] = useState<ReadonlySet<string>>(() => new Set());
   const dirty =
     formDirty ||
+    restored.size > 0 ||
     name !== (variant?.name ?? '') ||
     photo !== null ||
     broken.some((b) => b.removed || b.operation !== b.stale.operation);
   const allowLeaving = useUnsavedChangesWarning(dirty);
   const staleIndexes = useMemo(() => new Set(stale.map((s) => s.index)), [stale]);
-  const rescaled = useMemo(
-    () => rescaledLines(variant?.operations ?? [], staleIndexes),
-    [variant, staleIndexes],
-  );
+  const rescaled = useMemo(() => rescaledLines(previous, staleIndexes), [previous, staleIndexes]);
   const baseLineIds = useMemo(() => new Set(base.lines.map((l) => l.id)), [base]);
   const baseStepIds = useMemo(() => new Set(base.steps.map((s) => s.id)), [base]);
   const keep = broken.filter((b) => !b.removed).map((b) => b.operation);
+  const removals = useMemo(
+    () => removedFromBase(base, previous, staleIndexes),
+    [base, previous, staleIndexes],
+  );
 
   /** The patch for a draft with the tag ids known so far (none minted for good: ids are throwaway). */
   const diffFor = (draft: RecipeDraft, tagIds: ReadonlyMap<string, string>) =>
@@ -240,11 +274,12 @@ function VariantEditor({
       base,
       initial,
       draft,
-      previous: variant?.operations ?? [],
+      previous,
       stale: staleIndexes,
       keep,
       tagIds,
       mintId: () => crypto.randomUUID(),
+      restore: restored,
     });
   const knownTags = [...base.tags, ...resolvedTags];
   // Lines and steps the edits already change: a broken change cannot also be pointed at them.
@@ -254,13 +289,14 @@ function VariantEditor({
         base,
         initial,
         draft: liveDraft,
-        previous: variant?.operations ?? [],
+        previous,
         stale: staleIndexes,
         keep: [],
         tagIds: new Map(),
         mintId: () => 'unsaved',
+        restore: restored,
       }).touched,
-    [base, initial, liveDraft, variant, staleIndexes],
+    [base, initial, liveDraft, previous, staleIndexes, restored],
   );
 
   if (units.isPending) return <p role="status">Loading…</p>;
@@ -406,6 +442,19 @@ function VariantEditor({
           onChange={setBroken}
         />
       )}
+      {removals.length > 0 && (
+        <RemovedFromBase
+          removals={removals}
+          restored={restored}
+          onToggle={(id) =>
+            setRestored((current) => {
+              const next = new Set(current);
+              if (!next.delete(id)) next.add(id);
+              return next;
+            })
+          }
+        />
+      )}
       {variant ? (
         <VariantPhotoEditor
           recipeId={base.id}
@@ -477,6 +526,88 @@ function VariantEditor({
       />
     </>
   );
+}
+
+/** A base line or step the variant's patch removes, with how the cook knows it. */
+interface Removal {
+  id: string;
+  label: string;
+}
+
+/** The base lines, then steps, that the patch's live operations remove, in the base's order. */
+function removedFromBase(
+  base: RecipeOut,
+  operations: readonly Operation[],
+  stale: ReadonlySet<number>,
+): Removal[] {
+  const removed = new Set(
+    operations.flatMap((op, index) =>
+      stale.has(index)
+        ? []
+        : op.op === 'remove_line'
+          ? [op.line_id]
+          : op.op === 'remove_step'
+            ? [op.step_id]
+            : [],
+    ),
+  );
+  return [
+    ...base.lines
+      .filter((line) => removed.has(line.id))
+      .map((line) => ({ id: line.id, label: lineLabel(line, () => null) })),
+    ...base.steps.flatMap((step, index) =>
+      removed.has(step.id) ? [{ id: step.id, label: stepLabel(step, index) }] : [],
+    ),
+  ];
+}
+
+/**
+ * The base's lines and steps this variant leaves out, each with a way to bring it back: restored, it
+ * is the base's again once the variant is saved, following later base edits like any other (#281).
+ */
+function RemovedFromBase({
+  removals,
+  restored,
+  onToggle,
+}: {
+  removals: readonly Removal[];
+  restored: ReadonlySet<string>;
+  onToggle: (id: string) => void;
+}) {
+  return (
+    <section className="removed-from-base" aria-labelledby="removed-heading">
+      <h2 id="removed-heading">Removed from the base</h2>
+      <p>
+        This variant leaves out these lines and steps of the base recipe. Restore one to have it
+        back as the base has it once you save; you can then change it like any other.
+      </p>
+      <ul className="broken-list">
+        {removals.map(({ id, label }) => {
+          const back = restored.has(id);
+          return (
+            <li key={id}>
+              <p>
+                {back ? label : <del>{label}</del>}
+                {back && <span className="mark-badge mark-badge-added">Will be restored</span>}
+              </p>
+              <button
+                type="button"
+                onClick={() => onToggle(id)}
+                aria-label={back ? `Keep ${label} removed` : `Restore ${label}`}
+              >
+                {back ? 'Keep it removed' : 'Restore'}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+/** "Step 2: Fold in the flour…" for a base step, by its place in the base. */
+function stepLabel(step: RecipeOut['steps'][number], index: number) {
+  return `Step ${index + 1}: ${step.text.length > 40 ? `${step.text.slice(0, 40)}…` : step.text}`;
 }
 
 /** "200 g butter" for a base line, to choose a new target by. */
@@ -571,8 +702,7 @@ function BrokenOperations({
                           .filter((step) => !touched.has(step.id) || step.id === target)
                           .map((step) => (
                             <option key={step.id} value={step.id}>
-                              Step {base.steps.indexOf(step) + 1}:{' '}
-                              {step.text.length > 40 ? `${step.text.slice(0, 40)}…` : step.text}
+                              {stepLabel(step, base.steps.indexOf(step))}
                             </option>
                           ))}
                   </select>
