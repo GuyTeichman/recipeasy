@@ -1,9 +1,19 @@
 """Splitting a PDF into page ranges (#45), in a separate process with limits: the PDF is untrusted."""
 
 import io
+import random
 
 import pytest
 from pypdf import PdfReader, PdfWriter
+from pypdf.generic import (
+    ArrayObject,
+    DecodedStreamObject,
+    DictionaryObject,
+    IndirectObject,
+    NameObject,
+    NumberObject,
+    StreamObject,
+)
 
 from recipeasy import pdf_pages
 
@@ -85,3 +95,129 @@ def test_work_left_by_a_crash_is_swept(tmp_path):
     keep.mkdir()
     assert pdf_pages.sweep(tmp_path) == 1
     assert list(tmp_path.iterdir()) == [keep]
+
+
+# ---- a part carries only the images its own pages draw ----
+# A browser-printed PDF can give every page one shared resources dictionary listing every page's image, though each
+# page draws only its own; copied as it is, every part would carry them all and splitting would never shrink it.
+
+IMAGE_BYTES = 20_000  # each invented image: random bytes, so no filter shrinks them and a part's size counts them
+
+
+def image(writer: PdfWriter, n: int) -> IndirectObject:
+    """An invented grey image, 10 + n pixels wide, so the image a page draws shows which one it is."""
+    width = 10 + n
+    stream = DecodedStreamObject()
+    stream.set_data(random.Random(n).randbytes(width * (IMAGE_BYTES // width)))
+    stream.update(
+        {
+            NameObject('/Type'): NameObject('/XObject'),
+            NameObject('/Subtype'): NameObject('/Image'),
+            NameObject('/Width'): NumberObject(width),
+            NameObject('/Height'): NumberObject(IMAGE_BYTES // width),
+            NameObject('/ColorSpace'): NameObject('/DeviceGray'),
+            NameObject('/BitsPerComponent'): NumberObject(8),
+        }
+    )
+    return writer._add_object(stream)
+
+
+def form(writer: PdfWriter, draws: str) -> IndirectObject:
+    """An invented form XObject that itself draws `draws`, which is found in the page's own resources."""
+    stream = DecodedStreamObject()
+    stream.set_data(f'q {draws} Do Q'.encode())
+    stream.update(
+        {
+            NameObject('/Type'): NameObject('/XObject'),
+            NameObject('/Subtype'): NameObject('/Form'),
+            NameObject('/BBox'): ArrayObject([NumberObject(0), NumberObject(0), NumberObject(10), NumberObject(10)]),
+        }
+    )
+    return writer._add_object(stream)
+
+
+def shared_pdf(contents: list[bytes], *, images: int, forms: dict[str, str] | None = None, broken: int = -1) -> bytes:
+    """An invented PDF whose pages all share one resources dictionary listing `images` images (/I0…) and `forms`;
+    page n's content stream is contents[n]. Page `broken` gets a content stream that claims Flate but is not."""
+    writer = PdfWriter()
+    xobjects = DictionaryObject({NameObject(f'/I{n}'): image(writer, n) for n in range(images)})
+    for name, draws in (forms or {}).items():
+        xobjects[NameObject(name)] = form(writer, draws)
+    resources = writer._add_object(DictionaryObject({NameObject('/XObject'): xobjects}))
+    for n, content in enumerate(contents):
+        page = writer.add_blank_page(width=100, height=100)
+        stream = DecodedStreamObject()
+        stream.set_data(content)
+        if n == broken:
+            stream = StreamObject()
+            stream._data = b'not flate at all'
+            stream[NameObject('/Filter')] = NameObject('/FlateDecode')
+        page[NameObject('/Contents')] = writer._add_object(stream)
+        page[NameObject('/Resources')] = resources
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+def drawn(n: int) -> bytes:
+    return f'q 10 0 0 10 0 0 cm /I{n} Do Q'.encode()
+
+
+def xobjects(data: bytes) -> list[dict[str, int | str]]:
+    """Per page of a part: each XObject name it keeps, with its image's width (or its subtype, if not an image)."""
+    result = []
+    for page in PdfReader(io.BytesIO(data)).pages:
+        found = page['/Resources'].get_object().get('/XObject', {})
+        found = found.get_object() if found else {}
+        kept = {}
+        for name, ref in found.items():
+            obj = ref.get_object()
+            kept[name] = int(obj['/Width']) if obj['/Subtype'] == '/Image' else obj['/Subtype']
+        result.append(kept)
+    return result
+
+
+def test_a_part_keeps_only_the_images_its_pages_draw(tmp_path):
+    data = shared_pdf([drawn(n) for n in range(8)], images=8)
+    assert len(data) > 8 * IMAGE_BYTES  # the original carries all eight once
+    one, four = pdf_pages.split(data, [(3, 3), (5, 8)], tmp_path)
+    assert len(one) < 2 * IMAGE_BYTES
+    assert 4 * IMAGE_BYTES < len(four) < 5 * IMAGE_BYTES
+    assert xobjects(one) == [{'/I2': 12}]
+    assert xobjects(four) == [{'/I4': 14}, {'/I5': 15}, {'/I6': 16}, {'/I7': 17}]
+
+
+def test_a_page_drawing_several_images_keeps_each(tmp_path):
+    data = shared_pdf([drawn(0) + b'\n' + drawn(3), drawn(1)], images=4)
+    (part,) = pdf_pages.split(data, [(1, 1)], tmp_path)
+    assert xobjects(part) == [{'/I0': 10, '/I3': 13}]
+
+
+def test_a_page_drawing_a_form_keeps_its_resources_whole(tmp_path):
+    # the form draws /I1 from the page's resources, which the page's own content never names
+    data = shared_pdf([b'q /F0 Do Q', drawn(2)], images=3, forms={'/F0': '/I1'})
+    first, second = pdf_pages.split(data, [(1, 1), (2, 2)], tmp_path)
+    assert xobjects(first) == [{'/I0': 10, '/I1': 11, '/I2': 12, '/F0': '/Form'}]
+    assert xobjects(second) == [{'/I2': 12}]
+
+
+def test_a_page_whose_content_cannot_be_read_keeps_its_resources_whole(tmp_path):
+    data = shared_pdf([drawn(0), drawn(1)], images=3, broken=0)
+    first, second = pdf_pages.split(data, [(1, 1), (2, 2)], tmp_path)
+    assert xobjects(first) == [{'/I0': 10, '/I1': 11, '/I2': 12}]
+    assert xobjects(second) == [{'/I1': 11}]
+
+
+@pytest.mark.parametrize(
+    'content',
+    [
+        b'q /I0 % a comment\n Do Q',  # a Do the reading cannot pair with its name
+        b'q /I#30 Do Q',  # a name written with an escape, which is /I0 but not spelled so
+        b'q /I9 Do Q',  # a name the page's own XObject list does not hold
+        b'BT ET',  # a page that draws no XObject at all (or whose content read as nothing)
+    ],
+)
+def test_a_page_whose_drawing_is_not_plain_keeps_its_resources_whole(tmp_path, content):
+    data = shared_pdf([content], images=2)
+    (part,) = pdf_pages.split(data, [(1, 1)], tmp_path)
+    assert xobjects(part) == [{'/I0': 10, '/I1': 11}]

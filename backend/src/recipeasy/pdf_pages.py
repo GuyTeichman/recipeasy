@@ -7,6 +7,8 @@ returns is trusted either: the parent reads back only a page count and the part 
 """
 
 import json
+import logging
+import re
 import shutil
 import subprocess
 import sys
@@ -131,18 +133,86 @@ def _work(args: list[str]) -> dict:
         budget = int(args[5])  # counted here too: Windows has no file-size limit
         try:
             for index, (first, last) in enumerate(ranges):
-                writer = PdfWriter()
-                for number in range(first, last + 1):
-                    writer.add_page(reader.pages[number - 1])
                 path = Path(args[4]) / f'part-{index}.pdf'
-                with open(path, 'wb') as out:
-                    writer.write(out)
+                try:
+                    _write_part(PdfWriter(), reader.pages[first - 1 : last], path, prune=True)
+                except Exception:  # noqa: BLE001 (pruning failed on an odd file: send the pages as they are)
+                    _write_part(PdfWriter(), reader.pages[first - 1 : last], path, prune=False)
                 budget -= path.stat().st_size
                 if budget < 0:
                     return {'error': 'unreadable'}
         except Exception:  # noqa: BLE001
             return {'error': 'unreadable'}
     return {'pages': pages}
+
+
+def _write_part(writer, pages, path: Path, *, prune: bool) -> None:  # noqa: ANN001 (pypdf types: worker only)
+    """Write `pages` as one PDF; with `prune`, each page keeps only the images it draws, and what no page uses
+    any more is left out."""
+    for page in pages:
+        copied = writer.add_page(page)
+        if prune:
+            _keep_drawn_images(copied)
+    if prune:
+        writer.compress_identical_objects(remove_duplicates=False, remove_unreferenced=True)
+    with open(path, 'wb') as out:
+        writer.write(out)
+
+
+# `/Name Do`: draws the XObject of that name. A name is a slash then regular characters (PDF 32000 7.3.5, 7.2.2).
+_DRAWS = re.compile(rb'(/[^\s/\[\]()<>{}%]+)\s+Do\b')
+_DO = re.compile(rb'\bDo\b')
+
+
+def _keep_drawn_images(page) -> None:  # noqa: ANN001 (a pypdf PageObject; pypdf is imported in the worker only)
+    """Give a copied page its own resources, listing only the images its content draws.
+
+    A browser-printed PDF can give every page one shared resources dictionary naming every page's image, though
+    each page draws only its own; copied as it is, every part carries them all and is as big as the whole PDF.
+    Only pruned when it is surely safe: every `Do` in the content is read, and each draws an image found under its
+    plain name. A form can draw other XObjects from the page's resources, so a page drawing one is left whole, as
+    is one whose content cannot be read. Only the part written changes; the original is never touched.
+    """
+    try:
+        resources = page['/Resources'].get_object()
+        listed = resources['/XObject'].get_object()
+        content = _decoded(page)
+        names = _DRAWS.findall(content or b'')
+        if not names or len(names) != len(_DO.findall(content)):
+            return  # nothing drawn (or nothing read), or a Do this reading cannot pair with its name: leave it whole
+        drawn = {name.decode('ascii') for name in names}
+        if any(name not in listed or listed[name].get_object().get('/Subtype') != '/Image' for name in drawn):
+            return
+        from pypdf.generic import DictionaryObject, NameObject  # noqa: PLC0415 (only the worker loads pypdf)
+
+        own = DictionaryObject({key: value for key, value in resources.items() if key != '/XObject'})
+        own[NameObject('/XObject')] = DictionaryObject({NameObject(name): listed.raw_get(name) for name in drawn})
+        page[NameObject('/Resources')] = own
+    except Exception:  # noqa: BLE001 (anything odd in an untrusted file: the page goes as it is)
+        return
+
+
+class _Warned(logging.Handler):
+    def __init__(self) -> None:
+        super().__init__(logging.WARNING)
+        self.warned = False
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.warned = True
+
+
+def _decoded(page) -> bytes | None:  # noqa: ANN001
+    """The page's content, decoded; None if pypdf warned while decoding it (it gives back what it could, even
+    nothing, rather than fail), so a stream read only in part is never taken for the whole."""
+    log = logging.getLogger('pypdf')
+    warned = _Warned()
+    log.addHandler(warned)
+    try:
+        content = page.get_contents()
+        data = content.get_data() if content is not None else b''
+    finally:
+        log.removeHandler(warned)
+    return None if warned.warned else data
 
 
 if __name__ == '__main__':
