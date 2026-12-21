@@ -13,6 +13,14 @@ that extra yield's note, at low confidence, for you to set. An
 assembly line ("1 Recipe Chocolate Cake", "½ batch Ganache") is a portion of the recipe it names. The draft offers
 that recipe, existing or found in the same document, as a sub-recipe for you to link; it is never linked for you.
 
+The model lists the other names the document gives a recipe ("also known as Wacky cake", "a.k.a. SMBC"), and only
+those (#270). Each is checked before it reaches the draft and dropped, never the draft, if it is not text, has no letter
+or digit, is over 200 characters (never cut: a cut name is another name), or is the title or an earlier name as recipe
+names fold; at most ten are kept, and a variant gets none (it shares its base's names). The review shows them under
+"Also known as" as suggestions: none is added until you tap it, and one that is already another recipe's title or other
+name says so and cannot be added. A page's schema.org `alternateName` is read the same way. Free text that says "also
+known as" on a page without recipe data is not searched for names: a phrase match in running text is a guess.
+
 The model also says which earlier steps a step uses: "fold in the egg mixture" names step 1, "spread with half the
 whipped cream" half of step 2. Rules can't tell which step made "the egg mixture"; a model reading the whole recipe
 can. Each link is checked before it reaches the draft, and one that breaks a rule is dropped, never the draft: it must

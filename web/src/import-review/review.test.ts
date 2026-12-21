@@ -1218,3 +1218,18 @@ describe('other names in the review (#268)', () => {
     expect(reviewFromImport(old as Draft, NAMES).draft.aliases).toEqual([]);
   });
 });
+
+describe('other names the import suggests (#270)', () => {
+  it('keeps the suggestions with saved progress, as the import read them', () => {
+    const imported: Draft = {
+      ...scones(),
+      alias_suggestions: ['Cheese biscuits', 'Savoury scones'],
+    };
+    const { draft: initial, review } = reviewFromImport(imported, NAMES);
+    // None is added on its own.
+    expect(initial.aliases).toEqual([]);
+    const result = progressDraft(review, initial, initial, new Set(), review.suggestions);
+    if (!('draft' in result)) throw new Error(result.problem);
+    expect(result.draft.alias_suggestions).toEqual(['Cheese biscuits', 'Savoury scones']);
+  });
+});

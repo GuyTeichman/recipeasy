@@ -6803,6 +6803,16 @@
             "title": "Aliases",
             "description": "Other names the cook gave it in the review (#268); none in a draft stored before them"
           },
+          "alias_suggestions": {
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "type": "array",
+            "maxItems": 10,
+            "title": "Alias Suggestions",
+            "description": "Other names the source gives the recipe (#270), only ever suggested: the cook adds each to `aliases` or none; none in a draft stored before them"
+          },
           "lines": {
             "items": {
               "$ref": "#/components/schemas/DraftLine"

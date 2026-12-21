@@ -1030,6 +1030,12 @@ export interface Draft {
    * @items.maxLength 200
    */
   aliases?: string[];
+  /**
+   * Other names the source gives the recipe (#270), only ever suggested: the cook adds each to `aliases` or none; none in a draft stored before them
+   * @maxItems 10
+   * @items.maxLength 200
+   */
+  alias_suggestions?: string[];
   /** @maxItems 500 */
   lines?: DraftLine[];
   /** @maxItems 200 */

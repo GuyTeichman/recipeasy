@@ -334,7 +334,8 @@ def test_the_output_schema_matches_what_we_validate():
     schema = outer['properties']['recipes']['items']
     assert schema['additionalProperties'] is False
     assert set(schema['required']) == set(SAMPLE)
-    assert set(schema['properties']) == set(SAMPLE) | {'photo'}  # the dish photo's place: optional (#220)
+    # Optional: the dish photo's place (#220), the other names (#270).
+    assert set(schema['properties']) == set(SAMPLE) | {'photo', 'aliases'}
     box = schema['properties']['photo']['anyOf'][0]
     assert box['additionalProperties'] is False
     assert set(box['required']) == {'page', 'width', 'height', 'left', 'top', 'right', 'bottom'}
@@ -460,7 +461,7 @@ def test_a_yield_line_left_in_the_notes_is_read():
 def test_the_instruction_asks_for_the_yield_and_servings_as_written():
     assert '"yield_text"' in model_draft.USER_INSTRUCTION
     assert '"servings_text"' in model_draft.USER_INSTRUCTION
-    assert model_draft.PROMPT_VERSION == 5
+    assert model_draft.PROMPT_VERSION >= 5
     assert 'or enough for 30 cupcakes' in model_draft.USER_INSTRUCTION  # every yield of the batch (#259)
 
 

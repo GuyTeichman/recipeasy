@@ -25,7 +25,7 @@ from typing import Any, get_args
 
 from recipeasy.domain.catalogue import ItemSize, RegionKey
 from recipeasy.domain.ingredient_parser import MAX_LINE_LENGTH, Confidence, ParseStatus
-from recipeasy.domain.recipe import MAX_ALIAS_LENGTH, MAX_ALIASES, MAX_EXTRA_YIELDS
+from recipeasy.domain.recipe import MAX_ALIAS_LENGTH, MAX_ALIASES, MAX_EXTRA_YIELDS, recipe_name_key
 
 DRAFT_VERSION = 1
 MAX_LINES = 500
@@ -410,6 +410,9 @@ _DRAFT = _object(
         # Other names the cook gave it in the review (#268), kept with their progress; checked against the library
         # only when the recipe is saved. Absent from a draft stored before them: it reads as none.
         'aliases': _Field(_list(_text(MAX_ALIAS_LENGTH), MAX_ALIASES), list, nullable=False),
+        # Other names the source says the recipe has (#270): only offered, added by the cook alone. Absent from a draft
+        # stored before them: it reads as none.
+        'alias_suggestions': _Field(_list(_text(MAX_ALIAS_LENGTH), MAX_ALIASES), list, nullable=False),
         'lines': _Field(_list(_LINE, MAX_LINES), list, nullable=False),
         'steps': _Field(_list(_STEP, MAX_STEPS), list, nullable=False),
         'confidence': _Field(_confidence(RECIPE_PARTS), dict, nullable=False),
@@ -418,6 +421,35 @@ _DRAFT = _object(
         'measured_weight_g': _Field(_number()),
     }
 )
+
+
+# Entries of a source's list of other names read at most: a long list is no longer read to its end.
+ALIAS_ENTRIES_READ = 50
+
+
+def suggested_aliases(values: Any, title: str | None) -> list[str]:
+    """The other names a source gives a recipe (#270), as the draft suggests them: untrusted, so only what holds.
+
+    Each entry must be text; it is cleaned and its spacing collapsed. One with no letter or digit, one longer than a
+    recipe's other name may be (never cut: a cut name is another name), and one that is the title or an earlier
+    entry, compared as recipe names fold, is dropped. At most MAX_ALIASES are kept. Nothing here fails an import.
+    """
+    if not isinstance(values, list):
+        return []
+    seen = {recipe_name_key(title)} if title else set()
+    found: list[str] = []
+    for value in values[:ALIAS_ENTRIES_READ]:
+        if not isinstance(value, str):
+            continue
+        name = ' '.join(clean_text(value).split())
+        key = recipe_name_key(name)
+        if not key or len(name) > MAX_ALIAS_LENGTH or key in seen:
+            continue
+        seen.add(key)
+        found.append(name)
+        if len(found) == MAX_ALIASES:
+            break
+    return found
 
 
 def validate_draft(document: Any) -> dict[str, Any]:

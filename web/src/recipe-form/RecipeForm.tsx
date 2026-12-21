@@ -120,6 +120,8 @@ export interface RecipeFormProps {
    * as it is typed, not only when the server refuses the save. Omitted, only the server checks.
    */
   takenNames?: TakenNames;
+  /** Other names an import read, offered under "Also known as" for the cook to add (#270). */
+  aliasSuggestions?: readonly string[];
 }
 
 /** A note on an input: words that describe it, and a control to act on the note. */
@@ -228,6 +230,7 @@ export function RecipeForm({
   unchecked = false,
   initialErrors,
   takenNames,
+  aliasSuggestions,
 }: RecipeFormProps) {
   const [draft, setDraft] = useState(initial);
   const [errors, setErrors] = useState<FieldErrors>(() => initialErrors ?? {});
@@ -551,6 +554,7 @@ export function RecipeForm({
             title={draft.title}
             taken={takenNames}
             errors={errors}
+            suggestions={aliasSuggestions}
             onAdd={(name) =>
               update({ ...draft, aliases: [...(draft.aliases ?? []), emptyAlias(name)] }, 'aliases')
             }

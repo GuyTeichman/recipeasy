@@ -2031,3 +2031,45 @@ describe('recipes offered for an assembly line', () => {
     });
   });
 });
+
+describe('other names the import read (#270)', () => {
+  it('offers them under “Also known as”, adds only the one the cook taps, and saves that alone', async () => {
+    // Invented: a card that says the oat bars are "also known as" flapjacks, or crunch bars; the
+    // library already has a recipe titled "Crunch bars".
+    const library = [{ id: 'r-crunch', title: 'Crunch bars', aliases: [] }];
+    const calls = fakeApi(
+      reviewRoutes(
+        {
+          'GET /api/recipes': () => [200, library],
+          'POST /api/imports/j1/save': () => [201, savedRecipe()],
+        },
+        job({
+          draft: {
+            ...draft(),
+            lines: [],
+            steps: [],
+            alias_suggestions: ['Flapjacks', 'Crunch bars'],
+          },
+        }),
+      ),
+    );
+    const { router } = renderApp('/imports/j1');
+
+    await screen.findByLabelText('Title');
+    const suggested = await screen.findByRole('list', { name: 'Suggested by the import' });
+    expect(screen.queryByRole('list', { name: 'Other names' })).toBeNull(); // nothing added yet
+    expect(
+      within(suggested).getByText('Crunch bars: Already the title of “Crunch bars”.'),
+    ).toBeInTheDocument();
+    expect(within(suggested).queryByRole('button', { name: 'Add Crunch bars' })).toBeNull();
+
+    fireEvent.click(within(suggested).getByRole('button', { name: 'Add Flapjacks' }));
+    const added = screen.getByRole('list', { name: 'Other names' });
+    expect(within(added).getByText('Flapjacks')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/recipes/r-new'));
+    const save = calls.find((c) => c.path === '/api/imports/j1/save');
+    expect((save?.body as RecipeOut | undefined)?.aliases).toEqual(['Flapjacks']);
+  });
+});

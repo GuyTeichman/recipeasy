@@ -534,6 +534,7 @@ function ImportReview({
               onDraftChange={setCurrent}
               fieldNotes={notes}
               takenNames={taken}
+              aliasSuggestions={review.imported?.alias_suggestions}
               validate={(draft) => reviewErrors(activeMarks(review.marks, initial, draft, checked))}
               lineHint={(line, choose) => {
                 const imported = review.lines[line.key];
