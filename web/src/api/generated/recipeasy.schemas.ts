@@ -1241,6 +1241,10 @@ export interface ImportJobOut {
   offered_recipes?: OfferedRecipeOut[];
   /** Where to GET the photo the cook added in the review, versioned like a recipe photo; saved with the recipe. Null if none */
   photo_url?: string | null;
+  /** Where to GET a photo offered for the recipe (#220): cut from the original where the model saw the dish, or the page's own photo. Never applied: the cook accepts or dismisses it. Null if none */
+  suggested_photo_url?: string | null;
+  /** Why the page's photo could not be offered, in a line; null if nothing to say */
+  suggested_photo_note?: string | null;
 }
 
 export type ImportSummaryOutSourceKind =
@@ -3259,6 +3263,11 @@ export type ExtractImportParams = {
 };
 
 export type GetImportPhotoParams = {
+  /** The version the photo URL carries; only the current one may be cached for good */
+  v?: string | null;
+};
+
+export type GetImportSuggestedPhotoParams = {
   /** The version the photo URL carries; only the current one may be cached for good */
   v?: string | null;
 };

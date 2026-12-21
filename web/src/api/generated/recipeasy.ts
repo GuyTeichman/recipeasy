@@ -45,6 +45,7 @@ import type {
   ExtractImportParams,
   ExtractionEstimate,
   GetImportPhotoParams,
+  GetImportSuggestedPhotoParams,
   GetRecipePhotoParams,
   GetScaledRecipeParams,
   GetShoppingListParams,
@@ -9975,6 +9976,381 @@ export const useDeleteImportPhoto = <
   TContext
 > => {
   return useMutation(getDeleteImportPhotoMutationOptions(options), queryClient);
+};
+
+export const getGetImportSuggestedPhotoUrl = (
+  jobId: string,
+  params?: GetImportSuggestedPhotoParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/imports/${jobId}/suggested-photo?${stringifiedParams}`
+    : `/api/imports/${jobId}/suggested-photo`;
+};
+
+/**
+ * Download the photo offered for an import in review; 404 if none. Cached for good only at its URL.
+ * @summary Get Import Suggested Photo
+ */
+export const getImportSuggestedPhoto = async (
+  jobId: string,
+  params?: GetImportSuggestedPhotoParams,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<Blob> => {
+  return apiFetch<Blob>(getGetImportSuggestedPhotoUrl(jobId, params), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getGetImportSuggestedPhotoQueryKey = (
+  jobId: string,
+  params?: GetImportSuggestedPhotoParams,
+) => {
+  const queryKey = [`/api/imports/${jobId}/suggested-photo`, ...(params ? [params] : [])] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getImportSuggestedPhoto>>,
+    ErrorType<ErrorMessage | HTTPValidationError>
+  >;
+};
+
+export const getGetImportSuggestedPhotoQueryOptions = <
+  TData = Awaited<ReturnType<typeof getImportSuggestedPhoto>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+>(
+  jobId: string,
+  params?: GetImportSuggestedPhotoParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getImportSuggestedPhoto>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetImportSuggestedPhotoQueryKey(jobId, params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getImportSuggestedPhoto>>> = ({
+    signal,
+  }) => getImportSuggestedPhoto(jobId, params, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: jobId !== null && jobId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof getImportSuggestedPhoto>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImportSuggestedPhoto>>, TError>;
+  };
+};
+
+export type GetImportSuggestedPhotoQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getImportSuggestedPhoto>>
+>;
+export type GetImportSuggestedPhotoQueryError = ErrorType<ErrorMessage | HTTPValidationError>;
+
+/**
+ * Download the photo offered for an import in review; 404 if none. Cached for good only at its URL.
+ * @summary Get Import Suggested Photo
+ */
+export function useGetImportSuggestedPhoto<
+  TData = Awaited<ReturnType<typeof getImportSuggestedPhoto>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+>(
+  jobId: string,
+  params: undefined | GetImportSuggestedPhotoParams,
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getImportSuggestedPhoto>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getImportSuggestedPhoto>>,
+          TError,
+          Awaited<ReturnType<typeof getImportSuggestedPhoto>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImportSuggestedPhoto>>, TError>;
+};
+/**
+ * Download the photo offered for an import in review; 404 if none. Cached for good only at its URL.
+ * @summary Get Import Suggested Photo
+ */
+export function useGetImportSuggestedPhoto<
+  TData = Awaited<ReturnType<typeof getImportSuggestedPhoto>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+>(
+  jobId: string,
+  params?: GetImportSuggestedPhotoParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getImportSuggestedPhoto>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getImportSuggestedPhoto>>,
+          TError,
+          Awaited<ReturnType<typeof getImportSuggestedPhoto>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImportSuggestedPhoto>>, TError>;
+};
+/**
+ * Download the photo offered for an import in review; 404 if none. Cached for good only at its URL.
+ * @summary Get Import Suggested Photo
+ */
+export function useGetImportSuggestedPhoto<
+  TData = Awaited<ReturnType<typeof getImportSuggestedPhoto>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+>(
+  jobId: string,
+  params?: GetImportSuggestedPhotoParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getImportSuggestedPhoto>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImportSuggestedPhoto>>, TError>;
+};
+/**
+ * Download the photo offered for an import in review; 404 if none. Cached for good only at its URL.
+ * @summary Get Import Suggested Photo
+ */
+export function useGetImportSuggestedPhoto<
+  TData = Awaited<ReturnType<typeof getImportSuggestedPhoto>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+>(
+  jobId: string,
+  params?: GetImportSuggestedPhotoParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getImportSuggestedPhoto>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImportSuggestedPhoto>>, TError>;
+} {
+  const queryOptions = getGetImportSuggestedPhotoQueryOptions(jobId, params, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImportSuggestedPhoto>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getDismissImportSuggestedPhotoUrl = (jobId: string) => {
+  return `/api/imports/${jobId}/suggested-photo`;
+};
+
+/**
+ * Turn down the photo offered, and its note: its file is deleted. 204 if none was offered; 409 once saved.
+ * @summary Dismiss Import Suggested Photo
+ */
+export const dismissImportSuggestedPhoto = async (
+  jobId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<void> => {
+  return apiFetch<void>(getDismissImportSuggestedPhotoUrl(jobId), {
+    ...options,
+    method: 'DELETE',
+  });
+};
+
+export const getDismissImportSuggestedPhotoMutationKey = () =>
+  ['dismissImportSuggestedPhoto'] as const;
+
+export const getDismissImportSuggestedPhotoMutationOptions = <
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof dismissImportSuggestedPhoto>>,
+    TError,
+    DismissImportSuggestedPhotoMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof dismissImportSuggestedPhoto>>,
+  TError,
+  DismissImportSuggestedPhotoMutationVariables,
+  TContext
+> => {
+  const mutationKey = getDismissImportSuggestedPhotoMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof dismissImportSuggestedPhoto>>,
+    DismissImportSuggestedPhotoMutationVariables
+  > = (props) => {
+    const { jobId } = props ?? {};
+
+    return dismissImportSuggestedPhoto(jobId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DismissImportSuggestedPhotoMutationResult = NonNullable<
+  Awaited<ReturnType<typeof dismissImportSuggestedPhoto>>
+>;
+
+export type DismissImportSuggestedPhotoMutationError = ErrorType<
+  ErrorMessage | HTTPValidationError
+>;
+export type DismissImportSuggestedPhotoMutationVariables = { jobId: string };
+
+/**
+ * Turn down the photo offered, and its note: its file is deleted. 204 if none was offered; 409 once saved.
+ * @summary Dismiss Import Suggested Photo
+ */
+export const useDismissImportSuggestedPhoto = <
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof dismissImportSuggestedPhoto>>,
+      TError,
+      DismissImportSuggestedPhotoMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof dismissImportSuggestedPhoto>>,
+  TError,
+  DismissImportSuggestedPhotoMutationVariables,
+  TContext
+> => {
+  return useMutation(getDismissImportSuggestedPhotoMutationOptions(options), queryClient);
+};
+
+export const getAcceptImportSuggestedPhotoUrl = (jobId: string) => {
+  return `/api/imports/${jobId}/suggested-photo/accept`;
+};
+
+/**
+ * Use the photo offered as the import's photo, saved with its recipe; the photo it had before is deleted.
+ *
+ * Only ever on the cook's word: nothing applies a suggestion by itself. 404 if none is offered; 409 once saved.
+ * @summary Accept Import Suggested Photo
+ */
+export const acceptImportSuggestedPhoto = async (
+  jobId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ImportJobOut> => {
+  return apiFetch<ImportJobOut>(getAcceptImportSuggestedPhotoUrl(jobId), {
+    ...options,
+    method: 'POST',
+  });
+};
+
+export const getAcceptImportSuggestedPhotoMutationKey = () =>
+  ['acceptImportSuggestedPhoto'] as const;
+
+export const getAcceptImportSuggestedPhotoMutationOptions = <
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof acceptImportSuggestedPhoto>>,
+    TError,
+    AcceptImportSuggestedPhotoMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof acceptImportSuggestedPhoto>>,
+  TError,
+  AcceptImportSuggestedPhotoMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAcceptImportSuggestedPhotoMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof acceptImportSuggestedPhoto>>,
+    AcceptImportSuggestedPhotoMutationVariables
+  > = (props) => {
+    const { jobId } = props ?? {};
+
+    return acceptImportSuggestedPhoto(jobId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AcceptImportSuggestedPhotoMutationResult = NonNullable<
+  Awaited<ReturnType<typeof acceptImportSuggestedPhoto>>
+>;
+
+export type AcceptImportSuggestedPhotoMutationError = ErrorType<ErrorMessage | HTTPValidationError>;
+export type AcceptImportSuggestedPhotoMutationVariables = { jobId: string };
+
+/**
+ * Use the photo offered as the import's photo, saved with its recipe; the photo it had before is deleted.
+ *
+ * Only ever on the cook's word: nothing applies a suggestion by itself. 404 if none is offered; 409 once saved.
+ * @summary Accept Import Suggested Photo
+ */
+export const useAcceptImportSuggestedPhoto = <
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof acceptImportSuggestedPhoto>>,
+      TError,
+      AcceptImportSuggestedPhotoMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof acceptImportSuggestedPhoto>>,
+  TError,
+  AcceptImportSuggestedPhotoMutationVariables,
+  TContext
+> => {
+  return useMutation(getAcceptImportSuggestedPhotoMutationOptions(options), queryClient);
 };
 
 export const getGetModelUsageUrl = () => {

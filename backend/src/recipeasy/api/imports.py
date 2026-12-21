@@ -393,6 +393,14 @@ class ImportJobOut(BaseModel):
         description='Where to GET the photo the cook added in the review, versioned like a recipe photo; saved with '
         'the recipe. Null if none',
     )
+    suggested_photo_url: str | None = Field(
+        default=None,
+        description='Where to GET a photo offered for the recipe (#220): cut from the original where the model saw the '
+        "dish, or the page's own photo. Never applied: the cook accepts or dismisses it. Null if none",
+    )
+    suggested_photo_note: str | None = Field(
+        default=None, description="Why the page's photo could not be offered, in a line; null if nothing to say"
+    )
 
     @classmethod
     def from_domain(
@@ -424,6 +432,10 @@ class ImportJobOut(BaseModel):
             extraction=extraction,
             offered_recipes=offered or [],
             photo_url=None if job.photo is None else f'/api/imports/{job.id}/photo?v={photo_version(job.photo)}',
+            suggested_photo_url=None
+            if job.suggested_photo is None
+            else f'/api/imports/{job.id}/suggested-photo?v={photo_version(job.suggested_photo)}',
+            suggested_photo_note=job.suggested_photo_note,
         )
 
 
@@ -511,7 +523,9 @@ def create_import_from_url(request: Request, conn: Connection, data_dir: DataDir
         raise HTTPException(429, f'{MAX_URL_IMPORTS} URL imports are already running; try again when one finishes')
     # The slot is held through extraction too, which is the costly part after the fetch.
     try:
-        job_id = import_capture.capture_url(conn, data_dir, body.url, fetch_page=request.app.state.fetch_page)
+        job_id = import_capture.capture_url(
+            conn, data_dir, body.url, fetch_page=request.app.state.fetch_page, fetch_image=request.app.state.fetch_image
+        )
     except import_capture.CaptureError as exc:
         raise InvalidFieldError(('url',), str(exc)) from exc
     finally:
@@ -734,7 +748,7 @@ def update_import_draft(request: Request, conn: Connection, job_id: str, body: D
 
 
 @router.post('/{job_id}/save', dependencies=[Owner], status_code=201, responses=NOT_FOUND | CONFLICT)
-def save_import(conn: Connection, job_id: str, body: RecipeIn) -> RecipeOut:
+def save_import(conn: Connection, data_dir: DataDir, job_id: str, body: RecipeIn) -> RecipeOut:
     """Save the reviewed import as a new recipe, the body exactly as `POST /api/recipes` takes it.
 
     In one transaction the recipe is created and the import marked saved, its draft cleared; it and its original
@@ -743,7 +757,10 @@ def save_import(conn: Connection, job_id: str, body: RecipeIn) -> RecipeOut:
     """
     imports_repo.check_in_review(conn, job_id)  # 404 or 409 before the recipe is built (save_job checks again)
     recipe, minted = body.to_domain(str(uuid.uuid4()))
-    return RecipeOut.from_domain(imports_repo.save_job(conn, job_id, recipe, minted_ids=minted))
+    saved = imports_repo.save_job(conn, job_id, recipe, minted_ids=minted)
+    if saved.unused_photo is not None:  # a photo offered and never accepted (#220): only now that the save committed
+        photos.remove(data_dir, saved.unused_photo)
+    return RecipeOut.from_domain(saved.recipe)
 
 
 @router.delete('/{job_id}', dependencies=[Owner], status_code=204, responses=NOT_FOUND | CONFLICT)
@@ -753,8 +770,9 @@ def discard_import(conn: Connection, data_dir: DataDir, job_id: str) -> Response
     # Only now that the delete has committed. No original: other jobs drafted from the same one still use it.
     if discarded.original is not None:
         imports.remove(data_dir, discarded.original)
-    if discarded.photo is not None:
-        photos.remove(data_dir, discarded.photo)
+    for photo in (discarded.photo, discarded.suggested_photo):
+        if photo is not None:
+            photos.remove(data_dir, photo)
     return Response(status_code=204)
 
 
@@ -801,4 +819,39 @@ def delete_import_photo(conn: Connection, data_dir: DataDir, job_id: str) -> Res
     previous = imports_repo.set_photo(conn, job_id, None)
     if previous is not None:
         photos.remove(data_dir, previous)  # only now that the change has committed
+    return Response(status_code=204)
+
+
+# ---- a photo suggested for the review (#220) ----
+
+
+@router.get(
+    '/{job_id}/suggested-photo', dependencies=[Owner], response_class=FileResponse, responses=SERVED_PHOTO | NOT_FOUND
+)
+def get_import_suggested_photo(
+    conn: Connection, data_dir: DataDir, job_id: str, v: PhotoVersion = None
+) -> FileResponse:
+    """Download the photo offered for an import in review; 404 if none. Cached for good only at its URL."""
+    stored = imports_repo.get_job(conn, job_id).suggested_photo
+    return serve_photo(data_dir, stored, f'import {job_id} has no photo to suggest', v)
+
+
+@router.post('/{job_id}/suggested-photo/accept', dependencies=[Owner], responses=NOT_FOUND | CONFLICT)
+def accept_import_suggested_photo(request: Request, conn: Connection, data_dir: DataDir, job_id: str) -> ImportJobOut:
+    """Use the photo offered as the import's photo, saved with its recipe; the photo it had before is deleted.
+
+    Only ever on the cook's word: nothing applies a suggestion by itself. 404 if none is offered; 409 once saved.
+    """
+    previous = imports_repo.accept_suggested_photo(conn, job_id)
+    if previous is not None:
+        photos.remove(data_dir, previous)  # only now that nothing refers to it
+    return _job_out(request, conn, job_id)
+
+
+@router.delete('/{job_id}/suggested-photo', dependencies=[Owner], status_code=204, responses=NOT_FOUND | CONFLICT)
+def dismiss_import_suggested_photo(conn: Connection, data_dir: DataDir, job_id: str) -> Response:
+    """Turn down the photo offered, and its note: its file is deleted. 204 if none was offered; 409 once saved."""
+    previous = imports_repo.dismiss_suggested_photo(conn, job_id)
+    if previous is not None:
+        photos.remove(data_dir, previous)
     return Response(status_code=204)

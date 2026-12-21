@@ -7,8 +7,9 @@ from functools import partial
 
 import httpx
 
+from recipeasy import photos
 from recipeasy.domain.derived_tags import TAG_KEYS
-from recipeasy.fetcher import fetch_page
+from recipeasy.fetcher import FetchLimits, fetch_image, fetch_page
 
 PUBLIC = '93.184.216.34'
 
@@ -42,6 +43,20 @@ def serve_page(body: bytes, content_type: str = 'text/html; charset=utf-8'):
         return httpx.Response(200, headers={'content-type': content_type}, stream=httpx.ByteStream(body))
 
     return partial(fetch_page, resolve=lambda host, port: [PUBLIC], transport=httpx.MockTransport(handler))
+
+
+def serve_image(body: bytes, content_type: str = 'image/jpeg'):
+    """The real image fetcher (#220), with the app's byte limit, over a mock transport answering with `body`."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, headers={'content-type': content_type}, stream=httpx.ByteStream(body))
+
+    return partial(
+        fetch_image,
+        limits=FetchLimits(max_bytes=photos.MAX_PHOTO_BYTES),
+        resolve=lambda host, port: [PUBLIC],
+        transport=httpx.MockTransport(handler),
+    )
 
 
 def form_line(draft_line, *, ingredient_id=None, sub_recipe_id=None, quantity_text=None):

@@ -10,6 +10,7 @@ text. Nothing else: no other recipe, no catalogue, no setting. The reply is untr
 `model_draft.parse_reply` has checked it.
 """
 
+import dataclasses
 import itertools
 import json
 import logging
@@ -40,9 +41,10 @@ from recipeasy.domain.extractor import (
 from recipeasy.domain.html_text import page_text
 from recipeasy.domain.ingredient_matching import fold
 from recipeasy.domain.model_draft import RecipeName
+from recipeasy.domain.photo_box import PhotoBox
 from recipeasy.repositories import imports as imports_repo
 from recipeasy.repositories.imports import ImportJob
-from recipeasy.services import model_budget
+from recipeasy.services import model_budget, photo_suggestion
 from recipeasy.services.import_capture import prepare_draft
 
 log = logging.getLogger(__name__)
@@ -195,6 +197,7 @@ class ReadReply:
     drafts: tuple[dict[str, Any], ...] = ()
     bases: tuple[int | None, ...] = ()
     notes: tuple[str | None, ...] = ()  # what the cook must know beside each draft (a variant, text cut)
+    photos: tuple[PhotoBox | None, ...] = ()  # where each recipe's dish photo is, as the model said (#220)
     raw: str | None = None
     problem: str | None = None
 
@@ -219,7 +222,8 @@ def read_reply(reply: ModelReply) -> ReadReply:
         return ReadReply('no_recipe', problem=NO_RECIPE)
     bases = tuple(model_draft.variant_base(parsed, index) for index in range(len(drafts)))
     notes = tuple(model_draft.review_note(parsed, index) for index in range(len(drafts)))
-    return ReadReply('ok', drafts=tuple(drafts), bases=bases, notes=notes)
+    boxes = tuple(recipe.photo for recipe in parsed.recipes)
+    return ReadReply('ok', drafts=tuple(drafts), bases=bases, notes=notes, photos=boxes)
 
 
 @dataclass(frozen=True)
@@ -286,7 +290,44 @@ def extract_job(
                 )
                 break
         read = _join(reads, stopped)
-        return _store(conn, data_dir, job, read, before=before, has_draft=has_draft)
+        # Cut before the transaction (the PDF worker may take a while); deleted again if nothing comes to own them.
+        suggested = _suggested_photos(document, read, data_dir)
+        try:
+            return _store(conn, data_dir, job, read, before=before, has_draft=has_draft, suggested=suggested)
+        except BaseException:
+            for path in suggested or []:
+                if path is not None:
+                    photos.remove(data_dir, path)
+            raise
+
+
+def _suggested_photos(document: ModelDocument, read: ReadReply, data_dir: Path) -> list[str | None] | None:
+    """The dish photo cut for each draft (#220), stored, by draft; None for a text document, whose suggestion (a
+    page's own photo, offered at capture) a reading leaves alone."""
+    if document.kind not in ('image', 'pdf') or not document.data:
+        return None
+    stored: list[str | None] = []
+    pages: dict[int, pdf_pages.DrawnImage | None] = {}  # each page read by the worker once
+    try:
+        for index in range(len(read.drafts)):
+            box = read.photos[index] if index < len(read.photos) else None
+            path = None
+            if box is not None:
+                try:
+                    if document.kind == 'image':
+                        prepared = photo_suggestion.from_photo(document.data, box)
+                    else:
+                        prepared = photo_suggestion.from_pdf(document.data, box, data_dir, pages)
+                    path = None if prepared is None else photos.save(data_dir, prepared)
+                except Exception:  # a suggestion is optional: the reading, paid for, is stored all the same
+                    log.warning('the dish photo of an import could not be cut', exc_info=True)
+            stored.append(path)
+    except BaseException:
+        for path in stored:
+            if path is not None:
+                photos.remove(data_dir, path)
+        raise
+    return stored
 
 
 @dataclass(frozen=True)
@@ -442,7 +483,7 @@ def _read_part(
             model_budget.settle(conn, usage_id, cost_microusd=None, input_tokens=None, output_tokens=None,
                                 outcome='error')  # fmt: skip
         raise
-    read = read_reply(reply)
+    read = _on_whole_pages(read_reply(reply), part)
     if usage_id is not None:
         model_budget.settle(
             conn, usage_id, cost_microusd=model_budget.reply_cost(extractor, reply),  # type: ignore[arg-type]
@@ -455,6 +496,20 @@ def _read_part(
         read.outcome, reply.input_tokens, reply.output_tokens, len(read.drafts),
     )  # fmt: skip
     return read
+
+
+def _on_whole_pages(read: ReadReply, part: Part) -> ReadReply:
+    """The reading with each photo's page counted in the whole PDF, not the part sent; a page past the part, none."""
+    if part.first is None or not read.photos:
+        return read
+    pages = part.last - part.first + 1 if part.last is not None else 0
+
+    def moved(box: PhotoBox | None) -> PhotoBox | None:
+        if box is None or box.page is None or box.page > pages:
+            return None
+        return dataclasses.replace(box, page=part.first + box.page - 1)
+
+    return dataclasses.replace(read, photos=tuple(moved(box) for box in read.photos))
 
 
 def _join(reads: list[tuple[Part, ReadReply]], stopped: str | None) -> ReadReply:
@@ -480,14 +535,15 @@ def _join(reads: list[tuple[Part, ReadReply]], stopped: str | None) -> ReadReply
         # Prefer a part whose paid reply is kept as raw text for the cook; its pages are named.
         part, read = next(((p, r) for p, r in reads if r.raw is not None), reads[0])
         return ReadReply(read.outcome, raw=read.raw, problem=said)
-    entries: list[tuple[dict[str, Any], int | None, str | None]] = []
+    entries: list[tuple[dict[str, Any], int | None, str | None, PhotoBox | None]] = []
     replaced: dict[int, int] = {}  # a draft found twice, at a shared page -> the one kept
     previous_last: int | None = None
     for read in found:
         offset = len(entries)
         for index, draft in enumerate(read.drafts):
             base = read.bases[index]
-            entries.append((draft, None if base is None else offset + base, read.notes[index]))
+            box = read.photos[index] if read.photos else None
+            entries.append((draft, None if base is None else offset + base, read.notes[index], box))
         if previous_last is not None and read.drafts:
             first = offset
             title = fold(entries[first][0]['title'] or '')
@@ -517,7 +573,8 @@ def _join(reads: list[tuple[Part, ReadReply]], stopped: str | None) -> ReadReply
     if said is not None:
         notes[0] = said if notes[0] is None else f'{notes[0]} {said}'
     drafts = tuple(entries[index][0] for index in kept)
-    return ReadReply('ok', drafts=drafts, bases=tuple(bases), notes=tuple(notes), problem=said)
+    boxes = tuple(entries[index][3] for index in kept)
+    return ReadReply('ok', drafts=drafts, bases=tuple(bases), notes=tuple(notes), photos=boxes, problem=said)
 
 
 def _fullness(draft: dict[str, Any]) -> int:
@@ -532,13 +589,18 @@ def _store(
     *,
     before: tuple[Any, ...],
     has_draft: bool,
+    suggested: list[str | None] | None = None,
 ) -> Extracted:
     """Store what a reply left on the job (and new siblings), the model's outcome noted on each, in one transaction.
 
     Only a reply with recipes replaces anything: one that found none, was refused, cut off or unreadable leaves a
     job's draft and its siblings as they were, and only says why. A recipe already saved from a sibling is skipped.
     ChangedError, storing nothing, if the job changed while the model read it.
+
+    `suggested` holds the dish photo already stored for each draft (#220), or None to leave suggestions alone: each job
+    stored is offered its own, the one it was offered before deleted, and one for a draft skipped deleted too.
     """
+    unused: list[str] = []
     drafts = [prepare_draft(conn, job.id, draft) for draft in read.drafts]  # reads the catalogue; no write yet
     titles = imports_repo.recipe_titles(conn)
     with db.transaction(conn):
@@ -575,7 +637,14 @@ def _store(
             if read.notes[index] is not None:
                 imports_repo.note_problem(conn, job_id, read.notes[index])
             imports_repo.record_model_outcome(conn, job_id, read.outcome)
-    for photo in discarded:  # the photos the cook added to the siblings discarded (#220), now that nothing refers
+            if suggested is not None:
+                previous = imports_repo.set_suggested_photo(conn, job_id, suggested[index])
+                unused += [previous] if previous is not None else []
+        if suggested is not None:
+            unused += [path for path, job_id in zip(suggested, ids, strict=True) if job_id is None and path is not None]
+    for photo in (
+        discarded + unused
+    ):  # the photos the cook added to the siblings discarded (#220), now that nothing refers
         photos.remove(data_dir, photo)
     stored = [job_id for job_id in ids if job_id is not None]
     return Extracted(read.outcome, stored, read.problem)

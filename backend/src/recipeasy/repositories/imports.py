@@ -74,6 +74,9 @@ class ImportJob:
     model_outcome: str | None = None
     # A photo the cook added in the review (#220), stored under photos/; it becomes the recipe's when saved.
     photo: str | None = None
+    # A photo offered for it (#220), cut from its original or fetched from its page; the cook accepts or dismisses it.
+    suggested_photo: str | None = None
+    suggested_photo_note: str | None = None  # why a page's photo could not be offered
 
 
 @dataclass(frozen=True)
@@ -133,12 +136,13 @@ def create_sibling(conn: sqlite3.Connection, job_id: str) -> str:
 
 def discard_siblings_in_review(conn: sqlite3.Connection, job_id: str) -> list[str]:
     """Delete the jobs still in review that were extracted from `job_id` (their original is its original); return
-    the photos the cook added to them (#220), for the caller to delete once this has committed."""
+    their photos and suggested photos (#220), for the caller to delete once this has committed."""
     with db.transaction(conn):
         rows = conn.execute(
-            "DELETE FROM import_job WHERE extracted_from = ? AND status = 'review' RETURNING photo", (job_id,)
+            "DELETE FROM import_job WHERE extracted_from = ? AND status = 'review' RETURNING photo, suggested_photo",
+            (job_id,),
         ).fetchall()
-        return [row[0] for row in rows if row[0] is not None]
+        return [path for row in rows for path in row if path is not None]
 
 
 def get_job(conn: sqlite3.Connection, job_id: str) -> ImportJob:
@@ -175,6 +179,8 @@ def get_job(conn: sqlite3.Connection, job_id: str) -> ImportJob:
         extracted_from=row['extracted_from'],
         model_outcome=row['model_outcome'],
         photo=row['photo'],
+        suggested_photo=row['suggested_photo'],
+        suggested_photo_note=row['suggested_photo_note'],
     )
 
 
@@ -322,29 +328,38 @@ def check_in_review(conn: sqlite3.Connection, job_id: str) -> None:
     _in_review(conn, job_id)
 
 
-def save_job(conn: sqlite3.Connection, job_id: str, recipe: Recipe, *, minted_ids: Collection[str]) -> Recipe:
+class SavedJob(NamedTuple):
+    """The recipe a saved job became, and a suggested photo it never took, to delete once the save has committed."""
+
+    recipe: Recipe
+    unused_photo: str | None
+
+
+def save_job(conn: sqlite3.Connection, job_id: str, recipe: Recipe, *, minted_ids: Collection[str]) -> SavedJob:
     """Create the reviewed recipe and mark the job saved, in one transaction; return the recipe as stored.
 
     Every rule for a recipe applies (`recipes.create_recipe`). ConflictError if the job is saved already,
     including by a concurrent save; then nothing is written.
     """
     with db.transaction(conn):
-        photo = _in_review(conn, job_id)['photo']
+        row = _in_review(conn, job_id)
+        photo, unused = row['photo'], row['suggested_photo']
         saved = recipes_repo.create_recipe(conn, recipe, minted_ids=minted_ids)
         _mark_saved(conn, job_id, saved.id)
         if photo is None:
-            return saved
+            return SavedJob(saved, unused)
         # The photo added in the review (#220) moves to the recipe with it: one file, one owner, at every moment
         # another connection can see. The recipe is created with it, so its revision stays the first.
         conn.execute('UPDATE recipe SET photo = ? WHERE id = ?', (photo, saved.id))
-        return recipes_repo.get_recipe(conn, saved.id)
+        return SavedJob(recipes_repo.get_recipe(conn, saved.id), unused)
 
 
 def _mark_saved(conn: sqlite3.Connection, job_id: str, recipe_id: str) -> None:
     # One statement: the CHECKs hold `saved` and `recipe_id` together and a saved job without a draft.
     cursor = conn.execute(
         f"UPDATE import_job SET status = 'saved', recipe_id = ?, draft = NULL, draft_version = NULL, "
-        f"draft_raw = NULL, draft_problem = NULL, photo = NULL, updated_at = {_NOW} WHERE id = ? AND status = 'review'",
+        f'draft_raw = NULL, draft_problem = NULL, photo = NULL, '
+        f"suggested_photo = NULL, suggested_photo_note = NULL, updated_at = {_NOW} WHERE id = ? AND status = 'review'",
         (recipe_id, job_id),
     )
     if cursor.rowcount != 1:
@@ -356,6 +371,7 @@ class Discarded(NamedTuple):
 
     original: str | None  # None while another job drafted from the same original still refers to it
     photo: str | None  # the photo the cook added in the review (#220), if any
+    suggested_photo: str | None  # the photo offered and never accepted (#220), if any
 
 
 def discard_job(conn: sqlite3.Connection, job_id: str) -> Discarded:
@@ -367,7 +383,7 @@ def discard_job(conn: sqlite3.Connection, job_id: str) -> Discarded:
         row = _in_review(conn, job_id)
         conn.execute("DELETE FROM import_job WHERE id = ? AND status = 'review'", (job_id,))
         shared = conn.execute('SELECT 1 FROM import_job WHERE original_path = ?', (row['original_path'],)).fetchone()
-        return Discarded(None if shared else row['original_path'], row['photo'])
+        return Discarded(None if shared else row['original_path'], row['photo'], row['suggested_photo'])
 
 
 def get_photo(conn: sqlite3.Connection, job_id: str) -> str | None:
@@ -384,6 +400,45 @@ def set_photo(conn: sqlite3.Connection, job_id: str, photo: str | None) -> str |
             # `updated_at` is left alone: it dates the draft, and `draft_state` compares it, so a photo changed while
             # a model reads the original must not make its reading look stale.
             conn.execute('UPDATE import_job SET photo = ? WHERE id = ?', (photo, job_id))
+        return previous
+
+
+def set_suggested_photo(
+    conn: sqlite3.Connection, job_id: str, photo: str | None, note: str | None = None
+) -> str | None:
+    """Offer a stored photo for a job in review (#220), or none with `note` saying why; return the one offered before,
+    for the caller to delete once this has committed. Like `set_photo`, it leaves `updated_at` (the draft's) alone."""
+    with db.transaction(conn):
+        previous = _in_review(conn, job_id)['suggested_photo']
+        conn.execute(
+            'UPDATE import_job SET suggested_photo = ?, suggested_photo_note = ? WHERE id = ?',
+            (photo, None if note is None else note[:500] or None, job_id),
+        )
+        return None if previous == photo else previous
+
+
+def accept_suggested_photo(conn: sqlite3.Connection, job_id: str) -> str | None:
+    """Make the photo offered the job's own (#220), only when the cook says so; return the photo it replaces, for the
+    caller to delete once this has committed. NotFoundError if none is offered; ConflictError once saved."""
+    with db.transaction(conn):
+        row = _in_review(conn, job_id)
+        if row['suggested_photo'] is None:
+            raise NotFoundError(f'import {job_id} has no photo to suggest')
+        conn.execute(
+            'UPDATE import_job SET photo = suggested_photo, suggested_photo = NULL, suggested_photo_note = NULL '
+            'WHERE id = ?',
+            (job_id,),
+        )
+        return row['photo']
+
+
+def dismiss_suggested_photo(conn: sqlite3.Connection, job_id: str) -> str | None:
+    """Drop the photo offered (#220), and its note; return its path, to delete once this has committed."""
+    with db.transaction(conn):
+        previous = _in_review(conn, job_id)['suggested_photo']
+        conn.execute(
+            'UPDATE import_job SET suggested_photo = NULL, suggested_photo_note = NULL WHERE id = ?', (job_id,)
+        )
         return previous
 
 
