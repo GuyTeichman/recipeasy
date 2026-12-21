@@ -232,7 +232,11 @@ def page_draft(body: bytes, charset: str | None, url: str) -> dict[str, Any] | N
     # Imported here: the metric option redrafts lines with this module's `draft_line`.
     from recipeasy.domain.metric_option import prefer_metric
 
-    return prefer_metric(document, recipe_draft(found, url=url), draft_line)
+    draft = recipe_draft(found, url=url)
+    try:
+        return prefer_metric(document, draft, draft_line)
+    except Exception:  # noqa: BLE001 - an optional step on untrusted input may never cost the page's own draft
+        return draft
 
 
 @dataclass(frozen=True)

@@ -388,3 +388,61 @@ def test_many_unit_buttons_cost_little():
     assert time.perf_counter() - start < 5
     # System 3 is not one the data has: the label is ambiguous, so the units decide (system 2: grams).
     assert parts(draft)[0][1] == '250 g'
+
+
+# ---- a metric amount must read as plainly as an amount and a unit (review of #236) ----
+
+
+@pytest.mark.parametrize(
+    'metric',
+    [('250', ''), ('250', 'large'), ('1,000', 'g')],
+    ids=['no unit: a weight would become a count', 'a size, not a unit', 'a thousands separator'],
+)
+def test_a_metric_amount_that_does_not_read_as_an_amount_and_unit_falls_back(metric):
+    # "8 oz all-purpose flour" as "250 all-purpose flour" would be 250 flours, at high confidence; "1,000 g" reads
+    # as no number. Either way the whole recipe keeps the page's amounts.
+    data = us_ingredients()
+    data[0] = ingredient('8', 'oz', 'all-purpose flour', metric=metric)
+    assert_fallback(draft_of(wprm_page(ingredients=data)))
+
+
+@pytest.mark.parametrize('label', ['Imperial (non-metric)', 'Non metric', 'Nonmetric'])
+def test_a_label_saying_not_metric_is_not_read_as_metric(label):
+    # The page is metric by default; its other system is in ounces and cups, labelled as not metric. Read by its
+    # units, system 1 is metric: nothing changes.
+    buttons = f'<button class="wprm-unit-conversion" data-system="2" aria-label="{label}">{label}</button>'
+    draft = draft_of(metric_first_page(buttons))
+    assert parts(draft)[0] == ('250 g all-purpose flour', '250 g', 250, 'g', 'all-purpose flour', None)
+    assert draft['notes'] == 'By A. Cook'
+
+
+def test_a_metric_label_on_a_system_in_imperial_units_is_not_believed():
+    # A mislabelled button calls the ounces system metric: its units say otherwise, so they decide (system 1).
+    buttons = '<button class="wprm-unit-conversion" data-system="2" aria-label="Metric">Metric</button>'
+    draft = draft_of(metric_first_page(buttons))
+    assert parts(draft)[0][1] == '250 g'
+    assert draft['notes'] == 'By A. Cook'
+
+
+@pytest.mark.parametrize(
+    'before',
+    [
+        '<script>if (window.wprm_recipes === undefined) { }</script>',
+        '<script>window.wprm_recipes = window.wprm_recipes || {};</script>',
+    ],
+    ids=['a comparison', 'a default first'],
+)
+def test_the_data_is_found_past_an_earlier_mention_that_is_not_it(before):
+    assert parts(draft_of(wprm_page(extra=before)))[0][1] == '250 g'
+
+
+def test_an_unexpected_failure_in_the_metric_step_keeps_the_pages_own_draft(monkeypatch):
+    from recipeasy.domain import metric_option
+
+    def broken(*args):
+        raise TypeError('an unforeseen shape')
+
+    monkeypatch.setattr(metric_option, 'prefer_metric', broken)
+    draft = draft_of(wprm_page())
+    assert parts(draft) == AS_WRITTEN
+    assert draft['notes'] == 'By A. Cook'

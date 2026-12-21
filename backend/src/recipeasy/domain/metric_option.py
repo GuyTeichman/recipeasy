@@ -61,9 +61,10 @@ MAX_FIELD = 500  # characters of an ingredient's amount, unit or name read
 MAX_AMOUNT = 20  # characters of a metric amount used
 MAX_UNIT = 30  # characters of a metric unit used
 
-_DATA_START = re.compile(r'\bwprm_recipes\s*=\s*')
+_DATA_START = re.compile(r'\bwprm_recipes\s*=(?!=)\s*')  # an assignment, not a comparison
 _CONVERTED = re.compile(r'"converted"\s*:\s*\{\s*"')
-_METRIC_WORD = re.compile(r'\bmetric\b', re.IGNORECASE)
+_METRIC_WORD = re.compile(r'(?<![\w-])metric\b', re.IGNORECASE)
+_NOT_METRIC = re.compile(r'\bnon[\s-]?metric\b', re.IGNORECASE)
 # An amount as a plugin writes it: "250", "1.5", "1,5", "1 1/2", "1½", "2-3".
 _AMOUNT = re.compile(r'[0-9¼½¾⅐⅑⅒⅓⅔⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞]+(?:[ .,/\-–][0-9¼½¾⅐⅑⅒⅓⅔⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞]+)*')
 # A unit: words only ("g", "fl oz", "Tbsp.", "kilograms").
@@ -97,17 +98,32 @@ def prefer_metric(document: str, draft: dict[str, Any], redraft: Callable[[str, 
         return draft  # no unit options on the page (a WPRM site without them, or no WPRM at all)
     try:
         converted = _metric_lines(raw, labels, draft)
+        if not converted:
+            return draft  # metric is the page's default, or none of its amounts differ
+        lines = list(draft['lines'])
+        for index, text in converted.items():
+            lines[index] = _redrafted(redraft, lines[index], text)
     except _Uncertain:
         return _with_note(draft, FALLBACK_NOTE)
-    if not converted:
-        return draft  # metric is the page's default, or none of its amounts differ
-    lines = list(draft['lines'])
-    for index, text in converted.items():
-        written = lines[index]
-        line = redraft(text, written['group_label'])
-        line['text'] = written['text']  # the review shows the line as the page wrote it
-        lines[index] = line
     return _with_note(draft | {'lines': lines}, METRIC_NOTE)
+
+
+def _redrafted(redraft: Callable[[str, str | None], dict], written: dict[str, Any], text: str) -> dict[str, Any]:
+    """The line redrafted from its metric text; _Uncertain unless it reads as plainly as an amount and a known unit.
+
+    Checked before any line is replaced, so a metric amount that reads badly ("250 large flour", "1,000 g") falls
+    back for the whole recipe rather than turning a weight into a count, or a good line into one to fix by hand.
+    """
+    line = redraft(text, written['group_label'])
+    if (
+        line['status'] != 'parsed'
+        or line['quantity'] is None
+        or line['unit'] is None
+        or 'low' in line['confidence'].values()
+    ):
+        raise _Uncertain
+    line['text'] = written['text']  # the review shows the line as the page wrote it
+    return line
 
 
 def _with_note(draft: dict[str, Any], note: str) -> dict[str, Any]:
@@ -166,11 +182,20 @@ def _button_labels(document: str) -> list[tuple[str, str]]:
 
 
 def _data_text(document: str) -> str | None:
-    """The text from the `wprm_recipes` object's opening brace, cut to the limit (one past it); None if none."""
-    match = _DATA_START.search(document)
-    if match is None:
-        return None
-    return document[match.end() : match.end() + MAX_DATA_CHARS + 1]
+    """The text from the `wprm_recipes` object's opening brace, cut to the limit (one past it); None if none.
+
+    The first of the first few assignments that is an object literal: a page may first write
+    `window.wprm_recipes = window.wprm_recipes || {}`. Else the first assignment, to be refused when read.
+    """
+    first = None
+    for count, match in enumerate(_DATA_START.finditer(document)):
+        text = document[match.end() : match.end() + MAX_DATA_CHARS + 1]
+        if text.startswith('{'):
+            return text
+        first = text if first is None else first
+        if count >= 4:
+            break
+    return first
 
 
 def _read_data(raw: str | None) -> dict[str, Any]:
@@ -238,8 +263,9 @@ def _metric_system(labels: list[tuple[str, str]], ingredients: list[dict[str, An
                 if isinstance(system, str) and system.isdigit() and len(system) <= 2 and isinstance(value, dict):
                     systems.add(system)
                     units.setdefault(system, set()).add(_unit_key(value.get('unit')))
-    by_label = {system for system, label in labels if _METRIC_WORD.search(label)}
-    if len(by_label) == 1 and (system := next(iter(by_label))) in systems:
+    by_label = {system for system, label in labels if _METRIC_WORD.search(label) and not _NOT_METRIC.search(label)}
+    # A label is taken only for a system the data has, and whose own units are not imperial.
+    if len(by_label) == 1 and (system := next(iter(by_label))) in systems and not units[system] & _IMPERIAL_UNITS:
         return system
     by_units = [s for s in systems if units[s] & _METRIC_UNITS and not units[s] & _IMPERIAL_UNITS]
     if len(by_units) != 1:
