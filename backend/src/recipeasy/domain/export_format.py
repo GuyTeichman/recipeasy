@@ -27,12 +27,13 @@ from typing import Annotated, Any, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from recipeasy.domain.catalogue import RegionKey, with_animal_derived
+from recipeasy.domain.catalogue import RegionKey, Tag, with_animal_derived
 from recipeasy.domain.derived_tags import FLAG_KEYS
 from recipeasy.domain.errors import InvalidFieldError
 from recipeasy.domain.names import name_key
 from recipeasy.domain.patch import Seconds, Servings
 from recipeasy.domain.recipe import recipe_name_key
+from recipeasy.domain.tag_hierarchy import graph_problem
 
 __all__ = [
     'FORMAT',
@@ -164,6 +165,8 @@ class TagDoc(_Model):
     id: Id
     name: Name
     kind: Literal['type', 'cuisine', 'occasion', 'other']
+    # The type tags it sits under (#272); left out when none, and by an export from before the hierarchy.
+    parents: list[Id] = Field(default_factory=list)
 
 
 class LineDoc(_Model):
@@ -411,6 +414,7 @@ class _Checks:
         self._categories()
         self._ingredients()
         self._names(((('tags', i, 'name'), t.name) for i, t in enumerate(self.doc.tags)), 'tag')
+        self._tag_hierarchy()
         self._recipes()
         self._recipe_names()
         self._variants()
@@ -436,6 +440,16 @@ class _Checks:
                 check(('recipes', r, 'steps', index, 'id'), step.id)
                 for p, photo in enumerate(step.photos):
                     check(('recipes', r, 'steps', index, 'photos', p, 'id'), photo.id)
+
+    def _tag_hierarchy(self) -> None:
+        """The tags' parents keep the hierarchy's rules, as a save checks them (`domain.tag_hierarchy`)."""
+        tags = {t.id: Tag(t.id, t.name, t.kind) for t in self.doc.tags}
+        found = graph_problem({t.id: t.parents for t in self.doc.tags if t.parents}, tags)
+        if found is not None:
+            child, index, message = found
+            position = next(i for i, t in enumerate(self.doc.tags) if t.id == child)
+            loc: Loc = ('tags', position, 'parents') if index is None else ('tags', position, 'parents', index)
+            raise invalid(loc, message)
 
     def _categories(self) -> None:
         self._names(((('categories', i, 'name'), c.name) for i, c in enumerate(self.doc.categories)), 'category')

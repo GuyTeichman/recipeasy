@@ -1,10 +1,11 @@
 import { useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { useListRecipes } from '../api/generated/recipeasy';
-import type { RecipeSummaryOut } from '../api/generated/recipeasy.schemas';
+import { useListRecipes, useListTags } from '../api/generated/recipeasy';
+import type { RecipeSummaryOut, TagNodeOut } from '../api/generated/recipeasy.schemas';
 import {
   filterByTags,
   partitionPlotted,
+  tagParents,
   tagsInUse,
   TIME_WORDS,
   type TimeField,
@@ -13,17 +14,21 @@ import {
 import { RecipeScatter } from '../matrix/RecipeScatter';
 
 /**
- * Recipes on a scatter plot of complexity against duration, filtered by manual tags. The chosen
- * tags and time axis live in the address (`?tag=<id>&time=work`), so a filtered matrix can be
- * bookmarked.
+ * Recipes on a scatter plot of complexity against duration, filtered by manual tags. A tag takes in
+ * every tag under it in the type tag hierarchy (#272), so the filter offers the tags above the ones
+ * recipes carry too. The chosen tags and time axis live in the address (`?tag=<id>&time=work`), so
+ * a filtered matrix can be bookmarked.
  */
 export function RecipeMatrixPage() {
   const recipes = useListRecipes();
+  // The hierarchy; until it loads (or if it fails), each tag stands alone, as before it existed.
+  const tagList = useListTags();
+  const allTags = Array.isArray(tagList.data) ? tagList.data : NO_TAGS;
   const [searchParams, setSearchParams] = useSearchParams();
   const timeField: TimeField = searchParams.get('time') === 'work' ? 'work_time_s' : 'total_time_s';
   // A tag no recipe has (deleted, or a stale bookmark) is ignored: kept, it would empty the matrix
   // with no ticked box on screen to explain why.
-  const knownTags = new Set(tagsInUse(recipes.data ?? []).map((tag) => tag.id));
+  const knownTags = new Set(tagsInUse(recipes.data ?? [], allTags).map((tag) => tag.id));
   const chosenTags = searchParams.getAll('tag').filter((id) => knownTags.has(id));
 
   function update(change: (params: URLSearchParams) => void) {
@@ -46,7 +51,10 @@ export function RecipeMatrixPage() {
         <h1>Recipe matrix</h1>
         <Link to="/">All recipes</Link>
       </div>
-      {recipes.isPending ? (
+      {/* The tags too: a bookmarked tag reached only through the hierarchy would otherwise be
+          dropped, and the matrix shown unfiltered, until they load. A failed tag list just leaves
+          each tag on its own. */}
+      {recipes.isPending || tagList.isPending ? (
         <p role="status">Loading recipes…</p>
       ) : recipes.isError ? (
         <p role="alert" className="error">
@@ -79,30 +87,40 @@ export function RecipeMatrixPage() {
             </fieldset>
             <TagFilter
               recipes={recipes.data}
+              allTags={allTags}
               chosen={chosenTags}
               onToggle={toggleTag}
               onClear={() => update((params) => params.delete('tag'))}
             />
           </section>
-          <MatrixResult recipes={recipes.data} chosenTags={chosenTags} timeField={timeField} />
+          <MatrixResult
+            recipes={recipes.data}
+            allTags={allTags}
+            chosenTags={chosenTags}
+            timeField={timeField}
+          />
         </>
       )}
     </>
   );
 }
 
+const NO_TAGS: TagNodeOut[] = [];
+
 function TagFilter({
   recipes,
+  allTags,
   chosen,
   onToggle,
   onClear,
 }: {
   recipes: RecipeSummaryOut[];
+  allTags: TagNodeOut[];
   chosen: string[];
   onToggle: (id: string, on: boolean) => void;
   onClear: () => void;
 }) {
-  const tags = tagsInUse(recipes);
+  const tags = tagsInUse(recipes, allTags);
   return (
     <fieldset>
       <legend>Tags</legend>
@@ -110,7 +128,9 @@ function TagFilter({
         <p className="muted">No recipe has a tag yet.</p>
       ) : (
         <>
-          <p className="muted tag-filter-hint">Show recipes with every chosen tag.</p>
+          <p className="muted tag-filter-hint">
+            Show recipes with every chosen tag, or a tag under it.
+          </p>
           <div className="tag-filter">
             {tags.map((tag) => (
               <label key={tag.id}>
@@ -136,19 +156,22 @@ function TagFilter({
 
 function MatrixResult({
   recipes,
+  allTags,
   chosenTags,
   timeField,
 }: {
   recipes: RecipeSummaryOut[];
+  allTags: TagNodeOut[];
   chosenTags: string[];
   timeField: TimeField;
 }) {
+  const parents = useMemo(() => tagParents(allTags), [allTags]);
   // Memoised on stable inputs (the query's data, the tag ids, the axis), so the chart's layout,
   // which is keyed on `plotted`, is not recomputed when nothing it shows has changed.
   const tagKey = JSON.stringify(chosenTags);
   const shown = useMemo(
-    () => filterByTags(recipes, JSON.parse(tagKey) as string[]),
-    [recipes, tagKey],
+    () => filterByTags(recipes, JSON.parse(tagKey) as string[], parents),
+    [recipes, tagKey, parents],
   );
   const { plotted, unplaced } = useMemo(
     () => partitionPlotted(shown, timeField),

@@ -54,7 +54,7 @@ def test_a_blank_name_or_unknown_kind_is_a_422(client):
 
 
 def test_list_tags_returns_every_stored_tag_by_name_key(client):
-    assert client.get('/api/tags').json() == []
+    starter = client.get('/api/tags').json()  # a fresh install's starter tags (#272)
     client.post('/api/recipes', json={'title': 'Fig tart', 'tags': [{'name': 'tart', 'kind': 'type'}]})
     picnic = client.post('/api/tags', json={'name': 'Picnic', 'kind': 'occasion'}).json()
     apple = client.post('/api/tags', json={'name': 'apple', 'kind': 'type'}).json()
@@ -64,5 +64,6 @@ def test_list_tags_returns_every_stored_tag_by_name_key(client):
     assert response.status_code == 200
     tart = client.post('/api/tags', json={'name': 'Tart', 'kind': 'type'}).json()
     # By name key, so case does not count: "apple" before "Picnic" (plain byte order would put "P" first).
-    assert response.json() == [apple, picnic, tart]
+    none = {'parents': []}
+    assert [tag for tag in response.json() if tag not in starter] == [apple | none, picnic | none, tart | none]
     assert tart['name'] == 'tart'  # as first stored

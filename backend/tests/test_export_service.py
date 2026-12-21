@@ -168,8 +168,9 @@ def test_the_command_line_tools_export_and_restore(client, tmp_path, capsys):
 
     fresh = tmp_path / 'fresh'  # not there yet: a fresh install
     assert import_main([str(out), '--data-dir', str(fresh)]) == 0
-    # The 221 a fresh install's catalogue holds (#233), and the library's own 2.
-    assert 'Imported 3 recipes, 1 variants, 223 ingredients, 2 tags and 2 photos' in capsys.readouterr().out
+    # The 221 a fresh install's catalogue holds (#233), and the library's own 2; its 2 tags and the 53 starter tags
+    # (#272).
+    assert 'Imported 3 recipes, 1 variants, 223 ingredients, 55 tags and 2 photos' in capsys.readouterr().out
     with TestClient(create_app(data_dir=fresh)) as restored:
         assert restored.get(f'/api/recipes/{lib["layer"]["id"]}').json()['title'] == 'Layer cake'
 

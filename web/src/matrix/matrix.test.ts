@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { RecipeSummaryOut, TagOut } from '../api/generated/recipeasy.schemas';
-import { filterByTags, partitionPlotted, tagsInUse } from './matrix';
+import type { RecipeSummaryOut, TagNodeOut, TagOut } from '../api/generated/recipeasy.schemas';
+import { filterByTags, partitionPlotted, tagParents, tagsInUse } from './matrix';
 
 const LAYER: TagOut = { id: 't-layer', name: 'Multi-layer cake', kind: 'type' };
 const FRENCH: TagOut = { id: 't-french', name: 'French', kind: 'cuisine' };
@@ -67,6 +67,58 @@ describe('tagsInUse', () => {
       summary({ id: 'b', tags: [FRENCH, BIRTHDAY] }),
     ];
     expect(tagsInUse(recipes)).toEqual([BIRTHDAY, FRENCH, LAYER]);
+  });
+});
+
+// Frostings › Buttercreams › Swiss meringue buttercream, which is also under Meringues; French is a
+// cuisine tag, outside the hierarchy.
+const node = (id: string, name: string, parents: string[] = []): TagNodeOut => ({
+  id,
+  name,
+  kind: 'type',
+  parents,
+});
+const HIERARCHY: TagNodeOut[] = [
+  node('t-frost', 'Frostings'),
+  node('t-butter', 'Buttercreams', ['t-frost']),
+  node('t-mer', 'Meringues'),
+  node('t-smbc', 'Swiss meringue buttercream', ['t-butter', 't-mer']),
+  node('t-pav', 'Pavlova', ['t-mer']),
+  { ...FRENCH, parents: [] },
+];
+const tagOf = (id: string): TagOut => {
+  const { parents: _parents, ...tag } = HIERARCHY.find((t) => t.id === id)!;
+  return tag;
+};
+
+describe('the type tag hierarchy in the matrix', () => {
+  const smbc = summary({ id: 'smbc', tags: [tagOf('t-smbc')] });
+  const pavlova = summary({ id: 'pavlova', tags: [tagOf('t-pav'), FRENCH] });
+  const plain = summary({ id: 'plain' });
+  const all = [smbc, pavlova, plain];
+  const parents = tagParents(HIERARCHY);
+
+  it('finds a recipe under every tag above the one it carries', () => {
+    expect(filterByTags(all, ['t-frost'], parents).map((r) => r.id)).toEqual(['smbc']);
+    expect(filterByTags(all, ['t-butter'], parents).map((r) => r.id)).toEqual(['smbc']);
+    expect(filterByTags(all, ['t-mer'], parents).map((r) => r.id)).toEqual(['smbc', 'pavlova']);
+    expect(filterByTags(all, ['t-mer', 't-french'], parents).map((r) => r.id)).toEqual(['pavlova']);
+  });
+
+  it('without the hierarchy, a tag finds only the recipes carrying it', () => {
+    expect(filterByTags(all, ['t-frost']).map((r) => r.id)).toEqual([]);
+  });
+
+  it('offers the tags above the ones in use, each once, by name', () => {
+    expect(tagsInUse(all, HIERARCHY).map((t) => t.name)).toEqual([
+      'Buttercreams',
+      'French',
+      'Frostings',
+      'Meringues',
+      'Pavlova',
+      'Swiss meringue buttercream',
+    ]);
+    expect(tagsInUse([pavlova], HIERARCHY)).toEqual([FRENCH, tagOf('t-mer'), tagOf('t-pav')]);
   });
 });
 

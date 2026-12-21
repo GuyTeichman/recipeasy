@@ -57,12 +57,25 @@ Recipes are stored once as a base; variants are stored as patches; a separate re
 | Ingredient category | Name, parent | Small hierarchy, e.g. dairy > butter, nuts > walnut. Managed at `/categories-and-tags` (#174): a move under itself or a category inside it is refused, and a category still holding ingredients or subcategories is deleted only once they are moved to another category or to none, in the same transaction |
 | Step | Action text, inputs (ingredient lines and/or earlier steps, each with an optional portion), duration, temperature, up to 6 photos (each with an optional caption) | Inputs are optional; a plain-text step is valid. A portion says how much of an input the step uses ("½" of the filling, "½ cup" of the milk); none means the whole (#76). Photos belong to the step: they survive edits and reordering, and go when the step goes |
 | Variant | Base recipe, name, patch format version, list of patch operations, status (ok / needs review), photo | Never a copy of the base; name unique per base. Its photo of the finished dish is a file it owns, outside the patch (#176); without one, it shows its base's, marked as such. Deleting the variant deletes the file |
-| Tag | Name, kind (type, cuisine, occasion, other) | Manual tags attach to a recipe; a variant can add or remove them. Diet and allergen tags are derived, never stored as tags. A tag can be renamed or change kind (its id stays), merged into another (every recipe and patch use moves onto the kept tag), or deleted (it comes off every recipe, and its add/remove operations leave every patch), each in one transaction that rebuilds the resolved rows (#174) |
+| Tag | Name, kind (type, cuisine, occasion, other), parents (type tags only, #272) | Manual tags attach to a recipe; a variant can add or remove them. Type tags form a hierarchy (`tag_parent`, below). Diet and allergen tags are derived, never stored as tags. A tag can be renamed or change kind (its id stays), merged into another (every recipe and patch use moves onto the kept tag), or deleted (it comes off every recipe, and its add/remove operations leave every patch), each in one transaction that rebuilds the resolved rows (#174) |
 | Resolved recipe | One row per base and per named variant: final ingredient list, derived tags, searchable text, times | Rebuilt on change; the only thing search reads. Derived data: never exported, rebuilt at start-up when built by another version, and by `recipeasy-rebuild` |
 | Import job | Source (URL or file), original artefact, extracted draft, status | Keeps the original for side-by-side review |
 | Setting | Key, value | One row per app-wide setting: the kitniyot custom and the kitchen region. Exported. Per-device choices (display units) are not settings: they stay in the browser |
 
-Not stored on the server, so no table: shopping lists (#66, the selection in the URL and the browser), the flow chart (#52, a view of the steps), the recipe matrix (`/matrix`, #97: recipes on a scatter of complexity against total or work time, with tag filters, read from the recipe list), the offline copy and local drafts (on the device, below).
+**The type tag hierarchy** (#272, migration 0029). Type tags form a DAG through `tag_parent` (child tag, parent tag), so a recipe tagged *Swiss meringue buttercream* is also under *Meringue buttercreams*, *Buttercreams*, *Frostings* and *Meringues*. The rules (`domain/tag_hierarchy.py`), checked on every save and import:
+- Only type tags have parents or are parents; cuisine, occasion and other tags stay flat. A tag that keeps a link cannot change kind.
+- No self-link, no parent twice, at most 3 parents, no cycle, and at most 4 tags along any path from a top tag down.
+- Deleting a tag puts its children under its parents, keeping the ones they have; refused (409) if a child would pass 3 parents. No path grows and no cycle can form.
+- Merging A into B moves A's parents onto B and A's children under B, dropping, and returning as `dropped_links`, any link that would be B under itself (A and B were linked), a duplicate, a cycle, or on a B that is not a type tag; refused (409) if the result would pass a cap.
+- Renaming keeps the links (they are by id).
+
+`GET /api/tags` gives each tag's `parents`, so one call holds the whole graph; `PUT /api/tags/{id}` sets them (left out, they are kept), with a 422 at `parents` (and the index) naming the rule a value breaks.
+
+**Ancestors are expanded at query time, never stored.** The resolved rows hold each row's own final tag set, as before; search's tag filters and the recipe matrix walk the links when they filter (a recursive CTE, as ingredient categories are walked). So a link change rebuilds nothing, and a variant comes along with the tags it inherits or changes. The search text holds the row's own tag names only: typing "frosting" does not find a recipe tagged only Swiss meringue buttercream; the filter does.
+
+**The starter taxonomy** (#272, migration 0029): about 50 type tags for what a baker makes, already arranged (cakes, frostings, fillings, glazes and syrups, meringues, pastries, cookies, brownies and bars, pies and tarts, breads, sauces), kept as a reviewable data module (`recipeasy/starter_tags.py`) with fixed ids. Seeded beside the cook's tags, never over them: a starter tag whose name (by name key) any tag already has is skipped, never merged, renamed or retyped, and a link is made only between two starter tags the seed added, so none touches a tag of the cook's (a starter tag under one the cook already had is left without that parent: linking the cook's tag, which might be another kind or already full, would change a tag the cook made). The import's seed catch-up re-applies it, by the same rule, to an export from before 0029.
+
+Not stored on the server, so no table: shopping lists (#66, the selection in the URL and the browser), the flow chart (#52, a view of the steps), the recipe matrix (`/matrix`, #97: recipes on a scatter of complexity against total or work time, with tag filters, read from the recipe list and, for the type tag hierarchy, the tag list), the offline copy and local drafts (on the device, below).
 
 **Patch operations**
 
@@ -271,7 +284,7 @@ Further rules:
 **Queries**
 
 - Free text over title, ingredient names, step text, and notes, using a full-text index (below).
-- Include tags (all must match) and exclude tags (none may match).
+- Include tags (all must match) and exclude tags (none may match), each with every tag under it in the type tag hierarchy.
 - Include or exclude specific ingredients or whole ingredient categories.
 - Limit by work time, total time, and complexity.
 
@@ -281,7 +294,7 @@ Built in #37, as query parameters of `GET /api/search`; they combine with each o
 
 | Parameter | A hit must |
 |---|---|
-| `tag`, `exclude_tag` | Have every included manual tag (its final set, after a variant's add or remove), and none of the excluded |
+| `tag`, `exclude_tag` | Be under every included manual tag, and under none of the excluded: carry it or a tag below it in the type tag hierarchy (its final set, after a variant's add or remove). The hierarchy is walked when searching, so a link change needs no rebuild |
 | `derived` | Read *yes* for each derived tag named. Unknown never matches, nor does *no*, optional only included; a row whose derived tags are hidden has none, so never matches (CLAUDE.md rule 7) |
 | `ingredient`, `exclude_ingredient` | Use every included ingredient, and none of the excluded, anywhere in its resolved tree (through every sub-recipe) |
 | `category`, `exclude_category` | For each included category, use an ingredient in it or in a category under it; use none in or under an excluded one. The hierarchy is walked when searching, so moving a category needs no rebuild |

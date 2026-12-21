@@ -1066,6 +1066,30 @@ export interface Draft {
   measured_weight_g?: number | null;
 }
 
+/**
+ * self: the two merged tags were linked, so the kept tag would be under itself. duplicate: the link is there already. cycle: it would put a tag under itself. kind: the kept tag is not a type tag, and only type tags are linked
+ */
+export type DroppedLinkOutReason = (typeof DroppedLinkOutReason)[keyof typeof DroppedLinkOutReason];
+
+export const DroppedLinkOutReason = {
+  self: 'self',
+  duplicate: 'duplicate',
+  cycle: 'cycle',
+  kind: 'kind',
+} as const;
+
+/**
+ * A link a merge did not carry over onto the kept tag.
+ */
+export interface DroppedLinkOut {
+  /** The tag that would have been under `parent_id` */
+  tag_id: string;
+  /** A lowercase uuid */
+  parent_id: string;
+  /** self: the two merged tags were linked, so the kept tag would be under itself. duplicate: the link is there already. cycle: it would put a tag under itself. kind: the kept tag is not a type tag, and only type tags are linked */
+  reason: DroppedLinkOutReason;
+}
+
 export type DuplicateOutStatus = (typeof DuplicateOutStatus)[keyof typeof DuplicateOutStatus];
 
 export const DuplicateOutStatus = {
@@ -2883,6 +2907,68 @@ export interface StepPhotoPatch {
 export interface TagMergeIn {
   /** The tag every use moves onto; not the merged tag itself */
   into: string;
+}
+
+export type TagMergedOutKind = (typeof TagMergedOutKind)[keyof typeof TagMergedOutKind];
+
+export const TagMergedOutKind = {
+  type: 'type',
+  cuisine: 'cuisine',
+  occasion: 'occasion',
+  other: 'other',
+} as const;
+
+/**
+ * The kept tag after a merge, and the links of the merged tag it did not take over.
+ */
+export interface TagMergedOut {
+  name: string;
+  kind: TagMergedOutKind;
+  /** A lowercase uuid */
+  id: string;
+  /** The type tags this one sits under, by the name key of their names; empty for a top tag, and always for a cuisine, occasion or other tag. A recipe under any of them is under this one too, for search */
+  parents: string[];
+  dropped_links: DroppedLinkOut[];
+}
+
+export type TagNodeOutKind = (typeof TagNodeOutKind)[keyof typeof TagNodeOutKind];
+
+export const TagNodeOutKind = {
+  type: 'type',
+  cuisine: 'cuisine',
+  occasion: 'occasion',
+  other: 'other',
+} as const;
+
+/**
+ * A stored manual tag with its place in the type tag hierarchy.
+ */
+export interface TagNodeOut {
+  name: string;
+  kind: TagNodeOutKind;
+  /** A lowercase uuid */
+  id: string;
+  /** The type tags this one sits under, by the name key of their names; empty for a top tag, and always for a cuisine, occasion or other tag. A recipe under any of them is under this one too, for search */
+  parents: string[];
+}
+
+export type TagUpdateInKind = (typeof TagUpdateInKind)[keyof typeof TagUpdateInKind];
+
+export const TagUpdateInKind = {
+  type: 'type',
+  cuisine: 'cuisine',
+  occasion: 'occasion',
+  other: 'other',
+} as const;
+
+/**
+ * A tag's new name, kind and, optionally, parents.
+ */
+export interface TagUpdateIn {
+  name: string;
+  kind: TagUpdateInKind;
+  /** The type tags it sits under, replacing the ones it has; left out (or null), they are kept. Type tags only, at most 3, no cycle, and at most 4 tags along any path from a top tag down; a 422 at `parents` (and the index) says which rule a value breaks */
+  parents?: string[] | null;
 }
 
 /**
