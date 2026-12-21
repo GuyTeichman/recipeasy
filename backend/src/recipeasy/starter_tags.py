@@ -5,7 +5,7 @@ the tags it sits under. A tag may sit under several (Ganache is a frosting, a fi
 hierarchy's caps (`domain.tag_hierarchy`: at most 3 parents, at most 4 levels along any path; a test checks).
 
 Migration 0029 seeded this list, and the import's seed catch-up re-applies it to an export from before it
-(`services/starter_tags_seed.py`), by one rule: the cook's tags come first. A starter tag whose name the cook already
+(`repositories.tags.seed_starter_tags`), by one rule: the cook's tags come first. A starter tag whose name the cook already
 uses (compared by name key, as tag names are) is skipped, never merged, renamed or retyped, and no link is made to or
 from a tag of the cook's; a starter tag under a skipped one is simply left without that parent. Changing this list
 needs a new migration, never an edit of 0029.

@@ -51,7 +51,10 @@ export function RecipeMatrixPage() {
         <h1>Recipe matrix</h1>
         <Link to="/">All recipes</Link>
       </div>
-      {recipes.isPending ? (
+      {/* The tags too: a bookmarked tag reached only through the hierarchy would otherwise be
+          dropped, and the matrix shown unfiltered, until they load. A failed tag list just leaves
+          each tag on its own. */}
+      {recipes.isPending || tagList.isPending ? (
         <p role="status">Loading recipes…</p>
       ) : recipes.isError ? (
         <p role="alert" className="error">

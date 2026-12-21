@@ -272,6 +272,20 @@ describe('recipe matrix', () => {
     expect(screen.getByRole('status')).toHaveTextContent('2 of 4 recipes');
   });
 
+  it('keeps a bookmarked tag reached only through the hierarchy', async () => {
+    const tags: TagNodeOut[] = [
+      { id: 't-dessert', name: 'Desserts', kind: 'type', parents: [] },
+      { ...LAYER, parents: ['t-dessert'] },
+      { ...FRENCH, parents: [] },
+      { ...SOUP, parents: [] },
+    ];
+    stubApi((url) => [200, url.pathname === '/api/tags' ? tags : RECIPES]);
+    renderApp('/matrix?tag=t-dessert');
+
+    expect(await screen.findByRole('checkbox', { name: 'Desserts' })).toBeChecked();
+    expect(plottedHrefs()).toEqual(['/recipes/sponge', '/recipes/opera']);
+  });
+
   it('reports a failed request', async () => {
     stubFetch(502, { detail: 'Bad Gateway' });
     renderApp('/matrix');

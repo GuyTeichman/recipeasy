@@ -1,7 +1,8 @@
 """Import (#49): restore an export zip, of this version or an older one, into a library with no recipes yet.
 
-A restore, not a merge: the target must hold no recipe, variant or import job (a fresh install's seeded catalogue
-and starter tags are fine), and the export's catalogue, tags and settings replace the target's. Ids and timestamps
+A restore, not a merge: the target must hold no recipe, variant, import job or tag of its own (a fresh install's
+seeded catalogue and untouched starter tags are fine), and the export's catalogue, tags and settings replace the
+target's. Ids and timestamps
 are kept.
 
 The file is untrusted (CLAUDE.md rule 8), so nothing in it is taken on trust:
@@ -191,7 +192,7 @@ runs, once the export's catalogue, settings and tags are in, when the export's `
 
 
 class LibraryNotEmptyError(ConflictError):
-    """The target library already holds recipes, variants or import jobs: an import restores into empty only."""
+    """The target library already holds recipes, variants, tags or import jobs: an import restores into empty only."""
 
 
 class ImportTooLargeError(Exception):
@@ -248,23 +249,40 @@ def import_library(conn: sqlite3.Connection, data_dir: Path, file: BinaryIO) -> 
 
 
 def require_empty(conn: sqlite3.Connection) -> None:
-    """Refuse with LibraryNotEmptyError unless the library holds no recipe, variant or import job.
+    """Refuse with LibraryNotEmptyError unless the library holds no recipe, variant, import job or tag of its own.
 
-    Tags do not count (#272): a fresh install holds the starter taxonomy, and the export's tags replace the target's,
-    as its catalogue does.
+    The starter tags a fresh install holds (#272) do not count while they are as seeded (name, kind and links): the
+    export's tags replace them. A tag the cook made, or a starter tag they renamed, retyped or relinked, does.
     """
     counts = conn.execute(
         'SELECT (SELECT count(*) FROM recipe), (SELECT count(*) FROM variant), (SELECT count(*) FROM import_job)'
     ).fetchone()
+    counts = (*counts, _own_tags(conn))
     if any(counts):
         held = ', '.join(
             f'{count} {what}'
-            for count, what in zip(counts, ('recipe(s)', 'variant(s)', 'import job(s)'), strict=True)
+            for count, what in zip(counts, ('recipe(s)', 'variant(s)', 'import job(s)', 'tag(s)'), strict=True)
             if count
         )
         raise LibraryNotEmptyError(
             f'the library already holds {held}; an export is imported only into an empty library (a fresh install)'
         )
+
+
+def _own_tags(conn: sqlite3.Connection) -> int:
+    """How many tags are not a starter tag exactly as seeded: the cook's own, or a starter tag they changed."""
+    seeded = {entry.id: (entry.name, 'type') for entry in starter_tags.STARTER_TAGS}
+    keys = {entry.key: entry.id for entry in starter_tags.STARTER_TAGS}
+    seeded_links = {(entry.id, keys[parent]) for entry in starter_tags.STARTER_TAGS for parent in entry.parents}
+    changed = {
+        row['id']
+        for row in conn.execute('SELECT id, name, kind FROM tag')
+        if seeded.get(row['id']) != (row['name'], row['kind'])
+    }
+    for child, parents in tags_repo.links(conn).items():
+        if any((child, parent) not in seeded_links for parent in parents):
+            changed.add(child)
+    return len(changed)
 
 
 # ---- reading the file ----
@@ -385,7 +403,7 @@ class _Plan:
         settings.restore_settings(
             conn, kitniyot=doc.settings.kitniyot == 'on', kitchen_region=doc.settings.kitchen_region
         )
-        # The export's tags replace the target's (its starter tags, unused: the library holds no recipe or variant).
+        # The export's tags replace the target's: only starter tags as seeded, unused (`require_empty`).
         conn.execute('DELETE FROM tag')
         recipes.restore_tags(conn, (Tag(t.id, t.name, t.kind) for t in doc.tags))
         tags_repo.restore_links(conn, {t.id: t.parents for t in doc.tags if t.parents})

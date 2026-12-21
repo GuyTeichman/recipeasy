@@ -29,10 +29,11 @@ the server picks, and the rows that referred to it are rewritten to that name.
 - **From a shell:** `uv run recipeasy-export <out.zip>` and `uv run recipeasy-import <in.zip>`, in `backend/`, each
   with `--data-dir` to name a data dir other than the configured one.
 
-An import is a **restore, not a merge**: the target must hold no recipe, variant or import job (409 otherwise,
-before the file is read). A fresh install qualifies, though it holds the seeded catalogue and the starter tags. **The
-export's catalogue, tags and settings replace the target's**, including any ingredient or tag added or edited, and
-any setting changed, before the import.
+An import is a **restore, not a merge**: the target must hold no recipe, variant, import job or tag of its own (409
+otherwise, before the file is read); a starter tag (#272) counts as the cook's once renamed, retyped or relinked. A
+fresh install qualifies, though it holds the seeded catalogue and the starter tags. **The export's catalogue, tags
+and settings replace the target's**, including any ingredient added or edited, and any setting changed, before the
+import.
 Everything is checked before anything is written, and a refused import changes nothing.
 
 ## What is not in it

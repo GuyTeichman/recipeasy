@@ -20,6 +20,9 @@ from recipeasy import db
 from recipeasy.domain import export_format
 from recipeasy.main import create_app
 from recipeasy.services import library_import
+from recipeasy.starter_tags import STARTER_TAGS
+
+STARTER = {tag.key: tag.id for tag in STARTER_TAGS}
 
 
 @pytest.fixture(scope='module')
@@ -106,13 +109,24 @@ def test_a_library_with_a_recipe_is_refused(client, data_dir, export):
     assert message.startswith('the library already holds 1 recipe(s)')
 
 
-def test_a_library_with_only_tags_is_not_refused_and_its_tags_are_replaced(client, data_dir, export):
-    # A fresh install holds the starter tags (#272), so tags alone do not make a library: like the catalogue, the
-    # export's tags replace them.
-    brunch = client.post('/api/tags', json={'name': 'Brunch', 'kind': 'occasion'}).json()
+def test_a_library_with_only_a_tag_is_refused(client, data_dir, export):
+    assert client.post('/api/tags', json={'name': 'Brunch', 'kind': 'occasion'}).status_code == 200
+    assert '1 tag(s)' in refused(client, data_dir, export, 409)
+
+
+def test_a_library_with_a_starter_tag_renamed_or_relinked_is_refused(client, data_dir, export):
+    # The starter tags a fresh install holds (#272) do not count while as seeded; changed, they are the cook's.
+    curds = STARTER['curds']
+    assert client.put(f'/api/tags/{curds}', json={'name': 'Lemon curds', 'kind': 'type'}).status_code == 200
+    assert '1 tag(s)' in refused(client, data_dir, export, 409)
+    body = {'name': 'Curds', 'kind': 'type', 'parents': [STARTER['glazes_syrups']]}
+    assert client.put(f'/api/tags/{curds}', json=body).status_code == 200
+    assert '1 tag(s)' in refused(client, data_dir, export, 409)
+
+
+def test_a_fresh_install_with_its_starter_tags_as_seeded_is_not_refused(client, data_dir, export):
     response = post(client, export)
     assert response.status_code == 201, response.text
-    assert brunch['id'] not in {tag['id'] for tag in client.get('/api/tags').json()}
 
 
 def test_a_library_with_an_import_job_is_refused(client, data_dir, export):
