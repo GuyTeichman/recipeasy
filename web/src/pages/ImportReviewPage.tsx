@@ -50,6 +50,7 @@ import {
   REPLACE_TYPED_QUESTION,
   whereText,
 } from '../import-review/extract';
+import { ImportPhoto } from '../import-review/ImportPhoto';
 import {
   activeMarks,
   confirmedInputs,
@@ -507,6 +508,8 @@ function ImportReview({
       <div className="import-review" inert={busy}>
         <Original job={job} image={image} />
         <div className="import-form">
+          {/* Saved at once, apart from the form: the import keeps it until the recipe is saved. */}
+          <ImportPhoto job={job} title={current.title.trim() || 'This recipe'} />
           <RecipeForm
             initial={initial}
             units={units}

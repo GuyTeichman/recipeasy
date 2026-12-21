@@ -61,7 +61,7 @@ def test_0024_keeps_every_job_of_a_version_23_database_and_gives_none_a_photo(tm
     assert db.migrate(conn)[0] == 24  # later migrations may follow
 
     after = conn.execute('SELECT * FROM import_job ORDER BY id').fetchall()
-    assert [tuple(row)[:-1] for row in after] == before  # every column it had, unchanged
+    assert [tuple(row)[: len(before[0])] for row in after] == before  # every column it had, unchanged
     assert [row['photo'] for row in after] == [None, None]
     assert conn.execute('SELECT draft FROM import_job WHERE id = ?', (in_review,)).fetchone()[0] == DRAFT
 

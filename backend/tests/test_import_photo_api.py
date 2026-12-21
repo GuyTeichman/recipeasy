@@ -69,7 +69,7 @@ def colour_of(content: bytes) -> tuple[int, int, int]:
 
 
 def recipe_body(title='Invented lemon loaf'):
-    return {'title': title, 'lines': [{'text': '200 g flour'}], 'steps': [{'text': 'Mix and bake.'}]}
+    return {'title': title, 'steps': [{'text': 'Mix and bake.'}]}
 
 
 # ---- upload and serve ----
