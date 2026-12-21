@@ -30,6 +30,7 @@ def test_an_empty_document_is_the_empty_draft_with_every_field():
         'region_inferred': False,
         'region_clues': [],
         'tags': [],
+        'extra_yields': [],
         'lines': [],
         'steps': [],
         'confidence': {},

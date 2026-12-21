@@ -1091,3 +1091,99 @@ describe('saving progress (#220)', () => {
     });
   });
 });
+
+describe('extra yields in the review (#259)', () => {
+  // An invented buttercream: "Yield 6 cups, or enough to frost 30 cupcakes, or 18 to 24 cupcakes".
+  function buttercream(): Draft {
+    return {
+      ...scones(),
+      yield_quantity: 6,
+      yield_unit: 'cups',
+      yield_label: null,
+      confidence: {},
+      extra_yields: [
+        {
+          quantity: 30,
+          unit: 'cupcakes',
+          note: 'enough to frost',
+          tin: null,
+          confidence: { quantity: 'medium', unit: 'medium', note: 'medium' },
+          checked: [],
+        },
+        {
+          quantity: null,
+          unit: null,
+          note: '18 to 24 cupcakes',
+          tin: null,
+          confidence: { quantity: 'low', unit: 'low', note: 'low' },
+          checked: [],
+        },
+      ],
+    };
+  }
+
+  it('fills a row for each, a range left for the cook to set, each part marked', () => {
+    const { draft, review } = reviewFromImport(buttercream(), NAMES);
+    const [frost, range] = draft.extraYields!;
+    expect([frost!.quantity, frost!.unit, frost!.note, frost!.tin]).toEqual([
+      '30',
+      'cupcakes',
+      'enough to frost',
+      '',
+    ]);
+    expect([range!.quantity, range!.unit, range!.note]).toEqual(['', '', '18 to 24 cupcakes']);
+    expect(review.marks[`extra_yields.${frost!.key}.quantity`]).toBe('medium');
+    expect(review.marks[`extra_yields.${range!.key}.quantity`]).toBe('low');
+    expect(markLabel(`extra_yields.${range!.key}.quantity`, draft)).toBe(
+      'the amount of other yield 2',
+    );
+  });
+
+  it('refuses to save the range until its amount is set, then sends both', () => {
+    const { draft: initial, review } = reviewFromImport(buttercream(), NAMES);
+    const [frost, range] = initial.extraYields!;
+    const unset = reviewErrors(activeMarks(review.marks, initial, initial, new Set()));
+    expect(unset[`extra_yields.${range!.key}.quantity`]).toBe(NOT_READ_ERROR);
+    expect(validateDraft(initial)[`extra_yields.${range!.key}.quantity`]).toBe(
+      'Enter a number above zero.',
+    );
+
+    const current: RecipeDraft = {
+      ...initial,
+      extraYields: [frost!, { ...range!, quantity: '24', unit: 'cupcakes', note: '' }],
+    };
+    const marks = activeMarks(review.marks, initial, current, new Set());
+    expect(marks[`extra_yields.${range!.key}.quantity`]).toBeUndefined();
+    expect(toRequest(current).extra_yields).toEqual([
+      { quantity: 30, unit: 'cupcakes', note: 'enough to frost', tin: null },
+      { quantity: 24, unit: 'cupcakes', note: null, tin: null },
+    ]);
+  });
+
+  it('saves progress with the range still unset, and what the cook set as checked', () => {
+    const { draft: initial, review } = reviewFromImport(buttercream(), NAMES);
+    const [frost, range] = initial.extraYields!;
+    const current: RecipeDraft = {
+      ...initial,
+      extraYields: [frost!, { ...range!, unit: 'cupcakes' }],
+    };
+    const result = progressDraft(review, initial, current, new Set(), review.suggestions);
+    if (!('draft' in result)) throw new Error(result.problem);
+    expect(result.draft.extra_yields).toEqual([
+      { ...buttercream().extra_yields![0], checked: [] },
+      {
+        quantity: null,
+        unit: 'cupcakes',
+        note: '18 to 24 cupcakes',
+        tin: null,
+        confidence: { quantity: 'low', unit: 'low', note: 'low' },
+        checked: ['unit'],
+      },
+    ]);
+  });
+
+  it('reads a draft stored before extra yields as having none', () => {
+    const { extra_yields: _, ...old } = buttercream();
+    expect(reviewFromImport(old as Draft, NAMES).draft.extraYields).toEqual([]);
+  });
+});

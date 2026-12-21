@@ -6784,6 +6784,15 @@
             "maxItems": 50,
             "title": "Tags"
           },
+          "extra_yields": {
+            "items": {
+              "$ref": "#/components/schemas/DraftExtraYield"
+            },
+            "type": "array",
+            "maxItems": 5,
+            "title": "Extra Yields",
+            "description": "The same batch in other terms, as read (#259); none in a draft stored before them"
+          },
           "lines": {
             "items": {
               "$ref": "#/components/schemas/DraftLine"
@@ -6896,6 +6905,98 @@
         ],
         "title": "DraftCandidate",
         "description": "A catalogue ingredient offered for a line's name that matched none, with how alike the names are."
+      },
+      "DraftExtraYield": {
+        "properties": {
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity",
+            "description": "Unset for a range (\"18 to 24 cupcakes\"), kept in `note`"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "tin": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tin"
+          },
+          "confidence": {
+            "additionalProperties": {
+              "type": "string",
+              "enum": [
+                "high",
+                "medium",
+                "low"
+              ]
+            },
+            "propertyNames": {
+              "enum": [
+                "quantity",
+                "unit",
+                "note",
+                "tin"
+              ]
+            },
+            "type": "object",
+            "title": "Confidence",
+            "description": "A part with no entry is high"
+          },
+          "checked": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "quantity",
+                "unit",
+                "note",
+                "tin"
+              ]
+            },
+            "type": "array",
+            "title": "Checked",
+            "description": "Parts the cook confirmed in the review"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "DraftExtraYield",
+        "description": "An extra yield the import read (#259): the same batch in other terms. A range leaves the quantity unset."
       },
       "DraftLine": {
         "properties": {

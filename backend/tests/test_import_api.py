@@ -883,6 +883,7 @@ def test_a_page_with_recipe_data_gets_its_draft(app, client):
         'region_inferred': True,
         'region_clues': ['grams', '°C'],
         'tags': [],
+        'extra_yields': [],
         'lines': [
             # Matched against the seeded catalogue (#43): "flour" alone is never guessed, only offered.
             no_line_part

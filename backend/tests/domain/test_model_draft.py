@@ -460,7 +460,8 @@ def test_a_yield_line_left_in_the_notes_is_read():
 def test_the_instruction_asks_for_the_yield_and_servings_as_written():
     assert '"yield_text"' in model_draft.USER_INSTRUCTION
     assert '"servings_text"' in model_draft.USER_INSTRUCTION
-    assert model_draft.PROMPT_VERSION == 4
+    assert model_draft.PROMPT_VERSION == 5
+    assert 'or enough for 30 cupcakes' in model_draft.USER_INSTRUCTION  # every yield of the batch (#259)
 
 
 def test_the_instruction_asks_where_the_dish_photo_is_in_pixels_of_what_the_model_sees():

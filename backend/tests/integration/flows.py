@@ -108,6 +108,11 @@ def review_body(draft, lines, **changes):
         'yield_quantity': draft['yield_quantity'],
         'yield_unit': draft['yield_unit'],
         'yield_label': draft['yield_label'],
+        # Each extra yield's row (#259); a range left unset is the cook's to fill in or remove before saving.
+        'extra_yields': [
+            {'quantity': extra['quantity'], 'unit': extra['unit'], 'note': extra['note'], 'tin': extra['tin']}
+            for extra in draft['extra_yields']
+        ],
         'work_time_s': draft['work_time_s'],
         'total_time_s': draft['total_time_s'],
         'complexity': draft['complexity'],
