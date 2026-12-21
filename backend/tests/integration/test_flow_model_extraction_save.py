@@ -126,3 +126,32 @@ def test_two_recipes_on_one_photo_save_as_a_layer_cake_built_on_its_sponge(clien
     assert get(client, '/api/imports') == []
     assert client.delete(f'/api/recipes/{layer["id"]}').status_code == 204
     assert client.get(f'/api/imports/{job["id"]}/original').status_code == 200
+
+
+def test_a_page_titled_with_a_trailing_recipe_is_offered_to_another_imports_line(client, extractor):
+    # Two separate photos: a buttercream card titled "... Recipe", as many pages are, and a cake whose assembly
+    # line names the buttercream without the word.
+    buttercream = CARD | {
+        'title': 'Invented Swiss Buttercream Recipe',
+        'ingredient_groups': [{'label': None, 'lines': ['3 eggs']}],
+        'unsure': [],
+    }
+    cake = CARD | {
+        'title': 'Invented frosted cake',
+        'ingredient_groups': [{'label': 'Assembly', 'lines': ['1 Recipe Invented Swiss Buttercream']}],
+        'unsure': [],
+    }
+    extractor.replies = [ok(recipes(buttercream)), ok(recipes(cake))]
+    buttercream_job = upload_photo(client)
+    post(client, f'/api/imports/{buttercream_job["id"]}/extract', None, status=200)
+    cake_job = upload_photo(client)
+    cake_draft = post(client, f'/api/imports/{cake_job["id"]}/extract', None, status=200)['draft']
+
+    [line] = cake_draft['lines']
+    assert (line['quantity'], line['unit'], line['name']) == (1, 'Recipe', 'Invented Swiss Buttercream')
+    # Offered the other import's draft, never linked by itself.
+    assert line['recipe_offers'] == [{'recipe_id': None, 'import_id': buttercream_job['id']}]
+    assert line['sub_recipe_id'] is None
+    # Opened again from the list, the review still offers it.
+    reopened = get(client, f'/api/imports/{cake_job["id"]}')['draft']
+    assert reopened['lines'][0]['recipe_offers'] == [{'recipe_id': None, 'import_id': buttercream_job['id']}]

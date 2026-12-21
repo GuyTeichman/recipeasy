@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 - The suggested dish photo now comes from PDF pages of text with a photo among it, such as a printed recipe web page (#246). Before, only a page that was one image over the whole page (a scan) gave one, so a batch of printed pages offered none. Recipeasy finds where each image is drawn on the page (read from the file, never rendered) and cuts the photo the model's box lies on, from that photo's own pixels. A box over text, across two images, or over an image drawn turned gives none. A dish photo on a very tall screenshot is no longer dropped as too small: the smallest size is now measured against the image's shorter side. When a box was given but no photo could be cut, the server log says why.
+- An assembly line is now offered a recipe or draft whose title ends in "Recipe" (#248). Many pages title themselves "Swiss Buttercream Recipe", "Simple Ganache (Recipe)" or "Coconut Sponge Cake - Recipes", so a line "1 Recipe Swiss Buttercream" was offered none of them. When offering, a trailing "recipe" or "recipes" is now ignored on both the title and the line, as a leading one already was; exact matches still come first. A name that is only such words ("Recipe", "The Recipe") is offered nothing loosely, and "recipe" inside a name is kept.
 
 ## [0.3.0] - 2026-12-21
 

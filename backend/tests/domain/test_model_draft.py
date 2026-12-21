@@ -599,6 +599,38 @@ def test_a_leading_the_a_recipe_or_batch_left_in_the_name_is_ignored_for_an_offe
     assert _offered('2 ganaches', recipes) == offer
 
 
+def test_a_trailing_recipe_on_the_title_or_the_line_is_ignored_for_an_offer():
+    [icing, ganache, sponge] = _ids(3)
+    recipes = [
+        RecipeName('Fudge Icing Recipe', import_id=icing),
+        RecipeName('Simple Ganache (Recipe)', recipe_id=ganache),
+        RecipeName('Coconut Sponge Cake - Recipes', import_id=sponge),
+    ]
+    # A page titled "... Recipe" is offered for a line naming the dish: the word, bracketed or after a dash, dropped.
+    assert _offered('1 Recipe Fudge Icing', recipes) == [{'recipe_id': None, 'import_id': icing}]
+    assert _offered('1/2 recipe simple ganache', recipes) == [{'recipe_id': ganache, 'import_id': None}]
+    assert _offered('2 Coconut Sponge Cakes', recipes) == [{'recipe_id': None, 'import_id': sponge}]
+    # And the other way round: a line ending in the word offers a title without it.
+    plain = [RecipeName('Swiss Buttercream', recipe_id=icing)]
+    assert _offered('1 the Swiss Buttercream Recipe', plain) == [{'recipe_id': icing, 'import_id': None}]
+    # Both ends at once: "recipe" before and after the name.
+    assert _offered('1 Recipe Fudge Icing Recipe', recipes) == [{'recipe_id': None, 'import_id': icing}]
+
+
+def test_a_title_or_line_that_is_only_filler_words_is_offered_nothing_loosely():
+    [lone, dish] = _ids(2)
+    recipes = [RecipeName('Recipe', recipe_id=lone), RecipeName('Ganache Recipe', recipe_id=dish)]
+    # A line naming only the word is offered neither the title "Recipe" loosely nor a dish titled "... Recipe".
+    assert _offered('1 the recipe', recipes) == []
+    assert _offered('1 a batch of recipes', recipes) == []
+    # A title that is only "Recipe" is offered to no line naming a dish.
+    assert _offered('1 Recipe Ganache', [RecipeName('Recipe', recipe_id=lone)]) == []
+    assert _offered('1 Recipe Ganache', [RecipeName('The Recipe', recipe_id=lone)]) == []
+    # "Recipe" inside a name is kept: only the last word is dropped, and only when something is left before it.
+    assert _offered('1 Recipe Ganache', [RecipeName('Recipe Book Ganache', recipe_id=dish)]) == []
+    assert _offered('1 Recipe Ganache Recipe Book', [RecipeName('Ganache', recipe_id=dish)]) == []
+
+
 def test_tolerant_matching_does_not_offer_a_merely_similar_title():
     [cake, sponge] = _ids(2)
     recipes = [RecipeName('Chocolate cake', recipe_id=cake), RecipeName('Vanilla sponge', recipe_id=sponge)]
