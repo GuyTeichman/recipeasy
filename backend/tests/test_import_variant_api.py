@@ -1,0 +1,490 @@
+"""Making an import's draft a variant (#275): /api/imports/{id}/variant-proposal, save-as-variant and save-with-base.
+
+Every test drives a real app over a really migrated database and builds its state through the API: a typed-text
+import whose draft the cook then saves as reviewed (`PUT /draft`), and a base recipe saved the way the review saves
+one. The recipes are an invented vanilla sponge and its chocolate variant, over the seeded catalogue. Expected values
+are worked out by hand in the comments.
+"""
+
+import io
+import sqlite3
+
+import pytest
+from fastapi.testclient import TestClient
+from images import encode
+from PIL import Image
+
+from recipeasy import db
+from recipeasy.main import create_app
+from recipeasy.services.variant_import import stand_in_id
+
+# Seeded by migrations 0003 and 0004; their names are the catalogue's own.
+FLOUR = '6739b077-67da-449a-8c97-5a0254029b13'  # All-purpose flour
+BUTTER = '0a74503f-86fa-47f7-8a36-a621bb45d106'  # Butter
+OIL = '8fd7c384-8f5c-4aef-939c-f0816e0c8739'  # Sunflower oil
+SUGAR = '62172916-e38a-4e56-a9a8-ed8184544131'  # Granulated sugar
+COCOA = '3658df1c-294a-4954-a574-a00dcc23c717'  # Cocoa powder
+UNKNOWN = '00000000-0000-4000-8000-000000000000'
+
+
+@pytest.fixture
+def data_dir(tmp_path):
+    return tmp_path / 'data'
+
+
+@pytest.fixture
+def client(data_dir):
+    with TestClient(create_app(data_dir=data_dir)) as test_client:
+        yield test_client
+
+
+def answer(response, status=200):
+    assert response.status_code == status, response.text
+    return response.json() if response.content else None
+
+
+def line(text, quantity, unit, ingredient_id, **fields):
+    amount = text.rsplit(' ', 1)[0]
+    found = {'text': text, 'quantity_text': amount, 'quantity': quantity, 'unit': unit, 'ingredient_id': ingredient_id}
+    return found | fields
+
+
+SPONGE_LINES = [
+    line('200 g flour', 200, 'g', FLOUR),
+    line('100 g butter', 100, 'g', BUTTER),
+    line('150 g sugar', 150, 'g', SUGAR),
+]
+SPONGE_STEPS = [
+    {'text': 'Cream the butter and sugar until pale.', 'input_lines': [1, 2]},
+    {'text': 'Fold in the flour and bake for 30 minutes.', 'duration_s': 1800, 'input_lines': [0]},
+]
+# The chocolate sponge: cocoa added first, 50 g more flour (×1.25), oil for the butter.
+CHOCOLATE_LINES = [
+    line('30 g cocoa', 30, 'g', COCOA),
+    line('250 g flour', 250, 'g', FLOUR),
+    line('90 g oil', 90, 'g', OIL),
+    line('150 g sugar', 150, 'g', SUGAR),
+]
+CHOCOLATE_STEPS = [
+    {'text': 'Whisk the oil and sugar until pale.'},
+    {'text': 'Fold in the flour and cocoa and bake for 30 minutes.', 'duration_s': 1800, 'input_lines': [1, 0]},
+]
+
+
+def new_import(client, draft: dict) -> dict:
+    """A typed-text import whose draft the cook has saved as reviewed."""
+    job = answer(client.post('/api/imports/text', json={'text': 'Invented cake\n\n100 g flour\n\nMix and bake.'}), 201)
+    return answer(client.put(f'/api/imports/{job["id"]}/draft', json=draft))
+
+
+def sponge_draft(**changes) -> dict:
+    return {'title': 'Invented vanilla sponge', 'lines': SPONGE_LINES, 'steps': SPONGE_STEPS} | changes
+
+
+def chocolate_draft(**changes) -> dict:
+    return {'title': 'Invented chocolate sponge', 'lines': CHOCOLATE_LINES, 'steps': CHOCOLATE_STEPS} | changes
+
+
+@pytest.fixture
+def sponge(client):
+    """The vanilla sponge, saved as a recipe the way the review saves it."""
+    body = {
+        'title': 'Invented vanilla sponge',
+        'lines': [
+            {'quantity_text': '200 g', 'unit': 'g', 'ingredient_id': FLOUR},
+            {'quantity_text': '100 g', 'unit': 'g', 'ingredient_id': BUTTER},
+            {'quantity_text': '150 g', 'unit': 'g', 'ingredient_id': SUGAR},
+        ],
+        'steps': [
+            {'text': 'Cream the butter and sugar until pale.', 'input_lines': [1, 2]},
+            {'text': 'Fold in the flour and bake for 30 minutes.', 'duration_s': 1800, 'input_lines': [0]},
+        ],
+    }
+    return answer(client.post('/api/recipes', json=body), 201)
+
+
+def propose(client, job_id, body, status=200):
+    return answer(client.post(f'/api/imports/{job_id}/variant-proposal', json=body), status)
+
+
+def jpeg(color='red') -> bytes:
+    return encode(Image.new('RGB', (64, 48), color), 'JPEG')
+
+
+def colour_of(content: bytes) -> tuple[int, int, int]:
+    with Image.open(io.BytesIO(content)) as image:
+        return image.convert('RGB').getpixel((5, 5))
+
+
+def job_row(data_dir, job_id):
+    conn = db.connect(data_dir / db.DATABASE_FILENAME)
+    conn.row_factory = sqlite3.Row
+    try:
+        return conn.execute('SELECT status, recipe_id, draft, photo FROM import_job WHERE id = ?', (job_id,)).fetchone()
+    finally:
+        conn.close()
+
+
+# ---- proposing ----
+
+
+def test_a_proposal_against_a_saved_recipe_pairs_its_lines_and_writes_nothing(client, sponge):
+    job = new_import(client, chocolate_draft())
+    flour, butter, sugar = (line['id'] for line in sponge['lines'])
+    cream, bake = (step['id'] for step in sponge['steps'])
+
+    proposal = propose(client, job['id'], {'base_recipe_id': sponge['id']})
+
+    assert proposal['base'] == {
+        'kind': 'recipe',
+        'recipe_id': sponge['id'],
+        'title': 'Invented vanilla sponge',
+        'import_id': None,
+        'import_updated_at': None,
+    }
+    assert proposal['draft_holds'] == 'whole_recipe'
+    assert proposal['name'] == 'Invented chocolate sponge'
+    assert (proposal['complete'], proposal['problems'], proposal['not_expressed']) == (True, [], [])
+    cocoa = proposal['operations'][0]['line']['id']
+    # Cocoa first; flour ×1.25; the oil swapped in where the butter was (a guess: neither the ingredient
+    # nor its category is the butter's, only its place); the cream step's text changed in place, its inputs kept;
+    # the bake step's text and inputs changed.
+    assert proposal['operations'] == [
+        {
+            'op': 'add_line',
+            'after_line_id': None,
+            'line': {'id': cocoa, 'quantity_text': '30 g', 'quantity': 30, 'unit': 'g', 'ingredient_id': COCOA},
+        },
+        {'op': 'rescale_line', 'line_id': flour, 'factor': 1.25},
+        {
+            'op': 'replace_line',
+            'line_id': butter,
+            'line': {'quantity_text': '90 g', 'quantity': 90, 'unit': 'g', 'ingredient_id': OIL},
+        },
+        {
+            'op': 'replace_step',
+            'step_id': cream,
+            'step': {'text': 'Whisk the oil and sugar until pale.', 'input_line_ids': [butter, sugar]},
+        },
+        {
+            'op': 'replace_step',
+            'step_id': bake,
+            'step': {
+                'text': 'Fold in the flour and cocoa and bake for 30 minutes.',
+                'duration_s': 1800,
+                'input_line_ids': [flour, cocoa],
+            },
+        },
+    ]
+    assert [(p['base_line_id'], p['draft_line'], p['change'], p['certain'], p['basis']) for p in proposal['lines']] == [
+        (None, 0, 'add', True, None),
+        (flour, 1, 'rescale', True, 'ingredient'),
+        (butter, 2, 'swap', False, 'place'),
+        (sugar, 3, 'same', True, 'ingredient'),
+    ]
+    # Nothing was written: the import is still in review, and the sponge has no variants.
+    assert answer(client.get(f'/api/imports/{job["id"]}'))['status'] == 'review'
+    assert answer(client.get(f'/api/recipes/{sponge["id"]}/variants')) == []
+
+
+def test_a_proposal_reports_an_unmatched_line_and_is_not_complete(client, sponge):
+    caster = {'text': '150 g caster sugar', 'quantity_text': '150 g', 'quantity': 150, 'unit': 'g'}
+    lines = [*CHOCOLATE_LINES[:3], caster | {'name': 'caster sugar', 'confidence': {'ingredient': 'low'}}]
+    job = new_import(client, chocolate_draft(lines=lines, steps=[]))
+
+    proposal = propose(client, job['id'], {'base_recipe_id': sponge['id']})
+
+    assert proposal['complete'] is False
+    assert [(p['part'], p['index'], p['reason']) for p in proposal['problems']] == [('line', 3, 'no_ingredient')]
+    assert all(p['draft_line'] != 3 for p in proposal['lines'])
+
+
+@pytest.mark.parametrize(
+    ('body', 'status'),
+    [
+        ({}, 422),  # no base given, and the draft names none
+        ({'base_recipe_id': UNKNOWN}, 422),
+        ({'base_import_id': UNKNOWN}, 422),
+        ({'base_recipe_id': UNKNOWN, 'base_import_id': UNKNOWN}, 422),
+        ({'draft_holds': 'some'}, 422),
+    ],
+)
+def test_a_proposal_needs_one_base_that_exists(client, body, status):
+    job = new_import(client, chocolate_draft())
+    propose(client, job['id'], body, status)
+
+
+def test_a_proposal_for_an_unknown_or_saved_import_is_refused(client, sponge):
+    propose(client, UNKNOWN, {'base_recipe_id': sponge['id']}, 404)
+    job = new_import(client, chocolate_draft())
+    answer(
+        client.post(
+            f'/api/imports/{job["id"]}/save-as-variant',
+            json={'base_recipe_id': sponge['id'], 'name': 'Invented chocolate sponge', 'operations': []},
+        ),
+        201,
+    )
+    propose(client, job['id'], {'base_recipe_id': sponge['id']}, 409)
+
+
+def test_an_import_cannot_be_its_own_base(client):
+    job = new_import(client, chocolate_draft())
+    propose(client, job['id'], {'base_import_id': job['id']}, 422)
+
+
+def test_a_proposal_against_a_base_still_in_review_uses_its_stand_in_ids(client):
+    base = new_import(client, sponge_draft())
+    job = new_import(client, chocolate_draft())
+
+    proposal = propose(client, job['id'], {'base_import_id': base['id']})
+
+    assert proposal['base'] == {
+        'kind': 'import',
+        'recipe_id': stand_in_id(base['id'], 'recipe', 0),
+        'title': 'Invented vanilla sponge',
+        'import_id': base['id'],
+        'import_updated_at': base['updated_at'],
+    }
+    # The stand-in's flour is the base draft's line 0, under the id it keeps when saved with its variant.
+    assert proposal['operations'][1] == {
+        'op': 'rescale_line',
+        'line_id': stand_in_id(base['id'], 'line', 0),
+        'factor': 1.25,
+    }
+
+
+def test_a_draft_a_model_read_as_a_variant_defaults_to_its_base_and_to_changes_only(client, sponge, data_dir):
+    # The base import, saved as the sponge: a sibling's `variant_of_import` names it. Its draft lists only the
+    # changes (more flour, cocoa), so nothing it leaves out is removed.
+    base = new_import(client, sponge_draft())
+    saved = answer(client.post(f'/api/imports/{base["id"]}/save', json={
+        'title': 'Invented vanilla sponge',
+        'lines': [{'quantity_text': '200 g', 'unit': 'g', 'ingredient_id': FLOUR}],
+    }), 201)  # fmt: skip
+    job = new_import(
+        client,
+        chocolate_draft(lines=[CHOCOLATE_LINES[1], CHOCOLATE_LINES[0]], steps=[], variant_of_import=base['id']),
+    )
+
+    proposal = propose(client, job['id'], {})
+
+    assert proposal['base']['kind'] == 'recipe' and proposal['base']['recipe_id'] == saved['id']
+    assert proposal['draft_holds'] == 'changes_only'
+    [flour] = saved['lines']
+    assert [op['op'] for op in proposal['operations']] == ['rescale_line', 'add_line']
+    assert proposal['operations'][0] == {'op': 'rescale_line', 'line_id': flour['id'], 'factor': 1.25}
+
+
+def test_a_variant_of_a_base_still_in_review_defaults_to_its_stand_in(client):
+    base = new_import(client, sponge_draft())
+    job = new_import(client, chocolate_draft(variant_of_import=base['id']))
+
+    proposal = propose(client, job['id'], {'draft_holds': 'whole_recipe'})
+
+    assert proposal['base']['kind'] == 'import' and proposal['base']['import_id'] == base['id']
+    assert proposal['draft_holds'] == 'whole_recipe'
+
+
+# ---- saving as a variant of a saved recipe ----
+
+
+def test_save_as_variant_saves_the_cooks_operations_and_marks_the_import_saved(client, sponge, data_dir):
+    job = new_import(client, chocolate_draft())
+    answer(client.put(f'/api/imports/{job["id"]}/photo', files={'file': ('p.jpg', jpeg('blue'), 'image/jpeg')}))
+    proposal = propose(client, job['id'], {'base_recipe_id': sponge['id']})
+
+    variant = answer(
+        client.post(
+            f'/api/imports/{job["id"]}/save-as-variant',
+            json={
+                'base_recipe_id': sponge['id'],
+                'name': 'Invented chocolate sponge',
+                'operations': proposal['operations'],
+            },
+        ),
+        201,
+    )
+
+    assert (variant['name'], variant['status'], variant['base_recipe_id']) == (
+        'Invented chocolate sponge',
+        'ok',
+        sponge['id'],
+    )
+    assert variant['operations'] == proposal['operations']
+    # The import is saved, linked to the base (the recipe it was saved under), its draft and photo cleared.
+    row = job_row(data_dir, job['id'])
+    assert (row['status'], row['recipe_id'], row['draft'], row['photo']) == ('saved', sponge['id'], None, None)
+    # The review photo became the variant's own.
+    assert variant['photo_url'] is not None
+    assert colour_of(answer_bytes(client.get(variant['photo_url']))) == pytest.approx((0, 0, 254), abs=3)
+    # Resolved, the variant is the draft: 250 g flour, 30 g cocoa, 90 g oil, 150 g sugar.
+    view = answer(
+        client.get(f'/api/recipes/{sponge["id"]}/variants/{variant["id"]}/view', params={'units': 'as_entered'})
+    )
+    assert [(line['name'], line['text']) for line in view['lines']] == [
+        ('Cocoa powder', '30 g'),
+        ('All-purpose flour', '250 g'),
+        ('Sunflower oil', '90 g'),
+        ('Granulated sugar', '150 g'),
+    ]
+
+
+def answer_bytes(response):
+    assert response.status_code == 200, response.text
+    return response.content
+
+
+def test_save_as_variant_refuses_a_broken_operation_and_leaves_the_import_in_review(client, sponge, data_dir):
+    job = new_import(client, chocolate_draft())
+    body = {
+        'base_recipe_id': sponge['id'],
+        'name': 'Invented chocolate sponge',
+        'operations': [{'op': 'remove_line', 'line_id': UNKNOWN}],  # the base has no such line
+    }
+
+    error = answer(client.post(f'/api/imports/{job["id"]}/save-as-variant', json=body), 422)
+
+    assert error['detail'][0]['loc'][-3:] == ['operations', 0, 'line_id']
+    assert job_row(data_dir, job['id'])['status'] == 'review'
+    assert answer(client.get(f'/api/recipes/{sponge["id"]}/variants')) == []
+
+
+def test_save_as_variant_refuses_a_taken_name_an_unknown_base_and_a_second_save(client, sponge):
+    first, second = new_import(client, chocolate_draft()), new_import(client, chocolate_draft())
+    body = {'base_recipe_id': sponge['id'], 'name': 'Invented chocolate sponge', 'operations': []}
+    answer(client.post(f'/api/imports/{first["id"]}/save-as-variant', json=body), 201)
+
+    answer(client.post(f'/api/imports/{second["id"]}/save-as-variant', json=body), 409)  # the name is taken
+    answer(client.post(f'/api/imports/{first["id"]}/save-as-variant', json=body | {'name': 'Other'}), 409)  # saved
+    unknown = body | {'base_recipe_id': UNKNOWN, 'name': 'Other'}
+    answer(client.post(f'/api/imports/{second["id"]}/save-as-variant', json=unknown), 404)
+    answer(client.post(f'/api/imports/{UNKNOWN}/save-as-variant', json=body | {'name': 'Other'}), 404)
+
+
+# ---- saving with its base ----
+
+
+def test_save_with_base_saves_both_and_the_variant_resolves_to_the_draft(client, data_dir):
+    base = new_import(client, sponge_draft())
+    job = new_import(client, chocolate_draft())
+
+    saved = answer(client.post(f'/api/imports/{job["id"]}/save-with-base', json={'base_import_id': base['id']}), 201)
+
+    recipe, variant = saved['recipe'], saved['variant']
+    # Each is described in full, as reading it back describes it.
+    assert recipe == answer(client.get(f'/api/recipes/{recipe["id"]}'))
+    assert variant == answer(client.get(f'/api/recipes/{recipe["id"]}/variants/{variant["id"]}'))
+    assert recipe['id'] == stand_in_id(base['id'], 'recipe', 0)
+    assert recipe['title'] == 'Invented vanilla sponge'
+    assert [line['id'] for line in recipe['lines']] == [stand_in_id(base['id'], 'line', i) for i in range(3)]
+    assert (variant['name'], variant['status'], variant['base_recipe_id']) == (
+        'Invented chocolate sponge',
+        'ok',
+        recipe['id'],
+    )
+    # Both imports are saved, each linked to the base recipe.
+    assert job_row(data_dir, base['id'])['recipe_id'] == recipe['id']
+    assert job_row(data_dir, job['id'])['recipe_id'] == recipe['id']
+    view = answer(
+        client.get(f'/api/recipes/{recipe["id"]}/variants/{variant["id"]}/view', params={'units': 'as_entered'})
+    )
+    assert [(line['name'], line['text']) for line in view['lines']] == [
+        ('Cocoa powder', '30 g'),
+        ('All-purpose flour', '250 g'),
+        ('Sunflower oil', '90 g'),
+        ('Granulated sugar', '150 g'),
+    ]
+    assert [step['text'] for step in view['steps']] == [
+        'Whisk the oil and sugar until pale.',
+        'Fold in the flour and cocoa and bake for 30 minutes.',
+    ]
+
+
+def test_save_with_base_takes_the_cooks_operations_proposed_against_the_stand_in(client):
+    base = new_import(client, sponge_draft())
+    job = new_import(client, chocolate_draft())
+    proposal = propose(client, job['id'], {'base_import_id': base['id']})
+    # The cook keeps only the flour's rescale.
+    body = {
+        'base_import_id': base['id'],
+        'name': 'Invented floury sponge',
+        'operations': [op for op in proposal['operations'] if op['op'] == 'rescale_line'],
+        'base_updated_at': proposal['base']['import_updated_at'],
+    }
+
+    saved = answer(client.post(f'/api/imports/{job["id"]}/save-with-base', json=body), 201)
+
+    assert saved['variant']['operations'] == [
+        {'op': 'rescale_line', 'line_id': stand_in_id(base['id'], 'line', 0), 'factor': 1.25}
+    ]
+    assert saved['variant']['name'] == 'Invented floury sponge'
+
+
+def test_save_with_base_refuses_operations_against_a_base_draft_changed_since(client, data_dir):
+    base = new_import(client, sponge_draft())
+    job = new_import(client, chocolate_draft())
+    proposal = propose(client, job['id'], {'base_import_id': base['id']})
+    # The cook moves the base's butter first: line 0 is no longer the flour.
+    answer(client.put(f'/api/imports/{base["id"]}/draft', json=sponge_draft(lines=SPONGE_LINES[::-1], steps=[])))
+    body = {
+        'base_import_id': base['id'],
+        'operations': proposal['operations'],
+        'base_updated_at': proposal['base']['import_updated_at'],
+    }
+
+    answer(client.post(f'/api/imports/{job["id"]}/save-with-base', json=body), 409)
+    del body['base_updated_at']
+    answer(client.post(f'/api/imports/{job["id"]}/save-with-base', json=body), 422)
+
+    assert job_row(data_dir, base['id'])['status'] == job_row(data_dir, job['id'])['status'] == 'review'
+
+
+def test_save_with_base_saves_neither_when_the_variant_fails(client, data_dir):
+    base = new_import(client, sponge_draft())
+    job = new_import(client, chocolate_draft())
+    body = {
+        'base_import_id': base['id'],
+        'operations': [{'op': 'remove_line', 'line_id': UNKNOWN}],
+        'base_updated_at': base['updated_at'],
+    }
+
+    answer(client.post(f'/api/imports/{job["id"]}/save-with-base', json=body), 422)
+
+    assert job_row(data_dir, base['id'])['status'] == job_row(data_dir, job['id'])['status'] == 'review'
+    assert answer(client.get('/api/recipes')) == []
+
+
+def test_save_with_base_saves_neither_when_the_base_cannot_be_saved(client, data_dir):
+    # The base draft's butter names no ingredient: a recipe cannot hold it, so nothing is saved.
+    lines = [SPONGE_LINES[0], {'text': '100 g butter', 'quantity_text': '100 g', 'quantity': 100, 'unit': 'g'}]
+    base = new_import(client, sponge_draft(lines=lines, steps=[]))
+    job = new_import(client, chocolate_draft())
+
+    error = answer(client.post(f'/api/imports/{job["id"]}/save-with-base', json={'base_import_id': base['id']}), 422)
+
+    assert error['detail'][0]['loc'][-3:] == ['base_import', 'lines', 1]
+    assert job_row(data_dir, base['id'])['status'] == job_row(data_dir, job['id'])['status'] == 'review'
+    assert answer(client.get('/api/recipes')) == []
+
+
+def test_save_with_base_refuses_a_proposal_with_problems_unless_the_cook_sends_operations(client, data_dir):
+    base = new_import(client, sponge_draft())
+    lines = [
+        *CHOCOLATE_LINES[:3],
+        {'text': '150 g caster sugar', 'quantity_text': '150 g', 'quantity': 150, 'unit': 'g'},
+    ]
+    job = new_import(client, chocolate_draft(lines=lines, steps=[]))
+
+    error = answer(client.post(f'/api/imports/{job["id"]}/save-with-base', json={'base_import_id': base['id']}), 422)
+
+    assert error['detail'][0]['loc'][-3:] == ['proposal', 'lines', 3]
+    assert job_row(data_dir, base['id'])['status'] == 'review'
+
+
+def test_save_with_base_refuses_a_saved_base_or_itself(client, sponge):
+    base = new_import(client, sponge_draft())
+    job = new_import(client, chocolate_draft())
+    answer(client.post(f'/api/imports/{job["id"]}/save-with-base', json={'base_import_id': job['id']}), 422)
+    answer(client.post(f'/api/imports/{job["id"]}/save-with-base', json={'base_import_id': UNKNOWN}), 422)
+    answer(client.post(f'/api/imports/{base["id"]}/save', json={'title': 'Invented vanilla sponge'}), 201)
+    answer(client.post(f'/api/imports/{job["id"]}/save-with-base', json={'base_import_id': base['id']}), 409)

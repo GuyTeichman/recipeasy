@@ -1618,6 +1618,52 @@ export interface LineOut {
 }
 
 /**
+ * 'same' (no operation), 'rescale', 'replace' (unit, note, size or optional flag), 'swap' (another ingredient in the base line's place: its steps keep using it), 'add', 'remove', or 'kept' (a base line the draft does not list: a changes-only draft, or a line of its name the draft could not read)
+ */
+export type LinePairingOutChange = (typeof LinePairingOutChange)[keyof typeof LinePairingOutChange];
+
+export const LinePairingOutChange = {
+  same: 'same',
+  rescale: 'rescale',
+  replace: 'replace',
+  swap: 'swap',
+  add: 'add',
+  remove: 'remove',
+  kept: 'kept',
+} as const;
+
+/**
+ * Why they were paired: the same 'ingredient' (in its group, or 'ingredient_other_group'), the same 'place' between paired lines, the same top 'category', or both; 'name': kept by the name of a draft line that could not be read
+ */
+export type LinePairingOutBasis =
+  (typeof LinePairingOutBasis)[keyof typeof LinePairingOutBasis] | null;
+
+export const LinePairingOutBasis = {
+  ingredient: 'ingredient',
+  ingredient_other_group: 'ingredient_other_group',
+  place: 'place',
+  category: 'category',
+  place_and_category: 'place_and_category',
+  name: 'name',
+} as const;
+
+/**
+ * How a base line and a draft line were matched, and what the proposal does with them.
+ */
+export interface LinePairingOut {
+  /** The base's line; null for a line the draft adds */
+  base_line_id: string | null;
+  /** Its index in the draft's `lines`; null for a base line alone */
+  draft_line: number | null;
+  /** 'same' (no operation), 'rescale', 'replace' (unit, note, size or optional flag), 'swap' (another ingredient in the base line's place: its steps keep using it), 'add', 'remove', or 'kept' (a base line the draft does not list: a changes-only draft, or a line of its name the draft could not read) */
+  change: LinePairingOutChange;
+  /** False for a guess the cook should check */
+  certain: boolean;
+  /** Why they were paired: the same 'ingredient' (in its group, or 'ingredient_other_group'), the same 'place' between paired lines, the same top 'category', or both; 'name': kept by the name of a draft line that could not be read */
+  basis: LinePairingOutBasis;
+}
+
+/**
  * An ingredient line in a full replacement (PUT): every field is required except `id` and `quantity`.
  */
 export interface LineReplace {
@@ -1882,6 +1928,67 @@ export interface PortionTextIn {
    * @maxLength 200
    */
   text: string;
+}
+
+/**
+ * Why part of a draft is not in the proposal: what the cook must fix before it can be.
+ */
+export type ProblemReason = (typeof ProblemReason)[keyof typeof ProblemReason];
+
+export const ProblemReason = {
+  unparsed: 'unparsed',
+  no_ingredient: 'no_ingredient',
+  unsure: 'unsure',
+  amount: 'amount',
+  no_text: 'no_text',
+  portion: 'portion',
+  no_name: 'no_name',
+  new_tag: 'new_tag',
+  meta: 'meta',
+  does_not_apply: 'does_not_apply',
+} as const;
+
+export type ProposalBaseOutKind = (typeof ProposalBaseOutKind)[keyof typeof ProposalBaseOutKind];
+
+export const ProposalBaseOutKind = {
+  recipe: 'recipe',
+  import: 'import',
+} as const;
+
+/**
+ * What the proposal was made against.
+ */
+export interface ProposalBaseOut {
+  kind: ProposalBaseOutKind;
+  /** The base recipe's id; for an import, the id its recipe will have if saved with `save-with-base` */
+  recipe_id: string;
+  title: string;
+  /** The base import, when the base is still in review */
+  import_id: string | null;
+  /** The base import's draft as compared: `save-with-base` with operations sends it back */
+  import_updated_at: string | null;
+}
+
+export type ProposalProblemOutPart =
+  (typeof ProposalProblemOutPart)[keyof typeof ProposalProblemOutPart];
+
+export const ProposalProblemOutPart = {
+  line: 'line',
+  step: 'step',
+  recipe: 'recipe',
+  tag: 'tag',
+} as const;
+
+/**
+ * Part of the draft the proposal leaves out, for the cook to fix (never guessed).
+ */
+export interface ProposalProblemOut {
+  part: ProposalProblemOutPart;
+  /** The line's or step's index in the draft */
+  index: number | null;
+  reason: ProblemReason;
+  message: string;
+  field: string | null;
 }
 
 export type QuantityCheckInRegion =
@@ -2660,6 +2767,134 @@ export interface RevisionChangedOut {
 }
 
 /**
+ * Make a sub-recipe line use one of that sub-recipe's variants, or the sub-recipe itself when null.
+ */
+export interface SwitchSubVariant {
+  op: 'switch_sub_variant';
+  /** @pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ */
+  line_id: string;
+  variant_id: string | null;
+}
+
+/**
+ * Override the given metadata fields; one given as null clears it. Fields left out keep the base's value.
+ *
+ * Servings are set as a pair: `servings_low` and `servings_high` both given (high null for one
+ * number, both null to clear), so a variant's range is never half its own and half its base's.
+ * No photo: a variant's own photo is a column of its row, outside the patch (#176, ADR-0003).
+ */
+export interface SetMeta {
+  op: 'set_meta';
+  work_time_s?: number | null;
+  total_time_s?: number | null;
+  complexity?: number | null;
+  servings_low?: number | null;
+  servings_high?: number | null;
+  measured_weight_g?: number | null;
+}
+
+/**
+ * The variant to save: its base recipe, name and operations (the proposal's, possibly edited).
+ */
+export interface SaveAsVariantIn {
+  /** A lowercase uuid */
+  base_recipe_id: string;
+  /** Unique among the base's variants, compared by name key */
+  name: string;
+  /** The patch, applied in order: each operation targets a line, step or tag of the base by its id. Lines and steps an operation adds carry a new lowercase uuid the client mints. A step body's portion may be sent as typed text ({"text": "½ cup"}): it is read against the line as the operations before it leave it, and stored as {kind, value, unit} */
+  operations: (
+    | ReplaceLine
+    | AddLine
+    | RemoveLine
+    | RescaleLine
+    | SwitchSubVariant
+    | ReplaceStepIn
+    | AddStepIn
+    | RemoveStep
+    | AddTag
+    | RemoveTag
+    | SetMeta
+  )[];
+}
+
+/**
+ * Save a base import as a recipe and this import as its variant.
+ */
+export interface SaveWithBaseIn {
+  /** A lowercase uuid */
+  base_import_id: string;
+  /** The variant's name; default: the draft's title */
+  name?: string | null;
+  /** The patch, as proposed against the base import (its stand-in ids); default: the proposal made now, refused if it has problems */
+  operations?:
+    | (
+        | ReplaceLine
+        | AddLine
+        | RemoveLine
+        | RescaleLine
+        | SwitchSubVariant
+        | ReplaceStepIn
+        | AddStepIn
+        | RemoveStep
+        | AddTag
+        | RemoveTag
+        | SetMeta
+      )[]
+    | null;
+  /** With `operations`: the proposal's `base.import_updated_at`; a base draft changed since is a 409 */
+  base_updated_at?: string | null;
+}
+
+/**
+ * 'needs_review' while an operation is stale (its target gone since a base edit; derived diet and allergen tags are then hidden), 'ok' otherwise. Kept current by every save of the variant, its base or an ingredient it reads
+ */
+export type VariantOutStatus = (typeof VariantOutStatus)[keyof typeof VariantOutStatus];
+
+export const VariantOutStatus = {
+  ok: 'ok',
+  needs_review: 'needs_review',
+} as const;
+
+/**
+ * A stored variant: a named patch on its base recipe.
+ */
+export interface VariantOut {
+  /** A lowercase uuid */
+  id: string;
+  /** A lowercase uuid */
+  base_recipe_id: string;
+  name: string;
+  /** 'needs_review' while an operation is stale (its target gone since a base edit; derived diet and allergen tags are then hidden), 'ok' otherwise. Kept current by every save of the variant, its base or an ingredient it reads */
+  status: VariantOutStatus;
+  /** As stored: only the fields each operation was given */
+  operations: (
+    | ReplaceLine
+    | AddLine
+    | RemoveLine
+    | RescaleLine
+    | SwitchSubVariant
+    | ReplaceStep
+    | AddStep
+    | RemoveStep
+    | AddTag
+    | RemoveTag
+    | SetMeta
+  )[];
+  /** Where to GET the variant's own photo, null when it has none (its view then shows the base's); the query changes with each upload, so a cached copy is never shown for a new photo */
+  photo_url: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/**
+ * The base recipe and its new variant.
+ */
+export interface SavedWithBaseOut {
+  recipe: RecipeOut;
+  variant: VariantOut;
+}
+
+/**
  * A recipe scaled by a factor, with each of its sub-recipes scaled in turn.
  */
 export interface ScaledRecipeOut {
@@ -2734,23 +2969,6 @@ export interface SessionOut {
   user: UserOut | null;
   /** Send it as X-CSRF-Token on every write; null when signed out */
   csrf_token: string | null;
-}
-
-/**
- * Override the given metadata fields; one given as null clears it. Fields left out keep the base's value.
- *
- * Servings are set as a pair: `servings_low` and `servings_high` both given (high null for one
- * number, both null to clear), so a variant's range is never half its own and half its base's.
- * No photo: a variant's own photo is a column of its row, outside the patch (#176, ADR-0003).
- */
-export interface SetMeta {
-  op: 'set_meta';
-  work_time_s?: number | null;
-  total_time_s?: number | null;
-  complexity?: number | null;
-  servings_low?: number | null;
-  servings_high?: number | null;
-  measured_weight_g?: number | null;
 }
 
 export type ShoppingPartViewItemSize =
@@ -2844,16 +3062,6 @@ export interface SignInIn {
 }
 
 /**
- * Make a sub-recipe line use one of that sub-recipe's variants, or the sub-recipe itself when null.
- */
-export interface SwitchSubVariant {
-  op: 'switch_sub_variant';
-  /** @pattern ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ */
-  line_id: string;
-  variant_id: string | null;
-}
-
-/**
  * Why an operation was not applied.
  */
 export type StaleReason = (typeof StaleReason)[keyof typeof StaleReason];
@@ -2889,6 +3097,43 @@ export interface StaleOperationOut {
   /** The id it concerns: the one it could not find, or the line it could not rescale */
   missing_id: string;
   reason: StaleReason;
+}
+
+export type StepPairingOutChange = (typeof StepPairingOutChange)[keyof typeof StepPairingOutChange];
+
+export const StepPairingOutChange = {
+  same: 'same',
+  rescale: 'rescale',
+  replace: 'replace',
+  swap: 'swap',
+  add: 'add',
+  remove: 'remove',
+  kept: 'kept',
+} as const;
+
+/**
+ * 'text': the same text; 'similar_text'; 'place': similar, in place
+ */
+export type StepPairingOutBasis =
+  (typeof StepPairingOutBasis)[keyof typeof StepPairingOutBasis] | null;
+
+export const StepPairingOutBasis = {
+  text: 'text',
+  similar_text: 'similar_text',
+  place: 'place',
+} as const;
+
+/**
+ * How a base step and a draft step were matched, and what the proposal does with them.
+ */
+export interface StepPairingOut {
+  base_step_id: string | null;
+  /** Its index in the draft's `steps` */
+  draft_step: number | null;
+  change: StepPairingOutChange;
+  certain: boolean;
+  /** 'text': the same text; 'similar_text'; 'place': similar, in place */
+  basis: StepPairingOutBasis;
 }
 
 /**
@@ -3112,27 +3357,55 @@ export interface VariantIn {
 }
 
 /**
- * 'needs_review' while an operation is stale (its target gone since a base edit; derived diet and allergen tags are then hidden), 'ok' otherwise. Kept current by every save of the variant, its base or an ingredient it reads
+ * A variant's own photo after an upload; this shape also serves a variant whose patch cannot be read.
  */
-export type VariantOutStatus = (typeof VariantOutStatus)[keyof typeof VariantOutStatus];
+export interface VariantPhotoOut {
+  /** A lowercase uuid */
+  id: string;
+  /** Where to GET the variant's own photo, null when it has none (its view then shows the base's); the query changes with each upload, so a cached copy is never shown for a new photo */
+  photo_url: string;
+}
 
-export const VariantOutStatus = {
-  ok: 'ok',
-  needs_review: 'needs_review',
+/**
+ * 'whole_recipe': what the draft lacks is removed; 'changes_only': it is kept. Default: 'changes_only' for a draft a model read as a variant (`variant_of_import`), which holds only the changes
+ */
+export type VariantProposalInDraftHolds =
+  (typeof VariantProposalInDraftHolds)[keyof typeof VariantProposalInDraftHolds] | null;
+
+export const VariantProposalInDraftHolds = {
+  whole_recipe: 'whole_recipe',
+  changes_only: 'changes_only',
 } as const;
 
 /**
- * A stored variant: a named patch on its base recipe.
+ * What to compare the import's draft with: a saved recipe, or another import still in review.
  */
-export interface VariantOut {
-  /** A lowercase uuid */
-  id: string;
-  /** A lowercase uuid */
-  base_recipe_id: string;
-  name: string;
-  /** 'needs_review' while an operation is stale (its target gone since a base edit; derived diet and allergen tags are then hidden), 'ok' otherwise. Kept current by every save of the variant, its base or an ingredient it reads */
-  status: VariantOutStatus;
-  /** As stored: only the fields each operation was given */
+export interface VariantProposalIn {
+  /** A saved recipe to be the base */
+  base_recipe_id?: string | null;
+  /** Another import in review to be the base, read as the recipe its draft would save ('a stand-in') */
+  base_import_id?: string | null;
+  /** 'whole_recipe': what the draft lacks is removed; 'changes_only': it is kept. Default: 'changes_only' for a draft a model read as a variant (`variant_of_import`), which holds only the changes */
+  draft_holds?: VariantProposalInDraftHolds;
+}
+
+export type VariantProposalOutDraftHolds =
+  (typeof VariantProposalOutDraftHolds)[keyof typeof VariantProposalOutDraftHolds];
+
+export const VariantProposalOutDraftHolds = {
+  whole_recipe: 'whole_recipe',
+  changes_only: 'changes_only',
+} as const;
+
+/**
+ * A proposed variant: its name and patch, how the draft was paired with the base, and what is left out.
+ */
+export interface VariantProposalOut {
+  base: ProposalBaseOut;
+  draft_holds: VariantProposalOutDraftHolds;
+  /** The draft's title, the variant's name by default */
+  name: string | null;
+  /** The proposed patch, as `POST /api/recipes/{id}/variants` takes it */
   operations: (
     | ReplaceLine
     | AddLine
@@ -3146,20 +3419,14 @@ export interface VariantOut {
     | RemoveTag
     | SetMeta
   )[];
-  /** Where to GET the variant's own photo, null when it has none (its view then shows the base's); the query changes with each upload, so a cached copy is never shown for a new photo */
-  photo_url: string | null;
-  created_at: string;
-  updated_at: string;
-}
-
-/**
- * A variant's own photo after an upload; this shape also serves a variant whose patch cannot be read.
- */
-export interface VariantPhotoOut {
-  /** A lowercase uuid */
-  id: string;
-  /** Where to GET the variant's own photo, null when it has none (its view then shows the base's); the query changes with each upload, so a cached copy is never shown for a new photo */
-  photo_url: string;
+  lines: LinePairingOut[];
+  steps: StepPairingOut[];
+  /** What the draft cannot express yet (an unmatched ingredient, an unread amount, a new tag), left out of the operations */
+  problems: ProposalProblemOut[];
+  /** What the draft changes that no patch operation can, kept from the base: 'yield', 'extra_yields', 'tin_size', 'description', 'notes', 'line_order', 'step_order' */
+  not_expressed: string[];
+  /** True when there are no problems: the operations say all the draft does */
+  complete: boolean;
 }
 
 /**

@@ -1,0 +1,122 @@
+"""A PDF holding a base and its variant → two drafts → propose the variant → save both → resolve and search (#275).
+
+The model is `model_fakes.FakeExtractor` at the provider interface, answering in the shape `model_draft.OUTPUT_SCHEMA`
+asks for. As a real model is told to, it transcribes the variant as its changes only: the lines and steps it adds or
+replaces. The cook picks each line's ingredient in the review and saves progress; the variant is then proposed
+against its base, still in review, and both are saved in one step. Nothing is sent anywhere; every recipe is invented.
+"""
+
+import pytest
+from flows import FLOUR, get, post, put, search, texts
+from model_fakes import CARD, FakeExtractor, ok, recipes
+
+BUTTER = '0a74503f-86fa-47f7-8a36-a621bb45d106'  # Butter, seeded
+SUGAR = '62172916-e38a-4e56-a9a8-ed8184544131'  # Granulated sugar, seeded
+COCOA = '3658df1c-294a-4954-a574-a00dcc23c717'  # Cocoa powder, seeded
+PDF = b'%PDF-1.7\n% an invented card holding a sponge and its chocolate variant\n'
+
+SPONGE = CARD | {
+    'title': 'Invented vanilla sponge',
+    'servings_text': None,
+    'work_time_min': None,
+    'total_time_min': None,
+    'ingredient_groups': [{'label': None, 'lines': ['200 g flour', '100 g butter', '150 g sugar']}],
+    'steps': ['Cream the butter and sugar until pale.', 'Fold in the flour and bake for 30 minutes.'],
+    'unsure': [],
+}
+CHOCOLATE = SPONGE | {
+    'kind': 'variant',
+    'variant_of': 0,
+    'title': 'Invented chocolate sponge',
+    'ingredient_groups': [{'label': None, 'lines': ['250 g flour', '30 g cocoa powder']}],
+    'steps': ['Sift the cocoa with the flour before folding it in.'],
+    'changes': ['Use 250 g flour and add 30 g cocoa powder.'],
+}
+
+
+@pytest.fixture
+def extractor(app):
+    fake = FakeExtractor()
+    app.state.extractor = fake
+    return fake
+
+
+def reviewed(draft: dict, ingredients: list[str]) -> dict:
+    """The draft as the cook saves progress after picking each line's ingredient (a pick is checked)."""
+    lines = [
+        line | {'ingredient_id': ingredient, 'checked': sorted({*line['checked'], 'ingredient'})}
+        for line, ingredient in zip(draft['lines'], ingredients, strict=True)
+    ]
+    return draft | {'lines': [{k: v for k, v in line.items() if k != 'amount_in_brackets'} for line in lines]}
+
+
+def test_a_variant_read_beside_its_base_saves_as_a_variant_and_both_are_found(client, extractor):
+    extractor.replies = [ok(recipes(SPONGE, CHOCOLATE))]
+    response = client.post('/api/imports/file', files={'file': ('card.pdf', PDF, 'application/pdf')})
+    assert response.status_code == 201, response.text
+    base_job = response.json()
+    base_draft = post(client, f'/api/imports/{base_job["id"]}/extract', None, status=200)['draft']
+    [variant_item] = [item for item in get(client, '/api/imports') if item['id'] != base_job['id']]
+    variant_draft = get(client, f'/api/imports/{variant_item["id"]}')['draft']
+    # The model read the second recipe as a variant of the first, and only its changes.
+    assert variant_draft['variant_of_import'] == base_job['id']
+    assert [line['text'] for line in variant_draft['lines']] == ['250 g flour', '30 g cocoa powder']
+
+    # The cook picks each line's ingredient and saves progress on both.
+    base_job = put(client, f'/api/imports/{base_job["id"]}/draft', reviewed(base_draft, [FLOUR, BUTTER, SUGAR]))
+    put(client, f'/api/imports/{variant_item["id"]}/draft', reviewed(variant_draft, [FLOUR, COCOA]))
+
+    # No base given: the draft's own (its import, still in review), its changes only.
+    proposal = post(client, f'/api/imports/{variant_item["id"]}/variant-proposal', {}, status=200)
+    assert proposal['base']['kind'] == 'import' and proposal['base']['import_id'] == base_job['id']
+    assert proposal['draft_holds'] == 'changes_only'
+    assert (proposal['complete'], proposal['name']) == (True, 'Invented chocolate sponge')
+    # 250 / 200 = 1.25 more flour; the cocoa after the flour; the new step last (no draft step before it: a guess).
+    assert [op['op'] for op in proposal['operations']] == ['rescale_line', 'add_line', 'add_step']
+    assert proposal['operations'][0]['factor'] == 1.25
+    assert [(p['change'], p['certain']) for p in proposal['lines']] == [
+        ('rescale', True),
+        ('add', True),
+        ('kept', True),  # the butter and sugar the draft does not list
+        ('kept', True),
+    ]
+    assert [(p['change'], p['certain']) for p in proposal['steps']] == [('add', False), ('kept', True), ('kept', True)]
+
+    saved = post(
+        client,
+        f'/api/imports/{variant_item["id"]}/save-with-base',
+        {
+            'base_import_id': base_job['id'],
+            'operations': proposal['operations'],
+            'base_updated_at': proposal['base']['import_updated_at'],
+        },
+    )
+    recipe, variant = saved['recipe'], saved['variant']
+    assert recipe['id'] == proposal['base']['recipe_id']
+    assert (variant['name'], variant['status']) == ('Invented chocolate sponge', 'ok')
+    assert get(client, '/api/imports') == []  # both saved
+
+    # The variant resolves to the base with its changes: 250 g flour, 30 g cocoa, then the base's butter and sugar.
+    view = get(client, f'/api/recipes/{recipe["id"]}/variants/{variant["id"]}/view', units='as_entered')
+    assert texts(view) == [
+        ('All-purpose flour', '250 g'),
+        ('Cocoa powder', '30 g'),
+        ('Butter', '100 g'),
+        ('Granulated sugar', '150 g'),
+    ]
+    assert [step['text'] for step in view['steps']] == [
+        'Cream the butter and sugar until pale.',
+        'Fold in the flour and bake for 30 minutes.',
+        'Sift the cocoa with the flour before folding it in.',
+    ]
+    # The base is unchanged.
+    assert texts(get(client, f'/api/recipes/{recipe["id"]}/view', units='as_entered')) == [
+        ('All-purpose flour', '200 g'),
+        ('Butter', '100 g'),
+        ('Granulated sugar', '150 g'),
+    ]
+    # Search finds both, and only the variant has cocoa.
+    assert sorted(search(client, 'sponge'), key=str) == sorted(
+        [('Invented vanilla sponge', None), ('Invented vanilla sponge', 'Invented chocolate sponge')], key=str
+    )
+    assert search(client, 'cocoa') == [('Invented vanilla sponge', 'Invented chocolate sponge')]

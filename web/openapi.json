@@ -5476,6 +5476,225 @@
         }
       }
     },
+    "/api/imports/{job_id}/variant-proposal": {
+      "post": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Propose Import Variant",
+        "description": "Propose the patch that makes this import's draft a variant of a base; nothing is written.\n\nWith no base given, the draft's `variant_of_import` is (its recipe once saved). 409 if the import is saved or has\nno draft; 422 when there is no base to compare with.",
+        "operationId": "propose_import_variant",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VariantProposalIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VariantProposalOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Name taken, entity in use, a cycle, or a stored row this version cannot read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/imports/{job_id}/save-as-variant": {
+      "post": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Save Import As Variant",
+        "description": "Save the import as a variant of a saved recipe, and mark it saved; its review photo becomes the variant's.\n\nEvery variant rule applies, as for `POST /api/recipes/{id}/variants`: 422 at an operation whose target the base\ndoes not have, 409 if the name is taken or the import is saved already; nothing is written then. The import\nrecords the base as the recipe it was saved as.",
+        "operationId": "save_import_as_variant",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveAsVariantIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VariantOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Name taken, entity in use, a cycle, or a stored row this version cannot read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/imports/{job_id}/save-with-base": {
+      "post": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Save Import With Base",
+        "description": "Save a base import as a recipe and this import as its variant, in one transaction: if either fails, neither is.\n\nThe base is saved from its draft as stored, every recipe rule applying (422 under `base_import`); the variant\nfrom `operations`, or the proposal made now. 409 if either import is saved already, or the base draft changed\nsince `base_updated_at`.",
+        "operationId": "save_import_with_base",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveWithBaseIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedWithBaseOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Name taken, entity in use, a cycle, or a stored row this version cannot read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/model-usage": {
       "get": {
         "tags": [
@@ -9309,6 +9528,84 @@
         "title": "LineOut",
         "description": "A stored ingredient line; `normalised_quantity` is computed on save, null when it can't be converted."
       },
+      "LinePairingOut": {
+        "properties": {
+          "base_line_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "A lowercase uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Line Id",
+            "description": "The base's line; null for a line the draft adds"
+          },
+          "draft_line": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Draft Line",
+            "description": "Its index in the draft's `lines`; null for a base line alone"
+          },
+          "change": {
+            "type": "string",
+            "enum": [
+              "same",
+              "rescale",
+              "replace",
+              "swap",
+              "add",
+              "remove",
+              "kept"
+            ],
+            "title": "Change",
+            "description": "'same' (no operation), 'rescale', 'replace' (unit, note, size or optional flag), 'swap' (another ingredient in the base line's place: its steps keep using it), 'add', 'remove', or 'kept' (a base line the draft does not list: a changes-only draft, or a line of its name the draft could not read)"
+          },
+          "certain": {
+            "type": "boolean",
+            "title": "Certain",
+            "description": "False for a guess the cook should check"
+          },
+          "basis": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "ingredient",
+                  "ingredient_other_group",
+                  "place",
+                  "category",
+                  "place_and_category",
+                  "name"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Basis",
+            "description": "Why they were paired: the same 'ingredient' (in its group, or 'ingredient_other_group'), the same 'place' between paired lines, the same top 'category', or both; 'name': kept by the name of a draft line that could not be read"
+          }
+        },
+        "type": "object",
+        "required": [
+          "base_line_id",
+          "draft_line",
+          "change",
+          "certain",
+          "basis"
+        ],
+        "title": "LinePairingOut",
+        "description": "How a base line and a draft line were matched, and what the proposal does with them."
+      },
       "LineReplace": {
         "properties": {
           "group_label": {
@@ -10434,6 +10731,133 @@
         ],
         "title": "PortionView",
         "description": "How much of an input a step uses, ready to show: \"½ of the jam (≈ 300 g)\", \"120 ml of the milk\"."
+      },
+      "ProblemReason": {
+        "type": "string",
+        "enum": [
+          "unparsed",
+          "no_ingredient",
+          "unsure",
+          "amount",
+          "no_text",
+          "portion",
+          "no_name",
+          "new_tag",
+          "meta",
+          "does_not_apply"
+        ],
+        "title": "ProblemReason",
+        "description": "Why part of a draft is not in the proposal: what the cook must fix before it can be."
+      },
+      "ProposalBaseOut": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "recipe",
+              "import"
+            ],
+            "title": "Kind"
+          },
+          "recipe_id": {
+            "type": "string",
+            "title": "Recipe Id",
+            "description": "The base recipe's id; for an import, the id its recipe will have if saved with `save-with-base`"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "import_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "A lowercase uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Import Id",
+            "description": "The base import, when the base is still in review"
+          },
+          "import_updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Import Updated At",
+            "description": "The base import's draft as compared: `save-with-base` with operations sends it back"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "recipe_id",
+          "title",
+          "import_id",
+          "import_updated_at"
+        ],
+        "title": "ProposalBaseOut",
+        "description": "What the proposal was made against."
+      },
+      "ProposalProblemOut": {
+        "properties": {
+          "part": {
+            "type": "string",
+            "enum": [
+              "line",
+              "step",
+              "recipe",
+              "tag"
+            ],
+            "title": "Part"
+          },
+          "index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Index",
+            "description": "The line's or step's index in the draft"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/ProblemReason"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Field"
+          }
+        },
+        "type": "object",
+        "required": [
+          "part",
+          "index",
+          "reason",
+          "message",
+          "field"
+        ],
+        "title": "ProposalProblemOut",
+        "description": "Part of the draft the proposal leaves out, for the cook to fix (never guessed)."
       },
       "QuantityCheckIn": {
         "properties": {
@@ -12605,6 +13029,209 @@
         "title": "RevisionChangedOut",
         "description": "A 409 for a write that expected a revision the recipe no longer has: the recipe as it is now."
       },
+      "SaveAsVariantIn": {
+        "properties": {
+          "base_recipe_id": {
+            "type": "string",
+            "title": "Base Recipe Id",
+            "description": "A lowercase uuid"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "Unique among the base's variants, compared by name key"
+          },
+          "operations": {
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/ReplaceLine"
+                },
+                {
+                  "$ref": "#/components/schemas/AddLine"
+                },
+                {
+                  "$ref": "#/components/schemas/RemoveLine"
+                },
+                {
+                  "$ref": "#/components/schemas/RescaleLine"
+                },
+                {
+                  "$ref": "#/components/schemas/SwitchSubVariant"
+                },
+                {
+                  "$ref": "#/components/schemas/ReplaceStepIn"
+                },
+                {
+                  "$ref": "#/components/schemas/AddStepIn"
+                },
+                {
+                  "$ref": "#/components/schemas/RemoveStep"
+                },
+                {
+                  "$ref": "#/components/schemas/AddTag"
+                },
+                {
+                  "$ref": "#/components/schemas/RemoveTag"
+                },
+                {
+                  "$ref": "#/components/schemas/SetMeta"
+                }
+              ],
+              "discriminator": {
+                "propertyName": "op",
+                "mapping": {
+                  "add_line": "#/components/schemas/AddLine",
+                  "add_step": "#/components/schemas/AddStepIn",
+                  "add_tag": "#/components/schemas/AddTag",
+                  "remove_line": "#/components/schemas/RemoveLine",
+                  "remove_step": "#/components/schemas/RemoveStep",
+                  "remove_tag": "#/components/schemas/RemoveTag",
+                  "replace_line": "#/components/schemas/ReplaceLine",
+                  "replace_step": "#/components/schemas/ReplaceStepIn",
+                  "rescale_line": "#/components/schemas/RescaleLine",
+                  "set_meta": "#/components/schemas/SetMeta",
+                  "switch_sub_variant": "#/components/schemas/SwitchSubVariant"
+                }
+              }
+            },
+            "type": "array",
+            "title": "Operations",
+            "description": "The patch, applied in order: each operation targets a line, step or tag of the base by its id. Lines and steps an operation adds carry a new lowercase uuid the client mints. A step body's portion may be sent as typed text ({\"text\": \"½ cup\"}): it is read against the line as the operations before it leave it, and stored as {kind, value, unit}"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "base_recipe_id",
+          "name",
+          "operations"
+        ],
+        "title": "SaveAsVariantIn",
+        "description": "The variant to save: its base recipe, name and operations (the proposal's, possibly edited)."
+      },
+      "SaveWithBaseIn": {
+        "properties": {
+          "base_import_id": {
+            "type": "string",
+            "title": "Base Import Id",
+            "description": "A lowercase uuid"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name",
+            "description": "The variant's name; default: the draft's title"
+          },
+          "operations": {
+            "anyOf": [
+              {
+                "items": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ReplaceLine"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AddLine"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RemoveLine"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RescaleLine"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SwitchSubVariant"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ReplaceStepIn"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AddStepIn"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RemoveStep"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AddTag"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RemoveTag"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SetMeta"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "op",
+                    "mapping": {
+                      "add_line": "#/components/schemas/AddLine",
+                      "add_step": "#/components/schemas/AddStepIn",
+                      "add_tag": "#/components/schemas/AddTag",
+                      "remove_line": "#/components/schemas/RemoveLine",
+                      "remove_step": "#/components/schemas/RemoveStep",
+                      "remove_tag": "#/components/schemas/RemoveTag",
+                      "replace_line": "#/components/schemas/ReplaceLine",
+                      "replace_step": "#/components/schemas/ReplaceStepIn",
+                      "rescale_line": "#/components/schemas/RescaleLine",
+                      "set_meta": "#/components/schemas/SetMeta",
+                      "switch_sub_variant": "#/components/schemas/SwitchSubVariant"
+                    }
+                  }
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operations",
+            "description": "The patch, as proposed against the base import (its stand-in ids); default: the proposal made now, refused if it has problems"
+          },
+          "base_updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Updated At",
+            "description": "With `operations`: the proposal's `base.import_updated_at`; a base draft changed since is a 409"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "base_import_id"
+        ],
+        "title": "SaveWithBaseIn",
+        "description": "Save a base import as a recipe and this import as its variant."
+      },
+      "SavedWithBaseOut": {
+        "properties": {
+          "recipe": {
+            "$ref": "#/components/schemas/RecipeOut"
+          },
+          "variant": {
+            "$ref": "#/components/schemas/VariantOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "recipe",
+          "variant"
+        ],
+        "title": "SavedWithBaseOut",
+        "description": "The base recipe and its new variant."
+      },
       "ScaledRecipeOut": {
         "properties": {
           "line_id": {
@@ -14144,6 +14771,78 @@
         "title": "StepOut",
         "description": "A stored method step; its inputs are line and step ids."
       },
+      "StepPairingOut": {
+        "properties": {
+          "base_step_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "A lowercase uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Step Id"
+          },
+          "draft_step": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Draft Step",
+            "description": "Its index in the draft's `steps`"
+          },
+          "change": {
+            "type": "string",
+            "enum": [
+              "same",
+              "rescale",
+              "replace",
+              "swap",
+              "add",
+              "remove",
+              "kept"
+            ],
+            "title": "Change"
+          },
+          "certain": {
+            "type": "boolean",
+            "title": "Certain"
+          },
+          "basis": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "text",
+                  "similar_text",
+                  "place"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Basis",
+            "description": "'text': the same text; 'similar_text'; 'place': similar, in place"
+          }
+        },
+        "type": "object",
+        "required": [
+          "base_step_id",
+          "draft_step",
+          "change",
+          "certain",
+          "basis"
+        ],
+        "title": "StepPairingOut",
+        "description": "How a base step and a draft step were matched, and what the proposal does with them."
+      },
       "StepPhotoOut": {
         "properties": {
           "id": {
@@ -15385,6 +16084,190 @@
         ],
         "title": "VariantPhotoOut",
         "description": "A variant's own photo after an upload; this shape also serves a variant whose patch cannot be read."
+      },
+      "VariantProposalIn": {
+        "properties": {
+          "base_recipe_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "A lowercase uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Recipe Id",
+            "description": "A saved recipe to be the base"
+          },
+          "base_import_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "A lowercase uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Import Id",
+            "description": "Another import in review to be the base, read as the recipe its draft would save ('a stand-in')"
+          },
+          "draft_holds": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "whole_recipe",
+                  "changes_only"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Draft Holds",
+            "description": "'whole_recipe': what the draft lacks is removed; 'changes_only': it is kept. Default: 'changes_only' for a draft a model read as a variant (`variant_of_import`), which holds only the changes"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "VariantProposalIn",
+        "description": "What to compare the import's draft with: a saved recipe, or another import still in review."
+      },
+      "VariantProposalOut": {
+        "properties": {
+          "base": {
+            "$ref": "#/components/schemas/ProposalBaseOut"
+          },
+          "draft_holds": {
+            "type": "string",
+            "enum": [
+              "whole_recipe",
+              "changes_only"
+            ],
+            "title": "Draft Holds"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name",
+            "description": "The draft's title, the variant's name by default"
+          },
+          "operations": {
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/ReplaceLine"
+                },
+                {
+                  "$ref": "#/components/schemas/AddLine"
+                },
+                {
+                  "$ref": "#/components/schemas/RemoveLine"
+                },
+                {
+                  "$ref": "#/components/schemas/RescaleLine"
+                },
+                {
+                  "$ref": "#/components/schemas/SwitchSubVariant"
+                },
+                {
+                  "$ref": "#/components/schemas/ReplaceStep"
+                },
+                {
+                  "$ref": "#/components/schemas/AddStep"
+                },
+                {
+                  "$ref": "#/components/schemas/RemoveStep"
+                },
+                {
+                  "$ref": "#/components/schemas/AddTag"
+                },
+                {
+                  "$ref": "#/components/schemas/RemoveTag"
+                },
+                {
+                  "$ref": "#/components/schemas/SetMeta"
+                }
+              ],
+              "discriminator": {
+                "propertyName": "op",
+                "mapping": {
+                  "add_line": "#/components/schemas/AddLine",
+                  "add_step": "#/components/schemas/AddStep",
+                  "add_tag": "#/components/schemas/AddTag",
+                  "remove_line": "#/components/schemas/RemoveLine",
+                  "remove_step": "#/components/schemas/RemoveStep",
+                  "remove_tag": "#/components/schemas/RemoveTag",
+                  "replace_line": "#/components/schemas/ReplaceLine",
+                  "replace_step": "#/components/schemas/ReplaceStep",
+                  "rescale_line": "#/components/schemas/RescaleLine",
+                  "set_meta": "#/components/schemas/SetMeta",
+                  "switch_sub_variant": "#/components/schemas/SwitchSubVariant"
+                }
+              }
+            },
+            "type": "array",
+            "title": "Operations",
+            "description": "The proposed patch, as `POST /api/recipes/{id}/variants` takes it"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/LinePairingOut"
+            },
+            "type": "array",
+            "title": "Lines"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/StepPairingOut"
+            },
+            "type": "array",
+            "title": "Steps"
+          },
+          "problems": {
+            "items": {
+              "$ref": "#/components/schemas/ProposalProblemOut"
+            },
+            "type": "array",
+            "title": "Problems",
+            "description": "What the draft cannot express yet (an unmatched ingredient, an unread amount, a new tag), left out of the operations"
+          },
+          "not_expressed": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Not Expressed",
+            "description": "What the draft changes that no patch operation can, kept from the base: 'yield', 'extra_yields', 'tin_size', 'description', 'notes', 'line_order', 'step_order'"
+          },
+          "complete": {
+            "type": "boolean",
+            "title": "Complete",
+            "description": "True when there are no problems: the operations say all the draft does"
+          }
+        },
+        "type": "object",
+        "required": [
+          "base",
+          "draft_holds",
+          "name",
+          "operations",
+          "lines",
+          "steps",
+          "problems",
+          "not_expressed",
+          "complete"
+        ],
+        "title": "VariantProposalOut",
+        "description": "A proposed variant: its name and patch, how the draft was paired with the base, and what is left out."
       },
       "VariantRef": {
         "properties": {
