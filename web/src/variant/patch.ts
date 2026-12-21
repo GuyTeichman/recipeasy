@@ -421,6 +421,15 @@ export function diffToOperations(input: DiffInput): Diff {
     const stored = previousFor(id);
     const baseStep = baseSteps.get(id);
     if (baseStep !== undefined) {
+      // A restored line or step was never in the form, so no step there names it: an edited base step
+      // takes it back as the base has it (input and portion), or its replacement would drop it.
+      const back = (ids: readonly string[], have: readonly string[]) =>
+        ids.filter((input) => restore.has(input) && !have.includes(input));
+      fields.input_line_ids.push(...back(baseStep.input_line_ids, fields.input_line_ids));
+      fields.input_step_ids.push(...back(baseStep.input_step_ids, fields.input_step_ids));
+      for (const [input, text] of Object.entries(baseStep.portions)) {
+        if (restore.has(input) && !(input in fields.portions)) fields.portions[input] = text;
+      }
       // Untouched, a base step keeps what it was: a rescale may have moved its portion's amount from
       // the base's text, which it moves again itself, so comparing with the base would pin it.
       if (untouched) stored.forEach((op) => add(op, origin));

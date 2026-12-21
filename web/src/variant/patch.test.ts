@@ -1695,3 +1695,44 @@ describe('base lines and steps the form never showed (#281)', () => {
     );
   });
 });
+
+describe('restoring a removed line under an edited step (review of #281)', () => {
+  it('keeps the restored line as an input, with its portion, of a base step the cook edits', () => {
+    const base = shortbread();
+    const grown: RecipeOut = {
+      ...base,
+      lines: [...base.lines, line('l-salt', 'salt', { quantity_text: '2 g', quantity: 2 })],
+      steps: [
+        ...base.steps,
+        step('s-dust', 'Dust with the salt.', {
+          input_line_ids: ['l-salt'],
+          input_step_ids: ['s-bake'],
+          portions: { 'l-salt': { kind: 'fraction', value: 0.5, text: 'half' } as never },
+        }),
+      ],
+    };
+    const previous: Operation[] = [{ op: 'remove_line', line_id: 'l-salt' }];
+    // The variant resolved: no salt line, and the dusting step without it.
+    const full = draftFromRecipe(grown, titles);
+    const opened = removeLine(full, 'l-salt');
+    const draft = editStep(opened, 's-dust', { text: 'Dust with the salt, lightly.' });
+    const result = diff(draft, {
+      base: grown,
+      initial: opened,
+      previous,
+      restore: new Set(['l-salt']),
+    });
+    expect(result.operations).toEqual([
+      {
+        op: 'replace_step',
+        step_id: 's-dust',
+        step: {
+          text: 'Dust with the salt, lightly.',
+          input_line_ids: ['l-salt'],
+          input_step_ids: ['s-bake'],
+          portions: { 'l-salt': { text: 'half' } },
+        },
+      },
+    ]);
+  });
+});

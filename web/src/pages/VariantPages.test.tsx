@@ -1470,8 +1470,12 @@ describe('a variant edited after its base was (#281)', () => {
 
   /** A server whose base can be edited between requests, as the cook's other tab would. */
   function server(operations: VariantOut['operations'], start: RecipeOut) {
-    const state = { base: start };
-    const variant = (): VariantOut => ({ ...vegan(), name: 'coconut', operations });
+    const state = { base: start, operations };
+    const variant = (): VariantOut => ({
+      ...vegan(),
+      name: 'coconut',
+      operations: state.operations,
+    });
     const removed = new Set(
       operations.flatMap((op) =>
         op.op === 'remove_line' ? [op.line_id] : op.op === 'remove_step' ? [op.step_id] : [],
@@ -1546,6 +1550,26 @@ describe('a variant edited after its base was (#281)', () => {
     // Compared with the base it was opened on, the patch is unchanged; the server applies it to the
     // base as it is now, so the new line and step are inherited.
     expect(putBody(calls)).toEqual({ name: 'coconut', operations: swap });
+  });
+
+  it('refuses to save over a patch saved elsewhere after the editor opened', async () => {
+    const { state, calls } = server(swap, shortbread());
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    renderApp('/recipes/r1/variants/v-vegan/edit', queryClient);
+    expect(await screen.findByLabelText('Variant name')).toHaveValue('coconut');
+
+    // Another tab halves the flour and saves; this page's queries refetch.
+    state.operations = [...swap, { op: 'rescale_line', line_id: 'flour', factor: 0.5 }];
+    await act(() => queryClient.invalidateQueries());
+    await waitFor(() =>
+      expect(calls.filter((c) => c.path === '/api/recipes/r1/variants/v-vegan')).toHaveLength(2),
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save variant' }));
+    expect(
+      await screen.findByText(/changed somewhere else after you opened it/),
+    ).toBeInTheDocument();
+    expect(calls.some((c) => c.method === 'PUT')).toBe(false);
   });
 
   it('lists the base lines and steps the variant removes, and restores one when asked', async () => {

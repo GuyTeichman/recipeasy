@@ -310,6 +310,13 @@ function VariantEditor({
       throw saveError('give the variant a name, above the form');
     }
     setNameError(null);
+    // The patch is worked out from the one the editor opened on; saving over one stored since (in
+    // another tab) would silently undo it.
+    if (variant && JSON.stringify(variant.operations) !== JSON.stringify(previous)) {
+      throw saveError(
+        'this variant was changed somewhere else after you opened it. Reload the page to edit it as it is now',
+      );
+    }
 
     // Refused saves are refused before anything is stored, a tag included.
     const { ids, missing } = tagsNeedingIds(draft.tags, knownTags);
