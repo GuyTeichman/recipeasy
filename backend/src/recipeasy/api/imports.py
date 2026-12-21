@@ -40,6 +40,7 @@ from recipeasy.domain.errors import InvalidFieldError, NotFoundError
 from recipeasy.domain.extractor import DocumentRefusedError, ExtractionFailedError
 from recipeasy.domain.html_text import page_text
 from recipeasy.domain.ranges import QuantityTextError, quantity_from_text
+from recipeasy.domain.recipe import MAX_EXTRA_YIELDS
 from recipeasy.repositories import imports as imports_repo
 from recipeasy.repositories.imports import ImportJob
 from recipeasy.services import import_capture, model_budget, model_extraction
@@ -85,6 +86,7 @@ SourceKind = Literal['url', 'file', 'text']
 Level = Literal['high', 'medium', 'low']
 LinePart = Literal['quantity', 'unit', 'item_size', 'name', 'prep_note', 'optional', 'ingredient']
 StepPart = Literal['text', 'duration_s', 'temperature', 'temperature_unit']
+ExtraYieldPart = Literal['quantity', 'unit', 'note', 'tin']
 RecipePart = Literal[
     'title', 'description', 'yield_quantity', 'yield_unit', 'yield_label', 'servings_low', 'servings_high',
     'work_time_s', 'total_time_s', 'complexity', 'tin_size', 'source', 'notes', 'region',
@@ -272,6 +274,19 @@ class DraftStep(BaseModel):
     )
 
 
+class DraftExtraYield(BaseModel):
+    """An extra yield the import read (#259): the same batch in other terms. A range leaves the quantity unset."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    quantity: _Number = Field(default=None, description='Unset for a range ("18 to 24 cupcakes"), kept in `note`')
+    unit: _Name = None
+    note: _Name = None
+    tin: _Name = None
+    confidence: dict[ExtraYieldPart, Level] = Field(default_factory=dict, description='A part with no entry is high')
+    checked: list[ExtraYieldPart] = Field(default_factory=list, description='Parts the cook confirmed in the review')
+
+
 class DraftTag(BaseModel):
     """A manual tag a draft proposes."""
 
@@ -320,6 +335,11 @@ class Draft(BaseModel):
         default_factory=list, max_length=draft_schema.MAX_CLUES, description='What the region was inferred from'
     )
     tags: list[DraftTag] = Field(default_factory=list, max_length=draft_schema.MAX_TAGS)
+    extra_yields: list[DraftExtraYield] = Field(
+        default_factory=list,
+        max_length=MAX_EXTRA_YIELDS,
+        description='The same batch in other terms, as read (#259); none in a draft stored before them',
+    )
     lines: list[DraftLine] = Field(default_factory=list, max_length=draft_schema.MAX_LINES)
     steps: list[DraftStep] = Field(default_factory=list, max_length=draft_schema.MAX_STEPS)
     confidence: dict[RecipePart, Level] = Field(default_factory=dict, description='A field with no entry is high')

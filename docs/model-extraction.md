@@ -6,7 +6,10 @@ review like any other. Every field the model filled is at most *medium* confiden
 it was unsure. Tags and diet or allergen claims never come from the model.
 
 The model copies a stated yield as written. Our rules read it ("Yield 1 Qt (3 1/2 cups) enough to fill an 8" cake"
-is 1 Qt; "Makes two 8" layers" is 2 `8" layers`), and any text that reading leaves out goes into the notes. An
+is 1 Qt; "Makes two 8" layers" is 2 `8" layers`), and any text that reading leaves out goes into the notes. Each
+"or" after it is an extra yield, the same batch in other terms: "Yield 6 cups, or enough for 30 cupcakes" is 6 cups,
+and 30 cupcakes noted "enough for" (#259). A range ("or 18 to 24 cupcakes") is never made a number: its text waits in
+that extra yield's note, at low confidence, for you to set. An
 assembly line ("1 Recipe Chocolate Cake", "½ batch Ganache") is a portion of the recipe it names. The draft offers
 that recipe, existing or found in the same document, as a sub-recipe for you to link; it is never linked for you.
 

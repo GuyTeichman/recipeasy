@@ -725,6 +725,31 @@ export interface DraftTag {
   kind: DraftTagKind;
 }
 
+export type DraftExtraYieldCheckedItem =
+  (typeof DraftExtraYieldCheckedItem)[keyof typeof DraftExtraYieldCheckedItem];
+
+export const DraftExtraYieldCheckedItem = {
+  quantity: 'quantity',
+  unit: 'unit',
+  note: 'note',
+  tin: 'tin',
+} as const;
+
+/**
+ * An extra yield the import read (#259): the same batch in other terms. A range leaves the quantity unset.
+ */
+export interface DraftExtraYield {
+  /** Unset for a range ("18 to 24 cupcakes"), kept in `note` */
+  quantity?: number | null;
+  unit?: string | null;
+  note?: string | null;
+  tin?: string | null;
+  /** A part with no entry is high */
+  confidence?: Partial<Record<'quantity' | 'unit' | 'note' | 'tin', 'high' | 'medium' | 'low'>>;
+  /** Parts the cook confirmed in the review */
+  checked?: DraftExtraYieldCheckedItem[];
+}
+
 /**
  * `unparsed`: kept only as its text, to fix by hand
  */
@@ -994,6 +1019,11 @@ export interface Draft {
   region_clues?: string[];
   /** @maxItems 50 */
   tags?: DraftTag[];
+  /**
+   * The same batch in other terms, as read (#259); none in a draft stored before them
+   * @maxItems 5
+   */
+  extra_yields?: DraftExtraYield[];
   /** @maxItems 500 */
   lines?: DraftLine[];
   /** @maxItems 200 */

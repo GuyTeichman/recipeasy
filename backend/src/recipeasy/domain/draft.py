@@ -25,6 +25,7 @@ from typing import Any, get_args
 
 from recipeasy.domain.catalogue import ItemSize, RegionKey
 from recipeasy.domain.ingredient_parser import MAX_LINE_LENGTH, Confidence, ParseStatus
+from recipeasy.domain.recipe import MAX_EXTRA_YIELDS
 
 DRAFT_VERSION = 1
 MAX_LINES = 500
@@ -51,6 +52,8 @@ MAX_OFFERS = 5
 # A variant's differences from its base, as the source writes them (#45).
 MAX_CHANGES = 100
 STEP_PARTS = ('text', 'duration_s', 'temperature', 'temperature_unit')
+# The parts of an extra yield (#259): the same batch in other terms, as the import read it.
+EXTRA_YIELD_PARTS = ('quantity', 'unit', 'note', 'tin')
 # A step's suggested inputs (#46): at most this many a step, each naming at most this many lines to pick from.
 MAX_SUGGESTIONS = 100
 MAX_CHOICES = 5
@@ -359,6 +362,19 @@ _TAG = _object(
     }
 )
 
+# An extra yield the import read (#259): each part may be unset, as a range ("18 to 24 cupcakes") leaves its quantity
+# for the cook, its text kept in the note. Checked as the recipe's own extra yields only when the recipe is saved.
+_EXTRA_YIELD = _object(
+    {
+        'quantity': _Field(_number()),
+        'unit': _Field(_NAME),
+        'note': _Field(_NAME),
+        'tin': _Field(_NAME),
+        'confidence': _Field(_confidence(EXTRA_YIELD_PARTS), dict, nullable=False),
+        'checked': _Field(_checked(EXTRA_YIELD_PARTS), list, nullable=False),
+    }
+)
+
 # The recipe's own fields, each of which may be null; the confidence of each is keyed by its name.
 _RECIPE_FIELDS = {
     'title': _Field(_NAME),
@@ -389,6 +405,8 @@ _DRAFT = _object(
         'region_inferred': _Field(_flag, False, nullable=False),
         'region_clues': _Field(_list(_NAME, MAX_CLUES), list, nullable=False),
         'tags': _Field(_list(_TAG, MAX_TAGS), list, nullable=False),
+        # Absent from a draft stored before #259: it reads as none.
+        'extra_yields': _Field(_list(_EXTRA_YIELD, MAX_EXTRA_YIELDS), list, nullable=False),
         'lines': _Field(_list(_LINE, MAX_LINES), list, nullable=False),
         'steps': _Field(_list(_STEP, MAX_STEPS), list, nullable=False),
         'confidence': _Field(_confidence(RECIPE_PARTS), dict, nullable=False),

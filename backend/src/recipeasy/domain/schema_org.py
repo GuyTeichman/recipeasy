@@ -43,6 +43,7 @@ from typing import Any
 from recipeasy.domain import draft as draft_schema
 from recipeasy.domain.derived_tags import tag_definitions
 from recipeasy.domain.html_text import strip_html
+from recipeasy.domain.inflection import fold_unit
 from recipeasy.domain.ingredient_parser import (
     MAX_LINE_LENGTH,
     Confidence,
@@ -52,7 +53,7 @@ from recipeasy.domain.ingredient_parser import (
 )
 from recipeasy.domain.names import name_key
 from recipeasy.domain.ranges import QuantityTextError, leading_amount, quantity_from_text, range_low_end
-from recipeasy.domain.recipe import IngredientLine, Step
+from recipeasy.domain.recipe import MAX_EXTRA_YIELDS, IngredientLine, Step, is_multiple_unit, same_measure
 from recipeasy.domain.regions import infer_region
 
 __all__ = [
@@ -780,13 +781,23 @@ class _Draft:
         infer_draft_region(self.draft)
 
 
-def read_yield(texts: list[str]) -> tuple[dict[str, Any], dict[str, str]]:
+def read_yield(texts: list[str], *, split: bool = True) -> tuple[dict[str, Any], dict[str, str]]:
     """The draft's servings and yield fields read from yield texts ("4", "Serves 4-6", "1 loaf"), and their confidence.
 
     A number with a servings word is servings; a number with any other word is the yield; a bare number is servings
     only when nothing else is given, at medium confidence; anything else is the yield label (cut to fit, then low).
+    Extra yields (#259), at medium, are each "or" after a yield ("6 cups, or 30 cupcakes") and each further amount
+    after the first ("1 loaf", "12 slices"): the same batch in other terms. They go with a yield, never alone.
     """
     servings = bare = amount = None
+    extras: list[dict[str, Any]] = []
+    original, parts = list(texts), []
+    for text in texts:
+        main, more = split_yields(text) if split else (text, [])
+        parts.append(main)
+        extras += more
+    texts = parts
+    further = []
     for text in texts:
         if match := _SERVINGS.fullmatch(text):
             low, high = int(match['low']), int(match['high']) if match['high'] else None
@@ -799,6 +810,9 @@ def read_yield(texts: list[str]) -> tuple[dict[str, Any], dict[str, str]]:
                 continue
         if amount is None and (fraction := _fraction_yield(text)) is not None:
             amount = fraction
+            continue
+        if amount is not None:
+            further.append(text)
             continue
         # A unit starting with a fraction ("½ cups" of "2½ cups") is the number's, not read here.
         if amount is None and (match := _AMOUNT.fullmatch(text)) and not match['unit'][0].isnumeric():
@@ -823,7 +837,158 @@ def read_yield(texts: list[str]) -> tuple[dict[str, Any], dict[str, str]]:
             label = label[: draft_schema.MAX_NAME].rstrip()
             confidence['yield_label'] = _LOW
         fields['yield_label'] = label
+    if amount is not None:
+        extras += [read for text in further if (read := read_extra_yield(text)) is not None]
+    if 'yield_quantity' in fields or 'yield_label' in fields:
+        fields['extra_yields'] = _distinct(extras, amount)
+        if not measured_apart(fields.get('yield_unit'), fields['extra_yields']):
+            # Yields in one measure ("1.5 l, or 6 cups") could not be saved: read as one yield, as before.
+            fields['extra_yields'] = []
+            return read_yield(original, split=False) if split else (fields, confidence)
+    elif extras and split:
+        # Servings take no extra yield ("Serves 8 or 2 loaves"): read whole, as before, so no word is dropped.
+        return read_yield(original, split=False)
     return fields, confidence
+
+
+def measured_apart(main_unit: str | None, extras: list[dict[str, Any]]) -> bool:
+    """Whether every read extra yield is in a measure of its own, as saving requires (#257)."""
+    taken = [main_unit] if main_unit else []
+    for extra in extras:
+        unit = extra['unit']
+        if unit is None:
+            continue  # a range, its unit for the cook to set
+        # "1 loaf" beside "2 loaves" is one measure too, though saving compares words exactly.
+        if any(same_measure(unit, other) or fold_unit(unit) == fold_unit(other) for other in taken):
+            return False
+        taken.append(unit)
+    return True
+
+
+# An "or" between two statements of one batch: "6 cups, or 30 cupcakes", "2 layers or 18 cupcakes".
+# Read on text whose whitespace is collapsed: no two runs of it to backtrack between.
+_OR = re.compile(r'(?:[,;])? or ', re.IGNORECASE)
+# Longer text than this is never split: a yield statement is short, and the reading stays linear.
+_MAX_SPLIT_TEXT = draft_schema.MAX_NAME * (MAX_EXTRA_YIELDS + 1)
+# Words before an extra yield's amount, kept as its note: "enough for", "enough to frost", "about".
+_EXTRA_CUE = re.compile(
+    r'(?:(?:enough\s+(?:for|to\s+[^\W\d_]+)|about|approx\.?|approximately|around|makes|yields?)\s+)+', re.IGNORECASE
+)
+# Where an extra yield's unit ends: a bracket, a comma or semicolon, or a spaced dash.
+_EXTRA_UNIT_END = re.compile(r'\s*[(,;]|\s[-–—]\s')
+_MAX_EXTRA_UNIT_WORDS = 3
+# A bracket after an extra yield that names one of these is its tin: "(muffin tin)", "(9x13 pan)".
+_TIN_WORD = re.compile(
+    r'\b(?:tins?|pans?|rounds?|squares?|dish(?:es)?|moulds?|molds?|ramekins?|trays?|sheets?|cases?|liners?)\b',
+    re.IGNORECASE,
+)
+
+
+def split_yields(text: str, *, low: bool = False) -> tuple[str, list[dict[str, Any]]]:
+    """A stated yield's main part and the extra yields after its "or"s (#259): "Yield 6 cups, or enough for 30
+    cupcakes" is "Yield 6 cups" and 30 cupcakes (note "enough for"). The text unsplit, and none, unless every part
+    after the first reads as an extra yield and there are at most MAX_EXTRA_YIELDS: "12 muffins or so" is one yield.
+    """
+    flat = ' '.join(text.split())
+    if len(flat) > _MAX_SPLIT_TEXT:
+        return text, []
+    parts = _outside_brackets(flat)
+    if len(parts) < 2 or len(parts) - 1 > MAX_EXTRA_YIELDS or not _names_what_it_makes(parts[0]):
+        return text, []
+    if any(part.count('(') != part.count(')') for part in parts):
+        return text, []  # a bracket left open: where it ends is a guess
+    extras = [read_extra_yield(part, low=low) for part in parts[1:]]
+    if any(extra is None for extra in extras):
+        return text, []
+    return parts[0], [extra for extra in extras if extra is not None]
+
+
+def _outside_brackets(text: str) -> list[str]:
+    """The text cut at each "or" outside brackets: "6 cups (about 1.5 l, or 30 cupcakes)" is one part."""
+    parts, start = [], 0
+    for match in _OR.finditer(text):
+        if text.count('(', 0, match.start()) == text.count(')', 0, match.start()):
+            parts.append(text[start : match.start()].strip())
+            start = match.end()
+    parts.append(text[start:].strip())
+    return parts
+
+
+def _names_what_it_makes(main: str) -> bool:
+    """Whether a main part says what it makes: words after its number ("6 cups"), or words alone ("one cake").
+    "Makes 12" of "Makes 12 or 24 muffins" does not: its noun is the other part's."""
+    if not main:
+        return False
+    return re.search(r'\d', main) is None or re.search(r'\d[^\W_]*\D*?[^\W\d_]', main) is not None
+
+
+def read_extra_yield(text: str, *, low: bool = False) -> dict[str, Any] | None:
+    """One extra yield as the draft holds it ("enough to frost 30 cupcakes", "18 cupcakes (muffin tin)"), at medium,
+    or low; None unless it is an amount, or a range of one, then a unit of at most three words. A range is never made
+    a number: its whole text is the note, at low, for the cook to set (rule 7).
+    """
+    text = ' '.join(text.split())
+    cue = _EXTRA_CUE.match(text)
+    said = text[: cue.end()].strip() if cue is not None else ''
+    rest = text[cue.end() :] if cue is not None else text
+    number = leading_amount(rest)
+    if number is None or len(text) > draft_schema.MAX_NAME:
+        return None
+    written = rest[: number.end]
+    tail = rest[number.end :]
+    if number.low_unit is not None or range_low_end(written) is not None:
+        if not tail.strip()[:1].isalpha():
+            return None
+        # The yield is low: its amount and unit are the cook's to set. The note is the text as written.
+        low_parts = {'quantity': _LOW, 'unit': _LOW}
+        return {'quantity': None, 'unit': None, 'note': text, 'tin': None, 'confidence': low_parts, 'checked': []}
+    try:
+        quantity = quantity_from_text(written)
+    except QuantityTextError:
+        return None
+    end = _EXTRA_UNIT_END.search(tail)
+    unit_text, after = (tail[: end.start()], tail[end.start() :]) if end is not None else (tail, '')
+    unit = ' '.join(unit_text.split())
+    if quantity is None or quantity <= 0 or not unit[:1].isalpha() or is_multiple_unit(unit):
+        return None
+    if '(' in unit or ')' in unit:
+        return None
+    if len(unit.split()) > _MAX_EXTRA_UNIT_WORDS:
+        return None
+    after = after.strip().lstrip(',;-–—').strip()
+    notes, tin = [said] if said else [], None
+    if after.startswith('(') and after.endswith(')') and after.count('(') == 1:
+        inside = after[1:-1].strip()
+        if _TIN_WORD.search(inside):
+            tin = inside
+        elif inside:
+            notes.append(inside)
+    elif after:
+        notes.append(after)
+    note = '; '.join(notes) or None
+    level = _LOW if low else _MEDIUM
+    confidence = {'quantity': level, 'unit': level}
+    confidence |= ({'note': level} if note else {}) | ({'tin': level} if tin else {})
+    return {
+        'quantity': int(quantity) if quantity.is_integer() else quantity,
+        'unit': unit,
+        'note': note,
+        'tin': tin,
+        'confidence': confidence,
+        'checked': [],
+    }
+
+
+def _distinct(extras: list[dict[str, Any]], main: tuple[float, str] | None) -> list[dict[str, Any]]:
+    """The extra yields, each once, none the main yield again ("1 loaf" twice), at most MAX_EXTRA_YIELDS."""
+    seen = set() if main is None else {(main[0], main[1].casefold())}
+    kept = []
+    for extra in extras:
+        key = (extra['quantity'], (extra['unit'] or extra['note'] or '').casefold())
+        if key not in seen:
+            seen.add(key)
+            kept.append(extra)
+    return kept[:MAX_EXTRA_YIELDS]
 
 
 def _fraction_yield(text: str) -> tuple[float, str] | None:

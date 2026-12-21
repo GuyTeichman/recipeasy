@@ -6,6 +6,8 @@
 import type {
   Draft,
   DraftCheckedItem,
+  DraftExtraYield,
+  DraftExtraYieldCheckedItem,
   DraftLine,
   DraftLineCheckedItem,
   DraftStep,
@@ -108,6 +110,8 @@ export interface Review {
   imported: Draft | null;
   lineSources: Record<string, DraftLine>;
   stepSources: Record<string, DraftStep>;
+  /** Each extra yield the import read, by form key (#259). */
+  extraYieldSources: Record<string, DraftExtraYield>;
 }
 
 /** A draft's recipe fields as the form names them (the form's error paths). */
@@ -177,6 +181,7 @@ export function reviewFromImport(
     imported: imported ?? null,
     lineSources: {},
     stepSources: {},
+    extraYieldSources: {},
   };
   if (!imported) return { draft: emptyDraft(), review };
   const titles = new Map(offered.map((o) => [offerKey(o.recipe_id, o.import_id), o.title]));
@@ -187,6 +192,23 @@ export function reviewFromImport(
     if (!topChecked.has(path)) mark(review.marks, path, below(imported.confidence?.[path]));
   }
   review.regionClues = imported.region ? [...(imported.region_clues ?? [])] : [];
+
+  // Each extra yield as the import read it (#259): a range leaves its quantity empty, its text the note.
+  const extraYields = (imported.extra_yields ?? []).map((extra) => {
+    const key = newKey();
+    review.extraYieldSources[key] = extra;
+    const extraChecked = new Set<string>(extra.checked ?? []);
+    for (const [part, level] of Object.entries(extra.confidence ?? {})) {
+      if (!extraChecked.has(part)) mark(review.marks, `extra_yields.${key}.${part}`, below(level));
+    }
+    return {
+      key,
+      quantity: number(extra.quantity),
+      unit: text(extra.unit),
+      note: text(extra.note),
+      tin: text(extra.tin),
+    };
+  });
 
   const lines = (imported.lines ?? []).map((line) =>
     importLine(line, ingredientNames, titles, recipeTitles, review),
@@ -255,6 +277,7 @@ export function reviewFromImport(
       yieldQuantity: number(imported.yield_quantity),
       yieldUnit: text(imported.yield_unit),
       yieldLabel: text(imported.yield_label),
+      extraYields,
       workTime: minutes(imported.work_time_s),
       totalTime: minutes(imported.total_time_s),
       complexity: number(imported.complexity),
@@ -465,6 +488,14 @@ const STEP_FIELDS: Record<string, (step: StepDraft) => unknown> = {
  */
 export function valueAt(draft: RecipeDraft, path: string): string | undefined {
   const [section, key, field] = path.split('.');
+  if (section === 'extra_yields') {
+    const extra = draft.extraYields?.find((e) => e.key === key);
+    if (extra === undefined) return undefined;
+    if (field === undefined) return JSON.stringify(extra);
+    return Object.hasOwn(EXTRA_YIELD_PARTS, field)
+      ? JSON.stringify(extra[field as keyof typeof EXTRA_YIELD_PARTS])
+      : undefined;
+  }
   if (section === 'lines' || section === 'steps') {
     const items: { key: string }[] = draft[section];
     const item = items.find((i) => i.key === key);
@@ -571,6 +602,10 @@ const FIELD_NAMES: Record<string, string> = {
 /** What a mark is on, in words, to name it on a control: "work time", "the unit of line 2", "line 5". */
 export function markLabel(path: string, draft: RecipeDraft): string {
   const [section, key, field] = path.split('.');
+  if (section === 'extra_yields') {
+    const item = `other yield ${(draft.extraYields ?? []).findIndex((e) => e.key === key) + 1}`;
+    return field === undefined ? item : `the ${EXTRA_YIELD_NAMES[field] ?? field} of ${item}`;
+  }
   if (section === 'lines' || section === 'steps') {
     const items: { key: string }[] = draft[section];
     const item = `${section === 'lines' ? 'line' : 'step'} ${items.findIndex((i) => i.key === key) + 1}`;
@@ -596,6 +631,23 @@ const STEP_PARTS: Record<string, DraftStepCheckedItem[]> = {
   duration_s: ['duration_s'],
   temperature: ['temperature', 'temperature_unit'],
 };
+/** An extra yield's form fields, each its own draft part (#259). */
+const EXTRA_YIELD_PARTS: Record<
+  'quantity' | 'unit' | 'note' | 'tin',
+  DraftExtraYieldCheckedItem[]
+> = {
+  quantity: ['quantity'],
+  unit: ['unit'],
+  note: ['note'],
+  tin: ['tin'],
+};
+const EXTRA_YIELD_NAMES: Record<string, string> = {
+  quantity: 'amount',
+  unit: 'unit',
+  note: 'note',
+  tin: 'tin',
+};
+const ALL_EXTRA_YIELD_PARTS = Object.values(EXTRA_YIELD_PARTS).flat();
 const ALL_LINE_PARTS = Object.values(LINE_PARTS).flat();
 const ALL_STEP_PARTS = Object.values(STEP_PARTS).flat();
 
@@ -719,6 +771,30 @@ export function progressDraft(
     confidence: imported?.confidence ?? {},
     checked: checkedParts(imported?.checked, TOP_PARTS, '', initial, current, checked),
     tags: body.tags.map((tag) => ({ name: tag.name, kind: tag.kind })),
+    // As the cook left them; an amount not yet a number (a range to set) is kept empty, never guessed.
+    extra_yields: (current.extraYields ?? []).map((extra): DraftExtraYield => {
+      const source = review.extraYieldSources[extra.key];
+      const quantity = parseNumber(extra.quantity);
+      return {
+        quantity: quantity !== null && Number.isFinite(quantity) && quantity > 0 ? quantity : null,
+        unit: extra.unit.trim() || null,
+        note: extra.note.trim() || null,
+        tin: extra.tin.trim() || null,
+        confidence: source?.confidence ?? {},
+        // One the cook added is theirs throughout.
+        checked:
+          source === undefined
+            ? ALL_EXTRA_YIELD_PARTS
+            : checkedParts(
+                source.checked,
+                EXTRA_YIELD_PARTS,
+                `extra_yields.${extra.key}.`,
+                initial,
+                current,
+                checked,
+              ),
+      };
+    }),
     lines: current.lines.map((line, index): DraftLine => {
       const sent = body.lines[index];
       const source = review.lineSources[line.key];
