@@ -100,7 +100,7 @@ def test_the_export_holds_the_library_by_value(source):
         'variants',
         'files',
     ]
-    assert (doc['format'], doc['format_version'], doc['schema_version']) == ('recipeasy-export', 1, 27)
+    assert (doc['format'], doc['format_version'], doc['schema_version']) == ('recipeasy-export', 1, 28)
     assert doc['settings'] == {'kitniyot': 'off', 'kitchen_region': 'eu'}
 
     ingredients = {i['name']: i for i in doc['ingredients']}
@@ -546,3 +546,101 @@ def test_a_bad_extra_yield_in_an_export_is_refused_naming_it(tmp_path):
         response = client.post('/api/export/import', files={'file': ('export.zip', out.getvalue(), 'application/zip')})
     assert response.status_code == 422
     assert 'recipes.0.extra_yields.0.unit' in response.text
+
+
+def rewritten(data: bytes, change) -> bytes:
+    """The export with its document changed by `change`, every other entry as it was."""
+    doc, archive = read_export(data)
+    change(doc)
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, 'w') as zipped:
+        for name in archive.namelist():
+            zipped.writestr(name, json.dumps(doc).encode() if name == 'recipeasy.json' else archive.read(name))
+    return out.getvalue()
+
+
+def test_aliases_go_out_and_come_back(tmp_path):
+    # Invented: a vegan chocolate cake also known as Depression cake and Wacky cake, a buttercream with none, and two
+    # recipes of one title (allowed before aliases, and still).
+    with TestClient(create_app(data_dir=tmp_path / 'source')) as client:
+        cake = ok(
+            client.post(
+                '/api/recipes',
+                json={'title': 'Vegan chocolate cake', 'aliases': ['Depression cake', 'Wacky cake']},
+            ),
+            201,
+        )
+        cream = ok(client.post('/api/recipes', json={'title': 'Buttercream'}), 201)
+        ok(client.post('/api/recipes', json={'title': 'Buttercream'}), 201)
+        data = client.get('/api/export').content
+    doc, archive = read_export(data)
+    recipes = {r['id']: r for r in doc['recipes']}
+    assert recipes[cake['id']]['aliases'] == ['Depression cake', 'Wacky cake']
+    # Left out when there are none, so such an export still imports into a Recipeasy from before aliases.
+    assert 'aliases' not in recipes[cream['id']]
+    assert doc['format_version'] == 1
+    markdown = archive.read(f'markdown/vegan-chocolate-cake-{cake["id"][:8]}.md').decode()
+    assert '\nAlso known as: Depression cake, Wacky cake\n' in markdown
+
+    with TestClient(create_app(data_dir=tmp_path / 'target')) as client:
+        response = client.post('/api/export/import', files={'file': ('export.zip', data, 'application/zip')})
+        assert response.status_code == 201, response.text
+        assert ok(client.get(f'/api/recipes/{cake["id"]}'))['aliases'] == ['Depression cake', 'Wacky cake']
+        assert ok(client.get(f'/api/recipes/{cream["id"]}'))['aliases'] == []
+        # The search index is rebuilt with them: "wacky" finds the cake by its alias.
+        hits = ok(client.get('/api/search', params={'q': 'wacky'}))
+        assert [(hit['recipe_id'], hit['matched_alias']) for hit in hits] == [(cake['id'], 'Wacky cake')]
+        # And the rule holds after the restore: another recipe cannot take the name.
+        taken = client.post('/api/recipes', json={'title': 'Crazy cake', 'aliases': ['wacky cake']})
+        assert taken.status_code == 422
+
+
+@pytest.mark.parametrize(
+    ('change', 'refused'),
+    [
+        # An alias that is another recipe's title (folded: case and punctuation).
+        (lambda cake, cream: cream.update(aliases=['VEGAN chocolate-cake']), 'cream'),
+        # One alias on two recipes: refused on the second listed.
+        (lambda cake, cream: (cake.update(aliases=['Wacky cake']), cream.update(aliases=['wacky cake'])), 'second'),
+        # A recipe's own rules, as a save checks them: its own title, and an alias with no letter.
+        (lambda cake, cream: cake.update(aliases=['Vegan Chocolate Cake']), 'cake'),
+        (lambda cake, cream: cake.update(aliases=['?!']), 'cake'),
+    ],
+)
+def test_an_alias_that_collides_in_an_export_is_refused_naming_it_and_nothing_is_stored(tmp_path, change, refused):
+    with TestClient(create_app(data_dir=tmp_path / 'source')) as client:
+        ok(client.post('/api/recipes', json={'title': 'Vegan chocolate cake'}), 201)
+        ok(client.post('/api/recipes', json={'title': 'Swiss meringue buttercream'}), 201)
+        data = client.get('/api/export').content
+    doc, _ = read_export(data)
+    at = {recipe['title']: index for index, recipe in enumerate(doc['recipes'])}
+    cake, cream = at['Vegan chocolate cake'], at['Swiss meringue buttercream']
+    index = {'cake': cake, 'cream': cream, 'second': max(cake, cream)}[refused]
+
+    def edit(doc):
+        change(doc['recipes'][cake], doc['recipes'][cream])
+
+    with TestClient(create_app(data_dir=tmp_path / 'target')) as client:
+        response = client.post(
+            '/api/export/import', files={'file': ('export.zip', rewritten(data, edit), 'application/zip')}
+        )
+        assert response.status_code == 422, response.text
+        assert f'recipes.{index}.aliases.0' in response.text
+        assert ok(client.get('/api/recipes')) == []
+
+
+def test_an_alias_written_with_spaces_around_it_imports_without_them(tmp_path):
+    # A hand-edited export: the spaces are dropped, as the API drops them, and the name is kept.
+    with TestClient(create_app(data_dir=tmp_path / 'source')) as client:
+        cake = ok(client.post('/api/recipes', json={'title': 'Vegan chocolate cake'}), 201)
+        data = client.get('/api/export').content
+
+    def edit(doc):
+        doc['recipes'][0]['aliases'] = ['  Wacky cake  ']
+
+    with TestClient(create_app(data_dir=tmp_path / 'target')) as client:
+        response = client.post(
+            '/api/export/import', files={'file': ('export.zip', rewritten(data, edit), 'application/zip')}
+        )
+        assert response.status_code == 201, response.text
+        assert ok(client.get(f'/api/recipes/{cake["id"]}'))['aliases'] == ['Wacky cake']

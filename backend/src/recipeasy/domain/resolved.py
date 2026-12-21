@@ -15,7 +15,7 @@ Each row also records whether its contents are complete (#132): every recipe in 
 and every sub-recipe line resolved. Only then may an exclusion ("without hazelnuts") claim something is
 absent; lines beside an empty sub-recipe are not the whole recipe.
 
-Each row also holds its search text (#36, ``domain.search``): its own title, variant name, tags,
+Each row also holds its search text (#36, ``domain.search``): its own title, aliases (#268), variant name, tags,
 notes and steps, and the whole tree's ingredients (sub-recipe titles, ingredient names and aliases).
 
 A tree that cannot be resolved still gets a row (``problem_row``), holding only its names, so it
@@ -106,9 +106,10 @@ def _search_text(
 ) -> SearchText:
     """The row's indexed text (``domain.search``): its own title, tags, notes and steps; the whole tree's ingredients.
 
-    Ingredients are every sub-recipe's title, at any depth, then each flattened ingredient's catalogue name
-    and aliases; an ingredient not in the catalogue has no name to find it by. A sub-recipe's own steps,
-    notes and tags stay with its own row.
+    The title column holds the base's aliases (#268) too, weighted as its title is; a variant's row has them, as it
+    has the base's title. Ingredients are every sub-recipe's title and aliases, at any depth, then each flattened
+    ingredient's catalogue name and aliases; an ingredient not in the catalogue has no name to find it by. A
+    sub-recipe's own steps, notes and tags stay with its own row.
     """
     recipe = tree.recipe
     words: dict[str, None] = {}  # each once, in tree order
@@ -116,6 +117,8 @@ def _search_text(
     def walk(node: ResolvedTree) -> None:
         for sub in node.sub_recipes:
             words.setdefault(sub.recipe.title)
+            for alias in sub.recipe.aliases:  # a sub-recipe's other names find the recipe using it, as its title does
+                words.setdefault(alias)
             walk(sub)
 
     walk(tree)
@@ -125,7 +128,7 @@ def _search_text(
             for name in (known.name, *known.aliases):
                 words.setdefault(name)
     return SearchText(
-        title=joined([recipe.title, variant_name]),
+        title=joined([recipe.title, *recipe.aliases, variant_name]),
         tags=joined(tag.name for tag in recipe.tags),
         ingredients=joined(words),
         notes=joined([recipe.description, recipe.notes]),
@@ -159,9 +162,15 @@ def _contents_known(tree: ResolvedTree) -> bool:
 
 
 def problem_row(
-    recipe_id: str, variant_id: str | None, *, title: str, variant_name: str | None, problem: Problem
+    recipe_id: str,
+    variant_id: str | None,
+    *,
+    title: str,
+    variant_name: str | None,
+    problem: Problem,
+    aliases: tuple[str, ...] = (),
 ) -> ResolvedRow:
-    """The row for a tree that cannot be resolved: names only, derived tags hidden."""
+    """The row for a tree that cannot be resolved: names only (aliases among them), derived tags hidden."""
     return ResolvedRow(
         recipe_id=recipe_id,
         variant_id=variant_id,
@@ -169,7 +178,7 @@ def problem_row(
         variant_name=variant_name,
         derived_tags_hidden=True,
         problem=problem,
-        search=SearchText(title=joined([title, variant_name]), tags='', ingredients='', notes='', steps=''),
+        search=SearchText(title=joined([title, *aliases, variant_name]), tags='', ingredients='', notes='', steps=''),
     )
 
 

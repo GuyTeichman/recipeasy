@@ -57,6 +57,7 @@ const BASE_FIELDS: ReadonlySet<string> = new Set([
   'yield_unit',
   'yield_label',
   'extra_yields',
+  'aliases', // a variant has its own name (#268): its base's other names are not its to change
   'tin_size',
   'region',
   'source',

@@ -224,6 +224,9 @@ class RecipeView(BaseModel):
 
     id: Id
     title: str
+    aliases: list[str] = Field(
+        description="Other names the recipe is known by, in order (#268); a variant's view has its base's"
+    )
     description: str | None
     factor: float
     units: DisplayPreference
@@ -319,6 +322,7 @@ def build_view(
     return RecipeView(
         id=scaled.id,
         title=scaled.title,
+        aliases=list(scaled.aliases),
         description=scaled.description,
         factor=top_factor,
         units=units,

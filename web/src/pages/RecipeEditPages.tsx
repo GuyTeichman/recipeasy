@@ -28,6 +28,7 @@ import { PhotoAfterSaving, PhotoEditor } from '../recipe-form/PhotoEditor';
 import { PhotoWriteContext } from '../recipe-form/photoChanges';
 import { StepPhotoEditor, StepPhotosAfterSaving } from '../recipe-form/StepPhotoEditor';
 import { readQuantity } from '../recipe-form/readQuantity';
+import { takenNames } from '../recipe-form/names';
 import { RecipeForm } from '../recipe-form/RecipeForm';
 import { useCatalogue } from '../recipe-form/useCatalogue';
 import { useUnsavedChangesWarning } from '../recipe-form/useUnsavedChangesWarning';
@@ -424,6 +425,12 @@ function RecipeEditor({
   const queryClient = useQueryClient();
   const units = useListUnits({ query: { staleTime: Infinity } });
   const catalogue = useCatalogue(excludeRecipeId);
+  // Other recipes' titles and other names, so a name one of them has is refused as it is typed (#268).
+  const recipes = useListRecipes();
+  const taken = useMemo(
+    () => takenNames(recipes.data ?? [], excludeRecipeId),
+    [recipes.data, excludeRecipeId],
+  );
   const [dirty, setDirty] = useState(false);
   const allowLeaving = useUnsavedChangesWarning(dirty);
   const offline = useOffline();
@@ -505,6 +512,7 @@ function RecipeEditor({
         onDirtyChange={setDirty}
         stepPhotos={stepPhotos}
         confirmRemoveStep={confirmRemoveStep}
+        takenNames={taken}
         subRecipeVariant={(line, label, onChange) => (
           <SubRecipeVariantSelect line={line} label={label} onChange={onChange} />
         )}

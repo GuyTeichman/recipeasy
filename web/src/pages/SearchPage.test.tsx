@@ -46,6 +46,7 @@ function hit(fields: Partial<SearchHitOut>): SearchHitOut {
     problem: null,
     tags: [],
     derived_tags: null,
+    matched_alias: null,
     ...fields,
   };
 }
@@ -128,6 +129,17 @@ describe('search page', () => {
     expect(screen.getByRole('status')).toHaveTextContent('2 matches');
     // No words and no filters: the whole library.
     expect(searches(fetchMock)[0]!.search).toBe('');
+  });
+
+  it('says which other name a recipe was found by (#268)', async () => {
+    stubSearch([
+      hit({ recipe_id: 'cake', title: 'Vegan chocolate cake', matched_alias: 'Wacky cake' }),
+    ]);
+    renderApp('/search?q=wacky');
+    const card = (await screen.findByRole('heading', { name: 'Vegan chocolate cake' })).closest(
+      'article',
+    )!;
+    expect(within(card).getByText('Also known as Wacky cake')).toBeVisible();
   });
 
   it('sends the words and filters in the address to the API', async () => {

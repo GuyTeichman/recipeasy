@@ -9,7 +9,7 @@ import { getSession, resetSession, sessionEnded, setSession, SIGNED_OUT } from '
 // Invented accounts.
 const DANA = { id: 'u-dana', username: 'Dana', role: 'owner' as const };
 const EZRA = { id: 'u-ezra', username: 'Ezra', role: 'reader' as const };
-const RECIPES = [{ id: 'r1', title: 'Quince tart', tags: [], photo_url: null }];
+const RECIPES = [{ id: 'r1', title: 'Quince tart', aliases: [], tags: [], photo_url: null }];
 
 const signedIn = (user: typeof DANA | typeof EZRA) =>
   setSession({ auth_required: true, user, csrf_token: 'token' });

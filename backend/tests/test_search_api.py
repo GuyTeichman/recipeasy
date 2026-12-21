@@ -82,6 +82,7 @@ def test_a_hit_carries_its_ids_names_times_tags_and_derived_tags(client, library
             'tags': [{'id': tag['id'], 'name': 'Bonfire night', 'kind': 'occasion'}],
             # Toffee sauce has no flags recorded: every tag unknown, never yes.
             'derived_tags': {'tags': unknown, 'kosher_label': 'unknown'},
+            'matched_alias': None,  # found by its title (#268)
         },
         {
             'recipe_id': apples['id'],
@@ -94,6 +95,7 @@ def test_a_hit_carries_its_ids_names_times_tags_and_derived_tags(client, library
             'problem': None,
             'tags': [{'id': tag['id'], 'name': 'Bonfire night', 'kind': 'occasion'}],
             'derived_tags': {'tags': unknown, 'kosher_label': 'unknown'},
+            'matched_alias': None,  # found by its title (#268)
         },
     ]
 

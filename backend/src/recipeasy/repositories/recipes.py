@@ -38,6 +38,7 @@ from recipeasy.domain.recipe import (
     StepPhoto,
     normalise_line,
     normalise_multiple,
+    recipe_name_key,
     validate_recipe,
 )
 from recipeasy.domain.scaling import IncompatibleYieldError, NoYieldError, is_weight_unit, sub_recipe_factor
@@ -134,6 +135,7 @@ def update_recipe(
     minted_ids: Collection[str],
     expected_revision: int | None = None,
     keep_extra_yields: bool = False,
+    keep_aliases: bool = False,
 ) -> SavedRecipe:
     """Replace a stored recipe's fields, lines, steps and tags; return it as stored, with the photo paths it dropped.
 
@@ -145,7 +147,8 @@ def update_recipe(
     longer applies cleanly is marked `needs_review`, and one that now does, `ok`
     (`variant_review.recheck_variants`). With `expected_revision`, a recipe at any other revision is refused with
     RevisionChangedError before anything is checked or written. With `keep_extra_yields`, the recipe keeps the extra
-    yields it has stored, whatever `recipe` holds (sent by a client from before them, which knows of none).
+    yields it has stored, whatever `recipe` holds (sent by a client from before them, which knows of none); with
+    `keep_aliases`, likewise its aliases (#268).
     """
     recipe = _with_multiples_normalised(conn, recipe)
     with db.transaction(conn):
@@ -154,7 +157,17 @@ def update_recipe(
         check_revision(conn, recipe.id, expected_revision)
         if keep_extra_yields:
             recipe = replace(recipe, extra_yields=_extra_yields(conn, [recipe.id]).get(recipe.id, ()))
-        _check(conn, recipe, minted_ids)
+        if keep_aliases:
+            recipe = replace(recipe, aliases=aliases_of(conn, [recipe.id]).get(recipe.id, ()))
+        try:
+            _check(conn, recipe, minted_ids)
+        except InvalidFieldError as exc:
+            if keep_aliases and exc.loc[:1] == ('aliases',):
+                # The client sent no aliases, so it cannot show a problem on one: a kept alias can only clash with
+                # the new title, so the title is where it is said.
+                message = f'{recipe.title!r} is already another name of this recipe: remove it there first'
+                raise InvalidFieldError(('title',), message) from exc
+            raise
         _check_yield_still_serves_users(conn, recipe)
         assignments = ', '.join(f'{column} = ?' for column in _WRITABLE)
         conn.execute(f'UPDATE recipe SET {assignments}, {_STAMP} WHERE id = ?', (*_recipe_values(recipe), recipe.id))
@@ -416,6 +429,29 @@ def _check(conn: sqlite3.Connection, recipe: Recipe, minted_ids: Collection[str]
     _check_cycles(conn, recipe)
     _check_sub_recipe_amounts(conn, recipe)
     _check_tags(conn, recipe.tags)
+    _check_names(conn, recipe)
+
+
+def _check_names(conn: sqlite3.Connection, recipe: Recipe) -> None:
+    """Refuse a name another recipe has (#268): an alias that is another's title or alias, a title another's alias.
+
+    Compared by `recipe_name_key`. Titles may repeat, as they always could; only an alias makes a name one recipe's.
+    """
+    others = conn.execute(
+        'SELECT r.title, a.alias_key FROM recipe r LEFT JOIN recipe_alias a ON a.recipe_id = r.id WHERE r.id != ?',
+        (recipe.id,),
+    ).fetchall()
+    titles = {recipe_name_key(row['title']): row['title'] for row in others}
+    aliased = {row['alias_key']: row['title'] for row in others if row['alias_key'] is not None}
+    title_key = recipe_name_key(recipe.title)
+    if title_key in aliased:
+        raise InvalidFieldError(('title',), f'{recipe.title!r} is another name of {aliased[title_key]!r}')
+    for index, alias in enumerate(recipe.aliases):
+        key = recipe_name_key(alias)
+        if key in aliased:
+            raise InvalidFieldError(('aliases', index), f'{alias!r} is already another name of {aliased[key]!r}')
+        if key in titles:
+            raise InvalidFieldError(('aliases', index), f'{alias!r} is the title of {titles[key]!r}')
 
 
 def _check_ids(
@@ -995,6 +1031,7 @@ def _write_contents(conn: sqlite3.Connection, recipe: Recipe) -> None:
             ],
         )
     _write_extra_yields(conn, recipe)
+    _write_aliases(conn, recipe)
     conn.execute('DELETE FROM recipe_tag WHERE recipe_id = ?', (recipe.id,))
     for tag in recipe.tags:
         conn.execute('INSERT INTO recipe_tag (recipe_id, tag_id) VALUES (?, ?)', (recipe.id, _tag_id(conn, tag)))
@@ -1010,6 +1047,27 @@ def _write_extra_yields(conn: sqlite3.Connection, recipe: Recipe) -> None:
             for position, extra in enumerate(recipe.extra_yields)
         ],
     )
+
+
+def _write_aliases(conn: sqlite3.Connection, recipe: Recipe) -> None:
+    """Rewrite the recipe's aliases at positions 0, 1, 2, … in list order, each with its key."""
+    conn.execute('DELETE FROM recipe_alias WHERE recipe_id = ?', (recipe.id,))
+    conn.executemany(
+        'INSERT INTO recipe_alias (recipe_id, position, alias, alias_key) VALUES (?, ?, ?, ?)',
+        [(recipe.id, position, alias, recipe_name_key(alias)) for position, alias in enumerate(recipe.aliases)],
+    )
+
+
+def aliases_of(conn: sqlite3.Connection, recipe_ids: Collection[str]) -> dict[str, tuple[str, ...]]:
+    """The stored aliases of each of `recipe_ids` that has any, in order (#268)."""
+    found: dict[str, list[str]] = {}
+    for row in conn.execute(
+        'SELECT recipe_id, alias FROM recipe_alias WHERE recipe_id IN (SELECT value FROM json_each(?)) '
+        'ORDER BY recipe_id, position',
+        (json.dumps(list(recipe_ids)),),
+    ):
+        found.setdefault(row['recipe_id'], []).append(row['alias'])
+    return {recipe_id: tuple(aliases) for recipe_id, aliases in found.items()}
 
 
 def _extra_yields(conn: sqlite3.Connection, recipe_ids: Collection[str]) -> dict[str, tuple[ExtraYield, ...]]:
@@ -1134,6 +1192,7 @@ def _load_recipes(conn: sqlite3.Connection, where: str, params: tuple) -> list[R
     # The recipes' own extra yields, and their sub-recipes', which each sub-recipe line's amount is taken against.
     sub_ids = {line['sub_recipe_id'] for group in lines.values() for line in group if line['sub_recipe_id']}
     extras = _extra_yields(conn, {row['id'] for row in rows} | sub_ids)
+    aliases = aliases_of(conn, [row['id'] for row in rows])
     tags = _group(
         conn.execute(
             f'SELECT rt.recipe_id, t.id, t.name, t.kind FROM recipe_tag rt JOIN tag t ON t.id = rt.tag_id '
@@ -1151,6 +1210,7 @@ def _load_recipes(conn: sqlite3.Connection, where: str, params: tuple) -> list[R
             updated_at=row['updated_at'],
             revision=row['revision'],
             extra_yields=extras.get(row['id'], ()),
+            aliases=aliases.get(row['id'], ()),
             lines=tuple(_line(conn, line, extras) for line in lines.get(row['id'], [])),
             steps=tuple(
                 _step(step, inputs.get(step['id'], _Inputs([], [], [])), step_photos.get(step['id'], []))

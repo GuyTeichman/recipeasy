@@ -151,6 +151,7 @@ function hit(fields: Partial<SearchHitOut>): SearchHitOut {
     problem: null,
     tags: [],
     derived_tags: null,
+    matched_alias: null,
     ...fields,
   };
 }

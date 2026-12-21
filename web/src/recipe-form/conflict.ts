@@ -52,6 +52,15 @@ const FIELDS: Field[] = [
         )
         .join('; '),
   ],
+  [
+    'aliases',
+    'Also known as',
+    (d) =>
+      (d.aliases ?? [])
+        .map((alias) => trimmed(alias.name))
+        .filter(Boolean)
+        .join(', '),
+  ],
   ['workTime', 'Work time (min)', (d) => trimmed(d.workTime)],
   ['totalTime', 'Total time (min)', (d) => trimmed(d.totalTime)],
   ['complexity', 'Complexity (1–10)', (d) => trimmed(d.complexity)],
@@ -129,6 +138,8 @@ export function changedFields(
   for (const [key, label, read] of FIELDS) {
     // A draft from before extra yields leaves them to the server: saving it never changes them.
     if (key === 'extraYields' && mine.extraYields === undefined) continue;
+    // Likewise a draft from before aliases (#268).
+    if (key === 'aliases' && mine.aliases === undefined) continue;
     add({ key, label, base: read(base), mine: read(mine), current: read(current) });
   }
   const sides = <T extends { key: string; id?: string }>(pick: (d: RecipeDraft) => T[]) =>

@@ -8,7 +8,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, Response, UploadFile
 from fastapi.responses import FileResponse
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from recipeasy import db, imports, photos
 from recipeasy.api.auth import Owner, Reader
@@ -21,6 +21,8 @@ from recipeasy.domain.names import name_key
 from recipeasy.domain.portions import portion_text, read_portion
 from recipeasy.domain.ranges import text_unit_problem
 from recipeasy.domain.recipe import (
+    MAX_ALIAS_LENGTH,
+    MAX_ALIASES,
     MAX_EXTRA_YIELD_TEXT,
     MAX_EXTRA_YIELDS,
     ExtraYield,
@@ -111,6 +113,16 @@ EXTRA_YIELDS = (
     'in any of them: one the main yield cannot be converted to is taken against the first extra yield that can'
 )
 ExtraYieldText = Annotated[str, Field(max_length=MAX_EXTRA_YIELD_TEXT)]
+
+
+ALIASES = (
+    'Other names the recipe is known by, in order: "Depression cake", "Wacky cake". At most 10, each at most 200 '
+    'characters. Searched like the title, and offered on import like it. Compared with case, spacing, punctuation '
+    "and accents folded, no two recipes share one, and none is another recipe's title: a collision is a 422 on the "
+    "alias (or, on a title that is another recipe's alias, on the title)"
+)
+# Stored without the spaces around it, which the cap does not count (the form trims them too).
+Alias = Annotated[str, StringConstraints(strip_whitespace=True, max_length=MAX_ALIAS_LENGTH)]
 
 
 class ExtraYieldIn(BaseModel):
@@ -398,6 +410,7 @@ class RecipeIn(BaseModel):
     extra_yields: list[ExtraYieldIn] = Field(
         default_factory=list, max_length=MAX_EXTRA_YIELDS, description=EXTRA_YIELDS
     )
+    aliases: list[Alias] = Field(default_factory=list, max_length=MAX_ALIASES, description=ALIASES)
     work_time_s: Seconds | None = None
     total_time_s: Seconds | None = Field(default=None, description='At least `work_time_s`')
     complexity: Complexity | None = None
@@ -466,6 +479,7 @@ class RecipeIn(BaseModel):
             yield_unit=self.yield_unit,
             yield_label=self.yield_label,
             extra_yields=tuple(extra.to_domain() for extra in self.extra_yields),
+            aliases=tuple(self.aliases),
             work_time_s=self.work_time_s,
             total_time_s=self.total_time_s,
             complexity=self.complexity,
@@ -558,6 +572,12 @@ class RecipeReplace(RecipeIn):
         max_length=MAX_EXTRA_YIELDS,
         description=f'{EXTRA_YIELDS}. Left out, the stored ones are kept; [] removes them',
     )
+    # Optional even in a PUT, for the same reason: a client from before aliases (#268) must not erase them.
+    aliases: list[Alias] = Field(
+        default_factory=list,
+        max_length=MAX_ALIASES,
+        description=f'{ALIASES}. Left out, the stored ones are kept; [] removes them',
+    )
     work_time_s: Seconds | None
     total_time_s: Seconds | None
     complexity: Complexity | None
@@ -585,6 +605,7 @@ class RecipeSummaryOut(BaseModel):
     yield_unit: str | None
     yield_label: str | None
     extra_yields: list[ExtraYieldOut] = Field(description=EXTRA_YIELDS)
+    aliases: list[str] = Field(description=ALIASES)
     work_time_s: int | None
     total_time_s: int | None
     complexity: int | None
@@ -609,12 +630,13 @@ class RecipeSummaryOut(BaseModel):
         return cls(
             **fields,
             extra_yields=[ExtraYieldOut.from_domain(extra) for extra in recipe.extra_yields],
+            aliases=list(recipe.aliases),
             photo_url=photo_url_of(recipe),
             tags=[TagOut(id=t.id, name=t.name, kind=t.kind) for t in recipe.tags],
         )
 
 
-_COMPUTED = ('extra_yields', 'photo_url', 'tags')
+_COMPUTED = ('extra_yields', 'aliases', 'photo_url', 'tags')
 
 
 def photo_url_of(recipe: Recipe) -> str | None:
@@ -959,6 +981,7 @@ def update_recipe(conn: Connection, data_dir: DataDir, recipe_id: str, body: Rec
         minted_ids=minted,
         expected_revision=body.expected_revision,
         keep_extra_yields='extra_yields' not in body.model_fields_set,
+        keep_aliases='aliases' not in body.model_fields_set,
     )
     for stored in saved.removed_photos:  # the photos of steps left out, only now that the edit has committed
         photos.remove(data_dir, stored)

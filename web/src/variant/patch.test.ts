@@ -70,6 +70,7 @@ function shortbread(): RecipeOut {
     yield_unit: 'fingers',
     yield_label: null,
     extra_yields: [],
+    aliases: [],
     work_time_s: 1200,
     total_time_s: 3600,
     complexity: 3,

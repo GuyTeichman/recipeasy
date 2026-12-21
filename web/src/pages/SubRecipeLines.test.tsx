@@ -121,6 +121,7 @@ function layerCake(): RecipeView {
     yield_unit: null,
     yield_label: null,
     extra_yields: [],
+    aliases: [],
     yield_text: null,
     work_time_s: null,
     total_time_s: null,

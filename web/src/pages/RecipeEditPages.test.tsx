@@ -16,6 +16,7 @@ function sodaBread(): RecipeOut {
     yield_unit: 'loaf',
     yield_label: null,
     extra_yields: [],
+    aliases: [],
     work_time_s: 600,
     total_time_s: 3000,
     complexity: 2,
@@ -95,6 +96,7 @@ describe('new recipe page', () => {
       yield_unit: 'breads',
       yield_label: null,
       extra_yields: [],
+      aliases: [],
       work_time_s: null,
       total_time_s: null,
       complexity: null,
@@ -302,6 +304,7 @@ function sodaView(): RecipeView {
     yield_unit: 'loaf',
     yield_label: null,
     extra_yields: [],
+    aliases: [],
     yield_text: '1 loaf',
     work_time_s: null,
     total_time_s: null,
@@ -360,6 +363,7 @@ describe('photo on the edit page', () => {
       yield_unit: 'loaf',
       yield_label: null,
       extra_yields: [],
+      aliases: [],
       yield_text: '1 loaf',
       work_time_s: null,
       total_time_s: null,
@@ -1302,5 +1306,111 @@ describe('extra yields: errors on the list (#258)', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Save changes' }));
     const error = await screen.findByText(/recipe has extra yields/i);
     await waitFor(() => expect(error).toHaveFocus());
+  });
+});
+
+describe('other names in the form (#268)', () => {
+  const others = [
+    { ...sodaBread(), id: 'r-cake', title: 'Vegan chocolate cake', aliases: ['Wacky cake'] },
+  ];
+  const routes = (stored: RecipeOut, put: () => Answer = () => [200, stored]): Routes => ({
+    'GET /api/units': () => [200, UNITS],
+    'GET /api/recipes': () => [200, [stored, ...others]],
+    'GET /api/recipes/r-soda': () => [200, stored],
+    'PUT /api/recipes/r-soda': put,
+    'GET /api/recipes/r-soda/view': () => [404, { detail: 'not in this test' }],
+  });
+  const putBody = (calls: ReturnType<typeof fakeApi>) =>
+    (calls.find((c) => c.method === 'PUT') as { body: Record<string, unknown> }).body;
+
+  it('adds a name with Enter and the button, removes one, and saves them in order', async () => {
+    const calls = fakeApi(routes({ ...sodaBread(), aliases: ['Irish soda bread'] }));
+    renderApp('/recipes/r-soda/edit');
+    const box = await screen.findByLabelText('Also known as');
+    fireEvent.change(box, { target: { value: '  Wheaten bread ' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    fireEvent.change(box, { target: { value: 'Farl' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add name' }));
+    const chips = screen.getByRole('list', { name: 'Other names' });
+    expect(
+      within(chips)
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual(['Irish soda bread✕', 'Wheaten bread✕', 'Farl✕']);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Irish soda bread' }));
+    expect(box).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    await screen.findByRole('heading', { name: 'Recipe not found' });
+    expect(putBody(calls).aliases).toEqual(['Wheaten bread', 'Farl']);
+  });
+
+  it("refuses, as it is added, a name that is the title, listed already, or another recipe's", async () => {
+    fakeApi(routes({ ...sodaBread(), aliases: ['Farl'] }));
+    renderApp('/recipes/r-soda/edit');
+    const box = await screen.findByLabelText('Also known as');
+    const add = (name: string) => {
+      fireEvent.change(box, { target: { value: name } });
+      fireEvent.click(screen.getByRole('button', { name: 'Add name' }));
+    };
+    add('test SODA-bread');
+    expect(screen.getByText('That is the title already.')).toBeInTheDocument();
+    add('FARL');
+    expect(screen.getByText('That name is listed already.')).toBeInTheDocument();
+    add('Wacky cake!');
+    expect(screen.getByText('Already another name of “Vegan chocolate cake”.')).toBeInTheDocument();
+    add('vegan chocolate cake');
+    expect(screen.getByText('Already the title of “Vegan chocolate cake”.')).toBeInTheDocument();
+    expect(box).toHaveAttribute('aria-invalid', 'true');
+    // None of them was added.
+    expect(
+      within(screen.getByRole('list', { name: 'Other names' })).getAllByRole('listitem'),
+    ).toHaveLength(1);
+  });
+
+  it("refuses a title that is another recipe's other name before saving", async () => {
+    const calls = fakeApi(routes(sodaBread()));
+    renderApp('/recipes/r-soda/edit');
+    fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'Wacky Cake' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(
+      await screen.findByText(
+        'Already another name of “Vegan chocolate cake”: pick another title.',
+      ),
+    ).toBeInTheDocument();
+    expect(calls.some((c) => c.method === 'PUT')).toBe(false);
+  });
+
+  it("shows the server's refusal of a name on its chip", async () => {
+    fakeApi(
+      routes({ ...sodaBread(), aliases: ['Farl', 'Griddle bread'] }, () => [
+        422,
+        {
+          detail: [
+            {
+              loc: ['body', 'aliases', 1],
+              msg: "'Griddle bread' is already another name of 'Potato farls'",
+              type: 'value_error',
+            },
+          ],
+        },
+      ]),
+    );
+    renderApp('/recipes/r-soda/edit');
+    fireEvent.click(await screen.findByRole('button', { name: 'Save changes' }));
+    const error = await screen.findByText(
+      "Griddle bread: 'Griddle bread' is already another name of 'Potato farls'.",
+    );
+    await waitFor(() => expect(error).toHaveFocus());
+  });
+
+  it('offers no more than ten', async () => {
+    fakeApi(
+      routes({ ...sodaBread(), aliases: Array.from({ length: 10 }, (_, n) => `Bread ${n}`) }),
+    );
+    renderApp('/recipes/r-soda/edit');
+    await screen.findByRole('list', { name: 'Other names' });
+    expect(screen.queryByRole('button', { name: 'Add name' })).not.toBeInTheDocument();
+    expect(screen.getByText('At most 10 other names.')).toBeInTheDocument();
   });
 });

@@ -95,6 +95,7 @@ RECIPES: list[RecipeSpec] = [
         # Step inputs (lines and earlier steps), group labels, counted items, an optional line,
         # a free-text unit, a photo, and every metadata field.
         'title': 'Lemon thyme drizzle loaf',
+        'aliases': ['Lemon drizzle cake'],
         'description': 'A tender lemon loaf soaked in a thyme-scented sugar drizzle.',
         # Written with EU eggs: its 3 medium eggs weigh 3 x 51 g.
         'region': 'eu',

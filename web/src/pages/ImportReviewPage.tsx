@@ -68,6 +68,7 @@ import {
 } from '../import-review/review';
 import { type LineDraft, type LineItem, type RecipeDraft, sentence } from '../recipe-form/draft';
 import { createFailure } from '../recipe-form/createFailure';
+import { type TakenNames, takenNames } from '../recipe-form/names';
 import type { Catalogue } from '../recipe-form/IngredientPicker';
 import { readQuantity } from '../recipe-form/readQuantity';
 import { type FieldNote, RecipeForm } from '../recipe-form/RecipeForm';
@@ -123,6 +124,8 @@ export function ImportReviewPage() {
     () => new Map((recipes.data ?? []).map((r) => [r.id, r.title])),
     [recipes.data],
   );
+  // Saved recipes' titles and other names, so a name one of them has is refused as it is typed (#268).
+  const taken = useMemo(() => takenNames(recipes.data ?? []), [recipes.data]);
   // Matches and candidates carry only an id; the catalogue names them, as it is now.
   const names = useMemo(
     () => new Map((ingredients.data ?? []).map((i) => [i.id, i.name])),
@@ -181,6 +184,7 @@ export function ImportReviewPage() {
       onRead={onRead}
       names={names}
       recipeTitles={recipeTitles}
+      taken={taken}
       known={known}
       units={units.data ?? NO_UNITS}
       unitsFailed={units.isError}
@@ -192,6 +196,7 @@ function ImportReview({
   job,
   names,
   recipeTitles,
+  taken,
   known,
   units,
   unitsFailed,
@@ -201,6 +206,7 @@ function ImportReview({
   onRead: (importId: string) => void;
   names: ReadonlyMap<string, string>;
   recipeTitles: ReadonlyMap<string, string>;
+  taken: TakenNames;
   known: ReadonlyMap<string, { name: string; aliases: readonly string[] }>;
   units: readonly UnitOut[];
   unitsFailed: boolean;
@@ -527,6 +533,7 @@ function ImportReview({
               onDirtyChange={setDirty}
               onDraftChange={setCurrent}
               fieldNotes={notes}
+              takenNames={taken}
               validate={(draft) => reviewErrors(activeMarks(review.marks, initial, draft, checked))}
               lineHint={(line, choose) => {
                 const imported = review.lines[line.key];

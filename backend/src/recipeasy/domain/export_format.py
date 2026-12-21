@@ -32,6 +32,7 @@ from recipeasy.domain.derived_tags import FLAG_KEYS
 from recipeasy.domain.errors import InvalidFieldError
 from recipeasy.domain.names import name_key
 from recipeasy.domain.patch import Seconds, Servings
+from recipeasy.domain.recipe import recipe_name_key
 
 __all__ = [
     'FORMAT',
@@ -234,6 +235,9 @@ class RecipeDoc(_Model):
     # The same batch in other terms (#257), in order. Left out by an export from before them, and by one of a recipe
     # with none: none.
     extra_yields: list[ExtraYieldDoc] = Field(default_factory=list)
+    # Other names it is known by (#268), in order. Left out by an export from before them, and by one of a recipe with
+    # none: none. Each is checked as a save checks it (`validate_recipe`), and across the library below.
+    aliases: list[str] = Field(default_factory=list)
     servings_low: Servings | None = None
     servings_high: Servings | None = None
     measured_weight_g: Positive | None = None
@@ -408,6 +412,7 @@ class _Checks:
         self._ingredients()
         self._names(((('tags', i, 'name'), t.name) for i, t in enumerate(self.doc.tags)), 'tag')
         self._recipes()
+        self._recipe_names()
         self._variants()
         self._photos()
         self._no_recipe_contains_itself()
@@ -502,6 +507,31 @@ class _Checks:
                 if len(step.photos) > MAX_STEP_PHOTOS:
                     raise invalid((*loc, 'steps', s, 'photos'), f'a step has at most {MAX_STEP_PHOTOS} photos')
                 earlier.add(step.id)
+
+    def _recipe_names(self) -> None:
+        """Refuse an alias another recipe has as an alias or a title, as a save does (#268).
+
+        Compared by `recipe_name_key`, as a save compares them. Titles may repeat, as they always could. An export
+        with aliases was made under this rule, so one that breaks it was edited by hand: refused, naming the place,
+        rather than an alias silently dropped.
+        """
+        titles: dict[str, list[int]] = {}
+        for r, recipe in enumerate(self.doc.recipes):
+            titles.setdefault(recipe_name_key(recipe.title), []).append(r)
+        seen: dict[str, Loc] = {}
+        for r, recipe in enumerate(self.doc.recipes):
+            for a, alias in enumerate(recipe.aliases):
+                loc: Loc = ('recipes', r, 'aliases', a)
+                key = recipe_name_key(alias)
+                if not key:
+                    continue  # the recipe's own check refuses it
+                owners = [other for other in titles.get(key, []) if other != r]
+                if owners:
+                    raise invalid(loc, f'alias {alias!r} is the title of the recipe at recipes.{owners[0]}')
+                if key in seen and seen[key][1] != r:
+                    other = '.'.join(map(str, seen[key]))
+                    raise invalid(loc, f'alias {alias!r} is the same name as the alias at {other}')
+                seen.setdefault(key, loc)
 
     def _line(self, line: LineDoc, loc: Loc, recipe_id: str) -> None:
         if (line.ingredient_id is None) == (line.sub_recipe_id is None):

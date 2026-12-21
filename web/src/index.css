@@ -208,6 +208,39 @@ h1 {
   margin-top: 0.25rem;
 }
 
+/* "Also known as" (#268): the box to add a name, with its button beside it. */
+.alias-add {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+}
+
+.alias-add input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.alias-add button {
+  white-space: nowrap;
+}
+
+/* Over the form's own button look: a chip's ✕ is text on the chip, not a boxed button. */
+.recipe-form .alias-field .chip-remove {
+  border: none;
+  border-radius: 999px;
+  background: none;
+}
+
+.alias-field .chips li.invalid {
+  outline: 2px solid #8a1c12;
+}
+
+/* "Also known as: …" under a recipe's title, and under a card's or result's. */
+.also-known {
+  margin: 0.25rem 0 0.75rem;
+  color: var(--muted);
+}
+
 /* The recipe form's other yields: each row's inputs side by side where they fit. */
 .extra-yields .field-row {
   align-items: flex-end;

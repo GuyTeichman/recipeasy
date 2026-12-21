@@ -12,6 +12,7 @@ function summary(fields: Partial<RecipeSummaryOut>): RecipeSummaryOut {
     yield_unit: null,
     yield_label: null,
     extra_yields: [],
+    aliases: [],
     work_time_s: null,
     total_time_s: null,
     complexity: null,
@@ -45,6 +46,21 @@ describe('recipe list', () => {
     expect(galette).toHaveTextContent('Work 20 min · Total 1 h 30 min');
     // No times recorded: none shown, not "0 min".
     expect(within(items[1]!).getByRole('link')).toHaveTextContent(/^Quince tart$/);
+  });
+
+  it("shows a recipe's other names under its title (#268)", async () => {
+    stubFetch(200, [
+      summary({
+        id: 'a',
+        title: 'Vegan chocolate cake',
+        aliases: ['Depression cake', 'Wacky cake'],
+      }),
+    ]);
+    renderApp('/');
+    const link = (await screen.findAllByRole('listitem'))[0]!;
+    expect(within(link).getByRole('link')).toHaveTextContent(
+      /^Vegan chocolate cakeAlso known as Depression cake, Wacky cake$/,
+    );
   });
 
   it('shows the photo as a thumbnail, and the placeholder for a recipe without one', async () => {

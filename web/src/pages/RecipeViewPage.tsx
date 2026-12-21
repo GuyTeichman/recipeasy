@@ -253,6 +253,9 @@ export function RecipeViewPage() {
         </span>
       </p>
       <h1>{title}</h1>
+      {!asVariant && recipe.aliases.length > 0 && (
+        <p className="also-known">Also known as: {recipe.aliases.join(', ')}</p>
+      )}
       {asVariant && (
         <p className="variant-of">
           Variant of <Link to={`/recipes/${recipe.id}`}>{recipe.title}</Link>

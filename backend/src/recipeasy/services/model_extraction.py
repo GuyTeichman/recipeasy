@@ -619,7 +619,7 @@ def _store(
     """
     unused: list[str] = []
     drafts = [prepare_draft(conn, job.id, draft) for draft in read.drafts]  # reads the catalogue; no write yet
-    titles = imports_repo.recipe_titles(conn)
+    existing = imports_repo.saved_recipe_names(conn)
     with db.transaction(conn):
         if imports_repo.draft_state(conn, job.id) != before:
             raise ChangedError(f'import {job.id} changed while the model read it; its reading was not stored')
@@ -638,7 +638,6 @@ def _store(
         for draft in drafts[1:]:
             skip = fold(draft['title'] or '') in saved
             ids.append(None if skip else imports_repo.create_sibling(conn, job.id))
-        existing = [RecipeName(title, recipe_id=recipe_id) for recipe_id, title in titles]
         for index, draft in enumerate(drafts):
             job_id = ids[index]
             if job_id is None:
