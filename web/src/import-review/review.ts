@@ -64,6 +64,11 @@ export interface ImportedLine {
   candidates: Candidate[];
   /** The name proposed for a new ingredient; never created without the cook. */
   newIngredientName: string | null;
+  /**
+   * The amount as the original writes it, when the form shows the precise measure in its place
+   * ("1/2 tsp (3g)" shown as 3 g); null when the amount is shown as written.
+   */
+  originalAmount: string | null;
   /** Recipes the name may be, exact matches first, as the server worked them out on reading. */
   recipeOffers: RecipeOffer[];
 }
@@ -316,6 +321,13 @@ function importLine(
     if (item === null) mark(review.marks, `${path}.item`, 'low');
   }
 
+  // The import kept the text's bracketed amount in the line's unit, not its leading number ("1/2
+  // tsp (3g)" as 3 g): the precise measure becomes the amount, the text a note beside it.
+  const precise =
+    line.amount_in_brackets && line.quantity !== null && line.quantity !== undefined
+      ? line.quantity
+      : null;
+
   // A line the cook added in an earlier visit has nothing as written, so nothing is shown beside it.
   if (line.text !== '')
     review.lines[key] = {
@@ -333,6 +345,7 @@ function importLine(
           : [{ id: candidate.ingredient_id, name, score: candidate.score }];
       }),
       newIngredientName: line.new_ingredient_name ?? null,
+      originalAmount: precise === null ? null : text(line.quantity_text),
       recipeOffers: (line.recipe_offers ?? []).flatMap((offer): RecipeOffer[] => {
         const title = offerTitles.get(offerKey(offer.recipe_id, offer.import_id));
         if (title === undefined) return [];
@@ -341,7 +354,8 @@ function importLine(
       }),
     };
 
-  const quantityText = text(line.quantity_text);
+  // Written in full, so the text reads back as exactly the number it is sent with.
+  const quantityText = precise === null ? text(line.quantity_text) : String(precise);
   return {
     key,
     groupLabel: text(line.group_label),

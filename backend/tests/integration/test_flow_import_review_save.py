@@ -7,7 +7,7 @@ reads it: the stored recipe, its view, its scaled view, and search.
 """
 
 import pytest
-from flows import EGG, FLOUR, form_line, get, post, put, review_body, serve_page, texts
+from flows import EGG, FLOUR, form_line, get, post, put, review_body, serve_page, shown_amount, texts
 
 # An invented loaf with schema.org data: two lines, one step.
 LOAF_PAGE = (
@@ -199,3 +199,68 @@ def test_typed_text_with_a_range_is_saved_and_scales_as_a_range(client):
     view = get(client, f'/api/recipes/{recipe["id"]}/view', units='as_entered', factor=2)
     assert texts(view) == [('Invented clover honey', '4–6 tbsp'), ('Invented cultured butter', '200 g')]
     assert [hit['recipe_id'] for hit in get(client, '/api/search', q='glaze')] == [recipe['id']]
+
+
+# ---- a dual-unit amount, "Salt 1/2 tsp (3g)": the precise 3 g is kept through review and save ----
+
+SALT_BREAD = 'Invented salt bread\n\nIngredients\nSalt 1/2 tsp (3g)\nStrong flour 500 g\n\nMethod\nMix and bake.\n'
+
+
+@pytest.fixture
+def salt_bread(client):
+    """The bread typed in and imported, its salt line as the parser drafts it, and a salt to pick for it."""
+    job = post(client, '/api/imports/text', {'text': SALT_BREAD})
+    salt = job['draft']['lines'][0]
+    # The parser keeps the bracketed 3 g in g, where the text's leading number is 1/2: the precise measure.
+    assert (salt['quantity_text'], salt['quantity'], salt['unit'], salt['amount_in_brackets']) == (
+        '1/2 tsp (3g)',
+        3,
+        'g',
+        True,
+    )
+    salt_id = post(client, '/api/ingredients', {'name': 'Invented flaky salt'})['id']
+    return job, salt_id
+
+
+def save_salt(client, salt_bread, quantity_text=None):
+    job, salt_id = salt_bread
+    salt, flour = job['draft']['lines']
+    body = review_body(
+        job['draft'],
+        [form_line(salt, ingredient_id=salt_id, quantity_text=quantity_text), form_line(flour, ingredient_id=FLOUR)],
+    )
+    return client.post(f'/api/imports/{job["id"]}/save', json=body)
+
+
+def test_a_dual_unit_amount_left_as_shown_saves_its_precise_measure(client, salt_bread):
+    # The review shows the salt as 3 (g), the original text as a note; saved untouched, it is 3 g.
+    assert shown_amount(salt_bread[0]['draft']['lines'][0]) == '3'
+    response = save_salt(client, salt_bread)
+    assert response.status_code == 201, response.text
+    recipe = response.json()
+    assert [(line['quantity_text'], line['quantity'], line['unit']) for line in recipe['lines']] == [
+        ('3', 3, 'g'),
+        ('500 g', 500, 'g'),
+    ]
+    # Doubled: 3 g x 2 = 6 g, never 1 g from half a gram doubled.
+    view = get(client, f'/api/recipes/{recipe["id"]}/view', units='as_entered', factor=2)
+    assert texts(view)[0] == ('Invented flaky salt', '6 g')
+
+
+def test_a_dual_unit_amount_retyped_with_its_bracket_saves_the_bracketed_grams(client, salt_bread):
+    # The cook types the original back with a space: only the text goes, read in g as the bracketed 3, not the 1/2.
+    response = save_salt(client, salt_bread, '1/2 tsp (3 g)')
+    assert response.status_code == 201, response.text
+    assert [(line['quantity_text'], line['quantity'], line['unit']) for line in response.json()['lines']] == [
+        ('1/2 tsp (3 g)', 3, 'g'),
+        ('500 g', 500, 'g'),
+    ]
+
+
+def test_a_dual_unit_amount_edited_to_another_unit_is_refused_never_half_a_gram(client, salt_bread):
+    # "1/2 tsp" alone in g would be 0.5 g: the save refuses it on the amount, and nothing is stored.
+    response = save_salt(client, salt_bread, '1/2 tsp')
+    assert response.status_code == 422, response.text
+    assert response.json()['detail'][0]['loc'] == ['body', 'lines', 0, 'quantity_text']
+    assert get(client, '/api/recipes') == []
+    assert get(client, f'/api/imports/{salt_bread[0]["id"]}')['status'] == 'review'

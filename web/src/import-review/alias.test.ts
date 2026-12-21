@@ -12,6 +12,7 @@ const line = (overrides: Partial<ImportedLine> = {}): ImportedLine => ({
   matchedId: null,
   candidates: [],
   newIngredientName: null,
+  originalAmount: null,
   recipeOffers: [],
   ...overrides,
 });
