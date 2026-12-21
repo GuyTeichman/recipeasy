@@ -290,6 +290,20 @@ describe('import review page', () => {
     expect(container.querySelector('img')).toBeNull();
   });
 
+  it('says a page with no readable text has none, never failing the review (#241)', async () => {
+    // An empty answer, and an object where text belongs (what an older client made of an empty one).
+    for (const answer of ['', {}]) {
+      fakeApi(reviewRoutes({ 'GET /api/imports/j1/text': () => [200, answer] }));
+      const { unmount } = renderApp('/imports/j1');
+
+      expect(await screen.findByText('No readable text on this page.')).toBeInTheDocument();
+      expect(screen.queryByLabelText('The original’s text')).toBeNull();
+      // The rest of the review still renders.
+      expect(screen.getByDisplayValue('Test oat bars')).toBeInTheDocument();
+      unmount();
+    }
+  });
+
   it('shows a photo original as an image, and a PDF as a download', async () => {
     fakeApi(
       reviewRoutes(

@@ -145,4 +145,15 @@ describe('reading answers', () => {
     expect(await apiFetch<Blob>('/photo', { method: 'GET' })).toBeInstanceOf(Blob);
     expect(await apiFetch<string>('/text', { method: 'GET' })).toBe('plain');
   });
+
+  it('reads text as the text itself, even when empty or shaped like JSON (#241)', async () => {
+    const bodies: Record<string, string> = { '/empty': '', '/braces': '{"a": 1}', '/number': '42' };
+    globalThis.fetch = (async (input: string) =>
+      new Response(bodies[input], {
+        headers: { 'content-type': 'text/plain; charset=utf-8' },
+      })) as typeof fetch;
+    expect(await apiFetch<string>('/empty', { method: 'GET' })).toBe('');
+    expect(await apiFetch<string>('/braces', { method: 'GET' })).toBe('{"a": 1}');
+    expect(await apiFetch<string>('/number', { method: 'GET' })).toBe('42');
+  });
 });

@@ -841,10 +841,13 @@ function Original({ job, image }: { job: ImportJobOut; image: ReturnType<typeof 
           <p role="alert" className="error">
             Could not load the original’s text.
           </p>
-        ) : (
+        ) : typeof text.data === 'string' && text.data.trim() !== '' ? (
           <pre className="original-text" tabIndex={0} aria-label="The original’s text">
             {text.data}
           </pre>
+        ) : (
+          // A page with no body text (#241); never anything but a string inside the <pre>.
+          <p className="muted">No readable text on this page.</p>
         )
       ) : job.media_type === 'application/pdf' ? (
         <p>

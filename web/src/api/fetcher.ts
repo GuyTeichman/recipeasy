@@ -2,7 +2,7 @@
  * The generated API client's fetch (orval's mutator, see orval.config.ts). It sends the session's
  * CSRF token on every write, fetches a fresh one and retries once when the server says the token
  * was refused, and ends the session on this device when the server answers 401 (#47). Answers are
- * read as the generated client read them before: JSON, text or a file, and an error carrying
+ * read by their type: JSON, text (as a string, even an empty one) or a file, and an error carrying
  * `status` and `info` (the parsed body) for anything but 2xx.
  */
 import { getSession, sessionEnded, setSession } from '../auth/session';
@@ -51,10 +51,11 @@ async function errorOf(res: Response): Promise<ApiError> {
 
 async function dataOf<T>(res: Response): Promise<T> {
   const type = (res.headers.get('content-type') ?? '').toLowerCase();
-  // A photo or an export zip. Anything else is JSON, or else text (an import's text): a body built
-  // with no type (the tests' fake server) says text/plain even for JSON, so the body decides.
-  if (type !== '' && !type.includes('json') && !type.startsWith('text/'))
-    return (await res.blob()) as T;
+  // Text (an import's text) is the text itself, even empty or shaped like JSON: an empty page read
+  // as `{}` broke the review (#241).
+  if (type.startsWith('text/')) return ((await readBody(res)) ?? '') as T;
+  // A photo or an export zip.
+  if (type !== '' && !type.includes('json')) return (await res.blob()) as T;
   const body = await readBody(res);
   if (!body) return {} as T;
   try {

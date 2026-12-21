@@ -39,6 +39,17 @@ def test_the_draft_reads_the_pages_amounts(job):
     assert eggs['ingredient_id'] == EGG
 
 
+def test_the_review_opens_a_page_with_no_readable_text(client, job):
+    # #241: the loaf page has no title and an empty body, so the review's original is an empty text, typed as text
+    # (the web client once read the empty body as `{}` and the review failed to render).
+    review = get(client, f'/api/imports/{job["id"]}')
+    assert review['status'] == 'review' and review['draft']['title'] == 'Invented almond loaf'
+    original = client.get(f'/api/imports/{job["id"]}/text')
+    assert original.status_code == 200
+    assert original.headers['content-type'] == 'text/plain; charset=utf-8'
+    assert original.text == ''
+
+
 def test_an_amount_edited_in_review_is_the_amount_saved_viewed_scaled_and_found(client, job):
     draft = job['draft']
     flour, eggs = draft['lines']

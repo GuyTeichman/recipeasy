@@ -859,13 +859,13 @@ describe('recipe view', () => {
       const url = new URL(String(input), 'http://app.test');
       if (url.pathname.startsWith('/api/recipes/r2')) {
         await new Promise<void>((resolve) => (answerOther = resolve));
-        return new Response(JSON.stringify(other), { status: 200 });
+        return Response.json(other);
       }
       const view = {
         ...biscuits(),
         lines: [line({ id: 'c', name: 'Thyme cream', text: '150 g', sub_recipe_id: 'r2' })],
       };
-      return new Response(JSON.stringify(view), { status: 200 });
+      return Response.json(view);
     });
     vi.stubGlobal('fetch', fetchMock);
     renderApp('/recipes/r1');
@@ -1045,7 +1045,7 @@ describe('recipe view offline', () => {
       const url = new URL(String(input), 'http://app.test');
       if (url.searchParams.has('factor')) throw new TypeError('Failed to fetch');
       const body = url.pathname.endsWith('/variants') ? [] : biscuits();
-      return new Response(JSON.stringify(body));
+      return Response.json(body);
     });
     vi.stubGlobal('fetch', fetchMock);
     reportReachable(false);

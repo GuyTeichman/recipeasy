@@ -1007,6 +1007,26 @@ def test_a_pages_text_is_served_without_controls_or_bidi_overrides(app, client):
     assert client.get(f'/api/imports/{job["id"]}/text').text == 'Bake at 180'
 
 
+def test_a_page_with_no_readable_text_serves_empty_plain_text(app, client):
+    # #241: all of the recipe in schema.org data, no title and an empty body, so no text at all.
+    body = (
+        b'<html><head><script type="application/ld+json">{"@context":"https://schema.org","@type":"Recipe",'
+        b'"name":"Invented pea soup","recipeIngredient":["300 g peas"]}</script></head><body></body></html>'
+    )
+
+    def handler(request):
+        return httpx.Response(200, headers={'content-type': 'text/html'}, stream=httpx.ByteStream(body))
+
+    app.state.fetch_page = fake_fetch(handler=handler)
+    job = client.post('/api/imports/url', json={'url': 'https://example.com/pea-soup'}).json()
+    assert job['draft']['title'] == 'Invented pea soup'
+    served = client.get(f'/api/imports/{job["id"]}/text')
+    assert served.status_code == 200
+    # An empty text, typed as text: never an empty JSON body a client could read as an object.
+    assert served.headers['content-type'] == 'text/plain; charset=utf-8'
+    assert served.content == b''
+
+
 # An invented archived page, served the way an archive served a real one: the header says UTF-8, the archive's
 # toolbar is UTF-8, but the page itself is windows-1252 ("½" is the byte 0xBD), with no schema.org data and its
 # ingredients written name first. Read strictly as UTF-8, "2½" came out "2\ufffd".
