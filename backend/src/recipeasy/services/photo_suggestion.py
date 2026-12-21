@@ -29,7 +29,7 @@ from pathlib import Path
 
 from PIL import Image
 
-from recipeasy import pdf_pages, photos
+from recipeasy import fetcher, pdf_pages, photos
 from recipeasy.domain.photo_box import (
     PageImage,
     PhotoBox,
@@ -43,6 +43,8 @@ from recipeasy.fetcher import FetchedPage, FetchError
 log = logging.getLogger(__name__)
 
 PAGE_PHOTO_NOTE = "The page's own photo could not be offered: {}."
+# A page's photo may be as large as a photo the cook uploads; the photo pipeline refuses anything past that anyway.
+PAGE_PHOTO_LIMITS = fetcher.FetchLimits(max_bytes=photos.MAX_PHOTO_BYTES)
 
 
 class NoSuggestion(Exception):  # noqa: N818 (an outcome, not a fault)
@@ -105,6 +107,12 @@ def from_pdf(original: bytes, box: PhotoBox, work_dir: Path, read: PdfReads | No
         return photos.prepare(data, crop=page_image_fractions(box, PageImage(placed.page, placed.images[index])))
     except photos.PhotoError as exc:
         raise NoSuggestion(f'the cut could not be prepared ({type(exc).__name__})') from exc
+
+
+def fetch_page_photo(url: str) -> FetchedPage:
+    """Fetch the photo a page names (#220) under `PAGE_PHOTO_LIMITS`; the one default for the server and the CLI."""
+    # Looked up on each call, not bound at import, so a test that replaces the fetcher replaces it here too.
+    return fetcher.fetch_image(url, limits=PAGE_PHOTO_LIMITS)
 
 
 def from_page(url: str, fetch_image: Callable[[str], FetchedPage]) -> tuple[photos.PreparedPhoto | None, str | None]:

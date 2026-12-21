@@ -15,9 +15,11 @@ from model_fakes import FakeExtractor, ok, unreachable
 from PIL import Image
 from test_batch_gather import tiny_pdf
 
-from recipeasy import batch_cli, batch_import, db
+from recipeasy import batch_cli, batch_import, db, fetcher, photos
+from recipeasy.config import Settings
 from recipeasy.domain.extractor import ExtractionFailedError
-from recipeasy.fetcher import fetch_page
+from recipeasy.fetcher import FetchedPage, FetchError, FetchLimits, fetch_page
+from recipeasy.main import create_app
 from recipeasy.services import model_extraction
 
 PUBLIC = '93.184.216.34'
@@ -26,6 +28,8 @@ RECIPE_PAGE = (
     b'"name": "Invented lemon drizzle", "recipeIngredient": ["200 g sugar", "3 eggs"], '
     b'"recipeInstructions": ["Mix.", "Bake."]}</script></head><body><h1>Invented lemon drizzle</h1></body></html>'
 )
+# The drizzle again, naming its photo the way schema.org pages do (#220).
+PHOTO_PAGE = RECIPE_PAGE.replace(b'"name":', b'"image": "https://cdn.cakes.example/drizzle.jpg", "name":')
 BLOG_PAGE = b'<html><body><h1>Invented news</h1><p>Nothing to cook here.</p></body></html>'
 
 
@@ -41,7 +45,7 @@ def no_real_network(monkeypatch):
 
 
 def site(request: httpx.Request) -> httpx.Response:
-    pages = {'/recipe': RECIPE_PAGE, '/blog': BLOG_PAGE}
+    pages = {'/recipe': RECIPE_PAGE, '/blog': BLOG_PAGE, '/photo-recipe': PHOTO_PAGE}
     if request.url.path in pages:
         body = httpx.ByteStream(pages[request.url.path])
         return httpx.Response(200, headers={'content-type': 'text/html; charset=utf-8'}, stream=body)
@@ -293,6 +297,98 @@ def test_a_url_list_is_imported_once_each(data_dir, tmp_path):
     assert code == 0
     assert len(jobs(data_dir)) == 1
     assert '1 item(s) to import' in out
+
+
+# ---- the page's own photo (#250) ----
+
+
+def jpeg() -> bytes:
+    return encode(Image.new('RGB', (60, 40), (200, 150, 90)), 'JPEG')
+
+
+def capture_with(data_dir, url, **fetchers):
+    """Capture `url` through the real library over the fake site, with `fetchers` (e.g. `fetch_image`) given."""
+    conn = db.open_database(data_dir)
+    try:
+        library = batch_cli.DatabaseLibrary(
+            conn, data_dir, Settings(), extract=False, fetch_page=fake_fetch, **fetchers
+        )
+        return library.capture_url(url)
+    finally:
+        conn.close()
+
+
+def test_a_captured_page_offers_the_photo_it_names(data_dir):
+    asked = []
+
+    def fake_image(url):
+        asked.append(url)
+        return FetchedPage(url, 'image/jpeg', None, jpeg())
+
+    job_id = capture_with(data_dir, 'https://cakes.example/photo-recipe', fetch_image=fake_image)
+
+    assert asked == ['https://cdn.cakes.example/drizzle.jpg']
+    (row,) = jobs(data_dir)
+    assert row['id'] == job_id
+    assert json.loads(row['draft'])['title'] == 'Invented lemon drizzle'
+    assert row['suggested_photo_note'] is None
+    assert row['photo'] is None  # offered, never applied
+    with Image.open(data_dir / row['suggested_photo']) as kept:
+        assert kept.size == (60, 40)
+
+
+def test_a_photo_that_cannot_be_fetched_only_leaves_a_note(data_dir):
+    def refuse(url):
+        raise FetchError('the image server answered 404')
+
+    capture_with(data_dir, 'https://cakes.example/photo-recipe', fetch_image=refuse)
+
+    (row,) = jobs(data_dir)
+    assert json.loads(row['draft'])['title'] == 'Invented lemon drizzle'
+    assert row['suggested_photo'] is None
+    assert row['suggested_photo_note'] == "The page's own photo could not be offered: the image server answered 404."
+
+
+def test_a_photo_fetch_that_breaks_unexpectedly_still_leaves_the_batch_item_done(data_dir, tmp_path):
+    def broken(url):
+        raise RuntimeError('invented failure')
+
+    def factory(conn, data_dir, settings, *, extract):
+        return batch_cli.DatabaseLibrary(
+            conn, data_dir, settings, extract=extract, fetch_page=fake_fetch, fetch_image=broken
+        )
+
+    urls = tmp_path / 'urls.txt'
+    urls.write_text('https://cakes.example/photo-recipe\n', encoding='utf-8')
+    code, out = run(data_dir, '--urls', str(urls), library=factory)
+
+    assert code == 0
+    assert 'Drafts created: 1' in out
+    assert 'Failed: 0' in out
+    (row,) = jobs(data_dir)
+    assert row['suggested_photo'] is None
+    assert row['suggested_photo_note'] == "The page's own photo could not be offered: something went wrong reading it."
+
+
+def test_the_cli_and_the_server_fetch_page_photos_with_the_same_limits(data_dir, monkeypatch):
+    # One shared fetcher for a page's photo, so the CLI's byte limit cannot drift from the server's.
+    seen = []
+
+    def recording(url, **kwargs):
+        seen.append((url, kwargs))
+        raise FetchError('recorded, not fetched')
+
+    monkeypatch.setattr(fetcher, 'fetch_image', recording)
+    photo_limits = {'limits': FetchLimits(max_bytes=photos.MAX_PHOTO_BYTES)}
+
+    capture_with(data_dir, 'https://cakes.example/photo-recipe')  # the default fetch_image
+    with pytest.raises(FetchError):
+        create_app(data_dir=data_dir).state.fetch_image('https://cdn.cakes.example/other.jpg')
+
+    assert seen == [
+        ('https://cdn.cakes.example/drizzle.jpg', photo_limits),
+        ('https://cdn.cakes.example/other.jpg', photo_limits),
+    ]
 
 
 # ---- the dry run, and refusals ----

@@ -4,7 +4,6 @@ import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
-from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -27,7 +26,7 @@ from recipeasy.offsite import Offsite
 from recipeasy.repositories import imports as imports_repo
 from recipeasy.repositories import recipes as recipes_repo
 from recipeasy.repositories import resolved, users
-from recipeasy.services import export, model_budget, model_extraction
+from recipeasy.services import export, model_budget, model_extraction, photo_suggestion
 
 log = logging.getLogger(__name__)
 
@@ -92,8 +91,9 @@ def create_app(data_dir: Path | None = None, *, schedule_backups: bool = True) -
     app.state.password_checks = threading.BoundedSemaphore(auth.MAX_PASSWORD_CHECKS)
     # The only way a URL is read; tests replace it with the real fetcher over a mock transport.
     app.state.fetch_page = fetcher.fetch_page
-    # The photo a page names (#220), with the photo pipeline's byte limit; tests replace it as they do fetch_page.
-    app.state.fetch_image = partial(fetcher.fetch_image, limits=fetcher.FetchLimits(max_bytes=photos.MAX_PHOTO_BYTES))
+    # The photo a page names (#220), with the photo pipeline's byte limit (as the batch CLI fetches it); tests
+    # replace it as they do fetch_page.
+    app.state.fetch_image = photo_suggestion.fetch_page_photo
     # URL imports that may fetch at once; one past it is refused (429) rather than left waiting on a thread.
     app.state.url_imports = threading.BoundedSemaphore(imports_api.MAX_URL_IMPORTS)
     # Model extraction (#45): the configured provider (None when off), and the one extraction allowed at a time.

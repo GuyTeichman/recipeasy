@@ -21,7 +21,7 @@ from recipeasy import batch_import, db, fetcher
 from recipeasy.batch_import import GatherError, Item, Library, Outcome, Report, printable
 from recipeasy.config import Settings
 from recipeasy.domain.extractor import ExtractionFailedError, Extractor, PaidExtractor
-from recipeasy.services import import_capture, model_budget, model_extraction
+from recipeasy.services import import_capture, model_budget, model_extraction, photo_suggestion
 
 PROG = 'recipeasy-batch-import'
 BUSY_WAIT_S = 10
@@ -206,6 +206,7 @@ class DatabaseLibrary(Library):
         extract: bool,
         extractor: Extractor | None = None,
         fetch_page: Callable[[str], fetcher.FetchedPage] = fetcher.fetch_page,
+        fetch_image: Callable[[str], fetcher.FetchedPage] = photo_suggestion.fetch_page_photo,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.conn, self.data_dir = conn, data_dir
@@ -218,6 +219,8 @@ class DatabaseLibrary(Library):
         # The cloud's caps, the same as the server's: each call is reserved against them before it is sent.
         self.budget = model_budget.Budget.from_settings(settings)
         self.fetch_page = fetch_page
+        # The photo a page names (#220), offered in review as the app's URL import offers it (#250).
+        self.fetch_image = fetch_image
         self.sleep = sleep
 
     def _state(self, where: str, *params: str) -> batch_import.JobState | None:
@@ -245,7 +248,9 @@ class DatabaseLibrary(Library):
         return import_capture.capture_file(self.conn, self.data_dir, data, name)
 
     def capture_url(self, url: str) -> str:
-        return import_capture.capture_url(self.conn, self.data_dir, url, fetch_page=self.fetch_page)
+        return import_capture.capture_url(
+            self.conn, self.data_dir, url, fetch_page=self.fetch_page, fetch_image=self.fetch_image
+        )
 
     def extract(self, job_id: str) -> batch_import.Extraction:
         assert self.extractor is not None  # noqa: S101 - only called with --extract
