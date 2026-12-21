@@ -427,6 +427,20 @@ def test_a_page_photo_that_is_not_a_photo_or_too_large_is_refused(data_dir, body
         assert stored_photos(data_dir) == []
 
 
+def test_a_page_photo_that_cannot_be_stored_leaves_a_note_and_no_file(data_dir, monkeypatch):
+    def disk_full(data_dir, photo):
+        raise OSError('invented: no space left on device')
+
+    monkeypatch.setattr(photos, 'save', disk_full)
+    with url_client(data_dir, encode(card_image(), 'JPEG')) as client:
+        job = capture(client)
+
+        assert job['status'] == 'review' and job['draft']['title'] == 'Invented almond loaf'  # never held up
+        assert job['suggested_photo_url'] is None
+        assert job['suggested_photo_note'] == "The page's own photo could not be offered: it could not be stored."
+        assert stored_photos(data_dir) == []
+
+
 def test_a_page_photo_over_the_pixel_limit_is_refused(data_dir):
     huge = encode(Image.new('L', (8000, 6000)), 'PNG')  # 48 million pixels: over the PNG limit of 40
     with url_client(data_dir, huge, image_type='image/png') as client:

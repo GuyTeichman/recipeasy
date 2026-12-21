@@ -118,6 +118,12 @@ def _suggest_page_photo(
         if stored is not None:
             photos.remove(data_dir, stored)  # the database never pointed at it: no orphan
         log.warning('import %s: the page photo could not be stored', job_id, exc_info=True)
+        try:  # say so on the job, as for a photo that could not be fetched; a locked database may refuse this too
+            imports_repo.set_suggested_photo(
+                conn, job_id, None, photo_suggestion.PAGE_PHOTO_NOTE.format('it could not be stored')
+            )
+        except Exception:
+            log.warning('import %s: nor could the note saying so', job_id, exc_info=True)
 
 
 def capture_text(conn: sqlite3.Connection, data_dir: Path, text: str) -> str:
