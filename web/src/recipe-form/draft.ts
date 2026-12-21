@@ -343,6 +343,16 @@ export function moveItem<T>(items: readonly T[], index: number, delta: number): 
   return moved;
 }
 
+/**
+ * The draft with an empty step inserted at `index` (0 puts it first, the step count last). Steps
+ * name their inputs by key, so every other step keeps the inputs it had.
+ */
+export function insertStep(draft: RecipeDraft, index: number): RecipeDraft {
+  const steps = [...draft.steps];
+  steps.splice(index, 0, emptyStep());
+  return { ...draft, steps };
+}
+
 /** Whether the line's text, and its unit, are still the ones its known quantity goes with. */
 export function textUnchanged(line: LineDraft): boolean {
   return (

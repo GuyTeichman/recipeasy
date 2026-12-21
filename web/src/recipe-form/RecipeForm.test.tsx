@@ -512,6 +512,18 @@ describe('RecipeForm', () => {
     expect(screen.queryByText(/can only use earlier steps/)).not.toBeInTheDocument();
   });
 
+  it('clears "uses a later step" errors when a step is inserted, as its step numbers shift', () => {
+    const draft = flapjack();
+    renderForm({ ...draft, steps: [...draft.steps].reverse() });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByText(/can only use earlier steps/)).toBeInTheDocument();
+
+    // "untick step 2" would now name the wrong step: it is step 3.
+    fireEvent.click(screen.getByRole('button', { name: 'Insert step before step 1' }));
+
+    expect(screen.queryByText(/can only use earlier steps/)).not.toBeInTheDocument();
+  });
+
   it("clears a server's step-input error when a line is removed", async () => {
     const onSubmit = vi.fn<Submit>(async () => {
       throw Object.assign(new Error(), {
@@ -856,6 +868,82 @@ describe('RecipeForm: sub-recipe lines', () => {
       "Could not save: 'Hazelnut sponge' already contains 'Layer cake', so it cannot be a " +
         "sub-recipe of 'Layer cake'",
     );
+  });
+});
+
+describe('inserting a step', () => {
+  /** Type into the step the form just focused, save, and return the steps as sent. */
+  async function typeAndSave(onSubmit: ReturnType<typeof vi.fn<Submit>>, text: string) {
+    fireEvent.change(document.activeElement!, { target: { value: text } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+    return saved(onSubmit).steps.map((s) => [s.id ?? null, s.text, s.input_lines, s.input_steps]);
+  }
+
+  it('inserts a step before the first one and moves focus to its text', async () => {
+    const onSubmit = renderForm(flapjack());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Insert step before step 1' }));
+
+    const first = screen.getByRole('listitem', { name: 'Step 1' });
+    expect(within(first).getByRole('textbox', { name: 'Step 1' })).toHaveFocus();
+    expect(within(first).getByRole('textbox', { name: 'Step 1' })).toHaveValue('');
+    expect(
+      within(screen.getByRole('listitem', { name: 'Step 2' })).getByRole('textbox', {
+        name: 'Step 2',
+      }),
+    ).toHaveValue('Melt the syrup.');
+    // Lines: oats (0), syrup (1). Mixing uses the melted syrup, which is now step 1.
+    expect(await typeAndSave(onSubmit, 'Line the tin.')).toEqual([
+      [null, 'Line the tin.', [], []],
+      ['s-melt', 'Melt the syrup.', [1], []],
+      ['s-mix', 'Stir in the oats and bake.', [0], [1]],
+    ]);
+  });
+
+  it('inserts a step between two and moves focus to its text', async () => {
+    const onSubmit = renderForm(flapjack());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Insert step before step 2' }));
+
+    expect(screen.getByRole('textbox', { name: 'Step 2' })).toHaveFocus();
+    expect(screen.getByRole('textbox', { name: 'Step 3' })).toHaveValue(
+      'Stir in the oats and bake.',
+    );
+    // Mixing still uses melting, step 0; the "Uses" list of step 3 offers both earlier steps.
+    expect(await typeAndSave(onSubmit, 'Warm the oats.')).toEqual([
+      ['s-melt', 'Melt the syrup.', [1], []],
+      [null, 'Warm the oats.', [], []],
+      ['s-mix', 'Stir in the oats and bake.', [0], [0]],
+    ]);
+  });
+
+  it('adds a step at the end with "Add step" and moves focus to its text', async () => {
+    const onSubmit = renderForm(flapjack());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add step' }));
+
+    expect(screen.getByRole('textbox', { name: 'Step 3' })).toHaveFocus();
+    expect(await typeAndSave(onSubmit, 'Cut into squares.')).toEqual([
+      ['s-melt', 'Melt the syrup.', [1], []],
+      ['s-mix', 'Stir in the oats and bake.', [0], [0]],
+      [null, 'Cut into squares.', [], []],
+    ]);
+  });
+
+  it('offers a place before every step, and none after the last (that is "Add step")', () => {
+    renderForm(flapjack());
+    expect(
+      screen
+        .getAllByRole('button', { name: /^Insert step before/ })
+        .map((b) => b.getAttribute('aria-label')),
+    ).toEqual(['Insert step before step 1', 'Insert step before step 2']);
+  });
+
+  it('offers no insert place when there are no steps', () => {
+    renderForm({ ...flapjack(), steps: [] });
+    expect(screen.queryByRole('button', { name: /^Insert step/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Add step' })).toBeInTheDocument();
   });
 });
 

@@ -5,10 +5,12 @@ import {
   emptyLine,
   emptyStep,
   emptyTag,
+  insertStep,
   moveItem,
   removeLine,
   removeStep,
   type RecipeDraft,
+  type StepDraft,
 } from '../recipe-form/draft';
 import {
   diffToOperations,
@@ -357,6 +359,112 @@ describe('diffToOperations on a new variant', () => {
   it('cannot express moving the base steps', () => {
     const draft = { ...baseDraft(), steps: moveItem(baseDraft().steps, 0, 1) };
     expect(diff(draft).inexpressible).toEqual(['step_order']);
+  });
+
+  describe('inserting a step', () => {
+    /** The draft with a step inserted at `index`, its text typed (and any other fields). */
+    function inserted(draft: RecipeDraft, index: number, fields: Partial<StepDraft>) {
+      const next = insertStep(draft, index);
+      return editStep(next, next.steps[index]!.key, fields);
+    }
+
+    it('adds a step inserted before the first one after no step (null)', () => {
+      const draft = inserted(baseDraft(), 0, { text: 'Toast the hazelnuts.' });
+      expect(diff(draft)).toMatchObject({
+        operations: [
+          { op: 'add_step', after_step_id: null, step: { id: 'n1', text: 'Toast the hazelnuts.' } },
+        ],
+        inexpressible: [],
+      });
+    });
+
+    it('adds a step inserted between two after the base step before it', () => {
+      const draft = inserted(baseDraft(), 1, { text: 'Chill the dough.' });
+      expect(diff(draft).operations).toEqual([
+        { op: 'add_step', after_step_id: 's-cream', step: { id: 'n1', text: 'Chill the dough.' } },
+      ]);
+    });
+
+    it('chains two steps inserted one after the other: the second follows the first', () => {
+      // Between creaming and baking: chill (n1), then roll (n2), which uses the chilled dough.
+      let draft = inserted(baseDraft(), 1, { text: 'Chill the dough.' });
+      const chill = draft.steps[1]!.key;
+      draft = inserted(draft, 2, { text: 'Roll out.', inputStepKeys: [chill] });
+
+      expect(draft.steps.map((s) => s.text)).toEqual([
+        'Cream the butter and sugar.',
+        'Chill the dough.',
+        'Roll out.',
+        'Fold in the flour; bake.',
+      ]);
+      expect(diff(draft)).toMatchObject({
+        operations: [
+          {
+            op: 'add_step',
+            after_step_id: 's-cream',
+            step: { id: 'n1', text: 'Chill the dough.' },
+          },
+          {
+            op: 'add_step',
+            after_step_id: 'n1',
+            step: { id: 'n2', text: 'Roll out.', input_step_ids: ['n1'] },
+          },
+        ],
+        inexpressible: [],
+      });
+    });
+
+    it('chains a step inserted before another one just inserted first', () => {
+      // Toast first (n1 after nothing), then a step put before it: it goes first, toast follows it.
+      let draft = inserted(baseDraft(), 0, { text: 'Toast the hazelnuts.' });
+      draft = inserted(draft, 0, { text: 'Heat the oven.' });
+      expect(diff(draft).operations).toEqual([
+        { op: 'add_step', after_step_id: null, step: { id: 'n1', text: 'Heat the oven.' } },
+        { op: 'add_step', after_step_id: 'n1', step: { id: 'n2', text: 'Toast the hazelnuts.' } },
+      ]);
+    });
+
+    it('places an added step by where it is moved to, the base steps keeping their order', () => {
+      // Added at the end, then moved up twice: it is now first.
+      const start = baseDraft();
+      const dust = { ...emptyStep(), text: 'Dust the tin.' };
+      let steps = [...start.steps, dust];
+      steps = moveItem(steps, 2, -1);
+      expect(diff({ ...start, steps })).toMatchObject({
+        operations: [
+          { op: 'add_step', after_step_id: 's-cream', step: { id: 'n1', text: 'Dust the tin.' } },
+        ],
+        inexpressible: [],
+      });
+      steps = moveItem(steps, 1, -1);
+      expect(diff({ ...start, steps })).toMatchObject({
+        operations: [
+          { op: 'add_step', after_step_id: null, step: { id: 'n1', text: 'Dust the tin.' } },
+        ],
+        inexpressible: [],
+      });
+    });
+
+    it('re-anchors a stored added step when a step is inserted before it', () => {
+      const ops: Operation[] = [
+        { op: 'add_step', after_step_id: 's-bake', step: { id: 'a-dust', text: 'Dust.' } },
+      ];
+      const base = shortbread();
+      const resolved: RecipeOut = { ...base, steps: [...base.steps, step('a-dust', 'Dust.')] };
+      const initial = draftFromResolved(resolved, titles, {
+        base,
+        operations: ops,
+        stale: new Set(),
+      });
+
+      // Between baking and dusting: cool (n1), after baking; dusting, untouched, now follows it.
+      const draft = inserted(initial, 2, { text: 'Cool.' });
+
+      expect(diff(draft, { initial, previous: ops }).operations).toEqual([
+        { op: 'add_step', after_step_id: 's-bake', step: { id: 'n1', text: 'Cool.' } },
+        { op: 'add_step', after_step_id: 'n1', step: { id: 'a-dust', text: 'Dust.' } },
+      ]);
+    });
   });
 
   it('removes a base tag and adds a tag by the id the page found for it', () => {

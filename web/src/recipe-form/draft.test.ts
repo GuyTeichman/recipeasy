@@ -7,6 +7,7 @@ import {
   emptyLine,
   emptyStep,
   FORM_ERROR,
+  insertStep,
   mapServerErrors,
   moveItem,
   pickedItem,
@@ -215,6 +216,30 @@ describe('step inputs as request indexes', () => {
       [[0], []],
       [[], [0]],
     ]);
+  });
+
+  it("inserts an empty step at a place, keeping every step's inputs on the same steps", () => {
+    const draft = draftFromRecipe(shortbread());
+
+    const first = insertStep(draft, 0);
+    const between = insertStep(draft, 1);
+    const last = insertStep(draft, 2);
+
+    expect(first.steps.map((s) => s.key).slice(1)).toEqual(['s-cream', 's-bake']);
+    expect(between.steps.map((s) => s.key)).toEqual(['s-cream', between.steps[1]!.key, 's-bake']);
+    expect(last.steps.map((s) => s.key).slice(0, 2)).toEqual(['s-cream', 's-bake']);
+    for (const [after, at] of [
+      [first, 0],
+      [between, 1],
+      [last, 2],
+    ] as const) {
+      expect(after.steps).toHaveLength(3);
+      expect(after.steps[at]).toMatchObject({ text: '', inputLineKeys: [], inputStepKeys: [] });
+      expect(after.steps[at]!.id).toBeUndefined();
+    }
+    // Baking uses the flour (line 0) and creaming: step 0, then step 1 once a step goes before it.
+    expect(toRequest(between).steps[2]).toMatchObject({ input_lines: [0], input_steps: [0] });
+    expect(toRequest(first).steps[2]).toMatchObject({ input_lines: [0], input_steps: [1] });
   });
 
   it('drops a removed line and a removed step from every step that used them', () => {

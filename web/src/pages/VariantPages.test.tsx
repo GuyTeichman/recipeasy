@@ -677,6 +677,40 @@ describe('new variant page', () => {
     });
   });
 
+  it('saves a step inserted before the base’s first, and one between, each after the step before it', async () => {
+    const calls = api({
+      'POST /api/recipes/r1/variants': () => [201, { ...vegan(), id: 'v-new', operations: [] }],
+      'GET /api/recipes/r1/variants/v-new/view': () => [404, { detail: 'not in this test' }],
+      'GET /api/recipes/r1/variants/v-new': () => [404, { detail: 'not in this test' }],
+    });
+    renderApp('/recipes/r1/variants/new');
+
+    fireEvent.change(await screen.findByLabelText('Variant name'), {
+      target: { value: 'chilled' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Insert step before step 1' }));
+    fireEvent.change(document.activeElement!, { target: { value: 'Heat the oven.' } });
+    // Rubbing is now step 2 and baking step 3; chilling goes between them.
+    fireEvent.click(screen.getByRole('button', { name: 'Insert step before step 3' }));
+    expect(screen.getByRole('textbox', { name: 'Step 3' })).toHaveFocus();
+    fireEvent.change(document.activeElement!, { target: { value: 'Chill the dough.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create variant' }));
+
+    expect(await screen.findByRole('heading', { name: 'Variant not found' })).toBeInTheDocument();
+    const body = calls.find((c) => c.method === 'POST')?.body as {
+      operations: { step: { id: string } }[];
+    };
+    const [heat, chill] = body.operations.map((op) => op.step.id);
+    expect(heat).toMatch(/^[0-9a-f-]{36}$/);
+    expect(body).toEqual({
+      name: 'chilled',
+      operations: [
+        { op: 'add_step', after_step_id: null, step: { id: heat, text: 'Heat the oven.' } },
+        { op: 'add_step', after_step_id: 's-rub', step: { id: chill, text: 'Chill the dough.' } },
+      ],
+    });
+  });
+
   it('saves changed servings as a pair, and says why a weight change was refused', async () => {
     const calls = api({
       'POST /api/recipes/r1/variants': () => [
