@@ -177,12 +177,19 @@ def _derived(line: IngredientLine, library: Library, region: Region | None) -> I
     ingredient = library.ingredient(line.ingredient_id) if line.ingredient_id is not None else None
     sub_yield: tuple[float | None, str | None] = (None, None)
     sub_weight = None
+    sub_extras: tuple[tuple[float, str], ...] = ()
     if line.sub_recipe_id is not None:
         sub = _recipe(library, line.sub_recipe_id)
         sub_yield = (sub.yield_quantity, sub.yield_unit)
         sub_weight = sub.measured_weight_g
+        sub_extras = tuple((extra.quantity, extra.unit) for extra in sub.extra_yields)
     return derive_line(
-        line, ingredient=ingredient, sub_recipe_yield=sub_yield, sub_recipe_measured_weight_g=sub_weight, region=region
+        line,
+        ingredient=ingredient,
+        sub_recipe_yield=sub_yield,
+        sub_recipe_measured_weight_g=sub_weight,
+        sub_recipe_extra_yields=sub_extras,
+        region=region,
     )
 
 

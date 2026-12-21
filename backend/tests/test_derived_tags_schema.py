@@ -176,6 +176,9 @@ def test_0011_upgrades_a_version_10_database_and_keeps_its_data(tmp_path):
     assert conn.execute('SELECT count(*) FROM recipe_tag').fetchone()[0] == 1  # the cook's own tag stays
     assert resolved.stored_build_version(conn) == 0
 
+    # Today's code reads each recipe's extra yields (#257), a table added after the curated catalogue; it adds a table
+    # and changes no data, so creating it here leaves what this test checks as the migrations up to 0011 left it.
+    conn.executescript((db.MIGRATIONS_DIR / '0027_recipe_extra_yield.sql').read_text(encoding='utf-8'))
     assert resolved.ensure_current(conn)  # what the start-up does
     assert resolved.stored_build_version(conn) == resolved.BUILD_VERSION
     row = conn.execute('SELECT * FROM resolved_recipe WHERE recipe_id = ?', (ids['shortbread'],)).fetchone()

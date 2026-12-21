@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Extra yields: a recipe can state the same batch in other terms beside its main yield, such as a buttercream that makes 1 batch, or 6 cups, or enough to frost 30 cupcakes, or a cake batter that makes 2 layers (8″ round) or 18 cupcakes (muffin tin) (#257). Up to 5 per recipe, each a quantity and unit with an optional note and tin. Every yield scales with the recipe and is flagged like the main one (a count no longer whole, a tin whenever the factor is not 1). A sub-recipe line can now ask for an amount in any of its sub-recipe's yields: "3 cups" of that buttercream is half of it. The measured weight and the main yield are tried first, then the extra yields in order, and an amount that fits none is still refused, never guessed; removing an extra yield a line relies on is refused like a yield change. Scaling to a target yield takes any of them. A variant has its base's extra yields, as it has its base's yield. Exports carry them (`extra_yields`, left out when a recipe has none, so the format stays version 1), and older exports import unchanged.
+
 ## [0.3.2] - 2026-12-21
 
 ### Fixed

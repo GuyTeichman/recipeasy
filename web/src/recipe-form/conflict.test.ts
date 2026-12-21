@@ -49,6 +49,7 @@ function drizzle(overrides: Partial<RecipeOut> = {}): RecipeOut {
     yield_quantity: 1,
     yield_unit: 'loaf',
     yield_label: null,
+    extra_yields: [],
     work_time_s: 900,
     total_time_s: 3600,
     complexity: 2,

@@ -388,6 +388,9 @@ def test_0013_keeps_every_child_row_of_a_populated_version_12_database(tmp_path)
     conn.execute('DELETE FROM ingredient WHERE id = ?', (duck,))
     left = conn.execute('SELECT count(*) FROM ingredient_item_weight WHERE ingredient_id = ?', (duck,)).fetchone()
     assert left[0] == 0
+    # Today's code reads each recipe's extra yields (#257), a table added after the curated catalogue; it adds a table
+    # and changes no data, so creating it here leaves what this test checks as the migrations up to 0013 left it.
+    conn.executescript((db.MIGRATIONS_DIR / '0027_recipe_extra_yield.sql').read_text(encoding='utf-8'))
     loaded = recipe_repo.get_recipe(conn, cake)
     assert [line.ingredient_id for line in loaded.lines] == [EGG, None]
     assert (loaded.region, loaded.region_inferred) == (None, False)

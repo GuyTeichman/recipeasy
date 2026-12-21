@@ -100,7 +100,7 @@ def test_the_export_holds_the_library_by_value(source):
         'variants',
         'files',
     ]
-    assert (doc['format'], doc['format_version'], doc['schema_version']) == ('recipeasy-export', 1, 26)
+    assert (doc['format'], doc['format_version'], doc['schema_version']) == ('recipeasy-export', 1, 27)
     assert doc['settings'] == {'kitniyot': 'off', 'kitchen_region': 'eu'}
 
     ingredients = {i['name']: i for i in doc['ingredients']}
@@ -474,3 +474,75 @@ def test_a_recipes_revision_goes_out_and_comes_back(tmp_path):
         assert (restored['title'], restored['revision']) == ('Cheese scones', 3)
         stale = client.put(f'/api/recipes/{scone["id"]}', json=body | {'title': 'Scone', 'expected_revision': 1})
         assert stale.status_code == 409
+
+
+def test_extra_yields_go_out_and_come_back(tmp_path):
+    # Invented: a buttercream making 1 batch, or 6 cups, or 30 cupcakes (to frost), and a cake taking 3 cups of it.
+    with TestClient(create_app(data_dir=tmp_path / 'source')) as client:
+        cream = ok(
+            client.post(
+                '/api/recipes',
+                json={
+                    'title': 'Buttercream',
+                    'yield_quantity': 1,
+                    'yield_unit': 'batch',
+                    'tin_size': 'mixing bowl',
+                    'extra_yields': [
+                        {'quantity': 6, 'unit': 'cups'},
+                        {'quantity': 30, 'unit': 'cupcakes', 'note': 'to frost', 'tin': 'cupcake tray'},
+                    ],
+                    'lines': [{'ingredient_id': BUTTER, 'quantity': 250, 'unit': 'g'}],
+                },
+            ),
+            201,
+        )
+        cake = ok(
+            client.post(
+                '/api/recipes',
+                json={
+                    'title': 'Frosted cake',
+                    'lines': [{'sub_recipe_id': cream['id'], 'quantity_text': '3 cups', 'quantity': 3, 'unit': 'cups'}],
+                },
+            ),
+            201,
+        )
+        data = client.get('/api/export').content
+    doc, _ = read_export(data)
+    recipes = {r['title']: r for r in doc['recipes']}
+    assert recipes['Buttercream']['extra_yields'] == [
+        {'quantity': 6.0, 'unit': 'cups', 'note': None, 'tin': None},
+        {'quantity': 30.0, 'unit': 'cupcakes', 'note': 'to frost', 'tin': 'cupcake tray'},
+    ]
+    # Left out when there are none, so an export without extra yields still imports into a Recipeasy from before them.
+    assert 'extra_yields' not in recipes['Frosted cake']
+    assert doc['format_version'] == 1
+
+    with TestClient(create_app(data_dir=tmp_path / 'target')) as client:
+        response = client.post('/api/export/import', files={'file': ('export.zip', data, 'application/zip')})
+        assert response.status_code == 201, response.text
+        restored = ok(client.get(f'/api/recipes/{cream["id"]}'))
+        assert (restored['yield_quantity'], restored['yield_unit'], restored['tin_size']) == (1, 'batch', 'mixing bowl')
+        assert restored['extra_yields'] == [
+            {'quantity': 6.0, 'unit': 'cups', 'note': None, 'tin': None},
+            {'quantity': 30.0, 'unit': 'cupcakes', 'note': 'to frost', 'tin': 'cupcake tray'},
+        ]
+        # 3 cups of a buttercream yielding 6 cups is still half of it.
+        assert ok(client.get(f'/api/recipes/{cake["id"]}'))['lines'][0]['sub_recipe_factor'] == 0.5
+        assert ok(client.get(f'/api/recipes/{cake["id"]}'))['extra_yields'] == []
+
+
+def test_a_bad_extra_yield_in_an_export_is_refused_naming_it(tmp_path):
+    with TestClient(create_app(data_dir=tmp_path / 'source')) as client:
+        ok(client.post('/api/recipes', json={'title': 'Jam', 'yield_quantity': 2, 'yield_unit': 'jars'}), 201)
+        data = client.get('/api/export').content
+    doc, archive = read_export(data)
+    doc['recipes'][0]['extra_yields'] = [{'quantity': 1, 'unit': 'batches'}]
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, 'w') as rewritten:
+        for name in archive.namelist():
+            body = json.dumps(doc).encode() if name == 'recipeasy.json' else archive.read(name)
+            rewritten.writestr(name, body)
+    with TestClient(create_app(data_dir=tmp_path / 'target')) as client:
+        response = client.post('/api/export/import', files={'file': ('export.zip', out.getvalue(), 'application/zip')})
+    assert response.status_code == 422
+    assert 'recipes.0.extra_yields.0.unit' in response.text

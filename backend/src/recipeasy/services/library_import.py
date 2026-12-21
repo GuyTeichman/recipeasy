@@ -36,6 +36,7 @@ from recipeasy.domain.names import name_key
 from recipeasy.domain.patch import FORMAT_VERSION as PATCH_FORMAT_VERSION
 from recipeasy.domain.patch import AddLine, ReplaceLine, parse_operations, prepare_line_body
 from recipeasy.domain.recipe import (
+    ExtraYield,
     IngredientLine,
     Portion,
     Recipe,
@@ -417,6 +418,10 @@ def _recipe(
             yield_quantity=doc.yield_quantity,
             yield_unit=doc.yield_unit,
             yield_label=doc.yield_label,
+            extra_yields=tuple(
+                ExtraYield(quantity=extra.quantity, unit=extra.unit, note=extra.note, tin=extra.tin)
+                for extra in doc.extra_yields
+            ),
             servings_low=doc.servings_low,
             servings_high=doc.servings_high,
             measured_weight_g=doc.measured_weight_g,

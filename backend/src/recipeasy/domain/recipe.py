@@ -19,10 +19,14 @@ from recipeasy.domain.ranges import (
     text_unit_problem,
     words_after_number,
 )
-from recipeasy.domain.units import Quantity, UnitError, get_unit, normalise
+from recipeasy.domain.units import Dimension, Quantity, UnitError, UnknownUnitError, convert, get_unit, normalise
 
 __all__ = [
+    'MAX_EXTRA_YIELDS',
+    'MAX_EXTRA_YIELD_TEXT',
+    'same_measure',
     'MULTIPLE_UNIT',
+    'ExtraYield',
     'IngredientLine',
     'ItemSize',
     'Portion',
@@ -52,6 +56,12 @@ _MULTIPLE_SPELLINGS = frozenset({MULTIPLE_UNIT, '\u00d7', 'times', 'recipe', 're
 # The spellings that are words a recipe may also count its own yield in ("makes 2 batches"); each
 # maps to one form, so singular and plural compare equal.
 _MULTIPLE_WORDS = {'batch': 'batch', 'batches': 'batch', 'recipe': 'recipe', 'recipes': 'recipe'}
+
+MAX_EXTRA_YIELDS = 5
+"""How many extra yields a recipe may list beside its main yield."""
+
+MAX_EXTRA_YIELD_TEXT = 200
+"""The longest unit, note or tin an extra yield may have: a few words, like the yield they stand beside."""
 
 ItemSize = Literal['each', 's', 'm', 'l', 'xl']
 """Size of a counted item; the ingredient has a weight per size, and a missing one is unknown."""
@@ -88,6 +98,9 @@ class IngredientLine:
     # The sub-recipe's measured weight, read the same way: a weight amount of a sub-recipe whose yield is
     # not a weight ("400 g" of "2 layers") is taken against it.
     sub_recipe_measured_weight_g: float | None = field(default=None, compare=False)
+    # The sub-recipe's extra yields as (quantity, unit), in its order, read the same way: an amount its main yield
+    # cannot take ("3 cups" of a buttercream yielding "1 batch") is taken against the first of them that converts.
+    sub_recipe_extra_yields: tuple[tuple[float, str], ...] = field(default=(), compare=False)
     # `quantity`/`unit` in grams or millilitres, computed on save by `normalise_line`; both None
     # when that conversion is impossible (unknown unit, missing weight per item).
     normalised_quantity: float | None = None
@@ -95,6 +108,20 @@ class IngredientLine:
     optional: bool = False
     prep_note: str | None = None
     group_label: str | None = None
+
+
+@dataclass(frozen=True, kw_only=True)
+class ExtraYield:
+    """The same batch as the recipe's main yield, stated in other terms: "6 cups", "18 cupcakes" (#257).
+
+    Its quantity scales with the recipe like the main yield's. `note` says what it is for ("to frost"); `tin` is the
+    tin it is made in ("muffin tin"), which scaling flags as it flags the recipe's own tin size.
+    """
+
+    quantity: float
+    unit: str  # a unit name or alias, or free text ("cupcakes"), as the main yield's
+    note: str | None = None
+    tin: str | None = None
 
 
 @dataclass(frozen=True)
@@ -165,6 +192,9 @@ class Recipe:
     yield_quantity: float | None = None
     yield_unit: str | None = None
     yield_label: str | None = None
+    # The same batch in other terms, in the cook's order (#257). The main yield (with the tin size) comes first
+    # wherever a yield is chosen: an amount of the recipe, a target to scale to.
+    extra_yields: tuple[ExtraYield, ...] = ()
     lines: tuple[IngredientLine, ...] = ()
     steps: tuple[Step, ...] = ()
     # The tin or pan the recipe is written for, as free text ("23 cm round"). Its size does not
@@ -316,13 +346,15 @@ def derive_line(
     ingredient: Ingredient | None,
     sub_recipe_yield: tuple[float | None, str | None],
     sub_recipe_measured_weight_g: float | None = None,
+    sub_recipe_extra_yields: tuple[tuple[float, str], ...] = (),
     region: Region | None = None,
 ) -> IngredientLine:
     """The line with its derived values worked out as saving and reading a recipe work them out.
 
     `ingredient` is the line's ingredient (None for a sub-recipe line) and `sub_recipe_yield` its
     sub-recipe's yield quantity and unit ((None, None) for an ingredient line), and
-    `sub_recipe_measured_weight_g` its measured weight, and `region` the region of the line's recipe.
+    `sub_recipe_measured_weight_g` its measured weight, `sub_recipe_extra_yields` its extra yields as (quantity,
+    unit), and `region` the region of the line's recipe.
     Sets the ingredient name and the sub-recipe's yield and weight, stores a sub-recipe multiple as
     MULTIPLE_UNIT (``normalise_multiple``) and recomputes the normalised quantity in `region`;
     whatever derived values the line carried are replaced.
@@ -334,6 +366,7 @@ def derive_line(
         sub_recipe_yield_quantity=sub_recipe_yield[0] if is_sub else None,
         sub_recipe_yield_unit=sub_recipe_yield[1] if is_sub else None,
         sub_recipe_measured_weight_g=sub_recipe_measured_weight_g if is_sub else None,
+        sub_recipe_extra_yields=sub_recipe_extra_yields if is_sub else (),
     )
     line = normalise_multiple(line)
     quantity, unit = normalised_amount(line, ingredient, region=region)
@@ -358,6 +391,7 @@ def validate_recipe(recipe: Recipe) -> None:
             raise InvalidFieldError((name,), f'{name} must not be blank; leave it out instead')
     if recipe.yield_quantity is not None and recipe.yield_label is not None:
         raise InvalidFieldError(('yield_label',), 'a yield is a quantity and unit or a label, not both')
+    _validate_extra_yields(recipe)
     _validate_servings_and_weight(recipe)
     if recipe.work_time_s is not None and recipe.total_time_s is not None and recipe.total_time_s < recipe.work_time_s:
         raise InvalidFieldError(('total_time_s',), 'total time must not be shorter than work time')
@@ -371,6 +405,88 @@ def validate_recipe(recipe: Recipe) -> None:
         if key in seen:
             raise InvalidFieldError(('tags', index, 'name'), f'tag {tag.name!r} is listed twice')
         seen.add(key)
+
+
+def _validate_extra_yields(recipe: Recipe) -> None:
+    """At most MAX_EXTRA_YIELDS, beside a main yield; each a positive quantity in a unit, its note and tin not blank."""
+    extras = recipe.extra_yields
+    if not extras:
+        return
+    if len(extras) > MAX_EXTRA_YIELDS:
+        raise InvalidFieldError(('extra_yields',), f'a recipe has at most {MAX_EXTRA_YIELDS} extra yields')
+    if recipe.yield_quantity is None and recipe.yield_label is None:
+        raise InvalidFieldError(
+            ('extra_yields',),
+            (
+                'this recipe has extra yields, which need a main yield: give one (the first of them, say), or remove '
+                'the extra yields first'
+            ),
+        )
+    for index, extra in enumerate(extras):
+        loc = ('extra_yields', index)
+        if not (math.isfinite(extra.quantity) and extra.quantity > 0):  # also refuses NaN
+            raise InvalidFieldError((*loc, 'quantity'), 'an extra yield is a number above 0')
+        for name in ('unit', 'note', 'tin'):
+            value = getattr(extra, name)
+            if value is None:
+                continue
+            if _blank(value) or not value.strip():
+                raise InvalidFieldError((*loc, name), f'{name} must not be blank; leave it out instead')
+            if len(value) > MAX_EXTRA_YIELD_TEXT:
+                raise InvalidFieldError((*loc, name), f'{name} is at most {MAX_EXTRA_YIELD_TEXT} characters')
+        # A line in batches (or 'x') is a multiple, or a share of the main yield's batches: never of this yield.
+        if is_multiple_unit(extra.unit):
+            raise InvalidFieldError(
+                (*loc, 'unit'),
+                f'{extra.unit!r} reads as a multiple of the whole recipe, so no line could take it from an extra '
+                'yield; make it the main yield, or leave it out',
+            )
+    _check_yields_distinct(recipe)
+
+
+def _check_yields_distinct(recipe: Recipe) -> None:
+    """Each yield in its own measure, so an amount fits one at most and none is chosen by list order (#257).
+
+    "3 cups" of a batch making 1.5 l or 6 cups would be 0.47 or 0.5 of it: two yields in one measure are refused,
+    as is a weight beside a measured weight, which a weight is taken against first.
+    """
+    taken = [recipe.yield_unit] if recipe.yield_quantity is not None and recipe.yield_unit is not None else []
+    for index, extra in enumerate(recipe.extra_yields):
+        loc = ('extra_yields', index, 'unit')
+        for other in taken:
+            if same_measure(extra.unit, other):
+                raise InvalidFieldError(
+                    loc,
+                    f'{extra.unit!r} measures the batch as {other!r}, another of its yields, does, so an amount in '
+                    'it could be taken from either; give each yield its own measure (such as cups and cupcakes)',
+                )
+        if recipe.measured_weight_g is not None and _is_weight(extra.unit):
+            raise InvalidFieldError(
+                loc,
+                f'{extra.unit!r} is a weight, and an amount by weight is taken from the measured weight; '
+                'leave this yield out, or the measured weight',
+            )
+        taken.append(extra.unit)
+
+
+def same_measure(unit: str, other: str) -> bool:
+    """Whether an amount in `unit` converts to `other` without guessing: the same word, or units of one kind."""
+    try:
+        first, second = get_unit(unit), get_unit(other)
+    except UnknownUnitError:
+        return ' '.join(unit.casefold().split()) == ' '.join(other.casefold().split())
+    try:
+        convert(Quantity(1, first), second)
+    except UnitError:
+        return False
+    return True
+
+
+def _is_weight(unit: str) -> bool:
+    try:
+        return get_unit(unit).dimension == Dimension.MASS
+    except UnknownUnitError:
+        return False
 
 
 def _validate_servings_and_weight(recipe: Recipe) -> None:

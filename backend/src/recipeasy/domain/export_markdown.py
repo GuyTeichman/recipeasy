@@ -205,6 +205,11 @@ def _facts(recipe: Recipe) -> list[str]:
         facts.append(f'Makes: {_inline(recipe.yield_label)}')
     elif recipe.yield_quantity is not None:
         facts.append(f'Makes: {_number(recipe.yield_quantity)} {_inline(recipe.yield_unit or "")}'.rstrip())
+    for extra in recipe.extra_yields:  # the same batch in other terms (#257)
+        besides = '; '.join(_inline(text) for text in (extra.note, extra.tin) if text)
+        facts.append(
+            f'Or makes: {_number(extra.quantity)} {_inline(extra.unit)}' + (f' ({besides})' if besides else '')
+        )
     servings = display_servings(recipe.servings_low, recipe.servings_high)
     if servings is not None:
         facts.append(f'Serves: {servings}')

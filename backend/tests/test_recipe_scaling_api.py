@@ -103,9 +103,9 @@ def test_scaled_layer_cake_passes_the_factor_down(client, layer_cake):
     assert sponge['recipe']['yield_quantity'] == pytest.approx(3)  # 1 kg x 3
     powder_line = sponge['recipe']['lines'][2]['id']
     assert sponge['flags'] == [
-        {'target': 'line', 'target_id': powder_line, 'reason': 'leavening'},
-        {'target': 'recipe', 'target_id': pound['id'], 'reason': 'tin_size'},
-        {'target': 'step', 'target_id': pound['steps'][0]['id'], 'reason': 'step_needs_review'},
+        {'target': 'line', 'target_id': powder_line, 'reason': 'leavening', 'index': None},
+        {'target': 'recipe', 'target_id': pound['id'], 'reason': 'tin_size', 'index': None},
+        {'target': 'step', 'target_id': pound['steps'][0]['id'], 'reason': 'step_needs_review', 'index': None},
     ]
     assert sponge['sub_recipes'] == []
 
@@ -116,7 +116,7 @@ def test_scaled_layer_cake_passes_the_factor_down(client, layer_cake):
         pytest.approx(300),  # 400 g x 0.75
     ]
     eggs_line = icing['recipe']['lines'][0]['id']
-    assert icing['flags'] == [{'target': 'line', 'target_id': eggs_line, 'reason': 'fractional_count'}]
+    assert icing['flags'] == [{'target': 'line', 'target_id': eggs_line, 'reason': 'fractional_count', 'index': None}]
 
 
 def test_scaling_leaves_the_stored_recipe_alone(client, layer_cake):
@@ -198,7 +198,9 @@ def test_free_text_yield_scaled_to_a_fraction_is_flagged(client):
     sponge = post(client, '/api/recipes', {'title': 'Sponge', 'yield_quantity': 2, 'yield_unit': 'layers'})
     tree = client.get(f'/api/recipes/{sponge["id"]}/scaled', params={'factor': 1.25}).json()
     assert tree['recipe']['yield_quantity'] == pytest.approx(2.5)  # 2 layers x 1.25
-    assert tree['flags'] == [{'target': 'recipe', 'target_id': sponge['id'], 'reason': 'fractional_count'}]
+    assert tree['flags'] == [
+        {'target': 'recipe', 'target_id': sponge['id'], 'reason': 'fractional_count', 'index': None}
+    ]
 
 
 def test_as_needed_sub_recipe_is_shown_unscaled_and_flagged_when_scaled(client):
@@ -210,7 +212,9 @@ def test_as_needed_sub_recipe_is_shown_unscaled_and_flagged_when_scaled(client):
     )
     line_id = cake['lines'][0]['id']
     tree = client.get(f'/api/recipes/{cake["id"]}/scaled', params={'factor': 2}).json()
-    assert tree['flags'] == [{'target': 'line', 'target_id': line_id, 'reason': 'unknown_sub_recipe_factor'}]
+    assert tree['flags'] == [
+        {'target': 'line', 'target_id': line_id, 'reason': 'unknown_sub_recipe_factor', 'index': None}
+    ]
     (node,) = tree['sub_recipes']
     assert (node['factor'], node['recipe']['yield_quantity']) == (None, 300)
     unscaled = client.get(f'/api/recipes/{cake["id"]}/scaled', params={'factor': 1}).json()

@@ -55,6 +55,7 @@ from recipeasy.domain.portions import overused_inputs
 from recipeasy.domain.ranges import scaled_low_end
 from recipeasy.domain.recipe import (
     MULTIPLE_UNIT,
+    ExtraYield,
     IngredientLine,
     Portion,
     Recipe,
@@ -122,6 +123,8 @@ class FlagTarget(StrEnum):
     LINE = 'line'
     STEP = 'step'
     RECIPE = 'recipe'
+    # One of the recipe's extra yields (#257): ``target_id`` is the recipe's id, ``index`` its place in the list.
+    EXTRA_YIELD = 'extra_yield'
 
 
 class FlagReason(StrEnum):
@@ -147,18 +150,22 @@ class ScalingFlag:
     target: FlagTarget
     target_id: str
     reason: FlagReason
+    index: int | None = None  # on an extra yield, its place in the recipe's extra yields; None otherwise
 
 
 @dataclass(frozen=True)
 class ScaleResult:
-    """A scaled copy of a recipe, the factor used, and the flags in recipe order (lines, yield, tin, steps)."""
+    """A scaled copy of a recipe, the factor used, and the flags in recipe order.
+
+    The order is lines, yield, tin, each extra yield by index, then steps.
+    """
 
     recipe: Recipe
     factor: float
     flags: tuple[ScalingFlag, ...]
 
     def flags_for(self, target_id: str) -> tuple[ScalingFlag, ...]:
-        """The flags on one line, step or recipe."""
+        """The flags on one line, step or recipe (the recipe's extra yields included)."""
         return tuple(flag for flag in self.flags if flag.target_id == target_id)
 
 
@@ -194,16 +201,16 @@ def _range_or_count_flag(
 
 
 def _is_share_of_yield(line: IngredientLine) -> bool:
-    """A sub-recipe line in its sub-recipe's own free-text yield unit: "6 cookies" of a 24-cookie batch."""
-    return (
-        line.sub_recipe_id is not None
-        and line.unit is not None
-        and line.sub_recipe_yield_unit is not None
-        and (
-            _free_text_key(line.unit) == _free_text_key(line.sub_recipe_yield_unit)
-            or names_yield_unit(line.unit, line.sub_recipe_yield_unit)  # "1 batch" of 2 batches
-        )
-    )
+    """A sub-recipe line in one of its sub-recipe's own free-text yield units: "6 cookies" of a 24-cookie batch."""
+    if line.sub_recipe_id is None or line.unit is None:
+        return False
+    if line.sub_recipe_yield_unit is not None and (
+        _free_text_key(line.unit) == _free_text_key(line.sub_recipe_yield_unit)
+        or names_yield_unit(line.unit, line.sub_recipe_yield_unit)  # "1 batch" of 2 batches
+    ):
+        return True
+    # "18 cupcakes" of a cake yielding 2 layers, or 18 cupcakes (#257).
+    return any(_free_text_key(line.unit) == _free_text_key(unit) for _, unit in line.sub_recipe_extra_yields)
 
 
 def _scale_line(
@@ -251,6 +258,15 @@ def scale(recipe: Recipe, factor: float, *, leavening_ingredient_ids: Collection
         flags.append(ScalingFlag(FlagTarget.RECIPE, recipe.id, FlagReason.FRACTIONAL_COUNT))
     if recipe.tin_size is not None:
         flags.append(ScalingFlag(FlagTarget.RECIPE, recipe.id, FlagReason.TIN_SIZE))
+    extra_yields = []
+    for index, extra in enumerate(recipe.extra_yields):
+        # Each extra yield is the same batch in other terms, so it scales and is flagged as the main yield is.
+        quantity = _in_range(extra.quantity * factor)
+        extra_yields.append(replace(extra, quantity=quantity))
+        if _is_counted_yield(extra.unit) and not _is_whole(quantity):
+            flags.append(ScalingFlag(FlagTarget.EXTRA_YIELD, recipe.id, FlagReason.FRACTIONAL_COUNT, index))
+        if extra.tin is not None:
+            flags.append(ScalingFlag(FlagTarget.EXTRA_YIELD, recipe.id, FlagReason.TIN_SIZE, index))
     flags.extend(ScalingFlag(FlagTarget.STEP, step.id, FlagReason.STEP_NEEDS_REVIEW) for step in recipe.steps)
     # Each line's own ratio, not the factor, so a step's amount of a line always moves exactly as the line did.
     ratios = {
@@ -264,6 +280,7 @@ def scale(recipe: Recipe, factor: float, *, leavening_ingredient_ids: Collection
         lines=tuple(lines),
         steps=steps,
         yield_quantity=yield_quantity,
+        extra_yields=tuple(extra_yields),
         # Kept as the arithmetic gives them (12.5 servings): display rounds servings down, never up.
         servings_low=_scaled(recipe.servings_low, factor),
         servings_high=_scaled(recipe.servings_high, factor),
@@ -352,24 +369,61 @@ def _target_in_recipe_unit(recipe_unit: str, amount: float, unit: str) -> float:
         raise IncompatibleYieldError(f'cannot scale a yield in {recipe_unit!r} to {unit!r}') from error
 
 
+def _pairs(extra_yields: Sequence[ExtraYield]) -> tuple[tuple[float, str], ...]:
+    return tuple((extra.quantity, extra.unit) for extra in extra_yields)
+
+
+def _share_of_yields(
+    amount: float,
+    unit: str,
+    yield_quantity: float | None,
+    yield_unit: str | None,
+    extra_yields: Sequence[tuple[float, str]],
+) -> float:
+    """`amount` `unit` as a share of the batch: against the main yield if it converts, else the first extra yield
+    that does (#257). NoYieldError when there is no yield at all, IncompatibleYieldError when none converts."""
+    has_main = yield_quantity is not None and yield_unit is not None and yield_quantity > 0
+    if not has_main and not extra_yields:
+        raise NoYieldError('the recipe has no yield quantity to take an amount from')
+    if has_main:
+        try:
+            return _target_in_recipe_unit(yield_unit, amount, unit) / yield_quantity
+        except IncompatibleYieldError:
+            if not extra_yields:
+                raise
+    for quantity, extra_unit in extra_yields:
+        try:
+            return _target_in_recipe_unit(extra_unit, amount, unit) / quantity
+        except IncompatibleYieldError:
+            continue
+    raise IncompatibleYieldError(f'none of the yields can be converted to {unit!r} without guessing')
+
+
 def scale_to_yield(
     recipe: Recipe, amount: float, unit: str | None = None, *, leavening_ingredient_ids: Collection[str]
 ) -> ScaleResult:
     """Scale a recipe so it yields `amount` `unit` (default: the recipe's own yield unit).
 
     A target weight of a recipe whose yield is not a weight is taken against its measured weight, as
-    ``sub_recipe_factor`` takes a weight amount: 1800 g of a recipe weighed at 1200 g is 1.5 times it.
+    ``sub_recipe_factor`` takes a weight amount: 1800 g of a recipe weighed at 1200 g is 1.5 times it. Otherwise the
+    target is taken against the main yield, or, when that cannot be converted to it, the first extra yield that can
+    (36 cupcakes of a cake yielding 2 layers, or 18 cupcakes, is twice it).
     """
     _require_positive_finite(amount, 'target yield')
     measured = recipe.measured_weight_g
     if unit is not None and measured is not None and is_weight_unit(unit) and targets_measured_weight(recipe):
         factor = _grams(amount, unit) / measured
-    else:
+    elif unit is None:
         if recipe.yield_quantity is None or not recipe.yield_quantity > 0:
             raise NoYieldError(f'recipe {recipe.id!r} has no yield quantity to scale from')
-        # Recipe guarantees a yield quantity comes with a unit.
-        target = amount if unit is None else _target_in_recipe_unit(recipe.yield_unit, amount, unit)
-        factor = target / recipe.yield_quantity
+        factor = amount / recipe.yield_quantity
+    else:
+        try:
+            factor = _share_of_yields(
+                amount, unit, recipe.yield_quantity, recipe.yield_unit, _pairs(recipe.extra_yields)
+            )
+        except NoYieldError:
+            raise NoYieldError(f'recipe {recipe.id!r} has no yield quantity to scale from') from None
     # A target equal to the yield up to float error (250 ml as 1.0566882094325938 US cups) is no change.
     if math.isclose(factor, 1.0):
         factor = 1.0
@@ -383,6 +437,7 @@ def sub_recipe_factor(
     yield_quantity: float | None,
     yield_unit: str | None,
     measured_weight_g: float | None = None,
+    extra_yields: Sequence[tuple[float, str]] = (),
 ) -> float:
     """How many times a line of `quantity` `unit` takes a sub-recipe yielding `yield_quantity` `yield_unit`.
 
@@ -396,17 +451,21 @@ def sub_recipe_factor(
     by the sub-recipe's `measured_weight_g` instead, when it has one: 400 g of a sponge weighed at
     1200 g is a third of it. A weight yield is used first; a volume or count amount never uses the
     measured weight, which gives neither without a guess.
+
+    An amount the main yield cannot be converted to is taken against the sub-recipe's `extra_yields`, (quantity,
+    unit) pairs, the first that converts (#257): "3 cups" of a buttercream yielding 1 batch, or 6 cups, is half of it.
     """
     _require_positive_finite(quantity, 'sub-recipe quantity')
     if takes_multiple(unit, yield_unit):
         return quantity
     if measured_weight_g is not None and is_weight_unit(unit) and not is_weight_unit(yield_unit):
         return _grams(quantity, unit) / measured_weight_g
-    if yield_quantity is None or yield_unit is None or not yield_quantity > 0:
-        raise NoYieldError('the sub-recipe has no yield quantity to take an amount from')
-    if names_yield_unit(unit, yield_unit):
+    if yield_quantity is not None and yield_quantity > 0 and names_yield_unit(unit, yield_unit):
         return quantity / yield_quantity  # "1 batch" of a recipe yielding 2 batches: half of it
-    return _target_in_recipe_unit(yield_unit, quantity, unit) / yield_quantity
+    try:
+        return _share_of_yields(quantity, unit, yield_quantity, yield_unit, extra_yields)  # unit is not bare here
+    except NoYieldError:
+        raise NoYieldError('the sub-recipe has no yield quantity to take an amount from') from None
 
 
 @dataclass(frozen=True)
@@ -415,10 +474,10 @@ class ScaledTree:
 
     ``factor`` is how many times this recipe is made, counted from the top; None when it cannot be
     worked out or its line has no quantity ("as needed"), and ``recipe`` is then exactly as stored.
-    ``flags`` are this recipe's own, in recipe order (lines, yield, tin, steps). ``sub_recipes`` follow
-    the sub-recipe lines in line order, each naming its line in ``line_id`` (None only at the top), so a
-    sub-recipe used twice appears twice. ``variant_id`` is the variant of the recipe shown, None for the
-    recipe itself.
+    ``flags`` are this recipe's own, in recipe order (lines, yield, tin, each extra yield by index, steps).
+    ``sub_recipes`` follow the sub-recipe lines in line order, each naming its line in ``line_id``
+    (None only at the top), so a sub-recipe used twice appears twice. ``variant_id`` is the variant of the
+    recipe shown, None for the recipe itself.
     """
 
     line_id: str | None
@@ -530,6 +589,7 @@ def _scale_node(node: RecipeNode, factor: float | None, leavening_ids: Collectio
             sub_recipe_yield_quantity=subs[line.id].recipe.yield_quantity,
             sub_recipe_yield_unit=subs[line.id].recipe.yield_unit,
             sub_recipe_measured_weight_g=subs[line.id].recipe.measured_weight_g,
+            sub_recipe_extra_yields=_pairs(subs[line.id].recipe.extra_yields),
         )
         if line.id in subs
         else line
@@ -575,17 +635,21 @@ def _line_factor(line: IngredientLine) -> float | None:
             yield_quantity=line.sub_recipe_yield_quantity,
             yield_unit=line.sub_recipe_yield_unit,
             measured_weight_g=line.sub_recipe_measured_weight_g,
+            extra_yields=line.sub_recipe_extra_yields,
         )
     except ValueError:  # ScalingError (no yield, unconvertible unit) or a quantity that is not positive
         return None
 
 
 def _in_recipe_order(flags: list[ScalingFlag], lines: tuple[IngredientLine, ...]) -> tuple[ScalingFlag, ...]:
-    """Lines in line order, then the yield and tin, then steps, as ``scale`` orders them; stable within each."""
+    """Lines in line order, then the yield and tin, then the extra yields in order, then steps, as ``scale`` orders
+    them; stable within each."""
     position = {line.id: index for index, line in enumerate(lines)}
-    rank = {FlagTarget.LINE: 0, FlagTarget.RECIPE: 1, FlagTarget.STEP: 2}
+    rank = {FlagTarget.LINE: 0, FlagTarget.RECIPE: 1, FlagTarget.EXTRA_YIELD: 2, FlagTarget.STEP: 3}
 
     def key(flag: ScalingFlag) -> tuple[int, int]:
-        return rank[flag.target], position[flag.target_id] if flag.target is FlagTarget.LINE else 0
+        if flag.target is FlagTarget.LINE:
+            return rank[flag.target], position[flag.target_id]
+        return rank[flag.target], flag.index or 0
 
     return tuple(sorted(flags, key=key))

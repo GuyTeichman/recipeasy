@@ -1048,6 +1048,65 @@ export interface ErrorMessage {
 }
 
 /**
+ * One extra yield: the same batch in other terms.
+ */
+export interface ExtraYieldIn {
+  /** @exclusiveMinimum 0 */
+  quantity: number;
+  /**
+   * A unit name or alias, or free text ('cupcakes'), as the main yield's; not a multiple ('batches')
+   * @maxLength 200
+   */
+  unit: string;
+  /** What it is for: 'to frost' */
+  note?: string | null;
+  /** The tin it is made in: 'muffin tin' */
+  tin?: string | null;
+}
+
+/**
+ * A stored extra yield.
+ */
+export interface ExtraYieldOut {
+  quantity: number;
+  unit: string;
+  note: string | null;
+  tin: string | null;
+}
+
+/**
+ * Why a scaled value needs a cook's review.
+ */
+export type FlagReason = (typeof FlagReason)[keyof typeof FlagReason];
+
+export const FlagReason = {
+  fractional_count: 'fractional_count',
+  leavening: 'leavening',
+  unreadable_range: 'unreadable_range',
+  tin_size: 'tin_size',
+  step_needs_review: 'step_needs_review',
+  unknown_sub_recipe_factor: 'unknown_sub_recipe_factor',
+  portion_overused: 'portion_overused',
+} as const;
+
+/**
+ * One of a recipe's extra yields as shown: scaled with the recipe, with its own flags.
+ */
+export interface ExtraYieldView {
+  /** Scaled */
+  quantity: number;
+  unit: string;
+  /** What it is for: 'to frost' */
+  note: string | null;
+  /** The tin it is made in: 'muffin tin' */
+  tin: string | null;
+  /** The yield to show ('18 cupcakes', '1.5 l'), rounded as the main yield's */
+  text: string;
+  /** 'fractional_count' when a counted yield is no longer whole, 'tin_size' when its tin may not fit */
+  flags: FlagReason[];
+}
+
+/**
  * What reading an import with a paid model is likely to cost, beside this month's spend and cap (#45).
  */
 export interface ExtractionEstimate {
@@ -1094,21 +1153,6 @@ export interface ExtractionOut {
 }
 
 /**
- * Why a scaled value needs a cook's review.
- */
-export type FlagReason = (typeof FlagReason)[keyof typeof FlagReason];
-
-export const FlagReason = {
-  fractional_count: 'fractional_count',
-  leavening: 'leavening',
-  unreadable_range: 'unreadable_range',
-  tin_size: 'tin_size',
-  step_needs_review: 'step_needs_review',
-  unknown_sub_recipe_factor: 'unknown_sub_recipe_factor',
-  portion_overused: 'portion_overused',
-} as const;
-
-/**
  * What a flag points at; its ``target_id`` is that line's, step's or recipe's id.
  */
 export type FlagTarget = (typeof FlagTarget)[keyof typeof FlagTarget];
@@ -1117,6 +1161,7 @@ export const FlagTarget = {
   line: 'line',
   step: 'step',
   recipe: 'recipe',
+  extra_yield: 'extra_yield',
 } as const;
 
 /**
@@ -1629,6 +1674,8 @@ export interface SubRecipeView {
   /** What this share makes ('1.8 kg', '12 cookies', a label); null if none */
   yield_text: string | null;
   tin_size: string | null;
+  /** What this share makes in other terms, in order */
+  extra_yields: ExtraYieldView[];
   /** Flags on the sub-recipe itself, such as 'tin_size' */
   flags: FlagReason[];
   lines: LineView[];
@@ -1938,6 +1985,11 @@ export interface RecipeCreate {
   /** Free text: g, kg, cookies, slices… */
   yield_unit?: string | null;
   yield_label?: string | null;
+  /**
+   * The same batch as the main yield, stated in other terms, in order: "6 cups", "30 cupcakes" (to frost), "18 cupcakes" (muffin tin). At most 5, and only beside a main yield. A line of another recipe may ask for an amount in any of them: one the main yield cannot be converted to is taken against the first extra yield that can
+   * @maxItems 5
+   */
+  extra_yields?: ExtraYieldIn[];
   work_time_s?: number | null;
   /** At least `work_time_s` */
   total_time_s?: number | null;
@@ -1983,6 +2035,11 @@ export interface RecipeIn {
   /** Free text: g, kg, cookies, slices… */
   yield_unit?: string | null;
   yield_label?: string | null;
+  /**
+   * The same batch as the main yield, stated in other terms, in order: "6 cups", "30 cupcakes" (to frost), "18 cupcakes" (muffin tin). At most 5, and only beside a main yield. A line of another recipe may ask for an amount in any of them: one the main yield cannot be converted to is taken against the first extra yield that can
+   * @maxItems 5
+   */
+  extra_yields?: ExtraYieldIn[];
   work_time_s?: number | null;
   /** At least `work_time_s` */
   total_time_s?: number | null;
@@ -2070,10 +2127,13 @@ export interface StepOut {
  * One scaled value a cook should review; `target_id` is the id of the line, step or recipe it is on.
  */
 export interface ScalingFlagOut {
+  /** What it is on: a line, a step, the recipe, or one of the recipe's extra yields ('extra_yield', its recipe in `target_id` and its place in `index`) */
   target: FlagTarget;
   /** A lowercase uuid */
   target_id: string;
-  /** fractional_count, leavening, unreadable_range: scaled, but check it (fractional_count on the recipe: its yield in a counted or free-text unit is not whole, e.g. 2.5 layers; on a line: a count, or an amount in a free-text unit such as '2 cans', that is not whole). tin_size, step_needs_review: unchanged, but may not fit the new batch. unknown_sub_recipe_factor: on a sub-recipe line whose factor cannot be worked out, or with no quantity ('as needed') in a scaled recipe; that sub-recipe is shown unscaled. portion_overused: the portions the method takes of a line or a step add up to more than the whole (at any factor) */
+  /** On an extra yield, its place in the recipe's extra_yields */
+  index?: number | null;
+  /** fractional_count, leavening, unreadable_range: scaled, but check it (fractional_count on the recipe or an extra yield: that yield in a counted or free-text unit is not whole, e.g. 2.5 layers; on a line: a count, or an amount in a free-text unit such as '2 cans', that is not whole). tin_size, step_needs_review: unchanged, but may not fit the new batch. unknown_sub_recipe_factor: on a sub-recipe line whose factor cannot be worked out, or with no quantity ('as needed') in a scaled recipe; that sub-recipe is shown unscaled. portion_overused: the portions the method takes of a line or a step add up to more than the whole (at any factor) */
   reason: FlagReason;
 }
 
@@ -2088,9 +2148,12 @@ export interface RecipeOut {
   yield_quantity: number | null;
   yield_unit: string | null;
   yield_label: string | null;
+  /** The same batch as the main yield, stated in other terms, in order: "6 cups", "30 cupcakes" (to frost), "18 cupcakes" (muffin tin). At most 5, and only beside a main yield. A line of another recipe may ask for an amount in any of them: one the main yield cannot be converted to is taken against the first extra yield that can */
+  extra_yields: ExtraYieldOut[];
   work_time_s: number | null;
   total_time_s: number | null;
   complexity: number | null;
+  /** The tin the main yield is made in, as free text */
   tin_size: string | null;
   /** How many it serves; alone it is one number ("Serves 8"), with `servings_high` a range */
   servings_low: number | null;
@@ -2173,6 +2236,11 @@ export interface RecipeReplace {
   yield_quantity: number | null;
   yield_unit: string | null;
   yield_label: string | null;
+  /**
+   * The same batch as the main yield, stated in other terms, in order: "6 cups", "30 cupcakes" (to frost), "18 cupcakes" (muffin tin). At most 5, and only beside a main yield. A line of another recipe may ask for an amount in any of them: one the main yield cannot be converted to is taken against the first extra yield that can. Left out, the stored ones are kept; [] removes them
+   * @maxItems 5
+   */
+  extra_yields?: ExtraYieldIn[];
   work_time_s: number | null;
   total_time_s: number | null;
   complexity: number | null;
@@ -2215,9 +2283,12 @@ export interface RecipeSummaryOut {
   yield_quantity: number | null;
   yield_unit: string | null;
   yield_label: string | null;
+  /** The same batch as the main yield, stated in other terms, in order: "6 cups", "30 cupcakes" (to frost), "18 cupcakes" (muffin tin). At most 5, and only beside a main yield. A line of another recipe may ask for an amount in any of them: one the main yield cannot be converted to is taken against the first extra yield that can */
+  extra_yields: ExtraYieldOut[];
   work_time_s: number | null;
   total_time_s: number | null;
   complexity: number | null;
+  /** The tin the main yield is made in, as free text */
   tin_size: string | null;
   /** How many it serves; alone it is one number ("Serves 8"), with `servings_high` a range */
   servings_low: number | null;
@@ -2301,9 +2372,12 @@ export interface RecipeView {
   yield_label: string | null;
   /** The yield to show ('36 biscuits', '1.2 kg', a label); null if none */
   yield_text: string | null;
+  /** The same batch in other terms, scaled, in order: 'or 18 cupcakes (muffin tin)' */
+  extra_yields: ExtraYieldView[];
   work_time_s: number | null;
   total_time_s: number | null;
   complexity: number | null;
+  /** The tin the main yield is made in */
   tin_size: string | null;
   /** Scaled, as the arithmetic gives it; show `servings_text` */
   servings_low: number | null;
@@ -3024,9 +3098,12 @@ export interface VariantView {
   yield_label: string | null;
   /** The yield to show ('36 biscuits', '1.2 kg', a label); null if none */
   yield_text: string | null;
+  /** The same batch in other terms, scaled, in order: 'or 18 cupcakes (muffin tin)' */
+  extra_yields: ExtraYieldView[];
   work_time_s: number | null;
   total_time_s: number | null;
   complexity: number | null;
+  /** The tin the main yield is made in */
   tin_size: string | null;
   /** Scaled, as the arithmetic gives it; show `servings_text` */
   servings_low: number | null;
