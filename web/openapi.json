@@ -1178,7 +1178,7 @@
           "tags"
         ],
         "summary": "List Tags",
-        "description": "List every stored manual tag, ordered by the name key of its name, for the editors and search filters.",
+        "description": "List every stored manual tag, ordered by the name key of its name, with its parents.\n\nThe whole type tag hierarchy in one call: each tag lists the tags it sits under.",
         "operationId": "list_tags",
         "responses": {
           "200": {
@@ -1187,7 +1187,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/TagOut"
+                    "$ref": "#/components/schemas/TagNodeOut"
                   },
                   "type": "array",
                   "title": "Response List Tags"
@@ -1273,7 +1273,7 @@
           "tags"
         ],
         "summary": "Update Tag",
-        "description": "Rename a manual tag or change its kind, keeping its id; 409 if another tag has the name (merge them instead).\n\nEvery recipe and variant carrying it, and search, show the new name at once.",
+        "description": "Rename a manual tag, change its kind or set its parents, keeping its id; 409 if another tag has the name.\n\nEvery recipe and variant carrying it, and search, show the new name at once; its links stay unless `parents` is\ngiven. A 422 at `parents` for a hierarchy rule a parent breaks, and at `kind` for a tag that keeps links but is\nno longer a type tag.",
         "operationId": "update_tag",
         "parameters": [
           {
@@ -1291,7 +1291,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/TagIn"
+                "$ref": "#/components/schemas/TagUpdateIn"
               }
             }
           }
@@ -1302,7 +1302,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TagOut"
+                  "$ref": "#/components/schemas/TagNodeOut"
                 }
               }
             }
@@ -1345,7 +1345,7 @@
           "tags"
         ],
         "summary": "Delete Tag",
-        "description": "Delete a manual tag, in use or not: it comes off every recipe, and out of every variant's patch.\n\n409 if a variant this version cannot read may use it. Ask first: `GET /api/tags/usage` says how many use it.",
+        "description": "Delete a manual tag, in use or not: it comes off every recipe, and out of every variant's patch.\n\nThe tags under it move under its parents. 409 if a variant this version cannot read may use it, or if a tag\nunder it would then have more than 3 parents. Ask first: `GET /api/tags/usage` says how many use it.",
         "operationId": "delete_tag",
         "parameters": [
           {
@@ -1402,7 +1402,7 @@
           "tags"
         ],
         "summary": "Merge Tag",
-        "description": "Merge a manual tag into another: every recipe and variant using it uses `into` instead, and it is deleted.\n\nOne transaction. Returns the kept tag. 422 at `into` if it is this tag or no tag; 409 if a variant this version\ncannot read may use the tag.",
+        "description": "Merge a manual tag into another: every recipe and variant using it uses `into` instead, and it is deleted.\n\nIts parents and children move onto `into`, but for the links listed in `dropped_links`. One transaction.\nReturns the kept tag. 422 at `into` if it is this tag or no tag; 409 if a variant this version cannot read may\nuse the tag, or if the links would give a tag more than 3 parents or a path more than 4 levels.",
         "operationId": "merge_tag",
         "parameters": [
           {
@@ -1431,7 +1431,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TagOut"
+                  "$ref": "#/components/schemas/TagMergedOut"
                 }
               }
             }
@@ -7537,6 +7537,39 @@
         ],
         "title": "DraftTag",
         "description": "A manual tag a draft proposes."
+      },
+      "DroppedLinkOut": {
+        "properties": {
+          "tag_id": {
+            "type": "string",
+            "title": "Tag Id",
+            "description": "The tag that would have been under `parent_id`"
+          },
+          "parent_id": {
+            "type": "string",
+            "title": "Parent Id",
+            "description": "A lowercase uuid"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "self",
+              "duplicate",
+              "cycle",
+              "kind"
+            ],
+            "title": "Reason",
+            "description": "self: the two merged tags were linked, so the kept tag would be under itself. duplicate: the link is there already. cycle: it would put a tag under itself. kind: the kept tag is not a type tag, and only type tags are linked"
+          }
+        },
+        "type": "object",
+        "required": [
+          "tag_id",
+          "parent_id",
+          "reason"
+        ],
+        "title": "DroppedLinkOut",
+        "description": "A link a merge did not carry over onto the kept tag."
       },
       "DuplicateOut": {
         "properties": {
@@ -14604,6 +14637,98 @@
         "title": "TagMergeIn",
         "description": "The tag a merge keeps."
       },
+      "TagMergedOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "type",
+              "cuisine",
+              "occasion",
+              "other"
+            ],
+            "title": "Kind"
+          },
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "A lowercase uuid"
+          },
+          "parents": {
+            "items": {
+              "type": "string",
+              "description": "A lowercase uuid"
+            },
+            "type": "array",
+            "title": "Parents",
+            "description": "The type tags this one sits under, by the name key of their names; empty for a top tag, and always for a cuisine, occasion or other tag. A recipe under any of them is under this one too, for search"
+          },
+          "dropped_links": {
+            "items": {
+              "$ref": "#/components/schemas/DroppedLinkOut"
+            },
+            "type": "array",
+            "title": "Dropped Links"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "kind",
+          "id",
+          "parents",
+          "dropped_links"
+        ],
+        "title": "TagMergedOut",
+        "description": "The kept tag after a merge, and the links of the merged tag it did not take over."
+      },
+      "TagNodeOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "type",
+              "cuisine",
+              "occasion",
+              "other"
+            ],
+            "title": "Kind"
+          },
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "A lowercase uuid"
+          },
+          "parents": {
+            "items": {
+              "type": "string",
+              "description": "A lowercase uuid"
+            },
+            "type": "array",
+            "title": "Parents",
+            "description": "The type tags this one sits under, by the name key of their names; empty for a top tag, and always for a cuisine, occasion or other tag. A recipe under any of them is under this one too, for search"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "kind",
+          "id",
+          "parents"
+        ],
+        "title": "TagNodeOut",
+        "description": "A stored manual tag with its place in the type tag hierarchy."
+      },
       "TagOut": {
         "properties": {
           "name": {
@@ -14635,6 +14760,48 @@
         ],
         "title": "TagOut",
         "description": "A stored manual tag."
+      },
+      "TagUpdateIn": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "type",
+              "cuisine",
+              "occasion",
+              "other"
+            ],
+            "title": "Kind"
+          },
+          "parents": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "description": "A lowercase uuid"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parents",
+            "description": "The type tags it sits under, replacing the ones it has; left out (or null), they are kept. Type tags only, at most 3, no cycle, and at most 4 tags along any path from a top tag down; a 422 at `parents` (and the index) says which rule a value breaks"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "kind"
+        ],
+        "title": "TagUpdateIn",
+        "description": "A tag's new name, kind and, optionally, parents."
       },
       "TagUsageOut": {
         "properties": {

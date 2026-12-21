@@ -62,7 +62,8 @@ export function tagsInUse(recipes: RecipeSummaryOut[], tags: readonly TagNodeOut
       byId.set(tag.id, tag);
       for (const id of withAncestors(tag.id, parents)) {
         const above = known.get(id);
-        if (above && !byId.has(id)) byId.set(id, { id: above.id, name: above.name, kind: above.kind });
+        if (above && !byId.has(id))
+          byId.set(id, { id: above.id, name: above.name, kind: above.kind });
       }
     }
   }

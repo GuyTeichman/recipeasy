@@ -291,7 +291,7 @@ RECIPES: list[RecipeSpec] = [
             },
             {'text': 'Sieve into a jar and cool.', 'input_steps': [0]},
         ],
-        'tags': [{'name': 'Filling', 'kind': 'type'}],
+        'tags': [{'name': 'Curds', 'kind': 'type'}],  # a starter tag, under Fillings (#272)
     },
     {
         # Sub-recipes: a whole batch of one recipe (a multiple) and an amount of another.

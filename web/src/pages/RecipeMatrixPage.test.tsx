@@ -1,7 +1,7 @@
 import { fireEvent, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import type { RecipeSummaryOut, TagOut } from '../api/generated/recipeasy.schemas';
-import { renderApp, stubFetch } from '../test/render';
+import type { RecipeSummaryOut, TagNodeOut, TagOut } from '../api/generated/recipeasy.schemas';
+import { renderApp, stubApi, stubFetch } from '../test/render';
 
 const LAYER: TagOut = { id: 't-layer', name: 'Multi-layer cake', kind: 'type' };
 const FRENCH: TagOut = { id: 't-french', name: 'French', kind: 'cuisine' };
@@ -254,6 +254,22 @@ describe('recipe matrix', () => {
     expect(screen.getByRole('status')).toHaveTextContent('1 of 4 recipes');
     expect(screen.getByRole('checkbox', { name: 'French' })).toBeChecked();
     expect(plottedHrefs()).toEqual(['/recipes/opera']);
+  });
+
+  it('offers the tags above the ones recipes carry, and each takes in the tags under it', async () => {
+    // Desserts › Multi-layer cake (the opera and the sponge carry it); Soup stands alone.
+    const tags: TagNodeOut[] = [
+      { id: 't-dessert', name: 'Desserts', kind: 'type', parents: [] },
+      { ...LAYER, parents: ['t-dessert'] },
+      { ...FRENCH, parents: [] },
+      { ...SOUP, parents: [] },
+    ];
+    stubApi((url) => [200, url.pathname === '/api/tags' ? tags : RECIPES]);
+    renderApp('/matrix');
+
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Desserts' }));
+    expect(plottedHrefs()).toEqual(['/recipes/sponge', '/recipes/opera']);
+    expect(screen.getByRole('status')).toHaveTextContent('2 of 4 recipes');
   });
 
   it('reports a failed request', async () => {

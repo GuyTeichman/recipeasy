@@ -5,7 +5,10 @@ makes for itself are invented and named so they cannot clash with it. Expected v
 drawings in each test.
 """
 
+import io
+import json
 import uuid
+import zipfile
 
 import pytest
 from fastapi.testclient import TestClient
@@ -192,3 +195,54 @@ def test_a_merge_into_a_flat_tag_drops_the_links(client):
 
     assert body['parents'] == []
     assert body['dropped_links'] == [{'tag_id': party, 'parent_id': top, 'reason': 'kind'}]
+
+
+# ---- export and import ----
+
+
+def export_doc(client):
+    with zipfile.ZipFile(io.BytesIO(client.get('/api/export').content)) as archive:
+        return {info.filename: archive.read(info) for info in archive.infolist()}, json.loads(
+            archive.read('recipeasy.json')
+        )
+
+
+def reimport(tmp_path, files, doc):
+    files = files | {'recipeasy.json': json.dumps(doc).encode()}
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, 'w') as archive:
+        for name, body in files.items():
+            archive.writestr(name, body)
+    target = TestClient(create_app(data_dir=tmp_path / 'target'))
+    return target, buffer.getvalue()
+
+
+def test_an_export_carries_parents_only_where_a_tag_has_some_and_they_import_back(client, tmp_path):
+    bakes, loaves = make(client, 'Test bakes'), make(client, 'Test loaves')
+    link(client, loaves, bakes, STARTER['breads'])
+    files, doc = export_doc(client)
+    by_id = {tag['id']: tag for tag in doc['tags']}
+    assert by_id[loaves] == {'id': loaves, 'name': 'Test loaves', 'kind': 'type', 'parents': [STARTER['breads'], bakes]}
+    assert by_id[bakes] == {'id': bakes, 'name': 'Test bakes', 'kind': 'type'}  # no parents: left out
+
+    target, data = reimport(tmp_path, files, doc)
+    with target:
+        response = target.post('/api/export/import', files={'file': ('e.zip', data, 'application/zip')})
+        assert response.status_code == 201, response.text
+        assert set(parents_of(target, loaves)) == {STARTER['breads'], bakes}
+        assert parents_of(target, STARTER['swiss_meringue_buttercream']) == {STARTER['meringue_buttercreams']}
+
+
+def test_an_import_checks_the_hierarchys_rules(client, tmp_path):
+    files, doc = export_doc(client)
+    position = {tag['id']: i for i, tag in enumerate(doc['tags'])}
+    # Frostings under Swiss meringue buttercream, which is three levels under it: a cycle.
+    doc['tags'][position[STARTER['frostings']]]['parents'] = [STARTER['swiss_meringue_buttercream']]
+
+    target, data = reimport(tmp_path, files, doc)
+    with target:
+        response = target.post('/api/export/import', files={'file': ('e.zip', data, 'application/zip')})
+    assert response.status_code == 422, response.text
+    [detail] = response.json()['detail']
+    assert 'cycle' in detail['msg']
+    assert detail['loc'][:2] == ['body', 'tags'] and detail['loc'][3] == 'parents'

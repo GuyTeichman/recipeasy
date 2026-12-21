@@ -89,7 +89,10 @@ import type {
   StepPhotoPatch,
   TagIn,
   TagMergeIn,
+  TagMergedOut,
+  TagNodeOut,
   TagOut,
+  TagUpdateIn,
   TagUsageOut,
   TextImportIn,
   UnitOut,
@@ -2511,11 +2514,13 @@ export const getListTagsUrl = () => {
 };
 
 /**
- * List every stored manual tag, ordered by the name key of its name, for the editors and search filters.
+ * List every stored manual tag, ordered by the name key of its name, with its parents.
+ *
+ * The whole type tag hierarchy in one call: each tag lists the tags it sits under.
  * @summary List Tags
  */
-export const listTags = async (options?: Parameters<typeof apiFetch>[1]): Promise<TagOut[]> => {
-  return apiFetch<TagOut[]>(getListTagsUrl(), {
+export const listTags = async (options?: Parameters<typeof apiFetch>[1]): Promise<TagNodeOut[]> => {
+  return apiFetch<TagNodeOut[]>(getListTagsUrl(), {
     ...options,
     method: 'GET',
   });
@@ -2555,7 +2560,9 @@ export type ListTagsQueryResult = NonNullable<Awaited<ReturnType<typeof listTags
 export type ListTagsQueryError = ErrorType<unknown>;
 
 /**
- * List every stored manual tag, ordered by the name key of its name, for the editors and search filters.
+ * List every stored manual tag, ordered by the name key of its name, with its parents.
+ *
+ * The whole type tag hierarchy in one call: each tag lists the tags it sits under.
  * @summary List Tags
  */
 export function useListTags<
@@ -2579,7 +2586,9 @@ export function useListTags<
   queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTags>>, TError>;
 };
 /**
- * List every stored manual tag, ordered by the name key of its name, for the editors and search filters.
+ * List every stored manual tag, ordered by the name key of its name, with its parents.
+ *
+ * The whole type tag hierarchy in one call: each tag lists the tags it sits under.
  * @summary List Tags
  */
 export function useListTags<
@@ -2603,7 +2612,9 @@ export function useListTags<
   queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTags>>, TError>;
 };
 /**
- * List every stored manual tag, ordered by the name key of its name, for the editors and search filters.
+ * List every stored manual tag, ordered by the name key of its name, with its parents.
+ *
+ * The whole type tag hierarchy in one call: each tag lists the tags it sits under.
  * @summary List Tags
  */
 export function useListTags<
@@ -2619,7 +2630,9 @@ export function useListTags<
   queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listTags>>, TError>;
 };
 /**
- * List every stored manual tag, ordered by the name key of its name, for the editors and search filters.
+ * List every stored manual tag, ordered by the name key of its name, with its parents.
+ *
+ * The whole type tag hierarchy in one call: each tag lists the tags it sits under.
  * @summary List Tags
  */
 export function useListTags<
@@ -2878,21 +2891,23 @@ export const getUpdateTagUrl = (tagId: string) => {
 };
 
 /**
- * Rename a manual tag or change its kind, keeping its id; 409 if another tag has the name (merge them instead).
+ * Rename a manual tag, change its kind or set its parents, keeping its id; 409 if another tag has the name.
  *
- * Every recipe and variant carrying it, and search, show the new name at once.
+ * Every recipe and variant carrying it, and search, show the new name at once; its links stay unless `parents` is
+ * given. A 422 at `parents` for a hierarchy rule a parent breaks, and at `kind` for a tag that keeps links but is
+ * no longer a type tag.
  * @summary Update Tag
  */
 export const updateTag = async (
   tagId: string,
-  tagIn: TagIn,
+  tagUpdateIn: TagUpdateIn,
   options?: Parameters<typeof apiFetch>[1],
-): Promise<TagOut> => {
-  return apiFetch<TagOut>(getUpdateTagUrl(tagId), {
+): Promise<TagNodeOut> => {
+  return apiFetch<TagNodeOut>(getUpdateTagUrl(tagId), {
     ...options,
     method: 'PUT',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(tagIn),
+    body: JSON.stringify(tagUpdateIn),
   });
 };
 
@@ -2935,14 +2950,16 @@ export const getUpdateTagMutationOptions = <
 };
 
 export type UpdateTagMutationResult = NonNullable<Awaited<ReturnType<typeof updateTag>>>;
-export type UpdateTagMutationBody = TagIn;
+export type UpdateTagMutationBody = TagUpdateIn;
 export type UpdateTagMutationError = ErrorType<ErrorMessage | HTTPValidationError>;
-export type UpdateTagMutationVariables = { tagId: string; data: TagIn };
+export type UpdateTagMutationVariables = { tagId: string; data: TagUpdateIn };
 
 /**
- * Rename a manual tag or change its kind, keeping its id; 409 if another tag has the name (merge them instead).
+ * Rename a manual tag, change its kind or set its parents, keeping its id; 409 if another tag has the name.
  *
- * Every recipe and variant carrying it, and search, show the new name at once.
+ * Every recipe and variant carrying it, and search, show the new name at once; its links stay unless `parents` is
+ * given. A 422 at `parents` for a hierarchy rule a parent breaks, and at `kind` for a tag that keeps links but is
+ * no longer a type tag.
  * @summary Update Tag
  */
 export const useUpdateTag = <
@@ -2975,7 +2992,8 @@ export const getDeleteTagUrl = (tagId: string) => {
 /**
  * Delete a manual tag, in use or not: it comes off every recipe, and out of every variant's patch.
  *
- * 409 if a variant this version cannot read may use it. Ask first: `GET /api/tags/usage` says how many use it.
+ * The tags under it move under its parents. 409 if a variant this version cannot read may use it, or if a tag
+ * under it would then have more than 3 parents. Ask first: `GET /api/tags/usage` says how many use it.
  * @summary Delete Tag
  */
 export const deleteTag = async (
@@ -3034,7 +3052,8 @@ export type DeleteTagMutationVariables = { tagId: string };
 /**
  * Delete a manual tag, in use or not: it comes off every recipe, and out of every variant's patch.
  *
- * 409 if a variant this version cannot read may use it. Ask first: `GET /api/tags/usage` says how many use it.
+ * The tags under it move under its parents. 409 if a variant this version cannot read may use it, or if a tag
+ * under it would then have more than 3 parents. Ask first: `GET /api/tags/usage` says how many use it.
  * @summary Delete Tag
  */
 export const useDeleteTag = <
@@ -3067,16 +3086,17 @@ export const getMergeTagUrl = (tagId: string) => {
 /**
  * Merge a manual tag into another: every recipe and variant using it uses `into` instead, and it is deleted.
  *
- * One transaction. Returns the kept tag. 422 at `into` if it is this tag or no tag; 409 if a variant this version
- * cannot read may use the tag.
+ * Its parents and children move onto `into`, but for the links listed in `dropped_links`. One transaction.
+ * Returns the kept tag. 422 at `into` if it is this tag or no tag; 409 if a variant this version cannot read may
+ * use the tag, or if the links would give a tag more than 3 parents or a path more than 4 levels.
  * @summary Merge Tag
  */
 export const mergeTag = async (
   tagId: string,
   tagMergeIn: TagMergeIn,
   options?: Parameters<typeof apiFetch>[1],
-): Promise<TagOut> => {
-  return apiFetch<TagOut>(getMergeTagUrl(tagId), {
+): Promise<TagMergedOut> => {
+  return apiFetch<TagMergedOut>(getMergeTagUrl(tagId), {
     ...options,
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
@@ -3130,8 +3150,9 @@ export type MergeTagMutationVariables = { tagId: string; data: TagMergeIn };
 /**
  * Merge a manual tag into another: every recipe and variant using it uses `into` instead, and it is deleted.
  *
- * One transaction. Returns the kept tag. 422 at `into` if it is this tag or no tag; 409 if a variant this version
- * cannot read may use the tag.
+ * Its parents and children move onto `into`, but for the links listed in `dropped_links`. One transaction.
+ * Returns the kept tag. 422 at `into` if it is this tag or no tag; 409 if a variant this version cannot read may
+ * use the tag, or if the links would give a tag more than 3 parents or a path more than 4 levels.
  * @summary Merge Tag
  */
 export const useMergeTag = <

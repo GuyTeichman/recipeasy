@@ -29,10 +29,10 @@ the server picks, and the rows that referred to it are rewritten to that name.
 - **From a shell:** `uv run recipeasy-export <out.zip>` and `uv run recipeasy-import <in.zip>`, in `backend/`, each
   with `--data-dir` to name a data dir other than the configured one.
 
-An import is a **restore, not a merge**: the target must hold no recipe, variant, tag or import job (409
-otherwise, before the file is read). A fresh install qualifies, though it holds the seeded catalogue. **The
-export's catalogue and settings replace the target's**, including any ingredient added or edited, and any setting
-changed, before the import.
+An import is a **restore, not a merge**: the target must hold no recipe, variant or import job (409 otherwise,
+before the file is read). A fresh install qualifies, though it holds the seeded catalogue and the starter tags. **The
+export's catalogue, tags and settings replace the target's**, including any ingredient or tag added or edited, and
+any setting changed, before the import.
 Everything is checked before anything is written, and a refused import changes nothing.
 
 ## What is not in it
@@ -113,6 +113,7 @@ as `null` (or `false`, `[]`, `{}` for the fields that default to those).
 | `id` | uuid | |
 | `name` | string | No two share a name key. |
 | `kind` | `type` `cuisine` `occasion` `other` | |
+| `parents` | list of uuids | The type tags it sits under in the type tag hierarchy (#272); left out when it has none, and by an export from before schema 29 (read as none). Only type tags have parents or are parents; no tag is its own parent, lists one twice or has more than 3; no cycle; at most 4 tags along any path from a top tag down. |
 
 ### `recipes[]`
 
@@ -224,9 +225,11 @@ that recipe's (or variant's) file; numbered steps, with their duration, temperat
   newer version wrote is never silently dropped.
 
 **The rule for migrations.** A migration that changes the meaning of stored data (as 0013's regions did) must come
-with an upgrade step in the same PR. A migration that seeds catalogue data must add its seed to `SEED_CATCH_UP` in
+with an upgrade step in the same PR. A migration that seeds catalogue data or tags must add its seed to `SEED_CATCH_UP` in
 `services/library_import.py`, which re-applies it, by the migration's own rule, to an export from before it (the
-export's catalogue replaces the target's, which would otherwise lose the seed). `backend/tests/fixtures/export/`
+export's catalogue and tags replace the target's, which would otherwise lose the seed). 0029's starter tags are one:
+an export from before schema 29 imports with its own tags as they were, plus every starter tag whose name it does
+not use, linked only to other starter tags. `backend/tests/fixtures/export/`
 holds one frozen export per format version, made from invented recipes and never edited; every build imports each
 and checks explicit values, so forgetting fails CI. A new format version adds its own fixture.
 
@@ -246,7 +249,8 @@ The file is untrusted (CLAUDE.md rule 8). Before anything is written:
   its name says. Its bytes are stored as exported, not re-encoded.
 - The document must be this format, of a version the app reads, with every field of the right type, every id a
   lowercase uuid used once, every reference resolving inside the document, no two names sharing a name key where the
-  catalogue forbids it, and no recipe or variant containing itself.
+  catalogue forbids it, the tags' parents keeping the type tag hierarchy's rules, and no recipe or variant
+  containing itself.
 - Each recipe passes the rules a save checks, within the bounds a save enforces (times, servings, quantity text,
   captions), and each patch's line bodies the rules a variant save checks. A photo must decode whole.
 
