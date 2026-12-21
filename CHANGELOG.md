@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- A long PDF whose pages share one list of every page's images, as a browser-printed PDF can, is now split into parts that each carry only their own pages' images (#214). Before, every part carried all of them, so a 48 MB PDF of 56 page images could never be split below what one request may carry, and its import failed with "the PDF could not be read". A page is pruned only when every XObject it draws is an image named plainly in its content and nothing else can draw from its resources; a page that draws a form, uses a pattern, a soft mask or a Type3 font, has an appearance without resources of its own, or whose content cannot be read to its end, keeps its resources whole. Only the parts sent are changed, never the stored original.
+
 ## [0.2.0] - 2026-12-21
 
 ### Added
