@@ -430,12 +430,13 @@ function ImportReview({
       const status = (error as { status?: number }).status;
       const detail = (error as { info?: { detail?: unknown } }).info?.detail;
       const first = Array.isArray(detail)
-        ? (detail[0] as { msg?: unknown } | undefined)?.msg
-        : detail;
+        ? (detail[0] as { msg?: unknown; loc?: unknown } | undefined)
+        : { msg: detail };
+      const place = progressPlace(first?.loc);
       setProgressNote({
         text:
-          typeof first === 'string'
-            ? `Progress not saved: ${sentence(first)}`
+          typeof first?.msg === 'string'
+            ? `Progress not saved: ${place}${place ? first.msg : sentence(first.msg)}`
             : 'Progress not saved. Check that the server is running, then try again.',
         failed: true,
       });
@@ -606,7 +607,8 @@ function ImportReview({
               </>
             }
           />
-          {progressNote && (
+          {/* "Saved" stands only until the next edit; a failure stays until the next try. */}
+          {progressNote && (progressNote.failed || !unsaved) && (
             <p
               role={progressNote.failed ? 'alert' : 'status'}
               className={progressNote.failed ? 'inline-error' : 'save-notice'}
@@ -1190,4 +1192,19 @@ function NewIngredient({
       )}
     </div>
   );
+}
+
+const PROGRESS_PARTS: Record<string, string> = { lines: 'ingredient', steps: 'step' };
+
+/**
+ * Where in the draft the server refused it, in the cook's words ("ingredient 2, prep note: "), from
+ * a 422's `loc` (`['body', 'lines', 1, 'prep_note']`); empty when it names no line or step.
+ */
+function progressPlace(loc: unknown): string {
+  if (!Array.isArray(loc)) return '';
+  const [, list, index, field] = loc as unknown[];
+  const part = typeof list === 'string' ? PROGRESS_PARTS[list] : undefined;
+  if (part === undefined || typeof index !== 'number') return '';
+  const name = typeof field === 'string' ? `, ${field.replaceAll('_', ' ')}` : '';
+  return `${part} ${index + 1}${name}: `;
 }
