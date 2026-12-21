@@ -996,6 +996,10 @@ describe('a photo the import suggests (#220)', () => {
     expect(screen.getByText('No photo yet.')).toBeInTheDocument();
     expect(calls.some((c) => c.path.includes('suggested-photo'))).toBe(false);
     expect(calls.some((c) => c.method !== 'GET')).toBe(false);
+    // The original says where the picture came from, and that only the server fetched it.
+    expect(
+      screen.getByText(/Recipeasy fetched it once, when the page was imported/),
+    ).toBeInTheDocument();
   });
 
   it('uses it when the cook says yes, as the import photo', async () => {

@@ -861,7 +861,10 @@ function Original({ job, image }: { job: ImportJobOut; image: ReturnType<typeof 
           <a href={image.href} target="_blank" rel="noopener noreferrer">
             {image.host}
           </a>
-          . It is not shown here, so reviewing never contacts that site.
+          .{' '}
+          {job.suggested_photo_url
+            ? 'Recipeasy fetched it once, when the page was imported, and offers it under Photo; your browser never contacts that site.'
+            : 'It is not shown here, so reviewing never contacts that site.'}
         </p>
       )}
     </section>
