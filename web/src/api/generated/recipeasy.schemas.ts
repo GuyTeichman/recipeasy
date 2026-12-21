@@ -676,6 +676,25 @@ export const DraftRegion = {
   eu: 'eu',
 } as const;
 
+export type DraftCheckedItem = (typeof DraftCheckedItem)[keyof typeof DraftCheckedItem];
+
+export const DraftCheckedItem = {
+  title: 'title',
+  description: 'description',
+  yield_quantity: 'yield_quantity',
+  yield_unit: 'yield_unit',
+  yield_label: 'yield_label',
+  servings_low: 'servings_low',
+  servings_high: 'servings_high',
+  work_time_s: 'work_time_s',
+  total_time_s: 'total_time_s',
+  complexity: 'complexity',
+  tin_size: 'tin_size',
+  source: 'source',
+  notes: 'notes',
+  region: 'region',
+} as const;
+
 export type DraftTagKind = (typeof DraftTagKind)[keyof typeof DraftTagKind];
 
 export const DraftTagKind = {
@@ -739,6 +758,18 @@ export interface DraftRecipeOffer {
   import_id?: string | null;
 }
 
+export type DraftLineCheckedItem = (typeof DraftLineCheckedItem)[keyof typeof DraftLineCheckedItem];
+
+export const DraftLineCheckedItem = {
+  quantity: 'quantity',
+  unit: 'unit',
+  item_size: 'item_size',
+  name: 'name',
+  prep_note: 'prep_note',
+  optional: 'optional',
+  ingredient: 'ingredient',
+} as const;
+
 /**
  * An ingredient line of a draft: the line as written, and what was read from it (any part may be unset).
  */
@@ -781,6 +812,8 @@ export interface DraftLine {
       'high' | 'medium' | 'low'
     >
   >;
+  /** Parts the cook confirmed in the review (#220): no longer unsure; `confidence` is kept as read */
+  checked?: DraftLineCheckedItem[];
 }
 
 export type DraftStepTemperatureUnit =
@@ -839,6 +872,25 @@ export interface DraftSuggestedInput {
   confidence?: DraftSuggestedInputConfidence;
 }
 
+export type DraftStepCheckedItem = (typeof DraftStepCheckedItem)[keyof typeof DraftStepCheckedItem];
+
+export const DraftStepCheckedItem = {
+  text: 'text',
+  duration_s: 'duration_s',
+  temperature: 'temperature',
+  temperature_unit: 'temperature_unit',
+} as const;
+
+/**
+ * How much of one of a draft step's inputs it uses, as typed (#220): a line or another step, by index.
+ */
+export interface DraftPortion {
+  line?: number | null;
+  step?: number | null;
+  /** @maxLength 200 */
+  text: string;
+}
+
 /**
  * A step of a draft.
  */
@@ -857,6 +909,25 @@ export interface DraftStep {
    * @maxItems 100
    */
   suggested_inputs?: DraftSuggestedInput[];
+  /** Parts the cook confirmed in the review (#220): no longer unsure; `confidence` is kept as read */
+  checked?: DraftStepCheckedItem[];
+  /**
+   * What the cook made the step use (#220): indexes into the draft's `lines`
+   * @maxItems 500
+   * @items.minimum 0
+   */
+  input_lines?: number[];
+  /**
+   * Indexes of other steps in `steps`
+   * @maxItems 200
+   * @items.minimum 0
+   */
+  input_steps?: number[];
+  /**
+   * How much of an input it uses, as typed; checked when the recipe is saved
+   * @maxItems 700
+   */
+  portions?: DraftPortion[];
 }
 
 /**
@@ -924,6 +995,10 @@ export interface Draft {
       'high' | 'medium' | 'low'
     >
   >;
+  /** Parts the cook confirmed in the review (#220): no longer unsure; `confidence` is kept as read */
+  checked?: DraftCheckedItem[];
+  /** What the whole recipe weighs, if the cook weighed it */
+  measured_weight_g?: number | null;
 }
 
 export type DuplicateOutStatus = (typeof DuplicateOutStatus)[keyof typeof DuplicateOutStatus];
