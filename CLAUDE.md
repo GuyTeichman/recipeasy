@@ -46,8 +46,11 @@ public, the author's recipes are not.
    (`issue-<N>-<slug>`), open a PR into `main` — or stacked on an open parent PR when the issue
    builds on it (preferred over waiting; see workflow.md) — and let the author merge. Claude never merges.
 3. **TDD for anything with real logic.** Red → green → refactor (use the `tdd` skill). New logic
-   ships with tests; the `test` CI check must pass. Pure UI scaffolding with no logic is exempt.
-   State plainly what you could not run.
+   ships with tests; the `test` CI check must pass. A change that crosses a boundary (parser →
+   draft → form → API → database) also needs each flow it touches covered by a golden-path test
+   that runs the flow end to end — add or extend one if none covers it; unit tests of each piece
+   alone are not enough (see *Testing habits*). Pure UI scaffolding with no logic, styling, copy,
+   docs and CI changes are exempt from both. State plainly what you could not run.
 4. **Visible UI changes ship with screenshots.** Any PR that changes what a screen looks like
    includes 1–3 screenshots (before/after for a change to an existing screen), captured with the
    `ui-screenshots` skill and hosted on the `assets` branch. Skip only for changes with no visual
@@ -83,6 +86,17 @@ TDD catches a mismatch between test and code, not a misunderstanding they share.
   base) rather than a hand-built shortcut that happens to leave a field empty.
 - Assert on every field an operation is documented to change, not only the one the test is named
   after.
+- Test the golden path end to end, not only each piece. Pieces that each pass their own tests can
+  still be wrong together: an edited amount on an imported line could save a different number than
+  the one shown, and no test ran parser, review form and save in one go. For a boundary-crossing
+  change, make sure each flow it touches has one test that goes from the user's first step to
+  reading the result back (import → review → edit → save → recipe page): an integration test
+  through the real app and a real SQLite database with state built through the API (in
+  `backend/tests/integration/` once #222 adds it; until then a `backend/tests/test_*_api.py`
+  test counts), or a browser end-to-end test (Playwright, against the real backend and the built
+  web app; optional until #222 adds the suite). Extend an existing one rather than adding a
+  near-copy. Model calls are mocked at the `Extractor` that `build_extractor` returns; no test
+  touches the network. A boundary-crossing change without such coverage is a review finding.
 
 ## Commands
 
