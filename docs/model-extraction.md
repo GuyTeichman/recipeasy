@@ -128,14 +128,20 @@ and the photograph's left, top, right and bottom edges in those pixels, from the
 a reply without it reads as before. Nothing else is sent for it, and no extra request is made.
 
 The answer is untrusted, like everything in the reply. A box is used only if it has exactly those fields, all
-whole numbers, inside the size given, and not a sliver (each side at least 5% of the frame); otherwise it is
-dropped and the recipe is kept; so is a box whose page or image size has another shape than the real one. Recipeasy then cuts the photo itself, from the original it stored:
+whole numbers, inside the size given, and not a sliver (each side at least 5% of the frame's shorter side, so a
+photo on a tall screenshot counts); otherwise it is dropped and the recipe is kept; so is a box whose page or image size has another shape than the real one. Recipeasy then cuts the photo itself, from the original it stored:
 
 - **a photo:** the box, as fractions of the image the model saw, cut from the stored photo;
-- **a PDF:** only from a page whose content draws exactly one image over the whole page, and nothing else (a scan,
-  or a photo saved as a PDF). That image is read out of the file in the same isolated, time-limited worker that
-  splits long PDFs; the PDF is never rendered. A page with text, two images, a drawing, or a turned page gives no
-  photo.
+- **a PDF:** from the image the page draws under the box: a scan, a photo saved as a PDF, or a printed web page with
+  the dish photo among its text (#246). The same isolated, time-limited worker that splits long PDFs lists where each
+  image is drawn on the page and reads out the one chosen; the PDF is never rendered. The box is mapped onto the page,
+  and the topmost image holding most of it (70%) is cut, only where the box lies on it. A box over text, across two
+  images, or over an image drawn turned, mirrored or skewed gives no photo; so does a turned page, or one whose
+  drawing cannot be followed for certain.
+
+When a box was given but no photo is cut, the server log says why in a line at info level (the box refused as read,
+a frame of the wrong shape, no image holding the box, an image it cannot decode plainly), never the image or the
+reply's text.
 
 The cut goes through the recipe photo pipeline (size and pixel limits, metadata stripped, re-encoded) and is only
 offered on the review page: "Use this photo?". It is never applied on its own. **Use this photo** makes it the

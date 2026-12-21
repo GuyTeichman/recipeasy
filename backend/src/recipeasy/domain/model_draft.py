@@ -37,7 +37,7 @@ from typing import Any
 from recipeasy.domain import draft as draft_schema
 from recipeasy.domain.ingredient_matching import fold, name_forms
 from recipeasy.domain.ingredient_parser import ParseStatus
-from recipeasy.domain.photo_box import PhotoBox, read_photo_box
+from recipeasy.domain.photo_box import PhotoBox, photo_box_problem, read_photo_box
 from recipeasy.domain.ranges import QuantityTextError, leading_amount, quantity_from_text, range_low_end
 from recipeasy.domain.schema_org import MAX_DURATION_S, draft_line, infer_draft_region, read_yield
 
@@ -247,6 +247,7 @@ class Transcription:
     # Where the model says the dish photo is (#220), in its own frame; None if it gave none, or none that holds.
     photo: PhotoBox | None = None
     step_uses: tuple[StepUse, ...] = ()
+    photo_problem: str | None = None  # why a box the model gave was refused, for the log (#246); never shown
 
 
 @dataclass(frozen=True)
@@ -324,6 +325,7 @@ def _recipe(value: Any, where: str) -> Transcription:
         step_uses=_step_uses(value.get('step_uses'), steps),
         # A box that does not hold is no box: the transcription, paid for, is kept all the same.
         photo=read_photo_box(value.get('photo')),
+        photo_problem=photo_box_problem(value.get('photo')),
     )
 
 

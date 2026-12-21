@@ -297,15 +297,39 @@ def test_an_image_only_pdf_page_gives_the_dish_cut_from_its_image(client, extrac
     assert reddish(middle) and bluish(corner)
 
 
-@pytest.mark.parametrize('pdf', [text_pdf, two_photo_pdf], ids=['text', 'two images'])
-def test_a_pdf_page_that_is_not_one_image_gives_no_suggestion(client, extractor, data_dir, pdf):
+def test_a_pdf_page_of_text_only_gives_no_suggestion(client, extractor, data_dir, caplog):
     extractor.replies = [ok(reply_with(PAGE_BOX))]
-    job = upload(client, pdf(), 'card.pdf', 'application/pdf')
+    job = upload(client, text_pdf(), 'card.pdf', 'application/pdf')
 
-    out = read(client, job['id'])
+    with caplog.at_level('INFO', logger='recipeasy.services.model_extraction'):
+        out = read(client, job['id'])
 
     assert out['suggested_photo_url'] is None
     assert out['draft']['title'] == CARD['title']
+    assert stored_photos(data_dir) == []
+    # Quiet for the cook, but the log says why (#246).
+    assert f'import {job["id"]}: recipe 1: no dish photo cut: no image on page 1 holds most of the box' in caplog.text
+
+
+def test_of_two_photos_on_a_page_the_one_under_the_box_is_cut(client, extractor):
+    # The 400 x 300 pt page draws the card twice: A over x 0..200, B over x 200..400, each full height. The box, the
+    # frame's top right quarter, is page x 200..400, y 150..300: all on B, its top half. B's pixels are the whole
+    # 400 x 300 card, so the cut is its top half, 400 x 150: white on the left, the red photo with the blue corner
+    # on the right.
+    extractor.replies = [ok(reply_with(PAGE_BOX))]
+    job = upload(client, two_photo_pdf(), 'card.pdf', 'application/pdf')
+
+    size, _, corner = colours(client.get(read(client, job['id'])['suggested_photo_url']).content)
+
+    assert size == (400, 150)
+    assert bluish(corner)
+
+
+def test_a_box_across_two_photos_gives_none(client, extractor, data_dir):
+    # Frame x 200..600 of 800: page x 100..300, half on A and half on B; neither holds most of it.
+    extractor.replies = [ok(reply_with(PAGE_BOX | {'left': 200, 'right': 600}))]
+    job = upload(client, two_photo_pdf(), 'card.pdf', 'application/pdf')
+    assert read(client, job['id'])['suggested_photo_url'] is None
     assert stored_photos(data_dir) == []
 
 
@@ -485,14 +509,17 @@ def test_two_recipes_on_one_pdf_page_read_it_once(client, extractor, monkeypatch
     from recipeasy import pdf_pages
 
     runs = []
-    real = pdf_pages.page_image
-    monkeypatch.setattr(pdf_pages, 'page_image', lambda *args, **kwargs: runs.append(args[1]) or real(*args, **kwargs))
+    real_pages, real_data = pdf_pages.page_images, pdf_pages.image_data
+    monkeypatch.setattr(pdf_pages, 'page_images', lambda *a, **k: runs.append(('page', a[1])) or real_pages(*a, **k))
+    monkeypatch.setattr(
+        pdf_pages, 'image_data', lambda *a, **k: runs.append(('image', a[1], a[2])) or real_data(*a, **k)
+    )
     extractor.replies = [
         ok(recipes(CARD | {'photo': PAGE_BOX}, CARD | {'title': 'Invented scones', 'photo': PAGE_BOX}))
     ]
     job = upload(client, photo_pdf(), 'card.pdf', 'application/pdf')
-    read(client, job['id'])
-    assert runs == [1]
+    assert read(client, job['id'])['suggested_photo_url'] is not None
+    assert runs == [('page', 1), ('image', 1, 0)]
 
 
 def test_a_crop_that_cannot_be_stored_leaves_the_reading_stored_and_no_file(client, extractor, data_dir, monkeypatch):
@@ -534,3 +561,71 @@ def test_a_page_photo_that_cannot_be_stored_never_fails_the_capture(data_dir, mo
 def test_a_photo_served_as_image_jpg_is_offered(data_dir):
     with url_client(data_dir, encode(card_image(), 'JPEG'), image_type='image/jpg') as client:
         assert capture(client)['suggested_photo_url'] is not None
+
+
+# ---- a tall screenshot (#246) ----
+
+
+def tall_screenshot() -> Image.Image:
+    """An invented 976 x 4096 screenshot of a scrolled recipe page: white, with a 300 x 200 thumbnail of the dish at
+    (40, 400), red, and text-grey bars below it."""
+    image = Image.new('RGB', (976, 4096), 'white')
+    image.paste((220, 30, 30), (40, 400, 340, 600))
+    for y in range(700, 4000, 60):
+        image.paste((90, 90, 90), (40, y, 900, y + 14))
+    return image
+
+
+def test_a_dish_thumbnail_on_a_tall_screenshot_is_offered(client, extractor):
+    # Claude shrinks 976 x 4096 to 614 x 2576 (long edge 2576) and boxes the thumbnail in that frame: x 40 and 340
+    # x 614/976 = 25.2 and 213.9; y 400 and 600 x 2576/4096 = 251.6 and 377.3. So 25..214 x 252..378: 126 px tall,
+    # under 5% of the height (128.8) though plainly no speck. Back on the original: x 25/614 x 976 = 39.7 to
+    # 214/614 x 976 = 340.2, y 252/2576 x 4096 = 400.7 to 378/2576 x 4096 = 601.0: the thumbnail, about 300 x 200.
+    extractor.replies = [ok(reply_with({'page': None, 'width': 614, 'height': 2576, 'left': 25, 'top': 252,
+                                        'right': 214, 'bottom': 378}))]  # fmt: skip
+    job = upload(client, encode(tall_screenshot(), 'PNG'), 'scrolled.png', 'image/png')
+
+    size, middle, corner = colours(client.get(read(client, job['id'])['suggested_photo_url']).content)
+
+    assert abs(size[0] - 300) <= 2 and abs(size[1] - 200) <= 2
+    assert reddish(middle) and reddish(corner)
+
+
+def test_a_box_refused_as_read_is_logged_with_why(client, extractor, caplog):
+    extractor.replies = [ok(reply_with(HALF_BOX | {'right': 260}))]  # past the 200 px frame
+    job = upload(client, encode(card_image(), 'PNG'), 'card.png', 'image/png')
+
+    with caplog.at_level('INFO', logger='recipeasy.services.model_extraction'):
+        assert read(client, job['id'])['suggested_photo_url'] is None
+
+    assert (
+        f'import {job["id"]}: recipe 1: the dish photo box is refused: '
+        'its edges are not whole pixels inside its 200 x 150 frame'
+    ) in caplog.text
+
+
+def test_a_box_in_a_frame_of_another_shape_is_logged_with_why(client, extractor, caplog):
+    extractor.replies = [ok(reply_with(HALF_BOX | {'width': 150, 'height': 200, 'left': 0, 'right': 150}))]
+    job = upload(client, encode(card_image(), 'PNG'), 'card.png', 'image/png')
+
+    with caplog.at_level('INFO', logger='recipeasy.services.model_extraction'):
+        read(client, job['id'])
+
+    assert 'no dish photo cut: the 150 x 200 frame is not the shape of the 400 x 300 image' in caplog.text
+
+
+def test_cutting_stops_past_its_time_budget_and_keeps_the_reading(client, extractor, data_dir, monkeypatch, caplog):
+    # A crafted PDF can make each worker run slow; past the budget no more boxes are cut, the reading is stored.
+    from recipeasy.services import model_extraction
+
+    monkeypatch.setattr(model_extraction, 'PHOTO_BUDGET_S', 0.0)
+    extractor.replies = [ok(reply_with(PAGE_BOX))]
+    job = upload(client, photo_pdf(), 'card.pdf', 'application/pdf')
+
+    with caplog.at_level('INFO', logger='recipeasy.services.model_extraction'):
+        out = read(client, job['id'])
+
+    assert out['suggested_photo_url'] is None
+    assert out['draft']['title'] == CARD['title']
+    assert stored_photos(data_dir) == []
+    assert f'import {job["id"]}: no more dish photos cut: past the 0 s budget' in caplog.text
