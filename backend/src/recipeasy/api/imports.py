@@ -141,6 +141,9 @@ class DraftLine(BaseModel):
         default=None, description='The name proposed for a new ingredient when none matched; never created by itself'
     )
     sub_recipe_id: str | None = None
+    sub_recipe_variant_id: str | None = Field(
+        default=None, description='The variant of `sub_recipe_id` the cook linked, if any; never set by an import'
+    )
     recipe_offers: list[DraftRecipeOffer] = Field(
         default_factory=list,
         max_length=draft_schema.MAX_OFFERS,

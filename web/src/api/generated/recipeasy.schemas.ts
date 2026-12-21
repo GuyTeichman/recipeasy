@@ -798,6 +798,8 @@ export interface DraftLine {
   /** The name proposed for a new ingredient when none matched; never created by itself */
   new_ingredient_name?: string | null;
   sub_recipe_id?: string | null;
+  /** The variant of `sub_recipe_id` the cook linked, if any; never set by an import */
+  sub_recipe_variant_id?: string | null;
   /**
    * Recipes whose title is the line's name, to offer as its sub-recipe; never linked by themselves
    * @maxItems 5
