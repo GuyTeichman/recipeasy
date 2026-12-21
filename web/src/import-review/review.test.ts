@@ -197,6 +197,14 @@ describe('reviewFromImport', () => {
             unit: 'us_fl_oz',
             amount_in_brackets: false,
           },
+          // A bracketed third of a cup: 0.3333… writes neither short nor exactly, so kept as written.
+          {
+            text: 'Milk 5 tbsp (1/3 cup)',
+            quantity_text: '5 tbsp (1/3 cup)',
+            quantity: 1 / 3,
+            unit: 'us_cup',
+            amount_in_brackets: true,
+          },
           // No number in the text: kept as written.
           { text: 'a pinch of salt', quantity_text: 'a pinch', unit: null },
           { text: 'Oil 2 to about 3 tbsp', quantity_text: '2 to about 3', unit: 'us_tbsp' },
@@ -204,10 +212,10 @@ describe('reviewFromImport', () => {
       },
       NAMES,
     );
-    const [salt, milk, pinch, oil] = draft.lines;
+    const [salt, milk, third, pinch, oil] = draft.lines;
     expect(salt).toMatchObject({
       quantityText: '3',
-      known: { quantityText: '3', quantity: 3 },
+      known: { quantityText: '3', quantity: 3, unit: 'g' },
       unit: 'g',
     });
     expect(review.lines[salt!.key]?.originalAmount).toBe('1/2 tsp (3g)');
@@ -216,6 +224,8 @@ describe('reviewFromImport', () => {
       known: { quantityText: '6 fl oz', quantity: 6 },
     });
     expect(review.lines[milk!.key]?.originalAmount).toBeNull();
+    expect(third).toMatchObject({ quantityText: '5 tbsp (1/3 cup)' });
+    expect(review.lines[third!.key]?.originalAmount).toBeNull();
     expect(pinch).toMatchObject({ quantityText: 'a pinch' });
     expect(pinch?.known).toBeUndefined();
     expect(oil).toMatchObject({ quantityText: '2 to about 3' });
