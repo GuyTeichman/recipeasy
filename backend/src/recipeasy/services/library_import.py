@@ -1,7 +1,8 @@
 """Import (#49): restore an export zip, of this version or an older one, into a library with no recipes yet.
 
-A restore, not a merge: the target must hold no recipe, variant, tag or import job (a fresh install's seeded
-catalogue is fine), and the export's catalogue and settings replace the target's. Ids and timestamps are kept.
+A restore, not a merge: the target must hold no recipe, variant or import job (a fresh install's seeded catalogue
+and starter tags are fine), and the export's catalogue, tags and settings replace the target's. Ids and timestamps
+are kept.
 
 The file is untrusted (CLAUDE.md rule 8), so nothing in it is taken on trust:
 
@@ -27,7 +28,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, BinaryIO
 
-from recipeasy import db, photos
+from recipeasy import db, photos, starter_tags
 from recipeasy.domain import export_format
 from recipeasy.domain.catalogue import Ingredient, IngredientCategory, ItemWeight, MeasuredAs, Tag
 from recipeasy.domain.errors import ConflictError, InvalidFieldError
@@ -47,6 +48,7 @@ from recipeasy.domain.recipe import (
 )
 from recipeasy.domain.variant import Variant
 from recipeasy.repositories import catalogue, recipes, resolved, settings, variant_review, variants
+from recipeasy.repositories import tags as tags_repo
 from recipeasy.services import curated_seed
 
 # An upload larger than this is refused before it is read (413).
@@ -176,18 +178,20 @@ SEED_CATCH_UP: Sequence[tuple[int, SeedCatchUp]] = (
     (17, _pour_seeded_liquids),
     (19, _seed_hebrew_names),
     (curated_seed.MIGRATION, curated_seed.seed_curated),  # the curated catalogue (#233)
+    (starter_tags.MIGRATION, tags_repo.seed_starter_tags),  # the starter taxonomy (#272)
 )
 """Migrations after the export's schema that seeded catalogue data, as (migration number, its seed step).
 
-The export's catalogue replaces the target's, so what a later migration seeded would be lost on import. Each step
-re-applies its migration's seed by that migration's own rule (only where missing, matching id and name key), and
-runs when the export's `schema_version` is below its number. 0017's counted eggs need no step: an older export's
+The export's catalogue and tags replace the target's, so what a later migration seeded would be lost on import. Each
+step re-applies its migration's seed by that migration's own rule (only where missing, matching id and name key), and
+runs, once the export's catalogue, settings and tags are in, when the export's `schema_version` is below its number.
+0017's counted eggs need no step: an older export's
 `display_as_count` says so (`IngredientDoc.measured`).
 """
 
 
 class LibraryNotEmptyError(ConflictError):
-    """The target library already holds recipes, variants, tags or import jobs: an import restores into empty only."""
+    """The target library already holds recipes, variants or import jobs: an import restores into empty only."""
 
 
 class ImportTooLargeError(Exception):
@@ -244,15 +248,18 @@ def import_library(conn: sqlite3.Connection, data_dir: Path, file: BinaryIO) -> 
 
 
 def require_empty(conn: sqlite3.Connection) -> None:
-    """Refuse with LibraryNotEmptyError unless the library holds no recipe, variant, tag or import job."""
+    """Refuse with LibraryNotEmptyError unless the library holds no recipe, variant or import job.
+
+    Tags do not count (#272): a fresh install holds the starter taxonomy, and the export's tags replace the target's,
+    as its catalogue does.
+    """
     counts = conn.execute(
-        'SELECT (SELECT count(*) FROM recipe), (SELECT count(*) FROM variant), (SELECT count(*) FROM tag), '
-        '(SELECT count(*) FROM import_job)'
+        'SELECT (SELECT count(*) FROM recipe), (SELECT count(*) FROM variant), (SELECT count(*) FROM import_job)'
     ).fetchone()
     if any(counts):
         held = ', '.join(
             f'{count} {what}'
-            for count, what in zip(counts, ('recipe(s)', 'variant(s)', 'tag(s)', 'import job(s)'), strict=True)
+            for count, what in zip(counts, ('recipe(s)', 'variant(s)', 'import job(s)'), strict=True)
             if count
         )
         raise LibraryNotEmptyError(
@@ -375,13 +382,16 @@ class _Plan:
             [IngredientCategory(c.id, c.name, c.parent_id) for c in doc.categories],
             [(_ingredient(i), i.created_at, i.updated_at) for i in doc.ingredients],
         )
-        for version, catch_up in SEED_CATCH_UP:
-            if doc.schema_version < version:
-                catch_up(conn)
         settings.restore_settings(
             conn, kitniyot=doc.settings.kitniyot == 'on', kitchen_region=doc.settings.kitchen_region
         )
+        # The export's tags replace the target's (its starter tags, unused: the library holds no recipe or variant).
+        conn.execute('DELETE FROM tag')
         recipes.restore_tags(conn, (Tag(t.id, t.name, t.kind) for t in doc.tags))
+        tags_repo.restore_links(conn, {t.id: t.parents for t in doc.tags if t.parents})
+        for version, catch_up in SEED_CATCH_UP:
+            if doc.schema_version < version:
+                catch_up(conn)
         renamed = tuple(_renamed(recipe, photo_names) for recipe in self.recipes)
         photo_times = {
             photo.id: photo.created_at

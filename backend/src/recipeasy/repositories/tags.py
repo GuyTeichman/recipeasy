@@ -8,10 +8,16 @@ one may name the tag, the merge or delete is refused.
 
 Every change rebuilds the resolved rows in the same transaction (`resolved.rebuild_all`): they hold each row's final
 tag set and its tag names as search text.
+
+Type tags form a hierarchy (#272, `domain.tag_hierarchy`): `tag_parent` links a tag to its parents. A save checks the
+hierarchy's rules; a delete puts the tag's children under its parents, a merge moves its links onto the kept tag, and
+a rename keeps them (they are by id). The resolved rows hold no ancestors: search walks the links when it filters,
+so a link change needs no rebuild. `seed_starter_tags` adds the starter taxonomy (`recipeasy.starter_tags`).
 """
 
 import json
 import sqlite3
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from recipeasy import db
@@ -19,9 +25,11 @@ from recipeasy.domain.catalogue import Tag
 from recipeasy.domain.errors import InvalidFieldError, NameTakenError, NotFoundError, UnreadableError
 from recipeasy.domain.names import name_key
 from recipeasy.domain.patch import FORMAT_VERSION, AddTag, Operation, RemoveTag, dump_operations
+from recipeasy.domain.tag_hierarchy import DroppedLink, check_kind, check_parents, merge_links, reattach_children
 from recipeasy.domain.variant import Variant
 from recipeasy.repositories import resolved
 from recipeasy.repositories.variants import variant_from_row
+from recipeasy.starter_tags import STARTER_TAGS
 
 _NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
 
@@ -53,8 +61,44 @@ def usage(conn: sqlite3.Connection) -> list[TagUsage]:
     return [TagUsage(row['id'], row['recipes'], len(in_patches.get(row['id'], ()))) for row in tags]
 
 
-def update_tag(conn: sqlite3.Connection, tag: Tag) -> Tag:
-    """Rename a tag or change its kind, keeping its id; NameTakenError if another tag has the name (merge instead)."""
+def links(conn: sqlite3.Connection) -> dict[str, tuple[str, ...]]:
+    """Every type tag with parents -> its parents' ids, each tag's parents ordered by the name key of their names."""
+    found: dict[str, list[str]] = {}
+    rows = conn.execute(
+        'SELECT tp.tag_id, tp.parent_id FROM tag_parent tp JOIN tag p ON p.id = tp.parent_id '
+        'ORDER BY tp.tag_id, p.name_key, p.id'
+    )
+    for row in rows:
+        found.setdefault(row['tag_id'], []).append(row['parent_id'])
+    return {child: tuple(parents) for child, parents in found.items()}
+
+
+def _all_tags(conn: sqlite3.Connection) -> dict[str, Tag]:
+    return {
+        row['id']: Tag(row['id'], row['name'], row['kind']) for row in conn.execute('SELECT id, name, kind FROM tag')
+    }
+
+
+def _replace_links(conn: sqlite3.Connection, new: Mapping[str, Sequence[str]]) -> None:
+    """Store `new` as the whole hierarchy (a few hundred rows at most)."""
+    conn.execute('DELETE FROM tag_parent')
+    restore_links(conn, new)
+
+
+def restore_links(conn: sqlite3.Connection, new: Mapping[str, Sequence[str]]) -> None:
+    """Store links as given, the caller having checked them (`domain.tag_hierarchy`)."""
+    conn.executemany(
+        'INSERT INTO tag_parent (tag_id, parent_id) VALUES (?, ?)',
+        [(child, parent) for child, parents in new.items() for parent in parents],
+    )
+
+
+def update_tag(conn: sqlite3.Connection, tag: Tag, parents: Sequence[str] | None = None) -> Tag:
+    """Rename a tag, change its kind, or set its parents (None keeps them), keeping its id.
+
+    NameTakenError if another tag has the name (merge instead); InvalidFieldError at `parents` or `kind` for a
+    hierarchy rule the change would break (`domain.tag_hierarchy`).
+    """
     with db.transaction(conn):
         get_tag(conn, tag.id)
         key = name_key(tag.name)
@@ -65,16 +109,24 @@ def update_tag(conn: sqlite3.Connection, tag: Tag) -> Tag:
             raise NameTakenError(f'{tag.name!r} is already the name of tag {taken["name"]!r}; merge the two instead')
         if not conn.execute('SELECT 1 FROM tag_kind WHERE key = ?', (tag.kind,)).fetchone():
             raise InvalidFieldError(('kind',), f'no tag kind {tag.kind!r}')
+        current = links(conn)
+        if parents is not None:
+            check_parents(tag, parents, current, _all_tags(conn) | {tag.id: tag})
+        check_kind(tag, current.get(tag.id, ()) if parents is None else parents, current)
         conn.execute('UPDATE tag SET name = ?, name_key = ?, kind = ? WHERE id = ?', (tag.name, key, tag.kind, tag.id))
+        if parents is not None:
+            conn.execute('DELETE FROM tag_parent WHERE tag_id = ?', (tag.id,))
+            restore_links(conn, {tag.id: parents})
         resolved.rebuild_all(conn)
     return get_tag(conn, tag.id)
 
 
-def merge_tag(conn: sqlite3.Connection, tag_id: str, into_id: str) -> Tag:
-    """Move every recipe's and variant's use of a tag onto `into_id`, then delete it; return the kept tag.
+def merge_tag(conn: sqlite3.Connection, tag_id: str, into_id: str) -> tuple[Tag, tuple[DroppedLink, ...]]:
+    """Move every recipe's and variant's use of a tag, and its links, onto `into_id`, then delete it.
 
-    InvalidFieldError on `into` if it is the same tag or no tag; UnreadableError if a variant this version cannot
-    read may use the tag.
+    Returns the kept tag and the links not carried over (`domain.tag_hierarchy.merge_links`). InvalidFieldError on
+    `into` if it is the same tag or no tag; UnreadableError if a variant this version cannot read may use the tag;
+    LimitReachedError if the links would break a cap of the hierarchy.
     """
     with db.transaction(conn):
         merged = get_tag(conn, tag_id)
@@ -83,6 +135,7 @@ def merge_tag(conn: sqlite3.Connection, tag_id: str, into_id: str) -> Tag:
         if not conn.execute('SELECT 1 FROM tag WHERE id = ?', (into_id,)).fetchone():
             raise InvalidFieldError(('into',), f'no tag with id {into_id}')
         _refuse_unreadable_users(conn, merged)
+        merged_links, dropped = merge_links(links(conn), tag_id, into_id, _all_tags(conn))
         # Patches first: each is worked out against its base's tags as they are before the merge.
         for row in _variant_rows(conn, tag_id):
             variant = variant_from_row(row)  # every one is readable: refused above otherwise
@@ -97,17 +150,51 @@ def merge_tag(conn: sqlite3.Connection, tag_id: str, into_id: str) -> Tag:
             (into_id, tag_id),
         )
         conn.execute('DELETE FROM tag WHERE id = ?', (tag_id,))  # its recipe_tag rows go with it (ON DELETE CASCADE)
+        _replace_links(conn, merged_links)
         resolved.rebuild_all(conn)
-    return get_tag(conn, into_id)
+    return get_tag(conn, into_id), dropped
 
 
 def delete_tag(conn: sqlite3.Connection, tag_id: str) -> None:
-    """Delete a tag: off every recipe, and out of every variant's patch; UnreadableError as `merge_tag` says."""
+    """Delete a tag: off every recipe, out of every variant's patch, its children put under its parents.
+
+    UnreadableError as `merge_tag` says; LimitReachedError if a child would pass the hierarchy's cap on parents.
+    """
     with db.transaction(conn):
         _refuse_unreadable_users(conn, get_tag(conn, tag_id))
+        reattached = reattach_children(links(conn), tag_id, _all_tags(conn))
         _drop_from_patches(conn, tag_id)
         conn.execute('DELETE FROM tag WHERE id = ?', (tag_id,))
+        _replace_links(conn, reattached)
         resolved.rebuild_all(conn)
+
+
+def seed_starter_tags(conn: sqlite3.Connection) -> None:
+    """Migration 0029's seed, by its rule: the starter tags whose id and name are free, and the links among them.
+
+    A starter tag whose name (by name key) any tag has already is skipped, never merged, renamed or retyped, and a
+    link is made only between two starter tags this adds, so none touches a tag of the cook's. Run again, it adds
+    nothing: every starter tag is then there by id, or skipped. For the import's seed catch-up.
+    """
+    with db.transaction(conn):
+        added: set[str] = set()
+        for entry in STARTER_TAGS:
+            key = name_key(entry.name)
+            if conn.execute('SELECT 1 FROM tag WHERE id = ? OR name_key = ?', (entry.id, key)).fetchone():
+                continue
+            conn.execute(
+                "INSERT INTO tag (id, name, name_key, kind) VALUES (?, ?, ?, 'type')", (entry.id, entry.name, key)
+            )
+            added.add(entry.key)
+        ids = {entry.key: entry.id for entry in STARTER_TAGS}
+        restore_links(
+            conn,
+            {
+                entry.id: [ids[parent] for parent in entry.parents if parent in added]
+                for entry in STARTER_TAGS
+                if entry.key in added
+            },
+        )
 
 
 def _drop_from_patches(conn: sqlite3.Connection, tag_id: str) -> None:

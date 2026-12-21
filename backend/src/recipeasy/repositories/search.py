@@ -12,7 +12,9 @@ nothing searchable was typed, go by title (normalised), each base before its var
 Filters (``Filters``) narrow the hits, with or without words. Every value is a bound parameter (lists
 travel as JSON through ``json_each``), so nothing a client sends becomes SQL text:
 
-- Manual tags: every included tag, none of the excluded ones, by the row's final tag set.
+- Manual tags: every included tag, none of the excluded ones, by the row's final tag set. A type tag takes in every
+  tag below it in the type tag hierarchy (#272), walked when searching (`tag_parent`), so a link change needs no
+  rebuild: Frostings finds a recipe tagged Swiss meringue buttercream, and excluding Frostings drops it.
 - Derived tags: each must read *yes*. Unknown and no (optional only included) never match, and a row
   whose derived tags are hidden stores none, so it never matches (CLAUDE.md rule 7).
 - Ingredients and categories: through every sub-recipe, optional lines included, so a recipe that only
@@ -98,9 +100,19 @@ _CATEGORY_TREE = (
 # its tree needs review) and its contents complete (every recipe in its tree has a line, #132). A complete row
 # always holds an ingredient: the leaves of a finite tree whose recipes all have lines are ingredient lines.
 _CONTENTS_KNOWN = 'r.derived_tags_hidden = 0 AND r.contents_complete = 1 AND '
+# A tag and every tag below it in the type tag hierarchy, as (root, id). UNION, not UNION ALL: it stops even on a
+# cycle the save rules should never let in.
+_TAG_TREE = (
+    'WITH RECURSIVE sub(root, id) AS (SELECT value, value FROM json_each(?) '
+    'UNION SELECT sub.root, tp.tag_id FROM tag_parent tp JOIN sub ON tp.parent_id = sub.id) SELECT * FROM sub'
+)
 _CONDITIONS = {
-    'tags': _ALL_OF.format(column='tag_id', table='resolved_tag'),
-    'exclude_tags': _NONE_OF.format(column='tag_id', table='resolved_tag'),
+    'tags': 'NOT EXISTS (SELECT 1 FROM json_each(?) j WHERE j.value NOT IN (SELECT t.root FROM ('
+    + _TAG_TREE
+    + ') t JOIN resolved_tag rt ON rt.tag_id = t.id WHERE rt.resolved_id = r.id))',
+    'exclude_tags': 'NOT EXISTS (SELECT 1 FROM resolved_tag rt JOIN ('
+    + _TAG_TREE
+    + ') t ON t.id = rt.tag_id WHERE rt.resolved_id = r.id)',
     'derived': 'r.derived_tags_hidden = 0 AND NOT EXISTS (SELECT 1 FROM json_each(?) j WHERE j.value NOT IN '
     "(SELECT tag FROM resolved_derived_tag WHERE resolved_id = r.id AND value = 'yes'))",
     'ingredients': _ALL_OF.format(column='ingredient_id', table='resolved_ingredient'),

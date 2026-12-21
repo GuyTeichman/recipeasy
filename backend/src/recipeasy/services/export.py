@@ -34,6 +34,7 @@ from typing import Any, BinaryIO
 from recipeasy import db, photos
 from recipeasy.domain import export_format
 from recipeasy.repositories import settings
+from recipeasy.repositories import tags as tags_repo
 from recipeasy.services.export_markdown import markdown_files
 
 EXPORTS_DIR = 'exports'
@@ -156,10 +157,19 @@ def _document(conn: sqlite3.Connection) -> dict[str, Any]:
         },
         'categories': _categories(conn),
         'ingredients': _ingredients(conn),
-        'tags': [dict(row) for row in conn.execute('SELECT id, name, kind FROM tag ORDER BY id')],
+        'tags': _tags(conn),
         'recipes': _recipes(conn),
         'variants': _variants(conn),
     }
+
+
+def _tags(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    """Each tag, with its `parents` only when it has some (#272), so an export without the hierarchy reads the same."""
+    parents = tags_repo.links(conn)
+    return [
+        dict(row) | ({'parents': list(parents[row['id']])} if row['id'] in parents else {})
+        for row in conn.execute('SELECT id, name, kind FROM tag ORDER BY id')
+    ]
 
 
 def _write(conn: sqlite3.Connection, data_dir: Path, file: BinaryIO) -> ExportSummary:
