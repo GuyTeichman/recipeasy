@@ -2,6 +2,7 @@
 
 import io
 import random
+import zlib
 
 import pytest
 from pypdf import PdfReader, PdfWriter
@@ -9,9 +10,11 @@ from pypdf.generic import (
     ArrayObject,
     DecodedStreamObject,
     DictionaryObject,
+    FloatObject,
     IndirectObject,
     NameObject,
     NumberObject,
+    PdfObject,
     StreamObject,
 )
 
@@ -136,24 +139,41 @@ def form(writer: PdfWriter, draws: str) -> IndirectObject:
     return writer._add_object(stream)
 
 
-def shared_pdf(contents: list[bytes], *, images: int, forms: dict[str, str] | None = None, broken: int = -1) -> bytes:
-    """An invented PDF whose pages all share one resources dictionary listing `images` images (/I0…) and `forms`;
-    page n's content stream is contents[n]. Page `broken` gets a content stream that claims Flate but is not."""
+def flate(data: bytes) -> StreamObject:
+    stream = StreamObject()
+    stream._data = data
+    stream[NameObject('/Filter')] = NameObject('/FlateDecode')
+    return stream
+
+
+def shared_pdf(
+    contents: list[bytes | list[StreamObject]],
+    *,
+    images: int,
+    forms: dict[str, str] | None = None,
+    more: dict[str, PdfObject] | None = None,
+    annots: list[DictionaryObject] | None = None,
+) -> bytes:
+    """An invented PDF whose pages all share one resources dictionary listing `images` images (/I0…), `forms` and
+    any `more` resources; page n's content is contents[n], plain bytes or a list of streams. `annots` go on page 1."""
     writer = PdfWriter()
     xobjects = DictionaryObject({NameObject(f'/I{n}'): image(writer, n) for n in range(images)})
     for name, draws in (forms or {}).items():
         xobjects[NameObject(name)] = form(writer, draws)
-    resources = writer._add_object(DictionaryObject({NameObject('/XObject'): xobjects}))
+    resources = DictionaryObject({NameObject('/XObject'): xobjects})
+    resources.update({NameObject(key): value for key, value in (more or {}).items()})
+    resources = writer._add_object(resources)
     for n, content in enumerate(contents):
         page = writer.add_blank_page(width=100, height=100)
-        stream = DecodedStreamObject()
-        stream.set_data(content)
-        if n == broken:
-            stream = StreamObject()
-            stream._data = b'not flate at all'
-            stream[NameObject('/Filter')] = NameObject('/FlateDecode')
-        page[NameObject('/Contents')] = writer._add_object(stream)
+        if isinstance(content, bytes):
+            stream = DecodedStreamObject()
+            stream.set_data(content)
+            page[NameObject('/Contents')] = writer._add_object(stream)
+        else:
+            page[NameObject('/Contents')] = ArrayObject([writer._add_object(stream) for stream in content])
         page[NameObject('/Resources')] = resources
+        if n == 0 and annots:
+            page[NameObject('/Annots')] = ArrayObject([writer._add_object(annot) for annot in annots])
     out = io.BytesIO()
     writer.write(out)
     return out.getvalue()
@@ -202,7 +222,7 @@ def test_a_page_drawing_a_form_keeps_its_resources_whole(tmp_path):
 
 
 def test_a_page_whose_content_cannot_be_read_keeps_its_resources_whole(tmp_path):
-    data = shared_pdf([drawn(0), drawn(1)], images=3, broken=0)
+    data = shared_pdf([[flate(b'not flate at all')], drawn(1)], images=3)
     first, second = pdf_pages.split(data, [(1, 1), (2, 2)], tmp_path)
     assert xobjects(first) == [{'/I0': 10, '/I1': 11, '/I2': 12}]
     assert xobjects(second) == [{'/I1': 11}]
@@ -221,3 +241,79 @@ def test_a_page_whose_drawing_is_not_plain_keeps_its_resources_whole(tmp_path, c
     data = shared_pdf([content], images=2)
     (part,) = pdf_pages.split(data, [(1, 1)], tmp_path)
     assert xobjects(part) == [{'/I0': 10, '/I1': 11}]
+
+
+def test_a_content_stream_cut_short_keeps_the_resources_whole(tmp_path):
+    # a Flate stream cut off before its end decodes, without complaint, to only its first part: /I1 is in the rest
+    whole = zlib.compress(drawn(0) + b'\n' + random.Random(0).randbytes(4000).hex().encode() + b'\n' + drawn(1))
+    data = shared_pdf([[flate(whole[: len(whole) // 2])]], images=2)
+    (part,) = pdf_pages.split(data, [(1, 1)], tmp_path)
+    assert xobjects(part) == [{'/I0': 10, '/I1': 11}]
+
+
+def test_a_page_of_several_content_streams_keeps_the_images_of_each(tmp_path):
+    data = shared_pdf([[flate(zlib.compress(drawn(0))), flate(zlib.compress(drawn(2)))]], images=3)
+    (part,) = pdf_pages.split(data, [(1, 1)], tmp_path)
+    assert xobjects(part) == [{'/I0': 10, '/I2': 12}]
+
+
+def soft_mask() -> DictionaryObject:
+    return DictionaryObject({NameObject('/SMask'): DictionaryObject({NameObject('/S'): NameObject('/Luminosity')})})
+
+
+def type3_font() -> DictionaryObject:
+    return DictionaryObject({NameObject('/Type'): NameObject('/Font'), NameObject('/Subtype'): NameObject('/Type3')})
+
+
+def plain_font() -> DictionaryObject:
+    return DictionaryObject(
+        {
+            NameObject('/Type'): NameObject('/Font'),
+            NameObject('/Subtype'): NameObject('/Type1'),
+            NameObject('/BaseFont'): NameObject('/Helvetica'),
+        }
+    )
+
+
+def no_resources_appearance() -> DictionaryObject:
+    stream = DecodedStreamObject()
+    stream.set_data(b'/I1 Do')
+    stream[NameObject('/Subtype')] = NameObject('/Form')
+    return DictionaryObject(
+        {
+            NameObject('/Type'): NameObject('/Annot'),
+            NameObject('/Subtype'): NameObject('/Stamp'),
+            NameObject('/Rect'): ArrayObject([FloatObject(0)] * 4),
+            NameObject('/AP'): DictionaryObject({NameObject('/N'): stream}),
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    ('more', 'annots'),
+    [
+        # each of these can draw from the page's resources what its content stream never names
+        ({'/Pattern': DictionaryObject({NameObject('/P0'): DictionaryObject()})}, None),
+        ({'/ExtGState': DictionaryObject({NameObject('/G0'): soft_mask()})}, None),
+        ({'/Font': DictionaryObject({NameObject('/T3'): type3_font()})}, None),
+        ({}, [no_resources_appearance()]),
+    ],
+    ids=['pattern', 'soft mask', 'type3 font', 'appearance without resources'],
+)
+def test_a_page_whose_other_resources_can_draw_keeps_them_whole(tmp_path, more, annots):
+    data = shared_pdf([drawn(0)], images=2, more=more, annots=annots)
+    (part,) = pdf_pages.split(data, [(1, 1)], tmp_path)
+    assert xobjects(part) == [{'/I0': 10, '/I1': 11}]
+
+
+def test_plain_fonts_and_states_do_not_stop_the_pruning(tmp_path):
+    plain_state = DictionaryObject({NameObject('/CA'): FloatObject(0.5), NameObject('/SMask'): NameObject('/None')})
+    more = {
+        '/Font': DictionaryObject({NameObject('/F1'): plain_font()}),
+        '/ExtGState': DictionaryObject({NameObject('/G0'): plain_state}),
+    }
+    data = shared_pdf([drawn(0)], images=2, more=more)
+    (part,) = pdf_pages.split(data, [(1, 1)], tmp_path)
+    assert xobjects(part) == [{'/I0': 10}]
+    page = PdfReader(io.BytesIO(part)).pages[0]
+    assert set(page['/Resources']) == {'/XObject', '/Font', '/ExtGState'}  # every other resource kept
