@@ -447,6 +447,7 @@ def test_a_draft_round_trips_with_exactly_its_values(client):
         'prep_note': 'sifted',
         'confidence': {'unit': 'medium'},
         'checked': [],
+        'amount_in_brackets': False,  # served with the draft: '180 g' gives its own 180; never stored
     }
 
 
@@ -886,10 +887,12 @@ def test_a_page_with_recipe_data_gets_its_draft(app, client):
             # Matched against the seeded catalogue (#43): "flour" alone is never guessed, only offered.
             no_line_part
             | {'text': '200 g flour', 'quantity_text': '200 g', 'quantity': 200, 'unit': 'g', 'name': 'flour'}
+            | {'amount_in_brackets': False}
             | {'confidence': {'ingredient': 'low'}, 'new_ingredient_name': 'Flour'}
             | {'candidates': [{'ingredient_id': i, 'score': s} for i, s in FLOUR_CANDIDATES]},
             no_line_part
             | {'text': '3 large eggs', 'quantity_text': '3', 'quantity': 3, 'unit': None, 'name': 'eggs'}
+            | {'amount_in_brackets': False}
             | {'item_size': 'l', 'confidence': {}, 'ingredient_id': EGG},
         ],
         'steps': [no_step_part | {'text': 'Bake at 180°C for 40 minutes.'}],
@@ -1115,3 +1118,24 @@ def test_raw_extractor_output_is_kept_as_clean_text(client, app):
         conn.close()
     read = client.get(f'/api/imports/{job["id"]}').json()
     assert read['draft_raw'] == '{"title": 5, "x": ""}'
+
+
+# ---- a dual-unit amount: what its text reads alone, and an edited one saved (the precise measure kept) ----
+
+SALT_BREAD = 'Invented salt bread\n\nIngredients\nSalt 1/2 tsp (3g)\nFlour 500 g\n\nMethod\nMix and bake.\n'
+
+
+def test_a_draft_line_says_when_its_quantity_is_the_bracketed_amount_and_that_is_never_stored(client, data_dir):
+    job = import_text(client, SALT_BREAD)
+    salt, flour = job['draft']['lines']
+    # The import keeps the bracketed 3 g in g, where the text's leading number is 1/2: the precise measure.
+    assert (salt['quantity_text'], salt['quantity'], salt['unit'], salt['amount_in_brackets']) == (
+        '1/2 tsp (3g)',
+        3,
+        'g',
+        True,
+    )
+    assert (flour['quantity'], flour['amount_in_brackets']) == (500, False)
+    put_draft(client, job['id'], job['draft'])
+    [row] = rows(data_dir, 'SELECT draft FROM import_job WHERE id = ?', (job['id'],))
+    assert 'amount_in_brackets' not in row['draft']  # worked out when served, never stored
