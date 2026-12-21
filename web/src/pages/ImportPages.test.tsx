@@ -1578,3 +1578,87 @@ describe('a local model and a PDF (#45)', () => {
     expect(screen.queryByRole('button', { name: /^Read/ })).toBeNull();
   });
 });
+
+describe('recipes offered for an assembly line', () => {
+  /** An invented layer cake's assembly: its cake saved already, its filling still a draft. */
+  function assembly(): ImportJobOut {
+    return job({
+      draft: {
+        title: 'Invented layer cake',
+        lines: [
+          {
+            text: '1 Recipe Chocolate Cake',
+            quantity_text: '1',
+            quantity: 1,
+            unit: 'Recipe',
+            name: 'Chocolate Cake',
+            new_ingredient_name: 'Chocolate Cake',
+            recipe_offers: [{ recipe_id: 'r-cake', import_id: null }],
+            confidence: { unit: 'medium', ingredient: 'low' },
+          },
+          {
+            text: '1 Recipe German Chocolate Filling/Icing',
+            quantity_text: '1',
+            quantity: 1,
+            unit: 'Recipe',
+            name: 'German Chocolate Filling/Icing',
+            new_ingredient_name: 'German Chocolate Filling/Icing',
+            recipe_offers: [{ recipe_id: null, import_id: 'j-filling' }],
+            confidence: { unit: 'medium', ingredient: 'low' },
+          },
+        ],
+      },
+      offered_recipes: [
+        { recipe_id: 'r-cake', import_id: null, title: 'Chocolate cake' },
+        { recipe_id: null, import_id: 'j-filling', title: "German's Chocolate Filling/Icing" },
+      ],
+    });
+  }
+
+  it('links a saved recipe with one tap, and points a draft to its import to save first', async () => {
+    const calls = fakeApi(
+      reviewRoutes({ 'POST /api/imports/j1/save': () => [201, savedRecipe()] }, assembly()),
+    );
+    const { router } = renderApp('/imports/j1');
+
+    await screen.findByLabelText('Title');
+    // Offered, not picked: each line starts with nothing picked.
+    expect(
+      within(ingredient(1)).getByText(/^Low confidence: no ingredient matched/),
+    ).toBeInTheDocument();
+    const cake = within(ingredient(1)).getByRole('list', { name: 'Recipes for “Chocolate Cake”' });
+    fireEvent.click(within(cake).getByRole('button', { name: 'Chocolate cake' }));
+    expect(within(ingredient(1)).getByText('Picked by you.')).toBeInTheDocument();
+    expect(within(ingredient(1)).queryByText(/^Low confidence/)).toBeNull();
+
+    // A draft cannot be linked yet: its import opens apart, with a word on saving it first.
+    const filling = ingredient(2);
+    const link = within(filling).getByRole('link', { name: "German's Chocolate Filling/Icing" });
+    expect(link).toHaveAttribute('href', '/imports/j-filling');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(within(filling).getByText(/still a draft: save it first/)).toBeInTheDocument();
+    expect(within(filling).getByText(/then reload this page/)).toBeInTheDocument();
+    expect(within(filling).queryByRole('button', { name: /German's/ })).toBeNull();
+    // The new ingredient the line proposes is still there, beside the offer, created only on request.
+    expect(within(filling).getByLabelText('Or create a new ingredient')).toHaveValue(
+      'German Chocolate Filling/Icing',
+    );
+
+    // Nothing is saved for the filling on the offer's word: the line must be settled first.
+    fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await waitFor(() =>
+      expect(
+        within(ingredient(2)).getByText('Choose an ingredient or recipe.'),
+      ).toBeInTheDocument(),
+    );
+    expect(calls.some((c) => c.path === '/api/imports/j1/save')).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove line 2' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/recipes/r-new'));
+    const save = calls.find((c) => c.path === '/api/imports/j1/save');
+    expect(save?.body).toMatchObject({
+      lines: [{ quantity_text: '1', sub_recipe_id: 'r-cake', ingredient_id: null }],
+    });
+  });
+});

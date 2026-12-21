@@ -3,7 +3,7 @@
  * the review shows beside it (how sure each field is, each line as written and its match), which
  * marks still apply as the cook edits, and what saving refuses. Nothing here fetches.
  */
-import type { Draft, DraftLine } from '../api/generated/recipeasy.schemas';
+import type { Draft, DraftLine, OfferedRecipeOut } from '../api/generated/recipeasy.schemas';
 import {
   emptyDraft,
   type FieldErrors,
@@ -23,6 +23,16 @@ export interface Candidate {
   name: string;
   /** 0 to 1: how alike the names are. 1 for each of several that fold to the same text. */
   score: number;
+}
+
+/**
+ * A recipe a line's name may be, offered and never picked by itself: a saved recipe, picked with
+ * one tap, or another import still in review, to save first.
+ */
+export interface RecipeOffer {
+  kind: 'recipe' | 'import';
+  id: string;
+  title: string;
 }
 
 /** What the review keeps of an imported ingredient line, beside the form's line. */
@@ -48,6 +58,8 @@ export interface ImportedLine {
    * ("1/2 tsp (3g)" shown as 3 g); null when the amount is shown as written.
    */
   originalAmount: string | null;
+  /** Recipes the name may be, exact matches first, as the server worked them out on reading. */
+  recipeOffers: RecipeOffer[];
 }
 
 /**
@@ -127,19 +139,24 @@ const minutes = (seconds: number | null | undefined) =>
 /**
  * The form's draft for an import's draft, and what the review shows beside it. `ingredientNames`
  * names the catalogue's ingredients by id: a match or candidate it does not hold (deleted since) is
- * left out, so the line reads as unmatched. No draft (none was read) is an empty form.
+ * left out, so the line reads as unmatched. `offered` titles the recipes and imports the lines are
+ * offered; an offer it does not title is left out. No draft (none was read) is an empty form.
  */
 export function reviewFromImport(
   imported: Draft | null | undefined,
   ingredientNames: ReadonlyMap<string, string>,
+  offered: readonly OfferedRecipeOut[] = [],
 ): { draft: RecipeDraft; review: Review } {
   const review: Review = { marks: {}, lines: {}, regionClues: [], suggestions: {} };
   if (!imported) return { draft: emptyDraft(), review };
+  const titles = new Map(offered.map((o) => [offerKey(o.recipe_id, o.import_id), o.title]));
 
   for (const path of RECIPE_PATHS) mark(review.marks, path, below(imported.confidence?.[path]));
   review.regionClues = imported.region ? [...(imported.region_clues ?? [])] : [];
 
-  const lines = (imported.lines ?? []).map((line) => importLine(line, ingredientNames, review));
+  const lines = (imported.lines ?? []).map((line) =>
+    importLine(line, ingredientNames, titles, review),
+  );
   const steps = (imported.steps ?? []).map((step): StepDraft => {
     const key = newKey();
     for (const [part, level] of Object.entries(step.confidence ?? {})) {
@@ -200,9 +217,13 @@ export function reviewFromImport(
   };
 }
 
+const offerKey = (recipeId: string | null | undefined, importId: string | null | undefined) =>
+  recipeId ? `recipe:${recipeId}` : `import:${importId ?? ''}`;
+
 function importLine(
   line: DraftLine,
   ingredientNames: ReadonlyMap<string, string>,
+  offerTitles: ReadonlyMap<string, string>,
   review: Review,
 ): LineDraft {
   const key = newKey();
@@ -255,6 +276,12 @@ function importLine(
     }),
     newIngredientName: line.new_ingredient_name ?? null,
     originalAmount: precise === null ? null : text(line.quantity_text),
+    recipeOffers: (line.recipe_offers ?? []).flatMap((offer): RecipeOffer[] => {
+      const title = offerTitles.get(offerKey(offer.recipe_id, offer.import_id));
+      if (title === undefined) return [];
+      if (offer.recipe_id) return [{ kind: 'recipe', id: offer.recipe_id, title }];
+      return offer.import_id ? [{ kind: 'import', id: offer.import_id, title }] : [];
+    }),
   };
 
   // Written in full, so the text reads back as exactly the number it is sent with.

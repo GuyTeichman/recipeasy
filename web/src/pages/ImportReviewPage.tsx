@@ -53,6 +53,7 @@ import {
   confirmedInputs,
   type ImportedLine,
   externalLink,
+  type RecipeOffer,
   markLabel,
   markText,
   openSuggestions,
@@ -195,7 +196,9 @@ function ImportReview({
   const queryClient = useQueryClient();
   const catalogue = useCatalogue();
   // Built once: the form keeps its own draft, and lines are known by the keys made here.
-  const [{ draft: initial, review }] = useState(() => reviewFromImport(job.draft, names));
+  const [{ draft: initial, review }] = useState(() =>
+    reviewFromImport(job.draft, names, job.offered_recipes),
+  );
   const [current, setCurrent] = useState<RecipeDraft>(initial);
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
   // The step inputs suggested from each step's text, less those the cook removed or skipped (#46).
@@ -813,6 +816,9 @@ function LineMatch({
       </p>
       {line.item === null ? (
         <>
+          {imported.recipeOffers.length > 0 && (
+            <RecipeOffers name={name} offers={imported.recipeOffers} pick={pick} />
+          )}
           {imported.unparsed ? (
             <p>Not read: fill in the amount and the ingredient from the line as written.</p>
           ) : imported.candidates.length === 0 ? (
@@ -884,6 +890,55 @@ function LineMatch({
         </>
       )}
     </div>
+  );
+}
+
+/**
+ * The recipes a line's name may be, offered and never picked for the cook: a saved recipe is picked
+ * with one tap; another import still in review cannot be used until it is saved, so it opens in a
+ * new tab, with a word on saving it first. Once saved there, reloading this page offers its recipe.
+ */
+function RecipeOffers({
+  name,
+  offers,
+  pick,
+}: {
+  name: string;
+  offers: readonly RecipeOffer[];
+  pick: (item: LineItem) => void;
+}) {
+  const anyDraft = offers.some((offer) => offer.kind === 'import');
+  return (
+    <>
+      <p>A recipe by that name, to use as this line’s sub-recipe:</p>
+      <ul className="candidates" aria-label={`Recipes for “${name}”`}>
+        {offers.map((offer) =>
+          offer.kind === 'recipe' ? (
+            <li key={`r-${offer.id}`}>
+              <button
+                type="button"
+                onClick={() => pick({ kind: 'recipe', id: offer.id, name: offer.title })}
+              >
+                {offer.title}
+              </button>
+            </li>
+          ) : (
+            <li key={`i-${offer.id}`}>
+              <Link to={`/imports/${offer.id}`} target="_blank" rel="noopener">
+                {offer.title}
+              </Link>{' '}
+              <span className="muted">— still a draft: save it first</span>
+            </li>
+          ),
+        )}
+      </ul>
+      {anyDraft && (
+        <p className="field-hint">
+          Save the draft it names first (it opens in a new tab), then reload this page to use its
+          recipe here.
+        </p>
+      )}
+    </>
   );
 }
 

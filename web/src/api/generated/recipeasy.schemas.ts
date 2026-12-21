@@ -731,7 +731,7 @@ export interface DraftCandidate {
 }
 
 /**
- * A recipe a line's name may be (#45): an existing one, or another import of the same original. Exactly one.
+ * A recipe a line's name may be (#45): a saved one, or another import still in review. Exactly one.
  */
 export interface DraftRecipeOffer {
   recipe_id?: string | null;
@@ -1098,6 +1098,16 @@ export const ImportJobOutModelOutcome = {
 } as const;
 
 /**
+ * The title of a recipe, or of an import in review, that a draft's line is offered.
+ */
+export interface OfferedRecipeOut {
+  recipe_id: string | null;
+  /** An import still in review: to save before a line can use it */
+  import_id: string | null;
+  title: string;
+}
+
+/**
  * An import job: where it came from, its original, and its draft (or the raw output that failed validation).
  */
 export interface ImportJobOut {
@@ -1138,6 +1148,8 @@ export interface ImportJobOut {
   /** What the last model extraction left; null if a model has not read it */
   model_outcome: ImportJobOutModelOutcome;
   extraction: ExtractionOut;
+  /** The title of each recipe or import the draft's lines are offered */
+  offered_recipes?: OfferedRecipeOut[];
 }
 
 export type ImportSummaryOutSourceKind =

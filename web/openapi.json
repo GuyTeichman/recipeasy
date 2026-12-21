@@ -6639,7 +6639,7 @@
         "additionalProperties": false,
         "type": "object",
         "title": "DraftRecipeOffer",
-        "description": "A recipe a line's name may be (#45): an existing one, or another import of the same original. Exactly one."
+        "description": "A recipe a line's name may be (#45): a saved one, or another import still in review. Exactly one."
       },
       "DraftStep": {
         "properties": {
@@ -7311,6 +7311,14 @@
           },
           "extraction": {
             "$ref": "#/components/schemas/ExtractionOut"
+          },
+          "offered_recipes": {
+            "items": {
+              "$ref": "#/components/schemas/OfferedRecipeOut"
+            },
+            "type": "array",
+            "title": "Offered Recipes",
+            "description": "The title of each recipe or import the draft's lines are offered"
           }
         },
         "type": "object",
@@ -9121,6 +9129,45 @@
         ],
         "title": "NewStepIn",
         "description": "A step a patch adds, with the id the app minted for it."
+      },
+      "OfferedRecipeOut": {
+        "properties": {
+          "recipe_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipe Id"
+          },
+          "import_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Import Id",
+            "description": "An import still in review: to save before a line can use it"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          }
+        },
+        "type": "object",
+        "required": [
+          "recipe_id",
+          "import_id",
+          "title"
+        ],
+        "title": "OfferedRecipeOut",
+        "description": "The title of a recipe, or of an import in review, that a draft's line is offered."
       },
       "OffsiteStatusOut": {
         "properties": {

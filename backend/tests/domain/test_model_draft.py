@@ -503,3 +503,75 @@ def test_a_yield_left_unread_beside_servings_is_kept_in_the_notes(yield_text):
     assert (d['servings_low'], d['yield_quantity'], d['yield_label']) == (12, None, None)
     assert d['notes'] == yield_text
     assert d['confidence']['notes'] == 'medium'
+
+
+# ---- offers, slightly tolerant (an assembly's lines naming recipes drafted from other originals) ----
+
+
+def _ids(n: int) -> list[str]:
+    return [f'00000000-0000-4000-8000-{i:012d}' for i in range(n)]
+
+
+def _offered(line_text: str, recipes: list[RecipeName]) -> list[dict]:
+    d = draft_of(ingredient_groups=[{'label': None, 'lines': [line_text]}], unsure=[])
+    offered = offer_recipes(d, recipes)
+    draft_schema.validate_draft(offered)
+    [line] = offered['lines']
+    assert line['sub_recipe_id'] is None and line['ingredient_id'] is None  # offered, never linked (rule 7)
+    return line['recipe_offers']
+
+
+def test_a_possessive_is_folded_either_way_for_an_offer():
+    [filling, plain, plural] = _ids(3)
+    recipes = [RecipeName("German's Chocolate Filling/Icing", import_id=filling)]
+    assert _offered('1 Recipe German Chocolate Filling/Icing', recipes) == [{'recipe_id': None, 'import_id': filling}]
+    assert _offered('1 Recipe Germans Chocolate Filling/Icing', recipes) == [{'recipe_id': None, 'import_id': filling}]
+    # And the other way round: a line with the possessive offers titles without it. Its apostrophe dropped,
+    # "German’s" is "germans" exactly, so that title comes first, the looser "German" after it.
+    recipes = [RecipeName('German chocolate filling/icing', recipe_id=plain),
+               RecipeName('Germans Chocolate Filling-Icing', recipe_id=plural)]  # fmt: skip
+    assert _offered('1 Recipe German’s Chocolate Filling/Icing', recipes) == [
+        {'recipe_id': plural, 'import_id': None},
+        {'recipe_id': plain, 'import_id': None},
+    ]
+
+
+def test_a_leading_the_a_recipe_or_batch_left_in_the_name_is_ignored_for_an_offer():
+    [ganache] = _ids(1)
+    recipes = [RecipeName('Ganache', recipe_id=ganache)]
+    offer = [{'recipe_id': ganache, 'import_id': None}]
+    assert _offered('1 the ganache', recipes) == offer
+    assert _offered('1 a recipe of ganache', recipes) == offer
+    assert _offered('2 batch ganache', recipes) == offer
+    # A title with the word is offered for a line without it, too.
+    assert _offered('1 ganache', [RecipeName('The Ganache', recipe_id=ganache)]) == offer
+    # A plural last word is still read as its singular, as before.
+    assert _offered('2 ganaches', recipes) == offer
+
+
+def test_tolerant_matching_does_not_offer_a_merely_similar_title():
+    [cake, sponge] = _ids(2)
+    recipes = [RecipeName('Chocolate cake', recipe_id=cake), RecipeName('Vanilla sponge', recipe_id=sponge)]
+    assert _offered('1 Recipe Chocolate', recipes) == []
+    assert _offered('1 Recipe Chocolate cake filling', recipes) == []
+    assert _offered('1 Recipe Vanilla sponge cake', recipes) == []
+    # Every word of a recipe's name is kept: "a" is ignored only before the name, never inside it.
+    assert _offered('1 Recipe Chocolate a cake', recipes) == []
+
+
+def test_exact_matches_are_offered_first_and_at_most_five():
+    loose, exact = _ids(10)[:4], _ids(10)[4:7]
+    # The loose ones come first in the list given; the exact ones are still offered first.
+    recipes = [RecipeName('A Ganache', recipe_id=i) for i in loose] + [
+        RecipeName('Ganache', import_id=i) for i in exact
+    ]
+    offers = _offered('1/2 Recipe Ganache', recipes)
+    assert offers == [{'recipe_id': None, 'import_id': i} for i in exact] + [
+        {'recipe_id': i, 'import_id': None} for i in loose[:2]
+    ]
+    assert len(offers) == draft_schema.MAX_OFFERS == 5
+
+
+def test_a_word_ending_in_us_keeps_its_s_for_an_offer():
+    [hummus] = _ids(1)
+    assert _offered('1 Recipe Hummus dip', [RecipeName('Hummu dip', recipe_id=hummus)]) == []

@@ -270,6 +270,7 @@ describe('reviewFromImport', () => {
       ],
       newIngredientName: null,
       originalAmount: null,
+      recipeOffers: [],
     });
     expect(dragonfruit?.candidates).toEqual([{ id: 'i-sugar', name: 'Caster sugar', score: 0.41 }]);
     expect(dragonfruit?.newIngredientName).toBe('Dragonfruit');
@@ -278,6 +279,37 @@ describe('reviewFromImport', () => {
       unparsed: true,
     });
     expect(review.regionClues).toEqual(['cups', '°F']);
+  });
+
+  it('keeps the recipes a line is offered, by title, saved ones and drafts apart', () => {
+    const { draft, review } = reviewFromImport(
+      {
+        lines: [
+          {
+            text: '1 Recipe Chocolate Cake',
+            unit: 'Recipe',
+            name: 'Chocolate Cake',
+            recipe_offers: [
+              { recipe_id: 'r-cake', import_id: null },
+              { recipe_id: null, import_id: 'j-cake' },
+              // Titled by nothing the server sent (gone since): left out.
+              { recipe_id: 'r-gone', import_id: null },
+            ],
+          },
+        ],
+      },
+      NAMES,
+      [
+        { recipe_id: 'r-cake', import_id: null, title: 'Chocolate cake' },
+        { recipe_id: null, import_id: 'j-cake', title: 'Chocolate Cake (draft)' },
+      ],
+    );
+    const [line] = draft.lines;
+    expect(line?.item).toBeNull(); // offered, never picked for the cook
+    expect(review.lines[line?.key ?? '']?.recipeOffers).toEqual([
+      { kind: 'recipe', id: 'r-cake', title: 'Chocolate cake' },
+      { kind: 'import', id: 'j-cake', title: 'Chocolate Cake (draft)' },
+    ]);
   });
 
   it('reads a match whose ingredient is gone as unmatched and low', () => {
