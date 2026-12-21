@@ -1,9 +1,10 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import {
   createVariant,
   ensureTag,
+  putVariantPhoto,
   updateVariant,
   useGetRecipe,
   useGetResolvedVariant,
@@ -21,6 +22,7 @@ import type {
   VariantOut,
 } from '../api/generated/recipeasy.schemas';
 import { draftFromRecipe, type RecipeDraft } from '../recipe-form/draft';
+import { photoErrorText } from '../recipe-form/photoChanges';
 import { RecipeForm } from '../recipe-form/RecipeForm';
 import { useCatalogue } from '../recipe-form/useCatalogue';
 import { useUnsavedChangesWarning } from '../recipe-form/useUnsavedChangesWarning';
@@ -36,8 +38,9 @@ import {
 } from '../variant/patch';
 import { SubRecipeVariantSelect } from '../variant/SubRecipeVariantSelect';
 import { useNames } from '../variant/useNames';
-import { VariantPhotoAfterSaving, VariantPhotoEditor } from '../variant/VariantPhoto';
+import { NewVariantPhoto, type PhotoNotSaved, VariantPhotoEditor } from '../variant/VariantPhoto';
 import { readQuantity } from '../recipe-form/readQuantity';
+import type { SavedState } from './RecipeViewPage';
 
 const NO_UNITS: UnitOut[] = [];
 
@@ -208,9 +211,18 @@ function VariantEditor({
   );
   const [formDirty, setFormDirty] = useState(false);
   const [liveDraft, setLiveDraft] = useState(initial);
+  // A photo picked for a variant not yet created: uploaded once it is (#277).
+  const [photo, setPhoto] = useState<File | null>(null);
+  // Read when the variant is created, not when Create was pressed: the cook may remove or replace
+  // the photo while the save is on its way, and what the form then shows is what is sent.
+  const photoNow = useRef(photo);
+  useEffect(() => {
+    photoNow.current = photo;
+  }, [photo]);
   const dirty =
     formDirty ||
     name !== (variant?.name ?? '') ||
+    photo !== null ||
     broken.some((b) => b.removed || b.operation !== b.stale.operation);
   const allowLeaving = useUnsavedChangesWarning(dirty);
   const staleIndexes = useMemo(() => new Set(stale.map((s) => s.index)), [stale]);
@@ -322,9 +334,29 @@ function VariantEditor({
       }
       throw error;
     }
+    // The variant is created whatever becomes of its photo. A photo that fails is said on the
+    // variant's page, which keeps it to send again; it is never shown here as a failed save.
+    let photoNotSaved: PhotoNotSaved | undefined;
+    const picked = photoNow.current;
+    if (!variant && picked !== null) {
+      try {
+        await putVariantPhoto(base.id, saved.id, { file: picked });
+      } catch (error) {
+        photoNotSaved = {
+          variantId: saved.id,
+          file: picked,
+          reason: photoErrorText('upload', error),
+        };
+      }
+    }
     await queryClient.invalidateQueries();
     allowLeaving();
-    navigate(`/recipes/${base.id}/variants/${saved.id}`);
+    const state: SavedState | undefined = photoNotSaved && {
+      recipeId: base.id,
+      overused: [],
+      photoNotSaved,
+    };
+    navigate(`/recipes/${base.id}/variants/${saved.id}`, { state });
   };
 
   const heading = variant
@@ -382,7 +414,11 @@ function VariantEditor({
           url={variant.photo_url}
         />
       ) : (
-        <VariantPhotoAfterSaving />
+        <NewVariantPhoto
+          title={variantTitle(base.title, name.trim() || 'new variant')}
+          file={photo}
+          onChange={setPhoto}
+        />
       )}
       {units.isError && (
         <p role="alert" className="inline-error">

@@ -875,6 +875,7 @@ h3 {
 .button-link,
 .recipe-form button,
 .photo-editor button,
+.photo-not-saved button,
 .conflict-actions button,
 .draft-actions button,
 .account-form button,
@@ -906,6 +907,7 @@ h3 {
 
 .recipe-form button:disabled,
 .photo-editor button:disabled,
+.photo-not-saved button:disabled,
 .conflict-actions button:disabled,
 .draft-actions button:disabled,
 .account-form button:disabled,
