@@ -1,4 +1,4 @@
-"""Filling flags from the curated catalogue (#233): the seed 0025 applies, and the cook's own ingredients.
+"""Filling flags from the curated catalogue (#233): the seed 0026 applies, and the cook's own ingredients.
 
 Starting states are a database migrated to version 24 (before the curated catalogue), changed the way the cook
 would have changed it then: through the repository, as the app saves. Expected values are worked out by hand.
@@ -26,10 +26,10 @@ SALT = 'be21422c-776d-4669-9c6b-7eebef36f62b'
 @pytest.fixture
 def v24(tmp_path):
     """A database at version 24: the seed catalogue with only its certain yes values."""
-    shipped = tmp_path / 'migrations-v24'
+    shipped = tmp_path / 'migrations-before-curated'
     shipped.mkdir()
     for found in db.MIGRATIONS_DIR.glob('*.sql'):
-        if int(found.name[:4]) <= 24:
+        if int(found.name[:4]) < curated_seed.MIGRATION:
             shutil.copy(found, shipped / found.name)
     conn = db.connect(tmp_path / db.DATABASE_FILENAME)
     db.migrate(conn, shipped)
@@ -54,7 +54,7 @@ def edit(conn, ingredient_id, **changes) -> Ingredient:
     return repo.update_ingredient(conn, replace(repo.get_ingredient(conn, ingredient_id), **changes))
 
 
-# ---- the seed (0025's rules, as the import's catch-up applies them) ----
+# ---- the seed (0026's rules, as the import's catch-up applies them) ----
 
 
 def test_the_seed_adds_the_curated_ingredients_with_every_flag(v24):
@@ -70,7 +70,7 @@ def test_the_seed_adds_the_curated_ingredients_with_every_flag(v24):
 
 
 def test_the_seed_fills_only_unknown_flags_and_keeps_the_cooks_values(v24):
-    # The cook recorded dark chocolate as dairy (their brand), and salt's gluten as yes, before 0025.
+    # The cook recorded dark chocolate as dairy (their brand), and salt's gluten as yes, before 0026.
     edit(v24, DARK_CHOCOLATE, flags={'dairy': True})
     edit(v24, SALT, flags={'gluten': True})
     curated_seed.seed_curated(v24)
@@ -157,7 +157,7 @@ def test_the_seed_twice_changes_nothing_more(v24):
 
 
 # ---- filling the cook's own ingredients (the CLI's plan and apply) ----
-# The cook's own entries were made before 0025, whose seed then skipped the curated ones they collide with.
+# The cook's own entries were made before 0026, whose seed then skipped the curated ones they collide with.
 
 
 def test_the_plan_matches_the_cooks_ingredients_by_name_or_alias_and_fills_only_unknowns(v24):

@@ -10,6 +10,7 @@ import {
   ingredientRequest,
   ingredientSaveErrors,
   mapIngredientErrors,
+  prefillFromCategory,
   recipeEffects,
   validateIngredient,
   withFlag,
@@ -378,5 +379,42 @@ describe('recipeEffects', () => {
       'their diet and allergen tags are worked out again',
       'search finds them by the new names',
     ]);
+  });
+});
+
+describe('prefillFromCategory', () => {
+  const dairy = { dairy: true, animal_derived: true, meat: false, fish: false };
+  const meat = { meat: true, animal_derived: true, dairy: false };
+
+  it('fills only the flags still unknown, and never changes what the cook chose', () => {
+    const picked = prefillFromCategory({ dairy: false }, [], dairy);
+    expect(picked.flags).toEqual({ dairy: false, animal_derived: true, meat: false, fish: false });
+    expect(picked.prefilled).toEqual(['animal_derived', 'fish', 'meat']);
+  });
+
+  it('on another pick, replaces only what the last pick filled and the cook left alone', () => {
+    const first = prefillFromCategory({}, [], dairy);
+    // The cook then sets fish to yes themselves: it is theirs now, no longer the prefill's.
+    const touched = { ...first.flags, fish: true };
+    const prefilled = first.prefilled.filter((key) => key !== 'fish');
+    const second = prefillFromCategory(touched, prefilled, meat);
+    expect(second.flags).toEqual({ meat: true, animal_derived: true, dairy: false, fish: true });
+    expect(second.prefilled).toEqual(['animal_derived', 'dairy', 'meat']);
+  });
+
+  it('leaves a flag the cook set to unknown by hand unknown', () => {
+    expect(prefillFromCategory({}, [], dairy, ['meat']).flags).toEqual({
+      dairy: true,
+      animal_derived: true,
+      fish: false,
+    });
+  });
+
+  it('clears the earlier pick when the new category implies nothing', () => {
+    const first = prefillFromCategory({ gluten: true }, [], dairy);
+    expect(prefillFromCategory(first.flags, first.prefilled, {})).toEqual({
+      flags: { gluten: true },
+      prefilled: [],
+    });
   });
 });

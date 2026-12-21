@@ -30,7 +30,7 @@ def post(client, path, body):
 def slice_(client):
     """A damson slice: 400 g jam, 2 cups milk, 3 eggs; spread half the jam, warm the milk with the eggs, top."""
     jam = post(client, '/api/ingredients', {'name': 'Damson jam'})
-    milk = post(client, '/api/ingredients', {'name': 'Oat milk', 'density_g_per_ml': 1.03})
+    milk = post(client, '/api/ingredients', {'name': 'Oat drink', 'density_g_per_ml': 1.03})
     egg = post(client, '/api/ingredients', {'name': 'Bantam egg'})
     return post(
         client,

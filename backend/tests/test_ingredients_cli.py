@@ -1,7 +1,7 @@
 """`recipeasy-ingredients fill-flags` (#233): fill the cook's own ingredients' unknown flags from the curated list.
 
 The data dir is made as a cook's would be: their own ingredients saved before the curated catalogue (version 24),
-then the server started once, which migrates it (0025 skips the curated entries their names collide with).
+then the server started once, which migrates it (0026 skips the curated entries their names collide with).
 """
 
 import shutil
@@ -13,14 +13,15 @@ from recipeasy import db, ingredients_cli
 from recipeasy.domain.catalogue import Ingredient
 from recipeasy.domain.derived_tags import FLAG_KEYS
 from recipeasy.repositories import catalogue as repo
+from recipeasy.services import curated_seed
 
 
 @pytest.fixture
 def data_dir(tmp_path):
-    shipped = tmp_path / 'migrations-v24'
+    shipped = tmp_path / 'migrations-before-curated'
     shipped.mkdir()
     for found in db.MIGRATIONS_DIR.glob('*.sql'):
-        if int(found.name[:4]) <= 24:
+        if int(found.name[:4]) < curated_seed.MIGRATION:
             shutil.copy(found, shipped / found.name)
     path = tmp_path / 'data'
     conn = db.connect(path / db.DATABASE_FILENAME)

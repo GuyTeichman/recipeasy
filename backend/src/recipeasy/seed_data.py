@@ -17,11 +17,12 @@ from PIL import Image, ImageDraw
 
 RecipeSpec = dict[str, Any]
 
-# Ingredients the seed adds to the catalogue, as `IngredientIn` bodies. No weight per item, density
-# or diet/allergen flag is given: an invented number would be a guess, and unknown must stay unknown.
+# Ingredients the seed adds to the catalogue, as `IngredientIn` bodies (one the catalogue already holds, as
+# the curated Lemon since #233, is left as it is). No weight per item, density or diet/allergen flag is
+# given: an invented number would be a guess, and unknown must stay unknown.
 INGREDIENTS: list[dict[str, Any]] = [
     {'name': 'Lemon', 'aliases': ['lemons'], 'default_item_size': 'each'},
-    {'name': 'Fresh thyme', 'aliases': ['thyme sprigs']},
+    {'name': 'Lemon thyme', 'aliases': ['lemon thyme sprigs']},
 ]
 
 
@@ -160,7 +161,7 @@ RECIPES: list[RecipeSpec] = [
                 'quantity_text': '2',
                 'quantity': 2,
                 'unit': 'sprigs',
-                'ingredient': 'Fresh thyme',
+                'ingredient': 'Lemon thyme',
                 'prep_note': 'leaves only',
             },
         ],
@@ -255,7 +256,7 @@ RECIPES: list[RecipeSpec] = [
         'lines': [
             {'quantity_text': '150 g', 'quantity': 150, 'unit': 'g', 'ingredient': 'Granulated sugar'},
             {'quantity_text': '2', 'quantity': 2, 'ingredient': 'Lemon', 'prep_note': 'juice and zest'},
-            {'quantity_text': '4', 'quantity': 4, 'unit': 'sprigs', 'ingredient': 'Fresh thyme'},
+            {'quantity_text': '4', 'quantity': 4, 'unit': 'sprigs', 'ingredient': 'Lemon thyme'},
         ],
         'steps': [
             {

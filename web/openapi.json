@@ -5915,6 +5915,14 @@
             "type": "string",
             "title": "Id",
             "description": "A lowercase uuid"
+          },
+          "implied_flags": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "type": "object",
+            "title": "Implied Flags",
+            "description": "The flags the curated catalogue says every ingredient in this category has (best case), which the ingredient form fills in where still unknown, for the cook to check. Empty for a category it does not know. Never applied on save."
           }
         },
         "additionalProperties": false,
@@ -5922,7 +5930,8 @@
         "required": [
           "name",
           "parent_id",
-          "id"
+          "id",
+          "implied_flags"
         ],
         "title": "CategoryOut",
         "description": "A stored ingredient category."

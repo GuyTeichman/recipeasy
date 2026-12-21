@@ -36,8 +36,21 @@ function quailEgg(): IngredientOut {
 }
 
 const CATEGORIES: CategoryOut[] = [
-  { id: 'c-eggs', name: 'Eggs', parent_id: null },
-  { id: 'c-nuts', name: 'Nuts', parent_id: null },
+  { id: 'c-eggs', name: 'Eggs', parent_id: null, implied_flags: {} },
+  { id: 'c-nuts', name: 'Nuts', parent_id: null, implied_flags: {} },
+  // What the server sends for the curated categories (#233): the flags every member has.
+  {
+    id: 'c-dairy',
+    name: 'Dairy',
+    parent_id: null,
+    implied_flags: { dairy: true, animal_derived: true, meat: false, egg: false },
+  },
+  {
+    id: 'c-meat',
+    name: 'Meat',
+    parent_id: null,
+    implied_flags: { meat: true, animal_derived: true, dairy: false, egg: false },
+  },
 ];
 
 const GUIDE: DerivedTagGuideOut = {
@@ -563,6 +576,75 @@ describe('new ingredient page', () => {
       measured_as: 'weigh',
       plural_name: null,
     });
+  });
+
+  it('fills in what a picked category implies where unknown, and only replaces its own on a re-pick', async () => {
+    const calls = fakeApi({
+      'GET /api/derived-tags': () => [200, GUIDE],
+      'GET /api/ingredient-categories': () => [200, CATEGORIES],
+      'POST /api/ingredients': () => [201, { ...quailEgg(), id: 'i-new' }],
+      'GET /api/ingredients/i-new': () => [200, { ...quailEgg(), id: 'i-new' }],
+    });
+    renderApp('/ingredients/new');
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Test kefir' } });
+    await screen.findByRole('option', { name: 'Dairy' });
+    const value = (flag: string) =>
+      (within(flagGroup(flag)).getByRole('radio', { checked: true }) as HTMLInputElement).value;
+
+    // The cook records egg as yes first: the category never changes it.
+    choose('Egg', 'Yes');
+    expect(screen.queryByText(/Filled in from the category/)).toBeNull();
+    fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'c-dairy' } });
+    expect(
+      screen.getByText('Filled in from the category: check and change if needed.'),
+    ).toBeVisible();
+    expect(['Dairy', 'Animal-derived', 'Meat', 'Egg', 'Gluten'].map(value)).toEqual([
+      'yes',
+      'yes',
+      'no',
+      'yes',
+      'unknown',
+    ]);
+
+    // The cook changes meat; a second pick replaces only the dairy pick's untouched values.
+    choose('Meat', 'Unknown');
+    fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'c-meat' } });
+    expect(['Dairy', 'Animal-derived', 'Meat', 'Egg'].map(value)).toEqual([
+      'no',
+      'yes',
+      'unknown',
+      'yes',
+    ]);
+    // Nothing is sent until the cook saves, and then exactly what the form shows.
+    expect(calls.some((c) => c.method === 'POST')).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Create ingredient' }));
+    expect(await screen.findByText('Ingredient created.')).toBeVisible();
+    expect(calls.find((c) => c.method === 'POST')?.body).toMatchObject({
+      category_id: 'c-meat',
+      flags: { animal_derived: true, dairy: false, egg: true },
+    });
+  });
+
+  it('clears only its own values when the category is taken away', async () => {
+    fakeApi({
+      'GET /api/derived-tags': () => [200, GUIDE],
+      'GET /api/ingredient-categories': () => [200, CATEGORIES],
+    });
+    renderApp('/ingredients/new');
+    await screen.findByRole('option', { name: 'Dairy' });
+    choose('Gluten', 'No');
+    fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'c-dairy' } });
+    fireEvent.change(screen.getByLabelText('Category'), { target: { value: '' } });
+    const value = (flag: string) =>
+      (within(flagGroup(flag)).getByRole('radio', { checked: true }) as HTMLInputElement).value;
+    expect(['Dairy', 'Animal-derived', 'Meat', 'Egg', 'Gluten'].map(value)).toEqual([
+      'unknown',
+      'unknown',
+      'unknown',
+      'unknown',
+      'no',
+    ]);
+    expect(screen.queryByText(/Filled in from the category/)).toBeNull();
   });
 
   it('shows the plural the rules would give as the placeholder, and sends a typed one', async () => {

@@ -45,8 +45,8 @@ def test_create_ingredient_returns_it_with_a_new_id(client):
     add_flag(client, 'contains_sesame')
     pantry = post_category(client, 'Middle Eastern pantry')
     body = {
-        'name': 'Tahini',
-        'aliases': ['Tahina', 'sesame paste'],
+        'name': 'Muhammara',
+        'aliases': ['Muhammra', 'pepper paste'],
         'category_id': pantry['id'],
         'density_g_per_ml': 0.95,
         'density_source': 'invented for the test',
@@ -56,7 +56,7 @@ def test_create_ingredient_returns_it_with_a_new_id(client):
         'flags': {'contains_sesame': True},
         'leavening': False,
         'measured_as': 'count',
-        'plural_name': 'spoons of tahini',
+        'plural_name': 'spoons of muhammara',
     }
     response = client.post('/api/ingredients', json=body)
 
@@ -95,9 +95,9 @@ def test_list_ingredients_includes_created_ones(client):
 
 
 def test_lookup_by_name_or_alias(client):
-    created = post_ingredient(client, name='Tahini', aliases=['Sesame paste'])
-    assert client.get('/api/ingredients/lookup', params={'name': ' TAHINI'}).json() == created
-    assert client.get('/api/ingredients/lookup', params={'name': 'sesame paste'}).json() == created
+    created = post_ingredient(client, name='Muhammara', aliases=['Pepper paste'])
+    assert client.get('/api/ingredients/lookup', params={'name': ' MUHAMMARA'}).json() == created
+    assert client.get('/api/ingredients/lookup', params={'name': 'pepper paste'}).json() == created
 
 
 def test_lookup_unknown_name_is_404(client):
@@ -126,10 +126,10 @@ FULL_PUT = {
 def test_update_replaces_the_ingredient_with_the_full_body(client):
     nuts = post_category(client, 'Tree nuts')
     created = post_ingredient(
-        client, name='Pistachio', aliases=['Pista'], density_g_per_ml=0.5, item_weights={'each': {'weight_g': 0.7}}
+        client, name='Pinyon', aliases=['Pista'], density_g_per_ml=0.5, item_weights={'each': {'weight_g': 0.7}}
     )
     body = {
-        'name': 'Pistachio kernel',
+        'name': 'Pinyon kernel',
         'aliases': ['Green almond'],
         'category_id': nuts['id'],
         'density_g_per_ml': 0.55,
@@ -141,7 +141,7 @@ def test_update_replaces_the_ingredient_with_the_full_body(client):
         'leavening': True,
         'measured_as': 'count',
         'display_as_count': True,
-        'plural_name': 'Pistachio kernels',
+        'plural_name': 'Pinyon kernels',
     }
     response = client.put(f'/api/ingredients/{created["id"]}', json=body)
     assert response.status_code == 200
@@ -172,8 +172,8 @@ def test_a_client_from_before_measured_as_still_saves_display_as_count(client):
 
 def test_a_client_from_before_measured_as_keeps_a_poured_ingredient_poured(client):
     # display_as_count false says only "not counted": a poured ingredient stays poured, a counted one is weighed.
-    created = post_ingredient(client, name='Oat milk', measured_as='pour')
-    old_put = {key: value for key, value in FULL_PUT.items() if key != 'measured_as'} | {'name': 'Oat milk'}
+    created = post_ingredient(client, name='Oat drink', measured_as='pour')
+    old_put = {key: value for key, value in FULL_PUT.items() if key != 'measured_as'} | {'name': 'Oat drink'}
     kept = client.put(f'/api/ingredients/{created["id"]}', json=old_put)
     assert kept.status_code == 200, kept.text
     assert (kept.json()['measured_as'], kept.json()['display_as_count']) == ('pour', False)
@@ -183,25 +183,25 @@ def test_a_client_from_before_measured_as_keeps_a_poured_ingredient_poured(clien
 
 def test_display_as_count_disagreeing_with_measured_as_is_422(client):
     response = client.post(
-        '/api/ingredients', json={'name': 'Oat milk', 'measured_as': 'pour', 'display_as_count': True}
+        '/api/ingredients', json={'name': 'Oat drink', 'measured_as': 'pour', 'display_as_count': True}
     )
     assert response.status_code == 422
     assert 'disagrees' in response.text
-    assert client.get('/api/ingredients/lookup', params={'name': 'Oat milk'}).status_code == 404
+    assert client.get('/api/ingredients/lookup', params={'name': 'Oat drink'}).status_code == 404
 
 
 def test_a_put_with_neither_measured_as_nor_display_as_count_is_422(client):
-    created = post_ingredient(client, name='Oat milk', measured_as='pour')
+    created = post_ingredient(client, name='Oat drink', measured_as='pour')
     body = {key: value for key, value in FULL_PUT.items() if key not in ('measured_as', 'display_as_count')}
-    response = client.put(f'/api/ingredients/{created["id"]}', json=body | {'name': 'Oat milk'})
+    response = client.put(f'/api/ingredients/{created["id"]}', json=body | {'name': 'Oat drink'})
     assert response.status_code == 422
     assert 'measured_as is required' in response.text
     assert client.get(f'/api/ingredients/{created["id"]}').json()['measured_as'] == 'pour'
 
 
 def test_update_clears_only_with_explicit_empty_values(client):
-    created = post_ingredient(client, name='Pistachio', aliases=['Pista'], density_g_per_ml=0.5)
-    body = FULL_PUT | {'name': 'Pistachio'}
+    created = post_ingredient(client, name='Pinyon', aliases=['Pista'], density_g_per_ml=0.5)
+    body = FULL_PUT | {'name': 'Pinyon'}
     response = client.put(f'/api/ingredients/{created["id"]}', json=body)
     assert response.status_code == 200
     assert response.json() == {'id': created['id'], **body}
@@ -211,7 +211,7 @@ def test_name_only_put_is_422_and_changes_nothing(client):
     nuts = post_category(client, 'Tree nuts')
     created = post_ingredient(
         client,
-        name='Pistachio',
+        name='Pinyon',
         aliases=['Pista'],
         category_id=nuts['id'],
         density_g_per_ml=0.5,
@@ -220,7 +220,7 @@ def test_name_only_put_is_422_and_changes_nothing(client):
         leavening=True,
         measured_as='count',
     )
-    response = client.put(f'/api/ingredients/{created["id"]}', json={'name': 'Pistachio kernel'})
+    response = client.put(f'/api/ingredients/{created["id"]}', json={'name': 'Pinyon kernel'})
     assert response.status_code == 422
     missing = {tuple(e['loc']) for e in response.json()['detail'] if e['type'] == 'missing'}
     assert missing == {
@@ -272,17 +272,17 @@ def test_missing_ingredient_is_404(client, method):
 
 
 def test_duplicate_name_is_409(client):
-    post_ingredient(client, name='Tahini')
-    response = client.post('/api/ingredients', json={'name': 'tahini'})
+    post_ingredient(client, name='Muhammara')
+    response = client.post('/api/ingredients', json={'name': 'muhammara'})
     assert response.status_code == 409
-    assert response.json() == {'detail': "'tahini' is already the name of ingredient 'Tahini'"}
+    assert response.json() == {'detail': "'muhammara' is already the name of ingredient 'Muhammara'"}
 
 
 def test_name_taken_as_an_alias_is_409(client):
-    post_ingredient(client, name='Tahini', aliases=['Sesame paste'])
-    response = client.post('/api/ingredients', json={'name': 'Sesame Paste'})
+    post_ingredient(client, name='Muhammara', aliases=['Pepper paste'])
+    response = client.post('/api/ingredients', json={'name': 'Pepper Paste'})
     assert response.status_code == 409
-    assert response.json() == {'detail': "'Sesame Paste' is already an alias of 'Tahini'"}
+    assert response.json() == {'detail': "'Pepper Paste' is already an alias of 'Muhammara'"}
 
 
 @pytest.mark.parametrize(
@@ -290,14 +290,14 @@ def test_name_taken_as_an_alias_is_409(client):
     [
         ({}, ['body', 'name']),
         ({'name': '   '}, ['body', 'name']),
-        ({'name': 'Tahini', 'density_g_per_ml': 0}, ['body', 'density_g_per_ml']),
-        ({'name': 'Tahini', 'density_g_per_ml': -1.2}, ['body', 'density_g_per_ml']),
-        ({'name': 'Tahini', 'default_item_size': 'medium'}, ['body', 'default_item_size']),
-        ({'name': 'Tahini', 'item_weights': {'huge': {'weight_g': 1}}}, ['body', 'item_weights', 'huge', '[key]']),
-        ({'name': 'Tahini', 'item_weights': {'m': {'weight_g': 0}}}, ['body', 'item_weights', 'm', 'weight_g']),
-        ({'name': 'Tahini', 'aliases': ['ok', '']}, ['body', 'aliases', 1]),
-        ({'name': 'Tahini', 'flags': {'contains_nuts': 'maybe'}}, ['body', 'flags', 'contains_nuts']),
-        ({'name': 'Tahini', 'densty_g_per_ml': 1.0}, ['body', 'densty_g_per_ml']),
+        ({'name': 'Muhammara', 'density_g_per_ml': 0}, ['body', 'density_g_per_ml']),
+        ({'name': 'Muhammara', 'density_g_per_ml': -1.2}, ['body', 'density_g_per_ml']),
+        ({'name': 'Muhammara', 'default_item_size': 'medium'}, ['body', 'default_item_size']),
+        ({'name': 'Muhammara', 'item_weights': {'huge': {'weight_g': 1}}}, ['body', 'item_weights', 'huge', '[key]']),
+        ({'name': 'Muhammara', 'item_weights': {'m': {'weight_g': 0}}}, ['body', 'item_weights', 'm', 'weight_g']),
+        ({'name': 'Muhammara', 'aliases': ['ok', '']}, ['body', 'aliases', 1]),
+        ({'name': 'Muhammara', 'flags': {'contains_nuts': 'maybe'}}, ['body', 'flags', 'contains_nuts']),
+        ({'name': 'Muhammara', 'densty_g_per_ml': 1.0}, ['body', 'densty_g_per_ml']),
     ],
 )
 def test_invalid_body_is_422_with_the_field_path(client, body, loc):
@@ -309,10 +309,10 @@ def test_invalid_body_is_422_with_the_field_path(client, body, loc):
 @pytest.mark.parametrize(
     ('body', 'loc'),
     [
-        ({'name': 'Tahini', 'aliases': ['Tahina', 'TAHINI']}, ['body', 'aliases', 1]),
-        ({'name': 'Tahini', 'aliases': ['Tahina', 'tahina']}, ['body', 'aliases', 1]),
-        ({'name': 'Tahini', 'category_id': '00000000-0000-4000-8000-000000000000'}, ['body', 'category_id']),
-        ({'name': 'Tahini', 'flags': {'contains_unicorn': True}}, ['body', 'flags', 'contains_unicorn']),
+        ({'name': 'Muhammara', 'aliases': ['Muhammra', 'MUHAMMARA']}, ['body', 'aliases', 1]),
+        ({'name': 'Muhammara', 'aliases': ['Muhammra', 'muhammra']}, ['body', 'aliases', 1]),
+        ({'name': 'Muhammara', 'category_id': '00000000-0000-4000-8000-000000000000'}, ['body', 'category_id']),
+        ({'name': 'Muhammara', 'flags': {'contains_unicorn': True}}, ['body', 'flags', 'contains_unicorn']),
     ],
 )
 def test_domain_validation_errors_are_422_with_the_field_path(client, body, loc):
@@ -328,11 +328,11 @@ def test_domain_validation_errors_are_422_with_the_field_path(client, body, loc)
 
 def test_create_and_read_categories(client):
     nuts = post_category(client, 'Tree nuts')
-    pistachios = post_category(client, 'Pistachios', parent_id=nuts['id'])
-    assert pistachios == {'id': pistachios['id'], 'name': 'Pistachios', 'parent_id': nuts['id']}
-    assert client.get(f'/api/ingredient-categories/{pistachios["id"]}').json() == pistachios
+    pinyons = post_category(client, 'Pinyons', parent_id=nuts['id'])
+    assert pinyons == {'id': pinyons['id'], 'name': 'Pinyons', 'parent_id': nuts['id'], 'implied_flags': {}}
+    assert client.get(f'/api/ingredient-categories/{pinyons["id"]}').json() == pinyons
     listed = client.get('/api/ingredient-categories').json()
-    assert nuts in listed and pistachios in listed
+    assert nuts in listed and pinyons in listed
 
 
 def test_update_category(client):
@@ -342,16 +342,16 @@ def test_update_category(client):
         f'/api/ingredient-categories/{preserves["id"]}', json={'name': 'Jams', 'parent_id': pantry['id']}
     )
     assert response.status_code == 200
-    assert response.json() == {'id': preserves['id'], 'name': 'Jams', 'parent_id': pantry['id']}
+    assert response.json() == {'id': preserves['id'], 'name': 'Jams', 'parent_id': pantry['id'], 'implied_flags': {}}
 
 
 def test_name_only_category_put_is_422_and_keeps_the_parent(client):
     nuts = post_category(client, 'Tree nuts')
-    pistachios = post_category(client, 'Pistachios', parent_id=nuts['id'])
-    response = client.put(f'/api/ingredient-categories/{pistachios["id"]}', json={'name': 'Pistachio nuts'})
+    pinyons = post_category(client, 'Pinyons', parent_id=nuts['id'])
+    response = client.put(f'/api/ingredient-categories/{pinyons["id"]}', json={'name': 'Pinyon nuts'})
     assert response.status_code == 422
     assert [(e['type'], e['loc']) for e in response.json()['detail']] == [('missing', ['body', 'parent_id'])]
-    assert client.get(f'/api/ingredient-categories/{pistachios["id"]}').json() == pistachios
+    assert client.get(f'/api/ingredient-categories/{pinyons["id"]}').json() == pinyons
 
 
 def test_category_cycle_is_409(client):
@@ -370,7 +370,7 @@ def test_duplicate_category_is_409(client):
 
 def test_delete_category_in_use_is_409_and_unused_is_204(client):
     nuts = post_category(client, 'Tree nuts')
-    post_ingredient(client, name='Pistachio', category_id=nuts['id'])
+    post_ingredient(client, name='Pinyon', category_id=nuts['id'])
     response = client.delete(f'/api/ingredient-categories/{nuts["id"]}')
     assert response.status_code == 409
     assert response.json() == {
@@ -392,17 +392,17 @@ def test_a_move_under_a_grandchild_is_refused_and_changes_nothing(client):
 
 @pytest.fixture
 def nested(client):
-    """Pantry > Tree nuts > Pistachios, with Walnut and Pecan in Tree nuts, and Baking apart; returns them by name."""
+    """Pantry > Tree nuts > Pinyons, with Walnut and Pecan in Tree nuts, and Baking apart; returns them by name."""
     pantry = post_category(client, 'Test pantry')
     nuts = post_category(client, 'Test tree nuts', parent_id=pantry['id'])
-    pistachios = post_category(client, 'Test pistachios', parent_id=nuts['id'])
+    pinyons = post_category(client, 'Test pinyons', parent_id=nuts['id'])
     baking = post_category(client, 'Test baking')
     walnut = post_ingredient(client, name='Test walnut', category_id=nuts['id'])
     pecan = post_ingredient(client, name='Test pecan', category_id=nuts['id'])
     return {
         'pantry': pantry,
         'nuts': nuts,
-        'pistachios': pistachios,
+        'pinyons': pinyons,
         'baking': baking,
         'walnut': walnut,
         'pecan': pecan,
@@ -426,7 +426,7 @@ def test_delete_moving_the_contents_to_another_category_moves_ingredients_and_ch
     assert client.get(f'/api/ingredient-categories/{n["nuts"]["id"]}').status_code == 404
     assert category_of(client, n['walnut']) == n['baking']['id']
     assert category_of(client, n['pecan']) == n['baking']['id']
-    assert parent_of(client, n['pistachios']) == n['baking']['id']
+    assert parent_of(client, n['pinyons']) == n['baking']['id']
     assert parent_of(client, n['baking']) is None  # the target itself does not move
 
 
@@ -436,14 +436,14 @@ def test_delete_moving_the_contents_to_none_leaves_ingredients_uncategorised_and
     assert response.status_code == 204, response.text
     assert category_of(client, n['walnut']) is None
     assert category_of(client, n['pecan']) is None
-    assert parent_of(client, n['pistachios']) is None
+    assert parent_of(client, n['pinyons']) is None
     # Their names and everything else are untouched.
     assert client.get(f'/api/ingredients/{n["walnut"]["id"]}').json()['name'] == 'Test walnut'
 
 
 def test_delete_moving_the_contents_into_the_category_itself_or_below_it_is_refused(client, nested):
     n = nested
-    for target in (n['nuts'], n['pistachios']):
+    for target in (n['nuts'], n['pinyons']):
         response = client.delete(
             f'/api/ingredient-categories/{n["nuts"]["id"]}', params={'move_contents': True, 'move_to': target['id']}
         )
@@ -452,7 +452,7 @@ def test_delete_moving_the_contents_into_the_category_itself_or_below_it_is_refu
             'detail': f"cannot move the contents of 'Test tree nuts' into {target['name']!r}, which is inside it"
         }
     assert category_of(client, n['walnut']) == n['nuts']['id']
-    assert parent_of(client, n['pistachios']) == n['nuts']['id']
+    assert parent_of(client, n['pinyons']) == n['nuts']['id']
 
 
 def test_delete_moving_the_contents_to_an_unknown_category_is_a_422_at_move_to(client, nested):

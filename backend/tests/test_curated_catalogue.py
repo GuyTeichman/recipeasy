@@ -11,9 +11,10 @@ from collections import Counter
 import pytest
 
 from recipeasy import db
-from recipeasy.curated_catalogue import CATEGORIES, INGREDIENTS, SEEDED_EARLIER
+from recipeasy.curated_catalogue import CATEGORIES, CATEGORY_FLAGS, INGREDIENTS, SEEDED_EARLIER, implied_flags
 from recipeasy.domain.derived_tags import FLAG_KEYS, FlaggedIngredient, derive
 from recipeasy.domain.names import name_key
+from recipeasy.services import curated_seed
 
 ANIMAL = ('meat', 'fish', 'shellfish', 'slaughter_byproduct', 'dairy', 'egg')
 UUID4 = re.compile(r'^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$')
@@ -72,16 +73,16 @@ def test_categories_exist_and_parents_come_first():
     assert len({name_key(category.name) for category in CATEGORIES.values()}) == len(CATEGORIES)
 
 
-# ---- agreement with the catalogue as it was before 0025 ----
+# ---- agreement with the catalogue as it was before 0026 ----
 
 
 @pytest.fixture
 def before_curated(tmp_path):
     """A fresh database migrated up to 0024: the seed catalogue the curated list must agree with."""
-    shipped = tmp_path / 'migrations-v24'
+    shipped = tmp_path / 'migrations-before-curated'
     shipped.mkdir()
     for found in db.MIGRATIONS_DIR.glob('*.sql'):
-        if int(found.name[:4]) <= 24:
+        if int(found.name[:4]) < curated_seed.MIGRATION:
             shutil.copy(found, shipped / found.name)
     conn = db.connect(tmp_path / db.DATABASE_FILENAME)
     db.migrate(conn, shipped)
@@ -228,3 +229,38 @@ def test_meat_with_dairy_fails_kosher():
     found = tags_of('Chicken breast', 'Butter', 'Salt')
     assert found['kosher'] == 'no'
     assert found['label'] == 'meat_and_dairy'
+
+
+# ---- what a category implies (the ingredient form's prefill) ----
+
+
+def test_every_category_has_a_mapping_that_keeps_the_animal_rule():
+    assert set(CATEGORY_FLAGS) == set(CATEGORIES)
+    for key, implied in CATEGORY_FLAGS.items():
+        assert set(implied) <= set(FLAG_KEYS), key
+        if any(implied.get(flag) for flag in ANIMAL):
+            assert implied.get('animal_derived') is True, key
+        if implied.get('animal_derived') is False:
+            assert not any(implied.get(flag) for flag in ANIMAL), key
+
+
+@pytest.mark.parametrize('entry', [e for e in INGREDIENTS if e.category], ids=lambda e: e.name)
+def test_every_curated_ingredient_agrees_with_what_its_category_implies(entry):
+    implied = CATEGORY_FLAGS[entry.category]
+    assert {key: entry.flags.get(key) for key in implied} == dict(implied)
+
+
+def test_the_mapping_says_what_the_author_asked_for():
+    assert CATEGORY_FLAGS['dairy']['dairy'] is True and CATEGORY_FLAGS['dairy']['animal_derived'] is True
+    assert {CATEGORY_FLAGS['dairy'][k] for k in ('meat', 'fish', 'shellfish')} == {False}
+    assert CATEGORY_FLAGS['meat']['meat'] is True and CATEGORY_FLAGS['meat']['dairy'] is False
+    # Vegetables: kitniyot stays unknown (corn, peas), as does anything a member could break.
+    assert 'kitniyot' not in CATEGORY_FLAGS['vegetables']
+    assert CATEGORY_FLAGS['vegetables']['gluten'] is False
+
+
+def test_a_stored_category_finds_its_mapping_by_id_unless_renamed_then_by_name():
+    vegetables = CATEGORIES['vegetables']
+    assert implied_flags(vegetables.id, 'Vegetables') == CATEGORY_FLAGS['vegetables']
+    assert implied_flags('3c1b8a8e-0000-4000-8000-000000000000', 'VEGETABLES') == CATEGORY_FLAGS['vegetables']
+    assert implied_flags(vegetables.id, 'Odds and ends') == {}

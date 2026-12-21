@@ -24,7 +24,7 @@ def new_id() -> str:
 
 def create_slice(conn, portions_spread=(), portions_top=()) -> Recipe:
     """A slice with 300 g jam and 200 g oats; step 1 spreads jam and oats, step 2 tops with jam and step 1."""
-    jam = catalogue.create_ingredient(conn, Ingredient(id=new_id(), name='Apricot jam'))
+    jam = catalogue.create_ingredient(conn, Ingredient(id=new_id(), name='Quince jam'))
     jam_line = IngredientLine(
         id=new_id(), position=0, quantity_text='300 g', quantity=300, unit='g', ingredient_id=jam.id
     )

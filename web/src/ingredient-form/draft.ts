@@ -189,6 +189,26 @@ export function withFlag(
 }
 
 /**
+ * The flags after picking a category (#233): the ones it implies fill those still unknown, for the
+ * cook to check. `prefilled` is what an earlier pick filled and the cook has not touched since;
+ * those go back to unknown first, so picking another category replaces only them. A value the cook
+ * chose is never changed, nor a flag listed in `chosen` (one the cook set, unknown included).
+ * Returns the new flags and what this pick filled.
+ */
+export function prefillFromCategory(
+  flags: Record<string, boolean>,
+  prefilled: readonly string[],
+  implied: Record<string, boolean>,
+  chosen: readonly string[] = [],
+): { flags: Record<string, boolean>; prefilled: string[] } {
+  const next = { ...flags };
+  for (const key of prefilled) delete next[key];
+  const filled = Object.keys(implied).filter((key) => !(key in next) && !chosen.includes(key));
+  for (const key of filled) next[key] = implied[key] === true;
+  return { flags: sortedFlags(next), prefilled: filled.sort() };
+}
+
+/**
  * The flags with their keys in one order, so the same flags always compare equal as JSON (the
  * dirty check, `recipeEffects`) however they were set: unknown, then yes again, is no change.
  */

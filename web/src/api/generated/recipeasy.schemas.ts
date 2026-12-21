@@ -258,6 +258,11 @@ export interface CategoryIn {
 }
 
 /**
+ * The flags the curated catalogue says every ingredient in this category has (best case), which the ingredient form fills in where still unknown, for the cook to check. Empty for a category it does not know. Never applied on save.
+ */
+export type CategoryOutImpliedFlags = { [key: string]: boolean };
+
+/**
  * A stored ingredient category.
  */
 export interface CategoryOut {
@@ -265,6 +270,8 @@ export interface CategoryOut {
   parent_id: string | null;
   /** A lowercase uuid */
   id: string;
+  /** The flags the curated catalogue says every ingredient in this category has (best case), which the ingredient form fills in where still unknown, for the cook to check. Empty for a category it does not know. Never applied on save. */
+  implied_flags: CategoryOutImpliedFlags;
 }
 
 /**

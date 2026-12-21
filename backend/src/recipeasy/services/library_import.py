@@ -46,7 +46,7 @@ from recipeasy.domain.recipe import (
 )
 from recipeasy.domain.variant import Variant
 from recipeasy.repositories import catalogue, recipes, resolved, settings, variant_review, variants
-from recipeasy.services.curated_seed import seed_curated
+from recipeasy.services import curated_seed
 
 # An upload larger than this is refused before it is read (413).
 MAX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024
@@ -174,7 +174,7 @@ def _seed_hebrew_names(conn: sqlite3.Connection) -> None:
 SEED_CATCH_UP: Sequence[tuple[int, SeedCatchUp]] = (
     (17, _pour_seeded_liquids),
     (19, _seed_hebrew_names),
-    (25, seed_curated),  # the curated catalogue (#233), from the same module 0025 was written from
+    (curated_seed.MIGRATION, curated_seed.seed_curated),  # the curated catalogue (#233)
 )
 """Migrations after the export's schema that seeded catalogue data, as (migration number, its seed step).
 

@@ -24,9 +24,9 @@ the seeds custom adds (sesame, poppy, sunflower, mustard, cumin, coriander seed,
 egg of kosher species read `not_kosher` no: suitably sourced, as the sourcing note says.
 
 Entries already in the catalogue keep their seeded ids (migrations 0003, 0004, 0019), and their names; the rest have
-fixed ids of their own, so an entry is the same on every install. This is what migration 0025 seeded, and the
+fixed ids of their own, so an entry is the same on every install. This is what migration 0026 seeded, and the
 import's seed catch-up re-applies it (`services/curated_seed.py`): changing it needs a new migration, never an edit
-of 0025. `recipeasy-ingredients fill-flags` matches the cook's own ingredients against it by name or alias.
+of 0026. `recipeasy-ingredients fill-flags` matches the cook's own ingredients against it by name or alias.
 """
 
 # ruff: noqa: E501
@@ -36,8 +36,17 @@ from dataclasses import dataclass
 from types import MappingProxyType
 
 from recipeasy.domain.derived_tags import FLAG_KEYS
+from recipeasy.domain.names import name_key
 
-__all__ = ['CATEGORIES', 'INGREDIENTS', 'SEEDED_EARLIER', 'CuratedCategory', 'CuratedIngredient']
+__all__ = [
+    'CATEGORIES',
+    'CATEGORY_FLAGS',
+    'INGREDIENTS',
+    'SEEDED_EARLIER',
+    'implied_flags',
+    'CuratedCategory',
+    'CuratedIngredient',
+]
 
 
 @dataclass(frozen=True)
@@ -48,7 +57,7 @@ class CuratedCategory:
     id: str
     name: str
     parent: str | None = None
-    new: bool = False  # added by 0025; an earlier one the cook deleted is never added back
+    new: bool = False  # added by 0026; an earlier one the cook deleted is never added back
 
 
 @dataclass(frozen=True)
@@ -88,7 +97,7 @@ _CATEGORIES = (
     CuratedCategory('flavourings', '9dfe9a50-d4f0-4d18-bf77-1e38889670ae', 'Flavourings'),
     CuratedCategory('fruit', '6700d5a9-d72e-424d-84a5-ec69f6f863c6', 'Fruit'),
     CuratedCategory('gelling', '1c58527f-4805-4184-ade3-0b8a00f530e2', 'Gelling agents'),
-    # New in 0025.
+    # New in 0026.
     CuratedCategory('herbs', '67cc45fe-ddba-4a38-9cce-5af256e2af62', 'Herbs', 'seasonings', new=True),
     CuratedCategory('seeds', '8e8d9eb9-6dfd-4aaf-9a46-698bf973f337', 'Seeds', new=True),
     CuratedCategory('plant_milks', '2456eec4-88ce-40a0-87d4-65bfc8b04399', 'Plant milks', new=True),
@@ -461,5 +470,69 @@ SEEDED_EARLIER: frozenset[str] = frozenset(
         'fd25fab1-6671-481d-b14c-6d033075afe1',
     }
 )
-"""The ids of the entries migrations 0003, 0004 and 0019 seeded. 0025 fills their unknown flags but never adds one
+"""The ids of the entries migrations 0003, 0004 and 0019 seeded. 0026 fills their unknown flags but never adds one
 back: an earlier seed the cook deleted stays deleted."""
+
+
+def _no(*keys: str) -> dict[str, bool]:
+    return dict.fromkeys(keys, False)
+
+
+_ANIMAL_FREE = _no('meat', 'fish', 'shellfish', 'slaughter_byproduct', 'animal_derived', 'dairy', 'egg')
+_PLANT = {**_ANIMAL_FREE, **_no('not_kosher', 'not_halal', 'alcohol')}
+_PRODUCE = {**_PLANT, **_no('gluten', 'peanut', 'tree_nut', 'soy', 'sesame', 'chametz')}  # kitniyot: corn, peas
+_MILK = {
+    'dairy': True,
+    'animal_derived': True,
+    **_no('meat', 'fish', 'shellfish', 'egg', 'alcohol', 'not_kosher', 'not_halal'),
+}
+
+# fmt: off
+CATEGORY_FLAGS: MappingProxyType[str, MappingProxyType[str, bool]] = MappingProxyType({
+    key: MappingProxyType(flags)
+    for key, flags in {
+        'flours': _PLANT,
+        'grains': _no('meat', 'fish', 'shellfish', 'slaughter_byproduct', 'dairy', 'alcohol', 'not_kosher', 'not_halal'),
+        'sugars': _no('meat', 'fish', 'shellfish', 'slaughter_byproduct', 'dairy', 'egg', 'alcohol', 'not_kosher', 'not_halal'),
+        'dairy': _MILK,
+        'butter': _MILK,
+        'milk': _MILK,
+        'cream': _MILK,
+        'cheese': _MILK,
+        'eggs': {'egg': True, 'animal_derived': True, **_no('meat', 'fish', 'shellfish', 'slaughter_byproduct', 'dairy', 'alcohol', 'not_kosher', 'not_halal')},
+        'leavening': _PLANT,
+        'oils': _no('fish', 'shellfish', 'dairy', 'egg', 'alcohol'),
+        'seasonings': _PLANT,
+        'spices': _PLANT,
+        'herbs': _PLANT,
+        'chocolate': _no('meat', 'fish', 'shellfish', 'slaughter_byproduct', 'egg', 'alcohol', 'not_kosher', 'not_halal'),
+        'nuts': _PLANT,
+        'flavourings': {**_ANIMAL_FREE, **_no('not_kosher')},
+        'fruit': _PRODUCE,
+        'vegetables': _PRODUCE,
+        'legumes': {**_PLANT, **_no('gluten', 'chametz'), 'kitniyot': True},
+        'seeds': {**_PLANT, **_no('gluten', 'chametz')},
+        'plant_milks': _PLANT,
+        'meat': {'meat': True, 'animal_derived': True, **_no('fish', 'shellfish', 'dairy', 'egg', 'alcohol')},
+        'fish': {'animal_derived': True, **_no('meat', 'dairy', 'egg', 'alcohol')},
+        'condiments': _no('meat', 'shellfish', 'slaughter_byproduct', 'dairy'),
+        'drinks': {'alcohol': True, 'not_halal': True, **_no('meat', 'fish', 'shellfish', 'egg')},
+        'gelling': _no('shellfish', 'dairy', 'egg', 'alcohol'),
+    }.items()
+})
+# fmt: on
+"""The flags each curated category implies, for every ingredient in it, under best-case semantics: the ingredient
+form fills them in when the cook picks the category, where still unknown, for the cook to check (#233). Nothing
+here is applied on save. A flag a member could break is left out (kitniyot for vegetables: corn, peas)."""
+
+
+def implied_flags(category_id: str, name: str) -> MappingProxyType[str, bool]:
+    """The flags a stored category implies: its curated one's, found by id (if not renamed) or else by name."""
+    key = name_key(name)
+    for category_key, category in CATEGORIES.items():
+        if category.id == category_id and name_key(category.name) == key:
+            return CATEGORY_FLAGS[category_key]
+    for category_key, category in CATEGORIES.items():
+        if name_key(category.name) == key:
+            return CATEGORY_FLAGS[category_key]
+    return MappingProxyType({})

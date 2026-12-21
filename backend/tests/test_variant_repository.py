@@ -322,7 +322,7 @@ def stored_lines(conn, variant_id):
 
 @pytest.fixture
 def cardamom(conn) -> Ingredient:
-    return catalogue.create_ingredient(conn, Ingredient(id=new_id(), name='Ground cardamom'))
+    return catalogue.create_ingredient(conn, Ingredient(id=new_id(), name='Ground mahlab'))
 
 
 def test_a_line_body_breaking_a_line_rule_is_refused_on_create_naming_the_field(conn, sponge, cardamom):
@@ -454,7 +454,7 @@ def test_deleting_an_ingredient_a_variant_adds_is_refused_naming_the_variant(con
     with pytest.raises(InUseError) as error:
         catalogue.delete_ingredient(conn, cardamom.id)
     assert str(error.value) == (
-        "ingredient 'Ground cardamom' is used by variant 'Spiced' of 'Sponge'; remove it from that variant first"
+        "ingredient 'Ground mahlab' is used by variant 'Spiced' of 'Sponge'; remove it from that variant first"
     )
     assert catalogue.get_ingredient(conn, cardamom.id) == cardamom
 

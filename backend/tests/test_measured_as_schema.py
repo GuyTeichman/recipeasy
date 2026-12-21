@@ -8,6 +8,7 @@ import sqlite3
 import uuid
 
 import pytest
+from before_curated import migrations_before_curated
 from fastapi.testclient import TestClient
 
 from recipeasy import db
@@ -69,7 +70,7 @@ def test_0017_upgrades_a_version_16_database_and_yields_to_the_users_edits(tmp_p
     conn = migrated_to_version_16(tmp_path)
     ids = {name: str(uuid.uuid4()) for name in ('quail', 'cake', 'milk_line', 'vanilla_line', 'egg_line', 'oat')}
     # As version 16 wrote it: the user counts their own quail eggs, renamed the seeded heavy cream into something
-    # weighed, deleted the seeded olive oil, and added an oat milk of their own.
+    # weighed, deleted the seeded olive oil, and added an oat drink of their own.
     conn.execute(
         "INSERT INTO ingredient (id, name, name_key, display_as_count) VALUES (?, 'Quail egg', 'quail egg', 1)",
         (ids['quail'],),
@@ -78,7 +79,7 @@ def test_0017_upgrades_a_version_16_database_and_yields_to_the_users_edits(tmp_p
         "UPDATE ingredient SET name = 'Clotted cream', name_key = 'clotted cream' WHERE id = ?", (HEAVY_CREAM,)
     )
     conn.execute('DELETE FROM ingredient WHERE id = ?', (OLIVE_OIL,))
-    conn.execute("INSERT INTO ingredient (id, name, name_key) VALUES (?, 'Oat milk', 'oat milk')", (ids['oat'],))
+    conn.execute("INSERT INTO ingredient (id, name, name_key) VALUES (?, 'Oat drink', 'oat drink')", (ids['oat'],))
     conn.execute("INSERT INTO recipe (id, title, region) VALUES (?, 'Sample sponge', 'us')", (ids['cake'],))
     # 250 ml milk, 1 tsp vanilla (4.929 ml), 3 large eggs (3 x 50 g), normalised as version 16 did.
     conn.executemany(
@@ -93,7 +94,8 @@ def test_0017_upgrades_a_version_16_database_and_yields_to_the_users_edits(tmp_p
     lines_before = [tuple(row) for row in conn.execute('SELECT * FROM ingredient_line ORDER BY id')]
     ingredients_before = conn.execute('SELECT count(*) FROM ingredient').fetchone()[0]
 
-    assert db.migrate(conn)[0] == 17  # later migrations may follow
+    # Up to before the curated catalogue (#233), whose additions tests/test_curated_migration.py checks.
+    assert db.migrate(conn, migrations_before_curated(tmp_path))[0] == 17  # later migrations may follow
 
     assert conn.execute('PRAGMA foreign_key_check').fetchall() == []
     assert [tuple(row) for row in conn.execute('SELECT * FROM ingredient_line ORDER BY id')] == lines_before

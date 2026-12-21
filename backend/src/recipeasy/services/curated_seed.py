@@ -1,10 +1,10 @@
-"""Filling ingredients from the curated catalogue (#233): 0025's seed, and the cook's own ingredients by name.
+"""Filling ingredients from the curated catalogue (#233): 0026's seed, and the cook's own ingredients by name.
 
 Both only ever fill a flag that is unknown (no row): a value the cook recorded, yes or no, is never changed, and
 nothing is renamed or merged. Both keep the `animal_derived` save rule true: an animal flag is never filled yes
 beside a recorded `animal_derived` = no, nor `animal_derived` filled no beside an animal flag recorded yes.
 
-- `seed_curated` is migration 0025's seed, by the migration's rules, for the import's seed catch-up
+- `seed_curated` is migration 0026's seed, by the migration's rules, for the import's seed catch-up
   (`library_import.SEED_CATCH_UP`) to re-apply to an export from before it.
 - `plan_fills` and `apply_fills` back `recipeasy-ingredients fill-flags`: they match each ingredient to the curated
   list by its name or an alias, folded as name keys are, and fill what it leaves unknown.
@@ -20,7 +20,10 @@ from recipeasy.curated_catalogue import CATEGORIES, INGREDIENTS, SEEDED_EARLIER,
 from recipeasy.domain.names import name_key
 from recipeasy.repositories import resolved
 
-__all__ = ['Ambiguous', 'Fill', 'Plan', 'apply_fills', 'fillable', 'plan_fills', 'seed_curated']
+__all__ = ['MIGRATION', 'Ambiguous', 'Fill', 'Plan', 'apply_fills', 'fillable', 'plan_fills', 'seed_curated']
+
+MIGRATION = 26
+"""The migration that seeded the curated catalogue: an export from before it gets `seed_curated` on import."""
 
 _IMPLY_ANIMAL_DERIVED = ('meat', 'fish', 'shellfish', 'slaughter_byproduct', 'dairy', 'egg')
 
@@ -67,13 +70,13 @@ def _names(entry: CuratedIngredient) -> tuple[str, ...]:
 
 
 def seed_curated(conn: sqlite3.Connection) -> None:
-    """Migration 0025's seed, by its rules: the curated categories and ingredients, free aliases, unknown flags.
+    """Migration 0026's seed, by its rules: the curated categories and ingredients, free aliases, unknown flags.
 
-    - A category is the one with its id, else the cook's of the same name key; a new one (0025's) is added only if
+    - A category is the one with its id, else the cook's of the same name key; a new one (0026's) is added only if
       neither exists. An earlier one the cook deleted is not added back: its ingredients go uncategorised.
     - A curated ingredient still under its id and its name key gets its unknown flags filled and its free aliases
       (not taken as any name, alias or plural). Renamed by the cook, it gets nothing.
-    - A missing one is added only if 0025 adds it (not an earlier seed the cook deleted) and none of its names is
+    - A missing one is added only if 0026 adds it (not an earlier seed the cook deleted) and none of its names is
       taken; otherwise it is skipped whole, never merged into the cook's entry.
     """
     with db.transaction(conn):  # one transaction (a savepoint inside the import's): all of it, or none
