@@ -217,6 +217,13 @@ class StepDoc(_Model):
     photos: list[StepPhotoDoc] = Field(default_factory=list)
 
 
+class ExtraYieldDoc(_Model):
+    quantity: Positive
+    unit: str
+    note: str | None = None
+    tin: str | None = None
+
+
 class RecipeDoc(_Model):
     id: Id
     title: str
@@ -224,6 +231,9 @@ class RecipeDoc(_Model):
     yield_quantity: Positive | None = None
     yield_unit: str | None = None
     yield_label: str | None = None
+    # The same batch in other terms (#257), in order. Left out by an export from before them, and by one of a recipe
+    # with none: none.
+    extra_yields: list[ExtraYieldDoc] = Field(default_factory=list)
     servings_low: Servings | None = None
     servings_high: Servings | None = None
     measured_weight_g: Positive | None = None

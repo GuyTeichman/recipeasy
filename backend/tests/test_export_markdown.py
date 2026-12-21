@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 
 from recipeasy import db
 from recipeasy.domain.export_markdown import RecipeFile, file_names, recipe_markdown
-from recipeasy.domain.recipe import IngredientLine, Recipe
+from recipeasy.domain.recipe import ExtraYield, IngredientLine, Recipe
 from recipeasy.main import create_app
 
 GOLDEN = Path(__file__).parent / 'fixtures' / 'markdown'
@@ -464,3 +464,23 @@ def test_the_export_names_a_counted_line_by_its_stored_plural(tmp_path):
         )
         page = entries(client)[f'markdown/sample-picnic-{picnic["id"][:8]}.md']
     assert '## Ingredients\n\n- 2 loaves of test bread\n' in page
+
+
+def test_extra_yields_follow_what_it_makes():
+    # Invented: a cake batter making 2 layers in an 8″ round, or 18 cupcakes in a muffin tin, or 1.2 l (to fill).
+    recipe = Recipe(
+        id='0b6f2d4e-3c5a-4f7e-9a1b-2c3d4e5f6a7b',
+        title='Cake batter',
+        yield_quantity=2,
+        yield_unit='layers',
+        tin_size='8″ round',
+        extra_yields=(
+            ExtraYield(quantity=18, unit='cupcakes', tin='muffin tin'),
+            ExtraYield(quantity=1.2, unit='l', note='to fill', tin='loaf [tin]'),
+        ),
+    )
+    page = recipe_markdown(RecipeFile(recipe), links={}, densities={})
+    assert (
+        '- Makes: 2 layers\n- Or makes: 18 cupcakes (muffin tin)\n- Or makes: 1.2 l (to fill; loaf \\[tin\\])\n' in page
+    )
+    assert 'Tin: 8″ round' in page

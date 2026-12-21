@@ -340,6 +340,11 @@ def _recipes(conn: sqlite3.Connection) -> list[dict[str, Any]]:
                 'created_at': row['created_at'],
             }
         )
+    extra_yields: dict[str, list[dict[str, Any]]] = {}
+    for row in conn.execute('SELECT * FROM recipe_extra_yield ORDER BY recipe_id, position'):
+        extra_yields.setdefault(row['recipe_id'], []).append(
+            {'quantity': row['quantity'], 'unit': row['unit'], 'note': row['note'], 'tin': row['tin']}
+        )
     steps: dict[str, list[dict[str, Any]]] = {}
     for row in conn.execute('SELECT * FROM step ORDER BY recipe_id, position'):
         steps.setdefault(row['recipe_id'], []).append(
@@ -347,6 +352,9 @@ def _recipes(conn: sqlite3.Connection) -> list[dict[str, Any]]:
         )
     return [
         _fields(row, _RECIPE_FIELDS)
+        # Only when it has some (#257): an export with none stays readable by a Recipeasy from before them, whose
+        # export model refuses a field it does not know.
+        | ({'extra_yields': extra_yields[row['id']]} if row['id'] in extra_yields else {})
         | {'tag_ids': tags.get(row['id'], []), 'lines': lines.get(row['id'], []), 'steps': steps.get(row['id'], [])}
         for row in conn.execute('SELECT * FROM recipe ORDER BY id')
     ]

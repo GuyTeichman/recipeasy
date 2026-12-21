@@ -25,6 +25,7 @@ function soda(revision = 3, overrides: Partial<RecipeOut> = {}): RecipeOut {
     yield_quantity: 1,
     yield_unit: 'loaf',
     yield_label: null,
+    extra_yields: [],
     work_time_s: null,
     total_time_s: null,
     complexity: null,

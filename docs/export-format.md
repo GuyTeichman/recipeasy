@@ -123,11 +123,12 @@ as `null` (or `false`, `[]`, `{}` for the fields that default to those).
 | `description` | string \| null | |
 | `yield_quantity`, `yield_unit` | number > 0, string \| both null | What it makes ("1" "kg"). |
 | `yield_label` | string \| null | A yield in words, instead of a quantity. |
+| `extra_yields` | list | The same batch in other terms (#257), in order: `{quantity, unit, note, tin}`, `quantity` a number > 0, `unit` a unit name or free text (not blank, and not a multiple's word such as `batch` or `x`), `note` ("to frost") and `tin` ("muffin tin") strings or null, each at most 200 characters. At most 5, and only beside a yield (quantity or label). Left out when a recipe has none, so an export with no extra yields still imports into a Recipeasy from before them; left out by every export from before them: none. |
 | `servings_low`, `servings_high` | 1–10 000 \| null | "Serves 8", or 8 to 10. |
 | `measured_weight_g` | number > 0 \| null | What the whole recipe weighs. |
 | `work_time_s`, `total_time_s` | whole seconds, at most 366 days \| null | |
 | `complexity` | 1–10 \| null | |
-| `tin_size` | string \| null | |
+| `tin_size` | string \| null | The tin the main yield is made in. |
 | `region` | `"us"` \| `"eu"` \| null | Where the text comes from, which says what its item sizes mean; null when unknown. |
 | `region_inferred` | boolean | Whether the app inferred `region` rather than the cook setting it. |
 | `photo` | photo name \| null | An entry of `files`. |
@@ -191,7 +192,7 @@ file listed is referred to by exactly one recipe, variant or step photo.
 ## The Markdown
 
 For people, never read back. A file shows a recipe as the cook wrote it, a variant with its patch applied: the title,
-what it makes, servings, times, complexity, tin, region, measured weight, source and manual tags; the lines as typed,
+what it makes (each extra yield on an "Or makes" line, with its note and tin), servings, times, complexity, tin, region, measured weight, source and manual tags; the lines as typed,
 with their grams in brackets when they are known and the line is not typed in a weight; a sub-recipe line linking to
 that recipe's (or variant's) file; numbered steps, with their duration, temperature and photos (relative links into
 `photos/`); then the description and notes.

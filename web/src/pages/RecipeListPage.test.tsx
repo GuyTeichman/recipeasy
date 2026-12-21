@@ -11,6 +11,7 @@ function summary(fields: Partial<RecipeSummaryOut>): RecipeSummaryOut {
     yield_quantity: null,
     yield_unit: null,
     yield_label: null,
+    extra_yields: [],
     work_time_s: null,
     total_time_s: null,
     complexity: null,

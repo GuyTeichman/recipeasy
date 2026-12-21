@@ -45,6 +45,7 @@ function biscuits(): RecipeView {
     yield_quantity: 24,
     yield_unit: 'biscuits',
     yield_label: null,
+    extra_yields: [],
     yield_text: '24 biscuits',
     work_time_s: 1200,
     total_time_s: 2700,
@@ -1178,6 +1179,7 @@ describe('recipe view: flow chart', () => {
       has_flags: false,
       yield_text: '200 g',
       tin_size: null,
+      extra_yields: [],
       flags: [],
       lines: [
         line({ id: 'c-yolk', name: 'Egg yolk', text: '2' }),

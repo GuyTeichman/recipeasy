@@ -7475,6 +7475,159 @@
         "title": "Excluded",
         "description": "Why a part is listed beside a total rather than added to it."
       },
+      "ExtraYieldIn": {
+        "properties": {
+          "quantity": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Quantity"
+          },
+          "unit": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Unit",
+            "description": "A unit name or alias, or free text ('cupcakes'), as the main yield's; not a multiple ('batches')"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note",
+            "description": "What it is for: 'to frost'"
+          },
+          "tin": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tin",
+            "description": "The tin it is made in: 'muffin tin'"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "quantity",
+          "unit"
+        ],
+        "title": "ExtraYieldIn",
+        "description": "One extra yield: the same batch in other terms."
+      },
+      "ExtraYieldOut": {
+        "properties": {
+          "quantity": {
+            "type": "number",
+            "title": "Quantity"
+          },
+          "unit": {
+            "type": "string",
+            "title": "Unit"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "tin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tin"
+          }
+        },
+        "type": "object",
+        "required": [
+          "quantity",
+          "unit",
+          "note",
+          "tin"
+        ],
+        "title": "ExtraYieldOut",
+        "description": "A stored extra yield."
+      },
+      "ExtraYieldView": {
+        "properties": {
+          "quantity": {
+            "type": "number",
+            "title": "Quantity",
+            "description": "Scaled"
+          },
+          "unit": {
+            "type": "string",
+            "title": "Unit"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note",
+            "description": "What it is for: 'to frost'"
+          },
+          "tin": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tin",
+            "description": "The tin it is made in: 'muffin tin'"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text",
+            "description": "The yield to show ('18 cupcakes', '1.5 l'), rounded as the main yield's"
+          },
+          "flags": {
+            "items": {
+              "$ref": "#/components/schemas/FlagReason"
+            },
+            "type": "array",
+            "title": "Flags",
+            "description": "'fractional_count' when a counted yield is no longer whole, 'tin_size' when its tin may not fit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "quantity",
+          "unit",
+          "note",
+          "tin",
+          "text",
+          "flags"
+        ],
+        "title": "ExtraYieldView",
+        "description": "One of a recipe's extra yields as shown: scaled with the recipe, with its own flags."
+      },
       "ExtractionEstimate": {
         "properties": {
           "likely_usd": {
@@ -7622,7 +7775,8 @@
         "enum": [
           "line",
           "step",
-          "recipe"
+          "recipe",
+          "extra_yield"
         ],
         "title": "FlagTarget",
         "description": "What a flag points at; its ``target_id`` is that line's, step's or recipe's id."
@@ -10464,6 +10618,15 @@
             ],
             "title": "Yield Label"
           },
+          "extra_yields": {
+            "items": {
+              "$ref": "#/components/schemas/ExtraYieldIn"
+            },
+            "type": "array",
+            "maxItems": 5,
+            "title": "Extra Yields",
+            "description": "The same batch as the main yield, stated in other terms, in order: \"6 cups\", \"30 cupcakes\" (to frost), \"18 cupcakes\" (muffin tin). At most 5, and only beside a main yield. A line of another recipe may ask for an amount in any of them: one the main yield cannot be converted to is taken against the first extra yield that can"
+          },
           "work_time_s": {
             "anyOf": [
               {
@@ -10696,6 +10859,15 @@
             ],
             "title": "Yield Label"
           },
+          "extra_yields": {
+            "items": {
+              "$ref": "#/components/schemas/ExtraYieldIn"
+            },
+            "type": "array",
+            "maxItems": 5,
+            "title": "Extra Yields",
+            "description": "The same batch as the main yield, stated in other terms, in order: \"6 cups\", \"30 cupcakes\" (to frost), \"18 cupcakes\" (muffin tin). At most 5, and only beside a main yield. A line of another recipe may ask for an amount in any of them: one the main yield cannot be converted to is taken against the first extra yield that can"
+          },
           "work_time_s": {
             "anyOf": [
               {
@@ -10918,6 +11090,14 @@
             ],
             "title": "Yield Label"
           },
+          "extra_yields": {
+            "items": {
+              "$ref": "#/components/schemas/ExtraYieldOut"
+            },
+            "type": "array",
+            "title": "Extra Yields",
+            "description": "The same batch as the main yield, stated in other terms, in order: \"6 cups\", \"30 cupcakes\" (to frost), \"18 cupcakes\" (muffin tin). At most 5, and only beside a main yield. A line of another recipe may ask for an amount in any of them: one the main yield cannot be converted to is taken against the first extra yield that can"
+          },
           "work_time_s": {
             "anyOf": [
               {
@@ -10960,7 +11140,8 @@
                 "type": "null"
               }
             ],
-            "title": "Tin Size"
+            "title": "Tin Size",
+            "description": "The tin the main yield is made in, as free text"
           },
           "servings_low": {
             "anyOf": [
@@ -11104,6 +11285,7 @@
           "yield_quantity",
           "yield_unit",
           "yield_label",
+          "extra_yields",
           "work_time_s",
           "total_time_s",
           "complexity",
@@ -11177,6 +11359,15 @@
               }
             ],
             "title": "Yield Label"
+          },
+          "extra_yields": {
+            "items": {
+              "$ref": "#/components/schemas/ExtraYieldIn"
+            },
+            "type": "array",
+            "maxItems": 5,
+            "title": "Extra Yields",
+            "description": "The same batch as the main yield, stated in other terms, in order: \"6 cups\", \"30 cupcakes\" (to frost), \"18 cupcakes\" (muffin tin). At most 5, and only beside a main yield. A line of another recipe may ask for an amount in any of them: one the main yield cannot be converted to is taken against the first extra yield that can. Left out, the stored ones are kept; [] removes them"
           },
           "work_time_s": {
             "anyOf": [
@@ -11426,6 +11617,14 @@
             ],
             "title": "Yield Label"
           },
+          "extra_yields": {
+            "items": {
+              "$ref": "#/components/schemas/ExtraYieldOut"
+            },
+            "type": "array",
+            "title": "Extra Yields",
+            "description": "The same batch as the main yield, stated in other terms, in order: \"6 cups\", \"30 cupcakes\" (to frost), \"18 cupcakes\" (muffin tin). At most 5, and only beside a main yield. A line of another recipe may ask for an amount in any of them: one the main yield cannot be converted to is taken against the first extra yield that can"
+          },
           "work_time_s": {
             "anyOf": [
               {
@@ -11468,7 +11667,8 @@
                 "type": "null"
               }
             ],
-            "title": "Tin Size"
+            "title": "Tin Size",
+            "description": "The tin the main yield is made in, as free text"
           },
           "servings_low": {
             "anyOf": [
@@ -11563,6 +11763,7 @@
           "yield_quantity",
           "yield_unit",
           "yield_label",
+          "extra_yields",
           "work_time_s",
           "total_time_s",
           "complexity",
@@ -11655,6 +11856,14 @@
             "title": "Yield Text",
             "description": "The yield to show ('36 biscuits', '1.2 kg', a label); null if none"
           },
+          "extra_yields": {
+            "items": {
+              "$ref": "#/components/schemas/ExtraYieldView"
+            },
+            "type": "array",
+            "title": "Extra Yields",
+            "description": "The same batch in other terms, scaled, in order: 'or 18 cupcakes (muffin tin)'"
+          },
           "work_time_s": {
             "anyOf": [
               {
@@ -11697,7 +11906,8 @@
                 "type": "null"
               }
             ],
-            "title": "Tin Size"
+            "title": "Tin Size",
+            "description": "The tin the main yield is made in"
           },
           "servings_low": {
             "anyOf": [
@@ -11875,6 +12085,7 @@
           "yield_unit",
           "yield_label",
           "yield_text",
+          "extra_yields",
           "work_time_s",
           "total_time_s",
           "complexity",
@@ -12245,16 +12456,29 @@
       "ScalingFlagOut": {
         "properties": {
           "target": {
-            "$ref": "#/components/schemas/FlagTarget"
+            "$ref": "#/components/schemas/FlagTarget",
+            "description": "What it is on: a line, a step, the recipe, or one of the recipe's extra yields ('extra_yield', its recipe in `target_id` and its place in `index`)"
           },
           "target_id": {
             "type": "string",
             "title": "Target Id",
             "description": "A lowercase uuid"
           },
+          "index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Index",
+            "description": "On an extra yield, its place in the recipe's extra_yields"
+          },
           "reason": {
             "$ref": "#/components/schemas/FlagReason",
-            "description": "fractional_count, leavening, unreadable_range: scaled, but check it (fractional_count on the recipe: its yield in a counted or free-text unit is not whole, e.g. 2.5 layers; on a line: a count, or an amount in a free-text unit such as '2 cans', that is not whole). tin_size, step_needs_review: unchanged, but may not fit the new batch. unknown_sub_recipe_factor: on a sub-recipe line whose factor cannot be worked out, or with no quantity ('as needed') in a scaled recipe; that sub-recipe is shown unscaled. portion_overused: the portions the method takes of a line or a step add up to more than the whole (at any factor)"
+            "description": "fractional_count, leavening, unreadable_range: scaled, but check it (fractional_count on the recipe or an extra yield: that yield in a counted or free-text unit is not whole, e.g. 2.5 layers; on a line: a count, or an amount in a free-text unit such as '2 cans', that is not whole). tin_size, step_needs_review: unchanged, but may not fit the new batch. unknown_sub_recipe_factor: on a sub-recipe line whose factor cannot be worked out, or with no quantity ('as needed') in a scaled recipe; that sub-recipe is shown unscaled. portion_overused: the portions the method takes of a line or a step add up to more than the whole (at any factor)"
           }
         },
         "type": "object",
@@ -14038,6 +14262,14 @@
             ],
             "title": "Tin Size"
           },
+          "extra_yields": {
+            "items": {
+              "$ref": "#/components/schemas/ExtraYieldView"
+            },
+            "type": "array",
+            "title": "Extra Yields",
+            "description": "What this share makes in other terms, in order"
+          },
           "flags": {
             "items": {
               "$ref": "#/components/schemas/FlagReason"
@@ -14070,6 +14302,7 @@
           "has_flags",
           "yield_text",
           "tin_size",
+          "extra_yields",
           "flags",
           "lines",
           "steps"
@@ -15062,6 +15295,14 @@
             "title": "Yield Text",
             "description": "The yield to show ('36 biscuits', '1.2 kg', a label); null if none"
           },
+          "extra_yields": {
+            "items": {
+              "$ref": "#/components/schemas/ExtraYieldView"
+            },
+            "type": "array",
+            "title": "Extra Yields",
+            "description": "The same batch in other terms, scaled, in order: 'or 18 cupcakes (muffin tin)'"
+          },
           "work_time_s": {
             "anyOf": [
               {
@@ -15104,7 +15345,8 @@
                 "type": "null"
               }
             ],
-            "title": "Tin Size"
+            "title": "Tin Size",
+            "description": "The tin the main yield is made in"
           },
           "servings_low": {
             "anyOf": [
@@ -15298,6 +15540,7 @@
           "yield_unit",
           "yield_label",
           "yield_text",
+          "extra_yields",
           "work_time_s",
           "total_time_s",
           "complexity",

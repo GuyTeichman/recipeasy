@@ -20,7 +20,17 @@ from recipeasy.domain.errors import InvalidFieldError, NotFoundError
 from recipeasy.domain.names import name_key
 from recipeasy.domain.portions import portion_text, read_portion
 from recipeasy.domain.ranges import text_unit_problem
-from recipeasy.domain.recipe import IngredientLine, Portion, Recipe, Step, StepPhoto, quantity_given_by_text
+from recipeasy.domain.recipe import (
+    MAX_EXTRA_YIELD_TEXT,
+    MAX_EXTRA_YIELDS,
+    ExtraYield,
+    IngredientLine,
+    Portion,
+    Recipe,
+    Step,
+    StepPhoto,
+    quantity_given_by_text,
+)
 from recipeasy.domain.regions import infer_region
 from recipeasy.domain.scaling import (
     FlagReason,
@@ -93,6 +103,45 @@ Temperature = Annotated[float, Field(allow_inf_nan=False)]
 # room for "1 1/2 cups (about 350 g), sifted".
 MAX_QUANTITY_TEXT = 200
 QuantityText = Annotated[str, Field(max_length=MAX_QUANTITY_TEXT)]
+
+
+EXTRA_YIELDS = (
+    'The same batch as the main yield, stated in other terms, in order: "6 cups", "30 cupcakes" (to frost), "18 '
+    'cupcakes" (muffin tin). At most 5, and only beside a main yield. A line of another recipe may ask for an amount '
+    'in any of them: one the main yield cannot be converted to is taken against the first extra yield that can'
+)
+ExtraYieldText = Annotated[str, Field(max_length=MAX_EXTRA_YIELD_TEXT)]
+
+
+class ExtraYieldIn(BaseModel):
+    """One extra yield: the same batch in other terms."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    quantity: Amount
+    unit: ExtraYieldText = Field(
+        description="A unit name or alias, or free text ('cupcakes'), as the main yield's; not a multiple ('batches')"
+    )
+    note: ExtraYieldText | None = Field(default=None, description="What it is for: 'to frost'")
+    tin: ExtraYieldText | None = Field(default=None, description="The tin it is made in: 'muffin tin'")
+
+    def to_domain(self) -> ExtraYield:
+        """The domain extra yield."""
+        return ExtraYield(quantity=self.quantity, unit=self.unit, note=self.note, tin=self.tin)
+
+
+class ExtraYieldOut(BaseModel):
+    """A stored extra yield."""
+
+    quantity: float
+    unit: str
+    note: str | None
+    tin: str | None
+
+    @classmethod
+    def from_domain(cls, extra: ExtraYield) -> 'ExtraYieldOut':
+        """Describe a domain extra yield."""
+        return cls(quantity=extra.quantity, unit=extra.unit, note=extra.note, tin=extra.tin)
 
 
 class TagIn(BaseModel):
@@ -221,6 +270,7 @@ def _factor(line: IngredientLine) -> float | None:
             yield_quantity=line.sub_recipe_yield_quantity,
             yield_unit=line.sub_recipe_yield_unit,
             measured_weight_g=line.sub_recipe_measured_weight_g,
+            extra_yields=line.sub_recipe_extra_yields,
         )
     except ScalingError:
         # Saving and yield changes refuse this now; only a line stranded before those checks gets here.
@@ -345,6 +395,9 @@ class RecipeIn(BaseModel):
     yield_quantity: Amount | None = None
     yield_unit: str | None = Field(default=None, description='Free text: g, kg, cookies, slices…')
     yield_label: str | None = None
+    extra_yields: list[ExtraYieldIn] = Field(
+        default_factory=list, max_length=MAX_EXTRA_YIELDS, description=EXTRA_YIELDS
+    )
     work_time_s: Seconds | None = None
     total_time_s: Seconds | None = Field(default=None, description='At least `work_time_s`')
     complexity: Complexity | None = None
@@ -412,6 +465,7 @@ class RecipeIn(BaseModel):
             yield_quantity=self.yield_quantity,
             yield_unit=self.yield_unit,
             yield_label=self.yield_label,
+            extra_yields=tuple(extra.to_domain() for extra in self.extra_yields),
             work_time_s=self.work_time_s,
             total_time_s=self.total_time_s,
             complexity=self.complexity,
@@ -498,6 +552,12 @@ class RecipeReplace(RecipeIn):
     yield_quantity: Amount | None
     yield_unit: str | None
     yield_label: str | None
+    # Optional even in a PUT: a client from before extra yields knows of none, and must not erase them.
+    extra_yields: list[ExtraYieldIn] = Field(
+        default_factory=list,
+        max_length=MAX_EXTRA_YIELDS,
+        description=f'{EXTRA_YIELDS}. Left out, the stored ones are kept; [] removes them',
+    )
     work_time_s: Seconds | None
     total_time_s: Seconds | None
     complexity: Complexity | None
@@ -524,10 +584,11 @@ class RecipeSummaryOut(BaseModel):
     yield_quantity: float | None
     yield_unit: str | None
     yield_label: str | None
+    extra_yields: list[ExtraYieldOut] = Field(description=EXTRA_YIELDS)
     work_time_s: int | None
     total_time_s: int | None
     complexity: int | None
-    tin_size: str | None
+    tin_size: str | None = Field(description='The tin the main yield is made in, as free text')
     servings_low: int | None = Field(description=SERVINGS_LOW)
     servings_high: int | None = Field(description=SERVINGS_HIGH)
     measured_weight_g: float | None = Field(description=MEASURED_WEIGHT)
@@ -547,12 +608,13 @@ class RecipeSummaryOut(BaseModel):
         fields = {name: getattr(recipe, name) for name in RecipeSummaryOut.model_fields if name not in _COMPUTED}
         return cls(
             **fields,
+            extra_yields=[ExtraYieldOut.from_domain(extra) for extra in recipe.extra_yields],
             photo_url=photo_url_of(recipe),
             tags=[TagOut(id=t.id, name=t.name, kind=t.kind) for t in recipe.tags],
         )
 
 
-_COMPUTED = ('photo_url', 'tags')
+_COMPUTED = ('extra_yields', 'photo_url', 'tags')
 
 
 def photo_url_of(recipe: Recipe) -> str | None:
@@ -689,11 +751,16 @@ def read_quantity_text(
 class ScalingFlagOut(BaseModel):
     """One scaled value a cook should review; `target_id` is the id of the line, step or recipe it is on."""
 
-    target: FlagTarget
+    target: FlagTarget = Field(
+        description="What it is on: a line, a step, the recipe, or one of the recipe's extra yields ('extra_yield', "
+        'its recipe in `target_id` and its place in `index`)'
+    )
     target_id: Id
+    index: int | None = Field(default=None, description="On an extra yield, its place in the recipe's extra_yields")
     reason: FlagReason = Field(
         description='fractional_count, leavening, unreadable_range: scaled, but check it (fractional_count on the '
-        'recipe: its yield in a counted or free-text unit is not whole, e.g. 2.5 layers; on a line: a count, '
+        'recipe or an extra yield: that yield in a counted or free-text unit is not whole, e.g. 2.5 layers; on a '
+        'line: a count, '
         "or an amount in a free-text unit such as '2 cans', that is not whole). tin_size, step_needs_review: "
         'unchanged, but may not fit the new batch. '
         'unknown_sub_recipe_factor: on a sub-recipe line whose factor cannot be worked out, or with no quantity '
@@ -704,7 +771,7 @@ class ScalingFlagOut(BaseModel):
 
 def flag_out(flag: ScalingFlag) -> ScalingFlagOut:
     """A domain flag as a response gives it."""
-    return ScalingFlagOut(target=flag.target, target_id=flag.target_id, reason=flag.reason)
+    return ScalingFlagOut(target=flag.target, target_id=flag.target_id, reason=flag.reason, index=flag.index)
 
 
 RecipeOut.model_rebuild()  # its warnings are flags, defined after it
@@ -741,6 +808,10 @@ class ScaledRecipeOut(BaseModel):
                 update={
                     'yield_quantity': _significant(recipe.yield_quantity),
                     'measured_weight_g': _significant(recipe.measured_weight_g),
+                    'extra_yields': [
+                        ExtraYieldOut.from_domain(replace(extra, quantity=_significant(extra.quantity)))
+                        for extra in recipe.extra_yields
+                    ],
                 }
             ),
             flags=[flag_out(f) for f in tree.flags],
@@ -882,7 +953,13 @@ def update_recipe(conn: Connection, data_dir: DataDir, recipe_id: str, body: Rec
     # A stale edit hears that first: fixing the body of an edit that would then conflict is wasted work.
     repo.check_revision(conn, recipe_id, body.expected_revision)
     recipe, minted = body.to_domain(recipe_id)
-    saved = repo.update_recipe(conn, recipe, minted_ids=minted, expected_revision=body.expected_revision)
+    saved = repo.update_recipe(
+        conn,
+        recipe,
+        minted_ids=minted,
+        expected_revision=body.expected_revision,
+        keep_extra_yields='extra_yields' not in body.model_fields_set,
+    )
     for stored in saved.removed_photos:  # the photos of steps left out, only now that the edit has committed
         photos.remove(data_dir, stored)
     return RecipeOut.from_domain(saved.recipe)

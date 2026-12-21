@@ -158,6 +158,19 @@ class StepView(BaseModel):
     flags: list[FlagReason]
 
 
+class ExtraYieldView(BaseModel):
+    """One of a recipe's extra yields as shown: scaled with the recipe, with its own flags."""
+
+    quantity: float = Field(description='Scaled')
+    unit: str
+    note: str | None = Field(description="What it is for: 'to frost'")
+    tin: str | None = Field(description="The tin it is made in: 'muffin tin'")
+    text: str = Field(description="The yield to show ('18 cupcakes', '1.5 l'), rounded as the main yield's")
+    flags: list[FlagReason] = Field(
+        description="'fractional_count' when a counted yield is no longer whole, 'tin_size' when its tin may not fit"
+    )
+
+
 class SubRecipeView(BaseModel):
     """A sub-recipe as its line asks for it: scaled by `factor`, its lines in the same units, with its own flags."""
 
@@ -173,6 +186,7 @@ class SubRecipeView(BaseModel):
     )
     yield_text: str | None = Field(description="What this share makes ('1.8 kg', '12 cookies', a label); null if none")
     tin_size: str | None
+    extra_yields: list[ExtraYieldView] = Field(description='What this share makes in other terms, in order')
     flags: list[FlagReason] = Field(description="Flags on the sub-recipe itself, such as 'tin_size'")
     lines: list[LineView]
     steps: list[StepView]
@@ -217,10 +231,13 @@ class RecipeView(BaseModel):
     yield_unit: str | None
     yield_label: str | None
     yield_text: str | None = Field(description="The yield to show ('36 biscuits', '1.2 kg', a label); null if none")
+    extra_yields: list[ExtraYieldView] = Field(
+        description="The same batch in other terms, scaled, in order: 'or 18 cupcakes (muffin tin)'"
+    )
     work_time_s: int | None
     total_time_s: int | None
     complexity: int | None
-    tin_size: str | None
+    tin_size: str | None = Field(description='The tin the main yield is made in')
     servings_low: float | None = Field(description='Scaled, as the arithmetic gives it; show `servings_text`')
     servings_high: float | None = Field(description='Scaled, as the arithmetic gives it; show `servings_text`')
     servings_text: str | None = Field(
@@ -298,6 +315,7 @@ def build_view(
         raise HTTPException(status_code=409, detail=str(error)) from error
     scaled = tree.recipe
     lines, steps, flags = _contents(tree, units, ingredient, settings_repo.kitchen_region(conn))
+    extra_yields = extra_yield_views(tree)
     return RecipeView(
         id=scaled.id,
         title=scaled.title,
@@ -308,6 +326,7 @@ def build_view(
         yield_unit=scaled.yield_unit,
         yield_label=scaled.yield_label,
         yield_text=yield_text_of(scaled),
+        extra_yields=extra_yields,
         work_time_s=scaled.work_time_s,
         total_time_s=scaled.total_time_s,
         complexity=scaled.complexity,
@@ -391,12 +410,33 @@ def _contents(
     return lines, steps, reasons.get((FlagTarget.RECIPE, tree.recipe.id), [])
 
 
+def extra_yield_views(tree: ScaledTree) -> list[ExtraYieldView]:
+    """The extra yields of one level of a scaled tree as shown, each with its own flags."""
+    reasons: dict[int, list[FlagReason]] = {}
+    for flag in tree.flags:
+        if flag.target is FlagTarget.EXTRA_YIELD and flag.index is not None:
+            reasons.setdefault(flag.index, []).append(flag.reason)
+    return [
+        ExtraYieldView(
+            quantity=extra.quantity,
+            unit=extra.unit,
+            note=extra.note,
+            tin=extra.tin,
+            text=_amount_text(extra.quantity, extra.unit),
+            flags=reasons.get(index, []),
+        )
+        for index, extra in enumerate(tree.recipe.extra_yields)
+    ]
+
+
 def _sub_recipe_view(
     node: ScaledTree, units: DisplayPreference, ingredient: IngredientOf, kitchen: Region | None
 ) -> SubRecipeView:
     lines, steps, flags = _contents(node, units, ingredient, kitchen)
+    extra_yields = extra_yield_views(node)
     flagged = (
         bool(flags)
+        or any(extra.flags for extra in extra_yields)
         or any(line.flags or (line.sub_recipe is not None and line.sub_recipe.has_flags) for line in lines)
         or any(step.flags for step in steps)
     )
@@ -408,6 +448,7 @@ def _sub_recipe_view(
         has_flags=flagged,
         yield_text=yield_text_of(node.recipe),
         tin_size=node.recipe.tin_size,
+        extra_yields=extra_yields,
         flags=flags,
         lines=lines,
         steps=steps,
@@ -645,13 +686,17 @@ def yield_text_of(recipe: Recipe) -> str | None:
     """The yield to show: a known unit is rounded like any quantity, a free-text one to 0.01."""
     if recipe.yield_quantity is None or recipe.yield_unit is None:
         return recipe.yield_label
+    return _amount_text(recipe.yield_quantity, recipe.yield_unit)
+
+
+def _amount_text(quantity: float, unit_name: str) -> str:
     try:
-        unit = get_unit(recipe.yield_unit)
+        unit = get_unit(unit_name)
     except UnknownUnitError:
         # "31.25 biscuits" says what the arithmetic gives; rounding it to 31 would hide that.
-        return f'{_number(recipe.yield_quantity)} {recipe.yield_unit}'
+        return f'{_number(quantity)} {unit_name}'
     # As entered: a yield has no single ingredient whose density could convert it.
-    return display_quantity(Quantity(recipe.yield_quantity, unit), DisplayPreference.AS_ENTERED).text
+    return display_quantity(Quantity(quantity, unit), DisplayPreference.AS_ENTERED).text
 
 
 def _weight_text(grams: float | None) -> str | None:
