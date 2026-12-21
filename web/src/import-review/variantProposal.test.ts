@@ -77,6 +77,7 @@ function cocoaProposal(overrides: Partial<VariantProposalOut> = {}): VariantProp
       { id: 'b-cream', text: 'Cream the butter and sugar.' },
       { id: 'b-bake', text: 'Bake for 30 minutes.' },
     ],
+    draft_updated_at: '2026-12-02T09:00:00Z',
     draft_holds: 'changes_only',
     name: 'Invented cocoa sponge',
     operations: [
@@ -330,6 +331,7 @@ describe('saving one variation', () => {
         name: 'Cocoa sponge',
         operations: cocoaProposal().operations,
         base_updated_at: '2026-12-01T10:00:00Z',
+        updated_at: '2026-12-02T09:00:00Z',
       },
     });
     const saved = cocoaProposal({
@@ -343,7 +345,12 @@ describe('saving one variation', () => {
     });
     expect(singleSave(saved, 'Cocoa sponge')).toEqual({
       kind: 'as-variant',
-      body: { base_recipe_id: 'r-sponge', name: 'Cocoa sponge', operations: saved.operations },
+      body: {
+        base_recipe_id: 'r-sponge',
+        name: 'Cocoa sponge',
+        operations: saved.operations,
+        updated_at: '2026-12-02T09:00:00Z',
+      },
     });
   });
 });
@@ -457,6 +464,7 @@ describe('a base with its variations', () => {
           import_id: 'j-lemon',
           name: 'Lemon sponge',
           operations: cocoaProposal().operations,
+          updated_at: '2026-12-02T09:00:00Z',
         },
       ],
       base_updated_at: '2026-12-01T10:00:00Z',

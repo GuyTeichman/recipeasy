@@ -242,7 +242,8 @@ export function singleSave(
   proposal: VariantProposalOut,
   name: string,
 ): { kind: 'with-base'; body: SaveWithBaseIn } | { kind: 'as-variant'; body: SaveAsVariantIn } {
-  // The operations go back as the server proposed them: what the cook saw is what is saved.
+  // The operations go back as the server proposed them: what the cook saw is what is saved, and
+  // only while the draft is as it was then (`updated_at`: a 409 otherwise).
   const operations = proposal.operations as SaveAsVariantIn['operations'];
   if (proposal.base.kind === 'import' && proposal.base.import_id !== null) {
     return {
@@ -252,12 +253,18 @@ export function singleSave(
         name: name.trim(),
         operations,
         base_updated_at: proposal.base.import_updated_at,
+        updated_at: proposal.draft_updated_at,
       },
     };
   }
   return {
     kind: 'as-variant',
-    body: { base_recipe_id: proposal.base.recipe_id, name: name.trim(), operations },
+    body: {
+      base_recipe_id: proposal.base.recipe_id,
+      name: name.trim(),
+      operations,
+      updated_at: proposal.draft_updated_at,
+    },
   };
 }
 
@@ -328,6 +335,7 @@ export function batchBody(items: readonly BatchItem[]): SaveWithVariationsIn {
       import_id: item.id,
       name: item.name.trim(),
       operations: item.proposal!.operations as SaveAsVariantIn['operations'],
+      updated_at: item.proposal!.draft_updated_at,
     })),
     base_updated_at: ticked[0]?.proposal?.base.import_updated_at ?? null,
   };

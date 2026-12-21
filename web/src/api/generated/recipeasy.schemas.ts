@@ -2852,6 +2852,8 @@ export interface SaveAsVariantIn {
     | RemoveTag
     | SetMeta
   )[];
+  /** The proposal's `draft_updated_at`: a draft edited since is a 409 (#290) */
+  updated_at?: string | null;
 }
 
 /**
@@ -2880,6 +2882,8 @@ export interface SaveWithBaseIn {
     | null;
   /** With `operations`: the proposal's `base.import_updated_at`; a base draft changed since is a 409 */
   base_updated_at?: string | null;
+  /** The proposal's `draft_updated_at`: this draft edited since is a 409 (#290) */
+  updated_at?: string | null;
 }
 
 /**
@@ -2906,6 +2910,8 @@ export interface VariationIn {
         | SetMeta
       )[]
     | null;
+  /** Its proposal's `draft_updated_at`: a draft edited since is a 409 */
+  updated_at?: string | null;
 }
 
 /**
@@ -3568,6 +3574,8 @@ export const VariantProposalOutDraftHolds = {
  */
 export interface VariantProposalOut {
   base: ProposalBaseOut;
+  /** This import's draft as compared: a save with these operations sends it back as `updated_at` */
+  draft_updated_at: string;
   /** The base's lines, in order, by the ids the pairings name */
   base_lines: BaseLineOut[];
   /** The base's steps, in order */

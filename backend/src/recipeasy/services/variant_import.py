@@ -74,6 +74,7 @@ class ProposalResult:
     base: BaseRef
     draft_holds: DraftHolds
     proposal: Proposal
+    draft_updated_at: str  # the import's draft as compared: a save with these operations names it
     base_recipe: Recipe  # the base as compared (a stand-in for an import), to show its lines and steps by id
     sub_recipe_titles: Mapping[str, str] = field(default_factory=dict)  # each sub-recipe its lines name, by id
 
@@ -110,7 +111,7 @@ def propose_variant(
         for line in base.lines:
             if line.sub_recipe_id is not None and (sub := library.recipe(line.sub_recipe_id)) is not None:
                 titles[line.sub_recipe_id] = sub.title
-    return ProposalResult(base_ref, holds, proposal, base, titles)
+    return ProposalResult(base_ref, holds, proposal, job.updated_at, base, titles)
 
 
 def save_as_variant(
@@ -120,14 +121,17 @@ def save_as_variant(
     base_recipe_id: str,
     name: str,
     operations: Callable[[], tuple[Operation, ...]],
+    updated_at: str | None = None,
 ) -> imports_repo.SavedVariantJob:
     """Save an import as a variant of a saved recipe, with the operations given, and mark the import saved.
 
     `operations` gives them as stored, read inside the transaction (a typed portion is read against the base as it is
     then). Every variant rule applies, as for `POST /api/recipes/{id}/variants`; nothing is written if one fails.
+    `updated_at`, if given, is the draft the operations were proposed from: one edited since is a ConflictError.
     """
     with db.transaction(conn):
         imports_repo.check_in_review(conn, job_id)
+        _check_unchanged(_job_in_review(conn, job_id), updated_at)
         return imports_repo.save_job_as_variant(
             conn, job_id, lambda: _create_variant(conn, base_recipe_id, name, operations())
         )
@@ -150,6 +154,7 @@ def save_with_base(
     name: str | None,
     operations: Callable[[Recipe], tuple[Operation, ...]] | None,
     base_updated_at: str | None,
+    updated_at: str | None = None,
 ) -> SavedWithBase:
     """Save a base import as a recipe and this import as its variant, in one transaction: both or neither.
 
@@ -161,7 +166,7 @@ def save_with_base(
     saved = save_with_variations(
         conn,
         base_import_id,
-        [VariationToSave(job_id, name, operations)],
+        [VariationToSave(job_id, name, operations, updated_at)],
         base_updated_at=base_updated_at,
         where=(),
         base_field='base_import_id',
@@ -177,6 +182,7 @@ class VariationToSave:
     job_id: str
     name: str | None
     operations: Callable[[Recipe], tuple[Operation, ...]] | None
+    updated_at: str | None = None  # the draft the operations were proposed from; one edited since is refused
 
 
 @dataclass(frozen=True)
@@ -211,8 +217,8 @@ def save_with_variations(
             raise InvalidFieldError((*where, index, 'import_id'), 'this import is in the list already')
     with db.transaction(conn):
         drafts = [
-            _draft(_job_in_review(conn, job_id), 'import') if where == () else _variation_draft(conn, job_id, where, i)
-            for i, job_id in enumerate(job_ids)
+            _own_draft(conn, v) if where == () else _variation_draft(conn, v, where, i)
+            for i, v in enumerate(variations)
         ]
         base_job = _job_in_review(conn, base_import_id, field=base_field)
         if any(variation.operations is not None for variation in variations):
@@ -263,15 +269,32 @@ def save_with_variations(
 # ---- helpers ----
 
 
-def _variation_draft(conn: sqlite3.Connection, job_id: str, where: tuple[str | int, ...], index: int) -> dict[str, Any]:
-    """A variation's draft, refused at its place in the list: unknown (422), saved or with no draft (409)."""
+def _variation_draft(
+    conn: sqlite3.Connection, variation: 'VariationToSave', where: tuple[str | int, ...], index: int
+) -> dict[str, Any]:
+    """A variation's draft, refused at its place in the list: unknown (422), saved, with no draft or edited since
+    its operations were proposed (409)."""
     try:
-        job = imports_repo.get_job(conn, job_id)
+        job = imports_repo.get_job(conn, variation.job_id)
     except NotFoundError:
-        raise InvalidFieldError((*where, index, 'import_id'), f'no import with id {job_id}') from None
+        raise InvalidFieldError((*where, index, 'import_id'), f'no import with id {variation.job_id}') from None
     if job.status != 'review':
-        raise ConflictError(f'import {job_id} has already been saved')
+        raise ConflictError(f'import {variation.job_id} has already been saved')
+    _check_unchanged(job, variation.updated_at)
     return _draft(job, 'import')
+
+
+def _own_draft(conn: sqlite3.Connection, variation: 'VariationToSave') -> dict[str, Any]:
+    """The draft of the one import `save_with_base` saves: unknown (404), saved, no draft or edited since (409)."""
+    job = _job_in_review(conn, variation.job_id)
+    _check_unchanged(job, variation.updated_at)
+    return _draft(job, 'import')
+
+
+def _check_unchanged(job: ImportJob, updated_at: str | None) -> None:
+    """ConflictError if the job's draft was edited since `updated_at` (None: not checked)."""
+    if updated_at is not None and updated_at != job.updated_at:
+        raise ConflictError(f'the import {job.id} has changed since its operations were proposed: propose again')
 
 
 def _job_in_review(conn: sqlite3.Connection, job_id: str, *, field: str | None = None) -> ImportJob:

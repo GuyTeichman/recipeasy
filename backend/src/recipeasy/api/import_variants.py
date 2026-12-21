@@ -154,6 +154,9 @@ class VariantProposalOut(BaseModel):
     """A proposed variant: its name and patch, how the draft was paired with the base, and what is left out."""
 
     base: ProposalBaseOut
+    draft_updated_at: str = Field(
+        description="This import's draft as compared: a save with these operations sends it back as `updated_at`"
+    )
     base_lines: list[BaseLineOut] = Field(description="The base's lines, in order, by the ids the pairings name")
     base_steps: list[BaseStepOut] = Field(description="The base's steps, in order")
     draft_holds: DraftHolds
@@ -180,6 +183,9 @@ class SaveAsVariantIn(BaseModel):
     base_recipe_id: Id
     name: Name = Field(description="Unique among the base's variants, compared by name key")
     operations: list[OperationIn] = Field(description=OPERATIONS_DESCRIPTION)
+    updated_at: str | None = Field(
+        default=None, description="The proposal's `draft_updated_at`: a draft edited since is a 409 (#290)"
+    )
 
 
 class SaveWithBaseIn(BaseModel):
@@ -198,6 +204,9 @@ class SaveWithBaseIn(BaseModel):
         default=None,
         description="With `operations`: the proposal's `base.import_updated_at`; a base draft changed since is a 409",
     )
+    updated_at: str | None = Field(
+        default=None, description="The proposal's `draft_updated_at`: this draft edited since is a 409 (#290)"
+    )
 
 
 class VariationIn(BaseModel):
@@ -211,6 +220,9 @@ class VariationIn(BaseModel):
         default=None,
         description='The patch, as proposed against the base import (its stand-in ids); default: the proposal made '
         'now, refused if it has problems',
+    )
+    updated_at: str | None = Field(
+        default=None, description="Its proposal's `draft_updated_at`: a draft edited since is a 409"
     )
 
 
@@ -266,6 +278,7 @@ def propose_import_variant(conn: Connection, job_id: str, body: VariantProposalI
             import_id=result.base.import_id,
             import_updated_at=result.base.import_updated_at,
         ),
+        draft_updated_at=result.draft_updated_at,
         base_lines=[
             BaseLineOut(id=line.id, text=_line_text(line, result.sub_recipe_titles), group_label=line.group_label)
             for line in result.base_recipe.lines
@@ -310,7 +323,12 @@ def save_import_as_variant(conn: Connection, data_dir: DataDir, job_id: str, bod
         return _stored(conn, body.operations, lambda: recipes_repo.get_recipe(conn, body.base_recipe_id))
 
     saved = variant_import.save_as_variant(
-        conn, job_id, base_recipe_id=body.base_recipe_id, name=body.name, operations=operations
+        conn,
+        job_id,
+        base_recipe_id=body.base_recipe_id,
+        name=body.name,
+        operations=operations,
+        updated_at=body.updated_at,
     )
     if saved.unused_photo is not None:  # a photo offered and never taken: only now that the save committed
         photos.remove(data_dir, saved.unused_photo)
@@ -340,6 +358,7 @@ def save_import_with_base(conn: Connection, data_dir: DataDir, job_id: str, body
         name=body.name,
         operations=None if sent is None else operations,
         base_updated_at=body.base_updated_at,
+        updated_at=body.updated_at,
     )
     for photo in saved.unused_photos:
         photos.remove(data_dir, photo)
@@ -372,7 +391,9 @@ def save_import_with_variations(
         conn,
         job_id,
         [
-            variant_import.VariationToSave(variation.import_id, variation.name, operations(variation.operations))
+            variant_import.VariationToSave(
+                variation.import_id, variation.name, operations(variation.operations), variation.updated_at
+            )
             for variation in body.variations
         ],
         base_updated_at=body.base_updated_at,

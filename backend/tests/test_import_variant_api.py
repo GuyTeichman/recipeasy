@@ -810,3 +810,72 @@ def test_save_with_variations_refuses_a_changed_base_the_base_itself_or_one_twic
     save_with_variations(client, UNKNOWN, {'variations': [{'import_id': oil['id']}]}, 422)
     for job in (base, cocoa, oil):
         assert job_row(data_dir, job['id'])['status'] == 'review'
+
+
+def test_a_line_the_cook_pairs_with_none_does_not_stand_in_the_way_of_another(client, sponge):
+    # Two flour lines, each in a group the base's flour is not in: two candidates, so neither pairs. Once the cook
+    # says the dusting flour is new, the cake flour is the one candidate left: paired across groups, a guess.
+    lines = [
+        line('200 g flour', 200, 'g', FLOUR, group_label='Cake'),
+        line('50 g flour', 50, 'g', FLOUR, group_label='Dusting'),
+    ]
+    job = new_import(client, chocolate_draft(lines=lines, steps=[]))
+    flour, butter, sugar = (line['id'] for line in sponge['lines'])
+    before = propose(client, job['id'], {'base_recipe_id': sponge['id']})
+    assert [p['base_line_id'] for p in before['lines'] if p['draft_line'] is not None] == [None, None]
+
+    proposal = propose(
+        client, job['id'], {'base_recipe_id': sponge['id'], 'line_pairs': [{'draft_line': 1, 'base_line_id': None}]}
+    )
+
+    assert [(p['base_line_id'], p['draft_line'], p['change'], p['certain'], p['basis']) for p in proposal['lines']] == [
+        (flour, 0, 'replace', False, 'ingredient_other_group'),
+        (None, 1, 'add', True, None),
+        (butter, None, 'remove', True, None),
+        (sugar, None, 'remove', True, None),
+    ]
+
+
+def test_a_proposal_names_the_draft_it_was_made_from_and_a_save_refuses_one_edited_since(client, data_dir):
+    base, cocoa, oil = variations(client)
+    proposal = propose(client, cocoa['id'], {})
+    assert proposal['draft_updated_at'] == cocoa['updated_at']
+    # The cook edits the cocoa sponge after the proposal: its operations no longer say what its draft does.
+    edited = answer(
+        client.put(f'/api/imports/{cocoa["id"]}/draft', json=COCOA_CHANGES | {'title': 'Invented dark sponge'})
+    )
+    assert edited['updated_at'] != cocoa['updated_at']
+    body = {
+        'variations': [
+            {'import_id': cocoa['id'], 'operations': proposal['operations'], 'updated_at': proposal['draft_updated_at']}
+        ],
+        'base_updated_at': proposal['base']['import_updated_at'],
+    }
+
+    save_with_variations(client, base['id'], body, 409)
+    with_base = {
+        'base_import_id': base['id'],
+        'operations': proposal['operations'],
+        'base_updated_at': proposal['base']['import_updated_at'],
+        'updated_at': proposal['draft_updated_at'],
+    }
+    answer(client.post(f'/api/imports/{cocoa["id"]}/save-with-base', json=with_base), 409)
+
+    for job in (base, cocoa, oil):
+        assert job_row(data_dir, job['id'])['status'] == 'review'
+
+
+def test_save_as_variant_refuses_a_draft_edited_since_its_proposal(client, sponge, data_dir):
+    job = new_import(client, chocolate_draft())
+    proposal = propose(client, job['id'], {'base_recipe_id': sponge['id']})
+    answer(client.put(f'/api/imports/{job["id"]}/draft', json=chocolate_draft(title='Invented dark sponge')))
+    body = {
+        'base_recipe_id': sponge['id'],
+        'name': 'Invented chocolate sponge',
+        'operations': proposal['operations'],
+        'updated_at': proposal['draft_updated_at'],
+    }
+
+    answer(client.post(f'/api/imports/{job["id"]}/save-as-variant', json=body), 409)
+
+    assert job_row(data_dir, job['id'])['status'] == 'review'

@@ -95,6 +95,8 @@ function job(id: string, draft: Draft): ImportJobOut {
 }
 
 const BASE_JOB = job('j-base', spongeDraft());
+const LEMON_AT = job('j-lemon', lemonDraft()).updated_at;
+const COCOA_AT = job('j-cocoa', cocoaDraft()).updated_at;
 const STAND_IN = {
   kind: 'import' as const,
   recipe_id: 'r-sponge',
@@ -118,6 +120,7 @@ function lemonProposal(overrides: Partial<VariantProposalOut> = {}): VariantProp
     base: STAND_IN,
     base_lines: BASE_LINES,
     base_steps: BASE_STEPS,
+    draft_updated_at: LEMON_AT,
     draft_holds: 'changes_only',
     name: 'Invented lemon sponge',
     operations: [
@@ -165,6 +168,7 @@ function cocoaProposal(): VariantProposalOut {
     base: STAND_IN,
     base_lines: BASE_LINES,
     base_steps: BASE_STEPS,
+    draft_updated_at: COCOA_AT,
     draft_holds: 'changes_only',
     name: 'Invented cocoa sponge',
     operations: [
@@ -304,6 +308,7 @@ describe('a variation’s review page', () => {
       name: 'Lemon sponge',
       operations: lemonProposal().operations,
       base_updated_at: BASE_JOB.updated_at,
+      updated_at: LEMON_AT,
     });
   });
 
@@ -359,6 +364,37 @@ describe('a variation’s review page', () => {
     );
   });
 
+  it('forgets the cook’s pairings once the draft is saved again: its lines may have moved', async () => {
+    const calls = fakeApi(
+      routes({
+        'GET /api/imports': () => [200, []],
+        'PUT /api/imports/j-lemon/draft': (body) => [
+          200,
+          { ...job('j-lemon', body as Draft), updated_at: '2026-12-01T11:00:00Z' },
+        ],
+      }),
+    );
+    renderApp('/imports/j-lemon');
+    await screen.findByText('Added');
+    fireEvent.change(screen.getByLabelText('In the base, this ingredient is'), {
+      target: { value: 'b-butter' },
+    });
+    fireEvent.click(screen.getByLabelText('I have checked these: save the variant without them'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save progress' }));
+
+    await waitFor(() =>
+      expect(screen.getByLabelText('In the base, this ingredient is')).toHaveValue(''),
+    );
+    expect(
+      screen.getByLabelText('I have checked these: save the variant without them'),
+    ).not.toBeChecked();
+    expect(calls.filter((c) => c.path.endsWith('/variant-proposal')).at(-1)?.body).toEqual({
+      line_pairs: [],
+      step_pairs: [],
+    });
+  });
+
   it('can take a saved recipe as its base instead', async () => {
     const onRecipe = lemonProposal({
       base: {
@@ -394,6 +430,7 @@ describe('a variation’s review page', () => {
       base_recipe_id: 'r-old',
       name: 'Invented lemon sponge',
       operations: onRecipe.operations,
+      updated_at: LEMON_AT,
     });
   });
 
@@ -455,11 +492,13 @@ describe('a base’s review page, with its variations', () => {
           import_id: 'j-lemon',
           name: 'Invented lemon sponge',
           operations: lemonProposal().operations,
+          updated_at: LEMON_AT,
         },
         {
           import_id: 'j-cocoa',
           name: 'Invented cocoa sponge',
           operations: cocoaProposal().operations,
+          updated_at: COCOA_AT,
         },
       ],
       base_updated_at: BASE_JOB.updated_at,

@@ -28,7 +28,7 @@ leaves empty keeps the base's, and a tag the base has and the draft lacks is kep
 
 import difflib
 import math
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import Any, Literal
@@ -576,12 +576,16 @@ class _Builder:
             drafts = [
                 other
                 for other in range(len(self.dlines))
-                if other not in self.line_of_draft and _source_key(self.dlines[other]) == key
+                if other not in self.line_of_draft
+                and other not in self.fixed_lines
+                and _source_key(self.dlines[other]) == key
             ]
             if drafts == [d]:
                 self._pair_line(d, bases[0], False, 'ingredient_other_group')
 
-    def _line_slots(self, lines: Sequence[IngredientLine], paired: Mapping[int, int], base_side: bool) -> dict:
+    def _line_slots(
+        self, lines: Sequence[IngredientLine], paired: Mapping[int, int], base_side: bool, skip: Collection[int] = ()
+    ) -> dict:
         """Each unpaired line's place: (group, the paired line before it in its group, its rank among the unpaired)."""
         slots: dict[int, tuple[str, int | None, int]] = {}
         anchor: dict[str, int | None] = {}
@@ -592,6 +596,8 @@ class _Builder:
                 # The anchor is named by the base line, on both sides, so the two sides compare.
                 anchor[group] = i if base_side else paired[i]
                 continue
+            if i in skip:
+                continue
             key = (group, anchor.get(group))
             slots[i] = (group, anchor.get(group), rank.get(key, 0))
             rank[key] = rank.get(key, 0) + 1
@@ -600,7 +606,8 @@ class _Builder:
     def pair_swaps(self) -> None:
         """Pair the rest as swaps, by place and top category; a held line takes no part."""
         base_slots = self._line_slots(self.blines, self.line_of_base, True)
-        draft_slots = self._line_slots(self.dlines, self.line_of_draft, False)
+        # A line the cook left unpaired takes no place: it must not shift where the others sit.
+        draft_slots = self._line_slots(self.dlines, self.line_of_draft, False, self.fixed_lines)
         count_b: dict[tuple, int] = {}
         count_d: dict[tuple, int] = {}
         for g, a, _ in base_slots.values():

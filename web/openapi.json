@@ -13358,6 +13358,18 @@
             "type": "array",
             "title": "Operations",
             "description": "The patch, applied in order: each operation targets a line, step or tag of the base by its id. Lines and steps an operation adds carry a new lowercase uuid the client mints. A step body's portion may be sent as typed text ({\"text\": \"½ cup\"}): it is read against the line as the operations before it leave it, and stored as {kind, value, unit}"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At",
+            "description": "The proposal's `draft_updated_at`: a draft edited since is a 409 (#290)"
           }
         },
         "additionalProperties": false,
@@ -13465,6 +13477,18 @@
             ],
             "title": "Base Updated At",
             "description": "With `operations`: the proposal's `base.import_updated_at`; a base draft changed since is a 409"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At",
+            "description": "The proposal's `draft_updated_at`: this draft edited since is a 409 (#290)"
           }
         },
         "additionalProperties": false,
@@ -16659,6 +16683,11 @@
           "base": {
             "$ref": "#/components/schemas/ProposalBaseOut"
           },
+          "draft_updated_at": {
+            "type": "string",
+            "title": "Draft Updated At",
+            "description": "This import's draft as compared: a save with these operations sends it back as `updated_at`"
+          },
           "base_lines": {
             "items": {
               "$ref": "#/components/schemas/BaseLineOut"
@@ -16792,6 +16821,7 @@
         "type": "object",
         "required": [
           "base",
+          "draft_updated_at",
           "base_lines",
           "base_steps",
           "draft_holds",
@@ -17439,6 +17469,18 @@
             ],
             "title": "Operations",
             "description": "The patch, as proposed against the base import (its stand-in ids); default: the proposal made now, refused if it has problems"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At",
+            "description": "Its proposal's `draft_updated_at`: a draft edited since is a 409"
           }
         },
         "additionalProperties": false,

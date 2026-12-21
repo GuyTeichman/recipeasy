@@ -528,6 +528,8 @@ function ImportReview({
         <div inert={busy || photoBusy}>
           {variations.length > 0 ? (
             <SaveWithVariations
+              // A draft saved again may have moved its lines: the cook's pairings start afresh.
+              key={job.updated_at}
               job={job}
               variations={variations}
               unsaved={unsaved}
@@ -537,6 +539,7 @@ function ImportReview({
             />
           ) : (
             <SaveAsVariant
+              key={job.updated_at}
               job={job}
               unsaved={unsaved}
               names={names}
