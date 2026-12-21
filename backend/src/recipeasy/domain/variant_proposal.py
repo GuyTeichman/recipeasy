@@ -136,7 +136,7 @@ class DraftReading:
 
 
 Change = Literal['same', 'rescale', 'replace', 'swap', 'add', 'remove', 'kept']
-LineBasis = Literal['ingredient', 'ingredient_other_group', 'place', 'category', 'place_and_category', 'name']
+LineBasis = Literal['ingredient', 'ingredient_other_group', 'place', 'category', 'place_and_category', 'name', 'cook']
 
 
 @dataclass(frozen=True)
@@ -154,7 +154,7 @@ class LinePairing:
     basis: LineBasis | None = None
 
 
-StepBasis = Literal['text', 'similar_text', 'place']
+StepBasis = Literal['text', 'similar_text', 'place', 'cook']
 
 
 @dataclass(frozen=True)
@@ -414,15 +414,22 @@ def propose(
     category_of: Callable[[str], str | None] = lambda ingredient_id: None,
     tags: Mapping[str, Tag] | None = None,
     new_id: Callable[[], str],
+    line_pairs: Mapping[int, str | None] | None = None,
+    step_pairs: Mapping[int, str | None] | None = None,
 ) -> Proposal:
     """The patch that turns `base` into the draft, with how each line and step was paired and what is left out.
 
     `whole`: the draft is the whole variant (what it lacks is removed); False for a draft of the changes only (what
     it lacks is kept). `category_of` gives an ingredient's top category id (None for none). `tags` are the library's
     tags by id, to add the draft's by name. `new_id` mints the id of each line and step the patch adds.
+
+    `line_pairs` and `step_pairs` are the cook's own pairings, by the draft's line or step index: the base line or
+    step it is (certain, basis 'cook'), or None for none (an added one). They come first; the rest pair as above.
+    An index the reading left out, or an id the base does not have, is the caller's to refuse: it is ignored here.
     """
     problems = list(draft.problems)
     builder = _Builder(base, draft, whole, category_of, new_id)
+    builder.fix_pairs(line_pairs or {}, step_pairs or {})
     builder.pair_lines()
     builder.hold_unread_lines()  # before swaps: a held line is never swapped for another
     builder.pair_swaps()
@@ -498,6 +505,8 @@ class _Builder:
         self.line_of_base: dict[int, int] = {}
         self.line_basis: dict[int, tuple[bool, str]] = {}  # by draft line
         self.held: set[int] = set()  # base lines kept because a line of their name could not be read
+        self.fixed_lines: set[int] = set()  # draft lines the cook paired (or left unpaired): never paired again
+        self.fixed_steps: set[int] = set()
         self.step_of_draft: dict[int, int] = {}
         self.step_of_base: dict[int, int] = {}
         self.step_basis: dict[int, tuple[bool, str]] = {}
@@ -509,6 +518,30 @@ class _Builder:
         self.rescaled: dict[str, float] = {}  # base line id -> the factor the patch rescales it by
         self.removed_steps: set[str] = set()
         self.operations: list[Operation] = []
+
+    def fix_pairs(self, line_pairs: Mapping[int, str | None], step_pairs: Mapping[int, str | None]) -> None:
+        """Pair as the cook said, before anything is worked out: by draft index, to a base id or to none."""
+        line_of = {draft_index: d for d, draft_index in enumerate(self.draft.line_index)}
+        base_line = {line.id: b for b, line in enumerate(self.blines)}
+        for draft_index, base_id in line_pairs.items():
+            d = line_of.get(draft_index)
+            b = base_line.get(base_id) if base_id is not None else None
+            if d is None or (base_id is not None and b is None):
+                continue
+            self.fixed_lines.add(d)
+            if b is not None and b not in self.line_of_base:
+                self._pair_line(d, b, True, 'cook')
+        step_of = {draft_index: d for d, draft_index in enumerate(self.draft.step_index)}
+        base_step = {step.id: b for b, step in enumerate(self.bsteps)}
+        for draft_index, base_id in step_pairs.items():
+            d = step_of.get(draft_index)
+            b = base_step.get(base_id) if base_id is not None else None
+            if d is None or (base_id is not None and b is None):
+                continue
+            self.fixed_steps.add(d)
+            if b is not None and b not in self.step_of_base:
+                self.step_of_draft[d], self.step_of_base[b] = b, d
+                self.step_basis[d] = (True, 'cook')
 
     # -- lines --
 
@@ -524,6 +557,8 @@ class _Builder:
     def pair_lines(self) -> None:
         """Pair by ingredient in its group (certain), then across groups or with no group given (a guess)."""
         for d, line in enumerate(self.dlines):
+            if d in self.fixed_lines:
+                continue
             for b, base_line in enumerate(self.blines):
                 if (
                     b not in self.line_of_base
@@ -532,7 +567,7 @@ class _Builder:
                 ):
                     self._pair_line(d, b, True, 'ingredient')
                     break
-        free_d = [d for d in range(len(self.dlines)) if d not in self.line_of_draft]
+        free_d = [d for d in range(len(self.dlines)) if d not in self.line_of_draft and d not in self.fixed_lines]
         for d in free_d:
             key = _source_key(self.dlines[d])
             bases = [b for b, bl in enumerate(self.blines) if b not in self.line_of_base and _source_key(bl) == key]
@@ -588,7 +623,7 @@ class _Builder:
             return int(place) + int(category), basis
 
         free_b = [b for b in range(len(self.blines)) if b not in self.line_of_base and b not in self.held]
-        free_d = [d for d in range(len(self.dlines)) if d not in self.line_of_draft]
+        free_d = [d for d in range(len(self.dlines)) if d not in self.line_of_draft and d not in self.fixed_lines]
         scores = {(b, d): score(b, d) for b in free_b for d in free_d}
         for (b, d), (value, basis) in scores.items():
             if value == 0:
@@ -708,6 +743,8 @@ class _Builder:
         bfold = [fold(step.text) for step in self.bsteps]
         dfold = [fold(step.text) for step in self.dsteps]
         for d in range(len(self.dsteps)):
+            if d in self.fixed_steps or d in self.step_of_draft:
+                continue
             same = [b for b in range(len(self.bsteps)) if b not in self.step_of_base and bfold[b] == dfold[d]]
             if same:
                 b = d if d in same else same[0]
@@ -716,7 +753,7 @@ class _Builder:
         base_slots = self._step_slots(len(self.bsteps), self.step_of_base, True)
         draft_slots = self._step_slots(len(self.dsteps), self.step_of_draft, False)
         free_b = [b for b in range(len(self.bsteps)) if b not in self.step_of_base]
-        free_d = [d for d in range(len(self.dsteps)) if d not in self.step_of_draft]
+        free_d = [d for d in range(len(self.dsteps)) if d not in self.step_of_draft and d not in self.fixed_steps]
         scores: dict[tuple[int, int], tuple[float, str]] = {}
         for b in free_b:
             for d in free_d:

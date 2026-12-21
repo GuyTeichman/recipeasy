@@ -507,6 +507,9 @@ class ImportSummaryOut(BaseModel):
     title: str | None = Field(description="The draft's title, else the file name, else the site's host name")
     created_at: str
     duplicates: int = Field(description='How many other imports, saved ones too, have the same original or final URL')
+    variant_of_import: str | None = Field(
+        description="The import holding this draft's base, for a variant found beside its base (#290)"
+    )
 
 
 # ---- requests ----
@@ -716,6 +719,7 @@ def list_imports(conn: Connection) -> list[ImportSummaryOut]:
             title=job.title,
             created_at=job.created_at,
             duplicates=job.duplicates,
+            variant_of_import=job.variant_of_import,
         )
         for job in imports_repo.list_jobs(conn)
     ]

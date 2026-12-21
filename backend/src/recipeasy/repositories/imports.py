@@ -90,6 +90,7 @@ class JobSummary:
     title: str | None
     created_at: str
     duplicates: int  # other jobs with the same original bytes or the same final URL, saved ones too
+    variant_of_import: str | None = None  # the job holding its base, for a variant read beside it
 
 
 def create_job(
@@ -191,15 +192,24 @@ def list_jobs(conn: sqlite3.Connection) -> list[JobSummary]:
     rows = conn.execute(
         'SELECT id, source_kind, original_name, source_url, final_url, created_at, '
         "CASE WHEN draft_version = ? THEN json_extract(draft, '$.title') END AS draft_title, "
+        "CASE WHEN draft_version = ? THEN json_extract(draft, '$.variant_of_import') END AS variant_of_import, "
         # The same test as get_job's list of duplicates, counted per job (sha256 is indexed).
         '(SELECT count(*) FROM import_job AS other WHERE other.id != job.id '
         'AND other.original_path != job.original_path AND (other.sha256 = job.sha256 '
         'OR (job.final_url IS NOT NULL AND other.final_url = job.final_url))) AS duplicates '
         "FROM import_job AS job WHERE status = 'review' ORDER BY created_at DESC, rowid DESC",
-        (DRAFT_VERSION,),
+        (DRAFT_VERSION, DRAFT_VERSION),
     ).fetchall()
     return [
-        JobSummary(row['id'], row['source_kind'], _title(row), row['created_at'], row['duplicates']) for row in rows
+        JobSummary(
+            row['id'],
+            row['source_kind'],
+            _title(row),
+            row['created_at'],
+            row['duplicates'],
+            row['variant_of_import'] if isinstance(row['variant_of_import'], str) else None,
+        )
+        for row in rows
     ]
 
 
