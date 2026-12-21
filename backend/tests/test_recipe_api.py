@@ -909,6 +909,15 @@ def test_edited_dual_unit_text_saves_its_bracketed_amount_or_is_refused(client, 
     assert refused.json()['detail'][0]['loc'] == ['body', 'lines', 0, 'quantity_text']
 
 
+def test_a_stored_line_sent_back_with_its_quantity_saves_as_before(client, ghee):
+    # A line stored with its number (by the API, or before this check) is never read from its text again:
+    # sent back as read, "1/2 cup" with 0.5 in g saves unchanged, as it always did.
+    created = post_recipe(client, lines=[line(ghee['id'], 0.5, 'g', quantity_text='1/2 cup')])
+    saved = client.put(f'/api/recipes/{created["id"]}', json=replace_body(created))
+    assert saved.status_code == 200, saved.text
+    assert (saved.json()['lines'][0]['quantity'], saved.json()['lines'][0]['quantity_text']) == (0.5, '1/2 cup')
+
+
 @pytest.mark.parametrize('text', ['1' * 400, '1' * 400 + '/2'])
 def test_text_that_would_overflow_a_float_is_422_never_a_500(client, ghee, text):
     # Past the 200-character cap these never reach the reader; under it no float overflows (the
