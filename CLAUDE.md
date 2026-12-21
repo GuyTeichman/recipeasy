@@ -82,8 +82,8 @@ TDD catches a mismatch between test and code, not a misunderstanding they share.
 - Assert on every field an operation is documented to change, not only the one the test is named
   after.
 - Test the golden path end to end, not only each piece. Pieces that are each right can still be
-  wrong together: an imported amount that a correct parser read was saved wrong once a correct form
-  sent edited text to a correct endpoint, and no test joined the three. For every flow a change
+  wrong together: an imported amount the parser read correctly could still be saved wrong once the
+  review form sent edited text to the save path, and no test joined the three. For every flow a change
   touches, have one integration test (`backend/tests/integration/`: the real app and a real SQLite
   database, state built through the API) or a browser end-to-end test (Playwright, against the real
   backend and the built web app) that goes from the user's first step to reading the result back:
