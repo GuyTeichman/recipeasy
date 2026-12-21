@@ -7260,7 +7260,7 @@
             "type": "array",
             "maxItems": 100,
             "title": "Suggested Inputs",
-            "description": "Lines the text seems to use, for the cook to confirm; none is an input until confirmed"
+            "description": "Lines or earlier steps it seems to use, for the cook to confirm; none is an input until confirmed"
           },
           "checked": {
             "items": {
@@ -7323,9 +7323,18 @@
             },
             "type": "array",
             "maxItems": 5,
-            "minItems": 1,
             "title": "Lines",
             "description": "Indexes into the draft's `lines`; two or more when the text could mean any one of them"
+          },
+          "steps": {
+            "items": {
+              "type": "integer",
+              "minimum": 0.0
+            },
+            "type": "array",
+            "maxItems": 5,
+            "title": "Steps",
+            "description": "Indexes of earlier steps in the draft's `steps` whose output it uses (#230)"
           },
           "mention": {
             "type": "string",
@@ -7350,7 +7359,7 @@
               }
             ],
             "title": "Portion",
-            "description": "A fraction of the line the text says it uses (\"half the butter\"); null: the whole"
+            "description": "A fraction of the input the text says it uses (\"half the butter\"); null: the whole"
           },
           "confidence": {
             "type": "string",
@@ -7367,11 +7376,10 @@
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "lines",
           "mention"
         ],
         "title": "DraftSuggestedInput",
-        "description": "A line a step's text seems to use (#46): one line, or two or more to choose between, by index in `lines`."
+        "description": "An input a step seems to use, for the cook to confirm: a line its text names (#46), one or two or more to\nchoose between, by index in `lines`; or an earlier step a model read it as using (#230), by index in `steps`.\nExactly one of the two lists is filled."
       },
       "DraftTag": {
         "properties": {

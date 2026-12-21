@@ -205,18 +205,25 @@ _NOT_STORED = {'lines': {'__all__': {'amount_in_brackets'}}}
 
 
 class DraftSuggestedInput(BaseModel):
-    """A line a step's text seems to use (#46): one line, or two or more to choose between, by index in `lines`."""
+    """An input a step seems to use, for the cook to confirm: a line its text names (#46), one or two or more to
+    choose between, by index in `lines`; or an earlier step a model read it as using (#230), by index in `steps`.
+    Exactly one of the two lists is filled."""
 
     model_config = ConfigDict(extra='forbid')
 
     lines: list[Annotated[int, Field(ge=0)]] = Field(
-        min_length=1,
+        default_factory=list,
         max_length=draft_schema.MAX_CHOICES,
         description="Indexes into the draft's `lines`; two or more when the text could mean any one of them",
     )
+    steps: list[Annotated[int, Field(ge=0)]] = Field(
+        default_factory=list,
+        max_length=draft_schema.MAX_CHOICES,
+        description="Indexes of earlier steps in the draft's `steps` whose output it uses (#230)",
+    )
     mention: str = Field(max_length=draft_schema.MAX_NAME, description='The words of the step that named it')
     portion: Literal['½', '⅓', '⅔', '¼', '¾'] | None = Field(
-        default=None, description='A fraction of the line the text says it uses ("half the butter"); null: the whole'
+        default=None, description='A fraction of the input the text says it uses ("half the butter"); null: the whole'
     )
     confidence: Level = Field(default='high', description='`low` for a choice between lines')
 
@@ -244,7 +251,7 @@ class DraftStep(BaseModel):
     suggested_inputs: list[DraftSuggestedInput] = Field(
         default_factory=list,
         max_length=draft_schema.MAX_SUGGESTIONS,
-        description='Lines the text seems to use, for the cook to confirm; none is an input until confirmed',
+        description='Lines or earlier steps it seems to use, for the cook to confirm; none is an input until confirmed',
     )
     checked: list[StepPart] = Field(
         default_factory=list,

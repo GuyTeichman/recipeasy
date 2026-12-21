@@ -1232,7 +1232,7 @@ describe('suggested step inputs', () => {
     await screen.findByLabelText('Title');
 
     // Nothing is an input yet: each suggestion waits under its step.
-    const first = within(step(1)).getByRole('list', { name: 'Suggested ingredients for step 1' });
+    const first = within(step(1)).getByRole('list', { name: 'Suggested inputs for step 1' });
     expect(within(step(1)).getByRole('checkbox', { name: '200 g Plain flour' })).not.toBeChecked();
     const use = within(first).getByRole('button', {
       name: 'Use ½ of 200 g Plain flour (named loosely, as “flour”) in step 1',
@@ -1244,7 +1244,7 @@ describe('suggested step inputs', () => {
     expect(within(step(1)).queryByRole('list', { name: /^Suggested/ })).toBeNull();
 
     // A name two lines answer to: the cook picks which.
-    const second = within(step(2)).getByRole('list', { name: 'Suggested ingredients for step 2' });
+    const second = within(step(2)).getByRole('list', { name: 'Suggested inputs for step 2' });
     expect(second).toHaveTextContent('“sugar”: which one?');
     fireEvent.click(
       within(second).getByRole('button', { name: 'Use 30 g Caster sugar for “sugar” in step 2' }),
@@ -1281,9 +1281,9 @@ describe('suggested step inputs', () => {
     const { router } = renderApp('/imports/j1');
     await screen.findByLabelText('Title');
 
-    expect(screen.getAllByRole('list', { name: /^Suggested ingredients/ })).toHaveLength(3);
+    expect(screen.getAllByRole('list', { name: /^Suggested inputs/ })).toHaveLength(3);
     fireEvent.click(screen.getByRole('button', { name: 'Skip all suggestions' }));
-    expect(screen.queryAllByRole('list', { name: /^Suggested ingredients/ })).toHaveLength(0);
+    expect(screen.queryAllByRole('list', { name: /^Suggested inputs/ })).toHaveLength(0);
     const skipped = await screen.findByText(/^Suggestions skipped/);
     await waitFor(() => expect(skipped).toHaveFocus());
     expect(skipped).toHaveAttribute('role', 'status');
@@ -1294,6 +1294,72 @@ describe('suggested step inputs', () => {
     for (const sent of (save.body as { steps: { input_lines: number[] }[] }).steps) {
       expect(sent.input_lines).toEqual([]);
     }
+  });
+
+  it('uses an earlier step a model suggested only once the cook confirms it (#230)', async () => {
+    const roll = {
+      title: 'Test sponge roll',
+      lines: [],
+      steps: [
+        { text: 'Whisk the eggs and sugar.' },
+        { text: 'Whip the cream.' },
+        {
+          text: 'Fold the flour into the egg mixture.',
+          suggested_inputs: [
+            { steps: [0], mention: 'the egg mixture', confidence: 'medium' as const },
+          ],
+        },
+        {
+          text: 'Spread with half the whipped cream.',
+          suggested_inputs: [
+            {
+              steps: [1],
+              mention: 'half the whipped cream',
+              portion: '½' as const,
+              confidence: 'medium' as const,
+            },
+          ],
+        },
+      ],
+    };
+    const calls = fakeApi(
+      reviewRoutes(
+        { 'POST /api/imports/j1/save': () => [201, savedRecipe()] },
+        job({ draft: roll }),
+      ),
+    );
+    const { router } = renderApp('/imports/j1');
+    await screen.findByLabelText('Title');
+
+    // Offered under the step, never ticked by itself.
+    const third = within(step(3)).getByRole('list', { name: 'Suggested inputs for step 3' });
+    expect(within(step(3)).getByRole('checkbox', { name: /^Step 1/ })).not.toBeChecked();
+    const use = within(third).getByRole('button', {
+      name: 'Use step 1 (named loosely, as “the egg mixture”) in step 3',
+    });
+    expect(use).toHaveTextContent('+ step 1 (as “the egg mixture”)');
+    fireEvent.click(use);
+    expect(within(step(3)).getByRole('checkbox', { name: /^Step 1/ })).toBeChecked();
+    expect(within(step(3)).queryByRole('list', { name: /^Suggested/ })).toBeNull();
+
+    // With the fraction the model read: half of step 2.
+    fireEvent.click(
+      within(step(4)).getByRole('button', {
+        name: 'Use ½ of step 2 (named loosely, as “half the whipped cream”) in step 4',
+      }),
+    );
+    expect(within(step(4)).getByRole('checkbox', { name: /^Step 2/ })).toBeChecked();
+    expect(within(step(4)).getByLabelText('How much of step 2')).toHaveValue('½');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/recipes/r-new'));
+    const save = calls.find((c) => c.path === '/api/imports/j1/save')!;
+    expect((save.body as { steps: object[] }).steps).toEqual([
+      expect.objectContaining({ input_steps: [], portions: [] }),
+      expect.objectContaining({ input_steps: [], portions: [] }),
+      expect.objectContaining({ input_steps: [0], portions: [] }),
+      expect.objectContaining({ input_steps: [1], portions: [{ step: 1, text: '½' }] }),
+    ]);
   });
 });
 
