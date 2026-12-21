@@ -17,6 +17,7 @@ import logging
 import math
 import sqlite3
 import threading
+import time
 import traceback
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -303,6 +304,11 @@ def extract_job(
             raise
 
 
+# How long cutting the dish photos of one reading may go on (each PDF worker run has its own limit, a page needs
+# two): past it, the boxes left give no suggestion and the reading is stored all the same.
+PHOTO_BUDGET_S = 120.0
+
+
 def _suggested_photos(document: ModelDocument, read: ReadReply, data_dir: Path, job_id: str) -> list[str | None] | None:
     """The dish photo cut for each draft (#220), stored, by draft; None for a text document, whose suggestion (a
     page's own photo, offered at capture) a reading leaves alone. A box that gives none is logged with why (#246)."""
@@ -310,11 +316,15 @@ def _suggested_photos(document: ModelDocument, read: ReadReply, data_dir: Path, 
         return None
     stored: list[str | None] = []
     reads = photo_suggestion.PdfReads()  # each page and image read by the worker once
+    started, stopped = time.monotonic(), False
     try:
         for index in range(len(read.drafts)):
             box = read.photos[index] if index < len(read.photos) else None
             path = None
-            if box is not None:
+            if box is not None and not stopped and time.monotonic() - started >= PHOTO_BUDGET_S:
+                stopped = True  # each worker run has its own time limit; this bounds them all, before the store
+                log.info('import %s: no more dish photos cut: past the %.0f s budget', job_id, PHOTO_BUDGET_S)
+            if box is not None and not stopped:
                 try:
                     if document.kind == 'image':
                         prepared = photo_suggestion.from_photo(document.data, box)
@@ -500,7 +510,8 @@ def _read_part(
         read.outcome, reply.input_tokens, reply.output_tokens, len(read.drafts),
     )  # fmt: skip
     for recipe, why in read.refused_photos:  # fixed words and checked numbers only: never the reply's text
-        log.info('import %s: recipe %d: the dish photo box is refused: %s', job_id, recipe, why)
+        where = '' if part.first is None else f' pages {part.first}-{part.last}'
+        log.info('import %s%s: recipe %d: the dish photo box is refused: %s', job_id, where, recipe, why)
     return read
 
 

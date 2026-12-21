@@ -88,7 +88,9 @@ def _read(value: Any) -> PhotoBox | str | None:
         return f'its edges are not whole pixels inside its {width} x {height} frame'
     least = MIN_SHARE * min(width, height)
     if right - left < least or bottom - top < least:  # inside out, empty, or too small to be the dish
-        return f'it is {right - left} x {bottom - top} pixels of an {width} x {height} frame: too small to be the dish'
+        return (
+            f'it is {right - left} x {bottom - top} pixels in a frame of {width} x {height}: too small to be the dish'
+        )
     return PhotoBox(page, width, height, left, top, right, bottom)
 
 

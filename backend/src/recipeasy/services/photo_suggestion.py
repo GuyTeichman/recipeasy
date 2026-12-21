@@ -10,12 +10,15 @@ a photo the app wrote. It is only ever offered: the cook accepts it (it becomes 
   it. Where each image lies, and the pixels of the one chosen, are read from the file in the isolated, time-limited
   PDF worker, never rendered. The image on top that holds most of the box is cut, only where the box lies on it; a box
   over no image, or over one drawn turned, gives no suggestion.
-
-When a box was given but no photo is cut, `NoSuggestion` says why in a line for the log (never the image, never the
-reply's text): the cook sees nothing, but a re-read that offers nothing can be diagnosed.
 - **A page's own photo (a URL import):** the `image_url` its schema.org data or og:image names, fetched when the page
   is captured, through the same fetcher and its rules (public addresses only, each redirect checked again, bytes and
   time limited). A fetch that fails gives no suggestion and a quiet note; it never holds up the import.
+
+When a box was given but no photo is cut, `NoSuggestion` says why in a line for the log (never the image, never the
+reply's text): the cook sees nothing, but a re-read that offers nothing can be diagnosed.
+
+Known limit: the image on top is taken, so a decorative overlay drawn over a photo (a gradient as its own image)
+would be cut instead of the photo beneath.
 """
 
 import io

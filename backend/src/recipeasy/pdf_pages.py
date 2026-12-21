@@ -361,8 +361,13 @@ def _image_bytes(xobject) -> bytes:  # noqa: ANN001
     the pixel limit; whatever pypdf raises for a filter or colour space it cannot decode."""
     import io  # noqa: PLC0415
 
-    if xobject.get('/ImageMask') or xobject.get('/Decode') is not None:
-        raise ValueError('not a plain picture')
+    mask = xobject.get('/ImageMask')
+    # Compared, not taken as a truth value: pypdf's BooleanObject(False) is truthy.
+    if mask is not None and mask.get_object() == True:  # noqa: E712
+        raise ValueError('a stencil, not a picture')
+    decode = xobject.get('/Decode')
+    if decode is not None and not _identity_decode(decode.get_object()):
+        raise ValueError('values remapped')
     if not _plain_colours(xobject.get('/ColorSpace')):
         raise ValueError('a colour space read only by guessing')
     if int(xobject['/Width']) * int(xobject['/Height']) > MAX_IMAGE_PIXELS:
@@ -383,6 +388,14 @@ def _image_bytes(xobject) -> bytes:  # noqa: ANN001
 
 
 _DEVICE_SPACES = frozenset({'/DeviceGray', '/DeviceRGB', '/DeviceCMYK'})
+_CALIBRATED_SPACES = frozenset({'/CalGray', '/CalRGB'})  # read as grey and RGB: as scanners often write them
+
+
+def _identity_decode(decode) -> bool:  # noqa: ANN001
+    """Whether a /Decode array leaves the values as stored: 0 1 for each component."""
+    if not isinstance(decode, list) or not decode or len(decode) % 2:
+        return False
+    return all(float(decode[i]) == 0 and float(decode[i + 1]) == 1 for i in range(0, len(decode), 2))
 
 
 def _plain_colours(space) -> bool:  # noqa: ANN001
@@ -393,7 +406,7 @@ def _plain_colours(space) -> bool:  # noqa: ANN001
     space = space.get_object()
     if isinstance(space, list) and space:
         kind = space[0].get_object()
-        if kind == '/ICCBased':
+        if kind == '/ICCBased' or kind in _CALIBRATED_SPACES:
             return True
         if kind == '/Indexed' and len(space) == 4:
             base = space[1].get_object()

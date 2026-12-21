@@ -9,6 +9,7 @@ from PIL import Image
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import (
     ArrayObject,
+    BooleanObject,
     DecodedStreamObject,
     DictionaryObject,
     FloatObject,
@@ -567,8 +568,17 @@ def odd_image_pdf(**entries: PdfObject) -> bytes:
     return out.getvalue()
 
 
-def test_a_plain_grey_image_is_decoded(tmp_path):
-    assert image_size(pdf_pages.image_data(odd_image_pdf(), 1, 0, tmp_path)) == (4, 4)
+@pytest.mark.parametrize(
+    'entries',
+    [
+        {},
+        {'/ImageMask': BooleanObject(False)},  # written out on every image by some generators: not a stencil
+        {'/Decode': ArrayObject([NumberObject(0), NumberObject(1)])},  # the identity: values as stored
+        {'/ColorSpace': ArrayObject([NameObject('/CalGray'), DictionaryObject()])},  # calibrated, as scanners write
+    ],
+)
+def test_a_plain_grey_image_is_decoded(tmp_path, entries):
+    assert image_size(pdf_pages.image_data(odd_image_pdf(**entries), 1, 0, tmp_path)) == (4, 4)
 
 
 @pytest.mark.parametrize(
@@ -576,7 +586,7 @@ def test_a_plain_grey_image_is_decoded(tmp_path):
     [
         {'/Filter': NameObject('/JBIG2Decode')},  # a filter pypdf cannot decode
         {'/ColorSpace': NameObject('/Invented')},  # a colour space it does not know
-        {'/ImageMask': NumberObject(1)},  # a stencil, not a picture
+        {'/ImageMask': BooleanObject(True)},  # a stencil, not a picture
         {'/Decode': ArrayObject([NumberObject(1), NumberObject(0)])},  # inverted: read as stored it would be wrong
         {'/Width': NumberObject(10_000), '/Height': NumberObject(10_000)},  # past the pixel limit
     ],

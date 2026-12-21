@@ -612,3 +612,20 @@ def test_a_box_in_a_frame_of_another_shape_is_logged_with_why(client, extractor,
         read(client, job['id'])
 
     assert 'no dish photo cut: the 150 x 200 frame is not the shape of the 400 x 300 image' in caplog.text
+
+
+def test_cutting_stops_past_its_time_budget_and_keeps_the_reading(client, extractor, data_dir, monkeypatch, caplog):
+    # A crafted PDF can make each worker run slow; past the budget no more boxes are cut, the reading is stored.
+    from recipeasy.services import model_extraction
+
+    monkeypatch.setattr(model_extraction, 'PHOTO_BUDGET_S', 0.0)
+    extractor.replies = [ok(reply_with(PAGE_BOX))]
+    job = upload(client, photo_pdf(), 'card.pdf', 'application/pdf')
+
+    with caplog.at_level('INFO', logger='recipeasy.services.model_extraction'):
+        out = read(client, job['id'])
+
+    assert out['suggested_photo_url'] is None
+    assert out['draft']['title'] == CARD['title']
+    assert stored_photos(data_dir) == []
+    assert f'import {job["id"]}: no more dish photos cut: past the 0 s budget' in caplog.text
