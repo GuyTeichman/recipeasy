@@ -770,6 +770,8 @@ export function progressDraft(
     image_url: imported?.image_url ?? null,
     variant_of_import: imported?.variant_of_import ?? null,
     variant_changes: imported?.variant_changes ?? [],
+    // Still only offered (#270): kept as the import read them, whichever the cook added.
+    alias_suggestions: imported?.alias_suggestions ?? [],
     measured_weight_g: body.measured_weight_g ?? null,
     confidence: imported?.confidence ?? {},
     checked: checkedParts(imported?.checked, TOP_PARTS, '', initial, current, checked),

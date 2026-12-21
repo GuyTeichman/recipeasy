@@ -586,6 +586,11 @@ class _Draft:
         d = self.draft
         title = _first_text(self.get('name'), self.index) or _first_text(self.get('headline'), self.index)
         d['title'] = self._fit('title', title, draft_schema.MAX_NAME)
+        # Other names the page gives it (#270), each as plain text: only ever suggested to the cook. A number is no
+        # name ("alternateName": 4), so only text, or an object holding it, is read.
+        entries = [_deref(entry, self.index) for entry in _entries(self.get('alternateName'))]
+        names = [_clean(_plain(entry)) for entry in entries if isinstance(entry, str | dict)]
+        d['alias_suggestions'] = draft_schema.suggested_aliases(names, d['title'])
         description = _first_text(self.get('description'), self.index, single_line=False)
         d['description'] = self._fit('description', description, draft_schema.MAX_TEXT)
         self._yield()

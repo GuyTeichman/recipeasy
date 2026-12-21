@@ -1,17 +1,20 @@
 import { type KeyboardEvent, useState } from 'react';
 import { type AliasDraft, aliasProblem, MAX_ALIASES } from './draft';
-import type { TakenNames } from './names';
+import { recipeNameKey, type TakenNames } from './names';
 
 /**
  * "Also known as" (#268): the recipe's other names as chips, each removable, and a box to add one.
  * A name that cannot be added (blank, the title, listed already, another recipe's) is refused
  * inline, saying why; the server checks again on save, and its refusal shows on the chip.
+ * `suggestions` (#270) are names the import read: each a chip the cook taps to add, never added on
+ * its own; one that could not be added says why instead.
  */
 export function AliasField({
   aliases,
   title,
   taken,
   errors,
+  suggestions = [],
   onAdd,
   onRemove,
 }: {
@@ -20,6 +23,8 @@ export function AliasField({
   taken?: TakenNames;
   /** Errors by path: "aliases" on the list, "aliases.<key>" on one name. */
   errors: Readonly<Record<string, string>>;
+  /** Other names the import read in the source, to offer (#270). */
+  suggestions?: readonly string[];
   onAdd: (name: string) => void;
   onRemove: (key: string) => void;
 }) {
@@ -47,6 +52,14 @@ export function AliasField({
     add();
   };
   const listError = errors.aliases;
+  const names = aliases.map((alias) => alias.name);
+  const listed = new Set(names.map(recipeNameKey));
+  // One already listed is no longer offered; any other says whether it can be added, and why not.
+  const offered = full
+    ? []
+    : suggestions
+        .filter((name) => !listed.has(recipeNameKey(name)))
+        .map((name) => ({ name, problem: aliasProblem(name, title, names, taken) }));
 
   return (
     <div className="field alias-field">
@@ -103,6 +116,23 @@ export function AliasField({
             Add name
           </button>
         </div>
+      )}
+      {offered.length > 0 && (
+        <ul className="chips alias-suggestions" aria-label="Suggested by the import">
+          {offered.map(({ name, problem: why }) => (
+            <li key={name} className={why ? 'refused' : undefined}>
+              {why ? (
+                <span className="field-hint">
+                  {name}: {why}
+                </span>
+              ) : (
+                <button type="button" aria-label={`Add ${name}`} onClick={() => onAdd(name)}>
+                  + {name}
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
       )}
       {problem !== null && (
         <span id="f-aliases-new-error" className="field-error">

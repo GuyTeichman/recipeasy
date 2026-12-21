@@ -113,6 +113,8 @@ def review_body(draft, lines, **changes):
             {'quantity': extra['quantity'], 'unit': extra['unit'], 'note': extra['note'], 'tin': extra['tin']}
             for extra in draft['extra_yields']
         ],
+        # The draft's alias suggestions are only offered (#270): none is saved until the cook adds it.
+        'aliases': [],
         'work_time_s': draft['work_time_s'],
         'total_time_s': draft['total_time_s'],
         'complexity': draft['complexity'],

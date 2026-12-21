@@ -345,6 +345,14 @@ class Draft(BaseModel):
         max_length=MAX_ALIASES,
         description='Other names the cook gave it in the review (#268); none in a draft stored before them',
     )
+    alias_suggestions: list[Annotated[str, Field(max_length=MAX_ALIAS_LENGTH)]] = Field(
+        default_factory=list,
+        max_length=MAX_ALIASES,
+        description=(
+            'Other names the source gives the recipe (#270), only ever suggested: the cook adds each to `aliases` '
+            'or none; none in a draft stored before them'
+        ),
+    )
     lines: list[DraftLine] = Field(default_factory=list, max_length=draft_schema.MAX_LINES)
     steps: list[DraftStep] = Field(default_factory=list, max_length=draft_schema.MAX_STEPS)
     confidence: dict[RecipePart, Level] = Field(default_factory=dict, description='A field with no entry is high')

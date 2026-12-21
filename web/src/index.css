@@ -235,6 +235,17 @@ h1 {
   outline: 2px solid #8a1c12;
 }
 
+/* Other names an import read (#270): tap to add; one that cannot be added is plain text saying why. */
+.alias-field .alias-suggestions li {
+  background: none;
+  padding: 0;
+}
+
+.alias-field .alias-suggestions button {
+  border-style: dashed;
+  border-radius: 999px;
+}
+
 /* "Also known as: …" under a recipe's title, and under a card's or result's. */
 .also-known {
   margin: 0.25rem 0 0.75rem;
