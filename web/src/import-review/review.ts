@@ -16,6 +16,7 @@ import type {
   OfferedRecipeOut,
 } from '../api/generated/recipeasy.schemas';
 import {
+  emptyAlias,
   emptyDraft,
   parseNumber,
   toRequest,
@@ -278,6 +279,8 @@ export function reviewFromImport(
       yieldUnit: text(imported.yield_unit),
       yieldLabel: text(imported.yield_label),
       extraYields,
+      // Other names the cook added before saving progress (#268); a draft from before them has none.
+      aliases: (imported.aliases ?? []).map((name) => emptyAlias(name)),
       workTime: minutes(imported.work_time_s),
       totalTime: minutes(imported.total_time_s),
       complexity: number(imported.complexity),
@@ -771,6 +774,7 @@ export function progressDraft(
     confidence: imported?.confidence ?? {},
     checked: checkedParts(imported?.checked, TOP_PARTS, '', initial, current, checked),
     tags: body.tags.map((tag) => ({ name: tag.name, kind: tag.kind })),
+    aliases: body.aliases ?? [],
     // As the cook left them; an amount not yet a number (a range to set) is kept empty, never guessed.
     extra_yields: (current.extraYields ?? []).map((extra): DraftExtraYield => {
       const source = review.extraYieldSources[extra.key];

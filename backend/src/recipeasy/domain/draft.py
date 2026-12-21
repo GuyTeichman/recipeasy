@@ -25,7 +25,7 @@ from typing import Any, get_args
 
 from recipeasy.domain.catalogue import ItemSize, RegionKey
 from recipeasy.domain.ingredient_parser import MAX_LINE_LENGTH, Confidence, ParseStatus
-from recipeasy.domain.recipe import MAX_EXTRA_YIELDS
+from recipeasy.domain.recipe import MAX_ALIAS_LENGTH, MAX_ALIASES, MAX_EXTRA_YIELDS
 
 DRAFT_VERSION = 1
 MAX_LINES = 500
@@ -407,6 +407,9 @@ _DRAFT = _object(
         'tags': _Field(_list(_TAG, MAX_TAGS), list, nullable=False),
         # Absent from a draft stored before #259: it reads as none.
         'extra_yields': _Field(_list(_EXTRA_YIELD, MAX_EXTRA_YIELDS), list, nullable=False),
+        # Other names the cook gave it in the review (#268), kept with their progress; checked against the library
+        # only when the recipe is saved. Absent from a draft stored before them: it reads as none.
+        'aliases': _Field(_list(_text(MAX_ALIAS_LENGTH), MAX_ALIASES), list, nullable=False),
         'lines': _Field(_list(_LINE, MAX_LINES), list, nullable=False),
         'steps': _Field(_list(_STEP, MAX_STEPS), list, nullable=False),
         'confidence': _Field(_confidence(RECIPE_PARTS), dict, nullable=False),

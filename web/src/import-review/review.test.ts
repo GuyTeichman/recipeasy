@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Draft } from '../api/generated/recipeasy.schemas';
 import {
+  emptyAlias,
   type RecipeDraft,
   moveItem,
   removeLine,
@@ -1193,5 +1194,27 @@ describe('extra yields in the review (#259)', () => {
   it('reads a draft stored before extra yields as having none', () => {
     const { extra_yields: _, ...old } = buttercream();
     expect(reviewFromImport(old as Draft, NAMES).draft.extraYields).toEqual([]);
+  });
+});
+
+describe('other names in the review (#268)', () => {
+  it('saves progress with the names the cook added, and reads them back', () => {
+    const { draft: initial, review } = reviewFromImport(scones(), NAMES);
+    expect(initial.aliases).toEqual([]);
+    const current: RecipeDraft = {
+      ...initial,
+      aliases: [emptyAlias('  Fruit scones '), emptyAlias('Tea scones')],
+    };
+    const result = progressDraft(review, initial, current, new Set(), review.suggestions);
+    if (!('draft' in result)) throw new Error(result.problem);
+    expect(result.draft.aliases).toEqual(['Fruit scones', 'Tea scones']);
+
+    const back = reviewFromImport(result.draft, NAMES).draft;
+    expect(back.aliases!.map((alias) => alias.name)).toEqual(['Fruit scones', 'Tea scones']);
+  });
+
+  it('reads a draft stored before other names as having none', () => {
+    const { aliases: _, ...old } = scones();
+    expect(reviewFromImport(old as Draft, NAMES).draft.aliases).toEqual([]);
   });
 });

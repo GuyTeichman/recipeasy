@@ -159,7 +159,15 @@ def update_recipe(
             recipe = replace(recipe, extra_yields=_extra_yields(conn, [recipe.id]).get(recipe.id, ()))
         if keep_aliases:
             recipe = replace(recipe, aliases=aliases_of(conn, [recipe.id]).get(recipe.id, ()))
-        _check(conn, recipe, minted_ids)
+        try:
+            _check(conn, recipe, minted_ids)
+        except InvalidFieldError as exc:
+            if keep_aliases and exc.loc[:1] == ('aliases',):
+                # The client sent no aliases, so it cannot show a problem on one: a kept alias can only clash with
+                # the new title, so the title is where it is said.
+                message = f'{recipe.title!r} is already another name of this recipe: remove it there first'
+                raise InvalidFieldError(('title',), message) from exc
+            raise
         _check_yield_still_serves_users(conn, recipe)
         assignments = ', '.join(f'{column} = ?' for column in _WRITABLE)
         conn.execute(f'UPDATE recipe SET {assignments}, {_STAMP} WHERE id = ?', (*_recipe_values(recipe), recipe.id))

@@ -627,3 +627,20 @@ def test_an_alias_that_collides_in_an_export_is_refused_naming_it_and_nothing_is
         assert response.status_code == 422, response.text
         assert f'recipes.{index}.aliases.0' in response.text
         assert ok(client.get('/api/recipes')) == []
+
+
+def test_an_alias_written_with_spaces_around_it_imports_without_them(tmp_path):
+    # A hand-edited export: the spaces are dropped, as the API drops them, and the name is kept.
+    with TestClient(create_app(data_dir=tmp_path / 'source')) as client:
+        cake = ok(client.post('/api/recipes', json={'title': 'Vegan chocolate cake'}), 201)
+        data = client.get('/api/export').content
+
+    def edit(doc):
+        doc['recipes'][0]['aliases'] = ['  Wacky cake  ']
+
+    with TestClient(create_app(data_dir=tmp_path / 'target')) as client:
+        response = client.post(
+            '/api/export/import', files={'file': ('export.zip', rewritten(data, edit), 'application/zip')}
+        )
+        assert response.status_code == 201, response.text
+        assert ok(client.get(f'/api/recipes/{cake["id"]}'))['aliases'] == ['Wacky cake']

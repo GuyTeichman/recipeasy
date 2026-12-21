@@ -185,3 +185,23 @@ def test_a_renamed_alias_is_searched_by_its_new_name_only(client, cake):
     client.put(f'/api/recipes/{cake["id"]}', json=put_body(cake, aliases=['Crazy cake']))
     assert search(client, 'wacky') == []
     assert [hit['matched_alias'] for hit in search(client, 'crazy')] == ['Crazy cake']
+
+
+def test_a_title_renamed_to_a_kept_alias_is_refused_at_the_title(client, cake):
+    # A PUT that leaves aliases out (a client from before them) keeps "Wacky cake": a title of the same name is
+    # refused where that client can show it, on the title, never on a field it does not have.
+    response = client.put(f'/api/recipes/{cake["id"]}', json=put_body(cake, title='Wacky Cake'))
+    loc, msg = refused_at(response)
+    assert loc == ['body', 'title']
+    assert msg == "'Wacky Cake' is already another name of this recipe: remove it there first"
+    # Sent with the aliases, the same clash is the alias's, as before.
+    response = client.put(f'/api/recipes/{cake["id"]}', json=put_body(cake, title='Wacky Cake', aliases=['Wacky cake']))
+    assert refused_at(response)[0] == ['body', 'aliases', 0]
+
+
+def test_an_alias_is_stored_without_the_spaces_around_it(client):
+    recipe = post(client, {'title': 'Plain sponge', 'aliases': ['  Victoria sponge  ', '\tSandwich cake\n']})
+    assert recipe['aliases'] == ['Victoria sponge', 'Sandwich cake']
+    # The 200-character cap counts the name, not the spaces around it.
+    padded = '  ' + 'v' * 200 + '  '
+    assert post(client, {'title': 'Long sponge', 'aliases': [padded]})['aliases'] == ['v' * 200]

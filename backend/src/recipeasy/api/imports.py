@@ -40,7 +40,7 @@ from recipeasy.domain.errors import InvalidFieldError, NotFoundError
 from recipeasy.domain.extractor import DocumentRefusedError, ExtractionFailedError
 from recipeasy.domain.html_text import page_text
 from recipeasy.domain.ranges import QuantityTextError, quantity_from_text
-from recipeasy.domain.recipe import MAX_EXTRA_YIELDS
+from recipeasy.domain.recipe import MAX_ALIAS_LENGTH, MAX_ALIASES, MAX_EXTRA_YIELDS
 from recipeasy.repositories import imports as imports_repo
 from recipeasy.repositories.imports import ImportJob
 from recipeasy.services import import_capture, model_budget, model_extraction
@@ -339,6 +339,11 @@ class Draft(BaseModel):
         default_factory=list,
         max_length=MAX_EXTRA_YIELDS,
         description='The same batch in other terms, as read (#259); none in a draft stored before them',
+    )
+    aliases: list[Annotated[str, Field(max_length=MAX_ALIAS_LENGTH)]] = Field(
+        default_factory=list,
+        max_length=MAX_ALIASES,
+        description='Other names the cook gave it in the review (#268); none in a draft stored before them',
     )
     lines: list[DraftLine] = Field(default_factory=list, max_length=draft_schema.MAX_LINES)
     steps: list[DraftStep] = Field(default_factory=list, max_length=draft_schema.MAX_STEPS)

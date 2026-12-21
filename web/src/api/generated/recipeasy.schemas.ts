@@ -1024,6 +1024,12 @@ export interface Draft {
    * @maxItems 5
    */
   extra_yields?: DraftExtraYield[];
+  /**
+   * Other names the cook gave it in the review (#268); none in a draft stored before them
+   * @maxItems 10
+   * @items.maxLength 200
+   */
+  aliases?: string[];
   /** @maxItems 500 */
   lines?: DraftLine[];
   /** @maxItems 200 */

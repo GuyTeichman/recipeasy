@@ -884,6 +884,7 @@ def test_a_page_with_recipe_data_gets_its_draft(app, client):
         'region_clues': ['grams', '°C'],
         'tags': [],
         'extra_yields': [],
+        'aliases': [],
         'lines': [
             # Matched against the seeded catalogue (#43): "flour" alone is never guessed, only offered.
             no_line_part
@@ -1160,3 +1161,14 @@ def test_a_draft_line_says_when_its_quantity_is_the_bracketed_amount_and_that_is
     put_draft(client, job['id'], job['draft'])
     [row] = rows(data_dir, 'SELECT draft FROM import_job WHERE id = ?', (job['id'],))
     assert 'amount_in_brackets' not in row['draft']  # worked out when served, never stored
+
+
+def test_saving_progress_keeps_the_other_names_the_cook_added(client):
+    # The review's "Also known as" (#268): kept with the progress, so leaving and coming back loses none.
+    job = import_text(client)
+    put_draft(client, job['id'], {'title': 'Vegan chocolate cake', 'aliases': ['Wacky cake', 'Depression cake']})
+    draft = client.get(f'/api/imports/{job["id"]}').json()['draft']
+    assert draft['aliases'] == ['Wacky cake', 'Depression cake']
+    # Held to a recipe's caps; whether another recipe has the name is checked when the recipe is saved.
+    too_many = {'aliases': [f'Cake {n}' for n in range(11)]}
+    assert client.put(f'/api/imports/{job["id"]}/draft', json=too_many).status_code == 422

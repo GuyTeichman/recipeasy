@@ -31,6 +31,7 @@ def test_an_empty_document_is_the_empty_draft_with_every_field():
         'region_clues': [],
         'tags': [],
         'extra_yields': [],
+        'aliases': [],
         'lines': [],
         'steps': [],
         'confidence': {},

@@ -8,7 +8,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, File, Form, HTTPException, Query, Response, UploadFile
 from fastapi.responses import FileResponse
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from recipeasy import db, imports, photos
 from recipeasy.api.auth import Owner, Reader
@@ -121,7 +121,8 @@ ALIASES = (
     "and accents folded, no two recipes share one, and none is another recipe's title: a collision is a 422 on the "
     "alias (or, on a title that is another recipe's alias, on the title)"
 )
-Alias = Annotated[str, Field(max_length=MAX_ALIAS_LENGTH)]
+# Stored without the spaces around it, which the cap does not count (the form trims them too).
+Alias = Annotated[str, StringConstraints(strip_whitespace=True, max_length=MAX_ALIAS_LENGTH)]
 
 
 class ExtraYieldIn(BaseModel):
