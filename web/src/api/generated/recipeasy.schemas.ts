@@ -676,6 +676,25 @@ export const DraftRegion = {
   eu: 'eu',
 } as const;
 
+export type DraftCheckedItem = (typeof DraftCheckedItem)[keyof typeof DraftCheckedItem];
+
+export const DraftCheckedItem = {
+  title: 'title',
+  description: 'description',
+  yield_quantity: 'yield_quantity',
+  yield_unit: 'yield_unit',
+  yield_label: 'yield_label',
+  servings_low: 'servings_low',
+  servings_high: 'servings_high',
+  work_time_s: 'work_time_s',
+  total_time_s: 'total_time_s',
+  complexity: 'complexity',
+  tin_size: 'tin_size',
+  source: 'source',
+  notes: 'notes',
+  region: 'region',
+} as const;
+
 export type DraftTagKind = (typeof DraftTagKind)[keyof typeof DraftTagKind];
 
 export const DraftTagKind = {
@@ -739,6 +758,18 @@ export interface DraftRecipeOffer {
   import_id?: string | null;
 }
 
+export type DraftLineCheckedItem = (typeof DraftLineCheckedItem)[keyof typeof DraftLineCheckedItem];
+
+export const DraftLineCheckedItem = {
+  quantity: 'quantity',
+  unit: 'unit',
+  item_size: 'item_size',
+  name: 'name',
+  prep_note: 'prep_note',
+  optional: 'optional',
+  ingredient: 'ingredient',
+} as const;
+
 /**
  * An ingredient line of a draft: the line as written, and what was read from it (any part may be unset).
  */
@@ -781,8 +812,10 @@ export interface DraftLine {
       'high' | 'medium' | 'low'
     >
   >;
-  /** What `quantity_text` reads as on its own, with no unit: its number or a range's high end ('1/2 tsp (3g)' reads 0.5 where the import kept the bracketed 3 g); null when it reads none. Worked out when the draft is served, so a form can tell an amount taken from elsewhere in the text; ignored when sent */
-  quantity_text_reads?: number | null;
+  /** Whether `quantity` is the text's lone bracketed amount in `unit`, not its leading number ('1/2 tsp (3g)' kept as 3 g): a form can show the precise measure in its place. Worked out when the draft is served, never stored; ignored when sent */
+  amount_in_brackets?: boolean;
+  /** Parts the cook confirmed in the review (#220): no longer unsure; `confidence` is kept as read */
+  checked?: DraftLineCheckedItem[];
 }
 
 export type DraftStepTemperatureUnit =
@@ -841,6 +874,25 @@ export interface DraftSuggestedInput {
   confidence?: DraftSuggestedInputConfidence;
 }
 
+export type DraftStepCheckedItem = (typeof DraftStepCheckedItem)[keyof typeof DraftStepCheckedItem];
+
+export const DraftStepCheckedItem = {
+  text: 'text',
+  duration_s: 'duration_s',
+  temperature: 'temperature',
+  temperature_unit: 'temperature_unit',
+} as const;
+
+/**
+ * How much of one of a draft step's inputs it uses, as typed (#220): a line or another step, by index.
+ */
+export interface DraftPortion {
+  line?: number | null;
+  step?: number | null;
+  /** @maxLength 200 */
+  text: string;
+}
+
 /**
  * A step of a draft.
  */
@@ -859,6 +911,25 @@ export interface DraftStep {
    * @maxItems 100
    */
   suggested_inputs?: DraftSuggestedInput[];
+  /** Parts the cook confirmed in the review (#220): no longer unsure; `confidence` is kept as read */
+  checked?: DraftStepCheckedItem[];
+  /**
+   * What the cook made the step use (#220): indexes into the draft's `lines`
+   * @maxItems 500
+   * @items.minimum 0
+   */
+  input_lines?: number[];
+  /**
+   * Indexes of other steps in `steps`
+   * @maxItems 200
+   * @items.minimum 0
+   */
+  input_steps?: number[];
+  /**
+   * How much of an input it uses, as typed; checked when the recipe is saved
+   * @maxItems 700
+   */
+  portions?: DraftPortion[];
 }
 
 /**
@@ -926,6 +997,10 @@ export interface Draft {
       'high' | 'medium' | 'low'
     >
   >;
+  /** Parts the cook confirmed in the review (#220): no longer unsure; `confidence` is kept as read */
+  checked?: DraftCheckedItem[];
+  /** What the whole recipe weighs, if the cook weighed it */
+  measured_weight_g?: number | null;
 }
 
 export type DuplicateOutStatus = (typeof DuplicateOutStatus)[keyof typeof DuplicateOutStatus];
@@ -1764,6 +1839,8 @@ export interface QuantityReadingOut {
   quantity: number | null;
   /** Why the text would be refused (422 on quantity_text); null if it would not */
   problem: string | null;
+  /** When the text is refused for naming another unit than the line's ('200 g' with no unit): that unit, by its canonical name, for a form to offer as the line's; null otherwise */
+  text_unit?: string | null;
 }
 
 /**

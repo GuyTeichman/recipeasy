@@ -392,20 +392,28 @@ _MAX_UNIT_WORDS = 3
 _SYSTEM_PREFIXES = ('us_', 'uk_', 'il_')
 
 
-def text_unit_problem(quantity_text: str | None, unit: str | None) -> str | None:
-    """Why text read for its number names a unit other than the line's ("1/2 cup" on a line in g); None if it doesn't.
+class UnitMismatch(NamedTuple):
+    """Text naming a unit the line is not in: why, and the unit the text names (to offer as the line's)."""
 
-    `quantity_from_text` reads only the number, so "1/2 cup" on a line in g would store 0.5 g. A lone
-    bracketed amount in the line's unit stands in for the quantity ("1/2 tsp (3g)" in g is 3 g), so such
-    text has no problem. The unit word is the one right after the leading number (or a range's low end), in
-    the unit table; the line's US, UK or Israeli twin is the cook's word for it ("1 cup" of a UK cup), and
-    two counts never disagree ("2 whole" eggs). A line with no unit, a free-text unit or a multiple has
-    nothing to compare with.
+    message: str
+    unit: Unit
+
+
+def text_unit_problem(quantity_text: str | None, unit: str | None) -> UnitMismatch | None:
+    """Text read for its number that names a unit other than the line's ("1/2 cup" on a line in g); None if none.
+
+    `quantity_from_text` reads only the number, so "1/2 cup" on a line in g would store 0.5 g, and "200 g" on a
+    line with no unit 200 pieces. A lone bracketed amount in the line's unit stands in for the quantity ("1/2 tsp
+    (3g)" in g is 3 g), so such text has no problem. The unit word is the one right after the leading number (or
+    a range's low end), in the unit table; the line's US, UK or Israeli twin is the cook's word for it ("1 cup"
+    of a UK cup), and counts never disagree ("2 whole" eggs, "3 cloves" with no unit). A line in a free-text unit
+    ("cans") or a multiple has nothing to compare with.
     """
-    if quantity_text is None or not quantity_text.strip() or unit is None or not unit.strip():
+    if quantity_text is None or not quantity_text.strip():
         return None
+    bare = unit is None or not unit.strip()
     try:
-        line_unit = get_unit(unit)
+        line_unit = get_unit('piece' if bare else unit)
     except UnitError:
         return None
     if _stand_in_amount(quantity_text, unit) is not None:
@@ -416,10 +424,9 @@ def text_unit_problem(quantity_text: str | None, unit: str | None) -> str | None
     for typed in (lead.low_unit, _unit_word(quantity_text[lead.end :])):
         named = _table_unit(typed)
         if named is not None and not _same_measure(named, line_unit):
-            return (
-                f"{quantity_text!r} is in {typed}, but the line's unit is {unit}: "
-                f'set the unit to {typed}, or type the amount in {unit}'
-            )
+            the_line = 'the line has no unit' if bare else f"the line's unit is {unit}"
+            fix = f'set the unit to {typed}' + ('' if bare else f', or type the amount in {unit}')
+            return UnitMismatch(f'{quantity_text!r} is in {typed}, but {the_line}: {fix}', named)
     return None
 
 

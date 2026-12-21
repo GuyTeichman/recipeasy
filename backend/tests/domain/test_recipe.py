@@ -249,3 +249,14 @@ def test_quantity_given_by_text_refuses_text_in_another_unit(text):
 def test_quantity_given_by_text_can_leave_the_unit_unchecked():
     # An export or stored patch read back is read exactly as before: its number, whatever unit the text names.
     assert quantity_given_by_text('1/2 cup', 'g', sub_recipe=False, loc=(), check_unit=False) == 0.5
+
+
+def test_quantity_given_by_text_refuses_a_unit_on_an_ingredient_line_with_none():
+    # "200 g" with no unit would store 200 (pieces), the g silently lost (#228). Count words are counts.
+    with pytest.raises(InvalidFieldError) as error:
+        quantity_given_by_text('200 g', None, sub_recipe=False, loc=('lines', 0))
+    assert str(error.value) == "'200 g' is in g, but the line has no unit: set the unit to g"
+    assert quantity_given_by_text('2 eggs', None, sub_recipe=False, loc=()) == 2
+    assert quantity_given_by_text('1 can', None, sub_recipe=False, loc=()) == 1
+    # A sub-recipe line with no unit is a multiple; its own rule refuses "400 g" there, with its own words.
+    assert quantity_given_by_text('400 g', None, sub_recipe=True, loc=()) == 400

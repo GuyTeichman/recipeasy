@@ -3,9 +3,20 @@
  * the review shows beside it (how sure each field is, each line as written and its match), which
  * marks still apply as the cook edits, and what saving refuses. Nothing here fetches.
  */
-import type { Draft, DraftLine, OfferedRecipeOut } from '../api/generated/recipeasy.schemas';
+import type {
+  Draft,
+  DraftCheckedItem,
+  DraftLine,
+  DraftLineCheckedItem,
+  DraftStep,
+  DraftStepCheckedItem,
+  DraftSuggestedInputPortion,
+  OfferedRecipeOut,
+} from '../api/generated/recipeasy.schemas';
 import {
   emptyDraft,
+  parseNumber,
+  toRequest,
   type FieldErrors,
   type LineDraft,
   type LineItem,
@@ -87,6 +98,13 @@ export interface Review {
   regionClues: string[];
   /** By the step's form key: only steps with any. None is an input until the cook confirms it. */
   suggestions: Record<string, StepSuggestion[]>;
+  /**
+   * The import's own draft, and each line and step of it by form key: what the form does not show
+   * (each line as written, its candidates, how sure the import was), kept for saving progress.
+   */
+  imported: Draft | null;
+  lineSources: Record<string, DraftLine>;
+  stepSources: Record<string, DraftStep>;
 }
 
 /** A draft's recipe fields as the form names them (the form's error paths). */
@@ -146,22 +164,40 @@ export function reviewFromImport(
   imported: Draft | null | undefined,
   ingredientNames: ReadonlyMap<string, string>,
   offered: readonly OfferedRecipeOut[] = [],
+  recipeTitles: ReadonlyMap<string, string> = new Map(),
 ): { draft: RecipeDraft; review: Review } {
-  const review: Review = { marks: {}, lines: {}, regionClues: [], suggestions: {} };
+  const review: Review = {
+    marks: {},
+    lines: {},
+    regionClues: [],
+    suggestions: {},
+    imported: imported ?? null,
+    lineSources: {},
+    stepSources: {},
+  };
   if (!imported) return { draft: emptyDraft(), review };
   const titles = new Map(offered.map((o) => [offerKey(o.recipe_id, o.import_id), o.title]));
 
-  for (const path of RECIPE_PATHS) mark(review.marks, path, below(imported.confidence?.[path]));
+  // A part the cook checked in an earlier visit (#220) is theirs: it carries no mark.
+  const topChecked = new Set<string>(imported.checked ?? []);
+  for (const path of RECIPE_PATHS) {
+    if (!topChecked.has(path)) mark(review.marks, path, below(imported.confidence?.[path]));
+  }
   review.regionClues = imported.region ? [...(imported.region_clues ?? [])] : [];
 
   const lines = (imported.lines ?? []).map((line) =>
-    importLine(line, ingredientNames, titles, review),
+    importLine(line, ingredientNames, titles, recipeTitles, review),
   );
-  const steps = (imported.steps ?? []).map((step): StepDraft => {
-    const key = newKey();
+  const stepKeys = (imported.steps ?? []).map(() => newKey());
+  const steps = (imported.steps ?? []).map((step, index): StepDraft => {
+    const key = stepKeys[index] ?? newKey();
+    review.stepSources[key] = step;
+    const stepChecked = new Set<string>(step.checked ?? []);
     for (const [part, level] of Object.entries(step.confidence ?? {})) {
       const field = STEP_PATHS[part];
-      if (field) mark(review.marks, `steps.${key}.${field}`, below(level));
+      if (field && !stepChecked.has(part)) {
+        mark(review.marks, `steps.${key}.${field}`, below(level));
+      }
     }
     const suggestions = (step.suggested_inputs ?? []).flatMap((suggested): StepSuggestion[] => {
       // By index into the draft's lines: one the draft does not have names nothing.
@@ -185,9 +221,20 @@ export function reviewFromImport(
       duration: minutes(step.duration_s),
       temperature: number(step.temperature),
       temperatureUnit: step.temperature_unit ?? 'C',
-      inputLineKeys: [],
-      inputStepKeys: [],
-      portions: {},
+      // What the cook made it use in an earlier visit (#220), by index into this draft's lists.
+      inputLineKeys: (step.input_lines ?? []).flatMap((i) => lines[i]?.key ?? []),
+      inputStepKeys: (step.input_steps ?? []).flatMap((i) => stepKeys[i] ?? []),
+      portions: Object.fromEntries(
+        (step.portions ?? []).flatMap((portion) => {
+          const inputKey =
+            portion.line !== null && portion.line !== undefined
+              ? lines[portion.line]?.key
+              : portion.step !== null && portion.step !== undefined
+                ? stepKeys[portion.step]
+                : undefined;
+          return inputKey === undefined ? [] : [[inputKey, portion.text]];
+        }),
+      ),
     };
   });
 
@@ -205,6 +252,7 @@ export function reviewFromImport(
       tinSize: text(imported.tin_size),
       servingsLow: number(imported.servings_low),
       servingsHigh: number(imported.servings_high),
+      measuredWeight: number(imported.measured_weight_g),
       source: text(imported.source),
       notes: text(imported.notes),
       region: imported.region ?? null,
@@ -224,65 +272,75 @@ function importLine(
   line: DraftLine,
   ingredientNames: ReadonlyMap<string, string>,
   offerTitles: ReadonlyMap<string, string>,
+  recipeTitles: ReadonlyMap<string, string>,
   review: Review,
 ): LineDraft {
   const key = newKey();
   const path = `lines.${key}`;
+  review.lineSources[key] = line;
   const unparsed = line.status === 'unparsed';
   const matchedName = line.ingredient_id ? ingredientNames.get(line.ingredient_id) : undefined;
   const matchedId = matchedName === undefined ? null : (line.ingredient_id ?? null);
+  // A sub-recipe only the cook can have picked: an import offers recipes, never links one.
   const item: LineItem | null =
     matchedId !== null && matchedName !== undefined
       ? { kind: 'ingredient', id: matchedId, name: matchedName }
-      : null;
+      : line.sub_recipe_id
+        ? {
+            kind: 'recipe',
+            id: line.sub_recipe_id,
+            name: recipeTitles.get(line.sub_recipe_id) ?? 'Recipe',
+          }
+        : null;
+  const checked = new Set<string>(line.checked ?? []);
+  const itemChecked = checked.has('ingredient');
 
   if (unparsed) {
     // Nothing was read: the amount and the ingredient are each the cook's to fill in (or, for an
     // amount the line truly has none of, to mark checked), so neither is saved on the import's word.
-    mark(review.marks, `${path}.quantity_text`, 'low');
-    mark(review.marks, `${path}.item`, 'low');
+    if (!checked.has('quantity')) mark(review.marks, `${path}.quantity_text`, 'low');
+    if (!itemChecked) mark(review.marks, `${path}.item`, 'low');
   } else {
     for (const [part, level] of Object.entries(line.confidence ?? {})) {
       const field = LINE_PATHS[part];
-      if (field) mark(review.marks, `${path}.${field}`, below(level));
+      if (field && !checked.has(part)) mark(review.marks, `${path}.${field}`, below(level));
     }
     // A line with nothing picked, whatever the import said: a match since deleted, or none.
-    if (item === null) mark(review.marks, `${path}.item`, 'low');
+    if (item === null && !itemChecked) mark(review.marks, `${path}.item`, 'low');
   }
 
-  // Text that alone reads another number than the import's ("1/2 tsp (3g)" is ½, the import kept
-  // the 3 g in brackets): the precise measure becomes the amount, the text a note beside it.
+  // The import kept the text's bracketed amount in the line's unit, not its leading number ("1/2
+  // tsp (3g)" as 3 g): the precise measure becomes the amount, the text a note beside it.
   const precise =
-    line.quantity_text &&
-    line.quantity !== null &&
-    line.quantity !== undefined &&
-    line.quantity_text_reads !== null &&
-    line.quantity_text_reads !== undefined &&
-    !sameNumber(line.quantity_text_reads, line.quantity)
+    line.amount_in_brackets && line.quantity !== null && line.quantity !== undefined
       ? line.quantity
       : null;
 
-  review.lines[key] = {
-    text: line.text,
-    unparsed,
-    nameUnsure: below(line.confidence?.name) !== null,
-    name: line.name ?? null,
-    matchedId,
-    candidates: (line.candidates ?? []).flatMap((candidate) => {
-      const name = ingredientNames.get(candidate.ingredient_id);
-      return name === undefined
-        ? []
-        : [{ id: candidate.ingredient_id, name, score: candidate.score }];
-    }),
-    newIngredientName: line.new_ingredient_name ?? null,
-    originalAmount: precise === null ? null : text(line.quantity_text),
-    recipeOffers: (line.recipe_offers ?? []).flatMap((offer): RecipeOffer[] => {
-      const title = offerTitles.get(offerKey(offer.recipe_id, offer.import_id));
-      if (title === undefined) return [];
-      if (offer.recipe_id) return [{ kind: 'recipe', id: offer.recipe_id, title }];
-      return offer.import_id ? [{ kind: 'import', id: offer.import_id, title }] : [];
-    }),
-  };
+  // A line the cook added in an earlier visit has nothing as written, so nothing is shown beside it.
+  if (line.text !== '')
+    review.lines[key] = {
+      text: line.text,
+      unparsed,
+      nameUnsure: below(line.confidence?.name) !== null,
+      name: line.name ?? null,
+      // An ingredient the cook picked or confirmed in an earlier visit (#220) is theirs, never "matched
+      // by the import": the review says they picked it, and offers its name as an alias as for a pick.
+      matchedId: itemChecked ? null : matchedId,
+      candidates: (line.candidates ?? []).flatMap((candidate) => {
+        const name = ingredientNames.get(candidate.ingredient_id);
+        return name === undefined
+          ? []
+          : [{ id: candidate.ingredient_id, name, score: candidate.score }];
+      }),
+      newIngredientName: line.new_ingredient_name ?? null,
+      originalAmount: precise === null ? null : text(line.quantity_text),
+      recipeOffers: (line.recipe_offers ?? []).flatMap((offer): RecipeOffer[] => {
+        const title = offerTitles.get(offerKey(offer.recipe_id, offer.import_id));
+        if (title === undefined) return [];
+        if (offer.recipe_id) return [{ kind: 'recipe', id: offer.recipe_id, title }];
+        return offer.import_id ? [{ kind: 'import', id: offer.import_id, title }] : [];
+      }),
+    };
 
   // Written in full, so the text reads back as exactly the number it is sent with.
   const quantityText = precise === null ? text(line.quantity_text) : String(precise);
@@ -302,10 +360,6 @@ function importLine(
     prepNote: text(line.prep_note),
   };
 }
-
-// Equal within the server's tolerance for typed text against a quantity (domain/ranges.py).
-const sameNumber = (a: number, b: number) =>
-  Math.abs(a - b) <= 1e-6 * Math.max(Math.abs(a), Math.abs(b));
 
 /**
  * A step's inputs and portions once `lineKey` is confirmed as one of its inputs, as ticking the line
@@ -497,4 +551,212 @@ export function markLabel(path: string, draft: RecipeDraft): string {
     return field === undefined ? item : `the ${FIELD_NAMES[field] ?? field} of ${item}`;
   }
   return FIELD_NAMES[path] ?? path;
+}
+
+/** Each form field a mark can be on, and the draft parts it stands for (#220). */
+const TOP_PARTS: Record<string, DraftCheckedItem[]> = Object.fromEntries(
+  RECIPE_PATHS.map((path) => [path, [path]]),
+);
+const LINE_PARTS: Record<string, DraftLineCheckedItem[]> = {
+  quantity_text: ['quantity'],
+  unit: ['unit'],
+  item_size: ['item_size'],
+  item: ['name', 'ingredient'],
+  prep_note: ['prep_note'],
+  optional: ['optional'],
+};
+const STEP_PARTS: Record<string, DraftStepCheckedItem[]> = {
+  text: ['text'],
+  duration_s: ['duration_s'],
+  temperature: ['temperature', 'temperature_unit'],
+};
+const ALL_LINE_PARTS = Object.values(LINE_PARTS).flat();
+const ALL_STEP_PARTS = Object.values(STEP_PARTS).flat();
+
+/** A form field's value to compare: `valueAt`'s, and a line's "optional", which no mark is on. */
+function fieldValue(draft: RecipeDraft, path: string): string | undefined {
+  const [section, key, field] = path.split('.');
+  if (section === 'lines' && field === 'optional') {
+    const line = draft.lines.find((l) => l.key === key);
+    return line === undefined ? undefined : JSON.stringify(line.optional);
+  }
+  return valueAt(draft, path);
+}
+
+/**
+ * The parts the cook has confirmed: those checked in an earlier visit, those marked checked now, and
+ * those changed since the import's draft was loaded. Each is the cook's word; none raises the
+ * import's confidence, which the saved draft keeps as the import read it. In the schema's order.
+ */
+function checkedParts<T extends string>(
+  previous: readonly T[] | undefined,
+  fields: Record<string, T[]>,
+  prefix: string,
+  initial: RecipeDraft,
+  current: RecipeDraft,
+  checked: ReadonlySet<string>,
+): T[] {
+  const parts = new Set<T>(previous ?? []);
+  for (const [field, named] of Object.entries(fields)) {
+    const path = `${prefix}${field}`;
+    if (checked.has(path) || fieldValue(current, path) !== fieldValue(initial, path)) {
+      for (const part of named) parts.add(part);
+    }
+  }
+  return Object.values(fields)
+    .flat()
+    .filter((part) => parts.has(part));
+}
+
+const NUMBER_NAMES: Record<string, string> = {
+  yield_quantity: 'the yield',
+  work_time_s: 'the work time',
+  total_time_s: 'the total time',
+  complexity: 'the complexity',
+  servings_low: 'the servings',
+  servings_high: 'the servings, high end',
+  measured_weight_g: 'the measured weight',
+};
+
+type Fits = (value: number | null | undefined) => boolean;
+const whole: Fits = (value) =>
+  value === null || value === undefined || (Number.isInteger(value) && value >= 0);
+const nonNegative: Fits = (value) =>
+  value === null || value === undefined || (Number.isFinite(value) && value >= 0);
+
+/**
+ * The import's draft as the review stands (#220), to store with "Save progress": the form's values,
+ * what the import read that the form does not show, the suggestions still open, and the parts the
+ * cook has confirmed. A number the draft cannot hold (not a number, below zero, or not whole where
+ * it must be) is named in `problem` instead, for the cook to fix or clear first.
+ */
+export function progressDraft(
+  review: Review,
+  initial: RecipeDraft,
+  current: RecipeDraft,
+  checked: ReadonlySet<string>,
+  suggestions: Readonly<Record<string, StepSuggestion[]>>,
+): { draft: Draft } | { problem: string } {
+  const body = toRequest(current);
+  const unreadable: string[] = [];
+  const numbers: [string, number | null | undefined, Fits][] = [
+    ['yield_quantity', body.yield_quantity, nonNegative],
+    ['work_time_s', body.work_time_s, whole],
+    ['total_time_s', body.total_time_s, whole],
+    ['complexity', body.complexity, whole],
+    ['servings_low', body.servings_low, whole],
+    ['servings_high', body.servings_high, whole],
+    ['measured_weight_g', body.measured_weight_g, nonNegative],
+  ];
+  for (const [field, value, fits] of numbers) {
+    if (!fits(value)) unreadable.push(NUMBER_NAMES[field] ?? field);
+  }
+  body.steps.forEach((step, index) => {
+    if (!whole(step.duration_s)) unreadable.push(`the time of step ${index + 1}`);
+    const temperature = parseNumber(current.steps[index]?.temperature ?? '');
+    if (temperature !== null && !Number.isFinite(temperature)) {
+      unreadable.push(`the temperature of step ${index + 1}`);
+    }
+  });
+  if (unreadable.length > 0) {
+    return {
+      problem: `To save progress, fix or clear ${unreadable.join(', ')}: ${
+        unreadable.length > 1 ? 'they are not numbers' : 'it is not a number'
+      } the draft can keep (never below zero, and whole for times, servings and complexity).`,
+    };
+  }
+
+  const imported = review.imported;
+  const lineIndex = new Map(current.lines.map((line, index) => [line.key, index]));
+  const draft: Draft = {
+    title: body.title === '' ? null : body.title,
+    description: body.description ?? null,
+    yield_quantity: body.yield_quantity ?? null,
+    yield_unit: body.yield_unit ?? null,
+    yield_label: body.yield_label ?? null,
+    servings_low: body.servings_low ?? null,
+    servings_high: body.servings_high ?? null,
+    work_time_s: body.work_time_s ?? null,
+    total_time_s: body.total_time_s ?? null,
+    complexity: body.complexity ?? null,
+    tin_size: body.tin_size ?? null,
+    source: body.source ?? null,
+    notes: body.notes ?? null,
+    region: current.region,
+    region_inferred: current.regionInferred,
+    region_clues: imported?.region_clues ?? [],
+    image_url: imported?.image_url ?? null,
+    variant_of_import: imported?.variant_of_import ?? null,
+    variant_changes: imported?.variant_changes ?? [],
+    measured_weight_g: body.measured_weight_g ?? null,
+    confidence: imported?.confidence ?? {},
+    checked: checkedParts(imported?.checked, TOP_PARTS, '', initial, current, checked),
+    tags: body.tags.map((tag) => ({ name: tag.name, kind: tag.kind })),
+    lines: current.lines.map((line, index): DraftLine => {
+      const sent = body.lines[index];
+      const source = review.lineSources[line.key];
+      return {
+        ...(source ?? { text: '', confidence: {} }),
+        name: source?.name ?? line.item?.name ?? null,
+        group_label: sent?.group_label ?? null,
+        quantity_text: sent?.quantity_text ?? null,
+        quantity: sent?.quantity ?? null,
+        unit: sent?.unit ?? null,
+        item_size: sent?.item_size ?? null,
+        ingredient_id: sent?.ingredient_id ?? null,
+        sub_recipe_id: sent?.sub_recipe_id ?? null,
+        optional: line.optional,
+        prep_note: sent?.prep_note ?? null,
+        // A line the cook added is theirs throughout.
+        checked:
+          source === undefined
+            ? ALL_LINE_PARTS
+            : checkedParts(
+                source.checked,
+                LINE_PARTS,
+                `lines.${line.key}.`,
+                initial,
+                current,
+                checked,
+              ),
+      };
+    }),
+    steps: current.steps.map((step, index): DraftStep => {
+      const sent = body.steps[index];
+      const source = review.stepSources[step.key];
+      return {
+        ...(source ?? { confidence: {} }),
+        text: sent?.text ?? '',
+        duration_s: sent?.duration_s ?? null,
+        temperature: sent?.temperature ?? null,
+        temperature_unit: sent?.temperature_unit ?? null,
+        input_lines: sent?.input_lines ?? [],
+        input_steps: sent?.input_steps ?? [],
+        portions: (sent?.portions ?? []).map((portion) => ({
+          line: portion.line ?? null,
+          step: portion.step ?? null,
+          text: portion.text,
+        })),
+        // The suggestions still open, by the lines' places now; one confirmed is an input above.
+        suggested_inputs: openSuggestions(suggestions, current, step.key).map((suggestion) => ({
+          lines: suggestion.lineKeys.flatMap((key) => lineIndex.get(key) ?? []),
+          mention: suggestion.mention,
+          portion: suggestion.portion as DraftSuggestedInputPortion,
+          confidence: suggestion.confidence,
+        })),
+        checked:
+          source === undefined
+            ? ALL_STEP_PARTS
+            : checkedParts(
+                source.checked,
+                STEP_PARTS,
+                `steps.${step.key}.`,
+                initial,
+                current,
+                checked,
+              ),
+      };
+    }),
+  };
+  return { draft };
 }

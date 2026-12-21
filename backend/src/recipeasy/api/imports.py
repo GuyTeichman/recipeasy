@@ -9,6 +9,7 @@ left by a crash in between.
 
 import dataclasses
 import logging
+import math
 import uuid
 from typing import Annotated, Literal
 
@@ -150,30 +151,43 @@ class DraftLine(BaseModel):
     optional: bool = False
     prep_note: _Text = None
     confidence: dict[LinePart, Level] = Field(default_factory=dict, description='A part with no entry is high')
-    quantity_text_reads: float | None = Field(
-        default=None,
-        description="What `quantity_text` reads as on its own, with no unit: its number or a range's high end ('1/2 "
-        "tsp (3g)' reads 0.5 where the import kept the bracketed 3 g); null when it reads none. Worked out when the "
-        'draft is served, so a form can tell an amount taken from elsewhere in the text; ignored when sent',
+    amount_in_brackets: bool = Field(
+        default=False,
+        description="Whether `quantity` is the text's lone bracketed amount in `unit`, not its leading number "
+        "('1/2 tsp (3g)' kept as 3 g): a form can show the precise measure in its place. Worked out when the draft "
+        'is served, never stored; ignored when sent',
+    )
+    checked: list[LinePart] = Field(
+        default_factory=list,
+        description='Parts the cook confirmed in the review (#220): no longer unsure; `confidence` is kept as read',
     )
 
 
-def _reads_alone(quantity_text: str | None) -> float | None:
-    """What the text reads as with no unit to take a bracketed amount in; None for none or one it can't decide."""
+def _amount_in_brackets(line: DraftLine) -> bool:
+    """Whether the line's quantity is its text's bracketed amount in its unit, where the leading number says other."""
+    if line.quantity is None or not line.quantity_text:
+        return False
     try:
-        return quantity_from_text(quantity_text)
+        in_unit = quantity_from_text(line.quantity_text, unit=line.unit)
+        alone = quantity_from_text(line.quantity_text)
     except QuantityTextError:
-        return None
+        return False
+    # Only text that gives the quantity in the line's unit backs it: a stale number beside edited text is no measure.
+    return (
+        in_unit is not None
+        and math.isclose(in_unit, line.quantity, rel_tol=1e-6)
+        and (alone is None or not math.isclose(alone, line.quantity, rel_tol=1e-6))
+    )
 
 
 def _served(draft: 'Draft') -> 'Draft':
-    """The stored draft as served: each line with what its amount text reads alone."""
-    lines = [line.model_copy(update={'quantity_text_reads': _reads_alone(line.quantity_text)}) for line in draft.lines]
+    """The stored draft as served: each line saying whether its quantity is its text's bracketed amount."""
+    lines = [line.model_copy(update={'amount_in_brackets': _amount_in_brackets(line)}) for line in draft.lines]
     return draft.model_copy(update={'lines': lines})
 
 
 # Served, never stored: a draft sent back is stored without it.
-_NOT_STORED = {'lines': {'__all__': {'quantity_text_reads'}}}
+_NOT_STORED = {'lines': {'__all__': {'amount_in_brackets'}}}
 
 
 class DraftSuggestedInput(BaseModel):
@@ -193,6 +207,16 @@ class DraftSuggestedInput(BaseModel):
     confidence: Level = Field(default='high', description='`low` for a choice between lines')
 
 
+class DraftPortion(BaseModel):
+    """How much of one of a draft step's inputs it uses, as typed (#220): a line or another step, by index."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    line: _Whole = None
+    step: _Whole = None
+    text: str = Field(max_length=draft_schema.MAX_NAME)
+
+
 class DraftStep(BaseModel):
     """A step of a draft."""
 
@@ -207,6 +231,23 @@ class DraftStep(BaseModel):
         default_factory=list,
         max_length=draft_schema.MAX_SUGGESTIONS,
         description='Lines the text seems to use, for the cook to confirm; none is an input until confirmed',
+    )
+    checked: list[StepPart] = Field(
+        default_factory=list,
+        description='Parts the cook confirmed in the review (#220): no longer unsure; `confidence` is kept as read',
+    )
+    input_lines: list[Annotated[int, Field(ge=0)]] = Field(
+        default_factory=list,
+        max_length=draft_schema.MAX_LINES,
+        description="What the cook made the step use (#220): indexes into the draft's `lines`",
+    )
+    input_steps: list[Annotated[int, Field(ge=0)]] = Field(
+        default_factory=list, max_length=draft_schema.MAX_STEPS, description='Indexes of other steps in `steps`'
+    )
+    portions: list[DraftPortion] = Field(
+        default_factory=list,
+        max_length=draft_schema.MAX_LINES + draft_schema.MAX_STEPS,
+        description='How much of an input it uses, as typed; checked when the recipe is saved',
     )
 
 
@@ -261,6 +302,11 @@ class Draft(BaseModel):
     lines: list[DraftLine] = Field(default_factory=list, max_length=draft_schema.MAX_LINES)
     steps: list[DraftStep] = Field(default_factory=list, max_length=draft_schema.MAX_STEPS)
     confidence: dict[RecipePart, Level] = Field(default_factory=dict, description='A field with no entry is high')
+    checked: list[RecipePart] = Field(
+        default_factory=list,
+        description='Parts the cook confirmed in the review (#220): no longer unsure; `confidence` is kept as read',
+    )
+    measured_weight_g: _Number = Field(default=None, description='What the whole recipe weighs, if the cook weighed it')
 
 
 # ---- responses ----

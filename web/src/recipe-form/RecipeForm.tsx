@@ -656,9 +656,10 @@ export function RecipeForm({
                     text={line.quantityText}
                     subRecipe={line.item?.kind === 'recipe'}
                     unit={line.unit}
-                    unitLabel={amountUnitLabel(line.unit)}
+                    labelFor={amountUnitLabel}
                     known={textUnchanged(line) ? line.known?.quantity : undefined}
                     readQuantity={readQuantity}
+                    chooseUnit={(unit) => updateLine(line.key, { unit }, 'unit')}
                   />
                 )}
                 {errorFor(`${path}.unit`)}

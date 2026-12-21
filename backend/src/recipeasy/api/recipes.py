@@ -19,6 +19,7 @@ from recipeasy.domain.display import whole_servings
 from recipeasy.domain.errors import InvalidFieldError, NotFoundError
 from recipeasy.domain.names import name_key
 from recipeasy.domain.portions import portion_text, read_portion
+from recipeasy.domain.ranges import text_unit_problem
 from recipeasy.domain.recipe import IngredientLine, Portion, Recipe, Step, StepPhoto, quantity_given_by_text
 from recipeasy.domain.regions import infer_region
 from recipeasy.domain.scaling import (
@@ -660,6 +661,11 @@ class QuantityReadingOut(BaseModel):
     problem: str | None = Field(
         description='Why the text would be refused (422 on quantity_text); null if it would not'
     )
+    text_unit: str | None = Field(
+        default=None,
+        description="When the text is refused for naming another unit than the line's ('200 g' with no unit): that "
+        "unit, by its canonical name, for a form to offer as the line's; null otherwise",
+    )
 
 
 @router.get('/quantity-text', dependencies=[Reader])
@@ -674,7 +680,9 @@ def read_quantity_text(
     try:
         quantity = quantity_given_by_text(text, unit, sub_recipe=sub_recipe, loc=())
     except InvalidFieldError as error:
-        return QuantityReadingOut(quantity=None, problem=error.message)
+        mismatch = text_unit_problem(text, unit)
+        named = mismatch.unit.name if mismatch is not None and mismatch.message == error.message else None
+        return QuantityReadingOut(quantity=None, problem=error.message, text_unit=named)
     return QuantityReadingOut(quantity=quantity, problem=None)
 
 

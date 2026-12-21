@@ -11,11 +11,13 @@ import {
   getIngredient,
   getListImportsQueryKey,
   saveImport,
+  updateImportDraft,
   updateIngredient,
   useGetImport,
   useEstimateExtraction,
   useGetImportText,
   useListIngredients,
+  useListRecipes,
   useListUnits,
 } from '../api/generated/recipeasy';
 import type {
@@ -57,6 +59,7 @@ import {
   markLabel,
   markText,
   openSuggestions,
+  progressDraft,
   reviewErrors,
   reviewFromImport,
   type StepSuggestion,
@@ -113,6 +116,12 @@ export function ImportReviewPage() {
   }
   const ingredients = useListIngredients();
   const units = useListUnits({ query: { staleTime: Infinity } });
+  // Names a sub-recipe the cook picked before saving progress (#220); without the list, "Recipe".
+  const recipes = useListRecipes();
+  const recipeTitles = useMemo(
+    () => new Map((recipes.data ?? []).map((r) => [r.id, r.title])),
+    [recipes.data],
+  );
   // Matches and candidates carry only an id; the catalogue names them, as it is now.
   const names = useMemo(
     () => new Map((ingredients.data ?? []).map((i) => [i.id, i.name])),
@@ -146,7 +155,7 @@ export function ImportReviewPage() {
       </p>
     );
   }
-  if (job.isPending || ingredients.isPending || units.isPending) {
+  if (job.isPending || ingredients.isPending || units.isPending || recipes.isPending) {
     return <p role="status">Loading import…</p>;
   }
   if (job.data.status === 'saved') {
@@ -170,6 +179,7 @@ export function ImportReviewPage() {
       job={job.data}
       onRead={onRead}
       names={names}
+      recipeTitles={recipeTitles}
       known={known}
       units={units.data ?? NO_UNITS}
       unitsFailed={units.isError}
@@ -180,6 +190,7 @@ export function ImportReviewPage() {
 function ImportReview({
   job,
   names,
+  recipeTitles,
   known,
   units,
   unitsFailed,
@@ -188,6 +199,7 @@ function ImportReview({
   job: ImportJobOut;
   onRead: (importId: string) => void;
   names: ReadonlyMap<string, string>;
+  recipeTitles: ReadonlyMap<string, string>;
   known: ReadonlyMap<string, { name: string; aliases: readonly string[] }>;
   units: readonly UnitOut[];
   unitsFailed: boolean;
@@ -197,7 +209,7 @@ function ImportReview({
   const catalogue = useCatalogue();
   // Built once: the form keeps its own draft, and lines are known by the keys made here.
   const [{ draft: initial, review }] = useState(() =>
-    reviewFromImport(job.draft, names, job.offered_recipes),
+    reviewFromImport(job.draft, names, job.offered_recipes, recipeTitles),
   );
   const [current, setCurrent] = useState<RecipeDraft>(initial);
   const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
@@ -227,7 +239,15 @@ function ImportReview({
   const busy = reading || job.extraction.state === 'running';
   const [discarding, setDiscarding] = useState(false);
   const [discardError, setDiscardError] = useState<string | null>(null);
-  const allowLeaving = useUnsavedChangesWarning(dirty);
+  // What "Save progress" last stored (#220): leaving asks only about what came after it. Checked
+  // marks count too, since they are stored with the draft.
+  const snapshot = (draft: RecipeDraft, marks: ReadonlySet<string>) =>
+    JSON.stringify([draft, [...marks].sort()]);
+  const [stored, setStored] = useState(() => snapshot(initial, new Set()));
+  const unsaved = snapshot(current, checked) !== stored;
+  const [savingProgress, setSavingProgress] = useState(false);
+  const [progressNote, setProgressNote] = useState<{ text: string; failed: boolean } | null>(null);
+  const allowLeaving = useUnsavedChangesWarning(unsaved);
 
   // Unusual amounts (#143): checked by the server as the cook edits, shown as hints, never applied.
   const [quantityCheck, setQuantityCheck] = useState<CheckState | 'failed' | null>(null);
@@ -386,6 +406,48 @@ function ImportReview({
     void queryClient.invalidateQueries();
   };
 
+  /**
+   * Store the review as it stands in the import's draft, edits and checked marks with it (#220): the
+   * import stays in review, and coming back to it brings both back. Nothing is saved as a recipe.
+   */
+  const saveProgress = async () => {
+    const built = progressDraft(review, initial, current, checked, suggestions);
+    if ('problem' in built) {
+      setProgressNote({ text: built.problem, failed: true });
+      return;
+    }
+    const sent = snapshot(current, checked);
+    setSavingProgress(true);
+    setProgressNote(null);
+    try {
+      const out = await updateImportDraft(job.id, built.draft);
+      // The form keeps its state; the cache holds what is stored, for the next visit.
+      queryClient.setQueryData(getGetImportQueryKey(job.id), out);
+      void queryClient.invalidateQueries({ queryKey: getListImportsQueryKey() });
+      setStored(sent);
+      setProgressNote({ text: 'Progress saved. The import stays in review.', failed: false });
+    } catch (error) {
+      const status = (error as { status?: number }).status;
+      const detail = (error as { info?: { detail?: unknown } }).info?.detail;
+      const first = Array.isArray(detail)
+        ? (detail[0] as { msg?: unknown } | undefined)?.msg
+        : detail;
+      setProgressNote({
+        text:
+          typeof first === 'string'
+            ? `Progress not saved: ${sentence(first)}`
+            : 'Progress not saved. Check that the server is running, then try again.',
+        failed: true,
+      });
+      // Saved as a recipe meanwhile (another tab): show that rather than a form that cannot save.
+      if (status === 409) {
+        void queryClient.invalidateQueries({ queryKey: getGetImportQueryKey(job.id) });
+      }
+    } finally {
+      setSavingProgress(false);
+    }
+  };
+
   const discard = async () => {
     if (!window.confirm(DISCARD_IMPORT_QUESTION)) return;
     setDiscarding(true);
@@ -533,11 +595,28 @@ function ImportReview({
               />
             )}
             cancel={
-              <button type="button" disabled={discarding} onClick={() => void discard()}>
-                {discarding ? 'Discarding…' : 'Discard import'}
-              </button>
+              <>
+                <button
+                  type="button"
+                  disabled={savingProgress || discarding}
+                  onClick={() => void saveProgress()}
+                >
+                  {savingProgress ? 'Saving progress…' : 'Save progress'}
+                </button>
+                <button type="button" disabled={discarding} onClick={() => void discard()}>
+                  {discarding ? 'Discarding…' : 'Discard import'}
+                </button>
+              </>
             }
           />
+          {progressNote && (
+            <p
+              role={progressNote.failed ? 'alert' : 'status'}
+              className={progressNote.failed ? 'inline-error' : 'save-notice'}
+            >
+              {progressNote.text}
+            </p>
+          )}
           {discardError && (
             <p role="alert" className="inline-error">
               {discardError}

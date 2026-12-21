@@ -445,7 +445,8 @@ def test_a_draft_round_trips_with_exactly_its_values(client):
         'optional': False,
         'prep_note': 'sifted',
         'confidence': {'unit': 'medium'},
-        'quantity_text_reads': 180,  # served with the draft, read from '180 g'; never stored
+        'checked': [],
+        'amount_in_brackets': False,  # served with the draft: '180 g' gives its own 180; never stored
     }
 
 
@@ -564,6 +565,94 @@ def test_a_draft_from_a_newer_version_is_shown_raw_and_never_overwritten(client,
     assert read['draft_problem'] == 'this draft was written by a newer Recipeasy (draft version 2)'
     assert client.put(f'/api/imports/{job["id"]}/draft', json={'title': 'x'}).status_code == 409
     assert rows(data_dir)[0]['draft'] == '{"title": "Scones", "new": 1}'
+
+
+# ---- saving progress (#220) ----
+
+
+def test_saving_progress_round_trips_the_edits_and_the_checked_marks(client, data_dir):
+    # The review as the cook leaves it: a low title they marked checked, a medium unit they changed (so checked), an
+    # ingredient they picked, a step input they confirmed with its portion, and the recipe weighed.
+    job = import_text(client)
+    imported = {
+        'title': 'Lemon drizle',
+        'confidence': {'title': 'low'},
+        'lines': [
+            {'text': '1 cup flour', 'quantity_text': '1', 'quantity': 1, 'unit': 'cup', 'name': 'flour',
+             'confidence': {'unit': 'medium', 'ingredient': 'low'}},
+            {'text': '2 eggs', 'quantity_text': '2', 'quantity': 2, 'name': 'eggs', 'ingredient_id': EGG},
+        ],
+        'steps': [{'text': 'Mix.', 'confidence': {'text': 'medium'}}],
+    }  # fmt: skip
+    put_draft(client, job['id'], imported)
+    progress = {
+        'title': 'Lemon drizzle',
+        'confidence': {'title': 'low'},
+        'checked': ['title'],
+        'measured_weight_g': 950,
+        'lines': [
+            {'text': '1 cup flour', 'quantity_text': '125', 'unit': 'g', 'name': 'flour', 'ingredient_id': FLOUR,
+             'confidence': {'unit': 'medium', 'ingredient': 'low'}, 'checked': ['quantity', 'unit', 'name',
+                                                                                'ingredient']},
+            {'text': '2 eggs', 'quantity_text': '2', 'quantity': 2, 'name': 'eggs', 'ingredient_id': EGG},
+        ],
+        'steps': [{'text': 'Mix.', 'confidence': {'text': 'medium'}, 'checked': ['text'], 'input_lines': [0, 1],
+                   'portions': [{'line': 1, 'text': '½'}]}],
+    }  # fmt: skip
+    saved = put_draft(client, job['id'], progress)
+    assert saved['status'] == 'review' and saved['recipe_id'] is None
+
+    read = client.get(f'/api/imports/{job["id"]}').json()
+    assert read['status'] == 'review'
+    draft = read['draft']
+    assert draft['title'] == 'Lemon drizzle'
+    # The import's levels are kept as it read them; the cook's confirmations sit beside them.
+    assert draft['confidence'] == {'title': 'low'}
+    assert draft['checked'] == ['title']
+    assert draft['measured_weight_g'] == 950
+    flour, eggs = draft['lines']
+    assert (flour['quantity_text'], flour['quantity'], flour['unit'], flour['ingredient_id']) == (
+        '125',
+        None,
+        'g',
+        FLOUR,
+    )
+    assert flour['confidence'] == {'unit': 'medium', 'ingredient': 'low'}
+    assert flour['checked'] == ['quantity', 'unit', 'name', 'ingredient']
+    assert eggs['checked'] == [] and eggs['ingredient_id'] == EGG
+    [step] = draft['steps']
+    assert step['checked'] == ['text']
+    assert step['input_lines'] == [0, 1] and step['input_steps'] == []
+    assert step['portions'] == [{'line': 1, 'step': None, 'text': '½'}]
+    # Still an import in review, listed as such, with nothing saved as a recipe.
+    assert [summary['title'] for summary in client.get('/api/imports').json()] == ['Lemon drizzle']
+    assert rows(data_dir, 'SELECT count(*) AS n FROM recipe')[0]['n'] == 0
+
+
+def test_a_draft_stored_before_checked_marks_still_loads(client, data_dir):
+    job = import_text(client)
+    old = (
+        '{"title": "Scones", "confidence": {"title": "medium"}, "lines": [{"text": "2 eggs", "name": "eggs", '
+        '"confidence": {"quantity": "low"}}], "steps": [{"text": "Bake.", "confidence": {"text": "low"}}]}'
+    )
+    conn = db.connect(data_dir / db.DATABASE_FILENAME)
+    conn.execute('UPDATE import_job SET draft_version = 1, draft = ? WHERE id = ?', (old, job['id']))
+    conn.close()
+    read = client.get(f'/api/imports/{job["id"]}').json()
+    assert read['draft_raw'] is None
+    draft = read['draft']
+    assert draft['title'] == 'Scones' and draft['confidence'] == {'title': 'medium'}
+    assert draft['checked'] == [] and draft['measured_weight_g'] is None
+    assert draft['lines'][0]['checked'] == [] and draft['lines'][0]['confidence'] == {'quantity': 'low'}
+    assert draft['steps'][0]['checked'] == [] and draft['steps'][0]['input_lines'] == []
+
+
+def test_a_checked_mark_that_names_no_part_is_refused_and_the_draft_kept(client):
+    job = import_text(client)
+    put_draft(client, job['id'], {'title': 'Scones'})
+    response = client.put(f'/api/imports/{job["id"]}/draft', json={'title': 'x', 'checked': ['calories']})
+    assert response.status_code == 422
+    assert client.get(f'/api/imports/{job["id"]}').json()['draft']['title'] == 'Scones'
 
 
 # ---- saving ----
@@ -729,9 +818,10 @@ def test_a_page_with_recipe_data_gets_its_draft(app, client):
     assert (job['draft_version'], job['draft_raw'], job['draft_problem']) == (1, None, None)
     no_line_part = {'item_size': None, 'ingredient_id': None, 'sub_recipe_id': None, 'optional': False}
     no_line_part |= {'prep_note': None, 'group_label': None, 'status': 'parsed'}
-    no_line_part |= {'candidates': [], 'new_ingredient_name': None, 'recipe_offers': []}
+    no_line_part |= {'candidates': [], 'new_ingredient_name': None, 'recipe_offers': [], 'checked': []}
     no_step_part = {'duration_s': None, 'temperature': None, 'temperature_unit': None, 'confidence': {}}
     no_step_part |= {'suggested_inputs': []}  # the step names no line (#46)
+    no_step_part |= {'checked': [], 'input_lines': [], 'input_steps': [], 'portions': []}  # nothing the cook did
     assert job['draft'] == {
         'title': 'עוגת לימון',
         'description': None,
@@ -757,16 +847,18 @@ def test_a_page_with_recipe_data_gets_its_draft(app, client):
             # Matched against the seeded catalogue (#43): "flour" alone is never guessed, only offered.
             no_line_part
             | {'text': '200 g flour', 'quantity_text': '200 g', 'quantity': 200, 'unit': 'g', 'name': 'flour'}
-            | {'quantity_text_reads': 200}
+            | {'amount_in_brackets': False}
             | {'confidence': {'ingredient': 'low'}, 'new_ingredient_name': 'Flour'}
             | {'candidates': [{'ingredient_id': i, 'score': s} for i, s in FLOUR_CANDIDATES]},
             no_line_part
             | {'text': '3 large eggs', 'quantity_text': '3', 'quantity': 3, 'unit': None, 'name': 'eggs'}
-            | {'quantity_text_reads': 3}
+            | {'amount_in_brackets': False}
             | {'item_size': 'l', 'confidence': {}, 'ingredient_id': EGG},
         ],
         'steps': [no_step_part | {'text': 'Bake at 180°C for 40 minutes.'}],
         'confidence': {},
+        'checked': [],
+        'measured_weight_g': None,
     }
     # The list shows the draft's title.
     assert [summary['title'] for summary in client.get('/api/imports').json()] == ['עוגת לימון']
@@ -993,37 +1085,17 @@ def test_raw_extractor_output_is_kept_as_clean_text(client, app):
 SALT_BREAD = 'Invented salt bread\n\nIngredients\nSalt 1/2 tsp (3g)\nFlour 500 g\n\nMethod\nMix and bake.\n'
 
 
-def test_a_draft_line_says_what_its_text_reads_alone_and_that_is_never_stored(client, data_dir):
+def test_a_draft_line_says_when_its_quantity_is_the_bracketed_amount_and_that_is_never_stored(client, data_dir):
     job = import_text(client, SALT_BREAD)
     salt, flour = job['draft']['lines']
-    # The import keeps the bracketed 3 g; the text read alone is the leading 1/2.
-    assert (salt['quantity_text'], salt['quantity'], salt['unit'], salt['quantity_text_reads']) == (
+    # The import keeps the bracketed 3 g in g, where the text's leading number is 1/2: the precise measure.
+    assert (salt['quantity_text'], salt['quantity'], salt['unit'], salt['amount_in_brackets']) == (
         '1/2 tsp (3g)',
         3,
         'g',
-        0.5,
+        True,
     )
-    assert (flour['quantity'], flour['quantity_text_reads']) == (500, 500)
+    assert (flour['quantity'], flour['amount_in_brackets']) == (500, False)
     put_draft(client, job['id'], job['draft'])
     [row] = rows(data_dir, 'SELECT draft FROM import_job WHERE id = ?', (job['id'],))
-    assert 'quantity_text_reads' not in row['draft']  # worked out when served, never stored
-
-
-def test_an_imported_dual_unit_amount_edited_in_review_saves_its_precise_measure(client):
-    # The flow that broke: the parser's draft line, its amount edited in the review form, then saved. The form
-    # sends an edited amount's text alone (no quantity) for the server to read, in the line's unit.
-    job = import_text(client, SALT_BREAD)
-    salt = job['draft']['lines'][0]
-    assert (salt['quantity_text'], salt['quantity'], salt['unit']) == ('1/2 tsp (3g)', 3, 'g')
-
-    def save(amount):
-        line = {'quantity_text': amount, 'unit': salt['unit'], 'ingredient_id': FLOUR}
-        return client.post(f'/api/imports/{job["id"]}/save', json={'title': 'Invented salt bread', 'lines': [line]})
-
-    refused = save('1/2 tsp')  # the bracket edited away: read alone it is 0.5, which in g is no amount anyone wrote
-    assert refused.status_code == 422, refused.text
-    assert refused.json()['detail'][0]['loc'] == ['body', 'lines', 0, 'quantity_text']
-    saved = save('1/2 tsp (3 g)')  # a space added: still the 3 g in brackets, never 0.5 g
-    assert saved.status_code == 201, saved.text
-    [line] = saved.json()['lines']
-    assert (line['quantity'], line['unit'], line['quantity_text']) == (3, 'g', '1/2 tsp (3 g)')
+    assert 'amount_in_brackets' not in row['draft']  # worked out when served, never stored

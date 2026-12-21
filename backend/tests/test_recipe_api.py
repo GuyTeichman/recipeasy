@@ -842,7 +842,7 @@ def test_duration_of_exactly_366_days_is_saved(client):
 @pytest.mark.parametrize(
     ('params', 'expected'),
     [
-        ({'text': '1 1/2 cups'}, {'quantity': 1.5, 'problem': None}),
+        ({'text': '1 1/2 cups', 'unit': 'us_cup'}, {'quantity': 1.5, 'problem': None}),
         ({'text': '2-3'}, {'quantity': 3, 'problem': None}),
         ({'text': 'a pinch'}, {'quantity': None, 'problem': None}),
         ({'text': '2 to about 3'}, {'quantity': None, 'problem': None}),
@@ -862,7 +862,7 @@ def test_duration_of_exactly_366_days_is_saved(client):
 def test_read_quantity_text_says_what_a_line_would_store(client, params, expected):
     response = client.get('/api/quantity-text', params=params)
     assert response.status_code == 200, response.text
-    assert response.json() == expected
+    assert response.json() == expected | {'text_unit': None}
 
 
 @pytest.mark.parametrize(
@@ -879,17 +879,31 @@ def test_read_quantity_text_says_what_a_line_would_store(client, params, expecte
 def test_read_quantity_text_reads_in_the_line_unit(client, params, quantity):
     response = client.get('/api/quantity-text', params=params)
     assert response.status_code == 200, response.text
-    assert response.json() == {'quantity': quantity, 'problem': None}
+    assert response.json() == {'quantity': quantity, 'problem': None, 'text_unit': None}
 
 
 def test_read_quantity_text_refuses_text_in_another_unit_as_saving_does(client, ghee):
     reading = client.get('/api/quantity-text', params={'text': '1/2 cup', 'unit': 'g'}).json()
     problem = "'1/2 cup' is in cup, but the line's unit is g: set the unit to cup, or type the amount in g"
-    assert reading == {'quantity': None, 'problem': problem}
+    assert reading == {'quantity': None, 'problem': problem, 'text_unit': 'us_cup'}
     response = client.post('/api/recipes', json={'title': 'Tart', 'lines': [text_line(ghee['id'], '1/2 cup', 'g')]})
     assert response.status_code == 422
     assert response.json()['detail'][0]['loc'] == ['body', 'lines', 0, 'quantity_text']
     assert response.json()['detail'][0]['msg'] == problem
+
+
+def test_a_unit_typed_on_a_line_with_none_is_refused_never_lost(client, ghee, egg):
+    # #228: "200 g" with the unit left at none saved 200 (pieces), shown as "200 flours", the g lost.
+    problem = "'200 g' is in g, but the line has no unit: set the unit to g"
+    reading = client.get('/api/quantity-text', params={'text': '200 g'}).json()
+    assert reading == {'quantity': None, 'problem': problem, 'text_unit': 'g'}
+    response = client.post('/api/recipes', json={'title': 'Tart', 'lines': [text_line(ghee['id'], '200 g', None)]})
+    assert response.status_code == 422
+    assert response.json()['detail'][0]['loc'] == ['body', 'lines', 0, 'quantity_text']
+    assert response.json()['detail'][0]['msg'] == problem
+    # A count word is a count: "2 eggs" with no unit is 2.
+    created = post_recipe(client, lines=[text_line(egg['id'], '2 eggs', None)])
+    assert (created['lines'][0]['quantity'], created['lines'][0]['unit']) == (2, None)
 
 
 def test_edited_dual_unit_text_saves_its_bracketed_amount_or_is_refused(client, ghee):

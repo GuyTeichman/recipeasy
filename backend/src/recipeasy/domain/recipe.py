@@ -455,7 +455,8 @@ def quantity_given_by_text(
 
     Text that can't give a usable one ("1,000", "3-2", zero, a number too large to store, or a range
     on a sub-recipe line) is refused with InvalidFieldError at `loc` + 'quantity_text'. So is text naming
-    a unit other than the line's ("1/2 cup" on a line in g, which would store 0.5 g; `text_unit_problem`),
+    a unit other than the line's ("1/2 cup" on a line in g, which would store 0.5 g; "200 g" on a line with no
+    unit, 200 pieces; `text_unit_problem`),
     unless `check_unit` is False: a line read back from an export is read as it always was.
     """
     try:
@@ -463,8 +464,14 @@ def quantity_given_by_text(
         quantity = quantity_from_text(quantity_text, unit=unit, allow_range=not sub_recipe)
     except QuantityTextError as error:
         raise InvalidFieldError((*loc, 'quantity_text'), str(error)) from None
-    if quantity is not None and check_unit and (problem := text_unit_problem(quantity_text, unit)) is not None:
-        raise InvalidFieldError((*loc, 'quantity_text'), problem)
+    # A sub-recipe line with no unit is a multiple, and text naming a unit there has its own refusal (`validate_line`).
+    if (
+        quantity is not None
+        and check_unit
+        and not (sub_recipe and _bare(unit))
+        and (mismatch := text_unit_problem(quantity_text, unit)) is not None
+    ):
+        raise InvalidFieldError((*loc, 'quantity_text'), mismatch.message)
     # The same bounds as a quantity sent as a number, whatever the reader gives.
     if quantity is not None and not (math.isfinite(quantity) and quantity > 0):
         raise InvalidFieldError((*loc, 'quantity_text'), f'{quantity_text!r} gives no usable quantity')

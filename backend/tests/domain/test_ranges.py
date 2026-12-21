@@ -394,7 +394,10 @@ def test_a_bracketed_number_too_large_to_read_is_no_error():
         ('100g', 'g'),
         ('2 heaped', 'us_tbsp'),  # no unit word after the number
         ('2 whole', 'egg'),  # count words differ freely ("whole" is a piece): both are counts
-        ('2 cups', None),  # no line unit to disagree with
+        ('2 eggs', None),  # no unit is a count, and a count word is a count too
+        ('3 cloves', None),
+        ('1 can', None),  # "can" is in no table: free text, nothing to compare
+        ('2', None),
         ('2 cups', 'cans'),  # a free-text unit: nothing to compare
         ('2 cups', 'x'),  # a sub-recipe multiple: not a table unit
         ('a pinch', 'g'),  # no number
@@ -421,7 +424,23 @@ def test_text_in_the_line_unit_or_naming_none_has_no_unit_problem(text, unit):
     ],
 )
 def test_text_naming_another_unit_is_a_unit_problem(text, unit, named):
-    problem = text_unit_problem(text, unit)
-    assert problem == (
+    mismatch = text_unit_problem(text, unit)
+    assert mismatch is not None
+    assert mismatch.message == (
         f"{text!r} is in {named}, but the line's unit is {unit}: set the unit to {named}, or type the amount in {unit}"
     )
+
+
+@pytest.mark.parametrize(
+    ('text', 'named', 'offered'),
+    [
+        ('200 g', 'g', 'g'),  # stored with no unit it would be 200 pieces of flour, the g lost
+        ('2 cups', 'cups', 'us_cup'),  # an unqualified cup is the US one
+        ('1-2 kg', 'kg', 'kg'),
+    ],
+)
+def test_text_naming_a_unit_on_a_line_with_none_is_a_unit_problem(text, named, offered):
+    mismatch = text_unit_problem(text, None)
+    assert mismatch is not None
+    assert mismatch.message == f'{text!r} is in {named}, but the line has no unit: set the unit to {named}'
+    assert mismatch.unit.name == offered  # the unit a form can offer to set

@@ -368,6 +368,42 @@ describe('RecipeForm', () => {
     expect(within(syrup).queryByText(/No number here/)).not.toBeInTheDocument();
   });
 
+  it('offers the unit an amount names when the line has none, and saves it in that unit (#228)', async () => {
+    // As the server reads them: "200 g" with no unit would be 200 pieces, so it is refused, naming g.
+    const readQuantity = vi.fn<ReadQuantity>(async (text, _subRecipe, unit) =>
+      unit === null
+        ? {
+            quantity: null,
+            problem: `'${text}' is in g, but the line has no unit: set the unit to g`,
+            text_unit: 'g',
+          }
+        : { quantity: 200, problem: null, text_unit: null },
+    );
+    const draft = flapjack();
+    const [oats] = draft.lines as [LineDraft];
+    const onSubmit = renderForm(
+      { ...draft, lines: [{ ...oats, known: undefined, quantityText: '', unit: null }], steps: [] },
+      undefined,
+      { readQuantity },
+    );
+    const line = screen.getByRole('listitem', { name: 'Ingredient 1' });
+
+    fireEvent.change(within(line).getByLabelText('Amount'), { target: { value: '200 g' } });
+    expect(
+      await within(line).findByText(
+        "'200 g' is in g, but the line has no unit: set the unit to g.",
+      ),
+    ).toHaveAttribute('role', 'status');
+    fireEvent.click(within(line).getByRole('button', { name: 'Use g as the unit' }));
+
+    expect(within(line).getByLabelText('Unit')).toHaveValue('g');
+    await waitFor(() => expect(within(line).getByRole('status')).toHaveTextContent(/^= 200 g$/));
+    expect(within(line).queryByRole('button', { name: /as the unit$/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledOnce());
+    expect(saved(onSubmit).lines[0]).toMatchObject({ quantity_text: '200 g', unit: 'g' });
+  });
+
   it('says under each amount what the line will store, in its unit', async () => {
     // The server's readings, worked out by hand: the lone bracketed 120 g stands in on a line in g; in
     // cups the leading 1/2 is the amount; "1/2 cup" alone names another unit than g.

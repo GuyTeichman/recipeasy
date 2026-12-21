@@ -25,19 +25,22 @@ export function AmountNote({
   text,
   subRecipe,
   unit,
-  unitLabel,
+  labelFor,
   known,
   readQuantity,
+  chooseUnit,
 }: {
   text: string;
   subRecipe: boolean;
   /** The line's unit, as it is sent. */
   unit: string | null;
-  /** How the note names the unit ("g", "cup (US)"); null for a bare count. */
-  unitLabel: string | null;
+  /** How the note names a unit ("g", "cup (US)"); null for a bare count. */
+  labelFor: (unit: string | null) => string | null;
   /** The number that goes with the text while it is unchanged; undefined once it is edited. */
   known: number | null | undefined;
   readQuantity: ReadQuantity;
+  /** Sets the line's unit: offered when the text names another unit than the line's ("200 g", no unit). */
+  chooseUnit: (unit: string) => void;
 }) {
   // The last reading, with what it was read for: the same text reads differently in another unit.
   const [note, setNote] = useState<{
@@ -66,9 +69,11 @@ export function AmountNote({
     };
   }, [read, trimmed, subRecipe, unit, readQuantity]);
 
+  const unitLabel = labelFor(unit);
   const stores = (quantity: number) =>
     `= ${formatAmount(quantity)}${unitLabel === null ? '' : ` ${unitLabel}`}`;
   let message: string | null = null;
+  let offered: string | null = null;
   if (known !== undefined) {
     message = known === null ? null : stores(known);
   } else if (
@@ -79,6 +84,7 @@ export function AmountNote({
     note.unit === unit
   ) {
     const { reading } = note;
+    offered = reading.text_unit ?? null;
     message =
       reading.problem !== null
         ? sentence(reading.problem)
@@ -87,9 +93,29 @@ export function AmountNote({
           : stores(reading.quantity);
   }
   return (
-    <span role="status" className="field-note">
-      {message}
-    </span>
+    <>
+      <span role="status" className="field-note">
+        {message}
+      </span>
+      {offered !== null && <UseUnit unit={offered} label={labelFor(offered)} choose={chooseUnit} />}
+    </>
+  );
+}
+
+/** The one-tap fix for text naming a unit the line is not in: "Use g as the unit". */
+function UseUnit({
+  unit,
+  label,
+  choose,
+}: {
+  unit: string;
+  label: string | null;
+  choose: (unit: string) => void;
+}) {
+  return (
+    <button type="button" className="link-button" onClick={() => choose(unit)}>
+      Use {label ?? unit} as the unit
+    </button>
   );
 }
 
