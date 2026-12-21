@@ -512,6 +512,18 @@ describe('RecipeForm', () => {
     expect(screen.queryByText(/can only use earlier steps/)).not.toBeInTheDocument();
   });
 
+  it('clears "uses a later step" errors when a step is inserted, as its step numbers shift', () => {
+    const draft = flapjack();
+    renderForm({ ...draft, steps: [...draft.steps].reverse() });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(screen.getByText(/can only use earlier steps/)).toBeInTheDocument();
+
+    // "untick step 2" would now name the wrong step: it is step 3.
+    fireEvent.click(screen.getByRole('button', { name: 'Insert step before step 1' }));
+
+    expect(screen.queryByText(/can only use earlier steps/)).not.toBeInTheDocument();
+  });
+
   it("clears a server's step-input error when a line is removed", async () => {
     const onSubmit = vi.fn<Submit>(async () => {
       throw Object.assign(new Error(), {

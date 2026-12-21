@@ -417,17 +417,19 @@ export function RecipeForm({
       'quantity_text', // a range may be fine on an ingredient line, not on a recipe one
     );
 
+  /** Drop every step's "Uses" errors: they name steps by number, which a move or insert shifts. */
+  const clearStepInputErrors = () =>
+    setErrors((current) =>
+      Object.fromEntries(
+        Object.entries(current).filter(([path]) => !path.endsWith('.input_steps')),
+      ),
+    );
+
   const move = (section: 'lines' | 'steps', index: number, delta: number, key: string) => {
     const items = draft[section] as { key: string }[];
     // Errors follow their item by key; only "uses a later step", which a move may fix, is cleared.
     setDraft({ ...draft, [section]: moveItem(items, index, delta) });
-    if (section === 'steps') {
-      setErrors((current) =>
-        Object.fromEntries(
-          Object.entries(current).filter(([path]) => !path.endsWith('.input_steps')),
-        ),
-      );
-    }
+    if (section === 'steps') clearStepInputErrors();
     // Stay on the same button unless it is now disabled at the end of the list.
     const atEnd = index + delta === 0 || index + delta === items.length - 1;
     const direction = delta < 0 ? 'up' : 'down';
@@ -438,7 +440,8 @@ export function RecipeForm({
   /** Insert an empty step at `index` (the step count adds it last) and focus its text. */
   const insertStepAt = (index: number) => {
     const next = insertStep(draft, index);
-    update(next);
+    setDraft(next);
+    clearStepInputErrors();
     focusTarget.current = inputId(`steps.${next.steps[index]!.key}.text`);
   };
 
