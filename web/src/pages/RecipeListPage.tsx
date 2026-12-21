@@ -29,6 +29,7 @@ import {
   buildShelves,
   filterEntries,
   luckyPool,
+  readVariants,
   type Shelf,
   shelfEntries,
 } from '../shelves/shelves';
@@ -68,7 +69,6 @@ function listEntries(
 }
 
 const NO_TAGS: TagNodeOut[] = [];
-const NO_VARIANTS: VariantListEntryOut[] = [];
 const NO_LAYOUT: ShelfLayoutSetting = { order: [], hidden: [] };
 
 /**
@@ -90,7 +90,7 @@ export function RecipeListPage() {
   const allTags = Array.isArray(tagList.data) ? tagList.data : NO_TAGS;
   const layout = layoutQuery.data ?? NO_LAYOUT;
   const recipeList = recipes.data ?? [];
-  const variantList = Array.isArray(variants.data) ? variants.data : NO_VARIANTS;
+  const variantList = readVariants(variants.data);
   const entries = shelfEntries(recipeList, variantList);
   const filter = useTagFilter(entries, allTags);
   const shown = filterEntries(entries, filter.chosen, allTags);
@@ -149,7 +149,18 @@ export function RecipeListPage() {
               shelves={shelves}
               chosen={filter.chosen}
               onLucky={lucky.draw}
-              arrange={<ArrangeShelves tags={allTags} layout={layout} />}
+              arrange={
+                // Arranged from a layout or a tag list that failed to load, a tap would save
+                // over the cook's own layout.
+                layoutQuery.isError || tagList.isError ? (
+                  <p role="alert" className="inline-error">
+                    Could not load the shelf layout or the tags: shelves are in the default order.
+                    Reload to arrange them.
+                  </p>
+                ) : (
+                  <ArrangeShelves tags={allTags} layout={layout} />
+                )
+              }
             />
           ) : (
             <ListView

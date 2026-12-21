@@ -49,6 +49,20 @@ export interface ShelfEntry {
   total_time_s: number | null;
 }
 
+/**
+ * The variant list as this version reads it: an offline copy saved before #285 has no `tags` or
+ * `updated_at` on its entries, and is read as untagged and as old as it was created.
+ */
+export function readVariants(data: unknown): VariantListEntryOut[] {
+  if (!Array.isArray(data)) return [];
+  return (data as Partial<VariantListEntryOut>[]).map((variant) => ({
+    ...(variant as VariantListEntryOut),
+    tags: Array.isArray(variant.tags) ? variant.tags : [],
+    updated_at: variant.updated_at ?? variant.created_at ?? '',
+    created_at: variant.created_at ?? '',
+  }));
+}
+
 /** Every recipe and variant as a card. */
 export function shelfEntries(
   recipes: readonly RecipeSummaryOut[],
@@ -155,6 +169,42 @@ function newestFirst(entries: ShelfEntry[]): ShelfEntry[] {
 }
 
 /**
+ * The tag list, plus any type tag the entries carry that it lacks (when it failed to load, or an
+ * offline copy predates it), each as a top tag: such an entry is shelved by its own tags, never
+ * swept onto Untagged.
+ */
+function withCarriedTypes(entries: readonly ShelfEntry[], tags: readonly TagNodeOut[]) {
+  const known = new Set(tags.map((tag) => tag.id));
+  const extra = new Map<string, TagNodeOut>();
+  for (const tag of entries.flatMap((entry) => entry.tags)) {
+    if (tag.kind === 'type' && !known.has(tag.id)) extra.set(tag.id, { ...tag, parents: [] });
+  }
+  return extra.size === 0 ? tags : [...tags, ...extra.values()];
+}
+
+/**
+ * The order to store after moving shelf `id` one place up (-1) or down (1); null when it cannot
+ * go further. Untagged is stored only once the cook has placed it (moved it, or moved a shelf past
+ * it), so it otherwise stays last, and a top tag added later comes after the stored ones, in the
+ * default order, before it.
+ */
+export function moveShelf(
+  tags: readonly TagNodeOut[],
+  layout: Pick<ShelfLayoutSetting, 'order'>,
+  id: string,
+  by: -1 | 1,
+): string[] | null {
+  const order = shelfOrder(tags, layout);
+  const index = order.indexOf(id);
+  const other = order[index + by];
+  if (index < 0 || other === undefined) return null;
+  order[index] = other;
+  order[index + by] = id;
+  const placeUntagged = layout.order.includes(UNTAGGED) || id === UNTAGGED || other === UNTAGGED;
+  return placeUntagged ? order : order.filter((shelf) => shelf !== UNTAGGED);
+}
+
+/**
  * The front page's shelves, in order, each with its entries newest first. An entry sits on every
  * top shelf it reaches through the hierarchy (Ganache under Frostings and under Fillings); one with
  * no type tag sits on Untagged. Hidden shelves are left out unless `withHidden`; so is a shelf with
@@ -166,6 +216,7 @@ export function buildShelves(
   layout: ShelfLayoutSetting,
   { withHidden = false }: { withHidden?: boolean } = {},
 ): Shelf[] {
+  tags = withCarriedTypes(entries, tags);
   const parents = tagParents(tags);
   const types = new Set(tags.filter((tag) => tag.kind === 'type').map((tag) => tag.id));
   const byShelf = new Map<string, ShelfEntry[]>();

@@ -1,12 +1,17 @@
 import { Link, useParams, useSearchParams } from 'react-router';
 import { useListAllVariants, useListRecipes, useListTags } from '../api/generated/recipeasy';
-import type { TagNodeOut, VariantListEntryOut } from '../api/generated/recipeasy.schemas';
+import type { TagNodeOut } from '../api/generated/recipeasy.schemas';
 import { FilterPanel, LuckyPick, ShelfRow } from '../shelves/ShelfParts';
 import { filterQuery, useLuckyDraw, useTagFilter } from '../shelves/hooks';
-import { childShelves, filterEntries, luckyPool, shelfEntries } from '../shelves/shelves';
+import {
+  childShelves,
+  filterEntries,
+  luckyPool,
+  readVariants,
+  shelfEntries,
+} from '../shelves/shelves';
 
 const NO_TAGS: TagNodeOut[] = [];
-const NO_VARIANTS: VariantListEntryOut[] = [];
 
 /**
  * A tag's page, opened from its shelf's title (#285): a sub-shelf for each tag directly under it
@@ -20,7 +25,7 @@ export function ShelfPage() {
   const tagList = useListTags();
   const [searchParams] = useSearchParams();
   const allTags = Array.isArray(tagList.data) ? tagList.data : NO_TAGS;
-  const variantList = Array.isArray(variants.data) ? variants.data : NO_VARIANTS;
+  const variantList = readVariants(variants.data);
   const entries = shelfEntries(recipes.data ?? [], variantList);
   const filter = useTagFilter(entries, allTags);
   const tag = allTags.find((t) => t.id === tagId);

@@ -151,8 +151,8 @@ describe('recipe shelves', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Move Sauces up' }));
     await waitFor(() => expect(shelvesShown()[2]?.[0]).toBe('Sauces 1'));
     expect(calls.filter((c) => c.method === 'PUT').map((c) => c.body)).toEqual([
-      // Every shelf, Sauces swapped with Fillings; none hidden.
-      { order: ['cakes', 'frostings', 'sauces', 'fillings', 'untagged'], hidden: [] },
+      // Every shelf, Sauces swapped with Fillings; none hidden. Untagged, not moved, stays last.
+      { order: ['cakes', 'frostings', 'sauces', 'fillings'], hidden: [] },
     ]);
 
     fireEvent.click(screen.getByRole('checkbox', { name: 'Show Cakes' }));
@@ -160,7 +160,7 @@ describe('recipe shelves', () => {
     expect(screen.getByRole('checkbox', { name: 'Show Cakes' })).not.toBeChecked();
     await waitFor(() =>
       expect(calls.filter((c) => c.method === 'PUT').at(-1)?.body).toEqual({
-        order: ['cakes', 'frostings', 'sauces', 'fillings', 'untagged'],
+        order: ['cakes', 'frostings', 'sauces', 'fillings'],
         hidden: ['cakes'],
       }),
     );
@@ -223,6 +223,37 @@ describe('recipe shelves', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not save the shelves');
     await waitFor(() => expect(shelvesShown()[0]?.[0]).toBe('Cakes 3'));
     expect(screen.getByRole('checkbox', { name: 'Show Cakes' })).toBeChecked();
+  });
+
+  it('offers no arranging when the stored layout could not be read', async () => {
+    // Arranged from the default, a tap would save over the cook's layout.
+    fakeApi({
+      'GET /api/recipes': () => [200, RECIPES],
+      'GET /api/variants': () => [200, VARIANTS],
+      'GET /api/tags': () => [200, TAGS],
+      'GET /api/settings/shelves': () => [502, { detail: 'Bad Gateway' }],
+    });
+    renderApp('/');
+    await screen.findByRole('heading', { name: /Cakes/ });
+    expect(screen.queryByText('Arrange shelves')).toBeNull();
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not load the shelf layout');
+  });
+
+  it('reads a variant list saved offline before shelves, without tags', async () => {
+    const { tags: _tags, updated_at: _updated, ...old } = VARIANTS[0]!;
+    fakeApi({
+      'GET /api/recipes': () => [200, RECIPES],
+      'GET /api/variants': () => [200, [old]],
+      'GET /api/tags': () => [200, TAGS],
+      'GET /api/settings/shelves': () => [200, { order: [], hidden: [] }],
+    });
+    renderApp('/');
+    await screen.findByRole('heading', { name: /Untagged/ });
+    expect(shelvesShown().at(-1)).toEqual([
+      'Untagged 2',
+      // As old as it was made (June), so before the toast.
+      ['Invented mocha sponge', 'Invented toast'],
+    ]);
   });
 
   it('narrows the shelves to the chosen tags, and carries them to the other views', async () => {

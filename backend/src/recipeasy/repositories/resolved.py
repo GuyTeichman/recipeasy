@@ -123,19 +123,21 @@ def variant_entries(conn: sqlite3.Connection) -> list[VariantEntry]:
 
     Its tags are the resolved ones, its base's after its patch's add_tag and remove_tag, by name key (#285).
     """
-    rows = conn.execute(
-        'SELECT r.id, r.recipe_id, r.variant_id, r.variant_name, r.title, r.work_time_s, r.total_time_s, '
-        'r.complexity, r.problem, v.photo, b.photo AS base_photo, v.created_at, v.updated_at '
-        'FROM resolved_recipe r JOIN variant v ON v.id = r.variant_id JOIN recipe b ON b.id = r.recipe_id '
-        'WHERE r.variant_id IS NOT NULL'
-    ).fetchall()
-    tags: dict[int, list[Tag]] = {}
-    for row in conn.execute(
-        'SELECT rt.resolved_id, t.id, t.name, t.kind FROM resolved_tag rt '
-        'JOIN resolved_recipe r ON r.id = rt.resolved_id '
-        'JOIN tag t ON t.id = rt.tag_id WHERE r.variant_id IS NOT NULL'
-    ):
-        tags.setdefault(row['resolved_id'], []).append(Tag(row['id'], row['name'], row['kind']))
+    # One snapshot: a rebuild committed between the two reads would renumber the resolved rows the tags hang on.
+    with db.read_snapshot(conn):
+        rows = conn.execute(
+            'SELECT r.id, r.recipe_id, r.variant_id, r.variant_name, r.title, r.work_time_s, r.total_time_s, '
+            'r.complexity, r.problem, v.photo, b.photo AS base_photo, v.created_at, v.updated_at '
+            'FROM resolved_recipe r JOIN variant v ON v.id = r.variant_id JOIN recipe b ON b.id = r.recipe_id '
+            'WHERE r.variant_id IS NOT NULL'
+        ).fetchall()
+        tags: dict[int, list[Tag]] = {}
+        for row in conn.execute(
+            'SELECT rt.resolved_id, t.id, t.name, t.kind FROM resolved_tag rt '
+            'JOIN resolved_recipe r ON r.id = rt.resolved_id '
+            'JOIN tag t ON t.id = rt.tag_id WHERE r.variant_id IS NOT NULL'
+        ):
+            tags.setdefault(row['resolved_id'], []).append(Tag(row['id'], row['name'], row['kind']))
     entries = [
         VariantEntry(
             recipe_id=row['recipe_id'],

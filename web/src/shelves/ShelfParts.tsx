@@ -13,7 +13,7 @@ import { useOffline } from '../offline/connection';
 import { PhotoPlaceholder } from '../recipe/PhotoPlaceholder';
 import { useLoadable } from '../recipe/useLoadable';
 import { filterQuery, type useTagFilter } from './hooks';
-import { type Shelf, type ShelfEntry, shelfOrder, topTags, UNTAGGED } from './shelves';
+import { moveShelf, type Shelf, type ShelfEntry, shelfOrder, topTags, UNTAGGED } from './shelves';
 import { type RecipesView, saveView } from './storage';
 
 /** The tag filter, folded away until opened (open from the start while a tag is chosen). */
@@ -218,15 +218,21 @@ export function ArrangeShelves({
 
   const key = getGetShelfLayoutSettingQueryKey();
   const save = (next: ShelfLayoutSetting) => {
+    // A refetch still on its way would put the old layout back over this tap.
+    void queryClient.cancelQueries({ queryKey: key });
     queryClient.setQueryData(key, next);
     latest.current = next;
     saving.current = saving.current.then(async () => {
       if (latest.current !== next) return;
       try {
         const saved = await putShelfLayoutSetting(next);
-        if (latest.current === next) queryClient.setQueryData(key, saved);
+        if (latest.current === next) {
+          latest.current = null;
+          queryClient.setQueryData(key, saved);
+        }
         setFailed(false);
       } catch {
+        if (latest.current === next) latest.current = null;
         setFailed(true);
         // Show what the server holds after all.
         await queryClient.invalidateQueries({ queryKey: key });
@@ -238,14 +244,13 @@ export function ArrangeShelves({
   const order = shelfOrder(tags, layout);
   const hidden = new Set(layout.hidden);
   // Each tap builds on the one before, even if the page has not shown that one yet.
-  const current = () => queryClient.getQueryData<ShelfLayoutSetting>(key) ?? layout;
+  // While a save is on its way, the last tap is the truth, whatever a refetch put in the cache.
+  const current = () =>
+    latest.current ?? queryClient.getQueryData<ShelfLayoutSetting>(key) ?? layout;
   const move = (id: string, by: -1 | 1) => {
-    const { hidden: stillHidden } = current();
-    const next = shelfOrder(tags, current());
-    const index = next.indexOf(id);
-    if (index < 0 || index + by < 0 || index + by >= next.length) return;
-    [next[index], next[index + by]] = [next[index + by]!, next[index]!];
-    save({ order: next, hidden: stillHidden });
+    const before = current();
+    const next = moveShelf(tags, before, id, by);
+    if (next !== null) save({ order: next, hidden: before.hidden });
   };
   const show = (id: string, on: boolean) => {
     const { order: kept, hidden: before } = current();

@@ -6,6 +6,8 @@ import {
   drawLucky,
   filterEntries,
   luckyPool,
+  moveShelf,
+  readVariants,
   rememberPick,
   RECENT_PICKS,
   type ShelfEntry,
@@ -80,6 +82,47 @@ describe('shelfOrder', () => {
   });
 });
 
+describe('moveShelf', () => {
+  // The default: cakes, cookies, frostings, fillings, sauces, own, untagged.
+  it('stores the order without Untagged, which stays last', () => {
+    expect(moveShelf(TAGS, NO_LAYOUT, 'sauces', -1)).toEqual([
+      'cakes',
+      'cookies',
+      'frostings',
+      'sauces',
+      'fillings',
+      'own',
+    ]);
+    // A top tag added after the move falls in after the stored ones, before Untagged.
+    const stored = { order: ['cakes', 'cookies', 'frostings', 'sauces', 'fillings', 'own'] };
+    const later = [...TAGS, tag('breads', 'Breads')];
+    expect(shelfOrder(later, stored).slice(-2)).toEqual(['breads', UNTAGGED]);
+  });
+
+  it('stores Untagged once the cook moves it, or moves a shelf past it', () => {
+    expect(moveShelf(TAGS, NO_LAYOUT, UNTAGGED, -1)?.slice(-2)).toEqual([UNTAGGED, 'own']);
+    expect(moveShelf(TAGS, NO_LAYOUT, 'own', 1)?.slice(-2)).toEqual([UNTAGGED, 'own']);
+    const placed = { order: [UNTAGGED, 'cakes'] };
+    expect(moveShelf(TAGS, placed, 'sauces', -1)).toContain(UNTAGGED);
+  });
+
+  it('goes no further than the ends', () => {
+    expect(moveShelf(TAGS, NO_LAYOUT, 'cakes', -1)).toBeNull();
+    expect(moveShelf(TAGS, NO_LAYOUT, UNTAGGED, 1)).toBeNull();
+    expect(moveShelf(TAGS, NO_LAYOUT, 'gone', 1)).toBeNull();
+  });
+});
+
+describe('readVariants', () => {
+  it('reads an entry saved before #285 as untagged, as old as it was made', () => {
+    const old = { id: 'v', recipe_id: 'r', name: 'Old', created_at: '2026-01-02T00:00:00Z' };
+    const [read] = readVariants([old]);
+    expect(read?.tags).toEqual([]);
+    expect(read?.updated_at).toBe('2026-01-02T00:00:00Z');
+    expect(readVariants(undefined)).toEqual([]);
+  });
+});
+
 describe('buildShelves', () => {
   const sponge = entry('/sponge', [LAYER], '2026-03-01T00:00:00Z');
   const basque = entry('/basque', [CHEESE, FRENCH], '2026-05-01T00:00:00Z');
@@ -107,6 +150,16 @@ describe('buildShelves', () => {
     // Arranging shows them all.
     const all = buildShelves([sponge, ganache, loose], TAGS, layout, { withHidden: true });
     expect(all.map((s) => s.id)).toEqual(['fillings', 'cakes', 'frostings', UNTAGGED]);
+  });
+
+  it('shelves an entry by its own type tags when the tag list is missing', () => {
+    // No hierarchy: each carried type tag is a shelf of its own, never Untagged; a cuisine is not.
+    const shelves = buildShelves([sponge, ganache, toast], [], NO_LAYOUT);
+    expect(shelves.map((s) => [s.id, s.name, keys(s.entries)])).toEqual([
+      ['ganache', 'Ganache', ['/ganache']],
+      ['layer', 'Layer cakes', ['/sponge']],
+      [UNTAGGED, 'Untagged', ['/toast']],
+    ]);
   });
 
   it('shelves only what the filter keeps', () => {
