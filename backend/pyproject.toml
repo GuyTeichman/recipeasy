@@ -1,6 +1,6 @@
 [project]
 name = "recipeasy"
-version = "0.2.0"
+version = "0.3.0"
 description = "Personal recipe database: composition, variants, unit conversion and search."
 authors = [
     { name = "Guy Teichman" }
