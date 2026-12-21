@@ -155,7 +155,10 @@ class ScalingFlag:
 
 @dataclass(frozen=True)
 class ScaleResult:
-    """A scaled copy of a recipe, the factor used, and the flags in recipe order (lines, yield, tin, steps)."""
+    """A scaled copy of a recipe, the factor used, and the flags in recipe order.
+
+    The order is lines, yield, tin, each extra yield by index, then steps.
+    """
 
     recipe: Recipe
     factor: float
@@ -471,10 +474,10 @@ class ScaledTree:
 
     ``factor`` is how many times this recipe is made, counted from the top; None when it cannot be
     worked out or its line has no quantity ("as needed"), and ``recipe`` is then exactly as stored.
-    ``flags`` are this recipe's own, in recipe order (lines, yield, tin, steps). ``sub_recipes`` follow
-    the sub-recipe lines in line order, each naming its line in ``line_id`` (None only at the top), so a
-    sub-recipe used twice appears twice. ``variant_id`` is the variant of the recipe shown, None for the
-    recipe itself.
+    ``flags`` are this recipe's own, in recipe order (lines, yield, tin, each extra yield by index, steps).
+    ``sub_recipes`` follow the sub-recipe lines in line order, each naming its line in ``line_id``
+    (None only at the top), so a sub-recipe used twice appears twice. ``variant_id`` is the variant of the
+    recipe shown, None for the recipe itself.
     """
 
     line_id: str | None

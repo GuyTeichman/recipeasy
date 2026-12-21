@@ -365,3 +365,12 @@ def test_a_variant_line_taking_an_extra_yield_amount_is_checked_and_relied_on(cl
     response = client.put(f'/api/recipes/{cream["id"]}', json=put_body(cream, extra_yields=[]))
     assert response.status_code == 409
     assert "variant 'Frosted' of 'Sample plain cake'" in response.json()['detail']
+
+
+def test_a_client_from_before_extra_yields_is_told_why_it_cannot_clear_the_yield(client, cream):
+    # It leaves extra_yields out (so they are kept) and clears the main yield: refused, saying what to remove.
+    body = put_body(cream, yield_quantity=None, yield_unit=None)
+    assert 'extra_yields' not in body
+    response = client.put(f'/api/recipes/{cream["id"]}', json=body)
+    assert response.status_code == 422
+    assert 'remove the extra yields first' in response.text

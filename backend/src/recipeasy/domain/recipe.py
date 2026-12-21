@@ -19,10 +19,12 @@ from recipeasy.domain.ranges import (
     text_unit_problem,
     words_after_number,
 )
-from recipeasy.domain.units import Quantity, UnitError, get_unit, normalise
+from recipeasy.domain.units import Dimension, Quantity, UnitError, UnknownUnitError, convert, get_unit, normalise
 
 __all__ = [
     'MAX_EXTRA_YIELDS',
+    'MAX_EXTRA_YIELD_TEXT',
+    'same_measure',
     'MULTIPLE_UNIT',
     'ExtraYield',
     'IngredientLine',
@@ -413,7 +415,13 @@ def _validate_extra_yields(recipe: Recipe) -> None:
     if len(extras) > MAX_EXTRA_YIELDS:
         raise InvalidFieldError(('extra_yields',), f'a recipe has at most {MAX_EXTRA_YIELDS} extra yields')
     if recipe.yield_quantity is None and recipe.yield_label is None:
-        raise InvalidFieldError(('extra_yields',), 'an extra yield needs a main yield: give the first one as that')
+        raise InvalidFieldError(
+            ('extra_yields',),
+            (
+                'this recipe has extra yields, which need a main yield: give one (the first of them, say), or remove '
+                'the extra yields first'
+            ),
+        )
     for index, extra in enumerate(extras):
         loc = ('extra_yields', index)
         if not (math.isfinite(extra.quantity) and extra.quantity > 0):  # also refuses NaN
@@ -433,6 +441,52 @@ def _validate_extra_yields(recipe: Recipe) -> None:
                 f'{extra.unit!r} reads as a multiple of the whole recipe, so no line could take it from an extra '
                 'yield; make it the main yield, or leave it out',
             )
+    _check_yields_distinct(recipe)
+
+
+def _check_yields_distinct(recipe: Recipe) -> None:
+    """Each yield in its own measure, so an amount fits one at most and none is chosen by list order (#257).
+
+    "3 cups" of a batch making 1.5 l or 6 cups would be 0.47 or 0.5 of it: two yields in one measure are refused,
+    as is a weight beside a measured weight, which a weight is taken against first.
+    """
+    taken = [recipe.yield_unit] if recipe.yield_quantity is not None and recipe.yield_unit is not None else []
+    for index, extra in enumerate(recipe.extra_yields):
+        loc = ('extra_yields', index, 'unit')
+        for other in taken:
+            if same_measure(extra.unit, other):
+                raise InvalidFieldError(
+                    loc,
+                    f'{extra.unit!r} measures the batch as {other!r}, another of its yields, does, so an amount in '
+                    'it could be taken from either; give each yield its own measure (such as cups and cupcakes)',
+                )
+        if recipe.measured_weight_g is not None and _is_weight(extra.unit):
+            raise InvalidFieldError(
+                loc,
+                f'{extra.unit!r} is a weight, and an amount by weight is taken from the measured weight; '
+                'leave this yield out, or the measured weight',
+            )
+        taken.append(extra.unit)
+
+
+def same_measure(unit: str, other: str) -> bool:
+    """Whether an amount in `unit` converts to `other` without guessing: the same word, or units of one kind."""
+    try:
+        first, second = get_unit(unit), get_unit(other)
+    except UnknownUnitError:
+        return ' '.join(unit.casefold().split()) == ' '.join(other.casefold().split())
+    try:
+        convert(Quantity(1, first), second)
+    except UnitError:
+        return False
+    return True
+
+
+def _is_weight(unit: str) -> bool:
+    try:
+        return get_unit(unit).dimension == Dimension.MASS
+    except UnknownUnitError:
+        return False
 
 
 def _validate_servings_and_weight(recipe: Recipe) -> None:

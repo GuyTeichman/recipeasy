@@ -191,9 +191,9 @@ def test_scaling_to_an_extra_yield():
 
 
 def test_scaling_to_a_target_the_main_yield_takes_uses_the_main_yield():
-    # A sauce yielding 1 l, or 4 cups: 1.5 l is ×1.5 by the main yield.
+    # A sauce yielding 1 l, or 2 jars: 1.5 l is ×1.5 by the main yield.
     sauce = Recipe(
-        id='r', title='Sauce', yield_quantity=1, yield_unit='l', extra_yields=(ExtraYield(quantity=4, unit='cups'),)
+        id='r', title='Sauce', yield_quantity=1, yield_unit='l', extra_yields=(ExtraYield(quantity=2, unit='jars'),)
     )
     assert scale_to_yield(sauce, 1.5, 'l', leavening_ingredient_ids=()).factor == approx(1.5)
 
@@ -255,6 +255,50 @@ def test_a_bad_extra_yield_is_refused_naming_its_field(extra, field, why):
         validate_recipe(recipe)
     assert raised.value.loc == ('extra_yields', 1, field)
     assert why in raised.value.message
+
+
+@pytest.mark.parametrize(
+    ('main', 'extras', 'index', 'other'),
+    [
+        # The same word twice: a line asking for "3 layers" could be taken from either.
+        (('layers', 2), (('layers', 3),), 0, 'layers'),
+        (('batch', 1), (('cupcakes', 18), ('Cupcakes ', 36)), 1, 'cupcakes'),
+        # Units of one kind convert: "3 cups" of a batch making 1.5 l or 6 cups is 0.47 or 0.5 of it.
+        (('l', 1.5), (('cups', 6),), 0, 'l'),
+        (('layers', 2), (('cups', 6), ('ml', 1400)), 1, 'cups'),
+        (('layers', 2), (('kg', 1), ('g', 900)), 1, 'kg'),
+    ],
+)
+def test_two_yields_measured_alike_are_refused_as_ambiguous(main, extras, index, other):
+    unit, quantity = main
+    recipe = buttercream(
+        yield_quantity=quantity,
+        yield_unit=unit,
+        extra_yields=tuple(ExtraYield(quantity=q, unit=u) for u, q in extras),
+    )
+    with pytest.raises(InvalidFieldError) as raised:
+        validate_recipe(recipe)
+    assert raised.value.loc == ('extra_yields', index, 'unit')
+    assert repr(other) in raised.value.message
+
+
+def test_a_weight_beside_a_measured_weight_is_refused():
+    # A weight is taken against the measured weight first: an extra yield in grams would never be used.
+    recipe = cake(measured_weight_g=900, extra_yields=(ExtraYield(quantity=900, unit='g'),))
+    with pytest.raises(InvalidFieldError) as raised:
+        validate_recipe(recipe)
+    assert raised.value.loc == ('extra_yields', 0, 'unit')
+    assert 'measured weight' in raised.value.message
+    # Different measures side by side are fine: layers, cupcakes, a volume and a weight.
+    validate_recipe(
+        cake(
+            extra_yields=(
+                ExtraYield(quantity=18, unit='cupcakes'),
+                ExtraYield(quantity=1.4, unit='l'),
+                ExtraYield(quantity=1, unit='kg'),
+            )
+        )
+    )
 
 
 def test_at_most_five_extra_yields():
