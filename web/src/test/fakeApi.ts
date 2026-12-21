@@ -32,10 +32,12 @@ export function fakeApi(routes: Routes) {
       const [status, answer] = route
         ? await route(body, url.searchParams)
         : [404, { detail: 'not found' }];
-      // A string answer is sent as plain text, the way the server refuses an oversize body.
-      const text =
-        status === 204 ? null : typeof answer === 'string' ? answer : JSON.stringify(answer);
-      return new Response(text, { status });
+      // A string answer is sent as plain text (an import's text, or the way the server refuses an
+      // oversize body); anything else as JSON, typed as the server types it.
+      if (status === 204) return new Response(null, { status });
+      return typeof answer === 'string'
+        ? new Response(answer, { status, headers: { 'content-type': 'text/plain; charset=utf-8' } })
+        : Response.json(answer, { status });
     }),
   );
   return calls;
