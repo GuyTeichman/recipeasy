@@ -1377,3 +1377,111 @@ describe('recipe view: flow chart', () => {
     expect(screen.getByRole('region', { name: 'Method' })).toHaveTextContent('Bake until golden.');
   });
 });
+
+describe('extra yields (#257)', () => {
+  // A layer cake: 2 layers in two 8″ rounds, or the same batter as 18 cupcakes.
+  function cake(): RecipeView {
+    return {
+      ...biscuits(),
+      title: 'Brown-butter cake',
+      yield_quantity: 2,
+      yield_unit: 'layers',
+      yield_text: '2 layers',
+      tin_size: '8″ round',
+      extra_yields: [
+        {
+          quantity: 18,
+          unit: 'cupcakes',
+          note: null,
+          tin: 'muffin tin',
+          text: '18 cupcakes',
+          flags: [],
+        },
+      ],
+    };
+  }
+  // At 1.25×: 2 × 1.25 = 2½ layers and 18 × 1.25 = 22½ cupcakes, neither whole; both tins to check.
+  function scaledCake(): RecipeView {
+    const base = cake();
+    return {
+      ...scaledBiscuits(),
+      ...{ title: base.title, tin_size: base.tin_size },
+      yield_quantity: 2.5,
+      yield_unit: 'layers',
+      yield_text: '2½ layers',
+      flags: ['tin_size'],
+      extra_yields: [
+        {
+          ...base.extra_yields[0]!,
+          quantity: 22.5,
+          text: '22½ cupcakes',
+          flags: ['fractional_count', 'tin_size'],
+        },
+      ],
+    };
+  }
+
+  it('reads every yield in one line, each with its tin, and no separate tin', async () => {
+    stubView(() => cake());
+    renderApp('/recipes/r1');
+    const makes = (await screen.findByText('Makes')).nextSibling;
+    expect(makes).toHaveTextContent('2 layers (8″ round) · or 18 cupcakes (muffin tin)');
+    expect(screen.queryByText('Tin')).not.toBeInTheDocument();
+  });
+
+  it('flags each scaled yield on its own', async () => {
+    stubView((url) => (url.searchParams.get('factor') === '1.25' ? scaledCake() : cake()));
+    renderApp('/recipes/r1?factor=1.25');
+    await screen.findByText(/22½ cupcakes/);
+    const [layers, cupcakes] = [...document.querySelectorAll('.yields > .yield')];
+    expect(layers).toHaveTextContent('2½ layers (8″ round)');
+    expect(layers).toHaveTextContent('Check the tin size for the new amount');
+    expect(layers).not.toHaveTextContent('Not a whole number');
+    expect(cupcakes).toHaveTextContent('or 22½ cupcakes (muffin tin)');
+    expect(cupcakes).toHaveTextContent('Not a whole number');
+    expect(cupcakes).toHaveTextContent('Check the tin size for the new amount');
+  });
+
+  it('scales to a target in any yield, kept in the URL, and adds it to the list as its factor', async () => {
+    const fetchMock = stubView((url) =>
+      url.searchParams.get('yield_amount') === '36' &&
+      url.searchParams.get('yield_unit') === 'cupcakes'
+        ? { ...cake(), factor: 2, yield_text: '4 layers' }
+        : cake(),
+    );
+    renderApp('/recipes/r1');
+
+    fireEvent.click(await screen.findByRole('radio', { name: 'To yield' }));
+    const unit = screen.getByRole('combobox', { name: 'Yield unit' });
+    expect(
+      within(unit)
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual(['layers', 'cupcakes']);
+    fireEvent.change(unit, { target: { value: '1' } });
+    const makes = screen.getByRole('textbox', { name: /Makes/ });
+    expect(makes).toHaveValue('18'); // the same batch in cupcakes: nothing changes yet
+    fireEvent.change(makes, { target: { value: '36' } });
+
+    expect(await screen.findByText('4 layers', { exact: false })).toBeInTheDocument();
+    const last = viewRequests(fetchMock).at(-1)!;
+    expect(last.get('yield_amount')).toBe('36');
+    expect(last.get('yield_unit')).toBe('cupcakes');
+    expect(screen.getByRole('link', { name: 'Shopping list' })).toHaveAttribute(
+      'href',
+      '/recipes/r1/shopping-list?yield=36&yield_unit=cupcakes',
+    );
+    // The combined list takes a factor or a target in the main yield: 36 cupcakes is 2× the recipe.
+    expect(screen.getByRole('link', { name: 'Add to shopping list' }).getAttribute('href')).toMatch(
+      /r1_x2(&|$)/,
+    );
+  });
+
+  it('opens at a target in an extra yield bookmarked in the URL', async () => {
+    stubView(() => cake());
+    renderApp('/recipes/r1?yield=36&yield_unit=cupcakes');
+    expect(await screen.findByRole('combobox', { name: 'Yield unit' })).toHaveDisplayValue(
+      'cupcakes',
+    );
+  });
+});

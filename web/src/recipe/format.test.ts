@@ -8,6 +8,7 @@ import {
   itemSizeLabel,
   portionText,
   sourceUrl,
+  yieldWithAside,
 } from './format';
 
 describe('formatDuration', () => {
@@ -125,5 +126,14 @@ describe('portionText', () => {
     );
     expect(portionText({ ...half, amount_text: '300 g' }, 'jam')).toBe('½ of jam (≈ 300 g)');
     expect(portionText(half, 'step 2')).toBe('½ of step 2');
+  });
+});
+
+describe('yieldWithAside', () => {
+  it('puts a note and a tin in brackets after the amount', () => {
+    expect(yieldWithAside('18 cupcakes', null, 'muffin tin')).toBe('18 cupcakes (muffin tin)');
+    expect(yieldWithAside('30 cupcakes', 'to frost', null)).toBe('30 cupcakes (to frost)');
+    expect(yieldWithAside('1.5 l', 'to fill', 'loaf tin')).toBe('1.5 l (to fill; loaf tin)');
+    expect(yieldWithAside('6 cups', null, null)).toBe('6 cups');
   });
 });

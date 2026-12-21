@@ -67,6 +67,21 @@ export interface StepDraft {
   portions: Record<string, string>;
 }
 
+/**
+ * One extra yield being edited (#257): the same batch in other terms ("18 cupcakes", muffin tin). As
+ * typed; the quantity is checked on submit. `key` names it inside the form.
+ */
+export interface ExtraYieldDraft {
+  key: string;
+  quantity: string;
+  unit: string;
+  note: string;
+  tin: string;
+}
+
+/** How many extra yields a recipe may have, as the backend allows (MAX_EXTRA_YIELDS). */
+export const MAX_EXTRA_YIELDS = 5;
+
 export interface TagDraft {
   key: string;
   name: string;
@@ -80,6 +95,11 @@ export interface RecipeDraft {
   yieldQuantity: string;
   yieldUnit: string;
   yieldLabel: string;
+  /**
+   * The same batch in other terms, in order. Undefined in a draft kept on the device from before extra
+   * yields (#257): such a draft knows nothing of them, so saving it leaves the stored ones alone.
+   */
+  extraYields?: ExtraYieldDraft[];
   /** Minutes, as typed. */
   workTime: string;
   totalTime: string;
@@ -127,7 +147,12 @@ export function newKey(): string {
  * lines.
  */
 export function reserveKeys(draft: RecipeDraft): void {
-  for (const item of [...draft.lines, ...draft.steps, ...draft.tags]) {
+  for (const item of [
+    ...draft.lines,
+    ...draft.steps,
+    ...draft.tags,
+    ...(draft.extraYields ?? []),
+  ]) {
     const n = /^new-(\d+)$/.exec(item.key)?.[1];
     if (n !== undefined) counter = Math.max(counter, Number(n));
   }
@@ -170,6 +195,10 @@ export function emptyStep(): StepDraft {
   };
 }
 
+export function emptyExtraYield(): ExtraYieldDraft {
+  return { key: newKey(), quantity: '', unit: '', note: '', tin: '' };
+}
+
 export function emptyTag(): TagDraft {
   return { key: newKey(), name: '', kind: 'type' };
 }
@@ -182,6 +211,7 @@ export function emptyDraft(): RecipeDraft {
     yieldQuantity: '',
     yieldUnit: '',
     yieldLabel: '',
+    extraYields: [],
     workTime: '',
     totalTime: '',
     complexity: '',
@@ -217,6 +247,13 @@ export function draftFromRecipe(
     yieldQuantity: number(recipe.yield_quantity),
     yieldUnit: text(recipe.yield_unit),
     yieldLabel: text(recipe.yield_label),
+    extraYields: recipe.extra_yields.map((extra) => ({
+      key: newKey(),
+      quantity: String(extra.quantity),
+      unit: extra.unit,
+      note: text(extra.note),
+      tin: text(extra.tin),
+    })),
     workTime: minutes(recipe.work_time_s),
     totalTime: minutes(recipe.total_time_s),
     complexity: number(recipe.complexity),
@@ -399,6 +436,21 @@ export function validateDraft(draft: RecipeDraft): FieldErrors {
   } else if (yieldQuantity !== null && blank(draft.yieldUnit)) {
     errors.yield_unit = 'Say what the yield counts: g, cookies, slices…';
   }
+  const extraYields = draft.extraYields ?? [];
+  extraYields.forEach((extra) => {
+    const path = `extra_yields.${extra.key}`;
+    const quantity = parseNumber(extra.quantity);
+    if (quantity === null || !(quantity > 0))
+      errors[`${path}.quantity`] = 'Enter a number above zero.';
+    if (blank(extra.unit)) errors[`${path}.unit`] = 'Say what it counts: cups, cupcakes, g…';
+  });
+  if (
+    extraYields.length > 0 &&
+    blank(draft.yieldLabel) &&
+    (blank(draft.yieldQuantity) || blank(draft.yieldUnit))
+  ) {
+    errors.yield_quantity ??= 'Give the main yield first: another yield goes beside it.';
+  }
   const work = parseNumber(draft.workTime);
   const total = parseNumber(draft.totalTime);
   if (work !== null && !(work >= 0)) errors.work_time_s = 'Enter minutes, 0 or more.';
@@ -471,6 +523,12 @@ export function validateDraft(draft: RecipeDraft): FieldErrors {
       servings_high: draft.servingsHigh,
       measured_weight_g: draft.measuredWeight,
       ...Object.fromEntries(
+        (draft.extraYields ?? []).map((extra) => [
+          `extra_yields.${extra.key}.quantity`,
+          extra.quantity,
+        ]),
+      ),
+      ...Object.fromEntries(
         draft.steps.flatMap((step) => [
           [`steps.${step.key}.duration_s`, step.duration],
           [`steps.${step.key}.temperature`, step.temperature],
@@ -522,6 +580,15 @@ export function toRequest(draft: RecipeDraft): RecipeReplace {
     yield_quantity: yieldQuantity,
     yield_unit: orNull(draft.yieldUnit),
     yield_label: orNull(draft.yieldLabel),
+    // Left out by a draft from before extra yields, so the server keeps the stored ones.
+    ...(draft.extraYields !== undefined && {
+      extra_yields: draft.extraYields.map((extra) => ({
+        quantity: parseNumber(extra.quantity) ?? 0,
+        unit: extra.unit.trim(),
+        note: orNull(extra.note),
+        tin: orNull(extra.tin),
+      })),
+    }),
     work_time_s: toSeconds(draft.workTime),
     total_time_s: toSeconds(draft.totalTime),
     complexity: parseNumber(draft.complexity),
@@ -599,6 +666,18 @@ export function mapServerErrors(detail: ValidationError[], submitted: RecipeDraf
     const [section, index, field] = loc;
     if (where !== 'body' || loc.length === 0) {
       add(FORM_ERROR, message);
+      continue;
+    }
+    if (section === 'extra_yields' && typeof index === 'number') {
+      const item = submitted.extraYields?.[index];
+      add(
+        item === undefined
+          ? 'extra_yields'
+          : typeof field === 'string'
+            ? `extra_yields.${item.key}.${field}`
+            : `extra_yields.${item.key}`,
+        message,
+      );
       continue;
     }
     if (section === 'lines' || section === 'steps' || section === 'tags') {

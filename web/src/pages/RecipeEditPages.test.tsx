@@ -94,6 +94,7 @@ describe('new recipe page', () => {
       yield_quantity: 4,
       yield_unit: 'breads',
       yield_label: null,
+      extra_yields: [],
       work_time_s: null,
       total_time_s: null,
       complexity: null,
@@ -1197,5 +1198,79 @@ describe('a save that meets a newer version (#106)', () => {
       ['Brown soda bread', 1],
       ['Brown treacle soda bread', 3],
     ]);
+  });
+});
+
+describe('extra yields in the form (#257)', () => {
+  const routes = (stored: RecipeOut): Routes => ({
+    'GET /api/units': () => [200, UNITS],
+    'GET /api/recipes': () => [200, []],
+    'GET /api/recipes/r-soda': () => [200, stored],
+    'PUT /api/recipes/r-soda': () => [200, stored],
+    'GET /api/recipes/r-soda/view': () => [404, { detail: 'not in this test' }],
+  });
+  const putBody = (calls: ReturnType<typeof fakeApi>) =>
+    (calls.find((c) => c.method === 'PUT') as { body: Record<string, unknown> }).body;
+
+  it('adds another yield under the main one and saves it', async () => {
+    const calls = fakeApi(routes({ ...sodaBread(), yield_quantity: 1, yield_unit: 'loaf' }));
+    renderApp('/recipes/r-soda/edit');
+    fireEvent.click(await screen.findByRole('button', { name: '+ another yield' }));
+    const row = screen.getByRole('listitem', { name: 'Other yield 1' });
+    fireEvent.change(within(row).getByLabelText('Or makes'), { target: { value: '12' } });
+    fireEvent.change(within(row).getByLabelText('Unit'), { target: { value: 'rolls' } });
+    fireEvent.change(within(row).getByLabelText('Tin (optional)'), {
+      target: { value: 'baking sheet' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    await screen.findByRole('heading', { name: 'Recipe not found' });
+    expect(putBody(calls).extra_yields).toEqual([
+      { quantity: 12, unit: 'rolls', note: null, tin: 'baking sheet' },
+    ]);
+  });
+
+  it('keeps the stored ones, and removes one on request', async () => {
+    const calls = fakeApi(
+      routes({
+        ...sodaBread(),
+        yield_quantity: 1,
+        yield_unit: 'loaf',
+        extra_yields: [
+          { quantity: 12, unit: 'rolls', note: null, tin: null },
+          { quantity: 4, unit: 'mini loaves', note: 'bake 25 min', tin: null },
+        ],
+      }),
+    );
+    renderApp('/recipes/r-soda/edit');
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove other yield 1' }));
+    // Focus moves to what was the next row's quantity.
+    expect(screen.getByLabelText('Or makes')).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    await screen.findByRole('heading', { name: 'Recipe not found' });
+    expect(putBody(calls).extra_yields).toEqual([
+      { quantity: 4, unit: 'mini loaves', note: 'bake 25 min', tin: null },
+    ]);
+  });
+
+  it('refuses an empty row before saving, naming what it needs', async () => {
+    const calls = fakeApi(routes({ ...sodaBread(), yield_quantity: 1, yield_unit: 'loaf' }));
+    renderApp('/recipes/r-soda/edit');
+    fireEvent.click(await screen.findByRole('button', { name: '+ another yield' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    expect(await screen.findByText('Enter a number above zero.')).toBeInTheDocument();
+    expect(screen.getByText(/Say what it counts/)).toBeInTheDocument();
+    expect(calls.some((c) => c.method === 'PUT')).toBe(false);
+  });
+
+  it('offers no more than five', async () => {
+    fakeApi(routes({ ...sodaBread(), yield_quantity: 1, yield_unit: 'loaf' }));
+    renderApp('/recipes/r-soda/edit');
+    const add = await screen.findByRole('button', { name: '+ another yield' });
+    for (let i = 0; i < 5; i += 1) fireEvent.click(add);
+    expect(screen.getAllByLabelText('Or makes')).toHaveLength(5);
+    expect(screen.queryByRole('button', { name: '+ another yield' })).not.toBeInTheDocument();
   });
 });

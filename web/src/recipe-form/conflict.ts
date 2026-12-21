@@ -37,6 +37,21 @@ const FIELDS: Field[] = [
         .filter(Boolean)
         .join(' '),
   ],
+  [
+    'extraYields',
+    'Other yields',
+    (d) =>
+      (d.extraYields ?? [])
+        .map((e) =>
+          [
+            [trimmed(e.quantity), trimmed(e.unit)].filter(Boolean).join(' '),
+            [trimmed(e.note), trimmed(e.tin)].filter(Boolean).join(', '),
+          ]
+            .filter(Boolean)
+            .join(' — '),
+        )
+        .join('; '),
+  ],
   ['workTime', 'Work time (min)', (d) => trimmed(d.workTime)],
   ['totalTime', 'Total time (min)', (d) => trimmed(d.totalTime)],
   ['complexity', 'Complexity (1–10)', (d) => trimmed(d.complexity)],

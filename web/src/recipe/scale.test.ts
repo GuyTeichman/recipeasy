@@ -164,3 +164,21 @@ describe('weightBase', () => {
     expect(weightBase(900, false, 1)).toBeNull(); // its yield is a weight: scaled through "To yield"
   });
 });
+
+describe('a target in an extra yield (#257)', () => {
+  it('reads and writes the yield unit beside the amount', () => {
+    const scale = scaleFromParams(new URLSearchParams('yield=36&yield_unit=cupcakes'));
+    expect(scale).toEqual({ kind: 'yield', value: 36, unit: 'cupcakes' });
+    expect(scaleToParams(scale, new URLSearchParams('view=list')).toString()).toBe(
+      'view=list&yield=36&yield_unit=cupcakes',
+    );
+    expect(scaleToQuery(scale)).toEqual({ yield_amount: 36, yield_unit: 'cupcakes' });
+  });
+
+  it('drops the yield unit with the scale, and sends none for the main yield', () => {
+    expect(
+      scaleToParams(null, new URLSearchParams('yield=36&yield_unit=cupcakes')).toString(),
+    ).toBe('');
+    expect(scaleToQuery({ kind: 'yield', value: 4 })).toEqual({ yield_amount: 4 });
+  });
+});

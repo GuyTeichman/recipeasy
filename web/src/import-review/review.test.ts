@@ -377,6 +377,7 @@ describe('reviewFromImport', () => {
       yield_quantity: null,
       yield_unit: null,
       yield_label: null,
+      extra_yields: [],
       work_time_s: 600,
       total_time_s: null,
       complexity: null,

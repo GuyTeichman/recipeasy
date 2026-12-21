@@ -9,10 +9,13 @@ import {
 import { REGION_LABELS } from '../recipe/format';
 import {
   chooseRegion,
+  emptyExtraYield,
   emptyLine,
   emptyStep,
   emptyTag,
+  type ExtraYieldDraft,
   type FieldErrors,
+  MAX_EXTRA_YIELDS,
   FORM_ERROR,
   type LineDraft,
   type LineItem,
@@ -161,6 +164,7 @@ const TOP_FIELDS = new Set([
   'yield_quantity',
   'yield_unit',
   'yield_label',
+  'extra_yields',
   'work_time_s',
   'total_time_s',
   'complexity',
@@ -358,6 +362,16 @@ export function RecipeForm({
       },
       ...fields.map((f) => `steps.${key}.${f}`),
     );
+  const updateExtraYield = (key: string, patch: Partial<ExtraYieldDraft>, field: string) =>
+    update(
+      {
+        ...draft,
+        extraYields: draft.extraYields?.map((extra) =>
+          extra.key === key ? { ...extra, ...patch } : extra,
+        ),
+      },
+      `extra_yields.${key}.${field}`,
+    );
   const updateTag = (key: string, patch: Partial<TagDraft>) =>
     update(
       { ...draft, tags: draft.tags.map((tag) => (tag.key === key ? { ...tag, ...patch } : tag)) },
@@ -482,6 +496,7 @@ export function RecipeForm({
   const unplaced = Object.entries(errors).filter(([path]) => {
     if (TOP_FIELDS.has(path)) return false;
     const [section, key] = path.split('.');
+    if (section === 'extra_yields') return !draft.extraYields?.some((extra) => extra.key === key);
     const items =
       section === 'lines' || section === 'steps' || section === 'tags' ? draft[section] : null;
     return !items?.some((item) => item.key === key);
@@ -537,6 +552,32 @@ export function RecipeForm({
           {text('yield_unit', 'yieldUnit', 'Yield unit', { placeholder: 'cookies, g, slices' })}
           {text('yield_label', 'yieldLabel', 'Or a yield label', { placeholder: 'one 23 cm cake' })}
         </div>
+        {draft.extraYields !== undefined && (
+          <ExtraYieldRows
+            extraYields={draft.extraYields}
+            readOnly={readOnlyFields?.has('extra_yields') ?? false}
+            field={field}
+            errorFor={errorFor}
+            onChange={updateExtraYield}
+            onAdd={() =>
+              update({ ...draft, extraYields: [...(draft.extraYields ?? []), emptyExtraYield()] })
+            }
+            onRemove={(key) => {
+              const extras = draft.extraYields ?? [];
+              const index = extras.findIndex((extra) => extra.key === key);
+              const neighbour = extras[index + 1] ?? extras[index - 1];
+              update(
+                { ...draft, extraYields: extras.filter((extra) => extra.key !== key) },
+                `extra_yields.${key}`,
+              );
+              focusTarget.current =
+                neighbour === undefined
+                  ? 'add-extra-yield'
+                  : inputId(`extra_yields.${neighbour.key}.quantity`);
+            }}
+          />
+        )}
+        {errorFor('extra_yields')}
         <div className="field-row">
           {text('work_time_s', 'workTime', 'Work time (min)', {
             inputMode: 'decimal',
@@ -1205,4 +1246,83 @@ function saveErrors(error: unknown, submitted: RecipeDraft): FieldErrors {
   return {
     [FORM_ERROR]: 'Could not save the recipe. Check that the server is running, then try again.',
   };
+}
+
+/**
+ * The recipe's extra yields (#257), each a row under the main yield: the same batch in other terms
+ * ("18 cupcakes", in a muffin tin). Read-only on a variant, which has its base's.
+ */
+function ExtraYieldRows({
+  extraYields,
+  readOnly,
+  field,
+  errorFor,
+  onChange,
+  onAdd,
+  onRemove,
+}: {
+  extraYields: ExtraYieldDraft[];
+  readOnly: boolean;
+  field: (path: string) => object;
+  errorFor: (path: string) => ReactNode;
+  onChange: (key: string, patch: Partial<ExtraYieldDraft>, field: string) => void;
+  onAdd: () => void;
+  onRemove: (key: string) => void;
+}) {
+  if (readOnly && extraYields.length === 0) return null;
+  return (
+    <div className="extra-yields">
+      {extraYields.length > 0 && (
+        <ol className="edit-list" aria-label="Other yields">
+          {extraYields.map((extra, index) => {
+            const path = `extra_yields.${extra.key}`;
+            const input = (
+              name: 'quantity' | 'unit' | 'note' | 'tin',
+              label: string,
+              props = {},
+            ) => (
+              <div className="field">
+                <label htmlFor={inputId(`${path}.${name}`)}>{label}</label>
+                <input
+                  type="text"
+                  {...field(`${path}.${name}`)}
+                  {...props}
+                  readOnly={readOnly || undefined}
+                  value={extra[name]}
+                  onChange={(event) => onChange(extra.key, { [name]: event.target.value }, name)}
+                />
+                {errorFor(`${path}.${name}`)}
+              </div>
+            );
+            return (
+              <li key={extra.key} className="edit-item" aria-label={`Other yield ${index + 1}`}>
+                <div className="field-row">
+                  {input('quantity', 'Or makes', { inputMode: 'decimal', className: 'narrow' })}
+                  {input('unit', 'Unit', { placeholder: 'cups, cupcakes' })}
+                  {input('note', 'Note (optional)', { placeholder: 'to frost' })}
+                  {input('tin', 'Tin (optional)', { placeholder: 'muffin tin' })}
+                  {!readOnly && (
+                    <button
+                      type="button"
+                      className="icon-button"
+                      aria-label={`Remove other yield ${index + 1}`}
+                      onClick={() => onRemove(extra.key)}
+                    >
+                      ✕
+                    </button>
+                  )}
+                </div>
+                {errorFor(path)}
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      {!readOnly && extraYields.length < MAX_EXTRA_YIELDS && (
+        <button type="button" id="add-extra-yield" className="add" onClick={onAdd}>
+          + another yield
+        </button>
+      )}
+    </div>
+  );
 }

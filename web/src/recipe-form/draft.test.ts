@@ -761,3 +761,69 @@ describe('reserveKeys', () => {
     expect(next).toBeGreaterThan(9002);
   });
 });
+
+describe('extra yields (#257)', () => {
+  const cake = (): RecipeOut => ({
+    ...shortbread(),
+    yield_quantity: 2,
+    yield_unit: 'layers',
+    yield_label: null,
+    extra_yields: [
+      { quantity: 18, unit: 'cupcakes', note: null, tin: 'muffin tin' },
+      { quantity: 1.5, unit: 'l', note: 'to fill', tin: null },
+    ],
+  });
+
+  it('reads them as typed text, in order, and sends them back as stored', () => {
+    const draft = draftFromRecipe(cake());
+    expect(
+      draft.extraYields?.map(({ quantity, unit, note, tin }) => [quantity, unit, note, tin]),
+    ).toEqual([
+      ['18', 'cupcakes', '', 'muffin tin'],
+      ['1.5', 'l', 'to fill', ''],
+    ]);
+    expect(toRequest(draft).extra_yields).toEqual([
+      { quantity: 18, unit: 'cupcakes', note: null, tin: 'muffin tin' },
+      { quantity: 1.5, unit: 'l', note: 'to fill', tin: null },
+    ]);
+  });
+
+  it('leaves them out of a draft kept from before them, so saving it keeps the stored ones', () => {
+    const { extraYields: _, ...old } = draftFromRecipe(cake());
+    expect('extra_yields' in toRequest(old as RecipeDraft)).toBe(false);
+  });
+
+  it('sends none for a recipe that has none', () => {
+    expect(toRequest(draftFromRecipe(shortbread())).extra_yields).toEqual([]);
+  });
+
+  it('checks each quantity and unit, by its key', () => {
+    const draft = draftFromRecipe(cake());
+    const [first, second] = draft.extraYields!;
+    const errors = validateDraft({
+      ...draft,
+      extraYields: [
+        { ...first!, quantity: '0' },
+        { ...second!, unit: ' ' },
+      ],
+    });
+    expect(errors[`extra_yields.${first!.key}.quantity`]).toBe('Enter a number above zero.');
+    expect(errors[`extra_yields.${second!.key}.unit`]).toMatch(/Say what it counts/);
+  });
+
+  it('asks for a main yield before another one', () => {
+    const draft = draftFromRecipe(cake());
+    const errors = validateDraft({ ...draft, yieldQuantity: '', yieldUnit: '' });
+    expect(errors.yield_quantity).toMatch(/main yield first/);
+  });
+
+  it('places a server error on the extra yield it names', () => {
+    const draft = draftFromRecipe(cake());
+    const second = draft.extraYields![1]!;
+    const errors = mapServerErrors(
+      [{ loc: ['body', 'extra_yields', 1, 'unit'], msg: 'unit must not be blank', type: 'x' }],
+      draft,
+    );
+    expect(errors).toEqual({ [`extra_yields.${second.key}.unit`]: 'Unit must not be blank.' });
+  });
+});

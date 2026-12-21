@@ -131,3 +131,12 @@ export function sourceUrl(source: string): string | null {
     return null;
   }
 }
+
+/**
+ * A yield with what goes beside it, as the view reads it: "18 cupcakes (muffin tin)", "30 cupcakes
+ * (to frost)", "1.5 l (to fill; loaf tin)". The amount comes from the backend, scaled and rounded.
+ */
+export function yieldWithAside(text: string, ...aside: (string | null | undefined)[]): string {
+  const said = aside.filter((part): part is string => Boolean(part?.trim())).join('; ');
+  return said ? `${text} (${said})` : text;
+}

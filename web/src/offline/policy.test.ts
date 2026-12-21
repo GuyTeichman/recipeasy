@@ -163,3 +163,18 @@ describe('parseState', () => {
     expect(parseState(raw).scales).toEqual({ a: kg });
   });
 });
+
+describe('a saved target in an extra yield (#257)', () => {
+  it('keeps its unit, and drops one whose unit is unreadable rather than read it in the main yield', () => {
+    const stored = state({
+      recent: ['r1', 'r2'],
+      scales: {
+        r1: { kind: 'yield', value: 36, unit: 'cupcakes' },
+        r2: { kind: 'yield', value: 4 },
+      },
+    });
+    expect(parseState(JSON.stringify(stored)).scales).toEqual(stored.scales);
+    const bad = { ...stored, scales: { r1: { kind: 'yield', value: 36, unit: 7 } } };
+    expect(parseState(JSON.stringify(bad)).scales).toEqual({});
+  });
+});
