@@ -12,9 +12,10 @@ written for all agents despite its name. Read it; the short version follows.
 2. **PRs only into `main`** (or stacked on an open parent PR), from an `issue-<N>-<slug>` branch.
    No direct or force pushes. Agents never merge.
 3. **TDD for logic.** Failing test first; the `test`, `secrets` and `web` CI checks must pass.
-   Every flow a change touches also gets a golden-path integration or end-to-end test that runs it
-   for real, from the user's first step to reading the result back (paid model APIs mocked); unit
-   tests of each piece alone are not enough — see *Testing habits* in [`CLAUDE.md`](CLAUDE.md).
+   A change that crosses a boundary (parser → draft → form → API → database) also needs each flow
+   it touches covered by a golden-path test that runs the flow end to end — add or extend one if
+   none covers it; unit tests of each piece alone are not enough (see *Testing habits* in
+   [`CLAUDE.md`](CLAUDE.md)). Pure UI scaffolding, styling, copy, docs and CI changes are exempt.
 4. **Screenshots for visible UI changes** (1–3, before/after when changing an existing screen),
    hosted on the `assets` branch — see [`docs/design/workflow.md`](docs/design/workflow.md).
 5. **Independent clean-context review** of every PR before it's considered done.
