@@ -300,7 +300,7 @@ describe('a list across several recipes', () => {
     const list = combinedList();
     expect(sourceLabels(list.sources)).toEqual([
       'Sample cake',
-      'Sample cookies · Vegan',
+      'Vegan sample cookies',
       'Sample tart',
     ]);
     const twice = [
@@ -322,7 +322,7 @@ describe('a list across several recipes', () => {
     const labels = sourceLabels(list.sources);
     const [butter, tomatoes, nuts] = list.items;
     expect(sharesText(butter!.by_source, labels, 'required')).toBe(
-      'Sample cake 375 g, Sample cookies · Vegan 100 g',
+      'Sample cake 375 g, Vegan sample cookies 100 g',
     );
     // The tart's tomatoes are in a free-text unit, summed by that unit: a share of its own.
     expect(sharesText(tomatoes!.by_source, labels, 'required')).toBe(
@@ -346,9 +346,9 @@ describe('a list across several recipes', () => {
   it('copies as text with the shares of a total from several recipes, and where each unsummed line is from', () => {
     expect(combinedListText(combinedList())).toBe(
       [
-        'Shopping list: Sample cake 1.5×, Sample cookies · Vegan 2×, Sample tart',
+        'Shopping list: Sample cake 1.5×, Vegan sample cookies 2×, Sample tart',
         '',
-        '- Sample butter: 475 g (Sample cake 375 g, Sample cookies · Vegan 100 g)',
+        '- Sample butter: 475 g (Sample cake 375 g, Vegan sample cookies 100 g)',
         '- Sample tomatoes: 400 g + 2 cans (Sample cake 400 g, Sample tart 2 cans) + to taste (Sample cake › Sample sauce: no amount given)',
         '- Sample hazelnuts: optional: 50 g',
         '- Sample lemon: 7½ (Sample cake 3, Sample tart 4½)',

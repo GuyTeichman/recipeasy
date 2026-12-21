@@ -3620,6 +3620,32 @@
         }
       }
     },
+    "/api/variants": {
+      "get": {
+        "tags": [
+          "variants"
+        ],
+        "summary": "List All Variants",
+        "description": "List every variant of every recipe, ordered by its own name, for the recipe list beside the recipes.",
+        "operationId": "list_all_variants",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/VariantListEntryOut"
+                  },
+                  "type": "array",
+                  "title": "Response List All Variants"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/recipes/{recipe_id}/shopping-list": {
       "get": {
         "tags": [
@@ -15946,6 +15972,108 @@
         ],
         "title": "VariantIn",
         "description": "A new variant of the recipe."
+      },
+      "VariantListEntryOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "A lowercase uuid"
+          },
+          "recipe_id": {
+            "type": "string",
+            "title": "Recipe Id",
+            "description": "Its base recipe"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "The variant's own name, which the list shows as its title"
+          },
+          "base_title": {
+            "type": "string",
+            "title": "Base Title",
+            "description": "Its base recipe's title, for the list's 'Variant of' line"
+          },
+          "work_time_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Work Time S",
+            "description": "After its patch's overrides, as search reads it"
+          },
+          "total_time_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Time S",
+            "description": "After its patch's overrides, as search reads it"
+          },
+          "complexity": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Complexity",
+            "description": "After its patch's overrides, as search reads it"
+          },
+          "problem": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "unreadable",
+                  "unresolvable"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Problem",
+            "description": "Set when it could not be resolved (an unreadable variant, a tree too deep or too large)"
+          },
+          "photo_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Photo Url",
+            "description": "Its own photo, or its base's when it has none; null when neither has"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "recipe_id",
+          "name",
+          "base_title",
+          "work_time_s",
+          "total_time_s",
+          "complexity",
+          "problem",
+          "photo_url"
+        ],
+        "title": "VariantListEntryOut",
+        "description": "A variant of some recipe as the recipe list shows it, read from its resolved row (#283)."
       },
       "VariantOut": {
         "properties": {

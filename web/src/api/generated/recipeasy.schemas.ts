@@ -3358,6 +3358,41 @@ export interface VariantIn {
 }
 
 /**
+ * Set when it could not be resolved (an unreadable variant, a tree too deep or too large)
+ */
+export type VariantListEntryOutProblem =
+  (typeof VariantListEntryOutProblem)[keyof typeof VariantListEntryOutProblem] | null;
+
+export const VariantListEntryOutProblem = {
+  unreadable: 'unreadable',
+  unresolvable: 'unresolvable',
+} as const;
+
+/**
+ * A variant of some recipe as the recipe list shows it, read from its resolved row (#283).
+ */
+export interface VariantListEntryOut {
+  /** A lowercase uuid */
+  id: string;
+  /** Its base recipe */
+  recipe_id: string;
+  /** The variant's own name, which the list shows as its title */
+  name: string;
+  /** Its base recipe's title, for the list's 'Variant of' line */
+  base_title: string;
+  /** After its patch's overrides, as search reads it */
+  work_time_s: number | null;
+  /** After its patch's overrides, as search reads it */
+  total_time_s: number | null;
+  /** After its patch's overrides, as search reads it */
+  complexity: number | null;
+  /** Set when it could not be resolved (an unreadable variant, a tree too deep or too large) */
+  problem: VariantListEntryOutProblem;
+  /** Its own photo, or its base's when it has none; null when neither has */
+  photo_url: string | null;
+}
+
+/**
  * A variant's own photo after an upload; this shape also serves a variant whose patch cannot be read.
  */
 export interface VariantPhotoOut {

@@ -23,25 +23,29 @@ existing database are first filled.
 
 import sqlite3
 from collections.abc import Iterable
+from dataclasses import dataclass
 
 from recipeasy import db
 from recipeasy.domain.catalogue import Tag
 from recipeasy.domain.derived_tags import TAG_KEYS, DerivedTags, KosherLabel, TagValue
 from recipeasy.domain.errors import UnreadableError
+from recipeasy.domain.names import name_key
 from recipeasy.domain.recipe import Recipe
 from recipeasy.domain.resolution import Library, resolve
-from recipeasy.domain.resolved import ResolvedRow, problem_row, resolved_row
+from recipeasy.domain.resolved import Problem, ResolvedRow, problem_row, resolved_row
 from recipeasy.domain.scaling import ScalingError
 from recipeasy.domain.variant import Variant
 from recipeasy.repositories import catalogue, recipes, settings, variants
 
 __all__ = [
     'BUILD_VERSION',
+    'VariantEntry',
     'derived_tags',
     'ensure_current',
     'rebuild_all',
     'stored_build_version',
     'stored_derived_tags',
+    'variant_entries',
 ]
 
 # 2: derived diet and allergen tags (#35); 3: full-text search text (#36); 4: contents_complete for exclusions (#132);
@@ -93,6 +97,48 @@ def stored_derived_tags(kosher_label: KosherLabel, stored: Iterable[sqlite3.Row]
     values = {found['tag']: TagValue(found['value'], bool(found['optional_only'])) for found in stored}
     # In the definitions' order; a tag with no stored row (one added since the build) reads unknown.
     return DerivedTags({key: values.get(key, TagValue('unknown')) for key in TAG_KEYS}, kosher_label)
+
+
+@dataclass(frozen=True)
+class VariantEntry:
+    """A variant as the recipe list shows it: its resolved row's names and times, and the photos it may show."""
+
+    recipe_id: str
+    variant_id: str
+    name: str
+    base_title: str
+    work_time_s: int | None
+    total_time_s: int | None
+    complexity: int | None
+    problem: Problem | None
+    photo: str | None
+    base_photo: str | None
+
+
+def variant_entries(conn: sqlite3.Connection) -> list[VariantEntry]:
+    """Every variant's resolved row, ordered by the name key of the variant's own name (as recipes are by title)."""
+    rows = conn.execute(
+        'SELECT r.recipe_id, r.variant_id, r.variant_name, r.title, r.work_time_s, r.total_time_s, r.complexity, '
+        'r.problem, v.photo, b.photo AS base_photo '
+        'FROM resolved_recipe r JOIN variant v ON v.id = r.variant_id JOIN recipe b ON b.id = r.recipe_id '
+        'WHERE r.variant_id IS NOT NULL'
+    ).fetchall()
+    entries = [
+        VariantEntry(
+            recipe_id=row['recipe_id'],
+            variant_id=row['variant_id'],
+            name=row['variant_name'],
+            base_title=row['title'],
+            work_time_s=row['work_time_s'],
+            total_time_s=row['total_time_s'],
+            complexity=row['complexity'],
+            problem=row['problem'],
+            photo=row['photo'],
+            base_photo=row['base_photo'],
+        )
+        for row in rows
+    ]
+    return sorted(entries, key=lambda entry: (name_key(entry.name), entry.variant_id))
 
 
 def _build(conn: sqlite3.Connection) -> list[ResolvedRow]:

@@ -37,12 +37,12 @@ def test_a_variant_created_with_a_photo_shows_its_own_photo(page: Page, server):
         files=[{'name': 'glazed.png', 'mimeType': 'image/png', 'buffer': png((120, 60, 30))}]
     )
     # The picked photo is shown in the form before anything is sent.
-    expect(page.get_by_role('img', name='Photo of Invented lemon loaf · Glazed')).to_be_visible()
+    expect(page.get_by_role('img', name='Photo of Glazed')).to_be_visible()
     page.get_by_role('button', name='Create variant').click()
 
     page.wait_for_url(VARIANT_PAGE)
     variant_id = page.url.split('?')[0].rsplit('/', 1)[1]
-    photo = page.get_by_role('img', name='Photo of Invented lemon loaf · Glazed')
+    photo = page.get_by_role('img', name='Photo of Glazed')
     expect(photo).to_be_visible()
     expect(photo).to_have_attribute('src', re.compile(rf'/api/recipes/{base["id"]}/variants/{variant_id}/photo'))
     expect(page.get_by_text('Photo of the base recipe')).to_have_count(0)

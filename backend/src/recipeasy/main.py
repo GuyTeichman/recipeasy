@@ -125,6 +125,7 @@ def create_app(data_dir: Path | None = None, *, schedule_backups: bool = True) -
     app.include_router(units.router)
     app.include_router(quantity_checks_api.router)
     app.include_router(variants.router)
+    app.include_router(variants.every_router)
     app.include_router(shopping_list.router)
     app.include_router(shopping_list.combined_router)
     app.include_router(derived_tags.router)

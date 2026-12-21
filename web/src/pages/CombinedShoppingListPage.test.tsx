@@ -25,7 +25,7 @@ function list() {
     {
       ...shown.sources[1]!,
       recipe_id: COOKIES,
-      variant: { id: VEGAN, name: 'Vegan', status: 'ok' },
+      variant: { id: VEGAN, name: 'Vegan sample cookies', status: 'ok' },
     },
     { ...shown.sources[2]!, recipe_id: TART },
   ];
@@ -59,7 +59,7 @@ function api(answer: (body: CombinedShoppingListIn) => Answer = (body) => [200, 
     [`GET /api/recipes/${CAKE}/variants`]: () => [200, []],
     [`GET /api/recipes/${COOKIES}/variants`]: () => [
       200,
-      [{ id: VEGAN, name: 'Vegan', status: 'ok', stale_operation_count: null }],
+      [{ id: VEGAN, name: 'Vegan sample cookies', status: 'ok', stale_operation_count: null }],
     ],
     [`GET /api/recipes/${TART}/variants`]: () => [200, []],
     'POST /api/shopping-list': (body) => answer(body as CombinedShoppingListIn),
@@ -91,7 +91,7 @@ describe('shopping list across several recipes', () => {
     const items = screen.getAllByRole('listitem');
     const butter = items.find((li) => li.textContent?.startsWith('Sample butter'))!;
     expect(butter).toHaveTextContent('475 g');
-    expect(butter).toHaveTextContent('Sample cake 375 g, Sample cookies · Vegan 100 g');
+    expect(butter).toHaveTextContent('Sample cake 375 g, Vegan sample cookies 100 g');
     // A summed count with no weight, and amount words, with each recipe's share.
     const lemon = items.find((li) => li.textContent?.startsWith('Sample lemon'))!;
     expect(lemon).toHaveTextContent('7½');
@@ -117,7 +117,7 @@ describe('shopping list across several recipes', () => {
     );
     // Each chosen recipe is a row, its scale and variant beside it.
     const rows = within(screen.getByRole('region', { name: 'Recipes on the list' }));
-    expect(rows.getByRole('link', { name: 'Sample cookies · Vegan' })).toHaveAttribute(
+    expect(rows.getByRole('link', { name: 'Vegan sample cookies' })).toHaveAttribute(
       'href',
       `/recipes/${COOKIES}/variants/${VEGAN}`,
     );
@@ -283,9 +283,9 @@ describe('shopping list across several recipes', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('Copied.');
     const [text] = writeText.mock.calls[0]!;
     expect(text.split('\n').slice(0, 3)).toEqual([
-      'Shopping list: Sample cake 1.5×, Sample cookies · Vegan 2×, Sample tart',
+      'Shopping list: Sample cake 1.5×, Vegan sample cookies 2×, Sample tart',
       '',
-      '- Sample butter: 475 g (Sample cake 375 g, Sample cookies · Vegan 100 g)',
+      '- Sample butter: 475 g (Sample cake 375 g, Vegan sample cookies 100 g)',
     ]);
     fireEvent.click(screen.getByRole('button', { name: 'Print' }));
     expect(print).toHaveBeenCalledOnce();
@@ -322,7 +322,7 @@ describe('shopping list across several recipes', () => {
         within(select)
           .getAllByRole('option')
           .map((o) => o.textContent),
-      ).toEqual(['Sample cookies itself', 'Vegan']),
+      ).toEqual(['Sample cookies itself', 'Vegan sample cookies']),
     );
   });
 

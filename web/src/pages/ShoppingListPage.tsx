@@ -16,7 +16,6 @@ import {
   UnitsControl,
 } from '../shopping/parts';
 import { useCopy } from '../shopping/useCopy';
-import { variantTitle } from '../variant/changes';
 
 /**
  * Everything to buy for a recipe or one of its variants (/recipes/:id[/variants/:vid]/shopping-list):
@@ -59,8 +58,8 @@ export function ShoppingListPage() {
     shown !== null && shown.id === recipeId && (shown.variant?.id ?? undefined) === variantId;
   const list = query.data ?? (sameList(lastShown) ? (lastShown ?? undefined) : undefined);
 
-  const titleOf = (shown: ShoppingListView) =>
-    shown.variant ? variantTitle(shown.title, shown.variant.name) : shown.title;
+  // A variant goes by its own name, as its page does (#283).
+  const titleOf = (shown: ShoppingListView) => shown.variant?.name ?? shown.title;
   const [copy, copyText] = useCopy(() => (list === undefined ? '' : listText(list, titleOf(list))));
 
   if (list === undefined) {

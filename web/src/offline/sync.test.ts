@@ -20,6 +20,8 @@ const SERVER: Record<string, unknown> = {
     { id: 'r1', updated_at: '2026-02-01T00:00:00Z' },
     { id: 'r2', updated_at: '2026-01-01T00:00:00Z' },
   ],
+  // Every variant, for the recipe list (#283).
+  '/api/variants': [{ id: 'v1', recipe_id: 'r1' }],
   '/api/recipes/r1/view?units=metric_weight': view('r1', '/api/recipes/r1/photo?v=1', [
     step('s1', ['/api/recipes/r1/steps/s1/photos/p1?v=a']),
   ]),
@@ -97,6 +99,7 @@ const EVERY_DEFAULT = [
   '/api/recipes/r1/view?units=metric_weight',
   '/api/recipes/r2/variants',
   '/api/recipes/r2/view?units=metric_weight',
+  '/api/variants',
 ];
 const R1_EXTRAS = [
   '/api/recipes/r1/photo?v=1',
@@ -223,7 +226,12 @@ describe('syncAll', () => {
     const state = { ...EMPTY_STATE, recent: ['r2'] };
     const { fetch, asked } = server();
     await syncAll(deps(cache, fetch, state));
-    expect(asked.slice(0, 2)).toEqual(['/api/recipes', '/api/recipes/r2/view?units=metric_weight']);
+    // The two lists the start page shows, then the kept recipe before any other.
+    expect(asked.slice(0, 3)).toEqual([
+      '/api/recipes',
+      '/api/variants',
+      '/api/recipes/r2/view?units=metric_weight',
+    ]);
   });
 });
 

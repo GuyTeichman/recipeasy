@@ -170,7 +170,7 @@ export function combinedList(): CombinedShoppingListView {
       source({
         recipe_id: 'r2',
         title: 'Sample cookies',
-        variant: { id: 'v2', name: 'Vegan', status: 'ok' },
+        variant: { id: 'v2', name: 'Vegan sample cookies', status: 'ok' },
         factor: 2,
         yield_quantity: 24,
         yield_unit: 'cookies',

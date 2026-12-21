@@ -39,19 +39,23 @@ from recipeasy.api.recipes import (
     PhotoVersion,
     RecipeOut,
     photo_version,
+    recipe_photo_url,
     serve_photo,
     store_upload,
 )
 from recipeasy.api.variant_portions import OperationIn, stored_operations
 from recipeasy.domain.display import DisplayPreference
 from recipeasy.domain.patch import Operation, StaleReason
+from recipeasy.domain.resolved import Problem
 from recipeasy.domain.variant import Variant, VariantStatus
 from recipeasy.repositories import recipes as recipe_repo
 from recipeasy.repositories import resolution as resolution_repo
+from recipeasy.repositories import resolved as resolved_repo
 from recipeasy.repositories import variant_review
 from recipeasy.repositories import variants as repo
 
 router = APIRouter(prefix='/api/recipes/{recipe_id}/variants', tags=['variants'])
+every_router = APIRouter(prefix='/api/variants', tags=['variants'])
 
 OPERATIONS_DESCRIPTION = (
     'The patch, applied in order: each operation targets a line, step or tag of the base by its id. Lines and '
@@ -142,6 +146,42 @@ def variant_photo_url(recipe_id: str, variant_id: str, stored: str | None) -> st
     if stored is None:
         return None
     return f'/api/recipes/{recipe_id}/variants/{variant_id}/photo?v={photo_version(stored)}'
+
+
+class VariantListEntryOut(BaseModel):
+    """A variant of some recipe as the recipe list shows it, read from its resolved row (#283)."""
+
+    id: Id
+    recipe_id: Id = Field(description='Its base recipe')
+    name: str = Field(description="The variant's own name, which the list shows as its title")
+    base_title: str = Field(description="Its base recipe's title, for the list's 'Variant of' line")
+    work_time_s: int | None = Field(description="After its patch's overrides, as search reads it")
+    total_time_s: int | None = Field(description="After its patch's overrides, as search reads it")
+    complexity: int | None = Field(description="After its patch's overrides, as search reads it")
+    problem: Problem | None = Field(
+        description='Set when it could not be resolved (an unreadable variant, a tree too deep or too large)'
+    )
+    photo_url: str | None = Field(description="Its own photo, or its base's when it has none; null when neither has")
+
+
+@every_router.get('', dependencies=[Reader])
+def list_all_variants(conn: Connection) -> list[VariantListEntryOut]:
+    """List every variant of every recipe, ordered by its own name, for the recipe list beside the recipes."""
+    return [
+        VariantListEntryOut(
+            id=entry.variant_id,
+            recipe_id=entry.recipe_id,
+            name=entry.name,
+            base_title=entry.base_title,
+            work_time_s=entry.work_time_s,
+            total_time_s=entry.total_time_s,
+            complexity=entry.complexity,
+            problem=entry.problem,
+            photo_url=variant_photo_url(entry.recipe_id, entry.variant_id, entry.photo)
+            or recipe_photo_url(entry.recipe_id, entry.base_photo),
+        )
+        for entry in resolved_repo.variant_entries(conn)
+    ]
 
 
 class StaleOperationOut(BaseModel):

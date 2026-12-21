@@ -642,9 +642,14 @@ _COMPUTED = ('extra_yields', 'aliases', 'photo_url', 'tags')
 
 def photo_url_of(recipe: Recipe) -> str | None:
     """Where to GET the recipe's photo, versioned by its stored name; None without one."""
-    if recipe.photo is None:
+    return recipe_photo_url(recipe.id, recipe.photo)
+
+
+def recipe_photo_url(recipe_id: str, stored: str | None) -> str | None:
+    """Where to GET a recipe's photo stored as `stored`, versioned by that name; None without one."""
+    if stored is None:
         return None
-    return f'/api/recipes/{recipe.id}/photo?v={photo_version(recipe.photo)}'
+    return f'/api/recipes/{recipe_id}/photo?v={photo_version(stored)}'
 
 
 def photo_version(stored: str) -> str:

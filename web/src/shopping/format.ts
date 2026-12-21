@@ -180,9 +180,9 @@ export function listText(list: ShoppingListView, title: string): string {
 
 // --- a list across several recipes -----------------------------------------------------------------
 
-/** A chosen recipe's name: its title, and its variant's name ("Cookies · Vegan"). */
+/** A chosen recipe's name: its title, or a variant's own name ("Vegan cookies"), as its page has it (#283). */
 function sourceTitle(source: ShoppingSourceView): string {
-  return source.variant ? variantTitle(source.title, source.variant.name) : source.title;
+  return source.variant?.name ?? source.title;
 }
 
 /**
@@ -201,7 +201,7 @@ export function sourceLabels(sources: ShoppingSourceView[]): string[] {
   );
 }
 
-/** A chosen recipe with its scale, as the list's heading names it: "Cookies · Vegan 2×". */
+/** A chosen recipe with its scale, as the list's heading names it: "Vegan cookies 2×". */
 export function scaledSourceLabel(source: ShoppingSourceView, label: string): string {
   return source.factor === 1 ? label : `${label} ${formatFactor(source.factor)}`;
 }

@@ -20,7 +20,11 @@ export interface VariantChanges {
   meta: Set<MetaField>;
 }
 
-/** A variant's display title: the base's with the variant's name, which may be a short label (#77). */
+/**
+ * A variant named together with its base: "Sponge · Oily". Only where it is named inside another
+ * recipe (a sub-recipe that needs review); its own page, the lists and the shopping list name it by
+ * its own name alone (#283).
+ */
 export function variantTitle(baseTitle: string, variantName: string): string {
   return `${baseTitle} · ${variantName}`;
 }

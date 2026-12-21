@@ -3,6 +3,7 @@ import { useId, useRef, useState } from 'react';
 import {
   deleteVariantPhoto,
   getGetVariantQueryKey,
+  getListAllVariantsQueryKey,
   getListVariantsQueryKey,
   getViewVariantQueryKey,
   putVariantPhoto,
@@ -34,6 +35,7 @@ function useVariantPhotoChanged(recipeId: string, variantId: string) {
     void queryClient.invalidateQueries({
       predicate: ({ queryKey: [path] }) =>
         path === getListVariantsQueryKey(recipeId)[0] ||
+        path === getListAllVariantsQueryKey()[0] ||
         (typeof path === 'string' && path.startsWith(views)),
     });
   };

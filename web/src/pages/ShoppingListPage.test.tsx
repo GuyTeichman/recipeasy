@@ -143,7 +143,7 @@ describe('shopping list', () => {
     renderApp('/recipes/r1/variants/v1/shopping-list');
 
     expect(
-      await screen.findByRole('heading', { name: 'Shopping list: Sample layer cake · Vegan' }),
+      await screen.findByRole('heading', { name: 'Shopping list: Vegan' }),
     ).toBeInTheDocument();
     expect(requestedUrls(fetchMock).map((url) => url.pathname)).toEqual([
       '/api/recipes/r1/variants/v1/shopping-list',

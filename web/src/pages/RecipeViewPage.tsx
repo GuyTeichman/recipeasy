@@ -22,13 +22,7 @@ import {
   type TranslationView,
   type VariantView,
 } from '../api/generated/recipeasy.schemas';
-import {
-  type Mark,
-  type MetaField,
-  variantChanges,
-  variantTitle,
-  withRemoved,
-} from '../variant/changes';
+import { type Mark, type MetaField, variantChanges, withRemoved } from '../variant/changes';
 import { DeleteVariant, NeedsReview, VariantSwitcher } from '../variant/VariantParts';
 import { type PhotoNotSaved, VariantPhotoNotSaved } from '../variant/VariantPhoto';
 import { RecipePhoto } from '../recipe/RecipePhoto';
@@ -210,7 +204,8 @@ export function RecipeViewPage() {
     changes && base ? withRemoved(recipe.steps, base.steps, removed(changes.steps)) : recipe.steps;
   const removedTags =
     changes && base ? base.tags.filter((tag) => changes.tagsRemoved.has(tag.id)) : [];
-  const title = asVariant ? variantTitle(recipe.title, asVariant.variant.name) : recipe.title;
+  // A variant goes by its own name; the line under the heading says which recipe it varies (#283).
+  const title = asVariant ? asVariant.variant.name : recipe.title;
   const editPath = asVariant
     ? `/recipes/${recipe.id}/variants/${asVariant.variant.id}/edit`
     : `/recipes/${recipe.id}/edit`;
