@@ -977,6 +977,44 @@ describe('saving progress on the import review (#220)', () => {
     await router.navigate('/imports');
     await waitFor(() => expect(confirm).toHaveBeenCalledWith(DISCARD_QUESTION));
   });
+  it('names the line the server refused', async () => {
+    fakeApi(
+      reviewRoutes({
+        'PUT /api/imports/j1/draft': () => [
+          422,
+          {
+            detail: [
+              {
+                loc: ['body', 'lines', 1, 'prep_note'],
+                msg: 'Must be at most 200 characters.',
+                type: 'x',
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    renderApp('/imports/j1');
+    fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'Changed' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save progress' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Progress not saved: ingredient 2, prep note: Must be at most 200 characters.',
+    );
+  });
+
+  it('stops saying progress is saved once the form changes again', async () => {
+    fakeApi(
+      reviewRoutes({
+        'PUT /api/imports/j1/draft': (body) => [200, job({ draft: body as Draft })],
+      }),
+    );
+    renderApp('/imports/j1');
+    fireEvent.change(await screen.findByLabelText('Title'), { target: { value: 'Changed' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save progress' }));
+    expect(await screen.findByText('Progress saved. The import stays in review.')).toBeVisible();
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Changed again' } });
+    expect(screen.queryByText('Progress saved. The import stays in review.')).toBeNull();
+  });
 });
 
 /** An invented shortbread whose steps carry suggested inputs (#46); every line is matched. */

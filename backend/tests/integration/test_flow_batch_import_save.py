@@ -73,8 +73,9 @@ def test_a_folder_and_a_url_list_batched_from_the_terminal_are_reviewed_and_save
         assert client.delete(f'/api/recipes/{biscuits["id"]}').status_code == 204
         assert client.get(f'/api/imports/{biscuits_job["id"]}').status_code == 404
 
-    # A later run imports nothing twice: both items are already the app's.
+    # A later run of the folder imports nothing twice: the PDF is already the app's, still in review.
     model.sent.clear()
-    out = run_batch(data_dir, model, '--folder', str(cards))
+    run_batch(data_dir, model, '--folder', str(cards))
     assert model.sent == []
-    assert 'Skipped, already imported: 1' in out
+    with TestClient(create_app(data_dir=data_dir)) as client:
+        assert [item['title'] for item in get(client, '/api/imports')] == ['Invented honey cake']

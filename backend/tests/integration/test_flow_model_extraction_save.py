@@ -58,19 +58,19 @@ def test_a_photo_read_by_the_model_saves_as_the_recipe_the_cook_reviewed(client,
         ('3', 3),
         ('100 g', 100),
     ]
-    # The model said it was unsure of the honey line: the draft carries that mark for the review.
-    assert honey['confidence']
+    # The model said it was unsure of the honey line (`unsure`: lines.2): every part of it is marked low.
+    assert honey['confidence'] == {'quantity': 'low', 'unit': 'low', 'name': 'low', 'ingredient': 'low'}
+    assert eggs['ingredient_id'] == EGG  # "3 eggs" matched in the seeded catalogue
     # The cook picks flour, keeps the eggs, makes a honey ingredient, and reads the honey as 120 g on the photo.
     honey_id = post(client, '/api/ingredients', {'name': 'Test wildflower honey'})['id']
     body = review_body(
         draft,
         [
             form_line(flour, ingredient_id=FLOUR),
-            form_line(eggs, ingredient_id=eggs['ingredient_id'] or EGG),
+            form_line(eggs, ingredient_id=EGG),
             form_line(honey, ingredient_id=honey_id, quantity_text='120 g'),
         ],
     )
-    assert 'quantity' not in body['lines'][2]
     recipe = post(client, f'/api/imports/{job["id"]}/save', body)
 
     view = get(client, f'/api/recipes/{recipe["id"]}/view', units='as_entered')
@@ -112,6 +112,7 @@ def test_two_recipes_on_one_photo_save_as_a_layer_cake_built_on_its_sponge(clien
     body['lines'][0]['unit'] = 'x'  # "2 invented chiffon sponges": the cook makes it 2 x the recipe
     body['steps'][0]['input_lines'] = [0]
     layer = post(client, f'/api/imports/{layer_job["id"]}/save', body)
+    assert layer['steps'][0]['input_line_ids'] == [layer['lines'][0]['id']]  # the step takes the sponges
     # Scaled by 1.5: 3 sponges, so 600 g flour and 9 eggs.
     tree = get(client, f'/api/recipes/{layer["id"]}/scaled', factor=1.5)
     [sponge_tree] = tree['sub_recipes']

@@ -275,6 +275,8 @@ _OFFER_FIELDS = _object({'recipe_id': _Field(_id), 'import_id': _Field(_id)})
 _LINE = _object(
     {
         'text': _Field(_text(MAX_LINE_LENGTH), _REQUIRED, nullable=False),
+        # How the import read the line, kept as it read it: a cook's fixes to an unparsed line are in the fields
+        # below and in `checked` (#220).
         'status': _Field(_choice(LINE_STATUSES), ParseStatus.PARSED.value, nullable=False),
         'group_label': _Field(_NAME),
         'quantity_text': _Field(_NAME),
@@ -286,6 +288,8 @@ _LINE = _object(
         'candidates': _Field(_list(_CANDIDATE, MAX_CANDIDATES), list, nullable=False),
         'new_ingredient_name': _Field(_NAME),
         'sub_recipe_id': _Field(_id),
+        # The variant of that recipe the cook linked, if any (#220): kept so saving progress never drops it.
+        'sub_recipe_variant_id': _Field(_id),
         'recipe_offers': _Field(_list(_offer, MAX_OFFERS), list, nullable=False),
         'optional': _Field(_flag, False, nullable=False),
         'prep_note': _Field(_TEXT),
@@ -388,6 +392,7 @@ def validate_draft(document: Any) -> dict[str, Any]:
     draft = _DRAFT(document, ())
     _check_suggested_lines(draft)
     _check_step_inputs(draft)
+    _check_sub_recipe_variants(draft)
     if len(dump_draft(draft)) > MAX_DRAFT_CHARS:
         raise DraftError((), 'the draft is larger than 1 MiB')
     return draft
@@ -406,6 +411,13 @@ def _check_suggested_lines(draft: dict[str, Any]) -> None:
                 if line in seen:
                     raise DraftError(loc, 'names a line twice')
                 seen.add(line)
+
+
+def _check_sub_recipe_variants(draft: dict[str, Any]) -> None:
+    """A line names a variant only beside the recipe it is a variant of."""
+    for i, line in enumerate(draft['lines']):
+        if line['sub_recipe_variant_id'] is not None and line['sub_recipe_id'] is None:
+            raise DraftError(('lines', i, 'sub_recipe_variant_id'), 'names a variant without its recipe')
 
 
 def _check_step_inputs(draft: dict[str, Any]) -> None:

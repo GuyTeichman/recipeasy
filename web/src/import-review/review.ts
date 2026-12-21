@@ -290,6 +290,7 @@ function importLine(
             kind: 'recipe',
             id: line.sub_recipe_id,
             name: recipeTitles.get(line.sub_recipe_id) ?? 'Recipe',
+            ...(line.sub_recipe_variant_id && { variantId: line.sub_recipe_variant_id }),
           }
         : null;
   const checked = new Set<string>(line.checked ?? []);
@@ -299,14 +300,16 @@ function importLine(
     // Nothing was read: the amount and the ingredient are each the cook's to fill in (or, for an
     // amount the line truly has none of, to mark checked), so neither is saved on the import's word.
     if (!checked.has('quantity')) mark(review.marks, `${path}.quantity_text`, 'low');
-    if (!itemChecked) mark(review.marks, `${path}.item`, 'low');
+    // A checked mark never outlives what it confirmed: with nothing picked (since deleted), it is low.
+    if (item === null || !itemChecked) mark(review.marks, `${path}.item`, 'low');
   } else {
     for (const [part, level] of Object.entries(line.confidence ?? {})) {
       const field = LINE_PATHS[part];
       if (field && !checked.has(part)) mark(review.marks, `${path}.${field}`, below(level));
     }
-    // A line with nothing picked, whatever the import said: a match since deleted, or none.
-    if (item === null && !itemChecked) mark(review.marks, `${path}.item`, 'low');
+    // A line with nothing picked, whatever the import said or the cook once checked: a match or a
+    // pick since deleted, or none.
+    if (item === null) mark(review.marks, `${path}.item`, 'low');
   }
 
   // The import kept the text's bracketed amount in the line's unit, not its leading number ("1/2
@@ -705,6 +708,7 @@ export function progressDraft(
         item_size: sent?.item_size ?? null,
         ingredient_id: sent?.ingredient_id ?? null,
         sub_recipe_id: sent?.sub_recipe_id ?? null,
+        sub_recipe_variant_id: sent?.sub_recipe_variant_id ?? null,
         optional: line.optional,
         prep_note: sent?.prep_note ?? null,
         // A line the cook added is theirs throughout.

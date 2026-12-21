@@ -441,6 +441,7 @@ def test_a_draft_round_trips_with_exactly_its_values(client):
         'candidates': [{'ingredient_id': FLOUR, 'score': 0.5}],
         'new_ingredient_name': 'Flour',
         'sub_recipe_id': None,
+        'sub_recipe_variant_id': None,
         'recipe_offers': [],
         'optional': False,
         'prep_note': 'sifted',
@@ -655,6 +656,39 @@ def test_a_checked_mark_that_names_no_part_is_refused_and_the_draft_kept(client)
     assert client.get(f'/api/imports/{job["id"]}').json()['draft']['title'] == 'Scones'
 
 
+def test_a_linked_sub_recipe_variant_is_kept_until_it_or_its_recipe_is_deleted(client):
+    curd = client.post('/api/recipes', json={'title': 'Invented lemon curd'}).json()
+    lime = client.post(f'/api/recipes/{curd["id"]}/variants', json={'name': 'Lime'}).json()
+    job = import_text(client)
+    linked = {'text': '1 lime curd', 'sub_recipe_id': curd['id'], 'sub_recipe_variant_id': lime['id']}
+
+    stored = put_draft(client, job['id'], {'lines': [linked]})['draft']['lines'][0]
+    assert (stored['sub_recipe_id'], stored['sub_recipe_variant_id']) == (curd['id'], lime['id'])
+
+    # The variant deleted: the line stays linked to the recipe itself.
+    assert client.delete(f'/api/recipes/{curd["id"]}/variants/{lime["id"]}').status_code == 204
+    read = client.get(f'/api/imports/{job["id"]}').json()['draft']['lines'][0]
+    assert (read['sub_recipe_id'], read['sub_recipe_variant_id']) == (curd['id'], None)
+
+
+def test_a_variant_of_another_recipe_or_of_none_is_not_kept(client):
+    curd = client.post('/api/recipes', json={'title': 'Invented lemon curd'}).json()
+    jam = client.post('/api/recipes', json={'title': 'Invented jam'}).json()
+    lime = client.post(f'/api/recipes/{curd["id"]}/variants', json={'name': 'Lime'}).json()
+    job = import_text(client)
+
+    alone = client.put(
+        f'/api/imports/{job["id"]}/draft', json={'lines': [{'text': 'x', 'sub_recipe_variant_id': lime['id']}]}
+    )
+    assert alone.status_code == 422
+
+    put_draft(
+        client, job['id'], {'lines': [{'text': 'x', 'sub_recipe_id': jam['id'], 'sub_recipe_variant_id': lime['id']}]}
+    )
+    read = client.get(f'/api/imports/{job["id"]}').json()['draft']['lines'][0]
+    assert (read['sub_recipe_id'], read['sub_recipe_variant_id']) == (jam['id'], None)
+
+
 # ---- saving ----
 
 
@@ -816,7 +850,13 @@ def test_a_page_with_recipe_data_gets_its_draft(app, client):
     assert response.status_code == 201, response.text
     job = response.json()
     assert (job['draft_version'], job['draft_raw'], job['draft_problem']) == (1, None, None)
-    no_line_part = {'item_size': None, 'ingredient_id': None, 'sub_recipe_id': None, 'optional': False}
+    no_line_part = {
+        'item_size': None,
+        'ingredient_id': None,
+        'sub_recipe_id': None,
+        'sub_recipe_variant_id': None,
+        'optional': False,
+    }
     no_line_part |= {'prep_note': None, 'group_label': None, 'status': 'parsed'}
     no_line_part |= {'candidates': [], 'new_ingredient_name': None, 'recipe_offers': [], 'checked': []}
     no_step_part = {'duration_s': None, 'temperature': None, 'temperature_unit': None, 'confidence': {}}

@@ -6576,6 +6576,18 @@
             ],
             "title": "Sub Recipe Id"
           },
+          "sub_recipe_variant_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sub Recipe Variant Id",
+            "description": "The variant of `sub_recipe_id` the cook linked, if any; never set by an import"
+          },
           "recipe_offers": {
             "items": {
               "$ref": "#/components/schemas/DraftRecipeOffer"

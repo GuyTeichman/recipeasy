@@ -23,6 +23,11 @@ def _isolated_data_dir(tmp_path, monkeypatch):
     monkeypatch.setenv('RECIPEASY_WEB_DIR', '')
     monkeypatch.setenv('RECIPEASY_TLS_CERT', '')
     monkeypatch.setenv('RECIPEASY_TLS_KEY', '')
+    # No model, and the default caps, whatever the developer's .env says: a test that wants a model installs a fake.
+    monkeypatch.setenv('RECIPEASY_EXTRACT_PROVIDER', 'none')
+    monkeypatch.setenv('RECIPEASY_MODEL_MONTHLY_CAP_USD', '20')
+    monkeypatch.setenv('RECIPEASY_MODEL_IMPORT_CAP_USD', '3')
+    monkeypatch.setenv('RECIPEASY_MODEL_MAX_INPUT_TOKENS', '200000')
 
 
 @pytest.fixture
