@@ -381,7 +381,9 @@ def set_photo(conn: sqlite3.Connection, job_id: str, photo: str | None) -> str |
     with db.transaction(conn):
         previous = _in_review(conn, job_id)['photo']
         if previous != photo:
-            conn.execute(f'UPDATE import_job SET photo = ?, updated_at = {_NOW} WHERE id = ?', (photo, job_id))
+            # `updated_at` is left alone: it dates the draft, and `draft_state` compares it, so a photo changed while
+            # a model reads the original must not make its reading look stale.
+            conn.execute('UPDATE import_job SET photo = ? WHERE id = ?', (photo, job_id))
         return previous
 
 

@@ -943,6 +943,28 @@ describe('a photo added in the review (#220)', () => {
     );
   });
 
+  it('holds the form while a photo is on its way, so a save cannot leave it out', async () => {
+    let finish: () => void = () => undefined;
+    const uploaded = new Promise<void>((resolve) => (finish = resolve));
+    fakeApi(
+      reviewRoutes({
+        'PUT /api/imports/j1/photo': async () => {
+          await uploaded;
+          return [200, job({ photo_url: PHOTO })];
+        },
+      }),
+    );
+    renderApp('/imports/j1');
+    fireEvent.change(await screen.findByLabelText('Add a photo'), { target: { files: [jpeg()] } });
+
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Save recipe' }).closest('[inert]')).not.toBeNull(),
+    );
+    finish();
+    await screen.findByRole('img', { name: 'Photo of Test oat bars' });
+    expect(screen.getByRole('button', { name: 'Save recipe' }).closest('[inert]')).toBeNull();
+  });
+
   it('says why an upload was refused', async () => {
     fakeApi(
       reviewRoutes({
