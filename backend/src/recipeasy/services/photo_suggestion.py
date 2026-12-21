@@ -13,12 +13,15 @@ a photo the app wrote. It is only ever offered: the cook accepts it (it becomes 
   time limited). A fetch that fails gives no suggestion and a quiet note; it never holds up the import.
 """
 
+import io
 import logging
 from collections.abc import Callable
 from pathlib import Path
 
+from PIL import Image
+
 from recipeasy import pdf_pages, photos
-from recipeasy.domain.photo_box import PageImage, PhotoBox, image_fractions, page_image_fractions
+from recipeasy.domain.photo_box import PageImage, PhotoBox, frame_matches, image_fractions, page_image_fractions
 from recipeasy.fetcher import FetchedPage, FetchError
 
 log = logging.getLogger(__name__)
@@ -31,17 +34,32 @@ def from_photo(original: bytes, box: PhotoBox) -> photos.PreparedPhoto | None:
     if box.page not in (None, 1):
         return None  # a page of a single image: the model was confused, so its box is not trusted either
     try:
+        with Image.open(io.BytesIO(original)) as image:  # reads the header only
+            size = image.size
+        if not frame_matches(box, *size):
+            return None
         return photos.prepare(original, crop=image_fractions(box))
-    except photos.PhotoError:
+    except (photos.PhotoError, OSError):
         return None
 
 
-def from_pdf(original: bytes, box: PhotoBox, work_dir: Path) -> photos.PreparedPhoto | None:
-    """The dish cut from the one image a PDF page draws, or None unless that page is image-only and the box usable."""
+def from_pdf(
+    original: bytes, box: PhotoBox, work_dir: Path, read: dict[int, pdf_pages.DrawnImage | None] | None = None
+) -> photos.PreparedPhoto | None:
+    """The dish cut from the one image a PDF page draws, or None unless that page is image-only and the box usable.
+
+    `read` holds the pages already read by the worker, by number, so several recipes' boxes cost one run a page.
+    """
     if box.page is None:
         return None
-    drawn = pdf_pages.page_image(original, box.page, work_dir)
+    read = {} if read is None else read
+    if box.page not in read:
+        read[box.page] = pdf_pages.page_image(original, box.page, work_dir)
+    drawn = read[box.page]
     if drawn is None:
+        return None
+    left, bottom, right, top = drawn.page
+    if not frame_matches(box, right - left, top - bottom):
         return None
     try:
         return photos.prepare(drawn.data, crop=page_image_fractions(box, PageImage(drawn.page, drawn.image)))

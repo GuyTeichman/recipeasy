@@ -7,7 +7,14 @@ import math
 
 import pytest
 
-from recipeasy.domain.photo_box import PageImage, PhotoBox, image_fractions, page_image_fractions, read_photo_box
+from recipeasy.domain.photo_box import (
+    PageImage,
+    PhotoBox,
+    frame_matches,
+    image_fractions,
+    page_image_fractions,
+    read_photo_box,
+)
 
 GOOD = {'page': None, 'width': 800, 'height': 600, 'left': 200, 'top': 150, 'right': 600, 'bottom': 450}
 
@@ -81,3 +88,22 @@ def test_a_page_box_on_an_offset_crop_box():
     page = PageImage(page=(100, 200, 500, 700), image=(100, 200, 500, 700))
     box = PhotoBox(1, 400, 500, 200, 0, 400, 500)
     assert page_image_fractions(box, page) == pytest.approx((0.5, 0.0, 1.0, 1.0))
+
+
+# ---- the frame's shape (#220 review) ----
+
+
+@pytest.mark.parametrize(
+    ('frame', 'real', 'matches'),
+    [
+        ((200, 150), (4000, 3000), True),  # 4:3 seen at a twentieth
+        ((800, 600), (400.0, 300.0), True),  # a page seen at 2x
+        ((210, 150), (4000, 3000), True),  # 1.4 against 1.333: 5% off
+        ((150, 200), (4000, 3000), False),  # seen turned: 0.75 against 1.333
+        ((300, 150), (4000, 3000), False),  # 2.0 against 1.333: 50% off
+        ((200, 150), (0, 3000), False),
+    ],
+)
+def test_a_frame_must_have_the_shape_of_the_real_image(frame, real, matches):
+    box = PhotoBox(None, frame[0], frame[1], 0, 0, frame[0], frame[1])
+    assert frame_matches(box, *real) is matches

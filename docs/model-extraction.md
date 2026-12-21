@@ -129,7 +129,7 @@ a reply without it reads as before. Nothing else is sent for it, and no extra re
 
 The answer is untrusted, like everything in the reply. A box is used only if it has exactly those fields, all
 whole numbers, inside the size given, and not a sliver (each side at least 5% of the frame); otherwise it is
-dropped and the recipe is kept. Recipeasy then cuts the photo itself, from the original it stored:
+dropped and the recipe is kept; so is a box whose page or image size has another shape than the real one. Recipeasy then cuts the photo itself, from the original it stored:
 
 - **a photo:** the box, as fractions of the image the model saw, cut from the stored photo;
 - **a PDF:** only from a page whose content draws exactly one image over the whole page, and nothing else (a scan,

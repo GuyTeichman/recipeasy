@@ -47,7 +47,8 @@ ALLOWED_SCHEMES = frozenset({'http', 'https'})
 ALLOWED_PORTS = frozenset({80, 443})
 PAGE_MEDIA_TYPES = frozenset({'text/html', 'application/xhtml+xml'})
 # A page's own photo of the dish (#220): only what the photo pipeline takes. It sniffs the bytes again anyway.
-IMAGE_MEDIA_TYPES = frozenset({'image/jpeg', 'image/png', 'image/webp'})
+# `image/jpg` and `image/pjpeg` are what some servers call a JPEG; the photo pipeline reads the bytes, not the label.
+IMAGE_MEDIA_TYPES = frozenset({'image/jpeg', 'image/jpg', 'image/pjpeg', 'image/png', 'image/webp'})
 REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 # Generic on purpose: it names the app, not the person running it or their version.
 USER_AGENT = 'Mozilla/5.0 (compatible; Recipeasy)'
