@@ -28,6 +28,7 @@ from recipeasy.domain.draft import (
     validate_draft,
 )
 from recipeasy.domain.errors import ConflictError, InvalidFieldError, NotFoundError, UnreadableError
+from recipeasy.domain.model_draft import RecipeName
 from recipeasy.domain.recipe import Recipe
 from recipeasy.repositories import recipes as recipes_repo
 
@@ -253,6 +254,25 @@ def record_model_outcome(conn: sqlite3.Connection, job_id: str, outcome: str) ->
 def recipe_titles(conn: sqlite3.Connection) -> list[tuple[str, str]]:
     """Every recipe's (id, title), for offering recipes a draft's lines may name (#45)."""
     return [(row[0], row[1]) for row in conn.execute('SELECT id, title FROM recipe ORDER BY title, id')]
+
+
+def offerable_recipes(conn: sqlite3.Connection, *, besides: str) -> list[RecipeName]:
+    """What a draft's lines may be offered as sub-recipes: every saved recipe, then every other import in review whose
+    draft has a title (oldest first), never the job `besides` itself. Two queries, read once per request.
+
+    A job once saved is no longer in review, and its recipe is among the saved ones, so an offer of it turns into
+    the recipe; a job discarded is gone.
+    """
+    with db.read_snapshot(conn):
+        saved = [RecipeName(title, recipe_id=recipe_id) for recipe_id, title in recipe_titles(conn)]
+        rows = conn.execute(
+            "SELECT id, json_extract(draft, '$.title') AS title FROM import_job "
+            "WHERE status = 'review' AND draft_version = ? AND id != ? ORDER BY created_at, rowid",
+            (DRAFT_VERSION, besides),
+        ).fetchall()
+    drafts = [RecipeName(row['title'], import_id=row['id']) for row in rows
+              if isinstance(row['title'], str) and row['title'].strip()]  # fmt: skip
+    return saved + drafts
 
 
 def attach_problem(conn: sqlite3.Connection, job_id: str, problem: str) -> None:

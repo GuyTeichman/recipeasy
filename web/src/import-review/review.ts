@@ -11,6 +11,7 @@ import type {
   DraftStep,
   DraftStepCheckedItem,
   DraftSuggestedInputPortion,
+  OfferedRecipeOut,
 } from '../api/generated/recipeasy.schemas';
 import {
   emptyDraft,
@@ -35,6 +36,16 @@ export interface Candidate {
   score: number;
 }
 
+/**
+ * A recipe a line's name may be, offered and never picked by itself: a saved recipe, picked with
+ * one tap, or another import still in review, to save first.
+ */
+export interface RecipeOffer {
+  kind: 'recipe' | 'import';
+  id: string;
+  title: string;
+}
+
 /** What the review keeps of an imported ingredient line, beside the form's line. */
 export interface ImportedLine {
   /** The line as the original writes it. */
@@ -53,6 +64,8 @@ export interface ImportedLine {
   candidates: Candidate[];
   /** The name proposed for a new ingredient; never created without the cook. */
   newIngredientName: string | null;
+  /** Recipes the name may be, exact matches first, as the server worked them out on reading. */
+  recipeOffers: RecipeOffer[];
 }
 
 /**
@@ -139,11 +152,13 @@ const minutes = (seconds: number | null | undefined) =>
 /**
  * The form's draft for an import's draft, and what the review shows beside it. `ingredientNames`
  * names the catalogue's ingredients by id: a match or candidate it does not hold (deleted since) is
- * left out, so the line reads as unmatched. No draft (none was read) is an empty form.
+ * left out, so the line reads as unmatched. `offered` titles the recipes and imports the lines are
+ * offered; an offer it does not title is left out. No draft (none was read) is an empty form.
  */
 export function reviewFromImport(
   imported: Draft | null | undefined,
   ingredientNames: ReadonlyMap<string, string>,
+  offered: readonly OfferedRecipeOut[] = [],
   recipeTitles: ReadonlyMap<string, string> = new Map(),
 ): { draft: RecipeDraft; review: Review } {
   const review: Review = {
@@ -156,6 +171,7 @@ export function reviewFromImport(
     stepSources: {},
   };
   if (!imported) return { draft: emptyDraft(), review };
+  const titles = new Map(offered.map((o) => [offerKey(o.recipe_id, o.import_id), o.title]));
 
   // A part the cook checked in an earlier visit (#220) is theirs: it carries no mark.
   const topChecked = new Set<string>(imported.checked ?? []);
@@ -165,7 +181,7 @@ export function reviewFromImport(
   review.regionClues = imported.region ? [...(imported.region_clues ?? [])] : [];
 
   const lines = (imported.lines ?? []).map((line) =>
-    importLine(line, ingredientNames, recipeTitles, review),
+    importLine(line, ingredientNames, titles, recipeTitles, review),
   );
   const stepKeys = (imported.steps ?? []).map(() => newKey());
   const steps = (imported.steps ?? []).map((step, index): StepDraft => {
@@ -244,9 +260,13 @@ export function reviewFromImport(
   };
 }
 
+const offerKey = (recipeId: string | null | undefined, importId: string | null | undefined) =>
+  recipeId ? `recipe:${recipeId}` : `import:${importId ?? ''}`;
+
 function importLine(
   line: DraftLine,
   ingredientNames: ReadonlyMap<string, string>,
+  offerTitles: ReadonlyMap<string, string>,
   recipeTitles: ReadonlyMap<string, string>,
   review: Review,
 ): LineDraft {
@@ -301,6 +321,12 @@ function importLine(
           : [{ id: candidate.ingredient_id, name, score: candidate.score }];
       }),
       newIngredientName: line.new_ingredient_name ?? null,
+      recipeOffers: (line.recipe_offers ?? []).flatMap((offer): RecipeOffer[] => {
+        const title = offerTitles.get(offerKey(offer.recipe_id, offer.import_id));
+        if (title === undefined) return [];
+        if (offer.recipe_id) return [{ kind: 'recipe', id: offer.recipe_id, title }];
+        return offer.import_id ? [{ kind: 'import', id: offer.import_id, title }] : [];
+      }),
     };
 
   const quantityText = text(line.quantity_text);
