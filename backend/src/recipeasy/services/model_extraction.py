@@ -307,15 +307,26 @@ def _suggested_photos(document: ModelDocument, read: ReadReply, data_dir: Path) 
     if document.kind not in ('image', 'pdf') or not document.data:
         return None
     stored: list[str | None] = []
-    for index in range(len(read.drafts)):
-        box = read.photos[index] if index < len(read.photos) else None
-        prepared = None
-        if box is not None:
-            if document.kind == 'image':
-                prepared = photo_suggestion.from_photo(document.data, box)
-            else:
-                prepared = photo_suggestion.from_pdf(document.data, box, data_dir)
-        stored.append(None if prepared is None else photos.save(data_dir, prepared))
+    pages: dict[int, pdf_pages.DrawnImage | None] = {}  # each page read by the worker once
+    try:
+        for index in range(len(read.drafts)):
+            box = read.photos[index] if index < len(read.photos) else None
+            path = None
+            if box is not None:
+                try:
+                    if document.kind == 'image':
+                        prepared = photo_suggestion.from_photo(document.data, box)
+                    else:
+                        prepared = photo_suggestion.from_pdf(document.data, box, data_dir, pages)
+                    path = None if prepared is None else photos.save(data_dir, prepared)
+                except Exception:  # a suggestion is optional: the reading, paid for, is stored all the same
+                    log.warning('the dish photo of an import could not be cut', exc_info=True)
+            stored.append(path)
+    except BaseException:
+        for path in stored:
+            if path is not None:
+                photos.remove(data_dir, path)
+        raise
     return stored
 
 
