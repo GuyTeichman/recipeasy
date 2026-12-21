@@ -286,6 +286,12 @@ def test_inflating_accepts_a_whole_stream_whose_checksum_is_wrong():
     assert pdf_pages._inflated(bad_checksum(TEXT), 10_000) == TEXT
 
 
+def test_inflating_accepts_a_whole_stream_whose_checksum_is_missing():
+    # the checksum is never read, so one cut off, wholly or in part, is no different from a wrong one
+    assert pdf_pages._inflated(zlib.compress(TEXT)[:-4], 10_000) == TEXT
+    assert pdf_pages._inflated(zlib.compress(TEXT)[:-1], 10_000) == TEXT
+
+
 @pytest.mark.parametrize(
     'raw',
     [
@@ -295,7 +301,8 @@ def test_inflating_accepts_a_whole_stream_whose_checksum_is_wrong():
         b'\x78',
         b'\x78\x9c' + b'\xff' * 20,  # deflate data that is not deflate (an invalid block type)
         b'\x78\x9d' + zlib.compress(TEXT)[2:],  # a header failing its own check (0x789d is not a multiple of 31)
-        b'\x79\x9c' + zlib.compress(TEXT)[2:],  # a method other than deflate (9, not 8)
+        b'\x79\x18' + zlib.compress(TEXT)[2:],  # a method other than deflate (9, not 8); its check bits right
+        b'\x88\x1c' + zlib.compress(TEXT)[2:],  # a window past 32 KiB (8, past 7); its check bits right
         b'\x78\xbb' + zlib.compress(TEXT)[2:],  # a header asking for a preset dictionary
         b'not flate at all',
     ],
