@@ -383,7 +383,7 @@ def test_tag_is_reused_by_name_key_across_recipes(conn):
     first = create(conn, 'Quince tart', tags=(Tag(new_id(), 'Dessert', 'type'),))
     second = create(conn, 'Medlar jelly', tags=(Tag(new_id(), ' dessert ', 'type'),))
     assert second.tags == first.tags  # same id, and the name as first typed
-    assert conn.execute('SELECT count(*) FROM tag').fetchone()[0] == 1
+    assert conn.execute("SELECT count(*) FROM tag WHERE name_key = 'dessert'").fetchone()[0] == 1
 
 
 def test_tag_named_like_one_of_another_kind_is_invalid(conn):
@@ -646,7 +646,7 @@ def test_delete_recipe_removes_it_with_its_lines_steps_and_tag_links(conn, quinc
         repo.get_recipe(conn, tart.id)
     for table in ('ingredient_line', 'step', 'step_input', 'recipe_tag'):
         assert conn.execute(f'SELECT count(*) FROM {table} WHERE recipe_id = ?', (tart.id,)).fetchone()[0] == 0
-    assert conn.execute('SELECT count(*) FROM tag').fetchone()[0] == 1  # the tag itself stays for reuse
+    assert conn.execute("SELECT count(*) FROM tag WHERE name = 'Tart'").fetchone()[0] == 1  # stays for reuse
 
 
 def test_delete_recipe_used_as_a_sub_recipe_is_refused(conn):

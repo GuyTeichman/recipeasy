@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 
 from recipeasy import db
 from recipeasy.main import create_app
+from recipeasy.starter_tags import STARTER_TAGS
 
 US_CUP_ML = 236.5882365  # the US cup, as the unit table defines it
 
@@ -100,7 +101,7 @@ def test_the_export_holds_the_library_by_value(source):
         'variants',
         'files',
     ]
-    assert (doc['format'], doc['format_version'], doc['schema_version']) == ('recipeasy-export', 1, 28)
+    assert (doc['format'], doc['format_version'], doc['schema_version']) == ('recipeasy-export', 1, 29)
     assert doc['settings'] == {'kitniyot': 'off', 'kitchen_region': 'eu'}
 
     ingredients = {i['name']: i for i in doc['ingredients']}
@@ -129,7 +130,10 @@ def test_the_export_holds_the_library_by_value(source):
     categories = {c['name']: c for c in doc['categories']}
     assert categories['Nut pastes']['parent_id'] == NUTS
 
-    assert sorted((t['name'], t['kind']) for t in doc['tags']) == [('Cake', 'type'), ('Picnic', 'occasion')]
+    starter = {tag.id for tag in STARTER_TAGS}  # a fresh install's (#272), exported with the rest
+    assert {t['id'] for t in doc['tags']} >= starter
+    own = [t for t in doc['tags'] if t['id'] not in starter]
+    assert sorted((t['name'], t['kind']) for t in own) == [('Cake', 'type'), ('Picnic', 'occasion')]
     recipes = {r['title']: r for r in doc['recipes']}
     assert [r['id'] for r in doc['recipes']] == sorted(r['id'] for r in doc['recipes'])
     first = recipes['Layer cake']['lines'][0]
@@ -228,7 +232,7 @@ def test_the_import_reports_what_it_stored(target):
         'recipes': 3,
         'variants': 1,
         'ingredients': SEEDED_INGREDIENTS + 2,
-        'tags': 2,
+        'tags': 2 + len(STARTER_TAGS),  # its own, and the starter tags it was exported with (#272)
         'photos': 2,
     }
 

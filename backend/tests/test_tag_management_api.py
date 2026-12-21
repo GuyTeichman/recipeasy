@@ -13,6 +13,9 @@ from fastapi.testclient import TestClient
 
 from recipeasy import db
 from recipeasy.main import create_app
+from recipeasy.starter_tags import STARTER_TAGS
+
+STARTER = {tag.id for tag in STARTER_TAGS}  # a fresh install's starter tags (#272), unused here
 
 
 @pytest.fixture
@@ -32,6 +35,11 @@ def variant(client, recipe_id, name, operations):
     response = client.post(f'/api/recipes/{recipe_id}/variants', json={'name': name, 'operations': operations})
     assert response.status_code == 201, response.text
     return response.json()
+
+
+def own_tags(client):
+    """The tags a test made: every tag but the starter ones."""
+    return [tag for tag in client.get('/api/tags').json() if tag['id'] not in STARTER]
 
 
 def tag_id(client, name):
@@ -64,7 +72,7 @@ def test_a_rename_shows_on_every_recipe_and_search_finds_the_new_name_only(clien
     response = client.put(f'/api/tags/{misspelt}', json={'name': 'Picnic', 'kind': 'occasion'})
 
     assert response.status_code == 200, response.text
-    assert response.json() == {'id': misspelt, 'name': 'Picnic', 'kind': 'occasion'}
+    assert response.json() == {'id': misspelt, 'name': 'Picnic', 'kind': 'occasion', 'parents': []}
     assert tag_names(client, tart['id']) == [('Picnic', 'occasion')]
     assert found(client, q='picnic') == [('Fig tart', '')]
     assert found(client, q='pinic') == []
@@ -94,7 +102,7 @@ def test_a_rename_to_another_tags_name_is_a_409_that_points_at_merge(client):
     response = client.put(f'/api/tags/{tag_id(client, "Pinic")}', json={'name': 'PICNIC', 'kind': 'occasion'})
     assert response.status_code == 409
     assert response.json() == {'detail': "'PICNIC' is already the name of tag 'Picnic'; merge the two instead"}
-    assert {tag['name'] for tag in client.get('/api/tags').json()} == {'Pinic', 'Picnic'}
+    assert {tag['name'] for tag in own_tags(client)} == {'Pinic', 'Picnic'}
 
 
 def test_a_rename_refuses_a_blank_name_an_unknown_kind_and_an_unknown_tag(client):
@@ -138,8 +146,14 @@ def test_merge_moves_every_recipe_and_variant_use_onto_the_kept_tag_and_removes_
     response = client.post(f'/api/tags/{ids["pinic"]}/merge', json={'into': ids['picnic']})
 
     assert response.status_code == 200, response.text
-    assert response.json() == {'id': ids['picnic'], 'name': 'Picnic', 'kind': 'occasion'}
-    assert [tag['name'] for tag in client.get('/api/tags').json()] == ['Loaf', 'Picnic']
+    assert response.json() == {
+        'id': ids['picnic'],
+        'name': 'Picnic',
+        'kind': 'occasion',
+        'parents': [],
+        'dropped_links': [],
+    }
+    assert [tag['name'] for tag in own_tags(client)] == ['Loaf', 'Picnic']
     assert tag_names(client, ids['tart']) == [('Picnic', 'occasion')]
     assert tag_names(client, ids['cake']) == [('Picnic', 'occasion')]  # once, not twice
     assert tag_names(client, ids['loaf']) == [('Loaf', 'type'), ('Picnic', 'occasion')]
@@ -191,7 +205,7 @@ def test_merge_refuses_itself_an_unknown_target_and_an_unknown_tag(client, merge
     assert unknown.status_code == 422
     assert [e['loc'] for e in unknown.json()['detail']] == [['body', 'into']]
     assert client.post(f'/api/tags/{uuid.uuid4()}/merge', json={'into': ids['picnic']}).status_code == 404
-    assert len(client.get('/api/tags').json()) == 3
+    assert len(own_tags(client)) == 3
 
 
 def test_merge_refuses_while_a_variant_it_cannot_read_may_use_the_tag_and_changes_nothing(client, merge_lib):
@@ -222,7 +236,9 @@ def test_usage_counts_the_recipes_and_variants_using_each_tag(client, merge_lib)
     ids = merge_lib
     response = client.get('/api/tags/usage')
     assert response.status_code == 200, response.text
-    usage = {row['tag_id']: (row['recipes'], row['variants']) for row in response.json()}
+    usage = {
+        row['tag_id']: (row['recipes'], row['variants']) for row in response.json() if row['tag_id'] not in STARTER
+    }
     loaf = tag_id(client, 'Loaf')
     # Pinic: Fig tart and Plum cake, and both variants (one adds it, one removes it).
     assert usage == {ids['pinic']: (2, 2), ids['picnic']: (2, 0), loaf: (1, 0)}
@@ -230,7 +246,11 @@ def test_usage_counts_the_recipes_and_variants_using_each_tag(client, merge_lib)
 
 def test_an_unused_tag_counts_none(client):
     picnic = client.post('/api/tags', json={'name': 'Picnic', 'kind': 'occasion'}).json()
-    assert client.get('/api/tags/usage').json() == [{'tag_id': picnic['id'], 'recipes': 0, 'variants': 0}]
+    usage = client.get('/api/tags/usage').json()
+    assert [row for row in usage if row['tag_id'] not in STARTER] == [
+        {'tag_id': picnic['id'], 'recipes': 0, 'variants': 0}
+    ]
+    assert all((row['recipes'], row['variants']) == (0, 0) for row in usage)
 
 
 def test_deleting_a_tag_in_use_takes_it_off_every_recipe_and_out_of_every_patch(client, merge_lib):
@@ -239,7 +259,7 @@ def test_deleting_a_tag_in_use_takes_it_off_every_recipe_and_out_of_every_patch(
     response = client.delete(f'/api/tags/{ids["pinic"]}')
 
     assert response.status_code == 204
-    assert [tag['name'] for tag in client.get('/api/tags').json()] == ['Loaf', 'Picnic']
+    assert [tag['name'] for tag in own_tags(client)] == ['Loaf', 'Picnic']
     assert tag_names(client, ids['tart']) == []
     assert tag_names(client, ids['cake']) == [('Picnic', 'occasion')]
     # Adding or removing a tag that no longer exists means nothing: the operation goes, the variant stays ok.
