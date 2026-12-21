@@ -14,7 +14,7 @@ import sqlite3
 import uuid
 from collections.abc import Collection
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, NamedTuple
 from urllib.parse import urlsplit
 
 from recipeasy import db
@@ -72,6 +72,8 @@ class ImportJob:
     extracted_from: str | None = None
     # What the last model extraction left (#45): ok, invalid_output, no_recipe, refused or truncated; None if none ran.
     model_outcome: str | None = None
+    # A photo the cook added in the review (#220), stored under photos/; it becomes the recipe's when saved.
+    photo: str | None = None
 
 
 @dataclass(frozen=True)
@@ -129,10 +131,14 @@ def create_sibling(conn: sqlite3.Connection, job_id: str) -> str:
         )
 
 
-def discard_siblings_in_review(conn: sqlite3.Connection, job_id: str) -> int:
-    """Delete the jobs still in review that were extracted from `job_id`; return how many. Their file is its file."""
+def discard_siblings_in_review(conn: sqlite3.Connection, job_id: str) -> list[str]:
+    """Delete the jobs still in review that were extracted from `job_id` (their original is its original); return
+    the photos the cook added to them (#220), for the caller to delete once this has committed."""
     with db.transaction(conn):
-        return conn.execute("DELETE FROM import_job WHERE extracted_from = ? AND status = 'review'", (job_id,)).rowcount
+        rows = conn.execute(
+            "DELETE FROM import_job WHERE extracted_from = ? AND status = 'review' RETURNING photo", (job_id,)
+        ).fetchall()
+        return [row[0] for row in rows if row[0] is not None]
 
 
 def get_job(conn: sqlite3.Connection, job_id: str) -> ImportJob:
@@ -168,6 +174,7 @@ def get_job(conn: sqlite3.Connection, job_id: str) -> ImportJob:
         duplicates=tuple(Duplicate(d['id'], d['status'], d['recipe_id']) for d in duplicates),
         extracted_from=row['extracted_from'],
         model_outcome=row['model_outcome'],
+        photo=row['photo'],
     )
 
 
@@ -322,26 +329,37 @@ def save_job(conn: sqlite3.Connection, job_id: str, recipe: Recipe, *, minted_id
     including by a concurrent save; then nothing is written.
     """
     with db.transaction(conn):
-        _in_review(conn, job_id)
+        photo = _in_review(conn, job_id)['photo']
         saved = recipes_repo.create_recipe(conn, recipe, minted_ids=minted_ids)
         _mark_saved(conn, job_id, saved.id)
-        return saved
+        if photo is None:
+            return saved
+        # The photo added in the review (#220) moves to the recipe with it: one file, one owner, at every moment
+        # another connection can see. The recipe is created with it, so its revision stays the first.
+        conn.execute('UPDATE recipe SET photo = ? WHERE id = ?', (photo, saved.id))
+        return recipes_repo.get_recipe(conn, saved.id)
 
 
 def _mark_saved(conn: sqlite3.Connection, job_id: str, recipe_id: str) -> None:
     # One statement: the CHECKs hold `saved` and `recipe_id` together and a saved job without a draft.
     cursor = conn.execute(
         f"UPDATE import_job SET status = 'saved', recipe_id = ?, draft = NULL, draft_version = NULL, "
-        f"draft_raw = NULL, draft_problem = NULL, updated_at = {_NOW} WHERE id = ? AND status = 'review'",
+        f"draft_raw = NULL, draft_problem = NULL, photo = NULL, updated_at = {_NOW} WHERE id = ? AND status = 'review'",
         (recipe_id, job_id),
     )
     if cursor.rowcount != 1:
         raise ConflictError(f'import {job_id} has already been saved')
 
 
-def discard_job(conn: sqlite3.Connection, job_id: str) -> str | None:
-    """Delete a job in review; return its original's stored path for the caller to delete once this has committed,
-    or None while another job drafted from the same original still refers to it.
+class Discarded(NamedTuple):
+    """The files a discarded job leaves for the caller to delete once the delete has committed."""
+
+    original: str | None  # None while another job drafted from the same original still refers to it
+    photo: str | None  # the photo the cook added in the review (#220), if any
+
+
+def discard_job(conn: sqlite3.Connection, job_id: str) -> Discarded:
+    """Delete a job in review; return its original's and its photo's stored paths, to delete once this has committed.
 
     ConflictError for a saved job: its original goes with its recipe.
     """
@@ -349,7 +367,24 @@ def discard_job(conn: sqlite3.Connection, job_id: str) -> str | None:
         row = _in_review(conn, job_id)
         conn.execute("DELETE FROM import_job WHERE id = ? AND status = 'review'", (job_id,))
         shared = conn.execute('SELECT 1 FROM import_job WHERE original_path = ?', (row['original_path'],)).fetchone()
-        return None if shared else row['original_path']
+        return Discarded(None if shared else row['original_path'], row['photo'])
+
+
+def get_photo(conn: sqlite3.Connection, job_id: str) -> str | None:
+    """The stored path of the photo added to a job in review (#220), or None; NotFoundError if there is no job."""
+    return _row(conn, job_id)['photo']
+
+
+def set_photo(conn: sqlite3.Connection, job_id: str, photo: str | None) -> str | None:
+    """Point a job in review at a stored photo path, or at none; return the path it had before, for the caller to
+    delete once this has committed. NotFoundError, or ConflictError once saved (the photo is then the recipe's)."""
+    with db.transaction(conn):
+        previous = _in_review(conn, job_id)['photo']
+        if previous != photo:
+            # `updated_at` is left alone: it dates the draft, and `draft_state` compares it, so a photo changed while
+            # a model reads the original must not make its reading look stale.
+            conn.execute('UPDATE import_job SET photo = ? WHERE id = ?', (photo, job_id))
+        return previous
 
 
 def _row(conn: sqlite3.Connection, job_id: str) -> sqlite3.Row:

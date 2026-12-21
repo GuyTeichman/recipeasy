@@ -17,11 +17,22 @@ from fastapi import APIRouter, File, HTTPException, Request, Response, UploadFil
 from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from recipeasy import imports
+from recipeasy import imports, photos
 from recipeasy.api.auth import Owner
 from recipeasy.api.deps import Connection, DataDir
-from recipeasy.api.errors import CONFLICT, NOT_FOUND, CodedError, CodedMessage, ErrorMessage
-from recipeasy.api.recipes import RecipeIn, RecipeOut, TagKind
+from recipeasy.api.errors import CONFLICT, NOT_FOUND, TOO_LARGE, UNSUPPORTED, CodedError, CodedMessage, ErrorMessage
+from recipeasy.api.recipes import (
+    PHOTO_MULTIPART_OVERHEAD,
+    SERVED_PHOTO,
+    PhotoFile,
+    PhotoVersion,
+    RecipeIn,
+    RecipeOut,
+    TagKind,
+    photo_version,
+    serve_photo,
+    store_upload,
+)
 from recipeasy.domain import draft as draft_schema
 from recipeasy.domain import model_draft, schema_org
 from recipeasy.domain.catalogue import ItemSize, RegionKey
@@ -370,6 +381,11 @@ class ImportJobOut(BaseModel):
     offered_recipes: list[OfferedRecipeOut] = Field(
         default_factory=list, description="The title of each recipe or import the draft's lines are offered"
     )
+    photo_url: str | None = Field(
+        default=None,
+        description='Where to GET the photo the cook added in the review, versioned like a recipe photo; saved with '
+        'the recipe. Null if none',
+    )
 
     @classmethod
     def from_domain(
@@ -400,6 +416,7 @@ class ImportJobOut(BaseModel):
             model_outcome=job.model_outcome,
             extraction=extraction,
             offered_recipes=offered or [],
+            photo_url=None if job.photo is None else f'/api/imports/{job.id}/photo?v={photo_version(job.photo)}',
         )
 
 
@@ -725,7 +742,56 @@ def save_import(conn: Connection, job_id: str, body: RecipeIn) -> RecipeOut:
 @router.delete('/{job_id}', dependencies=[Owner], status_code=204, responses=NOT_FOUND | CONFLICT)
 def discard_import(conn: Connection, data_dir: DataDir, job_id: str) -> Response:
     """Discard an import in review: its job and its original are deleted. 409 once saved (it goes with its recipe)."""
-    stored = imports_repo.discard_job(conn, job_id)
-    if stored is not None:  # None: other jobs drafted from the same original still use it
-        imports.remove(data_dir, stored)  # only now that the delete has committed
+    discarded = imports_repo.discard_job(conn, job_id)
+    # Only now that the delete has committed. No original: other jobs drafted from the same one still use it.
+    if discarded.original is not None:
+        imports.remove(data_dir, discarded.original)
+    if discarded.photo is not None:
+        photos.remove(data_dir, discarded.photo)
+    return Response(status_code=204)
+
+
+# ---- a photo added in the review (#220) ----
+
+
+@router.put(
+    '/{job_id}/photo',
+    dependencies=[Owner],
+    responses=NOT_FOUND | CONFLICT | TOO_LARGE | UNSUPPORTED,
+    # Refuses a larger body from its Content-Length, or while it streams in, before it is stored anywhere.
+    max_body_size=photos.MAX_PHOTO_BYTES + PHOTO_MULTIPART_OVERHEAD,
+)
+def put_import_photo(
+    request: Request, conn: Connection, data_dir: DataDir, job_id: str, file: PhotoFile
+) -> ImportJobOut:
+    """Add or replace the photo of an import in review, to be saved with its recipe.
+
+    Checked and stored exactly as a recipe photo is (upright, at most 2048 px, sRGB, its metadata stripped). The import
+    owns it until it is saved, when it becomes the recipe's photo; discarding the import deletes it. Saving progress
+    keeps it. 409 once the import is saved; 413 if too large, 415 if not a JPEG, PNG or WebP image.
+    """
+    imports_repo.check_in_review(conn, job_id)  # a cheap 404 or 409, before the image is examined
+    stored = store_upload(data_dir, file)
+    try:
+        previous = imports_repo.set_photo(conn, job_id, stored)
+    except BaseException:
+        photos.remove(data_dir, stored)  # the database never pointed at it: no orphan
+        raise
+    if previous is not None:
+        photos.remove(data_dir, previous)  # only now that nothing refers to it
+    return _job_out(request, conn, job_id)
+
+
+@router.get('/{job_id}/photo', dependencies=[Owner], response_class=FileResponse, responses=SERVED_PHOTO | NOT_FOUND)
+def get_import_photo(conn: Connection, data_dir: DataDir, job_id: str, v: PhotoVersion = None) -> FileResponse:
+    """Download the photo added to an import in review; 404 if it has none. Cached for good only at its `photo_url`."""
+    return serve_photo(data_dir, imports_repo.get_photo(conn, job_id), f'import {job_id} has no photo', v)
+
+
+@router.delete('/{job_id}/photo', dependencies=[Owner], status_code=204, responses=NOT_FOUND | CONFLICT)
+def delete_import_photo(conn: Connection, data_dir: DataDir, job_id: str) -> Response:
+    """Remove the photo of an import in review and delete its file; 204 if it had none. 409 once saved."""
+    previous = imports_repo.set_photo(conn, job_id, None)
+    if previous is not None:
+        photos.remove(data_dir, previous)  # only now that the change has committed
     return Response(status_code=204)

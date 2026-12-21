@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from recipeasy import batch_import, db, imports, locks, pdf_pages
+from recipeasy import batch_import, db, imports, locks, pdf_pages, photos
 from recipeasy.config import Settings
 from recipeasy.domain import draft as draft_schema
 from recipeasy.domain import model_draft, schema_org
@@ -286,7 +286,7 @@ def extract_job(
                 )
                 break
         read = _join(reads, stopped)
-        return _store(conn, job, read, before=before, has_draft=has_draft)
+        return _store(conn, data_dir, job, read, before=before, has_draft=has_draft)
 
 
 @dataclass(frozen=True)
@@ -525,7 +525,13 @@ def _fullness(draft: dict[str, Any]) -> int:
 
 
 def _store(
-    conn: sqlite3.Connection, job: ImportJob, read: ReadReply, *, before: tuple[Any, ...], has_draft: bool
+    conn: sqlite3.Connection,
+    data_dir: Path,
+    job: ImportJob,
+    read: ReadReply,
+    *,
+    before: tuple[Any, ...],
+    has_draft: bool,
 ) -> Extracted:
     """Store what a reply left on the job (and new siblings), the model's outcome noted on each, in one transaction.
 
@@ -547,7 +553,7 @@ def _store(
                 imports_repo.attach_problem(conn, job.id, read.problem or '')
             imports_repo.record_model_outcome(conn, job.id, read.outcome)
             return Extracted(read.outcome, [job.id], read.problem)
-        imports_repo.discard_siblings_in_review(conn, job.id)
+        discarded = imports_repo.discard_siblings_in_review(conn, job.id)
         saved = {fold(title) for title in imports_repo.saved_sibling_titles(conn, job.id)}
         ids: list[str | None] = [job.id]
         for draft in drafts[1:]:
@@ -569,5 +575,7 @@ def _store(
             if read.notes[index] is not None:
                 imports_repo.note_problem(conn, job_id, read.notes[index])
             imports_repo.record_model_outcome(conn, job_id, read.outcome)
+    for photo in discarded:  # the photos the cook added to the siblings discarded (#220), now that nothing refers
+        photos.remove(data_dir, photo)
     stored = [job_id for job_id in ids if job_id is not None]
     return Extracted(read.outcome, stored, read.problem)
