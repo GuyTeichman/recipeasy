@@ -198,6 +198,7 @@ class ReadReply:
     bases: tuple[int | None, ...] = ()
     notes: tuple[str | None, ...] = ()  # what the cook must know beside each draft (a variant, text cut)
     photos: tuple[PhotoBox | None, ...] = ()  # where each recipe's dish photo is, as the model said (#220)
+    refused_photos: tuple[tuple[int, str], ...] = ()  # (recipe, from 1; why) for each box refused as read (#246)
     raw: str | None = None
     problem: str | None = None
 
@@ -223,7 +224,8 @@ def read_reply(reply: ModelReply) -> ReadReply:
     bases = tuple(model_draft.variant_base(parsed, index) for index in range(len(drafts)))
     notes = tuple(model_draft.review_note(parsed, index) for index in range(len(drafts)))
     boxes = tuple(recipe.photo for recipe in parsed.recipes)
-    return ReadReply('ok', drafts=tuple(drafts), bases=bases, notes=notes, photos=boxes)
+    refused = tuple((n, recipe.photo_problem) for n, recipe in enumerate(parsed.recipes, 1) if recipe.photo_problem)
+    return ReadReply('ok', drafts=tuple(drafts), bases=bases, notes=notes, photos=boxes, refused_photos=refused)
 
 
 @dataclass(frozen=True)
@@ -291,7 +293,7 @@ def extract_job(
                 break
         read = _join(reads, stopped)
         # Cut before the transaction (the PDF worker may take a while); deleted again if nothing comes to own them.
-        suggested = _suggested_photos(document, read, data_dir)
+        suggested = _suggested_photos(document, read, data_dir, job_id)
         try:
             return _store(conn, data_dir, job, read, before=before, has_draft=has_draft, suggested=suggested)
         except BaseException:
@@ -301,13 +303,13 @@ def extract_job(
             raise
 
 
-def _suggested_photos(document: ModelDocument, read: ReadReply, data_dir: Path) -> list[str | None] | None:
+def _suggested_photos(document: ModelDocument, read: ReadReply, data_dir: Path, job_id: str) -> list[str | None] | None:
     """The dish photo cut for each draft (#220), stored, by draft; None for a text document, whose suggestion (a
-    page's own photo, offered at capture) a reading leaves alone."""
+    page's own photo, offered at capture) a reading leaves alone. A box that gives none is logged with why (#246)."""
     if document.kind not in ('image', 'pdf') or not document.data:
         return None
     stored: list[str | None] = []
-    pages: dict[int, pdf_pages.DrawnImage | None] = {}  # each page read by the worker once
+    reads = photo_suggestion.PdfReads()  # each page and image read by the worker once
     try:
         for index in range(len(read.drafts)):
             box = read.photos[index] if index < len(read.photos) else None
@@ -317,8 +319,10 @@ def _suggested_photos(document: ModelDocument, read: ReadReply, data_dir: Path) 
                     if document.kind == 'image':
                         prepared = photo_suggestion.from_photo(document.data, box)
                     else:
-                        prepared = photo_suggestion.from_pdf(document.data, box, data_dir, pages)
-                    path = None if prepared is None else photos.save(data_dir, prepared)
+                        prepared = photo_suggestion.from_pdf(document.data, box, data_dir, reads)
+                    path = photos.save(data_dir, prepared)
+                except photo_suggestion.NoSuggestion as exc:
+                    log.info('import %s: recipe %d: no dish photo cut: %s', job_id, index + 1, exc)
                 except Exception:  # a suggestion is optional: the reading, paid for, is stored all the same
                     log.warning('the dish photo of an import could not be cut', exc_info=True)
             stored.append(path)
@@ -495,6 +499,8 @@ def _read_part(
         job_id, '' if part.first is None else f' pages {part.first}-{part.last}', extractor.provider, reply.model,
         read.outcome, reply.input_tokens, reply.output_tokens, len(read.drafts),
     )  # fmt: skip
+    for recipe, why in read.refused_photos:  # fixed words and checked numbers only: never the reply's text
+        log.info('import %s: recipe %d: the dish photo box is refused: %s', job_id, recipe, why)
     return read
 
 

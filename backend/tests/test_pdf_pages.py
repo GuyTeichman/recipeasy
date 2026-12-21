@@ -350,44 +350,243 @@ def drawing(content: bytes, *, width=300, height=400, copies=1) -> bytes:
     return out.getvalue()
 
 
+def image_size(data: bytes | None) -> tuple[int, int]:
+    assert data is not None
+    with Image.open(io.BytesIO(data)) as image:
+        return image.size
+
+
 def test_an_image_only_page_gives_its_image_and_where_it_lies(tmp_path):
-    drawn = pdf_pages.page_image(photo_pdf(), 1, tmp_path)
-    assert drawn is not None
-    assert drawn.page == (0.0, 0.0, 300.0, 400.0)
-    assert drawn.image == (0.0, 0.0, 300.0, 400.0)
-    with Image.open(io.BytesIO(drawn.data)) as image:
+    found = pdf_pages.page_images(photo_pdf(), 1, tmp_path)
+    assert found == pdf_pages.PageImages(
+        page=(0.0, 0.0, 300.0, 400.0), images=((0.0, 0.0, 300.0, 400.0),), plain=(True,)
+    )
+    data = pdf_pages.image_data(photo_pdf(), 1, 0, tmp_path)
+    with Image.open(io.BytesIO(data)) as image:
         assert image.size == (300, 400)
         assert image.convert('RGB').getpixel((290, 10))[2] > 200  # top right: blue, so the image is upright
     assert list(tmp_path.iterdir()) == []
 
 
-def test_an_image_drawn_by_a_nested_matrix_over_the_page_counts(tmp_path):
-    # 1.5 x 2 inside 200 x 200 at (-1, -1): the image lies from (-1, -1) to (299, 399), covering the 300 x 400 page.
+def test_an_image_drawn_by_a_nested_matrix_lies_where_the_matrices_put_it(tmp_path):
+    # 200 x 200 inside 1.5 x 2 at (-1, -1): x -1 + 1.5 x 0..200 = -1..299, y -1 + 2 x 0..200 = -1..399.
     data = drawing(b'q 1.5 0 0 2 -1 -1 cm q 200 0 0 200 0 0 cm /Im0 Do Q Q')
-    drawn = pdf_pages.page_image(data, 1, tmp_path)
-    assert drawn is not None
-    assert drawn.image == pytest.approx((-1.0, -1.0, 299.0, 399.0))
+    found = pdf_pages.page_images(data, 1, tmp_path)
+    assert len(found.images) == 1 and found.images[0] == pytest.approx((-1.0, -1.0, 299.0, 399.0))
+
+
+# A printed web page (#246): a heading, the dish photo in the top half, the method below it. 600 x 800 pt.
+TEXT = b'BT /F1 24 Tf 72 740 Td (Invented lemon loaf) Tj ET BT /F1 11 Tf 72 300 Td (Beat the eggs.) Tj ET '
+PHOTO_AND_TEXT = TEXT + b'q 400 0 0 300 100 400 cm /Im0 Do Q 0 0 1 rg 72 200 400 2 re f'
+
+
+def test_a_page_of_text_and_a_photo_gives_the_photo_and_where_it_lies(tmp_path):
+    data = drawing(PHOTO_AND_TEXT, width=600, height=800)
+    found = pdf_pages.page_images(data, 1, tmp_path)
+    # 400 x 300 at (100, 400): 100..500 x 400..700.
+    assert found == pdf_pages.PageImages(
+        page=(0.0, 0.0, 600.0, 800.0), images=((100.0, 400.0, 500.0, 700.0),), plain=(True,)
+    )
+    assert image_size(pdf_pages.image_data(data, 1, 0, tmp_path)) == (300, 400)  # the image's own pixels
+
+
+def test_a_page_of_two_photos_gives_each_in_drawing_order(tmp_path):
+    content = TEXT + b'q 200 0 0 150 50 500 cm /Im0 Do Q q 1 0 0 1 300 0 cm q 250 0 0 200 0 100 cm /Im1 Do Q Q'
+    found = pdf_pages.page_images(drawing(content, width=600, height=800, copies=2), 1, tmp_path)
+    # 50..250 x 500..650; then 300 + 0..250 = 300..550 x 100..300.
+    assert found.images == ((50.0, 500.0, 250.0, 650.0), (300.0, 100.0, 550.0, 300.0))
 
 
 @pytest.mark.parametrize(
-    ('content', 'copies'),
+    'content',
     [
-        (b'BT /F1 12 Tf 72 700 Td (Invented scones) Tj ET', 1),  # text, no image
-        (b'q 300 0 0 400 0 0 cm /Im0 Do Q BT /F1 12 Tf (Serves 8) Tj ET', 1),  # an image and text
-        (b'q 300 0 0 200 0 0 cm /Im0 Do Q q 300 0 0 200 0 200 cm /Im1 Do Q', 2),  # two images
-        (b'q 300 0 0 400 0 0 cm /Im0 Do Q q 300 0 0 400 0 0 cm /Im0 Do Q', 1),  # one image drawn twice
-        (b'q 150 0 0 200 0 0 cm /Im0 Do Q', 1),  # one image over a quarter of the page
-        (b'q 0 400 -300 0 300 0 cm /Im0 Do Q', 1),  # turned a quarter
-        (b'q -300 0 0 400 300 0 cm /Im0 Do Q', 1),  # mirrored
-        (b'q 300 0 0 400 0 0 cm 0 0 1 rg /Im0 Do Q', 1),  # anything else in the content
-        (b'q 300 0 0 400 0 0 cm /Missing Do Q', 1),  # an image the page does not have
-        (b'', 1),  # nothing drawn
+        b'q 0 400 -300 0 300 0 cm /Im0 Do Q',  # turned a quarter
+        b'q -300 0 0 400 300 0 cm /Im0 Do Q',  # mirrored
+        b'q 300 0 0 -400 0 400 cm /Im0 Do Q',  # upside down
+        b'q 300 0 100 400 0 0 cm /Im0 Do Q',  # skewed
     ],
 )
-def test_any_page_but_one_image_over_all_of_it_gives_none(tmp_path, content, copies):
-    assert pdf_pages.page_image(drawing(content, copies=copies), 1, tmp_path) is None
+def test_an_image_drawn_turned_mirrored_or_skewed_is_not_offered(tmp_path, content):
+    # Kept in the list, so a box over it is not taken for an image under it, but it is never cut.
+    found = pdf_pages.page_images(drawing(content), 1, tmp_path)
+    assert len(found.images) == 1 and found.plain == (False,)
+    assert pdf_pages.image_data(drawing(content), 1, 0, tmp_path) is None
 
 
-def test_a_page_outside_the_pdf_or_an_unreadable_pdf_gives_none(tmp_path):
-    assert pdf_pages.page_image(photo_pdf(), 2, tmp_path) is None
-    assert pdf_pages.page_image(b'not a pdf', 1, tmp_path) is None
+def test_a_y_flipped_page_drawing_its_image_flipped_back_is_plain(tmp_path):
+    # As a browser prints: the page flipped (y down from the top), each image flipped back. Net: 300 x 400 at 0, 0.
+    found = pdf_pages.page_images(drawing(b'1 0 0 -1 0 400 cm q 300 0 0 -400 0 400 cm /Im0 Do Q'), 1, tmp_path)
+    assert found.images == ((0.0, 0.0, 300.0, 400.0),) and found.plain == (True,)
+
+
+def test_an_image_wholly_off_the_page_or_missing_is_left_out(tmp_path):
+    content = b'q 100 0 0 100 1000 1000 cm /Im0 Do Q q 100 0 0 100 0 0 cm /Missing Do Q'
+    found = pdf_pages.page_images(drawing(content), 1, tmp_path)
+    assert found.images == ()
+
+
+def image_form(writer: PdfWriter, image_ref, content: bytes, *, matrix=None, resources=True) -> IndirectObject:
+    """An invented form XObject drawing `content`, with /Im0 in its own resources (unless not `resources`)."""
+    stream = DecodedStreamObject()
+    stream.set_data(content)
+    stream.update(
+        {
+            NameObject('/Type'): NameObject('/XObject'),
+            NameObject('/Subtype'): NameObject('/Form'),
+            NameObject('/BBox'): ArrayObject([NumberObject(0), NumberObject(0), NumberObject(500), NumberObject(500)]),
+        }
+    )
+    if matrix is not None:
+        stream[NameObject('/Matrix')] = ArrayObject([FloatObject(value) for value in matrix])
+    if resources:
+        stream[NameObject('/Resources')] = DictionaryObject(
+            {NameObject('/XObject'): DictionaryObject({NameObject('/Im0'): image_ref})}
+        )
+    return writer._add_object(stream)  # noqa: SLF001
+
+
+def form_page(content: bytes, forms) -> bytes:
+    """A 300 x 400 pt page whose content is `content`; `forms(writer, image_ref)` gives its /F0, /F1, ..."""
+    source = PdfReader(io.BytesIO(photo_pdf()))
+    xobjects = source.pages[0]['/Resources']['/XObject']
+    writer = PdfWriter()
+    page = writer.add_blank_page(width=300, height=400)
+    image_ref = writer._add_object(xobjects[next(iter(xobjects))].clone(writer))  # noqa: SLF001
+    named = DictionaryObject({NameObject(f'/F{n}'): ref for n, ref in enumerate(forms(writer, image_ref))})
+    page[NameObject('/Resources')] = DictionaryObject({NameObject('/XObject'): named})
+    stream = DecodedStreamObject()
+    stream.set_data(content)
+    page[NameObject('/Contents')] = writer._add_object(stream)  # noqa: SLF001
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+def test_an_image_drawn_in_a_form_with_its_own_resources_lies_where_the_form_puts_it(tmp_path):
+    # Image 100 x 50 at the form's origin; the form's matrix moves it by (10, 10); the page's scales it 2x from (50,
+    # 50). Image within the form: x 10..110, y 10..60; on the page: 50 + 2 x that = 70..270, 70..170.
+    def forms(writer, image_ref):
+        return [image_form(writer, image_ref, b'q 100 0 0 50 0 0 cm /Im0 Do Q', matrix=(1, 0, 0, 1, 10, 10))]
+
+    data = form_page(b'q 2 0 0 2 50 50 cm /F0 Do Q', forms)
+    found = pdf_pages.page_images(data, 1, tmp_path)
+    assert len(found.images) == 1 and found.images[0] == pytest.approx((70.0, 70.0, 270.0, 170.0))
+    assert image_size(pdf_pages.image_data(data, 1, 0, tmp_path)) == (300, 400)
+
+
+def test_a_form_that_would_draw_from_the_pages_resources_gives_nothing(tmp_path):
+    def forms(writer, image_ref):
+        return [image_form(writer, image_ref, b'q 100 0 0 50 0 0 cm /Im0 Do Q', resources=False)]
+
+    assert pdf_pages.page_images(form_page(b'/F0 Do', forms), 1, tmp_path) is None
+
+
+def test_a_form_without_resources_that_draws_no_image_is_harmless(tmp_path):
+    def forms(writer, image_ref):
+        return [
+            image_form(writer, image_ref, b'0 0 1 rg 0 0 10 10 re f', resources=False),
+            image_form(writer, image_ref, b'q 300 0 0 400 0 0 cm /Im0 Do Q'),
+        ]
+
+    found = pdf_pages.page_images(form_page(b'/F0 Do /F1 Do', forms), 1, tmp_path)
+    assert found.images == ((0.0, 0.0, 300.0, 400.0),)
+
+
+def test_forms_nested_past_the_limit_give_nothing(tmp_path):
+    # /F0 draws itself: followed only so deep, then the page is given up rather than guessed at.
+    def forms(writer, image_ref):
+        stream = DecodedStreamObject()
+        stream.set_data(b'/F0 Do')
+        stream.update(
+            {
+                NameObject('/Type'): NameObject('/XObject'),
+                NameObject('/Subtype'): NameObject('/Form'),
+                NameObject('/BBox'): ArrayObject([NumberObject(0)] * 4),
+            }
+        )
+        ref = writer._add_object(stream)  # noqa: SLF001
+        stream[NameObject('/Resources')] = DictionaryObject(
+            {NameObject('/XObject'): DictionaryObject({NameObject('/F0'): ref})}
+        )
+        return [ref]
+
+    assert pdf_pages.page_images(form_page(b'/F0 Do', forms), 1, tmp_path) is None
+
+
+@pytest.mark.parametrize(
+    'content',
+    [
+        b'Q q 300 0 0 400 0 0 cm /Im0 Do Q',  # a restore with nothing saved
+        b'q 300 0 0 cm /Im0 Do Q',  # a matrix of four numbers
+        b'q 300 0 0 400 0 0 cm Do Q',  # a Do with no name
+    ],
+)
+def test_a_page_whose_drawing_cannot_be_followed_gives_nothing(tmp_path, content):
+    assert pdf_pages.page_images(drawing(content), 1, tmp_path) is None
+
+
+def test_a_page_drawing_too_many_images_gives_nothing(tmp_path):
+    content = b'q 3 0 0 4 0 0 cm /Im0 Do Q ' * (pdf_pages.MAX_PLACED + 1)
+    assert pdf_pages.page_images(drawing(content), 1, tmp_path) is None
+
+
+def test_a_turned_page_gives_nothing(tmp_path):
+    reader = PdfReader(io.BytesIO(photo_pdf()))
+    writer = PdfWriter(clone_from=reader)
+    writer.pages[0][NameObject('/Rotate')] = NumberObject(90)
+    out = io.BytesIO()
+    writer.write(out)
+    assert pdf_pages.page_images(out.getvalue(), 1, tmp_path) is None
+
+
+def odd_image_pdf(**entries: PdfObject) -> bytes:
+    """A page drawing one invented 4 x 4 grey image over all of it, with `entries` changed in its dictionary."""
+    writer = PdfWriter()
+    page = writer.add_blank_page(width=300, height=400)
+    stream = DecodedStreamObject()
+    stream.set_data(bytes(range(16)))
+    stream.update(
+        {
+            NameObject('/Type'): NameObject('/XObject'),
+            NameObject('/Subtype'): NameObject('/Image'),
+            NameObject('/Width'): NumberObject(4),
+            NameObject('/Height'): NumberObject(4),
+            NameObject('/ColorSpace'): NameObject('/DeviceGray'),
+            NameObject('/BitsPerComponent'): NumberObject(8),
+        }
+    )
+    stream.update({NameObject(key): value for key, value in entries.items()})
+    page[NameObject('/Resources')] = DictionaryObject(
+        {NameObject('/XObject'): DictionaryObject({NameObject('/Im0'): writer._add_object(stream)})}  # noqa: SLF001
+    )
+    content = DecodedStreamObject()
+    content.set_data(b'q 300 0 0 400 0 0 cm /Im0 Do Q')
+    page[NameObject('/Contents')] = writer._add_object(content)  # noqa: SLF001
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+def test_a_plain_grey_image_is_decoded(tmp_path):
+    assert image_size(pdf_pages.image_data(odd_image_pdf(), 1, 0, tmp_path)) == (4, 4)
+
+
+@pytest.mark.parametrize(
+    'entries',
+    [
+        {'/Filter': NameObject('/JBIG2Decode')},  # a filter pypdf cannot decode
+        {'/ColorSpace': NameObject('/Invented')},  # a colour space it does not know
+        {'/ImageMask': NumberObject(1)},  # a stencil, not a picture
+        {'/Decode': ArrayObject([NumberObject(1), NumberObject(0)])},  # inverted: read as stored it would be wrong
+        {'/Width': NumberObject(10_000), '/Height': NumberObject(10_000)},  # past the pixel limit
+    ],
+)
+def test_an_image_that_cannot_be_read_plainly_gives_no_data_and_no_crash(tmp_path, entries):
+    assert pdf_pages.image_data(odd_image_pdf(**entries), 1, 0, tmp_path) is None
+
+
+def test_a_page_outside_the_pdf_an_index_past_its_images_or_an_unreadable_pdf_gives_none(tmp_path):
+    assert pdf_pages.page_images(photo_pdf(), 2, tmp_path) is None
+    assert pdf_pages.image_data(photo_pdf(), 1, 1, tmp_path) is None
+    assert pdf_pages.page_images(b'not a pdf', 1, tmp_path) is None
+    assert pdf_pages.image_data(b'not a pdf', 1, 0, tmp_path) is None

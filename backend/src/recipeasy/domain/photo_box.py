@@ -4,8 +4,8 @@ A model reading a photo or a PDF may give, beside a recipe, the box around its p
 (for a PDF), the size of the image or page as it saw it, and the box's edges in those pixels from the top left. The
 model's own frame is used because it is the one its pixels are in: an image the provider shrank, or a PDF page it
 rasterised at a size we never learn, is still measured consistently against the size the model reports. The box is
-then a fraction of that frame, which maps onto the stored image (a photo import) or onto the one image a PDF page
-draws (`PageImage`, read from the PDF without rendering it).
+then a fraction of that frame, which maps onto the stored image (a photo import), or onto the page in points and so
+onto the image the page draws under it (#246: a page of text and photos, read from the PDF without rendering it).
 
 The reply is untrusted (rule 8): anything but whole pixels inside the frame, in range, of a useful size, is no box.
 A box is only ever offered to the cook as a suggestion, never applied.
@@ -13,15 +13,22 @@ A box is only ever offered to the cook as a suggestion, never applied.
 Pure: no Pillow, no PDF, no database.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
 FIELDS = ('page', 'width', 'height', 'left', 'top', 'right', 'bottom')
 MAX_FRAME = 10_000  # pixels a side: far past any image a model is shown
 MAX_PAGE = 2_000  # as `pdf_pages.MAX_PAGES`
-MIN_SHARE = 0.05  # a side under 5% of the frame is a speck, not a photo
+# A side under 5% of the frame's short side is a speck, not a photo. The short side, not each side's own: on a tall
+# screenshot (976 x 4096, #246) 5% of the height is a fifth of the width, and a dish photo can be smaller than that.
+MIN_SHARE = 0.05
+# How much of the box an image on a PDF page must hold to be taken as the photo the model meant (#246): most of it,
+# so a box straddling two images, or lying mostly over text, gives none. What lies past the image is cut off.
+MIN_HELD = 0.7
 
 Fractions = tuple[float, float, float, float]  # left, top, right, bottom, each 0..1 of an image, from its top left
+Rect = tuple[float, float, float, float]  # x0, y0, x1, y1 on a PDF page, in points, y up
 
 
 @dataclass(frozen=True)
@@ -39,10 +46,10 @@ class PhotoBox:
 
 @dataclass(frozen=True)
 class PageImage:
-    """A PDF page's visible area and where its one image is drawn on it, both as (x0, y0, x1, y1) in points, y up."""
+    """A PDF page's visible area and where an image is drawn on it, both as (x0, y0, x1, y1) in points, y up."""
 
-    page: tuple[float, float, float, float]
-    image: tuple[float, float, float, float]
+    page: Rect
+    image: Rect
 
 
 def _whole(value: Any, low: int, high: int) -> int | None:
@@ -53,20 +60,35 @@ def _whole(value: Any, low: int, high: int) -> int | None:
 
 def read_photo_box(value: Any) -> PhotoBox | None:
     """The box a reply gives, or None if it gives none or one that is not whole pixels inside its frame."""
-    if not isinstance(value, dict) or set(value) != set(FIELDS):
+    read = _read(value)
+    return read if isinstance(read, PhotoBox) else None
+
+
+def photo_box_problem(value: Any) -> str | None:
+    """Why a box a reply gives is refused, in fixed words and checked numbers only (never the reply's own text);
+    None if it gives none, or one that holds. For the log: a cook never sees it."""
+    read = _read(value)
+    return read if isinstance(read, str) else None
+
+
+def _read(value: Any) -> PhotoBox | str | None:
+    if value is None:
         return None
+    if not isinstance(value, dict) or set(value) != set(FIELDS):
+        return 'not an object with page, width, height, left, top, right and bottom'
     page = value['page']
     if page is not None and _whole(page, 1, MAX_PAGE) is None:
-        return None
+        return f'its page is not a whole number from 1 to {MAX_PAGE}'
     width, height = _whole(value['width'], 1, MAX_FRAME), _whole(value['height'], 1, MAX_FRAME)
     if width is None or height is None:
-        return None
+        return f'its frame is not whole pixels from 1 to {MAX_FRAME}'
     left, right = _whole(value['left'], 0, width), _whole(value['right'], 0, width)
     top, bottom = _whole(value['top'], 0, height), _whole(value['bottom'], 0, height)
     if left is None or right is None or top is None or bottom is None:
-        return None
-    if right - left < MIN_SHARE * width or bottom - top < MIN_SHARE * height:
-        return None  # inside out, empty, or too small to be the dish
+        return f'its edges are not whole pixels inside its {width} x {height} frame'
+    least = MIN_SHARE * min(width, height)
+    if right - left < least or bottom - top < least:  # inside out, empty, or too small to be the dish
+        return f'it is {right - left} x {bottom - top} pixels of an {width} x {height} frame: too small to be the dish'
     return PhotoBox(page, width, height, left, top, right, bottom)
 
 
@@ -75,18 +97,44 @@ def image_fractions(box: PhotoBox) -> Fractions:
     return (box.left / box.width, box.top / box.height, box.right / box.width, box.bottom / box.height)
 
 
-def page_image_fractions(box: PhotoBox, drawn: PageImage) -> Fractions:
-    """The box, given in the frame of a PDF page as the model saw it, as fractions of the image drawn on that page.
+def box_on_page(box: PhotoBox, page: Rect) -> Rect:
+    """The box, given in the frame of a PDF page as the model saw it, on that page in points, y up.
 
-    The frame is the page's visible area, top left first; PDF space has y up, and the image's first row is its top.
-    Clamped to the image: a box over the page's margin past the image keeps only what the image holds.
+    The frame is the page's visible area (`page`), top left first; PDF space has y up.
     """
-    px0, py0, px1, py1 = drawn.page
-    ix0, iy0, ix1, iy1 = drawn.image
+    px0, py0, px1, py1 = page
     fx0, fy0, fx1, fy1 = image_fractions(box)
-    # Page points, from the frame's fractions.
-    x0, x1 = px0 + fx0 * (px1 - px0), px0 + fx1 * (px1 - px0)
-    y_top, y_bottom = py1 - fy0 * (py1 - py0), py1 - fy1 * (py1 - py0)
+    return (
+        px0 + fx0 * (px1 - px0),
+        py1 - fy1 * (py1 - py0),
+        px0 + fx1 * (px1 - px0),
+        py1 - fy0 * (py1 - py0),
+    )
+
+
+def holding_image(box: PhotoBox, page: Rect, images: Sequence[Rect]) -> int | None:
+    """Which of the images a PDF page draws (in drawing order) the box is in: the last drawn, so the one on top, that
+    holds at least `MIN_HELD` of the box's area; None if none does."""
+    x0, y0, x1, y1 = box_on_page(box, page)
+    area = (x1 - x0) * (y1 - y0)
+    if area <= 0:
+        return None
+    for index in range(len(images) - 1, -1, -1):
+        ix0, iy0, ix1, iy1 = images[index]
+        overlap = max(0.0, min(x1, ix1) - max(x0, ix0)) * max(0.0, min(y1, iy1) - max(y0, iy0))
+        if overlap >= MIN_HELD * area:
+            return index
+    return None
+
+
+def page_image_fractions(box: PhotoBox, drawn: PageImage) -> Fractions:
+    """The box, given in the frame of a PDF page as the model saw it, as fractions of an image drawn on that page.
+
+    The image's first row is its top. Clamped to the image: a box over the page past the image keeps only what the
+    image holds.
+    """
+    ix0, iy0, ix1, iy1 = drawn.image
+    x0, y_bottom, x1, y_top = box_on_page(box, drawn.page)
 
     def clamp(value: float) -> float:
         return min(1.0, max(0.0, value))

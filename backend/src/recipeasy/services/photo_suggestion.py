@@ -5,9 +5,14 @@ Every suggestion is made by our code from untrusted input (rule 8) and goes thro
 a photo the app wrote. It is only ever offered: the cook accepts it (it becomes the import's photo) or dismisses it.
 
 - **A photo import:** the model's box (`photo_box`) as fractions of the image it saw, cut from the stored original.
-- **A PDF import:** only from a page whose content draws exactly one image over the whole page (a scan, a photo saved
-  as a PDF); that image is read from the file in the isolated, time-limited PDF worker, never rendered, and the box is
-  mapped from the page onto it. Any other page gives no suggestion.
+- **A PDF import:** the box is mapped from the page as the model saw it onto the page in points, and onto the image
+  the page draws there (#246): a scan, a photo saved as a PDF, or a printed web page of text with the dish photo among
+  it. Where each image lies, and the pixels of the one chosen, are read from the file in the isolated, time-limited
+  PDF worker, never rendered. The image on top that holds most of the box is cut, only where the box lies on it; a box
+  over no image, or over one drawn turned, gives no suggestion.
+
+When a box was given but no photo is cut, `NoSuggestion` says why in a line for the log (never the image, never the
+reply's text): the cook sees nothing, but a re-read that offers nothing can be diagnosed.
 - **A page's own photo (a URL import):** the `image_url` its schema.org data or og:image names, fetched when the page
   is captured, through the same fetcher and its rules (public addresses only, each redirect checked again, bytes and
   time limited). A fetch that fails gives no suggestion and a quiet note; it never holds up the import.
@@ -16,12 +21,20 @@ a photo the app wrote. It is only ever offered: the cook accepts it (it becomes 
 import io
 import logging
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from PIL import Image
 
 from recipeasy import pdf_pages, photos
-from recipeasy.domain.photo_box import PageImage, PhotoBox, frame_matches, image_fractions, page_image_fractions
+from recipeasy.domain.photo_box import (
+    PageImage,
+    PhotoBox,
+    frame_matches,
+    holding_image,
+    image_fractions,
+    page_image_fractions,
+)
 from recipeasy.fetcher import FetchedPage, FetchError
 
 log = logging.getLogger(__name__)
@@ -29,42 +42,66 @@ log = logging.getLogger(__name__)
 PAGE_PHOTO_NOTE = "The page's own photo could not be offered: {}."
 
 
-def from_photo(original: bytes, box: PhotoBox) -> photos.PreparedPhoto | None:
-    """The dish cut from a photo import's stored original, or None if the box gives no usable photo."""
+class NoSuggestion(Exception):  # noqa: N818 (an outcome, not a fault)
+    """A box was given but no photo can be cut from it; str() says why, in fixed words and numbers, for the log."""
+
+
+def from_photo(original: bytes, box: PhotoBox) -> photos.PreparedPhoto:
+    """The dish cut from a photo import's stored original; NoSuggestion if the box gives no usable photo."""
     if box.page not in (None, 1):
-        return None  # a page of a single image: the model was confused, so its box is not trusted either
+        raise NoSuggestion(f'the box is on page {box.page} of a single image')  # a confused model: not trusted
     try:
         with Image.open(io.BytesIO(original)) as image:  # reads the header only
-            size = image.size
-        if not frame_matches(box, *size):
-            return None
-        return photos.prepare(original, crop=image_fractions(box))
-    except (photos.PhotoError, OSError):
-        return None
-
-
-def from_pdf(
-    original: bytes, box: PhotoBox, work_dir: Path, read: dict[int, pdf_pages.DrawnImage | None] | None = None
-) -> photos.PreparedPhoto | None:
-    """The dish cut from the one image a PDF page draws, or None unless that page is image-only and the box usable.
-
-    `read` holds the pages already read by the worker, by number, so several recipes' boxes cost one run a page.
-    """
-    if box.page is None:
-        return None
-    read = {} if read is None else read
-    if box.page not in read:
-        read[box.page] = pdf_pages.page_image(original, box.page, work_dir)
-    drawn = read[box.page]
-    if drawn is None:
-        return None
-    left, bottom, right, top = drawn.page
-    if not frame_matches(box, right - left, top - bottom):
-        return None
+            width, height = image.size
+    except OSError as exc:
+        raise NoSuggestion('the original could not be opened') from exc
+    if not frame_matches(box, width, height):
+        raise NoSuggestion(f'the {box.width} x {box.height} frame is not the shape of the {width} x {height} image')
     try:
-        return photos.prepare(drawn.data, crop=page_image_fractions(box, PageImage(drawn.page, drawn.image)))
-    except photos.PhotoError:
-        return None
+        return photos.prepare(original, crop=image_fractions(box))
+    except (photos.PhotoError, OSError) as exc:
+        raise NoSuggestion(f'the cut could not be prepared ({type(exc).__name__})') from exc
+
+
+@dataclass
+class PdfReads:
+    """What the PDF worker has read of one import, so several recipes' boxes cost one run a page and image."""
+
+    pages: dict[int, pdf_pages.PageImages | None] = field(default_factory=dict)
+    images: dict[tuple[int, int], bytes | None] = field(default_factory=dict)
+
+
+def from_pdf(original: bytes, box: PhotoBox, work_dir: Path, read: PdfReads | None = None) -> photos.PreparedPhoto:
+    """The dish cut from the image a PDF page draws under the box; NoSuggestion if there is none to cut."""
+    if box.page is None:
+        raise NoSuggestion('the box names no page')
+    read = PdfReads() if read is None else read
+    if box.page not in read.pages:
+        read.pages[box.page] = pdf_pages.page_images(original, box.page, work_dir)
+    placed = read.pages[box.page]
+    if placed is None:
+        raise NoSuggestion(f'where the images on page {box.page} lie could not be read with certainty')
+    left, bottom, right, top = placed.page
+    if not frame_matches(box, right - left, top - bottom):
+        raise NoSuggestion(
+            f'the {box.width} x {box.height} frame is not the shape of page {box.page}, '
+            f'{right - left:.0f} x {top - bottom:.0f} pt'
+        )
+    index = holding_image(box, placed.page, placed.images)
+    if index is None:
+        raise NoSuggestion(f'no image on page {box.page} holds most of the box (of {len(placed.images)} drawn)')
+    if not placed.plain[index]:
+        raise NoSuggestion(f'the image holding the box on page {box.page} is drawn turned, mirrored or skewed')
+    key = (box.page, index)
+    if key not in read.images:
+        read.images[key] = pdf_pages.image_data(original, box.page, index, work_dir)
+    data = read.images[key]
+    if data is None:
+        raise NoSuggestion(f'the image holding the box on page {box.page} could not be decoded plainly')
+    try:
+        return photos.prepare(data, crop=page_image_fractions(box, PageImage(placed.page, placed.images[index])))
+    except photos.PhotoError as exc:
+        raise NoSuggestion(f'the cut could not be prepared ({type(exc).__name__})') from exc
 
 
 def from_page(url: str, fetch_image: Callable[[str], FetchedPage]) -> tuple[photos.PreparedPhoto | None, str | None]:

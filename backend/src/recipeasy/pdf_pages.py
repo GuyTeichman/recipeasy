@@ -1,5 +1,6 @@
 """Counting a PDF's pages and splitting it into page ranges (#45), so a long one can go to the model in parts; and
-reading the one image an image-only page draws (#220), to cut the dish photo from it. Nothing is ever rendered.
+listing the images a page draws and where, and reading one of them (#220, #246), to cut the dish photo from it.
+Nothing is ever rendered.
 
 The PDF is untrusted, and this is the one place Recipeasy opens one. So pypdf runs in a separate, isolated
 Python process (`-I`): it gets the file and a time limit, and on Linux and macOS a memory and CPU limit too. A
@@ -72,46 +73,73 @@ def split(
         return [(Path(tmp) / f'part-{index}.pdf').read_bytes() for index in range(len(ranges))]
 
 
-# The image a page draws, as the worker hands it back: at most this many bytes and pixels (the photo pipeline's own
+# An image a page draws, as the worker hands it back: at most this many bytes and pixels (the photo pipeline's own
 # limits, checked again when it is cropped).
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
 MAX_IMAGE_PIXELS = 40_000_000
+MAX_PLACED = 200  # images drawn on one page: past this, it is not a page to guess on
 
 
 @dataclass(frozen=True)
-class DrawnImage:
-    """The one image an image-only page draws: its bytes (JPEG or PNG), and where it lies on the page."""
+class PageImages:
+    """Where the images a page draws lie, in drawing order (so the last is on top), and the page's visible area.
 
-    data: bytes
-    page: tuple[float, float, float, float]  # the page's visible area (its crop box), in points, y up
-    image: tuple[float, float, float, float]  # where the image is drawn, in points, y up
+    Each is (x0, y0, x1, y1) in points, y up: an image's own rectangle when `plain` (drawn upright, unturned and
+    unmirrored), else the rectangle around it, so a box over it is never taken for an image underneath.
+    """
+
+    page: tuple[float, float, float, float]  # the page's visible area (its crop box)
+    images: tuple[tuple[float, float, float, float], ...]
+    plain: tuple[bool, ...]
 
 
-def page_image(data: bytes, page: int, work_dir: Path, *, timeout_s: float = TIMEOUT_S) -> DrawnImage | None:
-    """The image page `page` (from 1) draws, when its content draws exactly one image over the whole page and nothing
-    else: a scan, or a photo saved as a PDF. None for any other page (text, two images, a drawing, a turned page) and
-    for anything unreadable. Read from the file, in the worker, with its limits; never rendered."""
+def page_images(data: bytes, page: int, work_dir: Path, *, timeout_s: float = TIMEOUT_S) -> PageImages | None:
+    """Where each image page `page` (from 1) draws lies on it; None if the page is turned, its drawing cannot be
+    followed with certainty, or the PDF is unreadable. Read from the content, in the worker; never rendered."""
+    with tempfile.TemporaryDirectory(dir=work_dir, prefix=_PREFIX) as tmp:
+        source = Path(tmp) / 'in.pdf'
+        source.write_bytes(data)
+        try:
+            answer = _run(['images', str(source), str(MAX_PAGES), str(page)], timeout_s)
+        except (PdfPagesError, ValueError):
+            return None
+    found = answer.get('images')
+    if not isinstance(found, dict):
+        return None
+    page_rect, placed = _rect(found.get('page')), found.get('placed')
+    if page_rect is None or not isinstance(placed, list) or len(placed) > MAX_PLACED:
+        return None
+    images, plain = [], []
+    for item in placed:
+        rect = _rect(item.get('rect')) if isinstance(item, dict) else None
+        if rect is None or not isinstance(item.get('plain'), bool):
+            return None
+        images.append(rect)
+        plain.append(item['plain'])
+    return PageImages(page_rect, tuple(images), tuple(plain))
+
+
+def image_data(data: bytes, page: int, index: int, work_dir: Path, *, timeout_s: float = TIMEOUT_S) -> bytes | None:
+    """The pixels of image `index` of `page_images` (JPEG as stored, anything else as PNG); None if it is not drawn
+    plainly, is over the limits, or cannot be decoded plainly (a filter or colour space pypdf does not read)."""
     with tempfile.TemporaryDirectory(dir=work_dir, prefix=_PREFIX) as tmp:
         source, out = Path(tmp) / 'in.pdf', Path(tmp) / 'image'
         source.write_bytes(data)
         try:
-            answer = _run(['image', str(source), str(MAX_PAGES), str(page), str(out)], timeout_s)
+            answer = _run(['image', str(source), str(MAX_PAGES), str(page), str(index), str(out)], timeout_s)
         except (PdfPagesError, ValueError):
             return None
-        found = answer.get('image')
-        if not isinstance(found, dict) or not out.is_file() or out.stat().st_size > MAX_IMAGE_BYTES:
+        if answer.get('image') is not True or not out.is_file() or out.stat().st_size > MAX_IMAGE_BYTES:
             return None
-        rects = [found.get('page'), found.get('image')]
-        if not all(
-            isinstance(rect, list) and len(rect) == 4 and all(_finite(value) for value in rect) for rect in rects
-        ):
-            return None
-        page_rect, image_rect = (tuple(float(value) for value in rect) for rect in rects)
-        if not (page_rect[0] < page_rect[2] and page_rect[1] < page_rect[3]):
-            return None
-        if not (image_rect[0] < image_rect[2] and image_rect[1] < image_rect[3]):
-            return None
-        return DrawnImage(out.read_bytes(), page_rect, image_rect)
+        return out.read_bytes()
+
+
+def _rect(value: object) -> tuple[float, float, float, float] | None:
+    """Four finite numbers, x0 < x1 and y0 < y1; None for anything else."""
+    if not isinstance(value, list) or len(value) != 4 or not all(_finite(number) for number in value):
+        return None
+    x0, y0, x1, y1 = (float(number) for number in value)
+    return (x0, y0, x1, y1) if x0 < x1 and y0 < y1 else None
 
 
 def _finite(value: object) -> bool:
@@ -191,67 +219,126 @@ def _work(args: list[str]) -> dict:
                     return {'error': 'unreadable'}
         except Exception:  # noqa: BLE001
             return {'error': 'unreadable'}
-    if command == 'image':
+    if command in ('images', 'image'):
         number = int(args[3])
         if not 1 <= number <= pages:
             return {'error': 'range'}
         try:
-            return {'pages': pages, 'image': _drawn_image(reader.pages[number - 1], Path(args[4]))}
-        except Exception:  # noqa: BLE001 (anything odd in an untrusted file: no image)
-            return {'pages': pages, 'image': None}
+            placed = _placements(reader.pages[number - 1])
+        except Exception:  # noqa: BLE001 (anything odd in an untrusted file: nothing)
+            placed = None
+        if command == 'images':
+            if placed is None:
+                return {'pages': pages, 'images': None}
+            box = reader.pages[number - 1].cropbox
+            area = [float(box.left), float(box.bottom), float(box.right), float(box.top)]
+            listed = [{'rect': list(rect), 'plain': plain} for _, rect, plain in placed]
+            return {'pages': pages, 'images': {'page': area, 'placed': listed}}
+        index = int(args[4])
+        if placed is None or not 0 <= index < len(placed) or not placed[index][2]:
+            return {'pages': pages, 'image': False}
+        try:
+            Path(args[5]).write_bytes(_image_bytes(placed[index][0]))
+        except Exception:  # noqa: BLE001 (a filter, colour space or size it cannot read plainly: no image)
+            return {'pages': pages, 'image': False}
+        return {'pages': pages, 'image': True}
     return {'pages': pages}
 
 
-# What an image-only page's content may do: save and restore the state, set the matrix, draw an XObject. Anything
-# else (text, paths, inline images, colour, a graphics state that could carry a soft mask) means it is not one.
-_IMAGE_PAGE_OPERATORS = frozenset({b'q', b'Q', b'cm', b'Do'})
-_EDGE_POINTS = 1.0  # how far short of the page edge an image may stop and still count as covering it
+_IDENTITY = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0)
+_MAX_FORM_DEPTH = 3  # forms within forms followed this deep; past it, the page is given up
+_MAX_FORMS = 100  # forms followed on one page in all
 
 
-def _drawn_image(page, out: Path) -> dict | None:  # noqa: ANN001 (a pypdf PageObject: pypdf is the worker's only)
-    """Where the one image the page draws lies, its bytes written to `out`; None unless the page is image-only."""
-    from pypdf.generic import ContentStream, DecodedStreamObject  # noqa: PLC0415
+def _placements(page) -> list | None:  # noqa: ANN001 (a pypdf PageObject: pypdf is the worker's only)
+    """Each image the page draws, in drawing order: (its XObject, its rectangle on the page, whether it is plain).
 
+    The content is followed only where that is certain: the matrix from `q`, `Q` and `cm`, and each `Do`. Anything
+    else (text, paths, colour, clipping) only hides or surrounds an image and never moves it, so it is passed over. A
+    form is followed into its own content with its own resources; one that would draw from someone else's, cannot be
+    read, or nests too deep gives up the whole page, as do a restore with nothing saved, a malformed operator and too
+    many images. An image wholly off the page is left out; a turned page gives none (the model saw it turned).
+    """
     if int(page.get('/Rotate', 0) or 0) % 360 != 0:
-        return None  # a turned page: the model saw it turned
+        return None
     content = _content(page)
     if content is None:
         return None
+    resources = page.get('/Resources')
+    found: list = []
+    if not _follow(content, resources.get_object() if resources is not None else None, _IDENTITY, 0, found, [0]):
+        return None
+    box = page.cropbox
+    left, bottom, right, top = float(box.left), float(box.bottom), float(box.right), float(box.top)
+    on_page = [
+        item for item in found if item[1][0] < right and item[1][2] > left and item[1][1] < top and item[1][3] > bottom
+    ]
+    return on_page if len(on_page) <= MAX_PLACED else None
+
+
+def _follow(content: bytes, resources, ctm, depth: int, found: list, forms: list[int]) -> bool:  # noqa: ANN001
+    """Walk one content stream from matrix `ctm`, adding each image it draws to `found`; False to give the page up."""
+    from pypdf.generic import ContentStream, DecodedStreamObject  # noqa: PLC0415
+
     stream = DecodedStreamObject()
     stream.set_data(content)
-    matrix, saved, drawn = (1.0, 0.0, 0.0, 1.0, 0.0, 0.0), [], []
+    matrix, saved = ctm, []
     for operands, operator in ContentStream(stream, None).operations:
-        if operator not in _IMAGE_PAGE_OPERATORS:
-            return None
         if operator == b'q':
             saved.append(matrix)
         elif operator == b'Q':
             if not saved:
-                return None
+                return False
             matrix = saved.pop()
         elif operator == b'cm':
             if len(operands) != 6:
-                return None
+                return False
             matrix = _times(tuple(float(value) for value in operands), matrix)
-        else:
+        elif operator == b'Do':
             if len(operands) != 1:
-                return None
-            drawn.append((str(operands[0]), matrix))
-    if len(drawn) != 1:
-        return None
-    name, (a, b, c, d, e, f) = drawn[0]
-    xobject = page['/Resources'].get_object()['/XObject'].get_object()[name].get_object()
-    if xobject.get('/Subtype') != '/Image' or b != 0 or c != 0 or a <= 0 or d <= 0:
-        return None  # not an image, or drawn turned, mirrored or skewed
-    if int(xobject['/Width']) * int(xobject['/Height']) > MAX_IMAGE_PIXELS:
-        return None
-    box = page.cropbox
-    left, bottom, right, top = float(box.left), float(box.bottom), float(box.right), float(box.top)
-    if not (e <= left + _EDGE_POINTS and f <= bottom + _EDGE_POINTS
-            and e + a >= right - _EDGE_POINTS and f + d >= top - _EDGE_POINTS):  # fmt: skip
-        return None  # it leaves part of the page uncovered: the page is more than this image
-    out.write_bytes(_image_bytes(xobject))
-    return {'page': [left, bottom, right, top], 'image': [e, f, e + a, f + d]}
+                return False
+            if resources is None:
+                return False  # it would draw from resources not its own: which, is not certain
+            listed = resources.get('/XObject')
+            xobject = listed.get_object().get(str(operands[0])) if listed is not None else None
+            if xobject is None:
+                continue  # names nothing: draws nothing
+            xobject = xobject.get_object()
+            subtype = xobject.get('/Subtype')
+            if subtype == '/Image':
+                found.append((xobject, *_placed(matrix)))
+                if len(found) > MAX_PLACED:
+                    return False
+            elif subtype == '/Form':
+                forms[0] += 1
+                if depth >= _MAX_FORM_DEPTH or forms[0] > _MAX_FORMS:
+                    return False
+                inner = _decoded(xobject)
+                if inner is None:
+                    return False
+                form_matrix = tuple(float(value) for value in xobject.get('/Matrix', _IDENTITY))
+                if len(form_matrix) != 6 or not all(math.isfinite(value) for value in form_matrix):
+                    return False
+                own = xobject.get('/Resources')
+                own = own.get_object() if own is not None else None
+                if not _follow(inner, own, _times(form_matrix, matrix), depth + 1, found, forms):
+                    return False
+            # anything else (a PostScript XObject) draws no image
+    return True
+
+
+def _placed(matrix) -> tuple[tuple[float, float, float, float], bool]:  # noqa: ANN001
+    """Where an image drawn with `matrix` lies (the rectangle around the unit square's corners), and whether it is
+    plain: upright, unmirrored, unskewed, so the rectangle is the image and its first row is the rectangle's top."""
+    a, b, c, d, e, f = matrix
+    if not all(math.isfinite(value) for value in matrix):
+        raise ValueError('not a finite matrix')
+    xs = (e, e + a, e + c, e + a + c)
+    ys = (f, f + b, f + d, f + b + d)
+    rect = (min(xs), min(ys), max(xs), max(ys))
+    scale = max(abs(a), abs(d))
+    plain = a > 0 and d > 0 and abs(b) <= 1e-9 * scale and abs(c) <= 1e-9 * scale
+    return rect, plain
 
 
 def _times(m, n):  # noqa: ANN001, ANN202
@@ -269,9 +356,17 @@ def _times(m, n):  # noqa: ANN001, ANN202
 
 
 def _image_bytes(xobject) -> bytes:  # noqa: ANN001
-    """The image as a file the photo pipeline reads: a JPEG stream as it is stored, anything else decoded to PNG."""
+    """The image as a file the photo pipeline reads: a JPEG stream as it is stored, anything else decoded to PNG.
+    ValueError for a stencil, an image whose values are remapped (/Decode: as stored it would read wrong) or one over
+    the pixel limit; whatever pypdf raises for a filter or colour space it cannot decode."""
     import io  # noqa: PLC0415
 
+    if xobject.get('/ImageMask') or xobject.get('/Decode') is not None:
+        raise ValueError('not a plain picture')
+    if not _plain_colours(xobject.get('/ColorSpace')):
+        raise ValueError('a colour space read only by guessing')
+    if int(xobject['/Width']) * int(xobject['/Height']) > MAX_IMAGE_PIXELS:
+        raise ValueError('too many pixels')
     filters = xobject.get('/Filter')
     filters = filters.get_object() if filters is not None else []
     filters = list(filters) if isinstance(filters, list) else [filters]
@@ -285,6 +380,26 @@ def _image_bytes(xobject) -> bytes:  # noqa: ANN001
     if len(data) > MAX_IMAGE_BYTES:
         raise ValueError('too large')
     return data
+
+
+_DEVICE_SPACES = frozenset({'/DeviceGray', '/DeviceRGB', '/DeviceCMYK'})
+
+
+def _plain_colours(space) -> bool:  # noqa: ANN001
+    """Whether the image's colour space is one read as it is meant: a device space, an ICC profile, or a palette over
+    one of those. pypdf reads others (a separation, a named one it does not know) by guessing."""
+    if space is None:
+        return False
+    space = space.get_object()
+    if isinstance(space, list) and space:
+        kind = space[0].get_object()
+        if kind == '/ICCBased':
+            return True
+        if kind == '/Indexed' and len(space) == 4:
+            base = space[1].get_object()
+            return base in _DEVICE_SPACES or (isinstance(base, list) and bool(base) and base[0] == '/ICCBased')
+        return False
+    return space in _DEVICE_SPACES
 
 
 def _write_part(writer, pages, path: Path, *, prune: bool) -> None:  # noqa: ANN001 (pypdf types: worker only)
@@ -367,8 +482,6 @@ _MAX_CONTENT_BYTES = 64 * 1024 * 1024
 def _content(page) -> bytes | None:  # noqa: ANN001
     """The page's whole content, decoded here rather than by pypdf, which gives back what it could read of a broken
     or cut-off stream without saying so; None unless every stream is plain or Flate and read to its end."""
-    import zlib  # noqa: PLC0415
-
     contents = page.get('/Contents')
     if contents is None:
         return None
@@ -376,22 +489,30 @@ def _content(page) -> bytes | None:  # noqa: ANN001
     streams = contents if isinstance(contents, list) else [contents]
     parts = []
     for ref in streams:
-        stream = ref.get_object()
-        filters = stream.get('/Filter')
-        filters = filters.get_object() if filters is not None else []
-        filters = list(filters) if isinstance(filters, list) else [filters]
-        raw = stream._data  # the stream's bytes as stored  # noqa: SLF001 (pypdf has no public name for them)
-        if not filters:
-            parts.append(raw)
-        elif filters == ['/FlateDecode'] and stream.get('/DecodeParms') is None:
-            inflate = zlib.decompressobj()
-            data = inflate.decompress(raw, _MAX_CONTENT_BYTES)
-            if not inflate.eof or inflate.unconsumed_tail:
-                return None  # cut short, or too big to read here
-            parts.append(data)
-        else:
+        data = _decoded(ref.get_object())
+        if data is None:
             return None
+        parts.append(data)
     return b'\n'.join(parts)  # a page's content streams join as if one, with whitespace between
+
+
+def _decoded(stream) -> bytes | None:  # noqa: ANN001
+    """One content stream (a page's, or a form's), decoded as `_content` says; None if it cannot be, fully."""
+    import zlib  # noqa: PLC0415
+
+    filters = stream.get('/Filter')
+    filters = filters.get_object() if filters is not None else []
+    filters = list(filters) if isinstance(filters, list) else [filters]
+    raw = stream._data  # the stream's bytes as stored  # noqa: SLF001 (pypdf has no public name for them)
+    if not filters:
+        return raw
+    if filters == ['/FlateDecode'] and stream.get('/DecodeParms') is None:
+        inflate = zlib.decompressobj()
+        data = inflate.decompress(raw, _MAX_CONTENT_BYTES)
+        if not inflate.eof or inflate.unconsumed_tail:
+            return None  # cut short, or too big to read here
+        return data
+    return None
 
 
 if __name__ == '__main__':
