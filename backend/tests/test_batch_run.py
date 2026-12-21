@@ -49,7 +49,10 @@ class FakeLibrary(batch_import.Library):
         self.calls.append(('capture_url', url))
         if 'private' in url:
             raise ValueError('the address is not public')
-        return self._new(url=url, draft='recipe' in url)
+        job_id = self._new(url=url, draft='recipe' in url)
+        if 'ctrl-c' in url:  # stopped while its photo was fetched, after the job was stored
+            raise batch_import.CaptureInterrupted(job_id)
+        return job_id
 
     def extract(self, job_id):
         self.calls.append(('extract', job_id))
@@ -215,6 +218,41 @@ def test_after_a_stop_no_further_item_is_touched(tmp_path):
 
     assert [o.result for o in report.outcomes] == ['not_reached', 'not_reached', 'not_reached']
     assert library.calls == [('capture_file', 'a.pdf'), ('extract', 'job-1')]
+
+
+def test_ctrl_c_after_a_capture_reports_the_item_as_captured_and_stops_the_run(tmp_path):
+    library = FakeLibrary()
+    items = [
+        Item('url', 'https://cakes.example/ctrl-c-recipe'),  # has recipe data: drafted
+        Item('url', 'https://cakes.example/later-recipe'),
+    ]
+
+    report = batch_import.run(items, library, extract=True, dry_run=False)
+
+    assert report.stopped == 'interrupted'
+    assert [(o.result, o.detail, o.job_ids) for o in report.outcomes] == [
+        ('drafted', 'drafted from its recipe data', ('job-1',)),
+        ('not_reached', 'interrupted', ()),
+    ]
+    assert report.drafts == 1
+
+
+def test_ctrl_c_after_capturing_a_page_with_no_recipe_data_sends_nothing_and_a_rerun_extracts_it(tmp_path):
+    library = FakeLibrary()
+    stopped = Item('url', 'https://cakes.example/ctrl-c-blog')
+
+    report = batch_import.run([stopped], library, extract=True, dry_run=False)
+
+    assert report.stopped == 'interrupted'
+    assert [(o.result, o.detail, o.job_ids) for o in report.outcomes] == [
+        ('waiting', 'no recipe data on the page; waiting for extraction', ('job-1',)),
+    ]
+    assert ('extract', 'job-1') not in library.calls
+
+    report = batch_import.run([stopped], library, extract=True, dry_run=False)  # Ctrl-C was the user's, not the page's
+    assert report.stopped is None
+    assert [(o.result, o.job_ids) for o in report.outcomes] == [('drafted', ('job-1',))]
+    assert library.calls.count(('capture_url', 'https://cakes.example/ctrl-c-blog')) == 1
 
 
 def test_a_failed_item_is_reported_and_the_run_goes_on(tmp_path):

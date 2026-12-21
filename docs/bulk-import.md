@@ -30,7 +30,8 @@ uv run recipeasy-batch-import [--folder PATH]... [--bookmarks-folder PATH]... [-
 - **Pages** are fetched by the same fetcher as the Import page (public addresses only, 5 MiB, 30 s), one at a
   time. Their schema.org recipe data is read first, then their text; both are free. The model reads a page
   only when both find nothing, and only with `--extract`. A photo the page names is fetched the same way and
-  offered in the review, as the Import page offers it; one that can't be fetched only leaves a note.
+  offered in the review, as the Import page offers it; one that can't be fetched only leaves a note. Ctrl-C
+  while a photo is fetched keeps the page's draft, with a note that its photo wasn't fetched, and stops the run.
 - **Files** are stored as the Import page stores an upload. With `--extract` the model reads them; a document
   holding several recipes gives several drafts.
 - **Already imported** items are skipped: the same URL (as given, or where it redirected to), or a file with

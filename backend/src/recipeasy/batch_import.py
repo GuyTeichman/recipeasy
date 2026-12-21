@@ -239,6 +239,21 @@ class StopRun(Exception):  # noqa: N818 - a signal to stop, not an error of the 
     """Nothing more can be done this run (a cost cap reached, the API key refused); its message says why."""
 
 
+class CaptureInterrupted(Exception):  # noqa: N818 - a signal to stop, not an error of the item
+    """Ctrl-C after a capture had stored its job (#250), e.g. while fetching the page's photo: the item is captured,
+    and reported so, and the run stops."""
+
+    def __init__(self, job_id: str) -> None:
+        super().__init__(job_id)
+        self.job_id = job_id
+
+
+class _StoppedAfter(Exception):  # noqa: N818 - carries an item's outcome out of `_one`, then stops the run
+    def __init__(self, outcome: 'Outcome') -> None:
+        super().__init__(outcome.detail)
+        self.outcome = outcome
+
+
 @dataclass(frozen=True)
 class JobState:
     """What the run needs to know of an import job."""
@@ -350,6 +365,9 @@ def run(
         except StopRun as stop:
             report.stopped = str(stop)
             outcome = Outcome(item, 'not_reached', report.stopped)
+        except _StoppedAfter as stop:  # interrupted once the item's job was stored: it is done, the rest is not
+            report.stopped = 'interrupted'
+            outcome = stop.outcome
         except KeyboardInterrupt:
             report.stopped = 'interrupted'
             outcome = Outcome(item, 'not_reached', report.stopped)
@@ -393,7 +411,16 @@ def _one(item: Item, library: Library, *, extract: bool, dry_run: bool, read: Ca
     if item.kind == 'file':
         job_id = library.capture_file(data, Path(item.source).name)
     else:
-        job_id = library.capture_url(item.source)
+        try:
+            job_id = library.capture_url(item.source)
+        except CaptureInterrupted as stop:
+            # Reported as captured, so the summary counts it; not sent to the model, which a later run does.
+            raise _StoppedAfter(_captured(item, library, stop.job_id, extract=False)) from stop
+    return _captured(item, library, job_id, extract=extract)
+
+
+def _captured(item: Item, library: Library, job_id: str, *, extract: bool) -> Outcome:
+    """A job just captured: drafted, waiting for extraction, or (with `extract`) read by the model now."""
     state = library.job(job_id)
     if state.has_draft:
         return Outcome(item, 'drafted', 'drafted from its recipe data', (job_id,))

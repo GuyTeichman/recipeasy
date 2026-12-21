@@ -370,6 +370,43 @@ def test_a_photo_fetch_that_breaks_unexpectedly_still_leaves_the_batch_item_done
     assert row['suggested_photo_note'] == "The page's own photo could not be offered: something went wrong reading it."
 
 
+def test_ctrl_c_during_the_photo_fetch_reports_the_item_drafted_with_a_note_and_stops_the_run(data_dir, tmp_path):
+    # The job is stored before its photo is fetched (up to 30 s): stopping there must not lose track of it.
+    def interrupted(url):
+        raise KeyboardInterrupt
+
+    def factory(conn, data_dir, settings, *, extract):
+        return batch_cli.DatabaseLibrary(
+            conn, data_dir, settings, extract=extract, fetch_page=fake_fetch, fetch_image=interrupted
+        )
+
+    urls = tmp_path / 'urls.txt'
+    urls.write_text('https://cakes.example/photo-recipe\nhttps://cakes.example/recipe\n', encoding='utf-8')
+    code, out = run(data_dir, '--urls', str(urls), library=factory)
+
+    assert code == 1  # stopped early
+    assert '[1/2] https://cakes.example/photo-recipe: drafted from its recipe data' in out
+    assert 'Drafts created: 1' in out
+    assert 'Stopped: interrupted. 1 item(s) left' in out
+    (row,) = jobs(data_dir)  # the second URL was never fetched
+    assert row['source_url'] == 'https://cakes.example/photo-recipe'
+    assert json.loads(row['draft'])['title'] == 'Invented lemon drizzle'
+    assert row['suggested_photo'] is None
+    assert row['suggested_photo_note'] == (
+        "The page's own photo could not be offered: the batch import was stopped before it was fetched."
+    )
+
+    # Run again: the drafted page is skipped, the one never reached is imported.
+    code, out = run(data_dir, '--urls', str(urls), library=library())
+    assert code == 0
+    assert 'Skipped, already imported: 1' in out
+    assert 'Drafts created: 1' in out
+    assert [r['source_url'] for r in jobs(data_dir)] == [
+        'https://cakes.example/photo-recipe',
+        'https://cakes.example/recipe',
+    ]
+
+
 def test_the_cli_and_the_server_fetch_page_photos_with_the_same_limits(data_dir, monkeypatch):
     # One shared fetcher for a page's photo, so the CLI's byte limit cannot drift from the server's.
     seen = []

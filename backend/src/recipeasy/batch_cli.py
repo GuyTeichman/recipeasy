@@ -248,9 +248,25 @@ class DatabaseLibrary(Library):
         return import_capture.capture_file(self.conn, self.data_dir, data, name)
 
     def capture_url(self, url: str) -> str:
-        return import_capture.capture_url(
-            self.conn, self.data_dir, url, fetch_page=self.fetch_page, fetch_image=self.fetch_image
+        """Capture the page and offer its photo; CaptureInterrupted on Ctrl-C during the photo's fetch (#250)."""
+        interrupted = False
+
+        def fetch_image(image_url: str) -> fetcher.FetchedPage:
+            nonlocal interrupted
+            # The job is already stored when its photo is fetched (up to 30 s): a Ctrl-C there leaves a note on it and
+            # lets the run report the item as captured before it stops, so a rerun's skip is the right one.
+            try:
+                return self.fetch_image(image_url)
+            except KeyboardInterrupt:
+                interrupted = True
+                raise fetcher.FetchError('the batch import was stopped before it was fetched') from None
+
+        job_id = import_capture.capture_url(
+            self.conn, self.data_dir, url, fetch_page=self.fetch_page, fetch_image=fetch_image
         )
+        if interrupted:
+            raise batch_import.CaptureInterrupted(job_id)
+        return job_id
 
     def extract(self, job_id: str) -> batch_import.Extraction:
         assert self.extractor is not None  # noqa: S101 - only called with --extract
