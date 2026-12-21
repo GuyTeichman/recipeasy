@@ -259,6 +259,63 @@ def test_a_page_of_several_content_streams_keeps_the_images_of_each(tmp_path):
     assert xobjects(part) == [{'/I0': 10, '/I2': 12}]
 
 
+def bad_checksum(data: bytes) -> bytes:
+    """Flate data whose deflate part is whole, but whose 4-byte Adler-32 checksum after it is wrong, as some PDF
+    writers emit it (#254)."""
+    compressed = zlib.compress(data)
+    return compressed[:-4] + bytes(byte ^ 0xFF for byte in compressed[-4:])
+
+
+def test_a_content_stream_with_a_wrong_checksum_is_read_and_pruned(tmp_path):
+    data = shared_pdf([[flate(bad_checksum(drawn(1)))]], images=3)
+    (part,) = pdf_pages.split(data, [(1, 1)], tmp_path)
+    assert xobjects(part) == [{'/I1': 11}]
+
+
+TEXT = b'q 572 0 0 751.94 20 20 cm /I0 Do Q\n' * 50  # 1750 bytes, by hand: 35 a line
+
+
+@pytest.mark.parametrize('limit', [len(TEXT), 10_000])
+def test_inflating_reads_a_whole_stream_up_to_its_limit(limit):
+    assert pdf_pages._inflated(zlib.compress(TEXT), limit) == TEXT
+
+
+def test_inflating_accepts_a_whole_stream_whose_checksum_is_wrong():
+    with pytest.raises(zlib.error):
+        zlib.decompress(bad_checksum(TEXT))  # what strict reading made of it
+    assert pdf_pages._inflated(bad_checksum(TEXT), 10_000) == TEXT
+
+
+def test_inflating_accepts_a_whole_stream_whose_checksum_is_missing():
+    # the checksum is never read, so one cut off, wholly or in part, is no different from a wrong one
+    assert pdf_pages._inflated(zlib.compress(TEXT)[:-4], 10_000) == TEXT
+    assert pdf_pages._inflated(zlib.compress(TEXT)[:-1], 10_000) == TEXT
+
+
+@pytest.mark.parametrize(
+    'raw',
+    [
+        zlib.compress(TEXT)[:-6],  # cut off before the deflate data ends
+        zlib.compress(TEXT)[:2],  # only the header
+        b'',
+        b'\x78',
+        b'\x78\x9c' + b'\xff' * 20,  # deflate data that is not deflate (an invalid block type)
+        b'\x78\x9d' + zlib.compress(TEXT)[2:],  # a header failing its own check (0x789d is not a multiple of 31)
+        b'\x79\x18' + zlib.compress(TEXT)[2:],  # a method other than deflate (9, not 8); its check bits right
+        b'\x88\x1c' + zlib.compress(TEXT)[2:],  # a window past 32 KiB (8, past 7); its check bits right
+        b'\x78\xbb' + zlib.compress(TEXT)[2:],  # a header asking for a preset dictionary
+        b'not flate at all',
+    ],
+)
+def test_inflating_refuses_a_stream_cut_short_corrupt_or_with_a_bad_header(raw):
+    assert pdf_pages._inflated(raw, 10_000) is None
+
+
+def test_inflating_refuses_a_stream_past_its_limit():
+    assert pdf_pages._inflated(zlib.compress(TEXT), len(TEXT) - 1) is None
+    assert pdf_pages._inflated(bad_checksum(TEXT), len(TEXT) - 1) is None
+
+
 def soft_mask() -> DictionaryObject:
     return DictionaryObject({NameObject('/SMask'): DictionaryObject({NameObject('/S'): NameObject('/Luminosity')})})
 
@@ -475,6 +532,18 @@ def test_an_image_drawn_in_a_form_with_its_own_resources_lies_where_the_form_put
     assert image_size(pdf_pages.image_data(data, 1, 0, tmp_path)) == (300, 400)
 
 
+def test_a_form_whose_content_checksum_is_wrong_is_followed(tmp_path):
+    # Image 100 x 50 at (10, 20) in the form; the page draws the form as it is: so on the page too, 10..110, 20..70
+    def forms(writer, image_ref):
+        ref = image_form(writer, image_ref, b'')
+        ref.get_object()._data = bad_checksum(b'q 100 0 0 50 10 20 cm /Im0 Do Q')
+        ref.get_object()[NameObject('/Filter')] = NameObject('/FlateDecode')
+        return [ref]
+
+    data = form_page(b'/F0 Do', forms)
+    assert pdf_pages.page_images(data, 1, tmp_path).images == ((10.0, 20.0, 110.0, 70.0),)
+
+
 def test_a_form_that_would_draw_from_the_pages_resources_gives_nothing(tmp_path):
     def forms(writer, image_ref):
         return [image_form(writer, image_ref, b'q 100 0 0 50 0 0 cm /Im0 Do Q', resources=False)]
@@ -540,12 +609,17 @@ def test_a_turned_page_gives_nothing(tmp_path):
     assert pdf_pages.page_images(out.getvalue(), 1, tmp_path) is None
 
 
-def odd_image_pdf(**entries: PdfObject) -> bytes:
-    """A page drawing one invented 4 x 4 grey image over all of it, with `entries` changed in its dictionary."""
+def odd_image_pdf(stored: bytes | None = None, **entries: PdfObject) -> bytes:
+    """A page drawing one invented 4 x 4 grey image over all of it, with `entries` changed in its dictionary; its
+    data `stored` as given, if given."""
     writer = PdfWriter()
     page = writer.add_blank_page(width=300, height=400)
-    stream = DecodedStreamObject()
-    stream.set_data(bytes(range(16)))
+    if stored is None:
+        stream = DecodedStreamObject()
+        stream.set_data(bytes(range(16)))
+    else:
+        stream = StreamObject()
+        stream._data = stored
     stream.update(
         {
             NameObject('/Type'): NameObject('/XObject'),
@@ -593,6 +667,46 @@ def test_a_plain_grey_image_is_decoded(tmp_path, entries):
 )
 def test_an_image_that_cannot_be_read_plainly_gives_no_data_and_no_crash(tmp_path, entries):
     assert pdf_pages.image_data(odd_image_pdf(**entries), 1, 0, tmp_path) is None
+
+
+def test_a_flate_image_whose_checksum_is_wrong_is_decoded(tmp_path):
+    # pypdf reads such image data itself, by its own recovery: the image keeps every value as stored
+    stored = bad_checksum(bytes(range(0, 160, 10)))
+    data = pdf_pages.image_data(odd_image_pdf(stored, **{'/Filter': NameObject('/FlateDecode')}), 1, 0, tmp_path)
+    with Image.open(io.BytesIO(data)) as image:
+        assert image.size == (4, 4)
+        assert image.tobytes() == bytes(range(0, 160, 10))
+
+
+def browser_printed_pdf(content: bytes) -> bytes:
+    """A US Letter page (612 x 792 pt) as a browser prints it, its Flate content `content` (stored as given) drawing
+    /I0, the JPEG of `photo_pdf()`."""
+    source = PdfReader(io.BytesIO(photo_pdf()))
+    listed = source.pages[0]['/Resources']['/XObject']
+    writer = PdfWriter()
+    page = writer.add_blank_page(width=612, height=792)
+    photo = writer._add_object(listed.raw_get(next(iter(listed))).get_object().clone(writer))  # noqa: SLF001
+    page[NameObject('/Resources')] = DictionaryObject(
+        {NameObject('/XObject'): DictionaryObject({NameObject('/I0'): photo})}
+    )
+    page[NameObject('/Contents')] = writer._add_object(flate(content))  # noqa: SLF001
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+def test_a_page_whose_content_checksum_is_wrong_gives_its_image_and_where_it_lies(tmp_path):
+    data = browser_printed_pdf(bad_checksum(b'q 572 0 0 751.94 20 20 cm /I0 Do Q'))
+    # by hand: x 20..20 + 572, y 20..20 + 751.94
+    assert pdf_pages.page_images(data, 1, tmp_path) == pdf_pages.PageImages(
+        page=(0.0, 0.0, 612.0, 792.0), images=((20.0, 20.0, 592.0, 771.94),), plain=(True,)
+    )
+    assert image_size(pdf_pages.image_data(data, 1, 0, tmp_path)) == (300, 400)
+
+
+def test_a_page_whose_content_is_cut_short_still_gives_nothing(tmp_path):
+    data = browser_printed_pdf(zlib.compress(b'q 572 0 0 751.94 20 20 cm /I0 Do Q')[:-6])
+    assert pdf_pages.page_images(data, 1, tmp_path) is None
 
 
 def test_a_page_outside_the_pdf_an_index_past_its_images_or_an_unreadable_pdf_gives_none(tmp_path):

@@ -4,17 +4,19 @@
 The model is `model_fakes.FakeExtractor` at the provider interface (`app.state.extractor`, what `build_extractor`
 returns in the app); nothing is sent anywhere. The PDF is generated here: an invented page with a heading, a method and
 the dish photo drawn in its top half among them, as a browser prints a recipe page. The real PDF worker reads where
-the photo lies; the crop is worked out by hand below.
+the photo lies; the crop is worked out by hand below. The page is read the same when its content is Flate data whose
+checksum is wrong, as some PDF writers emit it (#254).
 """
 
 import io
+import zlib
 
 import pytest
 from flows import get, post
 from model_fakes import CARD, FakeExtractor, ok, recipes
 from PIL import Image
 from pypdf import PdfReader, PdfWriter
-from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject, StreamObject
 
 
 @pytest.fixture
@@ -31,7 +33,29 @@ def dish() -> Image.Image:
     return image
 
 
-def printed_page() -> bytes:
+CONTENT = (
+    b'BT /F1 24 Tf 72 740 Td (Invented honey cake) Tj ET '
+    b'q 400 0 0 300 100 400 cm /Dish Do Q '
+    b'BT /F1 11 Tf 72 300 Td (Beat the eggs with the honey.) Tj ET 0 0 0 rg 72 280 456 1 re f'
+)
+
+
+def plain_content() -> StreamObject:
+    content = DecodedStreamObject()
+    content.set_data(CONTENT)
+    return content
+
+
+def content_with_a_wrong_checksum() -> StreamObject:
+    """The content as Flate data whose deflate part is whole but whose Adler-32 checksum after it is wrong."""
+    compressed = zlib.compress(CONTENT)
+    content = StreamObject()
+    content._data = compressed[:-4] + bytes(byte ^ 0xFF for byte in compressed[-4:])  # noqa: SLF001
+    content[NameObject('/Filter')] = NameObject('/FlateDecode')
+    return content
+
+
+def printed_page(content: StreamObject) -> bytes:
     """A 600 x 800 pt page: a heading, the dish photo drawn 400 x 300 pt at (100, 400), so over x 100..500 and
     y 400..700 (y up), a method below it, and a rule. The photo's pixels are its own, 400 x 300."""
     out = io.BytesIO()
@@ -42,12 +66,6 @@ def printed_page() -> bytes:
     photo = writer._add_object(xobjects[next(iter(xobjects))].clone(writer))  # noqa: SLF001
     page[NameObject('/Resources')] = DictionaryObject(
         {NameObject('/XObject'): DictionaryObject({NameObject('/Dish'): photo})}
-    )
-    content = DecodedStreamObject()
-    content.set_data(
-        b'BT /F1 24 Tf 72 740 Td (Invented honey cake) Tj ET '
-        b'q 400 0 0 300 100 400 cm /Dish Do Q '
-        b'BT /F1 11 Tf 72 300 Td (Beat the eggs with the honey.) Tj ET 0 0 0 rg 72 280 456 1 re f'
     )
     page[NameObject('/Contents')] = writer._add_object(content)  # noqa: SLF001
     out = io.BytesIO()
@@ -62,8 +80,10 @@ def printed_page() -> bytes:
 BOX = {'page': 1, 'width': 300, 'height': 400, 'left': 45, 'top': 45, 'right': 255, 'bottom': 205}
 
 
-def test_the_dish_photo_on_a_printed_page_is_offered_accepted_and_saved_with_the_recipe(client, extractor):
-    response = client.post('/api/imports/file', files={'file': ('honey-cake.pdf', printed_page(), 'application/pdf')})
+@pytest.mark.parametrize('content', [plain_content, content_with_a_wrong_checksum])
+def test_the_dish_photo_on_a_printed_page_is_offered_accepted_and_saved_with_the_recipe(client, extractor, content):
+    page = printed_page(content())
+    response = client.post('/api/imports/file', files={'file': ('honey-cake.pdf', page, 'application/pdf')})
     assert response.status_code == 201, response.text
     job = response.json()
     extractor.replies = [ok(recipes(CARD | {'photo': BOX}))]
