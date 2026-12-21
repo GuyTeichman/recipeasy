@@ -16,6 +16,7 @@ import {
   ingredientRequest,
   ingredientSaveErrors,
   ITEM_SIZES,
+  prefillFromCategory,
   MEASURED_AS_LABELS,
   MEASURED_AS_OPTIONS,
   recipeEffects,
@@ -74,6 +75,10 @@ export function IngredientForm({
   const [draft, setDraft] = useState(initial);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [saving, setSaving] = useState(false);
+  // The flags the last category pick filled in that the cook has not touched since (#233).
+  const [prefilled, setPrefilled] = useState<string[]>([]);
+  // The flags the cook has set by hand in this form, unknown included: a pick never fills them.
+  const [chosen, setChosen] = useState<string[]>([]);
   const focusTarget = useRef<string | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const initialJson = useMemo(() => JSON.stringify(initial), [initial]);
@@ -266,9 +271,20 @@ export function IngredientForm({
             <select
               {...field('category_id')}
               value={draft.categoryId ?? ''}
-              onChange={(event) =>
-                update({ ...draft, categoryId: event.target.value || null }, 'category_id')
-              }
+              onChange={(event) => {
+                const categoryId = event.target.value || null;
+                // Fill in what the category implies where still unknown: form help only, for the
+                // cook to check; the server infers nothing on save (rule 7).
+                const implied = categories?.find((c) => c.id === categoryId)?.implied_flags ?? {};
+                const picked = prefillFromCategory(draft.flags, prefilled, implied, chosen);
+                setPrefilled(picked.prefilled);
+                update(
+                  { ...draft, categoryId, flags: picked.flags },
+                  'category_id',
+                  ...Object.keys(implied).map((key) => `flags.${key}`),
+                  'flags.animal_derived',
+                );
+              }}
             >
               <option value="">No category</option>
               {/* A category the list doesn't have (it failed to load) stays chosen rather than lost. */}
@@ -411,9 +427,15 @@ export function IngredientForm({
         <section className="form-section" aria-labelledby="flags-heading">
           <h2 id="flags-heading">Diet and allergen flags</h2>
           <p className="field-hint">
-            Unknown until you record it. A recipe’s diet tags read unknown while any of its
-            ingredients has an unknown flag they need, so record no only when you are sure.
+            Unknown until you record it. Record the best case, what a suitable product is (dark
+            chocolate can be dairy free), and check the brand you buy. A recipe’s diet tags read
+            unknown while any of its ingredients has an unknown flag they need.
           </p>
+          {prefilled.length > 0 && (
+            <p role="status" className="field-hint prefill-note">
+              Filled in from the category: check and change if needed.
+            </p>
+          )}
           {flags === undefined &&
             (flagsFailed ? (
               <p role="alert" className="inline-error">
@@ -453,14 +475,17 @@ export function IngredientForm({
                           name={inputId(path)}
                           value={choice.value}
                           checked={value === choice.value}
-                          onChange={() =>
+                          onChange={() => {
+                            // The cook's choice now: a later category pick leaves it alone.
+                            setPrefilled((keys) => keys.filter((key) => key !== flag.key));
+                            setChosen((keys) => [...keys, flag.key]);
                             update(
                               { ...draft, flags: withFlag(draft.flags, flag.key, choice.value) },
                               path,
                               // The animal flags decide whether animal_derived's error still holds.
                               'flags.animal_derived',
-                            )
-                          }
+                            );
+                          }}
                         />
                         {choice.label}
                       </label>

@@ -13,7 +13,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, BinaryIO
 
-from recipeasy import fetcher, imports
+from recipeasy import fetcher, imports, photos
 from recipeasy.domain import draft as draft_schema
 from recipeasy.domain import ingredient_matching, schema_org, step_inputs, text_recipe
 from recipeasy.domain.html_text import page_heading, page_text
@@ -21,6 +21,7 @@ from recipeasy.domain.ingredient_matching import CatalogueEntry, IngredientIndex
 from recipeasy.fetcher import FetchedPage, FetchError
 from recipeasy.repositories import catalogue as catalogue_repo
 from recipeasy.repositories import imports as imports_repo
+from recipeasy.services import photo_suggestion
 
 log = logging.getLogger(__name__)
 
@@ -68,12 +69,18 @@ def capture_upload(conn: sqlite3.Connection, data_dir: Path, upload: BinaryIO, f
 
 
 def capture_url(
-    conn: sqlite3.Connection, data_dir: Path, url: str, *, fetch_page: Callable[[str], FetchedPage] = fetcher.fetch_page
+    conn: sqlite3.Connection,
+    data_dir: Path,
+    url: str,
+    *,
+    fetch_page: Callable[[str], FetchedPage] = fetcher.fetch_page,
+    fetch_image: Callable[[str], FetchedPage] | None = None,
 ) -> str:
     """Fetch a public web page, store it as a new import's original and draft it; return the job's id.
 
-    Only the page itself is fetched (the fetcher's rules); nothing it links to is. CaptureError with the reason if it
-    is refused or fails, leaving no job and no file.
+    Only the page itself is fetched (the fetcher's rules), and, with `fetch_image`, the one photo its draft names
+    (#220), under the same rules, to offer the cook; nothing else it links to is. CaptureError with the reason if the
+    page is refused or fails, leaving no job and no file; a photo that cannot be fetched only leaves a note.
     """
     if len(url) > MAX_URL_CHARS:
         raise CaptureError(f'the address is over {MAX_URL_CHARS} characters long')
@@ -89,7 +96,28 @@ def capture_url(
         raise CaptureError(str(exc)) from exc
     job_id = _store(conn, data_dir, original, source_kind='url', source_url=url, final_url=page.url)
     _extract_page(conn, job_id, page)
+    if fetch_image is not None:
+        _suggest_page_photo(conn, data_dir, job_id, fetch_image)
     return job_id
+
+
+def _suggest_page_photo(
+    conn: sqlite3.Connection, data_dir: Path, job_id: str, fetch_image: Callable[[str], FetchedPage]
+) -> None:
+    """Offer the photo the page's draft names (#220), or note why not; never on the cook's behalf, never failing."""
+    draft = imports_repo.get_job(conn, job_id).draft
+    url = draft.get('image_url') if draft is not None else None
+    if not url:
+        return
+    prepared, note = photo_suggestion.from_page(url, fetch_image)
+    stored = None
+    try:
+        stored = None if prepared is None else photos.save(data_dir, prepared)
+        imports_repo.set_suggested_photo(conn, job_id, stored, note)
+    except Exception:  # the job is stored and committed: a photo that cannot be kept is no reason to fail it
+        if stored is not None:
+            photos.remove(data_dir, stored)  # the database never pointed at it: no orphan
+        log.warning('import %s: the page photo could not be stored', job_id, exc_info=True)
 
 
 def capture_text(conn: sqlite3.Connection, data_dir: Path, text: str) -> str:

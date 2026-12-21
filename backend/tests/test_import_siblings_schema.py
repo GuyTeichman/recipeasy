@@ -57,7 +57,7 @@ def test_0021_keeps_every_job_of_a_version_20_database_unchanged(tmp_path):
 
     assert conn.execute('PRAGMA foreign_key_check').fetchall() == []
     after = conn.execute('SELECT * FROM import_job ORDER BY id').fetchall()
-    assert [tuple(row)[:-3] for row in after] == before  # every column it had, unchanged
+    assert [tuple(row)[: len(before[0])] for row in after] == before  # every column it had, unchanged
     assert [(row['extracted_from'], row['model_outcome'], row['model_extracted_at']) for row in after] == [
         (None, None, None)
     ] * 2

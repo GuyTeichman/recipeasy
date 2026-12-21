@@ -404,6 +404,10 @@ def _step(text: str) -> dict[str, Any]:
         'temperature_unit': None,
         'confidence': {'text': _MEDIUM},
         'suggested_inputs': [],
+        'checked': [],  # the cook's, in review (#220)
+        'input_lines': [],
+        'input_steps': [],
+        'portions': [],
     }
     if len(text) > draft_schema.MAX_TEXT:
         step['text'] = text[: draft_schema.MAX_TEXT].rstrip()

@@ -90,13 +90,7 @@ def test_potato_starch_and_date_syrup_are_seeded_with_no_density(conn):
         POTATO_STARCH: ('Potato starch', 'Flours and starches', None, None, 'weigh'),
         DATE_SYRUP: ('Date syrup', 'Sugars and syrups', None, None, 'weigh'),
     }
-    # No flag rows: diet and allergen tags of either read unknown.
-    assert (
-        conn.execute(
-            'SELECT count(*) FROM ingredient_flag WHERE ingredient_id IN (?, ?)', (POTATO_STARCH, DATE_SYRUP)
-        ).fetchone()[0]
-        == 0
-    )
+    # 0019 seeded no flag rows; the curated catalogue (#233) records all 17 of both (tests/test_curated_migration.py).
 
 
 def test_the_stored_keys_are_the_domain_name_keys(conn):

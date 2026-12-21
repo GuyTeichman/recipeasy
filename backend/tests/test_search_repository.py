@@ -176,8 +176,8 @@ def test_query_syntax_typed_in_is_searched_as_plain_words_never_an_error(conn, q
 
 
 def test_a_variant_is_its_own_hit_with_its_name_patched_text_and_tags(conn):
-    sugar = ingredient(conn, 'Caster sugar')
-    cardamom = ingredient(conn, 'Cardamom')
+    sugar = ingredient(conn, 'Rock sugar')
+    cardamom = ingredient(conn, 'Mahlab')
     sugar_line = grams(sugar)
     spice_line = grams(cardamom, 2)
     bun = create(
@@ -205,7 +205,7 @@ def test_a_variant_is_its_own_hit_with_its_name_patched_text_and_tags(conn):
     assert found(conn, 'plain') == [('Sweet buns', 'Plain')]
     assert found(conn, 'briefly') == [('Sweet buns', 'Plain')]
     assert found(conn, 'picnic') == [('Sweet buns', 'Plain')]
-    assert found(conn, 'cardamom') == [('Sweet buns', None)]
+    assert found(conn, 'mahlab') == [('Sweet buns', None)]
     assert found(conn, 'well') == [('Sweet buns', None)]
 
     [base_hit, variant_hit] = search.search(conn, 'sweet')
@@ -260,7 +260,7 @@ def test_a_hit_carries_its_derived_tags(conn):
 def test_a_hit_whose_derived_tags_are_hidden_carries_none(conn):
     sugar = ingredient(conn, 'Demerara')
     sugar_line = grams(sugar)
-    flapjack = create(conn, 'Flapjacks', [sugar_line, grams(ingredient(conn, 'Golden syrup'))])
+    flapjack = create(conn, 'Flapjacks', [sugar_line, grams(ingredient(conn, 'Cane syrup'))])
     create_variant(conn, flapjack, 'Less sweet', [RescaleLine(op='rescale_line', line_id=sugar_line.id, factor=0.5)])
     update(conn, flapjack, lines=(flapjack.lines[1],))  # the sugar line is gone: the variant needs review
     hits = {hit.variant_name: hit for hit in search.search(conn, 'flapjacks')}
@@ -421,7 +421,7 @@ def test_lines_beside_an_empty_sub_recipe_pass_no_exclusion_until_it_is_written(
     nuts = catalogue.create_category(conn, IngredientCategory(new_id(), 'Test tart nuts'))
     filling = create(conn, 'Filling')
     tart = create(conn, 'Fruit tart', [grams(flour, 200), grams(butter), batches(filling)])
-    jam_line = grams(classified(conn, 'Test apricot jam'), 150)
+    jam_line = grams(classified(conn, 'Test quince jam'), 150)
     create_variant(
         conn,
         tart,

@@ -29,7 +29,7 @@ def post(client, path, body):
 @pytest.fixture
 def biscuits(client):
     """Lemon-thyme biscuits, 24 biscuits, in two groups, with every kind of line display handles."""
-    flour = post(client, '/api/ingredients', {'name': 'Spelt flour', 'density_g_per_ml': 0.53})
+    flour = post(client, '/api/ingredients', {'name': 'Einkorn flour', 'density_g_per_ml': 0.53})
     butter = post(client, '/api/ingredients', {'name': 'Cultured butter', 'density_g_per_ml': 0.911})
     egg = post(
         client,
@@ -113,7 +113,7 @@ def test_unscaled_view_shows_lines_as_entered_with_no_flags(client, biscuits):
     assert texts(body) == ['250 g', '½ cup', '2', '1 tsp', None, '2–3 tbsp', '2 sprigs']
     assert body['lines'][2]['display_name'] == 'duck eggs'
     assert [line['name'] for line in body['lines']] == [
-        'Spelt flour',
+        'Einkorn flour',
         'Cultured butter',
         'Duck egg',
         'Rising powder',
@@ -288,7 +288,7 @@ def layer_cake(client):
     flour = post(client, '/api/ingredients', {'name': 'Hazelnut flour'})
     egg = post(client, '/api/ingredients', {'name': 'Hen egg', 'item_weights': {'each': {'weight_g': 50}}})
     powder = post(client, '/api/ingredients', {'name': 'Rising powder', 'leavening': True})
-    milk = post(client, '/api/ingredients', {'name': 'Oat milk', 'density_g_per_ml': 1.0})
+    milk = post(client, '/api/ingredients', {'name': 'Oat drink', 'density_g_per_ml': 1.0})
     butter = post(client, '/api/ingredients', {'name': 'Cultured butter'})
     nibs = post(client, '/api/ingredients', {'name': 'Cocoa nibs'})
     brown_butter = post(

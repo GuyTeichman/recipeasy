@@ -33,6 +33,8 @@ def test_an_empty_document_is_the_empty_draft_with_every_field():
         'lines': [],
         'steps': [],
         'confidence': {},
+        'checked': [],
+        'measured_weight_g': None,
     }
 
 
@@ -83,10 +85,12 @@ def test_a_line_and_a_step_keep_their_values_and_gain_their_defaults():
             'candidates': [],
             'new_ingredient_name': None,
             'sub_recipe_id': None,
+            'sub_recipe_variant_id': None,
             'recipe_offers': [],
             'optional': False,
             'prep_note': 'sifted',
             'confidence': {'unit': 'medium'},
+            'checked': [],
         }
     ]
     assert draft['steps'] == [
@@ -96,7 +100,11 @@ def test_a_line_and_a_step_keep_their_values_and_gain_their_defaults():
             'temperature': 180,
             'temperature_unit': 'C',
             'confidence': {},
+            'checked': [],
             'suggested_inputs': [],
+            'input_lines': [],
+            'input_steps': [],
+            'portions': [],
         }
     ]
     assert draft['tags'] == [{'name': 'Cake', 'kind': 'type'}]
@@ -170,7 +178,7 @@ def test_a_draft_may_be_looser_than_a_recipe():
         ({'region_clues': ['x' * 201]}, 'region_clues.0: must be at most 200 characters'),
         (
             {'lines': [{'text': 'x'}], 'steps': [{'text': 'x', 'suggested_inputs': [{'lines': [], 'mention': 'x'}]}]},
-            'steps.0.suggested_inputs.0.lines: must hold at least 1 item',
+            'steps.0.suggested_inputs.0: must name lines or an earlier step',
         ),
         (
             {'lines': [{'text': 'x'}], 'steps': [{'text': 'x', 'suggested_inputs': [{'lines': [1], 'mention': 'x'}]}]},
@@ -208,6 +216,40 @@ def test_a_draft_may_be_looser_than_a_recipe():
             },
             'steps.0.suggested_inputs.0.confidence: must be one of high, medium, low',
         ),
+        # A suggested earlier step (#230): only an earlier one, named once, and never beside lines.
+        (
+            {'steps': [{'text': 'x'}, {'text': 'y', 'suggested_inputs': [{'steps': [1], 'mention': 'y'}]}]},
+            'steps.1.suggested_inputs.0.steps.0: is not an earlier step of this draft',
+        ),
+        (
+            {'steps': [{'text': 'x', 'suggested_inputs': [{'steps': [1], 'mention': 'x'}]}, {'text': 'y'}]},
+            'steps.0.suggested_inputs.0.steps.0: is not an earlier step of this draft',
+        ),
+        (
+            {'steps': [{'text': 'x'}, {'text': 'y', 'suggested_inputs': [{'steps': [5], 'mention': 'y'}]}]},
+            'steps.1.suggested_inputs.0.steps.0: is not an earlier step of this draft',
+        ),
+        (
+            {'steps': [{'text': 'x'}, {'text': 'y', 'suggested_inputs': [{'steps': [0, 0], 'mention': 'y'}]}]},
+            'steps.1.suggested_inputs.0.steps.1: names a step twice',
+        ),
+        (
+            {
+                'lines': [{'text': 'x'}],
+                'steps': [
+                    {'text': 'x'},
+                    {'text': 'y', 'suggested_inputs': [{'lines': [0], 'steps': [0], 'mention': 'y'}]},
+                ],
+            },
+            'steps.1.suggested_inputs.0: must name lines or an earlier step, not both',
+        ),
+        (
+            {
+                'steps': [{'text': 'x'}] * 7
+                + [{'text': 'y', 'suggested_inputs': [{'steps': [0, 1, 2, 3, 4, 5], 'mention': 'y'}]}]
+            },
+            'steps.7.suggested_inputs.0.steps: must hold at most 5 items',
+        ),
         ([], 'the draft must be an object'),
     ],
 )
@@ -233,8 +275,43 @@ def test_a_step_keeps_its_suggested_inputs_with_their_defaults():
         }
     )
     assert draft['steps'][0]['suggested_inputs'] == [
-        {'lines': [2], 'mention': 'eggs', 'portion': None, 'confidence': 'high'},
-        {'lines': [0, 1], 'mention': 'sugar', 'portion': '½', 'confidence': 'low'},
+        {'lines': [2], 'steps': [], 'mention': 'eggs', 'portion': None, 'confidence': 'high'},
+        {'lines': [0, 1], 'steps': [], 'mention': 'sugar', 'portion': '½', 'confidence': 'low'},
+    ]
+
+
+def test_a_step_may_be_suggested_an_earlier_step_it_uses():
+    # Model extraction (#230): "Fold the egg mixture into half the batter" uses step 1's eggs and step 2's batter.
+    draft = validate_draft(
+        {
+            'steps': [
+                {'text': 'Whisk the eggs.'},
+                {'text': 'Make the batter.'},
+                {
+                    'text': 'Fold the egg mixture into half the batter.',
+                    'suggested_inputs': [
+                        {'steps': [0], 'mention': 'the egg mixture', 'confidence': 'medium'},
+                        {'steps': [1], 'mention': 'the batter', 'portion': '½', 'confidence': 'medium'},
+                    ],
+                },
+            ],
+        }
+    )
+    assert draft['steps'][2]['suggested_inputs'] == [
+        {'lines': [], 'steps': [0], 'mention': 'the egg mixture', 'portion': None, 'confidence': 'medium'},
+        {'lines': [], 'steps': [1], 'mention': 'the batter', 'portion': '½', 'confidence': 'medium'},
+    ]
+
+
+def test_a_draft_stored_before_step_suggestions_reads_its_line_suggestions_unchanged():
+    # As a version 1 draft was stored before #230: each suggestion names lines, and has no `steps`.
+    stored = (
+        '{"lines": [{"text": "2 eggs", "name": "eggs"}], "steps": [{"text": "Beat the eggs.", '
+        '"suggested_inputs": [{"lines": [0], "mention": "eggs", "portion": null, "confidence": "high"}]}]}'
+    )
+    draft = parse_draft_text(stored)
+    assert draft['steps'][0]['suggested_inputs'] == [
+        {'lines': [0], 'steps': [], 'mention': 'eggs', 'portion': None, 'confidence': 'high'}
     ]
 
 
@@ -343,3 +420,139 @@ def test_a_variant_names_the_import_of_its_base_and_its_changes():
     assert draft['variant_changes'] == ['Use cocoa for 30 g of the flour.']
     with pytest.raises(DraftError, match='variant_of_import: must be an id'):
         validate_draft({'variant_of_import': 'the vanilla one'})
+
+
+# ---- what the cook has checked, and the step inputs and weight the review keeps (#220) ----
+
+
+def test_a_draft_stored_before_checked_marks_reads_with_none_checked():
+    # As a draft of version 1 was stored before #220: no `checked`, no step inputs, no measured weight.
+    stored = (
+        '{"title": "Lemon drizzle", "confidence": {"title": "low"}, '
+        '"lines": [{"text": "2 eggs", "quantity": 2, "name": "eggs", "confidence": {"quantity": "medium"}}], '
+        '"steps": [{"text": "Beat the eggs.", "confidence": {"text": "low"}}]}'
+    )
+    draft = parse_draft_text(stored)
+    assert draft['checked'] == []
+    assert draft['measured_weight_g'] is None
+    assert draft['lines'][0]['checked'] == []
+    assert draft['steps'][0]['checked'] == []
+    assert draft['steps'][0]['input_lines'] == []
+    assert draft['steps'][0]['input_steps'] == []
+    assert draft['steps'][0]['portions'] == []
+    # What the import read is untouched: the confidence still says how sure it was.
+    assert draft['confidence'] == {'title': 'low'}
+    assert draft['lines'][0]['confidence'] == {'quantity': 'medium'}
+
+
+def test_checked_parts_are_kept_beside_the_confidence_the_import_read():
+    draft = validate_draft(
+        {
+            'title': 'Lemon drizzle',
+            'confidence': {'title': 'low', 'yield_unit': 'medium'},
+            'checked': ['title'],
+            'lines': [{'text': '2 eggs', 'confidence': {'quantity': 'medium'}, 'checked': ['quantity', 'ingredient']}],
+            'steps': [{'text': 'Bake.', 'confidence': {'temperature': 'low'}, 'checked': ['temperature']}],
+        }
+    )
+    # A checked part keeps the import's level: "checked" says the cook confirmed it, never that the import was sure.
+    assert draft['confidence'] == {'title': 'low', 'yield_unit': 'medium'}
+    assert draft['checked'] == ['title']
+    assert draft['lines'][0]['confidence'] == {'quantity': 'medium'}
+    assert draft['lines'][0]['checked'] == ['quantity', 'ingredient']
+    assert draft['steps'][0]['checked'] == ['temperature']
+
+
+def test_a_step_keeps_its_inputs_and_portions_and_the_draft_its_weight():
+    draft = validate_draft(
+        {
+            'measured_weight_g': 950,
+            'lines': [{'text': '200 g butter'}, {'text': '200 g sugar'}],
+            'steps': [
+                {'text': 'Cream the butter and sugar.', 'input_lines': [0, 1], 'portions': [{'line': 1, 'text': '½'}]},
+                {'text': 'Fold in the rest.', 'input_lines': [1], 'input_steps': [0]},
+            ],
+        }
+    )
+    assert draft['measured_weight_g'] == 950
+    assert draft['steps'][0]['input_lines'] == [0, 1]
+    assert draft['steps'][0]['portions'] == [{'line': 1, 'step': None, 'text': '½'}]
+    assert draft['steps'][1]['input_steps'] == [0]
+
+
+@pytest.mark.parametrize(
+    ('document', 'problem'),
+    [
+        (
+            {'checked': ['colour']},
+            'checked.0: must be one of '
+            + ', '.join(
+                [
+                    'title',
+                    'description',
+                    'yield_quantity',
+                    'yield_unit',
+                    'yield_label',
+                    'servings_low',
+                    'servings_high',
+                    'work_time_s',
+                    'total_time_s',
+                    'complexity',
+                    'tin_size',
+                    'source',
+                    'notes',
+                    'region',
+                ]
+            ),
+        ),
+        ({'checked': ['title', 'title']}, 'checked.1: names a part twice'),
+        (
+            {'lines': [{'text': 'x', 'checked': ['flavour']}]},
+            'lines.0.checked.0: must be one of quantity, unit, item_size, name, prep_note, optional, ingredient',
+        ),
+        (
+            {'steps': [{'text': 'x', 'checked': ['colour']}]},
+            'steps.0.checked.0: must be one of text, duration_s, temperature, temperature_unit',
+        ),
+        ({'measured_weight_g': -1}, 'measured_weight_g: must not be negative'),
+        (
+            {'lines': [{'text': 'x'}], 'steps': [{'text': 'x', 'input_lines': [1]}]},
+            'steps.0.input_lines.0: is not a line of this draft',
+        ),
+        (
+            {'lines': [{'text': 'x'}], 'steps': [{'text': 'x', 'input_lines': [0, 0]}]},
+            'steps.0.input_lines.1: names a line twice',
+        ),
+        ({'steps': [{'text': 'x', 'input_steps': [0]}]}, 'steps.0.input_steps.0: is not another step of this draft'),
+        (
+            {'steps': [{'text': 'x'}, {'text': 'y', 'input_steps': [2]}]},
+            'steps.1.input_steps.0: is not another step of this draft',
+        ),
+        ({'steps': [{'text': 'x'}, {'text': 'y', 'input_steps': [0, 0]}]}, 'steps.1.input_steps.1: names a step twice'),
+        (
+            {'lines': [{'text': 'x'}], 'steps': [{'text': 'x', 'portions': [{'line': 0, 'text': '½'}]}]},
+            "steps.0.portions.0: must be one of the step's inputs",
+        ),
+        (
+            {'lines': [{'text': 'x'}], 'steps': [{'text': 'x', 'input_lines': [0], 'portions': [{'text': '½'}]}]},
+            'steps.0.portions.0: must name either a line or a step',
+        ),
+        (
+            {
+                'lines': [{'text': 'x'}],
+                'steps': [
+                    {'text': 'x', 'input_lines': [0], 'portions': [{'line': 0, 'text': '½'}, {'line': 0, 'text': '¼'}]}
+                ],
+            },
+            'steps.0.portions.1: names an input twice',
+        ),
+        (
+            {'lines': [{'text': 'x'}], 'steps': [{'text': 'x', 'input_lines': [0], 'portions': [{'line': 0}]}]},
+            'steps.0.portions.0.text: is required',
+        ),
+    ],
+)
+def test_a_checked_mark_or_a_step_input_that_does_not_fit_is_refused(document, problem):
+    with pytest.raises(DraftError) as caught:
+        validate_draft(document)
+    assert str(caught.value) == problem

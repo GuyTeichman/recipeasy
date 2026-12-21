@@ -31,7 +31,7 @@ def ingredient(client, body) -> dict:
 def slice_body(client, *, portions=((), (), ())) -> dict:
     """A damson slice: 400 g jam, 2 cups milk, 3 eggs; spread jam, warm milk, top with the rest and step 1."""
     jam = ingredient(client, {'name': 'Damson jam'})
-    milk = ingredient(client, {'name': 'Oat milk', 'density_g_per_ml': 1.03})
+    milk = ingredient(client, {'name': 'Oat drink', 'density_g_per_ml': 1.03})
     egg = ingredient(client, {'name': 'Bantam egg'})
     spread, warm, top = portions
     return {
@@ -269,7 +269,7 @@ def test_the_view_scales_an_amount_as_the_line_is(client):
             'kind': 'amount',
             'value': 0.75,
             'text': '¾ cup',
-            'display_name': 'oat milk',
+            'display_name': 'oat drink',
             'amount_text': None,
             'weight_text': None,
         }

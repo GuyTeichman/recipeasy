@@ -12,6 +12,8 @@ const line = (overrides: Partial<ImportedLine> = {}): ImportedLine => ({
   matchedId: null,
   candidates: [],
   newIngredientName: null,
+  originalAmount: null,
+  recipeOffers: [],
   ...overrides,
 });
 const BUTTER = { id: 'i-butter', name: 'Butter', aliases: ['beurre'] };

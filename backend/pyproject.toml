@@ -24,6 +24,7 @@ recipeasy-backup = "recipeasy.backup:backup_main"
 recipeasy-batch-import = "recipeasy.batch_cli:main"
 recipeasy-export = "recipeasy.library_cli:export_main"
 recipeasy-import = "recipeasy.library_cli:import_main"
+recipeasy-ingredients = "recipeasy.ingredients_cli:main"
 recipeasy-openapi = "recipeasy.openapi:main"
 recipeasy-rebuild = "recipeasy.rebuild:main"
 recipeasy-restore = "recipeasy.backup:restore_main"
@@ -40,6 +41,12 @@ dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.7",
     "trustme>=1.2.1",
+]
+# The browser end-to-end tests in ../e2e (#222): not a default group, so `uv sync` and the `test` job install no
+# browser driver. Run them with `uv run --project backend --group e2e pytest e2e` from the repo root. Pinned like
+# tools/capture_ui.py: the Chromium build `playwright install` fetches matches this version.
+e2e = [
+    "playwright==1.58.0",
 ]
 
 [tool.pytest.ini_options]

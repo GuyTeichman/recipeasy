@@ -33,13 +33,13 @@ SUGAR = '62172916-e38a-4e56-a9a8-ed8184544131'  # seeded by 0003
 FLOUR = '6739b077-67da-449a-8c97-5a0254029b13'  # seeded by 0003
 EGG = 'a3a6b963-6907-4629-95a0-320bde2fd067'  # seeded by 0003
 # What "flour" alone is offered from the seed, scored by hand in test_ingredient_matching_seeded.py: All-purpose
-# (as "AP flour"), rye, cake, bread and almond flour.
+# (as "AP flour"), oat, rye, cake and chickpea flour (as "gram flour").
 FLOUR_CANDIDATES = [
     (FLOUR, 0.8),
+    ('6506edec-7428-41e6-b2fa-baf5d769ae09', 0.75),
     ('5dc57c83-4634-488d-a54e-8c8124b04bd3', 0.75),
     ('71ebd429-28c7-464e-b8bc-46356e0dfd41', 0.71),
-    ('e3710840-4774-4b9f-adc0-640d6e334df5', 0.67),
-    ('bdcf2432-1546-42d9-997d-67d8d28d32be', 0.63),
+    ('4bb5f5a1-d775-4fea-80c6-2e3c04e87b0e', 0.71),
 ]
 # 74 bytes of markup around a 64-byte paragraph minus the 19 bytes counted with it, plus a newline:
 # '<html><body><h1>Lemon drizzle</h1><p>' is 37, the paragraph 64, '</p></body></html>' 18, '\n' 1: 120 bytes.
@@ -441,10 +441,13 @@ def test_a_draft_round_trips_with_exactly_its_values(client):
         'candidates': [{'ingredient_id': FLOUR, 'score': 0.5}],
         'new_ingredient_name': 'Flour',
         'sub_recipe_id': None,
+        'sub_recipe_variant_id': None,
         'recipe_offers': [],
         'optional': False,
         'prep_note': 'sifted',
         'confidence': {'unit': 'medium'},
+        'checked': [],
+        'amount_in_brackets': False,  # served with the draft: '180 g' gives its own 180; never stored
     }
 
 
@@ -563,6 +566,127 @@ def test_a_draft_from_a_newer_version_is_shown_raw_and_never_overwritten(client,
     assert read['draft_problem'] == 'this draft was written by a newer Recipeasy (draft version 2)'
     assert client.put(f'/api/imports/{job["id"]}/draft', json={'title': 'x'}).status_code == 409
     assert rows(data_dir)[0]['draft'] == '{"title": "Scones", "new": 1}'
+
+
+# ---- saving progress (#220) ----
+
+
+def test_saving_progress_round_trips_the_edits_and_the_checked_marks(client, data_dir):
+    # The review as the cook leaves it: a low title they marked checked, a medium unit they changed (so checked), an
+    # ingredient they picked, a step input they confirmed with its portion, and the recipe weighed.
+    job = import_text(client)
+    imported = {
+        'title': 'Lemon drizle',
+        'confidence': {'title': 'low'},
+        'lines': [
+            {'text': '1 cup flour', 'quantity_text': '1', 'quantity': 1, 'unit': 'cup', 'name': 'flour',
+             'confidence': {'unit': 'medium', 'ingredient': 'low'}},
+            {'text': '2 eggs', 'quantity_text': '2', 'quantity': 2, 'name': 'eggs', 'ingredient_id': EGG},
+        ],
+        'steps': [{'text': 'Mix.', 'confidence': {'text': 'medium'}}],
+    }  # fmt: skip
+    put_draft(client, job['id'], imported)
+    progress = {
+        'title': 'Lemon drizzle',
+        'confidence': {'title': 'low'},
+        'checked': ['title'],
+        'measured_weight_g': 950,
+        'lines': [
+            {'text': '1 cup flour', 'quantity_text': '125', 'unit': 'g', 'name': 'flour', 'ingredient_id': FLOUR,
+             'confidence': {'unit': 'medium', 'ingredient': 'low'}, 'checked': ['quantity', 'unit', 'name',
+                                                                                'ingredient']},
+            {'text': '2 eggs', 'quantity_text': '2', 'quantity': 2, 'name': 'eggs', 'ingredient_id': EGG},
+        ],
+        'steps': [{'text': 'Mix.', 'confidence': {'text': 'medium'}, 'checked': ['text'], 'input_lines': [0, 1],
+                   'portions': [{'line': 1, 'text': '½'}]}],
+    }  # fmt: skip
+    saved = put_draft(client, job['id'], progress)
+    assert saved['status'] == 'review' and saved['recipe_id'] is None
+
+    read = client.get(f'/api/imports/{job["id"]}').json()
+    assert read['status'] == 'review'
+    draft = read['draft']
+    assert draft['title'] == 'Lemon drizzle'
+    # The import's levels are kept as it read them; the cook's confirmations sit beside them.
+    assert draft['confidence'] == {'title': 'low'}
+    assert draft['checked'] == ['title']
+    assert draft['measured_weight_g'] == 950
+    flour, eggs = draft['lines']
+    assert (flour['quantity_text'], flour['quantity'], flour['unit'], flour['ingredient_id']) == (
+        '125',
+        None,
+        'g',
+        FLOUR,
+    )
+    assert flour['confidence'] == {'unit': 'medium', 'ingredient': 'low'}
+    assert flour['checked'] == ['quantity', 'unit', 'name', 'ingredient']
+    assert eggs['checked'] == [] and eggs['ingredient_id'] == EGG
+    [step] = draft['steps']
+    assert step['checked'] == ['text']
+    assert step['input_lines'] == [0, 1] and step['input_steps'] == []
+    assert step['portions'] == [{'line': 1, 'step': None, 'text': '½'}]
+    # Still an import in review, listed as such, with nothing saved as a recipe.
+    assert [summary['title'] for summary in client.get('/api/imports').json()] == ['Lemon drizzle']
+    assert rows(data_dir, 'SELECT count(*) AS n FROM recipe')[0]['n'] == 0
+
+
+def test_a_draft_stored_before_checked_marks_still_loads(client, data_dir):
+    job = import_text(client)
+    old = (
+        '{"title": "Scones", "confidence": {"title": "medium"}, "lines": [{"text": "2 eggs", "name": "eggs", '
+        '"confidence": {"quantity": "low"}}], "steps": [{"text": "Bake.", "confidence": {"text": "low"}}]}'
+    )
+    conn = db.connect(data_dir / db.DATABASE_FILENAME)
+    conn.execute('UPDATE import_job SET draft_version = 1, draft = ? WHERE id = ?', (old, job['id']))
+    conn.close()
+    read = client.get(f'/api/imports/{job["id"]}').json()
+    assert read['draft_raw'] is None
+    draft = read['draft']
+    assert draft['title'] == 'Scones' and draft['confidence'] == {'title': 'medium'}
+    assert draft['checked'] == [] and draft['measured_weight_g'] is None
+    assert draft['lines'][0]['checked'] == [] and draft['lines'][0]['confidence'] == {'quantity': 'low'}
+    assert draft['steps'][0]['checked'] == [] and draft['steps'][0]['input_lines'] == []
+
+
+def test_a_checked_mark_that_names_no_part_is_refused_and_the_draft_kept(client):
+    job = import_text(client)
+    put_draft(client, job['id'], {'title': 'Scones'})
+    response = client.put(f'/api/imports/{job["id"]}/draft', json={'title': 'x', 'checked': ['calories']})
+    assert response.status_code == 422
+    assert client.get(f'/api/imports/{job["id"]}').json()['draft']['title'] == 'Scones'
+
+
+def test_a_linked_sub_recipe_variant_is_kept_until_it_or_its_recipe_is_deleted(client):
+    curd = client.post('/api/recipes', json={'title': 'Invented lemon curd'}).json()
+    lime = client.post(f'/api/recipes/{curd["id"]}/variants', json={'name': 'Lime'}).json()
+    job = import_text(client)
+    linked = {'text': '1 lime curd', 'sub_recipe_id': curd['id'], 'sub_recipe_variant_id': lime['id']}
+
+    stored = put_draft(client, job['id'], {'lines': [linked]})['draft']['lines'][0]
+    assert (stored['sub_recipe_id'], stored['sub_recipe_variant_id']) == (curd['id'], lime['id'])
+
+    # The variant deleted: the line stays linked to the recipe itself.
+    assert client.delete(f'/api/recipes/{curd["id"]}/variants/{lime["id"]}').status_code == 204
+    read = client.get(f'/api/imports/{job["id"]}').json()['draft']['lines'][0]
+    assert (read['sub_recipe_id'], read['sub_recipe_variant_id']) == (curd['id'], None)
+
+
+def test_a_variant_of_another_recipe_or_of_none_is_not_kept(client):
+    curd = client.post('/api/recipes', json={'title': 'Invented lemon curd'}).json()
+    jam = client.post('/api/recipes', json={'title': 'Invented jam'}).json()
+    lime = client.post(f'/api/recipes/{curd["id"]}/variants', json={'name': 'Lime'}).json()
+    job = import_text(client)
+
+    alone = client.put(
+        f'/api/imports/{job["id"]}/draft', json={'lines': [{'text': 'x', 'sub_recipe_variant_id': lime['id']}]}
+    )
+    assert alone.status_code == 422
+
+    put_draft(
+        client, job['id'], {'lines': [{'text': 'x', 'sub_recipe_id': jam['id'], 'sub_recipe_variant_id': lime['id']}]}
+    )
+    read = client.get(f'/api/imports/{job["id"]}').json()['draft']['lines'][0]
+    assert (read['sub_recipe_id'], read['sub_recipe_variant_id']) == (jam['id'], None)
 
 
 # ---- saving ----
@@ -726,11 +850,18 @@ def test_a_page_with_recipe_data_gets_its_draft(app, client):
     assert response.status_code == 201, response.text
     job = response.json()
     assert (job['draft_version'], job['draft_raw'], job['draft_problem']) == (1, None, None)
-    no_line_part = {'item_size': None, 'ingredient_id': None, 'sub_recipe_id': None, 'optional': False}
+    no_line_part = {
+        'item_size': None,
+        'ingredient_id': None,
+        'sub_recipe_id': None,
+        'sub_recipe_variant_id': None,
+        'optional': False,
+    }
     no_line_part |= {'prep_note': None, 'group_label': None, 'status': 'parsed'}
-    no_line_part |= {'candidates': [], 'new_ingredient_name': None, 'recipe_offers': []}
+    no_line_part |= {'candidates': [], 'new_ingredient_name': None, 'recipe_offers': [], 'checked': []}
     no_step_part = {'duration_s': None, 'temperature': None, 'temperature_unit': None, 'confidence': {}}
     no_step_part |= {'suggested_inputs': []}  # the step names no line (#46)
+    no_step_part |= {'checked': [], 'input_lines': [], 'input_steps': [], 'portions': []}  # nothing the cook did
     assert job['draft'] == {
         'title': 'עוגת לימון',
         'description': None,
@@ -756,14 +887,18 @@ def test_a_page_with_recipe_data_gets_its_draft(app, client):
             # Matched against the seeded catalogue (#43): "flour" alone is never guessed, only offered.
             no_line_part
             | {'text': '200 g flour', 'quantity_text': '200 g', 'quantity': 200, 'unit': 'g', 'name': 'flour'}
+            | {'amount_in_brackets': False}
             | {'confidence': {'ingredient': 'low'}, 'new_ingredient_name': 'Flour'}
             | {'candidates': [{'ingredient_id': i, 'score': s} for i, s in FLOUR_CANDIDATES]},
             no_line_part
             | {'text': '3 large eggs', 'quantity_text': '3', 'quantity': 3, 'unit': None, 'name': 'eggs'}
+            | {'amount_in_brackets': False}
             | {'item_size': 'l', 'confidence': {}, 'ingredient_id': EGG},
         ],
         'steps': [no_step_part | {'text': 'Bake at 180°C for 40 minutes.'}],
         'confidence': {},
+        'checked': [],
+        'measured_weight_g': None,
     }
     # The list shows the draft's title.
     assert [summary['title'] for summary in client.get('/api/imports').json()] == ['עוגת לימון']
@@ -804,11 +939,11 @@ def test_a_pages_steps_get_suggested_inputs_for_the_cook_to_confirm(app, client)
     job = client.post('/api/imports/url', json={'url': 'https://example.com/sponge'}).json()
     assert [step['suggested_inputs'] for step in job['draft']['steps']] == [
         [
-            {'lines': [0], 'mention': 'butter', 'portion': None, 'confidence': 'high'},
-            {'lines': [1], 'mention': 'eggs', 'portion': '½', 'confidence': 'high'},
+            {'lines': [0], 'steps': [], 'mention': 'butter', 'portion': None, 'confidence': 'high'},
+            {'lines': [1], 'steps': [], 'mention': 'eggs', 'portion': '½', 'confidence': 'high'},
         ],
         # Two sugars: the cook picks one, or neither.
-        [{'lines': [2, 3], 'mention': 'sugar', 'portion': None, 'confidence': 'low'}],
+        [{'lines': [2, 3], 'steps': [], 'mention': 'sugar', 'portion': None, 'confidence': 'low'}],
         [],
     ]
     # Nothing is an input until the cook confirms it: saving the reviewed form takes the inputs it sends.
@@ -870,6 +1005,26 @@ def test_a_pages_text_is_served_without_controls_or_bidi_overrides(app, client):
     app.state.fetch_page = fake_fetch(handler=handler)
     job = client.post('/api/imports/url', json={'url': 'https://example.com/odd'}).json()
     assert client.get(f'/api/imports/{job["id"]}/text').text == 'Bake at 180'
+
+
+def test_a_page_with_no_readable_text_serves_empty_plain_text(app, client):
+    # #241: all of the recipe in schema.org data, no title and an empty body, so no text at all.
+    body = (
+        b'<html><head><script type="application/ld+json">{"@context":"https://schema.org","@type":"Recipe",'
+        b'"name":"Invented pea soup","recipeIngredient":["300 g peas"]}</script></head><body></body></html>'
+    )
+
+    def handler(request):
+        return httpx.Response(200, headers={'content-type': 'text/html'}, stream=httpx.ByteStream(body))
+
+    app.state.fetch_page = fake_fetch(handler=handler)
+    job = client.post('/api/imports/url', json={'url': 'https://example.com/pea-soup'}).json()
+    assert job['draft']['title'] == 'Invented pea soup'
+    served = client.get(f'/api/imports/{job["id"]}/text')
+    assert served.status_code == 200
+    # An empty text, typed as text: never an empty JSON body a client could read as an object.
+    assert served.headers['content-type'] == 'text/plain; charset=utf-8'
+    assert served.content == b''
 
 
 # An invented archived page, served the way an archive served a real one: the header says UTF-8, the archive's
@@ -969,7 +1124,7 @@ def test_a_draft_put_keeps_an_image_url_and_clears_the_problem(app, client):
 
 def test_every_import_route_runs_in_the_threadpool():
     routes = [route for route in imports_api.router.routes if isinstance(route, APIRoute)]
-    assert len(routes) == 12
+    assert len(routes) == 18  # 12, the review photo's three and the suggested photo's three (#220)
     for route in routes:
         assert not inspect.iscoroutinefunction(route.endpoint), route.name
 
@@ -983,3 +1138,24 @@ def test_raw_extractor_output_is_kept_as_clean_text(client, app):
         conn.close()
     read = client.get(f'/api/imports/{job["id"]}').json()
     assert read['draft_raw'] == '{"title": 5, "x": ""}'
+
+
+# ---- a dual-unit amount: what its text reads alone, and an edited one saved (the precise measure kept) ----
+
+SALT_BREAD = 'Invented salt bread\n\nIngredients\nSalt 1/2 tsp (3g)\nFlour 500 g\n\nMethod\nMix and bake.\n'
+
+
+def test_a_draft_line_says_when_its_quantity_is_the_bracketed_amount_and_that_is_never_stored(client, data_dir):
+    job = import_text(client, SALT_BREAD)
+    salt, flour = job['draft']['lines']
+    # The import keeps the bracketed 3 g in g, where the text's leading number is 1/2: the precise measure.
+    assert (salt['quantity_text'], salt['quantity'], salt['unit'], salt['amount_in_brackets']) == (
+        '1/2 tsp (3g)',
+        3,
+        'g',
+        True,
+    )
+    assert (flour['quantity'], flour['amount_in_brackets']) == (500, False)
+    put_draft(client, job['id'], job['draft'])
+    [row] = rows(data_dir, 'SELECT draft FROM import_job WHERE id = ?', (job['id'],))
+    assert 'amount_in_brackets' not in row['draft']  # worked out when served, never stored

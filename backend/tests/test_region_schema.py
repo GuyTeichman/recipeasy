@@ -17,6 +17,7 @@ import sqlite3
 import uuid
 
 import pytest
+from before_curated import migrations_before_curated
 
 from recipeasy import db
 from recipeasy.domain.catalogue import REGIONS, ItemSize, ItemWeight
@@ -371,7 +372,8 @@ def test_0013_keeps_every_child_row_of_a_populated_version_12_database(tmp_path)
     weights_before = conn.execute('SELECT count(*) FROM ingredient_item_weight').fetchone()[0]
     assert conn.execute('PRAGMA foreign_key_check').fetchall() == []
 
-    assert db.migrate(conn)[:1] == [13]
+    # Up to before the curated catalogue (#233), whose additions tests/test_curated_migration.py checks.
+    assert db.migrate(conn, migrations_before_curated(tmp_path))[:1] == [13]
 
     assert conn.execute('PRAGMA foreign_key_check').fetchall() == []
     # Later migrations add catalogue rows: 0019 (#181) its ingredients and Hebrew aliases.

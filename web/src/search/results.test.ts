@@ -159,10 +159,10 @@ describe('categoryPaths', () => {
   it('names each category after those above it, sorted by that name', () => {
     expect(
       categoryPaths([
-        { id: 'tree', name: 'Tree nuts', parent_id: 'nuts' },
-        { id: 'nuts', name: 'Nuts', parent_id: null },
-        { id: 'dairy', name: 'Dairy', parent_id: null },
-        { id: 'walnut', name: 'Walnuts', parent_id: 'tree' },
+        { id: 'tree', name: 'Tree nuts', parent_id: 'nuts', implied_flags: {} },
+        { id: 'nuts', name: 'Nuts', parent_id: null, implied_flags: {} },
+        { id: 'dairy', name: 'Dairy', parent_id: null, implied_flags: {} },
+        { id: 'walnut', name: 'Walnuts', parent_id: 'tree', implied_flags: {} },
       ]),
     ).toEqual([
       { id: 'dairy', label: 'Dairy' },
@@ -175,9 +175,9 @@ describe('categoryPaths', () => {
   it('stops at a parent it cannot find or has already named', () => {
     expect(
       categoryPaths([
-        { id: 'a', name: 'A', parent_id: 'b' },
-        { id: 'b', name: 'B', parent_id: 'a' },
-        { id: 'c', name: 'C', parent_id: 'gone' },
+        { id: 'a', name: 'A', parent_id: 'b', implied_flags: {} },
+        { id: 'b', name: 'B', parent_id: 'a', implied_flags: {} },
+        { id: 'c', name: 'C', parent_id: 'gone', implied_flags: {} },
       ]),
     ).toEqual([
       { id: 'b', label: 'A / B' },

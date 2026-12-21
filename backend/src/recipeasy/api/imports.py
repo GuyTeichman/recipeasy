@@ -7,7 +7,9 @@ database lock is held during a fetch; a failed insert deletes the file again, an
 left by a crash in between.
 """
 
+import dataclasses
 import logging
+import math
 import uuid
 from typing import Annotated, Literal
 
@@ -15,17 +17,29 @@ from fastapi import APIRouter, File, HTTPException, Request, Response, UploadFil
 from fastapi.responses import FileResponse, PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from recipeasy import imports
+from recipeasy import imports, photos
 from recipeasy.api.auth import Owner
 from recipeasy.api.deps import Connection, DataDir
-from recipeasy.api.errors import CONFLICT, NOT_FOUND, CodedError, CodedMessage, ErrorMessage
-from recipeasy.api.recipes import RecipeIn, RecipeOut, TagKind
+from recipeasy.api.errors import CONFLICT, NOT_FOUND, TOO_LARGE, UNSUPPORTED, CodedError, CodedMessage, ErrorMessage
+from recipeasy.api.recipes import (
+    PHOTO_MULTIPART_OVERHEAD,
+    SERVED_PHOTO,
+    PhotoFile,
+    PhotoVersion,
+    RecipeIn,
+    RecipeOut,
+    TagKind,
+    photo_version,
+    serve_photo,
+    store_upload,
+)
 from recipeasy.domain import draft as draft_schema
-from recipeasy.domain import schema_org
+from recipeasy.domain import model_draft, schema_org
 from recipeasy.domain.catalogue import ItemSize, RegionKey
 from recipeasy.domain.errors import InvalidFieldError, NotFoundError
 from recipeasy.domain.extractor import DocumentRefusedError, ExtractionFailedError
 from recipeasy.domain.html_text import page_text
+from recipeasy.domain.ranges import QuantityTextError, quantity_from_text
 from recipeasy.repositories import imports as imports_repo
 from recipeasy.repositories.imports import ImportJob
 from recipeasy.services import import_capture, model_budget, model_extraction
@@ -96,12 +110,20 @@ class DraftCandidate(BaseModel):
 
 
 class DraftRecipeOffer(BaseModel):
-    """A recipe a line's name may be (#45): an existing one, or another import of the same original. Exactly one."""
+    """A recipe a line's name may be (#45): a saved one, or another import still in review. Exactly one."""
 
     model_config = ConfigDict(extra='forbid')
 
     recipe_id: str | None = None
     import_id: str | None = Field(default=None, description='An import still in review; saved, it becomes a recipe')
+
+
+class OfferedRecipeOut(BaseModel):
+    """The title of a recipe, or of an import in review, that a draft's line is offered."""
+
+    recipe_id: str | None
+    import_id: str | None = Field(description='An import still in review: to save before a line can use it')
+    title: str
 
 
 class DraftLine(BaseModel):
@@ -132,6 +154,9 @@ class DraftLine(BaseModel):
         default=None, description='The name proposed for a new ingredient when none matched; never created by itself'
     )
     sub_recipe_id: str | None = None
+    sub_recipe_variant_id: str | None = Field(
+        default=None, description='The variant of `sub_recipe_id` the cook linked, if any; never set by an import'
+    )
     recipe_offers: list[DraftRecipeOffer] = Field(
         default_factory=list,
         max_length=draft_schema.MAX_OFFERS,
@@ -140,23 +165,77 @@ class DraftLine(BaseModel):
     optional: bool = False
     prep_note: _Text = None
     confidence: dict[LinePart, Level] = Field(default_factory=dict, description='A part with no entry is high')
+    amount_in_brackets: bool = Field(
+        default=False,
+        description="Whether `quantity` is the text's lone bracketed amount in `unit`, not its leading number "
+        "('1/2 tsp (3g)' kept as 3 g): a form can show the precise measure in its place. Worked out when the draft "
+        'is served, never stored; ignored when sent',
+    )
+    checked: list[LinePart] = Field(
+        default_factory=list,
+        description='Parts the cook confirmed in the review (#220): no longer unsure; `confidence` is kept as read',
+    )
+
+
+def _amount_in_brackets(line: DraftLine) -> bool:
+    """Whether the line's quantity is its text's bracketed amount in its unit, where the leading number says other."""
+    if line.quantity is None or not line.quantity_text:
+        return False
+    try:
+        in_unit = quantity_from_text(line.quantity_text, unit=line.unit)
+        alone = quantity_from_text(line.quantity_text)
+    except QuantityTextError:
+        return False
+    # Only text that gives the quantity in the line's unit backs it: a stale number beside edited text is no measure.
+    return (
+        in_unit is not None
+        and math.isclose(in_unit, line.quantity, rel_tol=1e-6)
+        and (alone is None or not math.isclose(alone, line.quantity, rel_tol=1e-6))
+    )
+
+
+def _served(draft: 'Draft') -> 'Draft':
+    """The stored draft as served: each line saying whether its quantity is its text's bracketed amount."""
+    lines = [line.model_copy(update={'amount_in_brackets': _amount_in_brackets(line)}) for line in draft.lines]
+    return draft.model_copy(update={'lines': lines})
+
+
+# Served, never stored: a draft sent back is stored without it.
+_NOT_STORED = {'lines': {'__all__': {'amount_in_brackets'}}}
 
 
 class DraftSuggestedInput(BaseModel):
-    """A line a step's text seems to use (#46): one line, or two or more to choose between, by index in `lines`."""
+    """An input a step seems to use, for the cook to confirm: a line its text names (#46), one or two or more to
+    choose between, by index in `lines`; or an earlier step a model read it as using (#230), by index in `steps`.
+    Exactly one of the two lists is filled."""
 
     model_config = ConfigDict(extra='forbid')
 
     lines: list[Annotated[int, Field(ge=0)]] = Field(
-        min_length=1,
+        default_factory=list,
         max_length=draft_schema.MAX_CHOICES,
         description="Indexes into the draft's `lines`; two or more when the text could mean any one of them",
     )
+    steps: list[Annotated[int, Field(ge=0)]] = Field(
+        default_factory=list,
+        max_length=draft_schema.MAX_CHOICES,
+        description="Indexes of earlier steps in the draft's `steps` whose output it uses (#230)",
+    )
     mention: str = Field(max_length=draft_schema.MAX_NAME, description='The words of the step that named it')
     portion: Literal['½', '⅓', '⅔', '¼', '¾'] | None = Field(
-        default=None, description='A fraction of the line the text says it uses ("half the butter"); null: the whole'
+        default=None, description='A fraction of the input the text says it uses ("half the butter"); null: the whole'
     )
     confidence: Level = Field(default='high', description='`low` for a choice between lines')
+
+
+class DraftPortion(BaseModel):
+    """How much of one of a draft step's inputs it uses, as typed (#220): a line or another step, by index."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    line: _Whole = None
+    step: _Whole = None
+    text: str = Field(max_length=draft_schema.MAX_NAME)
 
 
 class DraftStep(BaseModel):
@@ -172,7 +251,24 @@ class DraftStep(BaseModel):
     suggested_inputs: list[DraftSuggestedInput] = Field(
         default_factory=list,
         max_length=draft_schema.MAX_SUGGESTIONS,
-        description='Lines the text seems to use, for the cook to confirm; none is an input until confirmed',
+        description='Lines or earlier steps it seems to use, for the cook to confirm; none is an input until confirmed',
+    )
+    checked: list[StepPart] = Field(
+        default_factory=list,
+        description='Parts the cook confirmed in the review (#220): no longer unsure; `confidence` is kept as read',
+    )
+    input_lines: list[Annotated[int, Field(ge=0)]] = Field(
+        default_factory=list,
+        max_length=draft_schema.MAX_LINES,
+        description="What the cook made the step use (#220): indexes into the draft's `lines`",
+    )
+    input_steps: list[Annotated[int, Field(ge=0)]] = Field(
+        default_factory=list, max_length=draft_schema.MAX_STEPS, description='Indexes of other steps in `steps`'
+    )
+    portions: list[DraftPortion] = Field(
+        default_factory=list,
+        max_length=draft_schema.MAX_LINES + draft_schema.MAX_STEPS,
+        description='How much of an input it uses, as typed; checked when the recipe is saved',
     )
 
 
@@ -227,6 +323,11 @@ class Draft(BaseModel):
     lines: list[DraftLine] = Field(default_factory=list, max_length=draft_schema.MAX_LINES)
     steps: list[DraftStep] = Field(default_factory=list, max_length=draft_schema.MAX_STEPS)
     confidence: dict[RecipePart, Level] = Field(default_factory=dict, description='A field with no entry is high')
+    checked: list[RecipePart] = Field(
+        default_factory=list,
+        description='Parts the cook confirmed in the review (#220): no longer unsure; `confidence` is kept as read',
+    )
+    measured_weight_g: _Number = Field(default=None, description='What the whole recipe weighs, if the cook weighed it')
 
 
 # ---- responses ----
@@ -284,9 +385,27 @@ class ImportJobOut(BaseModel):
         description='What the last model extraction left; null if a model has not read it'
     )
     extraction: ExtractionOut
+    offered_recipes: list[OfferedRecipeOut] = Field(
+        default_factory=list, description="The title of each recipe or import the draft's lines are offered"
+    )
+    photo_url: str | None = Field(
+        default=None,
+        description='Where to GET the photo the cook added in the review, versioned like a recipe photo; saved with '
+        'the recipe. Null if none',
+    )
+    suggested_photo_url: str | None = Field(
+        default=None,
+        description='Where to GET a photo offered for the recipe (#220): cut from the original where the model saw the '
+        "dish, or the page's own photo. Never applied: the cook accepts or dismisses it. Null if none",
+    )
+    suggested_photo_note: str | None = Field(
+        default=None, description="Why the page's photo could not be offered, in a line; null if nothing to say"
+    )
 
     @classmethod
-    def from_domain(cls, job: ImportJob, extraction: ExtractionOut) -> 'ImportJobOut':
+    def from_domain(
+        cls, job: ImportJob, extraction: ExtractionOut, offered: list[OfferedRecipeOut] | None = None
+    ) -> 'ImportJobOut':
         """Describe a stored job, giving its original's URL rather than its stored path."""
         return cls(
             id=job.id,
@@ -301,7 +420,7 @@ class ImportJobOut(BaseModel):
             size_bytes=job.size_bytes,
             sha256=job.sha256,
             draft_version=job.draft_version,
-            draft=Draft.model_validate(job.draft) if job.draft is not None else None,
+            draft=_served(Draft.model_validate(job.draft)) if job.draft is not None else None,
             draft_raw=job.draft_raw,
             draft_problem=job.draft_problem,
             recipe_id=job.recipe_id,
@@ -311,6 +430,12 @@ class ImportJobOut(BaseModel):
             extracted_from=job.extracted_from,
             model_outcome=job.model_outcome,
             extraction=extraction,
+            offered_recipes=offered or [],
+            photo_url=None if job.photo is None else f'/api/imports/{job.id}/photo?v={photo_version(job.photo)}',
+            suggested_photo_url=None
+            if job.suggested_photo is None
+            else f'/api/imports/{job.id}/suggested-photo?v={photo_version(job.suggested_photo)}',
+            suggested_photo_note=job.suggested_photo_note,
         )
 
 
@@ -328,7 +453,17 @@ def _extraction(request: Request, job_id: str) -> ExtractionOut:
 
 
 def _job_out(request: Request, conn: Connection, job_id: str) -> ImportJobOut:
-    return ImportJobOut.from_domain(imports_repo.get_job(conn, job_id), _extraction(request, job_id))
+    job = imports_repo.get_job(conn, job_id)
+    if job.draft is None or job.status != 'review':
+        return ImportJobOut.from_domain(job, _extraction(request, job_id))
+    # Offers are worked out now, not kept from extraction: an import read later in a batch, or one saved since,
+    # is offered as it is now (the stored offers are replaced; nothing is written).
+    recipes = imports_repo.offerable_recipes(conn, besides=job_id)
+    draft = model_draft.offer_recipes(job.draft, recipes)
+    titles = {(recipe.recipe_id, recipe.import_id): recipe.title for recipe in recipes}
+    offered = {(offer['recipe_id'], offer['import_id']) for line in draft['lines'] for offer in line['recipe_offers']}
+    out = [OfferedRecipeOut(recipe_id=key[0], import_id=key[1], title=titles[key]) for key in sorted(offered, key=str)]
+    return ImportJobOut.from_domain(dataclasses.replace(job, draft=draft), _extraction(request, job_id), out)
 
 
 class ImportSummaryOut(BaseModel):
@@ -388,7 +523,9 @@ def create_import_from_url(request: Request, conn: Connection, data_dir: DataDir
         raise HTTPException(429, f'{MAX_URL_IMPORTS} URL imports are already running; try again when one finishes')
     # The slot is held through extraction too, which is the costly part after the fetch.
     try:
-        job_id = import_capture.capture_url(conn, data_dir, body.url, fetch_page=request.app.state.fetch_page)
+        job_id = import_capture.capture_url(
+            conn, data_dir, body.url, fetch_page=request.app.state.fetch_page, fetch_image=request.app.state.fetch_image
+        )
     except import_capture.CaptureError as exc:
         raise InvalidFieldError(('url',), str(exc)) from exc
     finally:
@@ -606,12 +743,12 @@ def update_import_draft(request: Request, conn: Connection, job_id: str, body: D
 
     409 once the import is saved, or if its stored draft was written by a newer Recipeasy.
     """
-    imports_repo.update_draft(conn, job_id, body.model_dump(mode='json'))
+    imports_repo.update_draft(conn, job_id, body.model_dump(mode='json', exclude=_NOT_STORED))
     return _job_out(request, conn, job_id)
 
 
 @router.post('/{job_id}/save', dependencies=[Owner], status_code=201, responses=NOT_FOUND | CONFLICT)
-def save_import(conn: Connection, job_id: str, body: RecipeIn) -> RecipeOut:
+def save_import(conn: Connection, data_dir: DataDir, job_id: str, body: RecipeIn) -> RecipeOut:
     """Save the reviewed import as a new recipe, the body exactly as `POST /api/recipes` takes it.
 
     In one transaction the recipe is created and the import marked saved, its draft cleared; it and its original
@@ -620,13 +757,101 @@ def save_import(conn: Connection, job_id: str, body: RecipeIn) -> RecipeOut:
     """
     imports_repo.check_in_review(conn, job_id)  # 404 or 409 before the recipe is built (save_job checks again)
     recipe, minted = body.to_domain(str(uuid.uuid4()))
-    return RecipeOut.from_domain(imports_repo.save_job(conn, job_id, recipe, minted_ids=minted))
+    saved = imports_repo.save_job(conn, job_id, recipe, minted_ids=minted)
+    if saved.unused_photo is not None:  # a photo offered and never accepted (#220): only now that the save committed
+        photos.remove(data_dir, saved.unused_photo)
+    return RecipeOut.from_domain(saved.recipe)
 
 
 @router.delete('/{job_id}', dependencies=[Owner], status_code=204, responses=NOT_FOUND | CONFLICT)
 def discard_import(conn: Connection, data_dir: DataDir, job_id: str) -> Response:
     """Discard an import in review: its job and its original are deleted. 409 once saved (it goes with its recipe)."""
-    stored = imports_repo.discard_job(conn, job_id)
-    if stored is not None:  # None: other jobs drafted from the same original still use it
-        imports.remove(data_dir, stored)  # only now that the delete has committed
+    discarded = imports_repo.discard_job(conn, job_id)
+    # Only now that the delete has committed. No original: other jobs drafted from the same one still use it.
+    if discarded.original is not None:
+        imports.remove(data_dir, discarded.original)
+    for photo in (discarded.photo, discarded.suggested_photo):
+        if photo is not None:
+            photos.remove(data_dir, photo)
+    return Response(status_code=204)
+
+
+# ---- a photo added in the review (#220) ----
+
+
+@router.put(
+    '/{job_id}/photo',
+    dependencies=[Owner],
+    responses=NOT_FOUND | CONFLICT | TOO_LARGE | UNSUPPORTED,
+    # Refuses a larger body from its Content-Length, or while it streams in, before it is stored anywhere.
+    max_body_size=photos.MAX_PHOTO_BYTES + PHOTO_MULTIPART_OVERHEAD,
+)
+def put_import_photo(
+    request: Request, conn: Connection, data_dir: DataDir, job_id: str, file: PhotoFile
+) -> ImportJobOut:
+    """Add or replace the photo of an import in review, to be saved with its recipe.
+
+    Checked and stored exactly as a recipe photo is (upright, at most 2048 px, sRGB, its metadata stripped). The import
+    owns it until it is saved, when it becomes the recipe's photo; discarding the import deletes it. Saving progress
+    keeps it. 409 once the import is saved; 413 if too large, 415 if not a JPEG, PNG or WebP image.
+    """
+    imports_repo.check_in_review(conn, job_id)  # a cheap 404 or 409, before the image is examined
+    stored = store_upload(data_dir, file)
+    try:
+        previous = imports_repo.set_photo(conn, job_id, stored)
+    except BaseException:
+        photos.remove(data_dir, stored)  # the database never pointed at it: no orphan
+        raise
+    if previous is not None:
+        photos.remove(data_dir, previous)  # only now that nothing refers to it
+    return _job_out(request, conn, job_id)
+
+
+@router.get('/{job_id}/photo', dependencies=[Owner], response_class=FileResponse, responses=SERVED_PHOTO | NOT_FOUND)
+def get_import_photo(conn: Connection, data_dir: DataDir, job_id: str, v: PhotoVersion = None) -> FileResponse:
+    """Download the photo added to an import in review; 404 if it has none. Cached for good only at its `photo_url`."""
+    return serve_photo(data_dir, imports_repo.get_photo(conn, job_id), f'import {job_id} has no photo', v)
+
+
+@router.delete('/{job_id}/photo', dependencies=[Owner], status_code=204, responses=NOT_FOUND | CONFLICT)
+def delete_import_photo(conn: Connection, data_dir: DataDir, job_id: str) -> Response:
+    """Remove the photo of an import in review and delete its file; 204 if it had none. 409 once saved."""
+    previous = imports_repo.set_photo(conn, job_id, None)
+    if previous is not None:
+        photos.remove(data_dir, previous)  # only now that the change has committed
+    return Response(status_code=204)
+
+
+# ---- a photo suggested for the review (#220) ----
+
+
+@router.get(
+    '/{job_id}/suggested-photo', dependencies=[Owner], response_class=FileResponse, responses=SERVED_PHOTO | NOT_FOUND
+)
+def get_import_suggested_photo(
+    conn: Connection, data_dir: DataDir, job_id: str, v: PhotoVersion = None
+) -> FileResponse:
+    """Download the photo offered for an import in review; 404 if none. Cached for good only at its URL."""
+    stored = imports_repo.get_job(conn, job_id).suggested_photo
+    return serve_photo(data_dir, stored, f'import {job_id} has no photo to suggest', v)
+
+
+@router.post('/{job_id}/suggested-photo/accept', dependencies=[Owner], responses=NOT_FOUND | CONFLICT)
+def accept_import_suggested_photo(request: Request, conn: Connection, data_dir: DataDir, job_id: str) -> ImportJobOut:
+    """Use the photo offered as the import's photo, saved with its recipe; the photo it had before is deleted.
+
+    Only ever on the cook's word: nothing applies a suggestion by itself. 404 if none is offered; 409 once saved.
+    """
+    previous = imports_repo.accept_suggested_photo(conn, job_id)
+    if previous is not None:
+        photos.remove(data_dir, previous)  # only now that nothing refers to it
+    return _job_out(request, conn, job_id)
+
+
+@router.delete('/{job_id}/suggested-photo', dependencies=[Owner], status_code=204, responses=NOT_FOUND | CONFLICT)
+def dismiss_import_suggested_photo(conn: Connection, data_dir: DataDir, job_id: str) -> Response:
+    """Turn down the photo offered, and its note: its file is deleted. 204 if none was offered; 409 once saved."""
+    previous = imports_repo.dismiss_suggested_photo(conn, job_id)
+    if previous is not None:
+        photos.remove(data_dir, previous)
     return Response(status_code=204)

@@ -539,7 +539,7 @@ describe('draftFromResolved', () => {
     const draft = veganInitial();
     const sugar = draft.lines.find((l) => l.key === 'l-sugar')!;
     // The base's 50 g, which "50 g" reads as (not 25 / 0.5, which float noise can move).
-    expect(sugar.known).toEqual({ quantityText: '50 g', quantity: 50 });
+    expect(sugar.known).toEqual({ quantityText: '50 g', quantity: 50, unit: 'g' });
     expect(draft.lines.map((l) => l.key)).toEqual([
       'l-flour',
       'a-oil',
@@ -871,6 +871,7 @@ describe('review fixes', () => {
     expect(initial.lines.find((l) => l.key === 'l-sugar')!.known).toEqual({
       quantityText: '0.1 kg',
       quantity: 0.1,
+      unit: 'kg',
     });
   });
 

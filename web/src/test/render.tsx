@@ -26,7 +26,7 @@ export function renderApp(
 
 /** Stub `fetch` to answer every request with this status and JSON body; returns the mock to inspect calls. */
 export function stubFetch(status: number, body: unknown) {
-  const fetchMock = vi.fn<typeof fetch>(async () => new Response(JSON.stringify(body), { status }));
+  const fetchMock = vi.fn<typeof fetch>(async () => Response.json(body, { status }));
   vi.stubGlobal('fetch', fetchMock);
   return fetchMock;
 }
@@ -38,7 +38,7 @@ export function stubFetch(status: number, body: unknown) {
 export function stubApi(answer: (url: URL) => [number, unknown]) {
   const fetchMock = vi.fn<typeof fetch>(async (input) => {
     const [status, body] = answer(new URL(String(input), 'http://app.test'));
-    return new Response(JSON.stringify(body), { status });
+    return Response.json(body, { status });
   });
   vi.stubGlobal('fetch', fetchMock);
   return fetchMock;

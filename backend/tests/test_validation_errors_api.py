@@ -111,7 +111,7 @@ def test_the_handler_alone_makes_an_echoed_lone_surrogate_encodable():
 
 def test_an_ordinary_422_keeps_fastapis_shape(client):
     # Hand-written: what FastAPI's default handler returns, input and ctx included.
-    response = client.post('/api/ingredients', json={'name': 'Tahini', 'density_g_per_ml': 0})
+    response = client.post('/api/ingredients', json={'name': 'Muhammara', 'density_g_per_ml': 0})
 
     assert response.status_code == 422
     assert response.json() == {

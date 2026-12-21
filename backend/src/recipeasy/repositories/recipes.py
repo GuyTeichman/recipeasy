@@ -222,11 +222,14 @@ def get_photo(conn: sqlite3.Connection, recipe_id: str) -> str | None:
 
 
 def photo_paths(conn: sqlite3.Connection) -> set[str]:
-    """Every stored photo path a recipe, step or variant refers to: what the start-up sweep keeps, a backup copies."""
-    # Leave a table out and the sweep deletes its live photos at the next start (#176 added variants).
+    """Every stored photo path a recipe, step, variant or import in review (its own or suggested) refers to: what
+    the start-up sweep keeps, a backup copies."""
+    # Leave a table out and the sweep deletes its live photos at the next start (#176 added variants, #220 imports).
     rows = conn.execute(
         'SELECT photo FROM recipe WHERE photo IS NOT NULL UNION SELECT path FROM step_photo '
-        'UNION SELECT photo FROM variant WHERE photo IS NOT NULL'
+        'UNION SELECT photo FROM variant WHERE photo IS NOT NULL '
+        'UNION SELECT photo FROM import_job WHERE photo IS NOT NULL '
+        'UNION SELECT suggested_photo FROM import_job WHERE suggested_photo IS NOT NULL'
     )
     return {row[0] for row in rows}
 

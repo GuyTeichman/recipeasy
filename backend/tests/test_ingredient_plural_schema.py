@@ -8,6 +8,7 @@ import sqlite3
 import uuid
 
 import pytest
+from before_curated import migrations_before_curated
 from fastapi.testclient import TestClient
 
 from recipeasy import db
@@ -49,7 +50,8 @@ def test_0016_upgrades_a_version_15_database_and_its_lines_read_by_rule(tmp_path
     }
     before_columns = conn.execute('PRAGMA table_info(ingredient)').fetchall()
 
-    assert db.migrate(conn)[0] == 16  # later migrations may follow
+    # Up to before the curated catalogue (#233), whose additions tests/test_curated_migration.py checks.
+    assert db.migrate(conn, migrations_before_curated(tmp_path))[0] == 16  # later migrations may follow
 
     assert conn.execute('PRAGMA foreign_key_check').fetchall() == []
     for table in ('recipe', 'ingredient_line'):

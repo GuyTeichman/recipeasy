@@ -1,0 +1,2 @@
+# The backend's style, so the repo's ruff hook formats these files as it does the backend's.
+extend = "../backend/pyproject.toml"

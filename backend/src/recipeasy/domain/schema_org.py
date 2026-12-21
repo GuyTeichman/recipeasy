@@ -220,9 +220,23 @@ def _decode(body: bytes, name: str, errors: str) -> str | None:
 
 
 def page_draft(body: bytes, charset: str | None, url: str) -> dict[str, Any] | None:
-    """The draft a fetched page's schema.org Recipe data gives, or None when it has none."""
-    found = find_recipe(decode_page(body, charset))
-    return None if found is None else recipe_draft(found, url=url)
+    """The draft a fetched page's schema.org Recipe data gives, or None when it has none.
+
+    Where the page offers its amounts in a metric option as well (a recipe plugin's unit systems), the lines take
+    those (`metric_option`).
+    """
+    document = decode_page(body, charset)
+    found = find_recipe(document)
+    if found is None:
+        return None
+    # Imported here: the metric option redrafts lines with this module's `draft_line`.
+    from recipeasy.domain.metric_option import prefer_metric
+
+    draft = recipe_draft(found, url=url)
+    try:
+        return prefer_metric(document, draft, draft_line)
+    except Exception:  # noqa: BLE001 - an optional step on untrusted input may never cost the page's own draft
+        return draft
 
 
 @dataclass(frozen=True)
@@ -747,6 +761,7 @@ class _Draft:
                 confidence['duration_s'] = _LOW
         step['confidence'] = confidence
         step['suggested_inputs'] = []  # filled in once the lines are matched (#46)
+        step |= {'checked': [], 'input_lines': [], 'input_steps': [], 'portions': []}  # the cook's, in review (#220)
         steps.append(step)
 
     def _author_and_notes(self) -> None:
@@ -856,13 +871,25 @@ def draft_line(text: str, group: str | None) -> dict[str, Any]:
         'text': kept,
         'status': parsed.status.value,
         'group_label': group,
-        **dict.fromkeys(('quantity_text', 'quantity', 'unit', 'item_size', 'name', 'ingredient_id', 'sub_recipe_id')),
+        **dict.fromkeys(
+            (
+                'quantity_text',
+                'quantity',
+                'unit',
+                'item_size',
+                'name',
+                'ingredient_id',
+                'sub_recipe_id',
+                'sub_recipe_variant_id',
+            )
+        ),
         'candidates': [],  # matched to the catalogue by the import, after extraction (#43)
         'new_ingredient_name': None,
         'recipe_offers': [],  # recipes the name may be, offered by model extraction (#45)
         'optional': False,
         'prep_note': None,
         'confidence': {},
+        'checked': [],  # what the cook confirms in the review (#220)
     }
     if parsed.status is ParseStatus.UNPARSED or len(text) > MAX_LINE_LENGTH:
         line['status'] = ParseStatus.UNPARSED.value

@@ -46,6 +46,7 @@ from recipeasy.domain.recipe import (
 )
 from recipeasy.domain.variant import Variant
 from recipeasy.repositories import catalogue, recipes, resolved, settings, variant_review, variants
+from recipeasy.services import curated_seed
 
 # An upload larger than this is refused before it is read (413).
 MAX_UPLOAD_BYTES = 2 * 1024 * 1024 * 1024
@@ -170,7 +171,11 @@ def _seed_hebrew_names(conn: sqlite3.Connection) -> None:
         )
 
 
-SEED_CATCH_UP: Sequence[tuple[int, SeedCatchUp]] = ((17, _pour_seeded_liquids), (19, _seed_hebrew_names))
+SEED_CATCH_UP: Sequence[tuple[int, SeedCatchUp]] = (
+    (17, _pour_seeded_liquids),
+    (19, _seed_hebrew_names),
+    (curated_seed.MIGRATION, curated_seed.seed_curated),  # the curated catalogue (#233)
+)
 """Migrations after the export's schema that seeded catalogue data, as (migration number, its seed step).
 
 The export's catalogue replaces the target's, so what a later migration seeded would be lost on import. Each step
@@ -501,7 +506,10 @@ def _variant(
             body = op.line
             unit = yield_units.get(body.sub_recipe_id) if body.sub_recipe_id is not None else None
             try:
-                body = prepare_line_body(body, sub_recipe_yield_unit=unit, loc=('operations', index, 'line'))
+                # An export imports as it was written: a body without a quantity is read as it always was.
+                body = prepare_line_body(
+                    body, sub_recipe_yield_unit=unit, loc=('operations', index, 'line'), check_unit=False
+                )
             except InvalidFieldError as error:
                 raise _with_prefix(loc, error) from None
             op = op.model_copy(update={'line': body})

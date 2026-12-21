@@ -101,7 +101,7 @@ class Bakery:
     def __init__(self, conn):
         self.flour = add_ingredient(conn, 'Flour')
         self.butter = add_ingredient(conn, 'Butter')
-        self.sugar = add_ingredient(conn, 'Caster sugar')
+        self.sugar = add_ingredient(conn, 'Rock sugar')
         self.icing = add_ingredient(conn, 'Icing sugar')
         self.hazelnut = add_ingredient(conn, 'Toasted hazelnuts')
         self.cake_tag, self.birthday = tag('Cake', 'type'), tag('Birthday', 'occasion')

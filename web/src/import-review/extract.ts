@@ -11,7 +11,7 @@ import type {
 import { sentence } from '../recipe-form/draft';
 
 export const REPLACE_QUESTION =
-  'Read the original again? The draft here, and any changes you made to it, will be replaced.';
+  'Read the original again? The draft here, and any changes you made to it, will be replaced. Other recipes found in the same original that are still in review are discarded, with any progress and photos saved on them.';
 
 export const REPLACE_TYPED_QUESTION =
   'Read the original? What you typed here will be replaced by what the model reads.';

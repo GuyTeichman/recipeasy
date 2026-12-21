@@ -10,7 +10,10 @@ is strict about shape: unknown fields are refused, every string is cleaned (`cle
 string has a limit. A problem is reported in plain words with its place (`lines.3.quantity: must be a number`).
 
 Each part may carry a confidence: `high`, `medium` or `low`, the ingredient-line parser's levels. A part with no
-entry is high. A new optional field does not change the version; a breaking change does, with an upgrade on read.
+entry is high. A part may also be `checked` (#220): the cook confirmed it in the review, by marking it checked or by
+changing it, so it is no longer marked as unsure. Checking never raises the confidence, which keeps saying how sure
+the import was: a checked mark is the cook's word, never the import's. A new optional field does not change the
+version; a breaking change does, with an upgrade on read.
 """
 
 import json
@@ -173,6 +176,25 @@ def _confidence(parts: tuple[str, ...]) -> Check:
     return check
 
 
+def _checked(parts: tuple[str, ...]) -> Check:
+    """The parts the cook has checked (#220): each one of `parts`, and named once."""
+    part = _choice(parts)
+
+    def check(value: Any, loc: Loc) -> list[str]:
+        if not isinstance(value, list):
+            raise DraftError(loc, 'must be a list')
+        checked: list[str] = []
+        # Each part once, so a list longer than `parts` fails at its first repeat, never after reading it all.
+        for index, element in enumerate(value):
+            name = part(element, (*loc, index))
+            if name in checked:
+                raise DraftError((*loc, index), 'names a part twice')
+            checked.append(name)
+        return checked
+
+    return check
+
+
 def _list(item: Check, limit: int, *, least: int = 0) -> Check:
     def check(value: Any, loc: Loc) -> list:
         if not isinstance(value, list):
@@ -253,6 +275,8 @@ _OFFER_FIELDS = _object({'recipe_id': _Field(_id), 'import_id': _Field(_id)})
 _LINE = _object(
     {
         'text': _Field(_text(MAX_LINE_LENGTH), _REQUIRED, nullable=False),
+        # How the import read the line, kept as it read it: a cook's fixes to an unparsed line are in the fields
+        # below and in `checked` (#220).
         'status': _Field(_choice(LINE_STATUSES), ParseStatus.PARSED.value, nullable=False),
         'group_label': _Field(_NAME),
         'quantity_text': _Field(_NAME),
@@ -264,23 +288,50 @@ _LINE = _object(
         'candidates': _Field(_list(_CANDIDATE, MAX_CANDIDATES), list, nullable=False),
         'new_ingredient_name': _Field(_NAME),
         'sub_recipe_id': _Field(_id),
+        # The variant of that recipe the cook linked, if any (#220): kept so saving progress never drops it.
+        'sub_recipe_variant_id': _Field(_id),
         'recipe_offers': _Field(_list(_offer, MAX_OFFERS), list, nullable=False),
         'optional': _Field(_flag, False, nullable=False),
         'prep_note': _Field(_TEXT),
         'confidence': _Field(_confidence(LINE_PARTS), dict, nullable=False),
+        'checked': _Field(_checked(LINE_PARTS), list, nullable=False),
     }
 )
 
 # A line the step's text seems to use (#46), for the cook to confirm: by its index in the draft's `lines`. Two or
 # more are choices, one of which the text means ("sugar" in a recipe with brown and white sugar); `mention` is the
-# text that named it, and `portion` a fraction the text says ("half the butter").
-_SUGGESTED_INPUT = _object(
+# text that named it, and `portion` a fraction the text says ("half the butter"). Or, read by a model (#230), an
+# earlier step whose output it uses ("the egg mixture"), by its index in `steps`: a suggestion names lines or steps,
+# never both. `steps` is a field added after drafts were first stored, so one stored without it has none.
+_SUGGESTED_INPUT_FIELDS = _object(
     {
-        'lines': _Field(_list(_whole, MAX_CHOICES, least=1), _REQUIRED, nullable=False),
+        'lines': _Field(_list(_whole, MAX_CHOICES), list, nullable=False),
+        'steps': _Field(_list(_whole, MAX_CHOICES), list, nullable=False),
         'mention': _Field(_NAME, _REQUIRED, nullable=False),
         'portion': _Field(_choice(SUGGESTED_PORTIONS)),
         'confidence': _Field(_choice(CONFIDENCE_LEVELS), Confidence.HIGH.value, nullable=False),
     }
+)
+
+
+def _suggested_input(value: Any, loc: Loc) -> dict[str, Any]:
+    suggestion = _SUGGESTED_INPUT_FIELDS(value, loc)
+    if not suggestion['lines'] and not suggestion['steps']:
+        raise DraftError(loc, 'must name lines or an earlier step')
+    if suggestion['lines'] and suggestion['steps']:
+        raise DraftError(loc, 'must name lines or an earlier step, not both')
+    return suggestion
+
+
+def _portion(value: Any, loc: Loc) -> dict[str, Any]:
+    portion = _PORTION_FIELDS(value, loc)
+    if (portion['line'] is None) == (portion['step'] is None):
+        raise DraftError(loc, 'must name either a line or a step')
+    return portion
+
+
+_PORTION_FIELDS = _object(
+    {'line': _Field(_whole), 'step': _Field(_whole), 'text': _Field(_NAME, _REQUIRED, nullable=False)}
 )
 
 _STEP = _object(
@@ -290,7 +341,14 @@ _STEP = _object(
         'temperature': _Field(_number(negative=True)),  # a freezer is below zero
         'temperature_unit': _Field(_choice(TEMPERATURE_UNITS)),
         'confidence': _Field(_confidence(STEP_PARTS), dict, nullable=False),
-        'suggested_inputs': _Field(_list(_SUGGESTED_INPUT, MAX_SUGGESTIONS), list, nullable=False),
+        'checked': _Field(_checked(STEP_PARTS), list, nullable=False),
+        'suggested_inputs': _Field(_list(_suggested_input, MAX_SUGGESTIONS), list, nullable=False),
+        # What the cook made the step use in the review (#220), as a recipe's step has it: lines and other steps by
+        # index, and how much of each as typed. Loose like the rest: a later step or an unreadable portion is
+        # refused when the recipe is saved, not here.
+        'input_lines': _Field(_list(_whole, MAX_LINES), list, nullable=False),
+        'input_steps': _Field(_list(_whole, MAX_STEPS), list, nullable=False),
+        'portions': _Field(_list(_portion, MAX_LINES + MAX_STEPS), list, nullable=False),
     }
 )
 
@@ -334,6 +392,9 @@ _DRAFT = _object(
         'lines': _Field(_list(_LINE, MAX_LINES), list, nullable=False),
         'steps': _Field(_list(_STEP, MAX_STEPS), list, nullable=False),
         'confidence': _Field(_confidence(RECIPE_PARTS), dict, nullable=False),
+        'checked': _Field(_checked(RECIPE_PARTS), list, nullable=False),
+        # What the whole recipe weighs, in grams, if the cook weighed it in the review (#220); never imported.
+        'measured_weight_g': _Field(_number()),
     }
 )
 
@@ -342,24 +403,63 @@ def validate_draft(document: Any) -> dict[str, Any]:
     """The draft `document` checked against version 1 and cleaned, with every field present; DraftError if not."""
     draft = _DRAFT(document, ())
     _check_suggested_lines(draft)
+    _check_step_inputs(draft)
+    _check_sub_recipe_variants(draft)
     if len(dump_draft(draft)) > MAX_DRAFT_CHARS:
         raise DraftError((), 'the draft is larger than 1 MiB')
     return draft
 
 
 def _check_suggested_lines(draft: dict[str, Any]) -> None:
-    """Every line a step's suggestion names is one of the draft's, and named once."""
+    """Every line a step's suggestion names is one of the draft's, and every step one before it; each named once."""
     count = len(draft['lines'])
     for s, step in enumerate(draft['steps']):
         for i, suggestion in enumerate(step['suggested_inputs']):
+            for field, what in (('lines', 'line'), ('steps', 'step')):
+                seen = set()
+                for j, index in enumerate(suggestion[field]):
+                    loc = ('steps', s, 'suggested_inputs', i, field, j)
+                    if what == 'line' and index >= count:
+                        raise DraftError(loc, 'is not a line of this draft')
+                    if what == 'step' and index >= s:  # an earlier step only: never itself or one after it
+                        raise DraftError(loc, 'is not an earlier step of this draft')
+                    if index in seen:
+                        raise DraftError(loc, f'names a {what} twice')
+                    seen.add(index)
+
+
+def _check_sub_recipe_variants(draft: dict[str, Any]) -> None:
+    """A line names a variant only beside the recipe it is a variant of."""
+    for i, line in enumerate(draft['lines']):
+        if line['sub_recipe_variant_id'] is not None and line['sub_recipe_id'] is None:
+            raise DraftError(('lines', i, 'sub_recipe_variant_id'), 'names a variant without its recipe')
+
+
+def _check_step_inputs(draft: dict[str, Any]) -> None:
+    """Every input a step names is one of the draft's lines, or another of its steps, named once; each portion is
+    of one of the step's own inputs, once."""
+    lines, steps = len(draft['lines']), len(draft['steps'])
+    for s, step in enumerate(draft['steps']):
+        for field, count, what in (('input_lines', lines, 'line'), ('input_steps', steps, 'step')):
             seen = set()
-            for j, line in enumerate(suggestion['lines']):
-                loc = ('steps', s, 'suggested_inputs', i, 'lines', j)
-                if line >= count:
-                    raise DraftError(loc, 'is not a line of this draft')
-                if line in seen:
-                    raise DraftError(loc, 'names a line twice')
-                seen.add(line)
+            for i, index in enumerate(step[field]):
+                loc = ('steps', s, field, i)
+                if index >= count:
+                    raise DraftError(loc, f'is not {"a line" if what == "line" else "another step"} of this draft')
+                if what == 'step' and index == s:
+                    raise DraftError(loc, 'is not another step of this draft')
+                if index in seen:
+                    raise DraftError(loc, f'names a {what} twice')
+                seen.add(index)
+        named = set()
+        for p, portion in enumerate(step['portions']):
+            loc = ('steps', s, 'portions', p)
+            key = ('line', portion['line']) if portion['line'] is not None else ('step', portion['step'])
+            if key[1] not in step[f'input_{key[0]}s']:
+                raise DraftError(loc, "must be one of the step's inputs")
+            if key in named:
+                raise DraftError(loc, 'names an input twice')
+            named.add(key)
 
 
 def parse_draft_text(text: str) -> dict[str, Any]:
