@@ -18,11 +18,24 @@ export const REMOVE_IMPORT_PHOTO_QUESTION = 'Remove this photo? It is deleted, n
  * it; discarding the import deletes it. Each change puts the import the server returns in the cache,
  * so the review form, built once from the draft, keeps what the cook has typed.
  */
-export function ImportPhoto({ job, title }: { job: ImportJobOut; title: string }) {
+export function ImportPhoto({
+  job,
+  title,
+  onBusyChange,
+}: {
+  job: ImportJobOut;
+  title: string;
+  /** Told when a change starts and ends, so the page can hold "Save recipe" until the photo is stored. */
+  onBusyChange?: (busy: boolean) => void;
+}) {
   const queryClient = useQueryClient();
   const headingId = useId();
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const [busy, setBusy] = useState<'upload' | 'remove' | null>(null);
+  const [busy, setBusyState] = useState<'upload' | 'remove' | null>(null);
+  const setBusy = (next: 'upload' | 'remove' | null) => {
+    setBusyState(next);
+    onBusyChange?.(next !== null);
+  };
   const [error, setError] = useState<string | null>(null);
   const url = job.photo_url ?? null;
 

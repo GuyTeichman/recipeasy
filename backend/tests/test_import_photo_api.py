@@ -6,6 +6,7 @@ Every test drives a real app over a really migrated database in a temp data dir,
 
 import io
 import os
+import threading
 
 import pytest
 from fastapi.testclient import TestClient
@@ -263,6 +264,30 @@ def test_reading_again_deletes_the_photos_of_the_siblings_it_discards(data_dir):
         # The sibling's photo goes with it; the import read again keeps its own.
         assert stored_photos(data_dir) == [kept.removeprefix('photos/')]
         assert column(data_dir, job['id']) == kept
+
+
+def test_a_photo_changed_while_the_model_reads_keeps_the_reading(data_dir):
+    # The photo is not the draft: changing it meanwhile must not throw away a reading already paid for.
+    extractor = FakeExtractor()
+    extractor.replies = [ok(card(title='Invented honey cake'))]
+    extractor.gate = threading.Event()
+    app = create_app(data_dir=data_dir)
+    app.state.extractor = extractor
+    with TestClient(app) as client:
+        png = encode(Image.new('RGB', (64, 48), 'white'), 'PNG')
+        job = answer(client.post('/api/imports/file', files={'file': ('card.png', png, 'image/png')}), 201)
+        answers = []
+        worker = threading.Thread(target=lambda: answers.append(client.post(f'/api/imports/{job["id"]}/extract')))
+        worker.start()
+        assert extractor.started.wait(10)
+        url = answer(put_photo(client, job['id'], jpeg()))['photo_url']
+        extractor.gate.set()
+        worker.join(10)
+
+        [read] = answers
+        assert read.status_code == 200, read.text
+        after = answer(client.get(f'/api/imports/{job["id"]}'))
+        assert (after['draft']['title'], after['photo_url']) == ('Invented honey cake', url)
 
 
 # ---- the sweep and backups keep it ----
