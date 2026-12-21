@@ -7,6 +7,7 @@ database lock is held during a fetch; a failed insert deletes the file again, an
 left by a crash in between.
 """
 
+import dataclasses
 import logging
 import uuid
 from typing import Annotated, Literal
@@ -21,7 +22,7 @@ from recipeasy.api.deps import Connection, DataDir
 from recipeasy.api.errors import CONFLICT, NOT_FOUND, CodedError, CodedMessage, ErrorMessage
 from recipeasy.api.recipes import RecipeIn, RecipeOut, TagKind
 from recipeasy.domain import draft as draft_schema
-from recipeasy.domain import schema_org
+from recipeasy.domain import model_draft, schema_org
 from recipeasy.domain.catalogue import ItemSize, RegionKey
 from recipeasy.domain.errors import InvalidFieldError, NotFoundError
 from recipeasy.domain.extractor import DocumentRefusedError, ExtractionFailedError
@@ -96,12 +97,20 @@ class DraftCandidate(BaseModel):
 
 
 class DraftRecipeOffer(BaseModel):
-    """A recipe a line's name may be (#45): an existing one, or another import of the same original. Exactly one."""
+    """A recipe a line's name may be (#45): a saved one, or another import still in review. Exactly one."""
 
     model_config = ConfigDict(extra='forbid')
 
     recipe_id: str | None = None
     import_id: str | None = Field(default=None, description='An import still in review; saved, it becomes a recipe')
+
+
+class OfferedRecipeOut(BaseModel):
+    """The title of a recipe, or of an import in review, that a draft's line is offered."""
+
+    recipe_id: str | None
+    import_id: str | None = Field(description='An import still in review: to save before a line can use it')
+    title: str
 
 
 class DraftLine(BaseModel):
@@ -284,9 +293,14 @@ class ImportJobOut(BaseModel):
         description='What the last model extraction left; null if a model has not read it'
     )
     extraction: ExtractionOut
+    offered_recipes: list[OfferedRecipeOut] = Field(
+        default_factory=list, description="The title of each recipe or import the draft's lines are offered"
+    )
 
     @classmethod
-    def from_domain(cls, job: ImportJob, extraction: ExtractionOut) -> 'ImportJobOut':
+    def from_domain(
+        cls, job: ImportJob, extraction: ExtractionOut, offered: list[OfferedRecipeOut] | None = None
+    ) -> 'ImportJobOut':
         """Describe a stored job, giving its original's URL rather than its stored path."""
         return cls(
             id=job.id,
@@ -311,6 +325,7 @@ class ImportJobOut(BaseModel):
             extracted_from=job.extracted_from,
             model_outcome=job.model_outcome,
             extraction=extraction,
+            offered_recipes=offered or [],
         )
 
 
@@ -328,7 +343,17 @@ def _extraction(request: Request, job_id: str) -> ExtractionOut:
 
 
 def _job_out(request: Request, conn: Connection, job_id: str) -> ImportJobOut:
-    return ImportJobOut.from_domain(imports_repo.get_job(conn, job_id), _extraction(request, job_id))
+    job = imports_repo.get_job(conn, job_id)
+    if job.draft is None or job.status != 'review':
+        return ImportJobOut.from_domain(job, _extraction(request, job_id))
+    # Offers are worked out now, not kept from extraction: an import read later in a batch, or one saved since,
+    # is offered as it is now (the stored offers are replaced; nothing is written).
+    recipes = imports_repo.offerable_recipes(conn, besides=job_id)
+    draft = model_draft.offer_recipes(job.draft, recipes)
+    titles = {(recipe.recipe_id, recipe.import_id): recipe.title for recipe in recipes}
+    offered = {(offer['recipe_id'], offer['import_id']) for line in draft['lines'] for offer in line['recipe_offers']}
+    out = [OfferedRecipeOut(recipe_id=key[0], import_id=key[1], title=titles[key]) for key in sorted(offered, key=str)]
+    return ImportJobOut.from_domain(dataclasses.replace(job, draft=draft), _extraction(request, job_id), out)
 
 
 class ImportSummaryOut(BaseModel):

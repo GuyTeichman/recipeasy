@@ -53,6 +53,16 @@ uv run recipeasy-batch-import [--folder PATH]... [--bookmarks-folder PATH]... [-
 At the end it prints a summary: drafts created, items skipped, failures with their reasons, what is left,
 and the model's spend this month. The exit code is 0 when every item was done or skipped, 1 otherwise.
 
+## Reviewing drafts that name each other
+
+A folder often holds a recipe and the recipes it is built from: a layer cake's assembly ("1 Recipe Chocolate
+Cake", "½ Recipe Ganache") beside the cake and the ganache, each its own file. In review, such a line is
+offered every saved recipe and every other draft whose title matches its name (a possessive and a leading
+"recipe" or "batch" set aside). A saved recipe is picked with one tap; a draft is "still a draft: save it
+first", since a line can only use a saved recipe. So **save the base recipes first** (the cake, the ganache),
+then open the assembly: its lines then offer the saved recipes. If the assembly is already open, reload it
+after saving the others. Nothing is ever linked for you.
+
 ## Examples
 
 A folder of scanned recipe cards, first as a dry run to see the cost, then for real:

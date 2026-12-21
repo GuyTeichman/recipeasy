@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- An assembly's line ("1 Recipe Chocolate Cake") is now offered recipes drafted from *other* imports, not only from its own original: a batch-imported cake, filling and layer cake meet in review. Offers are worked out each time an import is opened, against every saved recipe and every other import in review that has a title (never the import itself), so an offer of a draft turns into its recipe once that draft is saved. Matching for offers is a little tolerant: a possessive is folded ("German Chocolate Filling" meets "German's Chocolate Filling") and a leading "the", "a", "recipe" or "batch" left in the name is ignored; exact matches come first, at most five. The review now shows these offers: a saved recipe is picked with one tap, and a draft opens in a new tab ("still a draft: save it first"). Nothing is ever linked on its own: a line with an offer it did not take still needs an ingredient or recipe picked before the recipe saves.
+
 ## [0.2.0] - 2026-12-21
 
 ### Added
