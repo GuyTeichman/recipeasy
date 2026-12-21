@@ -651,15 +651,17 @@ export function RecipeForm({
                   </div>
                 </div>
                 {errorFor(`${path}.quantity_text`)}
-                {readQuantity && !(`${path}.quantity_text` in errors) && (
+                {readQuantity && (
                   <AmountNote
+                    // The amount's own error says it already; the note keeps only its unit fix.
+                    quiet={`${path}.quantity_text` in errors}
                     text={line.quantityText}
                     subRecipe={line.item?.kind === 'recipe'}
                     unit={line.unit}
                     labelFor={amountUnitLabel}
                     known={textUnchanged(line) ? line.known?.quantity : undefined}
                     readQuantity={readQuantity}
-                    chooseUnit={(unit) => updateLine(line.key, { unit }, 'unit')}
+                    chooseUnit={(unit) => updateLine(line.key, { unit }, 'unit', 'quantity_text')}
                   />
                 )}
                 {errorFor(`${path}.unit`)}

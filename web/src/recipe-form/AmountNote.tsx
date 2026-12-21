@@ -29,6 +29,7 @@ export function AmountNote({
   known,
   readQuantity,
   chooseUnit,
+  quiet = false,
 }: {
   text: string;
   subRecipe: boolean;
@@ -41,6 +42,8 @@ export function AmountNote({
   readQuantity: ReadQuantity;
   /** Sets the line's unit: offered when the text names another unit than the line's ("200 g", no unit). */
   chooseUnit: (unit: string) => void;
+  /** Says nothing, while an error on the amount says it; a unit fix is still offered. */
+  quiet?: boolean;
 }) {
   // The last reading, with what it was read for: the same text reads differently in another unit.
   const [note, setNote] = useState<{
@@ -95,7 +98,7 @@ export function AmountNote({
   return (
     <>
       <span role="status" className="field-note">
-        {message}
+        {quiet ? null : message}
       </span>
       {offered !== null && <UseUnit unit={offered} label={labelFor(offered)} choose={chooseUnit} />}
     </>
