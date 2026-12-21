@@ -85,6 +85,7 @@ def test_a_line_and_a_step_keep_their_values_and_gain_their_defaults():
             'candidates': [],
             'new_ingredient_name': None,
             'sub_recipe_id': None,
+            'sub_recipe_variant_id': None,
             'recipe_offers': [],
             'optional': False,
             'prep_note': 'sifted',
