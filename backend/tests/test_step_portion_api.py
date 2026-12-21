@@ -180,7 +180,7 @@ def test_overused_portions_are_saved_with_a_warning(client):
     assert response.status_code == 201, response.text
     recipe = response.json()
     assert recipe['warnings'] == [
-        {'target': 'line', 'target_id': recipe['lines'][0]['id'], 'reason': 'portion_overused'}
+        {'target': 'line', 'target_id': recipe['lines'][0]['id'], 'reason': 'portion_overused', 'index': None}
     ]
 
 

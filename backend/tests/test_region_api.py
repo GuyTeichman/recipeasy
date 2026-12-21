@@ -147,7 +147,9 @@ def test_scaling_weighs_each_sub_recipe_in_its_own_region_and_a_variant_in_its_b
 
     cake_eggs = tree['recipe']['lines'][0]
     assert (cake_eggs['quantity'], cake_eggs['normalised_quantity']) == (4.5, 270)  # 3 x 1.5 EU large x 60 g
-    assert tree['flags'] == [{'target': 'line', 'target_id': cake_eggs['id'], 'reason': 'fractional_count'}]
+    assert tree['flags'] == [
+        {'target': 'line', 'target_id': cake_eggs['id'], 'reason': 'fractional_count', 'index': None}
+    ]
     (frosting_node,) = tree['sub_recipes']
     assert frosting_node['recipe']['region'] == 'us'
     frosting_eggs = frosting_node['recipe']['lines'][0]
