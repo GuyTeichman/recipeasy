@@ -119,8 +119,8 @@ export function AliasField({
       )}
       {offered.length > 0 && (
         <ul className="chips alias-suggestions" aria-label="Suggested by the import">
-          {offered.map(({ name, problem: why }) => (
-            <li key={name} className={why ? 'refused' : undefined}>
+          {offered.map(({ name, problem: why }, index) => (
+            <li key={`${index}-${name}`} className={why ? 'refused' : undefined}>
               {why ? (
                 <span className="field-hint">
                   {name}: {why}

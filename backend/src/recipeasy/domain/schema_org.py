@@ -535,6 +535,13 @@ def _clean(raw: str | None, *, single_line: bool = True) -> str | None:
     return text or None
 
 
+def _alternate_name(value: Any) -> str | None:
+    """An `alternateName` entry as raw text: a string, or an object's `name` or `@value` that is one; else None."""
+    if isinstance(value, dict):
+        value = next((value[key] for key in ('name', '@value') if isinstance(value.get(key), str)), None)
+    return value[:MAX_FIELD_INPUT] if isinstance(value, str) else None
+
+
 def _first_text(value: Any, index: dict[str, Any], *, single_line: bool = True) -> str | None:
     for entry in _entries(value):
         text = _clean(_plain(_deref(entry, index)), single_line=single_line)
@@ -586,10 +593,10 @@ class _Draft:
         d = self.draft
         title = _first_text(self.get('name'), self.index) or _first_text(self.get('headline'), self.index)
         d['title'] = self._fit('title', title, draft_schema.MAX_NAME)
-        # Other names the page gives it (#270), each as plain text: only ever suggested to the cook. A number is no
-        # name ("alternateName": 4), so only text, or an object holding it, is read.
-        entries = [_deref(entry, self.index) for entry in _entries(self.get('alternateName'))]
-        names = [_clean(_plain(entry)) for entry in entries if isinstance(entry, str | dict)]
+        # Other names the page gives it (#270), each as plain text: only ever suggested to the cook. Only text, or an
+        # object whose name is text, is a name ("alternateName": 4 is none), and only the first entries are read.
+        entries = _entries(self.get('alternateName'))[: draft_schema.ALIAS_ENTRIES_READ]
+        names = [_clean(_alternate_name(_deref(entry, self.index))) for entry in entries]
         d['alias_suggestions'] = draft_schema.suggested_aliases(names, d['title'])
         description = _first_text(self.get('description'), self.index, single_line=False)
         d['description'] = self._fit('description', description, draft_schema.MAX_TEXT)

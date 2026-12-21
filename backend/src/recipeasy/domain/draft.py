@@ -424,7 +424,7 @@ _DRAFT = _object(
 
 
 # Entries of a source's list of other names read at most: a long list is no longer read to its end.
-_ALIAS_ENTRIES_READ = 50
+ALIAS_ENTRIES_READ = 50
 
 
 def suggested_aliases(values: Any, title: str | None) -> list[str]:
@@ -438,7 +438,7 @@ def suggested_aliases(values: Any, title: str | None) -> list[str]:
         return []
     seen = {recipe_name_key(title)} if title else set()
     found: list[str] = []
-    for value in values[:_ALIAS_ENTRIES_READ]:
+    for value in values[:ALIAS_ENTRIES_READ]:
         if not isinstance(value, str):
             continue
         name = ' '.join(clean_text(value).split())

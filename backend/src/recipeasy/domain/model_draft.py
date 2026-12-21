@@ -570,7 +570,8 @@ def draft_from_recipe(reply: Transcription) -> dict[str, Any]:
             {'lines': [], 'steps': [use.uses], 'mention': use.words, 'portion': use.portion, 'confidence': _MEDIUM}
         )
     draft['variant_changes'] = [change[: draft_schema.MAX_TEXT] for change in reply.changes]
-    draft['alias_suggestions'] = list(reply.aliases)  # only offered: the cook adds each, or none (#270)
+    # Only offered: the cook adds each, or none (#270). Checked again against the title as the draft keeps it.
+    draft['alias_suggestions'] = draft_schema.suggested_aliases(list(reply.aliases), draft['title'])
 
     infer_draft_region(draft)  # our rules, from the transcribed text; never the model's word
     if draft['region'] is not None:

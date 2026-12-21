@@ -166,3 +166,13 @@ def test_a_pages_alternate_names_are_suggested_in_order_under_the_same_rules():
 
 def test_a_page_without_an_alternate_name_suggests_none():
     assert page_suggestions() == []
+
+
+def test_an_alternate_name_given_as_an_object_is_read_by_its_name_and_a_number_never():
+    names = [{'@type': 'Thing', 'name': 'Wacky cake'}, {'@value': 'Depression cake'}, {'name': 4}, {'url': 'x'}]
+    assert page_suggestions(alternateName=names) == ['Wacky cake', 'Depression cake']
+
+
+def test_only_the_first_50_alternate_names_are_read():
+    names = ['Invented chocolate cake'] * 50 + ['Wacky cake']  # the title 50 times: the 51st entry is never read
+    assert page_suggestions(alternateName=names) == []
