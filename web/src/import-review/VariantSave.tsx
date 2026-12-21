@@ -143,9 +143,15 @@ function ProposalList({
         const selectId = `${id}-${row.key}`;
         return (
           <li key={row.key} className={`proposal-row change-${row.status}`}>
-            <span className="change-label">{row.label}</span>
-            {row.guess && <span className="guess"> · a guess: check it</span>}
-            {row.byCook && <span className="muted"> · paired by you</span>}
+            <span className="row-head">
+              <span className="change-label">{row.label}</span>
+              {row.guess && (
+                <span className="guess">
+                  {row.status === 'added' ? ' · where it goes is a guess' : ' · a guess: check it'}
+                </span>
+              )}
+              {row.byCook && <span className="muted"> · paired by you</span>}
+            </span>
             {row.before !== null && row.after !== null && row.before !== row.after ? (
               <>
                 <span className="was">

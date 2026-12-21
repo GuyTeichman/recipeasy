@@ -253,7 +253,7 @@ describe('a variation’s review page', () => {
     const rows = within(section)
       .getAllByRole('listitem')
       .filter((li) => li.classList.contains('proposal-row'));
-    expect(rows.map((row) => row.firstChild?.textContent)).toEqual([
+    expect(rows.map((row) => row.querySelector('.change-label')?.textContent)).toEqual([
       'Added',
       'Kept from the base',
       'Kept from the base',
@@ -261,7 +261,7 @@ describe('a variation’s review page', () => {
       'Kept from the base',
       'Kept from the base',
     ]);
-    expect(rows[0]).toHaveTextContent('Added · a guess: check it2 Lemon');
+    expect(rows[0]).toHaveTextContent('Added · where it goes is a guess2 Lemon');
     expect(rows[1]).toHaveTextContent('Kept from the base200 g Plain flour');
     // What it leaves out, plainly.
     expect(section).toHaveTextContent(

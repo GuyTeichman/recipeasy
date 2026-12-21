@@ -3455,6 +3455,10 @@ h3 {
   font-size: 0.9375rem;
 }
 
+.proposal-row .row-head {
+  font-size: 0.8125rem;
+}
+
 .proposal-row .change-label {
   font-size: 0.8125rem;
   font-weight: 600;
