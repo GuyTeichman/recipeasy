@@ -30,6 +30,7 @@ import {
   withRemoved,
 } from '../variant/changes';
 import { DeleteVariant, NeedsReview, VariantSwitcher } from '../variant/VariantParts';
+import { type PhotoNotSaved, VariantPhotoNotSaved } from '../variant/VariantPhoto';
 import { RecipePhoto } from '../recipe/RecipePhoto';
 import { StepPhotos } from '../recipe/StepPhotos';
 import { ScaleControl } from '../recipe/ScaleControl';
@@ -62,6 +63,8 @@ import { useOfflineState } from '../offline/store';
 export interface SavedState {
   recipeId: string;
   overused: ScalingFlagOut[];
+  /** A variant created with a photo that could not be uploaded (#277). */
+  photoNotSaved?: PhotoNotSaved;
 }
 
 /** Which item of the view a mark is for: an item's id, or a time or complexity. */
@@ -85,6 +88,7 @@ export function RecipeViewPage() {
   const asChart = searchParams.get('view') === 'chart';
   const [units, setUnits] = useUnitPreference();
   const saved = useSaveNotice();
+  const [photoNoticeDone, setPhotoNoticeDone] = useState(false);
   useWakeLock();
   const params = viewParams(scale, units);
   // Keep showing the recipe while a new scale or unit loads, instead of flashing "Loading"; but
@@ -270,6 +274,15 @@ export function RecipeViewPage() {
         <NeedsReview stale={asVariant.stale_operations} editPath={editPath} />
       )}
       {recipe.description && <p className="description">{recipe.description}</p>}
+      {asVariant &&
+        saved?.photoNotSaved?.variantId === asVariant.variant.id &&
+        !photoNoticeDone && (
+          <VariantPhotoNotSaved
+            recipeId={recipe.id}
+            notSaved={saved.photoNotSaved}
+            onDone={() => setPhotoNoticeDone(true)}
+          />
+        )}
       {asVariant?.photo_is_base ? (
         // The variant has no photo of its own: the base's stands in, and says so (#176).
         <RecipePhoto

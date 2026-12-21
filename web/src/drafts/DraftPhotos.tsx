@@ -1,16 +1,14 @@
-import { useEffect, useId, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { PhotoPicker } from '../recipe-form/PhotoEditor';
+import { photoTooLarge, useObjectUrl } from './localPhoto';
 import {
   deleteDraftPhoto,
   type DraftPhoto,
   getDraft,
-  MAX_PHOTO_BYTES,
   putDraftPhoto,
   replaceRecipePhoto,
 } from './store';
 
-const TOO_LARGE =
-  'That photo is over 10 MiB, more than the server takes: choose a smaller one, or a lower camera resolution.';
 const NOT_KEPT = 'Could not keep the photo on this device: storage may be full.';
 const ALREADY_SAVED =
   'This draft has been uploaded meanwhile: add the photo from the recipe page instead.';
@@ -19,16 +17,13 @@ const MAX_STEP_PHOTOS = 6;
 
 /** A photo kept on the device, shown from its bytes. */
 function DraftThumbnail({ photo, alt }: { photo: DraftPhoto; alt: string }) {
-  const [url, setUrl] = useState<string | null>(null);
-  useEffect(() => {
-    const made = URL.createObjectURL(new Blob([photo.bytes], { type: photo.type }));
-    // An object URL is an outside resource made and freed with the photo: the effect is its owner.
-    // oxlint-disable-next-line react/set-state-in-effect
-    setUrl(made);
-    return () => URL.revokeObjectURL(made);
+  const blob = useMemo(
+    () => new Blob([photo.bytes], { type: photo.type }),
     // Keyed on the photo, not its bytes: a re-read gives new buffers of the same photo.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [photo.id]);
+    [photo.id],
+  );
+  const url = useObjectUrl(blob);
   return url === null ? null : <img src={url} alt={alt} className="draft-thumbnail" />;
 }
 
@@ -37,7 +32,8 @@ async function keepPhoto(
   file: File,
   fields: Pick<DraftPhoto, 'draftId' | 'target' | 'position'>,
 ): Promise<string | null> {
-  if (file.size > MAX_PHOTO_BYTES) return TOO_LARGE;
+  const tooLarge = photoTooLarge(file);
+  if (tooLarge !== null) return tooLarge;
   try {
     // An upload (from another tab) may have saved the recipe since this editor opened: a photo
     // added now would go to a step the saved recipe may not have.
