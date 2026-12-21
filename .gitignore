@@ -17,6 +17,8 @@
 *.sqlite3-*
 # PR screenshots: published to the `assets` branch, never committed here
 .ui_shots/
+# Playwright traces of failed browser tests (e2e/), uploaded by CI, never committed
+/e2e/test-results/
 # Secrets
 .env
 .env.*

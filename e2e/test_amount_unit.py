@@ -9,7 +9,7 @@ import pytest
 from playwright.sync_api import Page, expect
 
 
-@pytest.mark.xfail(strict=True, reason='#228: "200 g" with no unit saves as a bare count of 200')
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason='#228: "200 g" with no unit saves as a bare count of 200')
 def test_an_amount_typed_with_a_unit_is_never_saved_as_a_bare_count(page: Page, server):
     assert server.api.post('/api/ingredients', json={'name': 'Test spelt flour'}).status_code == 201
     page.goto(f'{server.url}/recipes/new')
@@ -21,13 +21,12 @@ def test_an_amount_typed_with_a_unit_is_never_saved_as_a_bare_count(page: Page, 
     page.get_by_role('list', name='Matches for line 1').get_by_role('button', name='Test spelt flour').click()
     page.get_by_role('button', name='Create recipe').click()
 
-    # Either the form stays, saying why, or the recipe holds 200 grams.
-    page.wait_for_load_state('networkidle')
-    recipes = server.api.get('/api/recipes').json()
-    if not recipes:
-        expect(line.get_by_role('alert').or_(page.get_by_role('alert'))).not_to_have_count(0)
+    # Either the form stays, saying why, or the recipe page opens and the recipe holds 200 grams.
+    refused = page.get_by_role('alert')
+    expect(refused.or_(page.get_by_role('heading', level=1, name='Invented spelt porridge'))).not_to_have_count(0)
+    if refused.count() > 0:
+        assert server.api.get('/api/recipes').json() == []
         return
-    [summary] = recipes
-    stored = server.api.get(f'/api/recipes/{summary["id"]}').json()
-    [saved] = stored['lines']
+    [summary] = server.api.get('/api/recipes').json()
+    [saved] = server.api.get(f'/api/recipes/{summary["id"]}').json()['lines']
     assert (saved['quantity'], saved['unit']) == (200, 'g')
