@@ -747,6 +747,7 @@ class _Draft:
                 confidence['duration_s'] = _LOW
         step['confidence'] = confidence
         step['suggested_inputs'] = []  # filled in once the lines are matched (#46)
+        step |= {'checked': [], 'input_lines': [], 'input_steps': [], 'portions': []}  # the cook's, in review (#220)
         steps.append(step)
 
     def _author_and_notes(self) -> None:
@@ -863,6 +864,7 @@ def draft_line(text: str, group: str | None) -> dict[str, Any]:
         'optional': False,
         'prep_note': None,
         'confidence': {},
+        'checked': [],  # what the cook confirms in the review (#220)
     }
     if parsed.status is ParseStatus.UNPARSED or len(text) > MAX_LINE_LENGTH:
         line['status'] = ParseStatus.UNPARSED.value

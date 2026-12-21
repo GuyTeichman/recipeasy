@@ -140,6 +140,10 @@ class DraftLine(BaseModel):
     optional: bool = False
     prep_note: _Text = None
     confidence: dict[LinePart, Level] = Field(default_factory=dict, description='A part with no entry is high')
+    checked: list[LinePart] = Field(
+        default_factory=list,
+        description='Parts the cook confirmed in the review (#220): no longer unsure; `confidence` is kept as read',
+    )
 
 
 class DraftSuggestedInput(BaseModel):
@@ -159,6 +163,16 @@ class DraftSuggestedInput(BaseModel):
     confidence: Level = Field(default='high', description='`low` for a choice between lines')
 
 
+class DraftPortion(BaseModel):
+    """How much of one of a draft step's inputs it uses, as typed (#220): a line or another step, by index."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    line: _Whole = None
+    step: _Whole = None
+    text: str = Field(max_length=draft_schema.MAX_NAME)
+
+
 class DraftStep(BaseModel):
     """A step of a draft."""
 
@@ -173,6 +187,23 @@ class DraftStep(BaseModel):
         default_factory=list,
         max_length=draft_schema.MAX_SUGGESTIONS,
         description='Lines the text seems to use, for the cook to confirm; none is an input until confirmed',
+    )
+    checked: list[StepPart] = Field(
+        default_factory=list,
+        description='Parts the cook confirmed in the review (#220): no longer unsure; `confidence` is kept as read',
+    )
+    input_lines: list[Annotated[int, Field(ge=0)]] = Field(
+        default_factory=list,
+        max_length=draft_schema.MAX_LINES,
+        description="What the cook made the step use (#220): indexes into the draft's `lines`",
+    )
+    input_steps: list[Annotated[int, Field(ge=0)]] = Field(
+        default_factory=list, max_length=draft_schema.MAX_STEPS, description='Indexes of other steps in `steps`'
+    )
+    portions: list[DraftPortion] = Field(
+        default_factory=list,
+        max_length=draft_schema.MAX_LINES + draft_schema.MAX_STEPS,
+        description='How much of an input it uses, as typed; checked when the recipe is saved',
     )
 
 
@@ -227,6 +258,11 @@ class Draft(BaseModel):
     lines: list[DraftLine] = Field(default_factory=list, max_length=draft_schema.MAX_LINES)
     steps: list[DraftStep] = Field(default_factory=list, max_length=draft_schema.MAX_STEPS)
     confidence: dict[RecipePart, Level] = Field(default_factory=dict, description='A field with no entry is high')
+    checked: list[RecipePart] = Field(
+        default_factory=list,
+        description='Parts the cook confirmed in the review (#220): no longer unsure; `confidence` is kept as read',
+    )
+    measured_weight_g: _Number = Field(default=None, description='What the whole recipe weighs, if the cook weighed it')
 
 
 # ---- responses ----

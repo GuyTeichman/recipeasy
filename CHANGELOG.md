@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- The import review has a **Save progress** button (#220). It stores the review as it stands, edits and checked marks with it, and leaves the import in review; opening it again brings both back. Leaving afterwards no longer asks, until something changes again. The draft keeps what the cook confirmed in its own optional `checked` lists, beside the import's confidence, which is never raised, so a checked mark is the cook's word, never the import's. It also keeps the step inputs the cook confirmed, their portions, and a measured weight. A draft stored before this reads as before, with nothing checked. "Save recipe" is unchanged.
+
 ## [0.2.0] - 2026-12-21
 
 ### Added

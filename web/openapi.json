@@ -6356,6 +6356,43 @@
             "type": "object",
             "title": "Confidence",
             "description": "A field with no entry is high"
+          },
+          "checked": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "title",
+                "description",
+                "yield_quantity",
+                "yield_unit",
+                "yield_label",
+                "servings_low",
+                "servings_high",
+                "work_time_s",
+                "total_time_s",
+                "complexity",
+                "tin_size",
+                "source",
+                "notes",
+                "region"
+              ]
+            },
+            "type": "array",
+            "title": "Checked",
+            "description": "Parts the cook confirmed in the review (#220): no longer unsure; `confidence` is kept as read"
+          },
+          "measured_weight_g": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measured Weight G",
+            "description": "What the whole recipe weighs, if the cook weighed it"
           }
         },
         "additionalProperties": false,
@@ -6569,6 +6606,23 @@
             "type": "object",
             "title": "Confidence",
             "description": "A part with no entry is high"
+          },
+          "checked": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "quantity",
+                "unit",
+                "item_size",
+                "name",
+                "prep_note",
+                "optional",
+                "ingredient"
+              ]
+            },
+            "type": "array",
+            "title": "Checked",
+            "description": "Parts the cook confirmed in the review (#220): no longer unsure; `confidence` is kept as read"
           }
         },
         "additionalProperties": false,
@@ -6578,6 +6632,46 @@
         ],
         "title": "DraftLine",
         "description": "An ingredient line of a draft: the line as written, and what was read from it (any part may be unset)."
+      },
+      "DraftPortion": {
+        "properties": {
+          "line": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Line"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 200,
+            "title": "Text"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "DraftPortion",
+        "description": "How much of one of a draft step's inputs it uses, as typed (#220): a line or another step, by index."
       },
       "DraftRecipeOffer": {
         "properties": {
@@ -6684,6 +6778,49 @@
             "maxItems": 100,
             "title": "Suggested Inputs",
             "description": "Lines the text seems to use, for the cook to confirm; none is an input until confirmed"
+          },
+          "checked": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "text",
+                "duration_s",
+                "temperature",
+                "temperature_unit"
+              ]
+            },
+            "type": "array",
+            "title": "Checked",
+            "description": "Parts the cook confirmed in the review (#220): no longer unsure; `confidence` is kept as read"
+          },
+          "input_lines": {
+            "items": {
+              "type": "integer",
+              "minimum": 0.0
+            },
+            "type": "array",
+            "maxItems": 500,
+            "title": "Input Lines",
+            "description": "What the cook made the step use (#220): indexes into the draft's `lines`"
+          },
+          "input_steps": {
+            "items": {
+              "type": "integer",
+              "minimum": 0.0
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Input Steps",
+            "description": "Indexes of other steps in `steps`"
+          },
+          "portions": {
+            "items": {
+              "$ref": "#/components/schemas/DraftPortion"
+            },
+            "type": "array",
+            "maxItems": 700,
+            "title": "Portions",
+            "description": "How much of an input it uses, as typed; checked when the recipe is saved"
           }
         },
         "additionalProperties": false,
