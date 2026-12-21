@@ -176,14 +176,16 @@ const TOP_FIELDS = new Set([
   'notes',
 ]);
 /** Item fields shown beside their input; any other error on an item is shown at the foot of the item. */
-const SHOWN_FIELDS: Record<'lines' | 'steps' | 'tags', string[]> = {
+type ItemSection = 'lines' | 'steps' | 'tags' | 'extra_yields';
+const SHOWN_FIELDS: Record<ItemSection, string[]> = {
   lines: ['quantity_text', 'unit', 'item', 'item_size', 'group_label', 'prep_note'],
   steps: ['text', 'duration_s', 'temperature', 'input_lines', 'input_steps'],
   tags: ['name'],
+  extra_yields: ['quantity', 'unit', 'note', 'tin'],
 };
 
 /** Whether an item's field has an input of its own; a step's portions do ("portion.<input key>"). */
-function shownField(section: 'lines' | 'steps' | 'tags', field: string): boolean {
+function shownField(section: ItemSection, field: string): boolean {
   return (
     SHOWN_FIELDS[section].includes(field) || (section === 'steps' && field.startsWith('portion.'))
   );
@@ -502,7 +504,7 @@ export function RecipeForm({
     return !items?.some((item) => item.key === key);
   });
   /** An item's errors that have no input of their own: on the item itself, or on a field not shown. */
-  const itemErrors = (section: 'lines' | 'steps' | 'tags', key: string) => {
+  const itemErrors = (section: ItemSection, key: string) => {
     const path = `${section}.${key}`;
     const messages = Object.entries(errors)
       .filter(
@@ -558,6 +560,7 @@ export function RecipeForm({
             readOnly={readOnlyFields?.has('extra_yields') ?? false}
             field={field}
             errorFor={errorFor}
+            itemErrors={(key) => itemErrors('extra_yields', key)}
             onChange={updateExtraYield}
             onAdd={() =>
               update({ ...draft, extraYields: [...(draft.extraYields ?? []), emptyExtraYield()] })
@@ -577,7 +580,16 @@ export function RecipeForm({
             }}
           />
         )}
-        {errorFor('extra_yields')}
+        {'extra_yields' in errors && (
+          // On the whole list ("at most 5", "needs a main yield"): focused after a failed save, as an item's.
+          <span
+            id={`${inputId('extra_yields')}-error`}
+            className="field-error item-error"
+            tabIndex={-1}
+          >
+            {errors.extra_yields}
+          </span>
+        )}
         <div className="field-row">
           {text('work_time_s', 'workTime', 'Work time (min)', {
             inputMode: 'decimal',
@@ -1257,6 +1269,7 @@ function ExtraYieldRows({
   readOnly,
   field,
   errorFor,
+  itemErrors,
   onChange,
   onAdd,
   onRemove,
@@ -1265,6 +1278,7 @@ function ExtraYieldRows({
   readOnly: boolean;
   field: (path: string) => object;
   errorFor: (path: string) => ReactNode;
+  itemErrors: (key: string) => ReactNode;
   onChange: (key: string, patch: Partial<ExtraYieldDraft>, field: string) => void;
   onAdd: () => void;
   onRemove: (key: string) => void;
@@ -1295,8 +1309,8 @@ function ExtraYieldRows({
               </div>
             );
             return (
-              <li key={extra.key} className="edit-item" aria-label={`Other yield ${index + 1}`}>
-                <div className="field-row">
+              <li key={extra.key} className="edit-item">
+                <div className="field-row" role="group" aria-label={`Other yield ${index + 1}`}>
                   {input('quantity', 'Or makes', { inputMode: 'decimal', className: 'narrow' })}
                   {input('unit', 'Unit', { placeholder: 'cups, cupcakes' })}
                   {input('note', 'Note (optional)', { placeholder: 'to frost' })}
@@ -1312,7 +1326,7 @@ function ExtraYieldRows({
                     </button>
                   )}
                 </div>
-                {errorFor(path)}
+                {itemErrors(extra.key)}
               </li>
             );
           })}

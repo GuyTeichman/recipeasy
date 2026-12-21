@@ -127,6 +127,8 @@ export function changedFields(
     if (change.mine !== change.base || change.current !== change.base) changes.push(change);
   };
   for (const [key, label, read] of FIELDS) {
+    // A draft from before extra yields leaves them to the server: saving it never changes them.
+    if (key === 'extraYields' && mine.extraYields === undefined) continue;
     add({ key, label, base: read(base), mine: read(mine), current: read(current) });
   }
   const sides = <T extends { key: string; id?: string }>(pick: (d: RecipeDraft) => T[]) =>

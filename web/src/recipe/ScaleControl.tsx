@@ -40,6 +40,9 @@ function trimmed(value: number): string {
   return String(Number(value.toFixed(2)));
 }
 
+/** A yield unit as the backend compares one: case and spacing aside. */
+const unitKey = (unit: string) => unit.trim().split(/\s+/).join(' ').toLowerCase();
+
 /** The unit a weight reads best in: kilograms from 1 kg up, else grams. */
 const naturalUnit = (grams: number): WeightUnit => (grams >= 1000 ? 'kg' : 'g');
 
@@ -70,7 +73,9 @@ export function ScaleControl({
   const opened =
     initialYieldUnit === undefined
       ? yields.findIndex((option) => option.main)
-      : yields.findIndex((option) => !option.main && option.unit === initialYieldUnit);
+      : yields.findIndex(
+          (option) => !option.main && unitKey(option.unit) === unitKey(initialYieldUnit),
+        );
   const [yieldIndex, setYieldIndex] = useState(() => Math.max(opened, 0));
   const chosenYield = yields[yieldIndex] ?? yields[0];
   // The unscaled yield and weight: a target is checked through the factor it implies.

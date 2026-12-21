@@ -260,3 +260,21 @@ describe('droppedPhotos', () => {
     expect(droppedPhotos(mine, drizzle())).toBe(0);
   });
 });
+
+describe('a draft from before extra yields (#258)', () => {
+  it('lists no change to extra yields, which saving it leaves alone', () => {
+    const base = draftOf(drizzle());
+    const { extraYields: _, ...mine } = base;
+    const current = draftOf(
+      drizzle({
+        revision: 3,
+        extra_yields: [{ quantity: 12, unit: 'slices', note: null, tin: null }],
+      }),
+    );
+    expect(changedFields(base, mine as RecipeDraft, current).map((c) => c.key)).not.toContain(
+      'extraYields',
+    );
+    // A draft that has them does list the server's change.
+    expect(changedFields(base, base, current).map((c) => c.key)).toContain('extraYields');
+  });
+});

@@ -217,6 +217,8 @@ export function RecipeViewPage() {
     </div>
   );
   const scaleQuery = scaleToParams(scale, new URLSearchParams()).toString();
+  const extraTarget = scale?.kind === 'yield' && scale.unit !== undefined;
+  const showsScale = loaded && !view.isError;
   const shoppingPath = `${pagePath(recipe.id, asVariant?.variant.id)}/shopping-list${scaleQuery ? `?${scaleQuery}` : ''}`;
 
   return (
@@ -229,22 +231,22 @@ export function RecipeViewPage() {
           <Link to={shoppingPath} className="button-link">
             Shopping list
           </Link>
-          {/* Onto the list across several recipes, at the scale shown, keeping what is on it already. */}
-          <Link
-            to={addPath({
-              recipeId: recipe.id,
-              variantId: asVariant?.variant.id ?? null,
-              // The list keeps a target in the main yield only: one in an extra yield goes as its factor.
-              scale:
-                scale?.kind === 'yield' && scale.unit !== undefined
-                  ? { kind: 'factor', value: recipe.factor }
-                  : scale,
-            })}
-            state={{ title }}
-            className="button-link"
-          >
-            Add to shopping list
-          </Link>
+          {/* Onto the list across several recipes, at the scale shown, keeping what is on it already.
+              The list keeps a target in the main yield only: one in an extra yield goes as the factor
+              shown, so only once the page shows that target (not while it loads, nor once refused). */}
+          {!(extraTarget && !showsScale) && (
+            <Link
+              to={addPath({
+                recipeId: recipe.id,
+                variantId: asVariant?.variant.id ?? null,
+                scale: extraTarget ? { kind: 'factor', value: recipe.factor } : scale,
+              })}
+              state={{ title }}
+              className="button-link"
+            >
+              Add to shopping list
+            </Link>
+          )}
           <EditLink to={editPath} className="button-link" draftable={!asVariant}>
             {asVariant ? 'Edit variant' : 'Edit'}
           </EditLink>
@@ -847,15 +849,14 @@ function SubRecipe({ id, sub }: { id: string; sub: SubRecipeView }) {
     <div id={id} className="sub-recipe">
       <p className="muted">{made}</p>
       {sub.extra_yields.length > 0 && (
-        <p className="muted">
+        <div className="muted sub-recipe-yields">
           {sub.extra_yields.map((extra, index) => (
-            <span key={index}>
-              {index === 0 ? 'Or ' : ' · or '}
-              {yieldWithAside(extra.text, extra.note, extra.tin)}
+            <div key={index}>
+              or {yieldWithAside(extra.text, extra.note, extra.tin)}
               <Flags flags={extra.flags} />
-            </span>
+            </div>
           ))}
-        </p>
+        </div>
       )}
       {sub.tin_size && <p className="muted">Tin: {sub.tin_size}</p>}
       <Flags flags={sub.flags} />

@@ -24,7 +24,7 @@ def test_another_yield_is_added_in_the_form_shown_and_scaled(page: Page, server)
 
     page.goto(f'{server.url}/recipes/{cake["id"]}/edit')
     page.get_by_role('button', name='+ another yield').click()
-    row = page.get_by_role('listitem', name='Other yield 1')
+    row = page.get_by_role('group', name='Other yield 1')
     row.get_by_label('Or makes').fill('18')
     row.get_by_label('Unit').fill('cupcakes')
     row.get_by_label('Tin (optional)').fill('muffin tin')

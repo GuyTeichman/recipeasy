@@ -1216,7 +1216,7 @@ describe('extra yields in the form (#257)', () => {
     const calls = fakeApi(routes({ ...sodaBread(), yield_quantity: 1, yield_unit: 'loaf' }));
     renderApp('/recipes/r-soda/edit');
     fireEvent.click(await screen.findByRole('button', { name: '+ another yield' }));
-    const row = screen.getByRole('listitem', { name: 'Other yield 1' });
+    const row = screen.getByRole('group', { name: 'Other yield 1' });
     fireEvent.change(within(row).getByLabelText('Or makes'), { target: { value: '12' } });
     fireEvent.change(within(row).getByLabelText('Unit'), { target: { value: 'rolls' } });
     fireEvent.change(within(row).getByLabelText('Tin (optional)'), {
@@ -1272,5 +1272,35 @@ describe('extra yields in the form (#257)', () => {
     for (let i = 0; i < 5; i += 1) fireEvent.click(add);
     expect(screen.getAllByLabelText('Or makes')).toHaveLength(5);
     expect(screen.queryByRole('button', { name: '+ another yield' })).not.toBeInTheDocument();
+  });
+});
+
+describe('extra yields: errors on the list (#258)', () => {
+  it('puts a refusal of the whole list where it takes focus', async () => {
+    fakeApi({
+      'GET /api/units': () => [200, UNITS],
+      'GET /api/recipes': () => [200, []],
+      'GET /api/recipes/r-soda': () => [
+        200,
+        { ...sodaBread(), extra_yields: [{ quantity: 12, unit: 'rolls', note: null, tin: null }] },
+      ],
+      'PUT /api/recipes/r-soda': () => [
+        422,
+        {
+          detail: [
+            {
+              loc: ['body', 'extra_yields'],
+              msg: 'Value error, this recipe has extra yields',
+              type: 'x',
+            },
+          ],
+        },
+      ],
+      'GET /api/recipes/r-soda/view': () => [404, { detail: 'not in this test' }],
+    });
+    renderApp('/recipes/r-soda/edit');
+    fireEvent.click(await screen.findByRole('button', { name: 'Save changes' }));
+    const error = await screen.findByText(/recipe has extra yields/i);
+    await waitFor(() => expect(error).toHaveFocus());
   });
 });

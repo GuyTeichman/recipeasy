@@ -1477,6 +1477,60 @@ describe('extra yields (#257)', () => {
     );
   });
 
+  it('adds no extra-yield target to the list while it is refused, as its factor is unknown', async () => {
+    stubApi(
+      withoutVariants((url) =>
+        url.searchParams.get('yield_unit') === 'cupcakes'
+          ? [422, { detail: 'too far off' }]
+          : [200, cake()],
+      ),
+    );
+    renderApp('/recipes/r1?yield=99999&yield_unit=cupcakes');
+    expect(await screen.findByText(/cannot be scaled that way/)).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Add to shopping list' })).not.toBeInTheDocument();
+  });
+
+  it('shows a sub-recipe’s extra yields when it is opened in place', async () => {
+    const sub: SubRecipeView = {
+      id: 'r-cream',
+      title: 'Vanilla buttercream',
+      factor: 0.5,
+      factor_text: '½×',
+      has_flags: false,
+      yield_text: '3 cups',
+      tin_size: null,
+      extra_yields: [
+        {
+          quantity: 15,
+          unit: 'cupcakes',
+          note: 'to frost',
+          tin: null,
+          text: '15 cupcakes',
+          flags: [],
+        },
+      ],
+      flags: [],
+      lines: [],
+      steps: [],
+    };
+    stubView(() => ({
+      ...biscuits(),
+      lines: [
+        line({
+          id: 'cream',
+          name: 'Vanilla buttercream',
+          text: '3 cups',
+          ingredient_id: null,
+          sub_recipe_id: 'r-cream',
+          sub_recipe: sub,
+        }),
+      ],
+    }));
+    renderApp('/recipes/r1');
+    fireEvent.click(await screen.findByRole('button', { name: 'Show Vanilla buttercream' }));
+    expect(screen.getByText('or 15 cupcakes (to frost)')).toBeInTheDocument();
+  });
+
   it('opens at a target in an extra yield bookmarked in the URL', async () => {
     stubView(() => cake());
     renderApp('/recipes/r1?yield=36&yield_unit=cupcakes');
