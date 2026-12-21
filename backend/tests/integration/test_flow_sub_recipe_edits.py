@@ -65,16 +65,16 @@ def sub_lines(client, layer_id, factor):
     return [(sub['factor'], [line['quantity'] for line in sub['recipe']['lines']]) for sub in tree['sub_recipes']]
 
 
-def test_before_any_edit_the_cake_scales_through_both(client, cake):
+BEFORE = [
     # x1.5: sponge 2 x 1.5 = 3 → 600 g flour, 12 eggs; cream 300 g x 1.5 = 450 g of 600 g = 0.75 → 375 g, 75 g.
-    assert sub_lines(client, cake['layer']['id'], 1.5) == [
-        (pytest.approx(3), [pytest.approx(600), pytest.approx(12)]),
-        (pytest.approx(0.75), [pytest.approx(375), pytest.approx(75)]),
-    ]
+    (pytest.approx(3), [pytest.approx(600), pytest.approx(12)]),
+    (pytest.approx(0.75), [pytest.approx(375), pytest.approx(75)]),
+]
 
 
 def test_an_amount_edited_in_a_sub_recipe_reaches_the_cake_unsaved(client, cake):
     sponge = cake['sponge']
+    assert sub_lines(client, cake['layer']['id'], 1.5) == BEFORE
     put(client, f'/api/recipes/{sponge["id"]}', edit_line(sponge, sponge['lines'][0]['id'], quantity_text='240 g'))
     # x1.5: 240 g x 3 = 720 g flour.
     assert sub_lines(client, cake['layer']['id'], 1.5)[0] == (pytest.approx(3), [pytest.approx(720), pytest.approx(12)])
@@ -92,8 +92,10 @@ def test_an_amount_edited_in_a_sub_recipe_reaches_the_cake_unsaved(client, cake)
 
 def test_a_sub_recipes_new_yield_changes_the_share_the_cake_takes(client, cake):
     filling = cake['filling']
+    assert sub_lines(client, cake['layer']['id'], 1.5) == BEFORE
     # The cream now yields 750 g from the same lines: 300 g of it is 0.4, and x1.5 is 0.6 → 300 g cream, 60 g sugar.
     put(client, f'/api/recipes/{filling["id"]}', replace_body(filling, yield_quantity=750))
+    assert get(client, f'/api/recipes/{cake["layer"]["id"]}')['revision'] == cake['layer']['revision']
     assert sub_lines(client, cake['layer']['id'], 1.5)[1] == (
         pytest.approx(0.6),
         [pytest.approx(300), pytest.approx(60)],
@@ -102,7 +104,8 @@ def test_a_sub_recipes_new_yield_changes_the_share_the_cake_takes(client, cake):
 
 def test_search_follows_a_renamed_sub_recipe_and_a_new_alias(client, cake):
     # The cake is found by an ingredient in its sub-recipe, and by its alias.
-    assert search(client, 'zuckerstaub') == [('Invented chantilly', None), ('Invented layer cake', None)]
+    # Both match in the ingredients column; their order is search's ranking, not what this flow checks.
+    assert sorted(search(client, 'zuckerstaub')) == [('Invented chantilly', None), ('Invented layer cake', None)]
     # Rename the cream: the cake is found by its sub-recipe's new title (design doc, Search: "each sub-recipe's
     # title"), the cream first, by its own title; by the old one, neither.
     put(client, f'/api/recipes/{cake["filling"]["id"]}', replace_body(cake['filling'], title='Invented whipped cream'))

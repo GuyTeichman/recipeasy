@@ -9,11 +9,10 @@ from fastapi.testclient import TestClient
 from flows import edit_line, form_line, get, ingredient, post, put, review_body, search, texts
 
 from recipeasy import backup
-from recipeasy.backup import BackupService
 from recipeasy.main import create_app
 
 
-def test_a_restored_library_takes_edits_and_new_imports(client, app, data_dir, tmp_path):
+def test_a_restored_library_takes_edits_and_new_imports(client, data_dir, tmp_path, monkeypatch):
     # Before: crumble (oats 120 g, butter 80 g) with a variant that doubles the oats; one typed import saved.
     oats = ingredient(client, 'Test rolled oats')
     butter = ingredient(client, 'Test salted butter')
@@ -36,8 +35,9 @@ def test_a_restored_library_takes_edits_and_new_imports(client, app, data_dir, t
     )
     backups = tmp_path / 'backups'
     backups.mkdir()
-    # Same drive allowed: a temp dir is on the data's drive.
-    assert BackupService(data_dir, backups, allow_same_device=True).run() is True
+    # `recipeasy-backup`, as the nightly task runs it; same drive allowed, a temp dir being on the data's drive.
+    monkeypatch.setenv('RECIPEASY_BACKUP_ALLOW_SAME_DEVICE', '1')
+    assert backup.backup_main(['--data-dir', str(data_dir), '--backup-dir', str(backups)]) == 0
     snapshot = (backups / 'latest.txt').read_text(encoding='utf-8').strip()
     restored = tmp_path / 'restored'
 
