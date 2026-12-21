@@ -725,9 +725,10 @@ def offer_recipes(draft: dict[str, Any], recipes: list[RecipeName]) -> dict[str,
 
     Names are compared as ingredient matching folds them (case, punctuation, accents, the last word's plural), so
     "2 vanilla sponges" offers Vanilla sponge. Past those exact matches, a little looser (`_loose_forms`): a
-    possessive folded ("German's" as "German" or "Germans") and a leading "the", "a", "recipe" or "batch" left in the
-    name ignored. Exact matches come first, each tier in the order `recipes` gives. Only ever an offer: the cook
-    picks (rule 7). Every line's offers are replaced: a line already linked, or with no name, is offered none.
+    possessive folded ("German's" as "German" or "Germans"), a leading "the", "a", "recipe" or "batch" left in the
+    name ignored, and a trailing "recipe" ("Swiss Buttercream Recipe") too. Exact matches come first, each tier in
+    the order `recipes` gives. Only ever an offer: the cook picks (rule 7). Every line's offers are replaced: a line
+    already linked, or with no name, is offered none.
     """
     exact: dict[str, set[int]] = {}  # each form, to the positions in `recipes` of the titles it is a form of
     loose: dict[str, set[int]] = {}
@@ -758,19 +759,26 @@ def _forms(name: str) -> set[str]:
 
 # Words a name may keep before the recipe's title ("1 the ganache", "a batch of ganache"): ignored when offering.
 _LEADING_WORDS = frozenset({'the', 'a', 'an', 'recipe', 'recipes', 'batch', 'batches', 'of'})
+# Words a page's title, or a line, may end with after the dish ("Swiss Buttercream Recipe"): ignored when offering.
+# Punctuation folds to spaces, so "Ganache (Recipe)" and "Ganache - Recipe" end with the word too.
+_TRAILING_WORDS = frozenset({'recipe', 'recipes'})
 
 
 def _loose_forms(name: str) -> set[str]:
-    """The forms a name is offered by beyond `_forms`: leading filler words dropped, and each word but the last
-    without a final "s", so a possessive and its plain word meet ("german's" folds to "germans", then "german").
+    """The forms a name is offered by beyond `_forms`: leading filler words and a trailing "recipe" dropped, and
+    each word but the last without a final "s", so a possessive and its plain word meet ("german's" folds to
+    "germans", then "german").
 
-    The last word keeps `name_forms`' plural rules. Both sides of a comparison are folded alike.
+    A name that is nothing but those words ("the recipe") has no loose form: it names no dish. The last word keeps
+    `name_forms`' plural rules. Both sides of a comparison are folded alike.
     """
     words = fold(name[: draft_schema.MAX_NAME]).split()
     start = 0
-    while start < len(words) - 1 and words[start] in _LEADING_WORDS:
+    while start < len(words) and words[start] in _LEADING_WORDS:
         start += 1
     words = words[start:]
+    if words and words[-1] in _TRAILING_WORDS:
+        words = words[:-1]
     if not words:
         return set()
     head = [word[:-1] if len(word) > 3 and word.endswith('s') and not word.endswith(('ss', 'us')) else word
