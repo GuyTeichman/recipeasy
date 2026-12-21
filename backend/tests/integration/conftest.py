@@ -3,7 +3,7 @@
 Every test drives `create_app` over a real, migrated SQLite database in `tmp_path` through `TestClient`, builds its
 state through the API the way the web app does (never a repository shortcut), and checks each step's result against
 values worked out by hand in comments. Nothing reaches the network: pages come from the real fetcher over a mock
-transport, and model providers are fakes at the provider interface. Every recipe here is invented.
+transport, and a flow that needs a model uses a fake at the provider interface. Every recipe here is invented.
 """
 
 import socket
@@ -23,6 +23,16 @@ def no_real_network(monkeypatch):
 
     monkeypatch.setattr(socket, 'create_connection', refuse)
     monkeypatch.setattr(socket, 'getaddrinfo', refuse)
+    # Raw sockets too, but for loopback: the event loop under TestClient pairs two local sockets (on Windows by
+    # connecting one to the other on 127.0.0.1).
+    real_connect = socket.socket.connect
+
+    def loopback_only(sock, address):
+        if isinstance(address, tuple) and address[0] in ('127.0.0.1', '::1', 'localhost'):
+            return real_connect(sock, address)
+        raise AssertionError(f'a test tried to use the real network: {address!r}')
+
+    monkeypatch.setattr(socket.socket, 'connect', loopback_only)
 
 
 @pytest.fixture

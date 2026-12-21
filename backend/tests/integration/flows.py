@@ -44,6 +44,72 @@ def serve_page(body: bytes, content_type: str = 'text/html; charset=utf-8'):
     return partial(fetch_page, resolve=lambda host, port: [PUBLIC], transport=httpx.MockTransport(handler))
 
 
+def form_line(draft_line, *, ingredient_id=None, sub_recipe_id=None, quantity_text=None):
+    """One reviewed line as the form sends it (web/src/recipe-form/draft.ts `toRequest`).
+
+    The import's number goes along only while the cook left its amount text as read; once the text is edited, only
+    the text is sent, for the server to read. `ingredient_id` is the cook's pick (the draft's match, or another).
+    """
+    text = draft_line['quantity_text'] if quantity_text is None else quantity_text
+    line = {
+        'group_label': draft_line['group_label'],
+        'quantity_text': text or None,
+        'unit': draft_line['unit'],
+        'item_size': draft_line['item_size'] if ingredient_id else None,
+        'ingredient_id': ingredient_id,
+        'sub_recipe_id': sub_recipe_id,
+        'sub_recipe_variant_id': None,
+        'optional': draft_line['optional'],
+        'prep_note': draft_line['prep_note'],
+    }
+    if draft_line['quantity_text'] and draft_line['quantity'] is not None and text == draft_line['quantity_text']:
+        line['quantity'] = draft_line['quantity']
+    return line
+
+
+def review_body(draft, lines, **changes):
+    """The save body the review form builds from an import's draft (`reviewFromImport`, then `toRequest`).
+
+    Every field the form carries over from the draft, with the cook's `lines` (see `form_line`); steps keep their
+    text, time and temperature, and take no inputs until the cook confirms one.
+    """
+    region = draft['region']
+    body = {
+        'title': (draft['title'] or '').strip(),
+        'description': draft['description'],
+        'yield_quantity': draft['yield_quantity'],
+        'yield_unit': draft['yield_unit'],
+        'yield_label': draft['yield_label'],
+        'work_time_s': draft['work_time_s'],
+        'total_time_s': draft['total_time_s'],
+        'complexity': draft['complexity'],
+        'tin_size': draft['tin_size'],
+        'servings_low': draft['servings_low'],
+        'servings_high': draft['servings_high'],
+        'measured_weight_g': draft.get('measured_weight_g'),
+        'source': draft['source'],
+        'notes': draft['notes'],
+        # A region with no value is the app's to work out; any other is kept as the draft has it.
+        'region': region,
+        'region_inferred': region is None or draft['region_inferred'],
+        'lines': lines,
+        'steps': [
+            {
+                'text': step['text'].strip(),
+                'duration_s': step['duration_s'],
+                'temperature': step['temperature'],
+                'temperature_unit': None if step['temperature'] is None else (step['temperature_unit'] or 'C'),
+                'input_lines': [],
+                'input_steps': [],
+                'portions': [],
+            }
+            for step in draft['steps']
+        ],
+        'tags': [{'name': tag['name'], 'kind': tag['kind']} for tag in draft['tags']],
+    }
+    return body | changes
+
+
 def ingredient(client, name, *, flags=None, **fields):
     """Create a catalogue ingredient as the ingredient form does."""
     body = {'name': name, **fields}

@@ -7,7 +7,7 @@ of either.
 """
 
 import pytest
-from flows import ALL_UNKNOWN, get, ingredient, post, put, search, tags_of
+from flows import ALL_UNKNOWN, form_line, get, ingredient, post, put, review_body, search, tags_of
 
 from recipeasy.domain.derived_tags import FLAG_KEYS, TAG_KEYS
 
@@ -43,20 +43,9 @@ def bars(client):
     assert puffs['new_ingredient_name'] and syrup['new_ingredient_name']
     # The cook creates both by name only (no flags: unknown), then saves the reviewed lines as read.
     created = [ingredient(client, line['new_ingredient_name']) for line in (puffs, syrup)]
-    lines = [
-        {
-            'quantity_text': line['quantity_text'],
-            'quantity': line['quantity'],
-            'unit': line['unit'],
-            'ingredient_id': i['id'],
-        }
-        for line, i in zip((puffs, syrup), created, strict=True)
-    ]
-    recipe = post(
-        client,
-        f'/api/imports/{job["id"]}/save',
-        {'title': job['draft']['title'], 'lines': lines, 'steps': [{'text': 'Press into a tin and chill.'}]},
-    )
+    lines = [form_line(line, ingredient_id=i['id']) for line, i in zip((puffs, syrup), created, strict=True)]
+    recipe = post(client, f'/api/imports/{job["id"]}/save', review_body(job['draft'], lines))
+    assert [line['quantity'] for line in recipe['lines']] == [100, 50]
     return {'recipe': recipe, 'puffs': created[0], 'syrup': created[1]}
 
 

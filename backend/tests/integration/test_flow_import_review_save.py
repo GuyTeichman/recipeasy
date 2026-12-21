@@ -7,7 +7,7 @@ reads it: the stored recipe, its view, its scaled view, and search.
 """
 
 import pytest
-from flows import EGG, FLOUR, get, post, put, serve_page, texts
+from flows import EGG, FLOUR, form_line, get, post, put, review_body, serve_page, texts
 
 # An invented loaf with schema.org data: two lines, one step.
 LOAF_PAGE = (
@@ -22,32 +22,6 @@ def job(app, client):
     """The loaf imported from its URL, in review."""
     app.state.fetch_page = serve_page(LOAF_PAGE)
     return post(client, '/api/imports/url', {'url': 'https://example.com/almond-loaf'})
-
-
-def review_body(draft, lines):
-    """The save body the review form builds from the draft: every field it carries, with the cook's lines."""
-    return {
-        'title': draft['title'],
-        'source': draft['source'],
-        'region': draft['region'],
-        'region_inferred': draft['region_inferred'],
-        'lines': lines,
-        'steps': [{'text': step['text']} for step in draft['steps']],
-    }
-
-
-def form_line(draft_line, *, ingredient_id, quantity_text=None, unit='keep'):
-    """One line as the form sends it: the import's number goes along only while the cook left its text alone."""
-    text = draft_line['quantity_text'] if quantity_text is None else quantity_text
-    line = {
-        'quantity_text': text,
-        'unit': draft_line['unit'] if unit == 'keep' else unit,
-        'item_size': draft_line['item_size'],
-        'ingredient_id': ingredient_id,
-    }
-    if text == draft_line['quantity_text'] and draft_line['quantity'] is not None:
-        line['quantity'] = draft_line['quantity']
-    return line
 
 
 def test_the_draft_reads_the_pages_amounts(job):
@@ -137,26 +111,68 @@ def test_the_imports_old_number_beside_edited_text_is_refused_never_saved(client
     assert still['draft']['lines'][0]['quantity_text'] == '200 g'
 
 
-def test_review_progress_kept_on_the_server_reopens_with_the_cooks_edits(client, job):
-    # The cook's edits put back as the draft (PUT /draft), then the import reopened: what they typed comes back.
+def progress_line(draft_line, *, ingredient_id, quantity_text, checked):
+    """A line of the draft the review's "save progress" puts back (web/src/import-review/review.ts `progressDraft`).
+
+    Its amount and pick are what `toRequest` would send: an edited amount goes without a number. `checked` names
+    the parts the cook confirmed or changed.
+    """
+    sent = form_line(draft_line, ingredient_id=ingredient_id, quantity_text=quantity_text)
+    return draft_line | {
+        'quantity_text': sent['quantity_text'],
+        'quantity': sent.get('quantity'),
+        'ingredient_id': ingredient_id,
+        'checked': checked,
+    }
+
+
+def test_review_progress_kept_on_the_server_reopens_with_the_cooks_edits_and_saves_them(client, job):
+    # The cook retitles the loaf, picks the flour and types 250 g, then saves progress (PUT /draft) and leaves.
     draft = job['draft']
-    edited = draft | {'title': 'Almond loaf, less flour'}
-    edited['lines'] = [draft['lines'][0] | {'quantity_text': '250 g', 'quantity': 250, 'ingredient_id': FLOUR}]
-    edited['lines'] += draft['lines'][1:]
+    flour, eggs = draft['lines']
+    edited = draft | {'title': 'Almond loaf, less flour', 'checked': ['title']}
+    # Changing the amount checks its quantity; picking the flour checks its name and ingredient.
+    edited['lines'] = [
+        progress_line(flour, ingredient_id=FLOUR, quantity_text='250 g', checked=['quantity', 'name', 'ingredient']),
+        eggs,
+    ]
     put(client, f'/api/imports/{job["id"]}/draft', edited)
 
     reopened = get(client, f'/api/imports/{job["id"]}')['draft']
-    assert reopened['title'] == 'Almond loaf, less flour'
+    assert (reopened['title'], reopened['checked']) == ('Almond loaf, less flour', ['title'])
     first = reopened['lines'][0]
-    assert (first['quantity_text'], first['quantity'], first['ingredient_id']) == ('250 g', 250, FLOUR)
-    # Saved from the reopened draft, text unchanged since: the number goes along and agrees.
+    # The typed text, no number beside it (the server reads it at save), the pick and the cook's checks.
+    assert (first['quantity_text'], first['quantity'], first['ingredient_id']) == ('250 g', None, FLOUR)
+    assert first['checked'] == ['quantity', 'name', 'ingredient']
+    assert reopened['lines'][1]['quantity'] == 3  # the untouched eggs keep the import's number
+
+    # Saved from the reopened draft: the flour has no number to send, so only "250 g" goes, read as 250.
     body = review_body(
-        reopened,
-        [form_line(first, ingredient_id=FLOUR), form_line(reopened['lines'][1], ingredient_id=EGG)],
+        reopened, [form_line(first, ingredient_id=FLOUR), form_line(reopened['lines'][1], ingredient_id=EGG)]
     )
+    assert 'quantity' not in body['lines'][0]
     recipe = post(client, f'/api/imports/{job["id"]}/save', body)
     assert recipe['title'] == 'Almond loaf, less flour'
-    assert [line['quantity'] for line in recipe['lines']] == [250, 3]
+    assert [(line['quantity_text'], line['quantity']) for line in recipe['lines']] == [('250 g', 250), ('3', 3)]
+    view = get(client, f'/api/recipes/{recipe["id"]}/view', units='as_entered')
+    assert [line['text'] for line in view['lines']] == ['250 g', '3']
+
+
+def test_a_draft_holding_a_stale_number_beside_edited_text_still_cannot_save_it(client, job):
+    # PUT /draft keeps what it is given, even "250 g" beside the import's 200 (no client writes that today). The
+    # guard is the save: the form would send that pair, and the server refuses it, so 200 is never stored.
+    draft = job['draft']
+    flour, eggs = draft['lines']
+    stale = draft | {'lines': [flour | {'quantity_text': '250 g', 'ingredient_id': FLOUR}, eggs]}
+    put(client, f'/api/imports/{job["id"]}/draft', stale)
+    first = get(client, f'/api/imports/{job["id"]}')['draft']['lines'][0]
+    assert (first['quantity_text'], first['quantity']) == ('250 g', 200)
+
+    body = review_body(draft, [form_line(first, ingredient_id=FLOUR), form_line(eggs, ingredient_id=EGG)])
+    assert body['lines'][0]['quantity'] == 200  # text unchanged since the draft was loaded: the number goes along
+    response = client.post(f'/api/imports/{job["id"]}/save', json=body)
+    assert response.status_code == 422, response.text
+    assert get(client, '/api/recipes') == []
 
 
 def test_typed_text_with_a_range_is_saved_and_scales_as_a_range(client):
@@ -176,7 +192,7 @@ def test_typed_text_with_a_range_is_saved_and_scales_as_a_range(client):
     recipe = post(client, f'/api/imports/{job["id"]}/save', body)
     # Stored as typed and read: the range's end, 3 tbsp.
     assert [(line['quantity_text'], line['quantity']) for line in recipe['lines']] == [
-        (honey['quantity_text'], 3),
+        ('2-3 tbsp', 3),
         ('100 g', 100),
     ]
     # Doubled as entered: 2-3 tbsp x 2 = 4–6 tbsp; 100 g x 2 = 200 g.

@@ -154,15 +154,30 @@ def test_the_variants_search_row_and_derived_tags_follow_the_base(client, cake):
 
     # The base is renamed: the variant's row takes the new title.
     edit_base(client, cake, replace_body(cake['base'], title='Invented spelt cake'))
-    assert search(client, 'spelt cake') == [('Invented spelt cake', None), ('Invented spelt cake', 'Vegan cocoa')]
+    # Both rows match the title; their order is search's ranking, not what this flow checks.
+    assert sorted(search(client, 'spelt cake'), key=lambda hit: hit[1] or '') == [
+        ('Invented spelt cake', None),
+        ('Invented spelt cake', 'Vegan cocoa'),
+    ]
     assert search(client, 'pound') == []
 
     # The base adds an egg: the variant inherits it, so neither is vegan any more.
     egg = flagged(client, 'Test hen egg', 'egg', 'animal_derived')
     body = replace_body(cake['base'])
-    body['lines'].append({**body['lines'][0], 'id': None, 'ingredient_id': egg['id'], 'quantity_text': '2'})
-    body['lines'][-1].pop('quantity')
-    body['lines'][-1]['unit'] = None
+    # A new line as the form sends one: no id, every field fresh, the text alone for the server to read.
+    body['lines'].append(
+        {
+            'group_label': None,
+            'quantity_text': '2',
+            'unit': None,
+            'item_size': None,
+            'ingredient_id': egg['id'],
+            'sub_recipe_id': None,
+            'sub_recipe_variant_id': None,
+            'optional': False,
+            'prep_note': None,
+        }
+    )
     edit_base(client, cake, body)
     variant_view = get(client, f'{variant_path(cake)}/view', units='as_entered')
     assert texts(variant_view)[-1] == ('Test hen egg', '2')
