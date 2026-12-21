@@ -52,7 +52,7 @@ from recipeasy.domain.ingredient_parser import (
 )
 from recipeasy.domain.names import name_key
 from recipeasy.domain.ranges import QuantityTextError, leading_amount, quantity_from_text, range_low_end
-from recipeasy.domain.recipe import MAX_EXTRA_YIELDS, IngredientLine, Step, is_multiple_unit
+from recipeasy.domain.recipe import MAX_EXTRA_YIELDS, IngredientLine, Step, is_multiple_unit, same_measure
 from recipeasy.domain.regions import infer_region
 
 __all__ = [
@@ -780,7 +780,7 @@ class _Draft:
         infer_draft_region(self.draft)
 
 
-def read_yield(texts: list[str]) -> tuple[dict[str, Any], dict[str, str]]:
+def read_yield(texts: list[str], *, split: bool = True) -> tuple[dict[str, Any], dict[str, str]]:
     """The draft's servings and yield fields read from yield texts ("4", "Serves 4-6", "1 loaf"), and their confidence.
 
     A number with a servings word is servings; a number with any other word is the yield; a bare number is servings
@@ -790,12 +790,12 @@ def read_yield(texts: list[str]) -> tuple[dict[str, Any], dict[str, str]]:
     """
     servings = bare = amount = None
     extras: list[dict[str, Any]] = []
-    split = []
+    original, parts = list(texts), []
     for text in texts:
-        main, more = split_yields(text)
-        split.append(main)
+        main, more = split_yields(text) if split else (text, [])
+        parts.append(main)
         extras += more
-    texts = split
+    texts = parts
     further = []
     for text in texts:
         if match := _SERVINGS.fullmatch(text):
@@ -840,7 +840,24 @@ def read_yield(texts: list[str]) -> tuple[dict[str, Any], dict[str, str]]:
         extras += [read for text in further if (read := read_extra_yield(text)) is not None]
     if 'yield_quantity' in fields or 'yield_label' in fields:
         fields['extra_yields'] = _distinct(extras, amount)
+        if not measured_apart(fields.get('yield_unit'), fields['extra_yields']):
+            # Yields in one measure ("1.5 l, or 6 cups") could not be saved: read as one yield, as before.
+            fields['extra_yields'] = []
+            return read_yield(original, split=False) if split else (fields, confidence)
     return fields, confidence
+
+
+def measured_apart(main_unit: str | None, extras: list[dict[str, Any]]) -> bool:
+    """Whether every read extra yield is in a measure of its own, as saving requires (#257)."""
+    taken = [main_unit] if main_unit else []
+    for extra in extras:
+        unit = extra['unit']
+        if unit is None:
+            continue  # a range, its unit for the cook to set
+        if any(same_measure(unit, other) for other in taken):
+            return False
+        taken.append(unit)
+    return True
 
 
 # An "or" between two statements of one batch: "6 cups, or 30 cupcakes", "2 layers or 18 cupcakes".
@@ -890,7 +907,8 @@ def read_extra_yield(text: str, *, low: bool = False) -> dict[str, Any] | None:
     if number.low_unit is not None or range_low_end(written) is not None:
         if not tail.strip()[:1].isalpha():
             return None
-        low_parts = {'quantity': _LOW, 'unit': _LOW, 'note': _LOW}
+        # The yield is low: its amount and unit are the cook's to set. The note is the text as written.
+        low_parts = {'quantity': _LOW, 'unit': _LOW}
         return {'quantity': None, 'unit': None, 'note': text, 'tin': None, 'confidence': low_parts, 'checked': []}
     try:
         quantity = quantity_from_text(written)

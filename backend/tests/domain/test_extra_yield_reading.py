@@ -92,7 +92,7 @@ def test_several_ors_are_several_yields_in_order():
 def test_a_range_is_never_made_a_number_its_text_is_the_note_at_low():
     d = model_draft('Makes 1 batch, or 18 to 24 cupcakes')
     assert d['extra_yields'] == [
-        extra(None, None, note='18 to 24 cupcakes', confidence={'quantity': 'low', 'unit': 'low', 'note': 'low'})
+        extra(None, None, note='18 to 24 cupcakes', confidence={'quantity': 'low', 'unit': 'low'})
     ]
 
 
@@ -113,6 +113,16 @@ def test_an_extra_yield_the_model_was_unsure_of_is_low():
 )
 def test_text_that_does_not_read_as_extra_yields_is_left_as_before(yield_text):
     assert model_draft(yield_text)['extra_yields'] == []
+
+
+def test_yields_in_one_measure_are_read_as_one_yield_as_before():
+    # "1.5 l" and "6 cups" are both volumes: saved, they would be refused, so the text is not split.
+    d = model_draft('Makes 1.5 l, or 6 cups')
+    assert d['extra_yields'] == []
+    assert (d['yield_quantity'], d['yield_unit']) == (1.5, 'l')
+    assert d['notes'] == 'Makes 1.5 l, or 6 cups'  # what the reading left out, kept
+    assert page_yield(['1 l', '4 cups'])['extra_yields'] == []
+    assert page_yield('2 layers, or 3 layers')['extra_yields'] == []
 
 
 def test_a_draft_stored_before_extra_yields_reads_as_having_none():

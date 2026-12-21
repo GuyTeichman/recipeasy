@@ -1115,7 +1115,7 @@ describe('extra yields in the review (#259)', () => {
           unit: null,
           note: '18 to 24 cupcakes',
           tin: null,
-          confidence: { quantity: 'low', unit: 'low', note: 'low' },
+          confidence: { quantity: 'low', unit: 'low' },
           checked: [],
         },
       ],
@@ -1176,7 +1176,7 @@ describe('extra yields in the review (#259)', () => {
         unit: 'cupcakes',
         note: '18 to 24 cupcakes',
         tin: null,
-        confidence: { quantity: 'low', unit: 'low', note: 'low' },
+        confidence: { quantity: 'low', unit: 'low' },
         checked: ['unit'],
       },
     ]);

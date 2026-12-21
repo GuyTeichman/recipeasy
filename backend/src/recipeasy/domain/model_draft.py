@@ -39,7 +39,14 @@ from recipeasy.domain.ingredient_matching import fold, name_forms
 from recipeasy.domain.ingredient_parser import ParseStatus
 from recipeasy.domain.photo_box import PhotoBox, photo_box_problem, read_photo_box
 from recipeasy.domain.ranges import QuantityTextError, leading_amount, quantity_from_text, range_low_end
-from recipeasy.domain.schema_org import MAX_DURATION_S, draft_line, infer_draft_region, read_yield, split_yields
+from recipeasy.domain.schema_org import (
+    MAX_DURATION_S,
+    draft_line,
+    infer_draft_region,
+    measured_apart,
+    read_yield,
+    split_yields,
+)
 
 __all__ = [
     'MAX_REPLY_CHARS',
@@ -586,8 +593,12 @@ def _yield(draft: dict[str, Any], reply: Transcription) -> None:
     written = yield_text
     yield_text, extras = split_yields(written, low=low) if written is not None else (None, [])
     fields, read, trimmed, as_label = _main_yield(yield_text, reply.servings_text)
-    if extras and 'yield_quantity' not in fields and 'yield_label' not in fields:
-        # Servings alone take no extra yield: the whole text is read as it was before.
+    stands = ('yield_quantity' in fields or 'yield_label' in fields) and measured_apart(
+        fields.get('yield_unit'), extras
+    )
+    if extras and not stands:
+        # Servings alone take no extra yield, and yields in one measure ("1.5 l, or 6 cups") could not be saved:
+        # the whole text is read as it was before.
         yield_text, extras = written, []
         fields, read, trimmed, as_label = _main_yield(yield_text, reply.servings_text)
     if from_notes and 'yield_quantity' not in fields:
