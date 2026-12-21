@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import {
   createVariant,
@@ -213,6 +213,12 @@ function VariantEditor({
   const [liveDraft, setLiveDraft] = useState(initial);
   // A photo picked for a variant not yet created: uploaded once it is (#277).
   const [photo, setPhoto] = useState<File | null>(null);
+  // Read when the variant is created, not when Create was pressed: the cook may remove or replace
+  // the photo while the save is on its way, and what the form then shows is what is sent.
+  const photoNow = useRef(photo);
+  useEffect(() => {
+    photoNow.current = photo;
+  }, [photo]);
   const dirty =
     formDirty ||
     name !== (variant?.name ?? '') ||
@@ -331,13 +337,14 @@ function VariantEditor({
     // The variant is created whatever becomes of its photo. A photo that fails is said on the
     // variant's page, which keeps it to send again; it is never shown here as a failed save.
     let photoNotSaved: PhotoNotSaved | undefined;
-    if (!variant && photo !== null) {
+    const picked = photoNow.current;
+    if (!variant && picked !== null) {
       try {
-        await putVariantPhoto(base.id, saved.id, { file: photo });
+        await putVariantPhoto(base.id, saved.id, { file: picked });
       } catch (error) {
         photoNotSaved = {
           variantId: saved.id,
-          file: photo,
+          file: picked,
           reason: photoErrorText('upload', error),
         };
       }

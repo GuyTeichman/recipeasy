@@ -10,16 +10,18 @@ const TOO_LARGE =
  * created), freed when the photo changes or the caller goes; null until made.
  */
 export function useObjectUrl(blob: Blob | null): string | null {
-  const [url, setUrl] = useState<string | null>(null);
+  // Kept with the photo it was made for: a new photo's first render must not show the URL of the
+  // one before, which the effect's cleanup revokes (a broken image the loader would then hide).
+  const [made, setMade] = useState<{ blob: Blob; url: string } | null>(null);
   useEffect(() => {
     if (blob === null) return undefined;
-    const made = URL.createObjectURL(blob);
+    const url = URL.createObjectURL(blob);
     // An object URL is an outside resource made and freed with the photo: the effect is its owner.
     // oxlint-disable-next-line react/set-state-in-effect
-    setUrl(made);
-    return () => URL.revokeObjectURL(made);
+    setMade({ blob, url });
+    return () => URL.revokeObjectURL(url);
   }, [blob]);
-  return blob === null ? null : url;
+  return made !== null && made.blob === blob ? made.url : null;
 }
 
 /** Why a picked photo cannot be kept to upload later, or null: the server would refuse it. */

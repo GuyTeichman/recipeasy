@@ -822,6 +822,18 @@ describe('new variant page', () => {
         ),
       ).toBeInTheDocument();
 
+      // Replaced: the new photo shows, and the old one's URL is freed, never shown again.
+      const other = jpeg('other.jpg');
+      fireEvent.change(screen.getByLabelText('Replace photo'), { target: { files: [other] } });
+      await waitFor(() =>
+        expect(screen.getByRole('img', { name: 'Photo of Shortbread · vegan' })).toHaveAttribute(
+          'src',
+          'blob:picked-2',
+        ),
+      );
+      expect(urls.made).toEqual([file, other]);
+      expect(urls.revoked).toEqual(['blob:picked-1']);
+
       fireEvent.click(screen.getByRole('button', { name: 'Remove photo' }));
 
       expect(
@@ -829,7 +841,7 @@ describe('new variant page', () => {
       ).toBeInTheDocument();
       expect(screen.queryByRole('img', { name: /Photo of/ })).toBeNull();
       expect(screen.getByLabelText('Add a photo')).toBeInTheDocument();
-      expect(urls.revoked).toEqual(['blob:picked-1']);
+      expect(urls.revoked).toEqual(['blob:picked-1', 'blob:picked-2']);
       // Nothing reaches the server before the variant is created.
       expect(calls.filter((c) => c.method !== 'GET')).toEqual([]);
     });
@@ -884,6 +896,39 @@ describe('new variant page', () => {
         'PUT /api/recipes/r1/variants/v-new/photo',
       ]);
       expect((writes[1]!.body as FormData).get('file')).toBe(file);
+    });
+
+    it('uploads the photo the form holds when the variant is created, not the one it held at Create', async () => {
+      objectUrls();
+      let created: (answer: [number, unknown]) => void = () => undefined;
+      const calls = api({
+        'POST /api/recipes/r1/variants': () =>
+          new Promise<[number, unknown]>((resolve) => {
+            created = resolve;
+          }),
+        'GET /api/recipes/r1/variants/v-new/view': () => [200, createdView(null)],
+        'GET /api/recipes/r1/variants/v-new': () => [
+          200,
+          { ...vegan(), id: 'v-new', operations: [] },
+        ],
+      });
+      renderApp('/recipes/r1/variants/new');
+      fireEvent.change(await screen.findByLabelText('Variant name'), {
+        target: { value: 'vegan' },
+      });
+      fireEvent.change(screen.getByLabelText('Add a photo'), { target: { files: [jpeg()] } });
+      await screen.findByRole('img', { name: 'Photo of Shortbread · vegan' });
+
+      fireEvent.click(screen.getByRole('button', { name: 'Create variant' }));
+      // While the variant is being created, the cook takes the photo away again.
+      await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true));
+      fireEvent.click(screen.getByRole('button', { name: 'Remove photo' }));
+      created([201, { ...vegan(), id: 'v-new', operations: [] }]);
+
+      expect(
+        await screen.findByRole('heading', { level: 1, name: 'Shortbread · vegan' }),
+      ).toBeInTheDocument();
+      expect(calls.filter((c) => c.method === 'PUT')).toEqual([]);
     });
 
     it('sends no photo when none was picked', async () => {

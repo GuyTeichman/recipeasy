@@ -53,3 +53,44 @@ def test_a_variant_created_with_a_photo_shows_its_own_photo(page: Page, server):
     assert variant['photo_url'] is not None
     assert server.api.get(variant['photo_url']).status_code == 200
     assert server.api.get(f'/api/recipes/{base["id"]}').json()['photo_url'] != variant['photo_url']
+
+
+def test_a_variant_whose_photo_upload_fails_is_kept_and_its_page_retries_the_photo(page: Page, server):
+    created = server.api.post('/api/recipes', json={'title': 'Invented ginger loaf', 'lines': [], 'steps': []})
+    assert created.status_code == 201, created.text
+    base = created.json()
+
+    # The first upload is refused before it reaches the server; any later one goes through.
+    refused: list[str] = []
+
+    def refuse_once(route):
+        if route.request.method == 'PUT' and not refused:
+            refused.append(route.request.url)
+            route.fulfill(status=500, body='Internal Server Error')
+        else:
+            route.continue_()
+
+    page.route('**/api/recipes/*/variants/*/photo', refuse_once)
+    page.goto(f'{server.url}/recipes/{base["id"]}/variants/new')
+    page.get_by_label('Variant name').fill('Sticky')
+    page.get_by_label('Add a photo').set_input_files(
+        files=[{'name': 'sticky.png', 'mimeType': 'image/png', 'buffer': png((90, 50, 20))}]
+    )
+    page.get_by_role('button', name='Create variant').click()
+
+    # The variant is created, and its page (reached through the browser's own history, which carries the photo) says
+    # the photo was not saved.
+    page.wait_for_url(VARIANT_PAGE)
+    variant_id = page.url.split('?')[0].rsplit('/', 1)[1]
+    assert server.api.get(f'/api/recipes/{base["id"]}/variants/{variant_id}').json()['photo_url'] is None
+    notice = page.get_by_role('alert').filter(has_text='its photo was not saved')
+    expect(notice).to_be_visible()
+    assert len(refused) == 1
+
+    notice.get_by_role('button', name='Try again').click()
+
+    photo = page.get_by_role('img', name='Photo of Invented ginger loaf · Sticky')
+    expect(photo).to_be_visible()
+    expect(photo).to_have_attribute('src', re.compile(rf'/api/recipes/{base["id"]}/variants/{variant_id}/photo'))
+    expect(notice).to_have_count(0)
+    assert server.api.get(f'/api/recipes/{base["id"]}/variants/{variant_id}').json()['photo_url'] is not None
