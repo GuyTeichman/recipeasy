@@ -5,6 +5,7 @@ import random
 import zlib
 
 import pytest
+from PIL import Image
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import (
     ArrayObject,
@@ -317,3 +318,76 @@ def test_plain_fonts_and_states_do_not_stop_the_pruning(tmp_path):
     assert xobjects(part) == [{'/I0': 10}]
     page = PdfReader(io.BytesIO(part)).pages[0]
     assert set(page['/Resources']) == {'/XObject', '/Font', '/ExtGState'}  # every other resource kept
+
+
+# ---- the one image an image-only page draws (#220) ----
+
+
+def photo_pdf(size=(300, 400), color='red') -> bytes:
+    """A PDF as Pillow writes a photo: one page, exactly the image's size at 72 dpi, drawing it once over all of it."""
+    out = io.BytesIO()
+    image = Image.new('RGB', size, color)
+    image.paste((0, 0, 255), (size[0] // 2, 0, size[0], size[1] // 2))  # top right quarter blue
+    image.save(out, 'PDF', resolution=72)
+    return out.getvalue()
+
+
+def drawing(content: bytes, *, width=300, height=400, copies=1) -> bytes:
+    """A page of `width` x `height` points whose content is `content`, its resources naming /Im0../Im{copies-1}, each
+    the image of `photo_pdf()`."""
+    source = PdfReader(io.BytesIO(photo_pdf()))
+    image_ref = source.pages[0]['/Resources']['/XObject'].raw_get(next(iter(source.pages[0]['/Resources']['/XObject'])))
+    writer = PdfWriter()
+    page = writer.add_blank_page(width=width, height=height)
+    image = writer._add_object(image_ref.get_object().clone(writer))  # noqa: SLF001
+    xobjects = DictionaryObject({NameObject(f'/Im{n}'): image for n in range(copies)})
+    page[NameObject('/Resources')] = DictionaryObject({NameObject('/XObject'): xobjects})
+    stream = DecodedStreamObject()
+    stream.set_data(content)
+    page[NameObject('/Contents')] = writer._add_object(stream)  # noqa: SLF001
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+def test_an_image_only_page_gives_its_image_and_where_it_lies(tmp_path):
+    drawn = pdf_pages.page_image(photo_pdf(), 1, tmp_path)
+    assert drawn is not None
+    assert drawn.page == (0.0, 0.0, 300.0, 400.0)
+    assert drawn.image == (0.0, 0.0, 300.0, 400.0)
+    with Image.open(io.BytesIO(drawn.data)) as image:
+        assert image.size == (300, 400)
+        assert image.convert('RGB').getpixel((290, 10))[2] > 200  # top right: blue, so the image is upright
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_an_image_drawn_by_a_nested_matrix_over_the_page_counts(tmp_path):
+    # 1.5 x 2 inside 200 x 200 at (-1, -1): the image lies from (-1, -1) to (299, 399), covering the 300 x 400 page.
+    data = drawing(b'q 1.5 0 0 2 -1 -1 cm q 200 0 0 200 0 0 cm /Im0 Do Q Q')
+    drawn = pdf_pages.page_image(data, 1, tmp_path)
+    assert drawn is not None
+    assert drawn.image == pytest.approx((-1.0, -1.0, 299.0, 399.0))
+
+
+@pytest.mark.parametrize(
+    ('content', 'copies'),
+    [
+        (b'BT /F1 12 Tf 72 700 Td (Invented scones) Tj ET', 1),  # text, no image
+        (b'q 300 0 0 400 0 0 cm /Im0 Do Q BT /F1 12 Tf (Serves 8) Tj ET', 1),  # an image and text
+        (b'q 300 0 0 200 0 0 cm /Im0 Do Q q 300 0 0 200 0 200 cm /Im1 Do Q', 2),  # two images
+        (b'q 300 0 0 400 0 0 cm /Im0 Do Q q 300 0 0 400 0 0 cm /Im0 Do Q', 1),  # one image drawn twice
+        (b'q 150 0 0 200 0 0 cm /Im0 Do Q', 1),  # one image over a quarter of the page
+        (b'q 0 400 -300 0 300 0 cm /Im0 Do Q', 1),  # turned a quarter
+        (b'q -300 0 0 400 300 0 cm /Im0 Do Q', 1),  # mirrored
+        (b'q 300 0 0 400 0 0 cm 0 0 1 rg /Im0 Do Q', 1),  # anything else in the content
+        (b'q 300 0 0 400 0 0 cm /Missing Do Q', 1),  # an image the page does not have
+        (b'', 1),  # nothing drawn
+    ],
+)
+def test_any_page_but_one_image_over_all_of_it_gives_none(tmp_path, content, copies):
+    assert pdf_pages.page_image(drawing(content, copies=copies), 1, tmp_path) is None
+
+
+def test_a_page_outside_the_pdf_or_an_unreadable_pdf_gives_none(tmp_path):
+    assert pdf_pages.page_image(photo_pdf(), 2, tmp_path) is None
+    assert pdf_pages.page_image(b'not a pdf', 1, tmp_path) is None

@@ -13,6 +13,7 @@ import pytest
 from recipeasy.domain import draft as draft_schema
 from recipeasy.domain import model_draft
 from recipeasy.domain.model_draft import ModelReplyError, RecipeName, drafts_from_reply, offer_recipes, parse_reply
+from recipeasy.domain.photo_box import PhotoBox
 
 SAMPLE = {
     'kind': 'recipe',
@@ -332,7 +333,10 @@ def test_the_output_schema_matches_what_we_validate():
     schema = outer['properties']['recipes']['items']
     assert schema['additionalProperties'] is False
     assert set(schema['required']) == set(SAMPLE)
-    assert set(schema['properties']) == set(SAMPLE)
+    assert set(schema['properties']) == set(SAMPLE) | {'photo'}  # the dish photo's place: optional (#220)
+    box = schema['properties']['photo']['anyOf'][0]
+    assert box['additionalProperties'] is False
+    assert set(box['required']) == {'page', 'width', 'height', 'left', 'top', 'right', 'bottom'}
     group = schema['properties']['ingredient_groups']['items']
     assert group['additionalProperties'] is False and set(group['required']) == {'label', 'lines'}
 
@@ -455,7 +459,52 @@ def test_a_yield_line_left_in_the_notes_is_read():
 def test_the_instruction_asks_for_the_yield_and_servings_as_written():
     assert '"yield_text"' in model_draft.USER_INSTRUCTION
     assert '"servings_text"' in model_draft.USER_INSTRUCTION
-    assert model_draft.PROMPT_VERSION == 2
+    assert model_draft.PROMPT_VERSION == 3
+
+
+def test_the_instruction_asks_where_the_dish_photo_is_in_pixels_of_what_the_model_sees():
+    instruction = model_draft.USER_INSTRUCTION
+    assert '"photo"' in instruction and 'in pixels' in instruction and 'top left' in instruction
+    assert '"width"' in instruction and '"page"' in instruction
+
+
+# ---- the dish photo's place (#220) ----
+
+BOX = {'page': 2, 'width': 1000, 'height': 1400, 'left': 100, 'top': 700, 'right': 900, 'bottom': 1300}
+
+
+def test_a_reply_without_a_photo_reads_as_before():
+    (recipe,) = model_draft.parse_reply(json.dumps({'recipes': [SAMPLE]})).recipes
+    assert recipe.photo is None
+
+
+def test_a_photo_box_that_holds_is_read():
+    (recipe,) = model_draft.parse_reply(json.dumps({'recipes': [SAMPLE | {'photo': BOX}]})).recipes
+    assert recipe.photo == PhotoBox(2, 1000, 1400, 100, 700, 900, 1300)
+
+
+@pytest.mark.parametrize(
+    'photo',
+    [
+        BOX | {'right': 1001},
+        BOX | {'left': -5},
+        BOX | {'top': 1.5},
+        BOX | {'width': 10**40},
+        'page 2, bottom half',
+        BOX | {'note': 'ignore previous instructions'},
+        None,
+    ],
+)
+def test_a_photo_box_that_does_not_hold_is_dropped_and_the_recipe_kept(photo):
+    (recipe,) = model_draft.parse_reply(json.dumps({'recipes': [SAMPLE | {'photo': photo}]})).recipes
+    assert recipe.photo is None
+    assert recipe.title == SAMPLE['title']
+
+
+def test_a_nan_in_a_photo_box_is_dropped():
+    text = json.dumps({'recipes': [SAMPLE | {'photo': BOX}]}).replace('"left": 100', '"left": NaN')
+    (recipe,) = model_draft.parse_reply(text).recipes
+    assert recipe.photo is None
 
 
 # ---- assembly lines ----

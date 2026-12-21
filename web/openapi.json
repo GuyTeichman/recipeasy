@@ -5275,6 +5275,207 @@
         }
       }
     },
+    "/api/imports/{job_id}/suggested-photo": {
+      "get": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Get Import Suggested Photo",
+        "description": "Download the photo offered for an import in review; 404 if none. Cached for good only at its URL.",
+        "operationId": "get_import_suggested_photo",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          },
+          {
+            "name": "v",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The version the photo URL carries; only the current one may be cached for good",
+              "title": "V"
+            },
+            "description": "The version the photo URL carries; only the current one may be cached for good"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The photo",
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Dismiss Import Suggested Photo",
+        "description": "Turn down the photo offered, and its note: its file is deleted. 204 if none was offered; 409 once saved.",
+        "operationId": "dismiss_import_suggested_photo",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Name taken, entity in use, a cycle, or a stored row this version cannot read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/imports/{job_id}/suggested-photo/accept": {
+      "post": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Accept Import Suggested Photo",
+        "description": "Use the photo offered as the import's photo, saved with its recipe; the photo it had before is deleted.\n\nOnly ever on the cook's word: nothing applies a suggestion by itself. 404 if none is offered; 409 once saved.",
+        "operationId": "accept_import_suggested_photo",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportJobOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Name taken, entity in use, a cycle, or a stored row this version cannot read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/model-usage": {
       "get": {
         "tags": [
@@ -7719,6 +7920,30 @@
             ],
             "title": "Photo Url",
             "description": "Where to GET the photo the cook added in the review, versioned like a recipe photo; saved with the recipe. Null if none"
+          },
+          "suggested_photo_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggested Photo Url",
+            "description": "Where to GET a photo offered for the recipe (#220): cut from the original where the model saw the dish, or the page's own photo. Never applied: the cook accepts or dismisses it. Null if none"
+          },
+          "suggested_photo_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggested Photo Note",
+            "description": "Why the page's photo could not be offered, in a line; null if nothing to say"
           }
         },
         "type": "object",

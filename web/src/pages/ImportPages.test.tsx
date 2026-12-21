@@ -980,6 +980,77 @@ describe('a photo added in the review (#220)', () => {
   });
 });
 
+describe('a photo the import suggests (#220)', () => {
+  const SUGGESTED = '/api/imports/j1/suggested-photo?v=fedcba9876543210fedcba9876543210';
+  const TAKEN = '/api/imports/j1/photo?v=fedcba9876543210fedcba9876543210';
+
+  it('only offers it: nothing is used until the cook says so', async () => {
+    const calls = fakeApi(reviewRoutes({}, job({ suggested_photo_url: SUGGESTED })));
+    renderApp('/imports/j1');
+
+    expect(await screen.findByText('Use this photo?')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Photo of Test oat bars' })).toHaveAttribute(
+      'src',
+      SUGGESTED,
+    );
+    expect(screen.getByText('No photo yet.')).toBeInTheDocument();
+    expect(calls.some((c) => c.path.includes('suggested-photo'))).toBe(false);
+    expect(calls.some((c) => c.method !== 'GET')).toBe(false);
+  });
+
+  it('uses it when the cook says yes, as the import photo', async () => {
+    const calls = fakeApi(
+      reviewRoutes(
+        { 'POST /api/imports/j1/suggested-photo/accept': () => [200, job({ photo_url: TAKEN })] },
+        job({ suggested_photo_url: SUGGESTED }),
+      ),
+    );
+    renderApp('/imports/j1');
+    fireEvent.change(await screen.findByLabelText('Title'), {
+      target: { value: 'Test oat bars, chewy' },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Use this photo' }));
+
+    await waitFor(() => expect(screen.queryByText('Use this photo?')).toBeNull());
+    expect(screen.getByRole('img', { name: 'Photo of Test oat bars, chewy' })).toHaveAttribute(
+      'src',
+      TAKEN,
+    );
+    expect(screen.getByLabelText('Title')).toHaveValue('Test oat bars, chewy');
+    expect(calls.filter((c) => c.method === 'POST').map((c) => c.path)).toEqual([
+      '/api/imports/j1/suggested-photo/accept',
+    ]);
+  });
+
+  it('turns it down when the cook says no thanks', async () => {
+    const calls = fakeApi(
+      reviewRoutes(
+        { 'DELETE /api/imports/j1/suggested-photo': () => [204, null] },
+        job({ suggested_photo_url: SUGGESTED }),
+      ),
+    );
+    renderApp('/imports/j1');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'No thanks' }));
+
+    await waitFor(() => expect(screen.queryByText('Use this photo?')).toBeNull());
+    expect(screen.getByText('No photo yet.')).toBeInTheDocument();
+    expect(
+      calls.some((c) => c.method === 'DELETE' && c.path === '/api/imports/j1/suggested-photo'),
+    ).toBe(true);
+  });
+
+  it("quietly says why a page's photo could not be offered", async () => {
+    const note = "The page's own photo could not be offered: the address is not public.";
+    fakeApi(reviewRoutes({}, job({ suggested_photo_note: note })));
+    renderApp('/imports/j1');
+    expect(await screen.findByText(note)).toBeInTheDocument();
+    expect(screen.queryByText('Use this photo?')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
 describe('saving progress on the import review (#220)', () => {
   it('stores the edits and the checked marks, stays in review, and no longer asks before leaving', async () => {
     const calls = fakeApi(

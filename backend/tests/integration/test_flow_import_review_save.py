@@ -6,8 +6,10 @@ edits the text, only the text is sent, for the server to read. The saved recipe 
 reads it: the stored recipe, its view, its scaled view, and search.
 """
 
+import io
+
 import pytest
-from flows import EGG, FLOUR, form_line, get, post, put, review_body, serve_page, shown_amount, texts
+from flows import EGG, FLOUR, form_line, get, post, put, review_body, serve_image, serve_page, shown_amount, texts
 from images import encode
 from PIL import Image
 
@@ -172,6 +174,34 @@ def test_review_progress_kept_on_the_server_reopens_with_the_cooks_edits_and_sav
     assert client.get(recipe['photo_url']).status_code == 200
     assert [p.stem for p in (data_dir / 'photos').iterdir()] == [version]
     assert get(client, f'/api/imports/{job["id"]}')['photo_url'] is None
+
+
+def test_the_pages_own_photo_is_offered_and_once_accepted_saved_with_the_recipe(app, client, data_dir):
+    # The page names its photo (schema.org "image"); capture fetches it through the same fetcher's rules (#220).
+    page = LOAF_PAGE.replace(b'"name":', b'"image":"https://cdn.example.com/loaf.jpg","name":')
+    app.state.fetch_page = serve_page(page)
+    app.state.fetch_image = serve_image(encode(Image.new('RGB', (90, 60), (200, 150, 90)), 'JPEG'))
+    job = post(client, '/api/imports/url', {'url': 'https://example.com/almond-loaf'})
+    # Offered, never applied: the import has no photo until the cook says so.
+    assert job['draft']['image_url'] == 'https://cdn.example.com/loaf.jpg'
+    assert job['photo_url'] is None and job['suggested_photo_note'] is None
+    offered = job['suggested_photo_url']
+    assert client.get(offered).status_code == 200
+    version = offered.rsplit('v=', 1)[1]
+
+    # "Use this photo": it becomes the import's photo, the same file.
+    accepted = post(client, f'/api/imports/{job["id"]}/suggested-photo/accept', None, status=200)
+    assert accepted['photo_url'] == f'/api/imports/{job["id"]}/photo?v={version}'
+    assert accepted['suggested_photo_url'] is None
+
+    flour, eggs = job['draft']['lines']
+    body = review_body(job['draft'], [form_line(flour, ingredient_id=FLOUR), form_line(eggs, ingredient_id=EGG)])
+    recipe = post(client, f'/api/imports/{job["id"]}/save', body)
+    assert recipe['photo_url'] == f'/api/recipes/{recipe["id"]}/photo?v={version}'
+    assert get(client, f'/api/recipes/{recipe["id"]}/view')['photo_url'] == recipe['photo_url']
+    with Image.open(io.BytesIO(client.get(recipe['photo_url']).content)) as saved:
+        assert saved.size == (90, 60)
+    assert [p.stem for p in (data_dir / 'photos').iterdir()] == [version]
 
 
 def test_a_draft_holding_a_stale_number_beside_edited_text_still_cannot_save_it(client, job):

@@ -113,6 +113,28 @@ the original's size and pages. Nothing is sent to work it out, and a PDF isn't o
 - A recipe found in another import's original says so, with a link to that import: read that one again.
 - If the reading fails, the reason is shown, such as the monthly cap reached, and the form is left as it was.
 
+### A photo of the dish (#220)
+
+Besides the recipe, the model is asked one more thing, in the same request: if the document shows a photograph of
+the finished dish, where it is. It gives the page (for a PDF), the size in pixels of the page or image as it saw it,
+and the photograph's left, top, right and bottom edges in those pixels, from the top left. The field is optional:
+a reply without it reads as before. Nothing else is sent for it, and no extra request is made.
+
+The answer is untrusted, like everything in the reply. A box is used only if it has exactly those fields, all
+whole numbers, inside the size given, and not a sliver (each side at least 5% of the frame); otherwise it is
+dropped and the recipe is kept. Recipeasy then cuts the photo itself, from the original it stored:
+
+- **a photo:** the box, as fractions of the image the model saw, cut from the stored photo;
+- **a PDF:** only from a page whose content draws exactly one image over the whole page, and nothing else (a scan,
+  or a photo saved as a PDF). That image is read out of the file in the same isolated, time-limited worker that
+  splits long PDFs; the PDF is never rendered. A page with text, two images, a drawing, or a turned page gives no
+  photo.
+
+The cut goes through the recipe photo pipeline (size and pixel limits, metadata stripped, re-encoded) and is only
+offered on the review page: "Use this photo?". It is never applied on its own. **Use this photo** makes it the
+import's photo, saved with the recipe; **No thanks** deletes it. Saving the recipe without taking it, discarding the
+import, or reading it again deletes it too. This is why the instruction's version went from 2 to 3.
+
 **Settings** has a *Reading imports with a model* line: which model reads imports and, for Claude, this month's
 spend against the cap. Both come from `GET /api/model-usage` and `GET /api/imports/{id}/extract/estimate`.
 
