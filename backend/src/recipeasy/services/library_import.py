@@ -501,7 +501,10 @@ def _variant(
             body = op.line
             unit = yield_units.get(body.sub_recipe_id) if body.sub_recipe_id is not None else None
             try:
-                body = prepare_line_body(body, sub_recipe_yield_unit=unit, loc=('operations', index, 'line'))
+                # An export imports as it was written: a body without a quantity is read as it always was.
+                body = prepare_line_body(
+                    body, sub_recipe_yield_unit=unit, loc=('operations', index, 'line'), check_unit=False
+                )
             except InvalidFieldError as error:
                 raise _with_prefix(loc, error) from None
             op = op.model_copy(update={'line': body})

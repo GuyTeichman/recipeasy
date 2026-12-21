@@ -814,6 +814,8 @@ export interface DraftLine {
       'high' | 'medium' | 'low'
     >
   >;
+  /** Whether `quantity` is the text's lone bracketed amount in `unit`, not its leading number ('1/2 tsp (3g)' kept as 3 g): a form can show the precise measure in its place. Worked out when the draft is served, never stored; ignored when sent */
+  amount_in_brackets?: boolean;
   /** Parts the cook confirmed in the review (#220): no longer unsure; `confidence` is kept as read */
   checked?: DraftLineCheckedItem[];
 }
@@ -1429,7 +1431,7 @@ export interface LineIn {
   group_label?: string | null;
   /** As typed ("2-3", "a pinch"). A number or range in it must agree with `quantity` (a range ends at it), or a bracketed amount in `unit` must ("1 stick (113 g)" saved as 113 g) */
   quantity_text?: string | null;
-  /** For a range, the high end; null for 'to taste', or 'as needed' on a sub-recipe line. Leave it out to have it read from `quantity_text` (a number, a range's high end, or a lone bracketed amount in `unit`; null when the text has none) */
+  /** For a range, the high end; null for 'to taste', or 'as needed' on a sub-recipe line. Leave it out to have it read from `quantity_text` (a number, a range's high end, or a lone bracketed amount in `unit`; null when the text has none; refused when the text names another unit than `unit`, as '1/2 cup' on a line in g) */
   quantity?: number | null;
   /** A unit name or alias, or free text; null is a bare count. On a sub-recipe line a multiple: 'x', '×', 'times', 'recipe(s)', 'batch(es)' or null, all stored as 'x' */
   unit?: string | null;
@@ -1485,7 +1487,7 @@ export interface LineOut {
 export interface LineReplace {
   group_label: string | null;
   quantity_text: string | null;
-  /** For a range, the high end; null for 'to taste', or 'as needed' on a sub-recipe line. Leave it out to have it read from `quantity_text` (a number, a range's high end, or a lone bracketed amount in `unit`; null when the text has none) */
+  /** For a range, the high end; null for 'to taste', or 'as needed' on a sub-recipe line. Leave it out to have it read from `quantity_text` (a number, a range's high end, or a lone bracketed amount in `unit`; null when the text has none; refused when the text names another unit than `unit`, as '1/2 cup' on a line in g) */
   quantity?: number | null;
   unit: string | null;
   item_size: ItemSize | null;
@@ -1839,6 +1841,8 @@ export interface QuantityReadingOut {
   quantity: number | null;
   /** Why the text would be refused (422 on quantity_text); null if it would not */
   problem: string | null;
+  /** When the text is refused for naming another unit than the line's ('200 g' with no unit): that unit, by its canonical name, for a form to offer as the line's; null otherwise */
+  text_unit?: string | null;
 }
 
 /**
@@ -3057,6 +3061,8 @@ export type ReadQuantityTextParams = {
   text: string;
   /** For a sub-recipe line, which must be one number */
   sub_recipe?: boolean;
+  /** The line's unit, as a line sends it */
+  unit?: string | null;
 };
 
 export type GetScaledRecipeParams = {

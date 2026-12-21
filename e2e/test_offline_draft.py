@@ -12,9 +12,8 @@ from playwright.sync_api import Page, expect
 
 def test_a_recipe_typed_offline_is_kept_on_the_device_and_uploaded_when_back(page: Page, server):
     assert server.api.post('/api/ingredients', json={'name': 'Test rye flour'}).status_code == 201
-    page.goto(server.url)
-    # Loaded once online, so the catalogue the form offers is on the device.
-    expect(page.get_by_role('link', name='New recipe')).to_be_visible()
+    # The catalogue loaded online, so the form's ingredient picker has it in memory once the browser is offline (the
+    # app's queries stay fresh for 30 s; this test takes a few).
     page.goto(f'{server.url}/ingredients')
     expect(page.get_by_text('Test rye flour')).to_be_visible()
     page.get_by_role('link', name='Recipes', exact=True).click()

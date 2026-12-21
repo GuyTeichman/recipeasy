@@ -59,7 +59,10 @@ jobs:
   # web app, driven by Chromium through Playwright (pinned in e2e/pyproject.toml, as in tools/capture_ui.py).
   e2e:
     name: e2e
-    runs-on: ubuntu-latest
+    # Not ubuntu-latest: Playwright 1.58 has no Chromium build for Ubuntu 26.04. Move with the Playwright pin.
+    runs-on: ubuntu-24.04
+    # A hung server or browser fails here rather than after GitHub's six hours.
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
         with:
@@ -75,14 +78,22 @@ jobs:
           npm ci
           npm run build
       - uses: astral-sh/setup-uv@v7
+      # The backend's lock with its `e2e` group (Playwright); the `test` job never installs it.
       - name: Install the suite and Chromium
-        working-directory: e2e
+        working-directory: backend
         run: |
-          uv sync --locked
-          uv run playwright install --with-deps chromium
+          uv sync --locked --group e2e
+          uv run --group e2e playwright install --with-deps chromium
       - name: Run the browser tests
-        working-directory: e2e
-        run: uv run pytest -q
+        run: uv run --project backend --locked --group e2e pytest -q e2e
+      # A failed test's Playwright trace (screens, DOM, network), all invented data.
+      - name: Keep the traces of failed tests
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-traces
+          path: e2e/test-results/
+          if-no-files-found: ignore
 
   web:
     name: web

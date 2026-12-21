@@ -170,6 +170,54 @@ describe('reviewFromImport', () => {
     expect(unparsed?.known).toBeUndefined();
   });
 
+  it('shows the precise measure as the amount when it is the bracketed one', () => {
+    const { draft, review } = reviewFromImport(
+      {
+        lines: [
+          // The parser keeps the bracketed 3 g; read alone, the text is the leading ½.
+          {
+            text: 'Salt 1/2 tsp (3g)',
+            quantity_text: '1/2 tsp (3g)',
+            quantity: 3,
+            unit: 'g',
+            amount_in_brackets: true,
+          },
+          // The text gives the quantity itself: kept as written.
+          {
+            text: '6 fl oz milk',
+            quantity_text: '6 fl oz',
+            quantity: 6,
+            unit: 'us_fl_oz',
+            amount_in_brackets: false,
+          },
+          // No number in the text: kept as written.
+          { text: 'a pinch of salt', quantity_text: 'a pinch', unit: null },
+          { text: 'Oil 2 to about 3 tbsp', quantity_text: '2 to about 3', unit: 'us_tbsp' },
+        ],
+      },
+      NAMES,
+    );
+    const [salt, milk, pinch, oil] = draft.lines;
+    expect(salt).toMatchObject({
+      quantityText: '3',
+      known: { quantityText: '3', quantity: 3 },
+      unit: 'g',
+    });
+    expect(review.lines[salt!.key]?.originalAmount).toBe('1/2 tsp (3g)');
+    expect(milk).toMatchObject({
+      quantityText: '6 fl oz',
+      known: { quantityText: '6 fl oz', quantity: 6 },
+    });
+    expect(review.lines[milk!.key]?.originalAmount).toBeNull();
+    expect(pinch).toMatchObject({ quantityText: 'a pinch' });
+    expect(pinch?.known).toBeUndefined();
+    expect(oil).toMatchObject({ quantityText: '2 to about 3' });
+    expect(review.lines[oil!.key]?.originalAmount).toBeNull();
+    // Saved unchanged, the line sends the stored 3 with the text that says so.
+    const body = toRequest(draft);
+    expect(body.lines[0]).toMatchObject({ quantity_text: '3', quantity: 3, unit: 'g' });
+  });
+
   it('marks every field below high on its form path, the lower of two on one input', () => {
     const { draft, review } = reviewFromImport(scones(), NAMES);
     const [flour, butter, pate, dragonfruit, unparsed] = draft.lines.map((l) => l.key);
@@ -222,6 +270,7 @@ describe('reviewFromImport', () => {
         { id: 'i-pate2', name: 'Pâté', score: 1 },
       ],
       newIngredientName: null,
+      originalAmount: null,
       recipeOffers: [],
     });
     expect(dragonfruit?.candidates).toEqual([{ id: 'i-sugar', name: 'Caster sugar', score: 0.41 }]);

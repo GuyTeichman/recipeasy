@@ -50,7 +50,8 @@ def form_line(draft_line, *, ingredient_id=None, sub_recipe_id=None, quantity_te
     The import's number goes along only while the cook left its amount text as read; once the text is edited, only
     the text is sent, for the server to read. `ingredient_id` is the cook's pick (the draft's match, or another).
     """
-    text = draft_line['quantity_text'] if quantity_text is None else quantity_text
+    shown = shown_amount(draft_line)
+    text = shown if quantity_text is None else quantity_text
     line = {
         'group_label': draft_line['group_label'],
         'quantity_text': text or None,
@@ -62,9 +63,21 @@ def form_line(draft_line, *, ingredient_id=None, sub_recipe_id=None, quantity_te
         'optional': draft_line['optional'],
         'prep_note': draft_line['prep_note'],
     }
-    if draft_line['quantity_text'] and draft_line['quantity'] is not None and text == draft_line['quantity_text']:
+    if shown and draft_line['quantity'] is not None and text == shown:
         line['quantity'] = draft_line['quantity']
     return line
+
+
+def shown_amount(draft_line):
+    """The amount the review shows for a draft line (`reviewFromImport`): its text, or the precise measure.
+
+    When the quantity is the text's bracketed amount in the line's unit ("1/2 tsp (3g)" kept as 3 g), the form shows
+    that number, written in full as JavaScript's String() writes it ("3", "113.4").
+    """
+    quantity = draft_line['quantity']
+    if draft_line.get('amount_in_brackets') and quantity is not None:
+        return str(int(quantity)) if float(quantity).is_integer() else repr(float(quantity))
+    return draft_line['quantity_text']
 
 
 def review_body(draft, lines, **changes):

@@ -120,7 +120,7 @@ def test_an_export_imported_into_a_fresh_library_reads_and_scales_as_before(page
     page.goto(f'{fresh.url}/settings')
     page.once('dialog', lambda dialog: dialog.accept())
     page.locator('input[type=file][accept*="zip"]').set_input_files(exported)
-    # Three recipes; the three of the seed's ingredients are counted with the catalogue, so only the start is checked.
+    # Three recipes and no variants (the ingredient count includes the seeded catalogue, so it is not checked).
     expect(page.get_by_role('status').filter(has_text='Imported')).to_contain_text('Imported 3 recipes, 0 variants')
 
     page.goto(f'{fresh.url}/recipes/{cake["layer"]["id"]}')

@@ -435,3 +435,25 @@ def test_a_revision_past_2_to_the_53_is_refused():
     assert RecipeDoc(**fields, **stamps, revision=2**53).revision == 2**53
     with pytest.raises(ValueError):
         RecipeDoc(**fields, **stamps, revision=2**53 + 1)
+
+
+# ---- an older export reads as it always did (the unit check on amount text is for new saves only) ----
+
+
+def test_a_patch_line_without_a_quantity_imports_as_it_always_did(client, data_dir, export):
+    # A hand-made or older export's variant adds "1/2 cup" of butter in g with no quantity. A new save refuses
+    # that text (cup is not g); an export still imports, its quantity read from the text as it always was: 0.5.
+    line = {'id': str(uuid.uuid4()), 'ingredient_id': BUTTER, 'quantity_text': '1/2 cup', 'unit': 'g'}
+
+    def add_line(doc):
+        hazelnut = next(v for v in doc['variants'] if v['name'] == 'Hazelnut')
+        hazelnut['operations'].append({'op': 'add_line', 'after_line_id': None, 'line': line})
+
+    response = post(client, with_document(export, add_line))
+    assert response.status_code == 201, response.text
+    conn = sqlite3.connect(data_dir / db.DATABASE_FILENAME)
+    try:
+        [operations] = conn.execute("SELECT operations FROM variant WHERE name = 'Hazelnut'").fetchone()
+    finally:
+        conn.close()
+    assert [op['line'] for op in json.loads(operations) if op['op'] == 'add_line'] == [line | {'quantity': 0.5}]

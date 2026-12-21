@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 WEB_DIST = ROOT / 'web' / 'dist'
 SERVE = Path(__file__).parent / 'serve_app.py'
 START_TIMEOUT_S = 30
+RESULTS = Path(__file__).parent / 'test-results'
 
 
 @dataclass
@@ -34,6 +35,7 @@ class Server:
 
 
 def free_port() -> int:
+    # Freed before the server binds it: fine while the tests run one at a time, as they do.
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', 0))
         return sock.getsockname()[1]
@@ -57,21 +59,28 @@ def start_server(data_dir: Path) -> tuple[subprocess.Popen, Server]:
         [sys.executable, str(SERVE), '--data-dir', str(data_dir), '--port', str(port)], env=env, cwd=ROOT
     )
     url = f'http://127.0.0.1:{port}'
-    api = httpx.Client(base_url=url, timeout=10)
+    server = Server(url, httpx.Client(base_url=url, timeout=10), data_dir)
+    try:
+        wait_until_up(process, server)
+    except BaseException:
+        stop_server(process, server)
+        raise
+    return process, server
+
+
+def wait_until_up(process: subprocess.Popen, server: Server) -> None:
     deadline = time.monotonic() + START_TIMEOUT_S
     while True:
         if process.poll() is not None:
             raise RuntimeError(f'the server exited with code {process.returncode} before it answered')
         try:
-            if api.get('/api/health').status_code == 200:
-                break
+            if server.api.get('/api/health').status_code == 200:
+                return
         except httpx.TransportError:
             pass
         if time.monotonic() > deadline:
-            process.kill()
-            raise RuntimeError(f'the server did not answer on {url} within {START_TIMEOUT_S} s')
+            raise RuntimeError(f'the server did not answer on {server.url} within {START_TIMEOUT_S} s')
         time.sleep(0.1)
-    return process, Server(url, api, data_dir)
 
 
 def stop_server(process: subprocess.Popen, server: Server) -> None:
@@ -118,11 +127,30 @@ def browser() -> Iterator[Browser]:
         browser.close()
 
 
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(item, call):
+    """Keep each phase's report on the test, so the `page` fixture knows whether the test failed."""
+    report = yield
+    setattr(item, f'report_{report.when}', report)
+    return report
+
+
 @pytest.fixture
-def page(browser) -> Iterator[Page]:
-    """A fresh browser context (no cookies, storage or service worker from another test), phone-sized."""
+def page(browser, request) -> Iterator[Page]:
+    """A fresh browser context (no cookies, storage or service worker from another test), phone-sized.
+
+    Traced: a failed test leaves its Playwright trace (screens, DOM, network) in e2e/test-results/, for CI to keep.
+    Only invented data is ever on these pages.
+    """
     context = browser.new_context(viewport={'width': 390, 'height': 844}, accept_downloads=True)
     context.set_default_timeout(10_000)
+    context.tracing.start(screenshots=True, snapshots=True)
     page = context.new_page()
     yield page
+    report = getattr(request.node, 'report_call', None)
+    if report is not None and report.failed:
+        RESULTS.mkdir(exist_ok=True)
+        context.tracing.stop(path=RESULTS / f'{request.node.name}.zip')
+    else:
+        context.tracing.stop()
     context.close()
