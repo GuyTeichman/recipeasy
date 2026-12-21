@@ -457,6 +457,9 @@ function ImportReview({
               const lineHints = hints.filter((hint) => hint.keys.includes(line.key));
               return (
                 <>
+                  {imported?.originalAmount && (
+                    <p className="field-hint">From the original: {imported.originalAmount}</p>
+                  )}
                   {lineHints.map((hint) => (
                     <QuantityHintNote
                       key={hint.keys.join(' ')}

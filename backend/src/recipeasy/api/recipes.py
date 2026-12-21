@@ -19,7 +19,6 @@ from recipeasy.domain.display import whole_servings
 from recipeasy.domain.errors import InvalidFieldError, NotFoundError
 from recipeasy.domain.names import name_key
 from recipeasy.domain.portions import portion_text, read_portion
-from recipeasy.domain.ranges import QuantityTextError, quantity_from_text
 from recipeasy.domain.recipe import IngredientLine, Portion, Recipe, Step, StepPhoto, quantity_given_by_text
 from recipeasy.domain.regions import infer_region
 from recipeasy.domain.scaling import (
@@ -113,7 +112,7 @@ class TagOut(TagIn):
 QUANTITY_DESCRIPTION = (
     "For a range, the high end; null for 'to taste', or 'as needed' on a sub-recipe line. Leave it out to have it "
     "read from `quantity_text` (a number, a range's high end, or a lone bracketed amount in `unit`; null when the "
-    'text has none)'
+    "text has none; refused when the text names another unit than `unit`, as '1/2 cup' on a line in g)"
 )
 
 
@@ -667,12 +666,16 @@ class QuantityReadingOut(BaseModel):
 def read_quantity_text(
     text: Annotated[str, Query(max_length=MAX_QUANTITY_TEXT, description='Quantity text as typed')],
     sub_recipe: Annotated[bool, Query(description='For a sub-recipe line, which must be one number')] = False,
+    unit: Annotated[
+        str | None, Query(max_length=MAX_QUANTITY_TEXT, description="The line's unit, as a line sends it")
+    ] = None,
 ) -> QuantityReadingOut:
     """Read typed quantity text as saving a line without `quantity` would, so a form can say what it will store."""
     try:
-        return QuantityReadingOut(quantity=quantity_from_text(text, allow_range=not sub_recipe), problem=None)
-    except QuantityTextError as error:
-        return QuantityReadingOut(quantity=None, problem=str(error))
+        quantity = quantity_given_by_text(text, unit, sub_recipe=sub_recipe, loc=())
+    except InvalidFieldError as error:
+        return QuantityReadingOut(quantity=None, problem=error.message)
+    return QuantityReadingOut(quantity=quantity, problem=None)
 
 
 class ScalingFlagOut(BaseModel):

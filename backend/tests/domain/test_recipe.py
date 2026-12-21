@@ -17,6 +17,7 @@ from recipeasy.domain.recipe import (
     is_multiple_unit,
     normalise_line,
     normalise_multiple,
+    quantity_given_by_text,
     validate_recipe,
 )
 
@@ -213,3 +214,38 @@ def test_bad_servings_or_measured_weight_are_refused_naming_the_field(fields, fi
     with pytest.raises(InvalidFieldError) as error:
         validate_recipe(Recipe(id='r1', title='Fig loaf', **fields))
     assert error.value.loc == (field,)
+
+
+# ---- the quantity a line saved with text alone stores (#17), unit-aware ----
+
+
+@pytest.mark.parametrize(
+    ('text', 'unit', 'quantity'),
+    [
+        ('1/2 tsp (3g)', 'g', 3),  # the lone bracketed 3 g is in the line's unit: 3 g, not half a gram
+        ('1/2 tsp (3g)', 'us_tsp', 0.5),  # in teaspoons the leading 1/2 is the amount
+        ('1/2c (100g)', 'g', 100),
+        ('6 fl oz', 'us_fl_oz', 6),
+        ('2', 'g', 2),
+        ('1 1/2 cups', 'us_cup', 1.5),  # 1 + 1/2
+        ('2-3', 'g', 3),  # a range stores its high end, as before
+        ('2-3 cups', 'us_cup', 3),
+        ('a pinch', 'g', None),
+    ],
+)
+def test_quantity_given_by_text_reads_the_number_in_the_line_unit(text, unit, quantity):
+    assert quantity_given_by_text(text, unit, sub_recipe=False, loc=('lines', 0)) == quantity
+
+
+@pytest.mark.parametrize('text', ['1/2 cup', '1/2 tsp', '1/2 tsp (about 3g)', '1-2 cups'])
+def test_quantity_given_by_text_refuses_text_in_another_unit(text):
+    # Read alone each is 0.5 or 2 of something else; stored in g it would be a number no one wrote.
+    with pytest.raises(InvalidFieldError) as error:
+        quantity_given_by_text(text, 'g', sub_recipe=False, loc=('lines', 0))
+    assert error.value.loc == ('lines', 0, 'quantity_text')
+    assert "but the line's unit is g" in str(error.value)
+
+
+def test_quantity_given_by_text_can_leave_the_unit_unchecked():
+    # An export or stored patch read back is read exactly as before: its number, whatever unit the text names.
+    assert quantity_given_by_text('1/2 cup', 'g', sub_recipe=False, loc=(), check_unit=False) == 0.5

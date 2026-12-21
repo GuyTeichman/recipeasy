@@ -43,6 +43,11 @@ export interface ImportedLine {
   candidates: Candidate[];
   /** The name proposed for a new ingredient; never created without the cook. */
   newIngredientName: string | null;
+  /**
+   * The amount as the original writes it, when the form shows the precise measure in its place
+   * ("1/2 tsp (3g)" shown as 3 g); null when the amount is shown as written.
+   */
+  originalAmount: string | null;
 }
 
 /**
@@ -224,6 +229,18 @@ function importLine(
     if (item === null) mark(review.marks, `${path}.item`, 'low');
   }
 
+  // Text that alone reads another number than the import's ("1/2 tsp (3g)" is ½, the import kept
+  // the 3 g in brackets): the precise measure becomes the amount, the text a note beside it.
+  const precise =
+    line.quantity_text &&
+    line.quantity !== null &&
+    line.quantity !== undefined &&
+    line.quantity_text_reads !== null &&
+    line.quantity_text_reads !== undefined &&
+    !sameNumber(line.quantity_text_reads, line.quantity)
+      ? line.quantity
+      : null;
+
   review.lines[key] = {
     text: line.text,
     unparsed,
@@ -237,9 +254,11 @@ function importLine(
         : [{ id: candidate.ingredient_id, name, score: candidate.score }];
     }),
     newIngredientName: line.new_ingredient_name ?? null,
+    originalAmount: precise === null ? null : text(line.quantity_text),
   };
 
-  const quantityText = text(line.quantity_text);
+  // Written in full, so the text reads back as exactly the number it is sent with.
+  const quantityText = precise === null ? text(line.quantity_text) : String(precise);
   return {
     key,
     groupLabel: text(line.group_label),
@@ -256,6 +275,10 @@ function importLine(
     prepNote: text(line.prep_note),
   };
 }
+
+// Equal within the server's tolerance for typed text against a quantity (domain/ranges.py).
+const sameNumber = (a: number, b: number) =>
+  Math.abs(a - b) <= 1e-6 * Math.max(Math.abs(a), Math.abs(b));
 
 /**
  * A step's inputs and portions once `lineKey` is confirmed as one of its inputs, as ticking the line

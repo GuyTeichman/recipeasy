@@ -479,17 +479,26 @@ def line_from_body(body: LineBody, line_id: str, *, sub_recipe_variant_id: str |
     )
 
 
-def prepare_line_body(body: LineBody, *, sub_recipe_yield_unit: str | None, loc: tuple[str | int, ...]) -> LineBody:
+def prepare_line_body(
+    body: LineBody, *, sub_recipe_yield_unit: str | None, loc: tuple[str | int, ...], check_unit: bool = True
+) -> LineBody:
     """Check a line body against the per-line rules, and normalise it as a recipe line is on save.
 
-    A quantity left out is read from the typed text; a sub-recipe multiple's unit is stored as 'x'
-    (`sub_recipe_yield_unit` is the sub-recipe's, which decides whether "1 batch" is a multiple).
-    Raises InvalidFieldError at `loc` + the field. Checks needing the database are the repository's.
+    A quantity left out is read from the typed text (`check_unit`: see `quantity_given_by_text`); a
+    sub-recipe multiple's unit is stored as 'x' (`sub_recipe_yield_unit` is the sub-recipe's, which
+    decides whether "1 batch" is a multiple). Raises InvalidFieldError at `loc` + the field. Checks
+    needing the database are the repository's.
     """
     quantity = (
         body.quantity
         if 'quantity' in body.model_fields_set
-        else quantity_given_by_text(body.quantity_text, body.unit, sub_recipe=body.sub_recipe_id is not None, loc=loc)
+        else quantity_given_by_text(
+            body.quantity_text,
+            body.unit,
+            sub_recipe=body.sub_recipe_id is not None,
+            loc=loc,
+            check_unit=check_unit,
+        )
     )
     line = replace(line_from_body(body, ''), quantity=quantity, sub_recipe_yield_unit=sub_recipe_yield_unit)
     line = normalise_multiple(line)

@@ -1126,6 +1126,25 @@
               "title": "Sub Recipe"
             },
             "description": "For a sub-recipe line, which must be one number"
+          },
+          {
+            "name": "unit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The line's unit, as a line sends it",
+              "title": "Unit"
+            },
+            "description": "The line's unit, as a line sends it"
           }
         ],
         "responses": {
@@ -6569,6 +6588,18 @@
             "type": "object",
             "title": "Confidence",
             "description": "A part with no entry is high"
+          },
+          "quantity_text_reads": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity Text Reads",
+            "description": "What `quantity_text` reads as on its own, with no unit: its number or a range's high end ('1/2 tsp (3g)' reads 0.5 where the import kept the bracketed 3 g); null when it reads none. Worked out when the draft is served, so a form can tell an amount taken from elsewhere in the text; ignored when sent"
           }
         },
         "additionalProperties": false,
@@ -8044,7 +8075,7 @@
               }
             ],
             "title": "Quantity",
-            "description": "For a range, the high end; null for 'to taste', or 'as needed' on a sub-recipe line. Leave it out to have it read from `quantity_text` (a number, a range's high end, or a lone bracketed amount in `unit`; null when the text has none)"
+            "description": "For a range, the high end; null for 'to taste', or 'as needed' on a sub-recipe line. Leave it out to have it read from `quantity_text` (a number, a range's high end, or a lone bracketed amount in `unit`; null when the text has none; refused when the text names another unit than `unit`, as '1/2 cup' on a line in g)"
           },
           "unit": {
             "anyOf": [
@@ -8356,7 +8387,7 @@
               }
             ],
             "title": "Quantity",
-            "description": "For a range, the high end; null for 'to taste', or 'as needed' on a sub-recipe line. Leave it out to have it read from `quantity_text` (a number, a range's high end, or a lone bracketed amount in `unit`; null when the text has none)"
+            "description": "For a range, the high end; null for 'to taste', or 'as needed' on a sub-recipe line. Leave it out to have it read from `quantity_text` (a number, a range's high end, or a lone bracketed amount in `unit`; null when the text has none; refused when the text names another unit than `unit`, as '1/2 cup' on a line in g)"
           },
           "unit": {
             "anyOf": [

@@ -354,6 +354,54 @@ describe('import review page', () => {
     expect(calls.some((c) => c.path === '/api/ingredients' && c.method === 'POST')).toBe(false);
   });
 
+  it('shows an imported dual-unit amount as its precise measure, and sends an edit for the server to read in the line unit', async () => {
+    // The line as the parser drafts "Salt 1/2 tsp (3g)": the bracketed 3 g kept, the text read alone ½.
+    const salt = {
+      text: 'Salt 1/2 tsp (3g)',
+      quantity_text: '1/2 tsp (3g)',
+      quantity: 3,
+      unit: 'g',
+      name: 'Salt',
+      ingredient_id: 'i-sugar',
+      quantity_text_reads: 0.5,
+    };
+    const reads: [string | null, string | null][] = [];
+    const calls = fakeApi(
+      reviewRoutes(
+        {
+          'GET /api/quantity-text': (_body, query) => {
+            reads.push([query.get('text'), query.get('unit')]);
+            // As the server reads it in grams: the lone bracketed 3 g.
+            return [200, { quantity: 3, problem: null }];
+          },
+          'POST /api/imports/j1/save': () => [201, savedRecipe()],
+        },
+        job({ draft: { ...draft(), lines: [salt] } }),
+      ),
+    );
+    const { router } = renderApp('/imports/j1');
+
+    await screen.findByLabelText('Title');
+    const line = ingredient(1);
+    expect(within(line).getByLabelText('Amount')).toHaveValue('3');
+    expect(within(line).getByText('From the original: 1/2 tsp (3g)')).toBeInTheDocument();
+    expect(within(line).getByRole('status')).toHaveTextContent('= 3 g');
+
+    fireEvent.change(within(line).getByLabelText('Amount'), {
+      target: { value: '1/2 tsp (3 g)' },
+    });
+    await waitFor(() => expect(reads).toContainEqual(['1/2 tsp (3 g)', 'g']));
+    expect(within(line).getByRole('status')).toHaveTextContent('= 3 g');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/recipes/r-new'));
+    const body = calls.find((c) => c.path === '/api/imports/j1/save')?.body as RecipeOut;
+    const sent = body.lines[0];
+    // The edited text goes alone, with its unit, for the server to read: never the ½ before the bracket.
+    expect(sent).toMatchObject({ quantity_text: '1/2 tsp (3 g)', unit: 'g' });
+    expect(Object.keys(sent ?? {})).not.toContain('quantity');
+  });
+
   it('offers to remember a corrected line as an alias, off by default, saved with the recipe (#177)', async () => {
     const stored = {
       id: 'i-sugar',
@@ -951,8 +999,9 @@ describe('suggested step inputs', () => {
     expect(screen.getAllByRole('list', { name: /^Suggested ingredients/ })).toHaveLength(3);
     fireEvent.click(screen.getByRole('button', { name: 'Skip all suggestions' }));
     expect(screen.queryAllByRole('list', { name: /^Suggested ingredients/ })).toHaveLength(0);
-    await waitFor(() => expect(screen.getByRole('status')).toHaveFocus());
-    expect(screen.getByRole('status')).toHaveTextContent('Suggestions skipped');
+    const skipped = await screen.findByText(/^Suggestions skipped/);
+    await waitFor(() => expect(skipped).toHaveFocus());
+    expect(skipped).toHaveAttribute('role', 'status');
 
     fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/recipes/r-new'));

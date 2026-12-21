@@ -427,6 +427,14 @@ export function RecipeForm({
     }
   };
 
+  /** How the amount note names a line's unit: its label ("cup (US)"), a multiple, or as typed. */
+  const amountUnitLabel = (unit: string | null) =>
+    unit === null || !unit.trim()
+      ? null
+      : isMultiple(unit)
+        ? '× the recipe'
+        : (findUnit(units, unit)?.label ?? unit.trim());
+
   const lineLabel = (line: LineDraft, index: number) => {
     const amount = line.quantityText.trim();
     const known = line.unit === null ? null : findUnit(units, line.unit);
@@ -643,10 +651,13 @@ export function RecipeForm({
                   </div>
                 </div>
                 {errorFor(`${path}.quantity_text`)}
-                {readQuantity && !textUnchanged(line) && !(`${path}.quantity_text` in errors) && (
+                {readQuantity && !(`${path}.quantity_text` in errors) && (
                   <AmountNote
                     text={line.quantityText}
                     subRecipe={line.item?.kind === 'recipe'}
+                    unit={line.unit}
+                    unitLabel={amountUnitLabel(line.unit)}
+                    known={textUnchanged(line) ? line.known?.quantity : undefined}
                     readQuantity={readQuantity}
                   />
                 )}

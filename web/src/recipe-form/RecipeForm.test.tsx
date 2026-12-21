@@ -362,10 +362,57 @@ describe('RecipeForm', () => {
         'No number here: the line will be saved without a quantity and will not scale.',
       ),
     ).toHaveAttribute('role', 'status');
-    expect(readQuantity).toHaveBeenCalledWith('2 to about 3', false);
+    expect(readQuantity).toHaveBeenCalledWith('2 to about 3', false, 'us_tbsp');
 
     fireEvent.change(within(syrup).getByLabelText('Amount'), { target: { value: '3' } });
     expect(within(syrup).queryByText(/No number here/)).not.toBeInTheDocument();
+  });
+
+  it('says under each amount what the line will store, in its unit', async () => {
+    // The server's readings, worked out by hand: the lone bracketed 120 g stands in on a line in g; in
+    // cups the leading 1/2 is the amount; "1/2 cup" alone names another unit than g.
+    const readQuantity = vi.fn<ReadQuantity>(async (text, _subRecipe, unit) =>
+      text === '1/2 cup'
+        ? {
+            quantity: null,
+            problem:
+              "'1/2 cup' is in cup, but the line's unit is g: set the unit to cup, or type the amount in g",
+          }
+        : { quantity: unit === 'g' ? 120 : 0.5, problem: null },
+    );
+    const draft = flapjack();
+    const [oats] = draft.lines as [LineDraft];
+    const sugar: LineDraft = {
+      ...oats,
+      quantityText: '1/2 cup (120g)',
+      known: { quantityText: '1/2 cup (120g)', quantity: 120 },
+      unit: 'g',
+    };
+    renderForm({ ...draft, lines: [sugar], steps: [] }, undefined, { readQuantity });
+    const line = screen.getByRole('listitem', { name: 'Ingredient 1' });
+    const note = within(line).getByRole('status');
+
+    // Unchanged, the number the text goes with is known: nothing to ask the server.
+    expect(note).toHaveTextContent(/^= 120 g$/);
+    expect(readQuantity).not.toHaveBeenCalled();
+
+    fireEvent.change(within(line).getByLabelText('Amount'), {
+      target: { value: '1/2 cup (120 g)' },
+    });
+    await waitFor(() => expect(readQuantity).toHaveBeenCalledWith('1/2 cup (120 g)', false, 'g'));
+    await waitFor(() => expect(note).toHaveTextContent(/^= 120 g$/));
+
+    fireEvent.change(within(line).getByLabelText('Unit'), { target: { value: 'us_cup' } });
+    await waitFor(() => expect(note).toHaveTextContent(/^= 0\.5 cup \(US\)$/));
+    expect(readQuantity).toHaveBeenLastCalledWith('1/2 cup (120 g)', false, 'us_cup');
+
+    fireEvent.change(within(line).getByLabelText('Unit'), { target: { value: 'g' } });
+    fireEvent.change(within(line).getByLabelText('Amount'), { target: { value: '1/2 cup' } });
+    expect(
+      await within(line).findByText(
+        "'1/2 cup' is in cup, but the line's unit is g: set the unit to cup, or type the amount in g.",
+      ),
+    ).toHaveAttribute('role', 'status');
   });
 
   it("labels a step's line choices without repeating a unit the text or the name already gives", () => {
@@ -486,7 +533,7 @@ describe('RecipeForm', () => {
         },
       },
     );
-    await waitFor(() => expect(readQuantity).toHaveBeenCalledWith('1-2', false));
+    await waitFor(() => expect(readQuantity).toHaveBeenCalledWith('1-2', false, 'g'));
     expect(screen.queryByText(/is a range/)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Change the ingredient of line 1' }));
@@ -496,7 +543,7 @@ describe('RecipeForm', () => {
     expect(
       await screen.findByText("'1-2' is a range; a multiple of a recipe must be one number."),
     ).toBeInTheDocument();
-    expect(readQuantity).toHaveBeenLastCalledWith('1-2', true);
+    expect(readQuantity).toHaveBeenLastCalledWith('1-2', true, 'g');
   });
 });
 

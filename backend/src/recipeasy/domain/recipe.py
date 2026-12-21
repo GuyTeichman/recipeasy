@@ -16,6 +16,7 @@ from recipeasy.domain.ranges import (
     quantity_from_text,
     quantity_text_problem,
     range_low_end,
+    text_unit_problem,
     words_after_number,
 )
 from recipeasy.domain.units import Quantity, UnitError, get_unit, normalise
@@ -443,18 +444,27 @@ def validate_line(line: IngredientLine, loc: tuple[str | int, ...]) -> None:
 
 
 def quantity_given_by_text(
-    quantity_text: str | None, unit: str | None, *, sub_recipe: bool, loc: tuple[str | int, ...]
+    quantity_text: str | None,
+    unit: str | None,
+    *,
+    sub_recipe: bool,
+    loc: tuple[str | int, ...],
+    check_unit: bool = True,
 ) -> float | None:
-    """The quantity a line's typed text gives, for a line sent without one; None when the text has no number.
+    """The quantity a line's typed text gives in `unit`, for a line sent without one; None when the text has no number.
 
     Text that can't give a usable one ("1,000", "3-2", zero, a number too large to store, or a range
-    on a sub-recipe line) is refused with InvalidFieldError at `loc` + 'quantity_text'.
+    on a sub-recipe line) is refused with InvalidFieldError at `loc` + 'quantity_text'. So is text naming
+    a unit other than the line's ("1/2 cup" on a line in g, which would store 0.5 g; `text_unit_problem`),
+    unless `check_unit` is False: a line read back from an export is read as it always was.
     """
     try:
         # A sub-recipe line is a multiple of that recipe, so it must be one number, not a range.
         quantity = quantity_from_text(quantity_text, unit=unit, allow_range=not sub_recipe)
     except QuantityTextError as error:
         raise InvalidFieldError((*loc, 'quantity_text'), str(error)) from None
+    if quantity is not None and check_unit and (problem := text_unit_problem(quantity_text, unit)) is not None:
+        raise InvalidFieldError((*loc, 'quantity_text'), problem)
     # The same bounds as a quantity sent as a number, whatever the reader gives.
     if quantity is not None and not (math.isfinite(quantity) and quantity > 0):
         raise InvalidFieldError((*loc, 'quantity_text'), f'{quantity_text!r} gives no usable quantity')

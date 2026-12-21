@@ -865,6 +865,50 @@ def test_read_quantity_text_says_what_a_line_would_store(client, params, expecte
     assert response.json() == expected
 
 
+@pytest.mark.parametrize(
+    ('params', 'quantity'),
+    [
+        ({'text': '1/2 tsp (3g)', 'unit': 'g'}, 3),  # the lone bracketed amount in grams stands in
+        ({'text': '1/2 tsp (3g)', 'unit': 'us_tsp'}, 0.5),
+        ({'text': '1/2c (100g)', 'unit': 'g'}, 100),
+        ({'text': '6 fl oz', 'unit': 'us_fl_oz'}, 6),
+        ({'text': '2', 'unit': 'g'}, 2),
+        ({'text': '2-3', 'unit': 'g'}, 3),  # ranges as before: the high end
+    ],
+)
+def test_read_quantity_text_reads_in_the_line_unit(client, params, quantity):
+    response = client.get('/api/quantity-text', params=params)
+    assert response.status_code == 200, response.text
+    assert response.json() == {'quantity': quantity, 'problem': None}
+
+
+def test_read_quantity_text_refuses_text_in_another_unit_as_saving_does(client, ghee):
+    reading = client.get('/api/quantity-text', params={'text': '1/2 cup', 'unit': 'g'}).json()
+    problem = "'1/2 cup' is in cup, but the line's unit is g: set the unit to cup, or type the amount in g"
+    assert reading == {'quantity': None, 'problem': problem}
+    response = client.post('/api/recipes', json={'title': 'Tart', 'lines': [text_line(ghee['id'], '1/2 cup', 'g')]})
+    assert response.status_code == 422
+    assert response.json()['detail'][0]['loc'] == ['body', 'lines', 0, 'quantity_text']
+    assert response.json()['detail'][0]['msg'] == problem
+
+
+def test_edited_dual_unit_text_saves_its_bracketed_amount_or_is_refused(client, ghee):
+    # The import read "Salt 1/2 tsp (3g)" as 3 g. Its text edited, the form sends the text alone.
+    created = post_recipe(client, lines=[line(ghee['id'], 3, 'g', quantity_text='1/2 tsp (3g)')])
+    body = replace_body(created)
+    del body['lines'][0]['quantity']
+    body['lines'][0]['quantity_text'] = '1/2 tsp (3 g)'  # the bracket kept: still 3 g, not 0.5 g
+    saved = client.put(f'/api/recipes/{created["id"]}', json=body)
+    assert saved.status_code == 200, saved.text
+    assert (saved.json()['lines'][0]['quantity'], saved.json()['lines'][0]['unit']) == (3, 'g')
+    body = replace_body(saved.json())
+    del body['lines'][0]['quantity']
+    body['lines'][0]['quantity_text'] = '1/2 tsp'  # the bracket gone: 0.5 would be 0.5 g, so refused
+    refused = client.put(f'/api/recipes/{created["id"]}', json=body)
+    assert refused.status_code == 422
+    assert refused.json()['detail'][0]['loc'] == ['body', 'lines', 0, 'quantity_text']
+
+
 @pytest.mark.parametrize('text', ['1' * 400, '1' * 400 + '/2'])
 def test_text_that_would_overflow_a_float_is_422_never_a_500(client, ghee, text):
     # Past the 200-character cap these never reach the reader; under it no float overflows (the

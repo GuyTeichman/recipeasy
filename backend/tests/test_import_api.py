@@ -445,6 +445,7 @@ def test_a_draft_round_trips_with_exactly_its_values(client):
         'optional': False,
         'prep_note': 'sifted',
         'confidence': {'unit': 'medium'},
+        'quantity_text_reads': 180,  # served with the draft, read from '180 g'; never stored
     }
 
 
@@ -756,10 +757,12 @@ def test_a_page_with_recipe_data_gets_its_draft(app, client):
             # Matched against the seeded catalogue (#43): "flour" alone is never guessed, only offered.
             no_line_part
             | {'text': '200 g flour', 'quantity_text': '200 g', 'quantity': 200, 'unit': 'g', 'name': 'flour'}
+            | {'quantity_text_reads': 200}
             | {'confidence': {'ingredient': 'low'}, 'new_ingredient_name': 'Flour'}
             | {'candidates': [{'ingredient_id': i, 'score': s} for i, s in FLOUR_CANDIDATES]},
             no_line_part
             | {'text': '3 large eggs', 'quantity_text': '3', 'quantity': 3, 'unit': None, 'name': 'eggs'}
+            | {'quantity_text_reads': 3}
             | {'item_size': 'l', 'confidence': {}, 'ingredient_id': EGG},
         ],
         'steps': [no_step_part | {'text': 'Bake at 180°C for 40 minutes.'}],
@@ -983,3 +986,44 @@ def test_raw_extractor_output_is_kept_as_clean_text(client, app):
         conn.close()
     read = client.get(f'/api/imports/{job["id"]}').json()
     assert read['draft_raw'] == '{"title": 5, "x": ""}'
+
+
+# ---- a dual-unit amount: what its text reads alone, and an edited one saved (the precise measure kept) ----
+
+SALT_BREAD = 'Invented salt bread\n\nIngredients\nSalt 1/2 tsp (3g)\nFlour 500 g\n\nMethod\nMix and bake.\n'
+
+
+def test_a_draft_line_says_what_its_text_reads_alone_and_that_is_never_stored(client, data_dir):
+    job = import_text(client, SALT_BREAD)
+    salt, flour = job['draft']['lines']
+    # The import keeps the bracketed 3 g; the text read alone is the leading 1/2.
+    assert (salt['quantity_text'], salt['quantity'], salt['unit'], salt['quantity_text_reads']) == (
+        '1/2 tsp (3g)',
+        3,
+        'g',
+        0.5,
+    )
+    assert (flour['quantity'], flour['quantity_text_reads']) == (500, 500)
+    put_draft(client, job['id'], job['draft'])
+    [row] = rows(data_dir, 'SELECT draft FROM import_job WHERE id = ?', (job['id'],))
+    assert 'quantity_text_reads' not in row['draft']  # worked out when served, never stored
+
+
+def test_an_imported_dual_unit_amount_edited_in_review_saves_its_precise_measure(client):
+    # The flow that broke: the parser's draft line, its amount edited in the review form, then saved. The form
+    # sends an edited amount's text alone (no quantity) for the server to read, in the line's unit.
+    job = import_text(client, SALT_BREAD)
+    salt = job['draft']['lines'][0]
+    assert (salt['quantity_text'], salt['quantity'], salt['unit']) == ('1/2 tsp (3g)', 3, 'g')
+
+    def save(amount):
+        line = {'quantity_text': amount, 'unit': salt['unit'], 'ingredient_id': FLOUR}
+        return client.post(f'/api/imports/{job["id"]}/save', json={'title': 'Invented salt bread', 'lines': [line]})
+
+    refused = save('1/2 tsp')  # the bracket edited away: read alone it is 0.5, which in g is no amount anyone wrote
+    assert refused.status_code == 422, refused.text
+    assert refused.json()['detail'][0]['loc'] == ['body', 'lines', 0, 'quantity_text']
+    saved = save('1/2 tsp (3 g)')  # a space added: still the 3 g in brackets, never 0.5 g
+    assert saved.status_code == 201, saved.text
+    [line] = saved.json()['lines']
+    assert (line['quantity'], line['unit'], line['quantity_text']) == (3, 'g', '1/2 tsp (3 g)')

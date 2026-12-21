@@ -6,6 +6,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- An amount typed in a unit other than the line's is refused instead of being stored as that number in the line's unit. For example, "1/2 cup" or "1/2 tsp" on a line in g used to save as 0.5 g; now it is refused with the reason and how to fix it. A lone bracketed amount in the line's unit still gives the quantity ("1/2 tsp (3g)" in g is 3 g). The US, UK and Israeli forms of a unit count as the same unit ("1 cup" on a UK-cup line), and count words never clash ("2 whole" eggs). This applies to new saves only. Stored recipes and variants are not read again, and an export imports exactly as before. `GET /api/quantity-text` takes the line's `unit` and reads the text exactly as saving would.
+- Every ingredient line in the recipe form now shows what it will store under its amount ("= 3 g"). While you type, the amount is read again in the line's unit, and a problem, if there is one, shows in place of the number. In an import's review, an amount whose text reads as a different number than the one kept now shows the kept number. "1/2 tsp (3g)", imported as 3 g, shows as 3 g, with "From the original: 1/2 tsp (3g)" beneath it. An import draft's lines carry `quantity_text_reads` (what the text reads as alone), which is worked out when the draft is served and never stored.
+
 ## [0.2.0] - 2026-12-21
 
 ### Added

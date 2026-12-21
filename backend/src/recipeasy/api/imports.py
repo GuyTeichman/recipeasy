@@ -26,6 +26,7 @@ from recipeasy.domain.catalogue import ItemSize, RegionKey
 from recipeasy.domain.errors import InvalidFieldError, NotFoundError
 from recipeasy.domain.extractor import DocumentRefusedError, ExtractionFailedError
 from recipeasy.domain.html_text import page_text
+from recipeasy.domain.ranges import QuantityTextError, quantity_from_text
 from recipeasy.repositories import imports as imports_repo
 from recipeasy.repositories.imports import ImportJob
 from recipeasy.services import import_capture, model_budget, model_extraction
@@ -140,6 +141,30 @@ class DraftLine(BaseModel):
     optional: bool = False
     prep_note: _Text = None
     confidence: dict[LinePart, Level] = Field(default_factory=dict, description='A part with no entry is high')
+    quantity_text_reads: float | None = Field(
+        default=None,
+        description="What `quantity_text` reads as on its own, with no unit: its number or a range's high end ('1/2 "
+        "tsp (3g)' reads 0.5 where the import kept the bracketed 3 g); null when it reads none. Worked out when the "
+        'draft is served, so a form can tell an amount taken from elsewhere in the text; ignored when sent',
+    )
+
+
+def _reads_alone(quantity_text: str | None) -> float | None:
+    """What the text reads as with no unit to take a bracketed amount in; None for none or one it can't decide."""
+    try:
+        return quantity_from_text(quantity_text)
+    except QuantityTextError:
+        return None
+
+
+def _served(draft: 'Draft') -> 'Draft':
+    """The stored draft as served: each line with what its amount text reads alone."""
+    lines = [line.model_copy(update={'quantity_text_reads': _reads_alone(line.quantity_text)}) for line in draft.lines]
+    return draft.model_copy(update={'lines': lines})
+
+
+# Served, never stored: a draft sent back is stored without it.
+_NOT_STORED = {'lines': {'__all__': {'quantity_text_reads'}}}
 
 
 class DraftSuggestedInput(BaseModel):
@@ -301,7 +326,7 @@ class ImportJobOut(BaseModel):
             size_bytes=job.size_bytes,
             sha256=job.sha256,
             draft_version=job.draft_version,
-            draft=Draft.model_validate(job.draft) if job.draft is not None else None,
+            draft=_served(Draft.model_validate(job.draft)) if job.draft is not None else None,
             draft_raw=job.draft_raw,
             draft_problem=job.draft_problem,
             recipe_id=job.recipe_id,
@@ -606,7 +631,7 @@ def update_import_draft(request: Request, conn: Connection, job_id: str, body: D
 
     409 once the import is saved, or if its stored draft was written by a newer Recipeasy.
     """
-    imports_repo.update_draft(conn, job_id, body.model_dump(mode='json'))
+    imports_repo.update_draft(conn, job_id, body.model_dump(mode='json', exclude=_NOT_STORED))
     return _job_out(request, conn, job_id)
 
 
