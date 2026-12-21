@@ -10,6 +10,13 @@ is 1 Qt; "Makes two 8" layers" is 2 `8" layers`), and any text that reading leav
 assembly line ("1 Recipe Chocolate Cake", "½ batch Ganache") is a portion of the recipe it names. The draft offers
 that recipe, existing or found in the same document, as a sub-recipe for you to link; it is never linked for you.
 
+The model also says which earlier steps a step uses: "fold in the egg mixture" names step 1, "spread with half the
+whipped cream" half of step 2. Rules can't tell which step made "the egg mixture"; a model reading the whole recipe
+can. Each link is checked before it reaches the draft, and one that breaks a rule is dropped, never the draft: it must
+name an earlier step of the same recipe, by words the step says, with no fraction or one of ½, ⅓, ⅔, ¼ or ¾ (1 is the
+whole), and at most five a step. The review offers each under its step, beside the ingredient suggestions, and none
+is used until you tap it.
+
 Extraction is **off** by default (`RECIPEASY_EXTRACT_PROVIDER=none`), and imports work as before. Once it's on,
 it runs only when you ask: the **Extract** button on an import, or `recipeasy-batch-import --extract`
 ([`bulk-import.md`](bulk-import.md)). It never runs on its own.
@@ -113,6 +120,28 @@ the original's size and pages. Nothing is sent to work it out, and a PDF isn't o
 - A recipe found in another import's original says so, with a link to that import: read that one again.
 - If the reading fails, the reason is shown, such as the monthly cap reached, and the form is left as it was.
 
+### A photo of the dish (#220)
+
+Besides the recipe, the model is asked one more thing, in the same request: if the document shows a photograph of
+the finished dish, where it is. It gives the page (for a PDF), the size in pixels of the page or image as it saw it,
+and the photograph's left, top, right and bottom edges in those pixels, from the top left. The field is optional:
+a reply without it reads as before. Nothing else is sent for it, and no extra request is made.
+
+The answer is untrusted, like everything in the reply. A box is used only if it has exactly those fields, all
+whole numbers, inside the size given, and not a sliver (each side at least 5% of the frame); otherwise it is
+dropped and the recipe is kept. Recipeasy then cuts the photo itself, from the original it stored:
+
+- **a photo:** the box, as fractions of the image the model saw, cut from the stored photo;
+- **a PDF:** only from a page whose content draws exactly one image over the whole page, and nothing else (a scan,
+  or a photo saved as a PDF). That image is read out of the file in the same isolated, time-limited worker that
+  splits long PDFs; the PDF is never rendered. A page with text, two images, a drawing, or a turned page gives no
+  photo.
+
+The cut goes through the recipe photo pipeline (size and pixel limits, metadata stripped, re-encoded) and is only
+offered on the review page: "Use this photo?". It is never applied on its own. **Use this photo** makes it the
+import's photo, saved with the recipe; **No thanks** deletes it. Saving the recipe without taking it, discarding the
+import, or reading it again deletes it too. This is why the instruction's version went from 3 to 4.
+
 **Settings** has a *Reading imports with a model* line: which model reads imports and, for Claude, this month's
 spend against the cap. Both come from `GET /api/model-usage` and `GET /api/imports/{id}/extract/estimate`.
 
@@ -148,7 +177,9 @@ How the caps are kept:
   again; each new call is reserved anew. Only the free token count is retried.
 
 A typical recipe card or a few-page PDF costs a few cents on `claude-opus-5-5` ($4 in / $20 out per million
-tokens). A 4-page scanned PDF was about $0.04. `recipeasy-batch-import --extract --dry-run` estimates a folder
+tokens). Asking for the earlier steps each step uses adds about 150 input tokens (the instruction and
+schema) and, in the reply, about 25 output tokens a link plus a few for an empty list: a recipe with three links is
+about 80 more output tokens: under a fifth of a cent on `claude-opus-5-5`, input and output together. A 4-page scanned PDF was about $0.04. `recipeasy-batch-import --extract --dry-run` estimates a folder
 without sending anything.
 
 **Long PDFs.** A PDF over 100 pages (the API's limit), over `RECIPEASY_MODEL_MAX_INPUT_TOKENS`, or over the

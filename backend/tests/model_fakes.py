@@ -30,6 +30,7 @@ CARD = {
     'starts_before_document': False,
     'continues_after_document': False,
     'unsure': ['ingredient_groups.0.lines.2'],
+    'step_uses': [],
 }
 NO_RECIPE = '{"recipes": []}'
 

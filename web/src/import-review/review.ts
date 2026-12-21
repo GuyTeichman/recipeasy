@@ -75,12 +75,15 @@ export interface ImportedLine {
 
 /**
  * A line a step's text seems to use, for the cook to confirm or remove (#46): one line, or two or
- * more to choose between when the text could mean any of them ("sugar" beside two sugars).
+ * more to choose between when the text could mean any of them ("sugar" beside two sugars). Or an
+ * earlier step a model read the step as using ("the egg mixture", #230). One of the two is filled.
  */
 export interface StepSuggestion {
   key: string;
   /** By the lines' form keys. */
   lineKeys: string[];
+  /** By the steps' form keys: earlier steps whose output it uses. */
+  stepKeys: string[];
   /** The step's words that named it. */
   mention: string;
   /** A fraction the text says ("half the butter"), else null: the whole, or what is left. */
@@ -200,13 +203,19 @@ export function reviewFromImport(
       }
     }
     const suggestions = (step.suggested_inputs ?? []).flatMap((suggested): StepSuggestion[] => {
-      // By index into the draft's lines: one the draft does not have names nothing.
-      const lineKeys = suggested.lines.flatMap((index) => lines[index]?.key ?? []);
-      return lineKeys.length === suggested.lines.length
+      // By index into the draft's lines and steps: one the draft does not have names nothing, and
+      // a step names only an earlier one.
+      const lineIndexes = suggested.lines ?? [];
+      const stepIndexes = suggested.steps ?? [];
+      const lineKeys = lineIndexes.flatMap((i) => lines[i]?.key ?? []);
+      const usedStepKeys = stepIndexes.flatMap((i) => (i < index ? (stepKeys[i] ?? []) : []));
+      const named = lineKeys.length + usedStepKeys.length;
+      return named > 0 && named === lineIndexes.length + stepIndexes.length
         ? [
             {
               key: newKey(),
               lineKeys,
+              stepKeys: usedStepKeys,
               mention: suggested.mention,
               portion: suggested.portion ?? null,
               confidence: suggested.confidence ?? 'high',
@@ -365,27 +374,30 @@ function importLine(
 }
 
 /**
- * A step's inputs and portions once `lineKey` is confirmed as one of its inputs, as ticking the line
- * in the form would make them, with the suggested portion as its "how much" unless one is typed.
+ * A step's inputs and portions once `inputKey` (a line, or an earlier step, #230) is confirmed as
+ * one of its inputs, as ticking it in the form would make them, with the suggested portion as its
+ * "how much" unless one is typed.
  */
 export function confirmedInputs(
   step: StepDraft,
-  lineKey: string,
+  inputKey: string,
   portion: string | null,
-): Pick<StepDraft, 'inputLineKeys' | 'portions'> {
-  const typed = (step.portions[lineKey] ?? '').trim() !== '';
+  kind: 'line' | 'step' = 'line',
+): Pick<StepDraft, 'inputLineKeys' | 'inputStepKeys' | 'portions'> {
+  const typed = (step.portions[inputKey] ?? '').trim() !== '';
+  const add = (keys: string[]) => (keys.includes(inputKey) ? keys : [...keys, inputKey]);
   return {
-    inputLineKeys: step.inputLineKeys.includes(lineKey)
-      ? step.inputLineKeys
-      : [...step.inputLineKeys, lineKey],
-    portions: portion === null || typed ? step.portions : { ...step.portions, [lineKey]: portion },
+    inputLineKeys: kind === 'line' ? add(step.inputLineKeys) : step.inputLineKeys,
+    inputStepKeys: kind === 'step' ? add(step.inputStepKeys) : step.inputStepKeys,
+    portions: portion === null || typed ? step.portions : { ...step.portions, [inputKey]: portion },
   };
 }
 
 /**
- * A step's suggestions still to show: each without its lines that are settled (removed since, or
- * already an input of the step, confirmed or ticked by hand), and none with no line left. A
- * choice keeps its other lines: "the sugar" may still mean the one not yet used.
+ * A step's suggestions still to show: each without its lines and steps that are settled (removed
+ * since, already an input of the step, confirmed or ticked by hand, or a step no longer before it),
+ * and none with nothing left. A choice keeps its other lines: "the sugar" may still mean the one
+ * not yet used.
  */
 export function openSuggestions(
   suggestions: Readonly<Record<string, StepSuggestion[]>>,
@@ -395,11 +407,18 @@ export function openSuggestions(
   const step = draft.steps.find((s) => s.key === stepKey);
   if (step === undefined) return [];
   const lineKeys = new Set(draft.lines.map((line) => line.key));
+  const at = draft.steps.indexOf(step);
+  const earlier = new Set(draft.steps.slice(0, at).map((s) => s.key));
   return (suggestions[stepKey] ?? []).flatMap((suggestion) => {
     const kept = suggestion.lineKeys.filter(
       (key) => lineKeys.has(key) && !step.inputLineKeys.includes(key),
     );
-    return kept.length === 0 ? [] : [{ ...suggestion, lineKeys: kept }];
+    const keptSteps = suggestion.stepKeys.filter(
+      (key) => earlier.has(key) && !step.inputStepKeys.includes(key),
+    );
+    return kept.length + keptSteps.length === 0
+      ? []
+      : [{ ...suggestion, lineKeys: kept, stepKeys: keptSteps }];
   });
 }
 
@@ -671,6 +690,7 @@ export function progressDraft(
 
   const imported = review.imported;
   const lineIndex = new Map(current.lines.map((line, index) => [line.key, index]));
+  const stepIndex = new Map(current.steps.map((step, index) => [step.key, index]));
   const draft: Draft = {
     title: body.title === '' ? null : body.title,
     description: body.description ?? null,
@@ -741,9 +761,11 @@ export function progressDraft(
           step: portion.step ?? null,
           text: portion.text,
         })),
-        // The suggestions still open, by the lines' places now; one confirmed is an input above.
+        // The suggestions still open, by the lines' and steps' places now; one confirmed is an
+        // input above.
         suggested_inputs: openSuggestions(suggestions, current, step.key).map((suggestion) => ({
           lines: suggestion.lineKeys.flatMap((key) => lineIndex.get(key) ?? []),
+          steps: suggestion.stepKeys.flatMap((key) => stepIndex.get(key) ?? []),
           mention: suggestion.mention,
           portion: suggestion.portion as DraftSuggestedInputPortion,
           confidence: suggestion.confidence,

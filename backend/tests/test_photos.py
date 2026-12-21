@@ -444,3 +444,47 @@ def test_sweep_ignores_a_referenced_path_it_would_never_write(tmp_path):
     (tmp_path / 'recipeasy.db').write_bytes(b'SQLite format 3\x00')
     assert photos.sweep(tmp_path, {'../recipeasy.db'}) == []
     assert (tmp_path / 'recipeasy.db').exists()
+
+
+# ---- a crop (#220): a dish photo cut from an original ----
+
+
+def quadrants(width=400, height=300) -> Image.Image:
+    """An invented card: red top left, green top right, blue bottom left, white bottom right."""
+    image = Image.new('RGB', (width, height), 'white')
+    image.paste((255, 0, 0), (0, 0, width // 2, height // 2))
+    image.paste((0, 255, 0), (width // 2, 0, width, height // 2))
+    image.paste((0, 0, 255), (0, height // 2, width // 2, height))
+    return image
+
+
+def test_a_crop_keeps_only_the_part_asked_for():
+    # The top right quarter of 400 x 300: x 200..400, y 0..150, all green.
+    prepared = photos.prepare(encode(quadrants(), 'PNG'), crop=(0.5, 0.0, 1.0, 0.5))
+    with Image.open(io.BytesIO(prepared.data)) as out:
+        assert out.size == (200, 150)
+        assert out.convert('RGB').getpixel((10, 10)) == (0, 255, 0)
+        assert out.convert('RGB').getpixel((190, 140)) == (0, 255, 0)
+    assert_no_metadata(prepared)
+
+
+def test_a_crop_of_a_jpeg_with_metadata_is_stripped_and_not_turned():
+    # Orientation 6 would turn the whole photo; a crop is cut from the pixels as stored and stays as cut.
+    data = encode(quadrants(), 'JPEG', exif=exif_with_gps(orientation=6), quality=95)
+    prepared = photos.prepare(data, crop=(0.0, 0.5, 0.5, 1.0))  # bottom left: blue, 200 x 150
+    with Image.open(io.BytesIO(prepared.data)) as out:
+        assert out.size == (200, 150)
+        red, green, blue = out.convert('RGB').getpixel((100, 75))
+        assert blue > 200 and red < 40 and green < 40
+    assert_no_metadata(prepared)
+
+
+def test_a_crop_is_checked_against_the_whole_images_limits():
+    data = encode(Image.new('L', (8000, 6000)), 'PNG')  # 48 million pixels: over the PNG limit of 40
+    with pytest.raises(photos.ImageTooLargeError):
+        photos.prepare(data, crop=(0.0, 0.0, 0.01, 0.01))
+
+
+def test_a_crop_too_small_to_be_a_photo_is_refused():
+    with pytest.raises(photos.UnsupportedImageError):
+        photos.prepare(encode(quadrants(), 'PNG'), crop=(0.0, 0.0, 0.02, 0.5))  # 8 px wide

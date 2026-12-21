@@ -939,11 +939,11 @@ def test_a_pages_steps_get_suggested_inputs_for_the_cook_to_confirm(app, client)
     job = client.post('/api/imports/url', json={'url': 'https://example.com/sponge'}).json()
     assert [step['suggested_inputs'] for step in job['draft']['steps']] == [
         [
-            {'lines': [0], 'mention': 'butter', 'portion': None, 'confidence': 'high'},
-            {'lines': [1], 'mention': 'eggs', 'portion': '½', 'confidence': 'high'},
+            {'lines': [0], 'steps': [], 'mention': 'butter', 'portion': None, 'confidence': 'high'},
+            {'lines': [1], 'steps': [], 'mention': 'eggs', 'portion': '½', 'confidence': 'high'},
         ],
         # Two sugars: the cook picks one, or neither.
-        [{'lines': [2, 3], 'mention': 'sugar', 'portion': None, 'confidence': 'low'}],
+        [{'lines': [2, 3], 'steps': [], 'mention': 'sugar', 'portion': None, 'confidence': 'low'}],
         [],
     ]
     # Nothing is an input until the cook confirms it: saving the reviewed form takes the inputs it sends.
@@ -1104,7 +1104,7 @@ def test_a_draft_put_keeps_an_image_url_and_clears_the_problem(app, client):
 
 def test_every_import_route_runs_in_the_threadpool():
     routes = [route for route in imports_api.router.routes if isinstance(route, APIRoute)]
-    assert len(routes) == 15  # 12, and the review photo's three (#220)
+    assert len(routes) == 18  # 12, the review photo's three and the suggested photo's three (#220)
     for route in routes:
         assert not inspect.iscoroutinefunction(route.endpoint), route.name
 

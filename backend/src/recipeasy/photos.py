@@ -78,8 +78,14 @@ class PreparedPhoto:
     media_type: str
 
 
-def prepare(data: bytes, *, max_edge: int = MAX_EDGE) -> PreparedPhoto:
-    """Check an uploaded image and re-encode it upright, at most `max_edge` px, with its metadata stripped."""
+def prepare(
+    data: bytes, *, max_edge: int = MAX_EDGE, crop: tuple[float, float, float, float] | None = None
+) -> PreparedPhoto:
+    """Check an uploaded image and re-encode it upright, at most `max_edge` px, with its metadata stripped.
+
+    `crop` keeps only that part of the image: (left, top, right, bottom) as fractions of its pixels as stored, from
+    the top left (#220, a dish photo cut from an original). Every check is made on the whole image first.
+    """
     if len(data) > MAX_PHOTO_BYTES:
         raise ImageTooLargeError(f'the file is larger than {MAX_PHOTO_BYTES // (1024 * 1024)} MiB')
     fmt = sniff(data)
@@ -94,7 +100,7 @@ def prepare(data: bytes, *, max_edge: int = MAX_EDGE) -> PreparedPhoto:
                 raise ImageTooLargeError(
                     f'the image is {width} × {height} = {width * height:,} pixels; the limit is {limit:,}'
                 )
-            clean = _rebuild(image, keep_alpha=fmt != 'JPEG', max_edge=max_edge)
+            clean = _rebuild(image, keep_alpha=fmt != 'JPEG', max_edge=max_edge, crop=crop)
     except Image.DecompressionBombError as exc:  # Pillow's own, far higher limit, hit while opening
         raise ImageTooLargeError(f'the image has more than {MAX_PIXELS[fmt]:,} pixels') from exc
     except (PhotoError, MemoryError):
@@ -149,7 +155,9 @@ def sniff(data: bytes) -> str | None:
     return None
 
 
-def _rebuild(image: Image.Image, *, keep_alpha: bool, max_edge: int) -> Image.Image:
+def _rebuild(
+    image: Image.Image, *, keep_alpha: bool, max_edge: int, crop: tuple[float, float, float, float] | None = None
+) -> Image.Image:
     """Decode, shrink, turn upright, convert to 8-bit sRGB, and copy the pixels into an image with no metadata.
 
     Shrinking comes first, so every step after decoding works on at most `max_edge` × `max_edge` pixels.
@@ -161,14 +169,18 @@ def _rebuild(image: Image.Image, *, keep_alpha: bool, max_edge: int) -> Image.Im
         image.draft('RGB', (max(1, int(width * scale)), max(1, int(height * scale))))
     image.load()
     icc_profile = image.info.get('icc_profile')
+    if crop is not None:
+        image = _cropped(image, crop)
     if image.mode in ('1', 'P'):
         # Resizing these is nearest-neighbour only; give the filter real tones to work with.
         image = image.convert(
             'RGBA' if keep_alpha and image.has_transparency_data else 'L' if image.mode == '1' else 'RGB'
         )
     image.thumbnail((max_edge, max_edge), Image.Resampling.LANCZOS)  # only ever shrinks
-    # Before EXIF is dropped, or a phone photo stored sideways would stay sideways.
-    ImageOps.exif_transpose(image, in_place=True)
+    # Before EXIF is dropped, or a phone photo stored sideways would stay sideways. A crop is not turned: it is cut
+    # from the pixels as stored, as a PDF draws them and as a model was shown them.
+    if crop is None:
+        ImageOps.exif_transpose(image, in_place=True)
     if image.mode in ('I', 'I;16', 'I;16L', 'I;16B', 'I;16N'):
         # 16-bit grey: scale 0–65535 down to 0–255; a plain convert would clip everything above 255 to white.
         image = image.convert('I').point(lambda value: value * (1 / 256)).convert('L')
@@ -177,6 +189,21 @@ def _rebuild(image: Image.Image, *, keep_alpha: bool, max_edge: int) -> Image.Im
     # A fresh image from the raw pixels carries no `info`, so no EXIF, XMP, text chunk or profile can reach
     # the encoder, whatever a Pillow version would otherwise copy across by default.
     return Image.frombytes(mode, image.size, image.tobytes())
+
+
+MIN_CROP = 16  # pixels a side: anything smaller is no photo
+
+
+def _cropped(image: Image.Image, crop: tuple[float, float, float, float]) -> Image.Image:
+    """The part of `image` the fractions name, before anything turns it: the stored pixels, as a model saw them."""
+    width, height = image.size  # a JPEG may already be decoded at a smaller scale: fractions hold either way
+    left, top, right, bottom = (min(1.0, max(0.0, value)) for value in crop)
+    box = (round(left * width), round(top * height), round(right * width), round(bottom * height))
+    if box[2] - box[0] < MIN_CROP or box[3] - box[1] < MIN_CROP:
+        raise UnsupportedImageError('the part of the image to keep is too small')
+    cropped = image.crop(box)
+    cropped.info = image.info  # the colour profile still applies
+    return cropped
 
 
 def _to_srgb(image: Image.Image, icc_profile: bytes | None, mode: str) -> Image.Image:

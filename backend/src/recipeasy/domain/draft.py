@@ -300,15 +300,27 @@ _LINE = _object(
 
 # A line the step's text seems to use (#46), for the cook to confirm: by its index in the draft's `lines`. Two or
 # more are choices, one of which the text means ("sugar" in a recipe with brown and white sugar); `mention` is the
-# text that named it, and `portion` a fraction the text says ("half the butter").
-_SUGGESTED_INPUT = _object(
+# text that named it, and `portion` a fraction the text says ("half the butter"). Or, read by a model (#230), an
+# earlier step whose output it uses ("the egg mixture"), by its index in `steps`: a suggestion names lines or steps,
+# never both. `steps` is a field added after drafts were first stored, so one stored without it has none.
+_SUGGESTED_INPUT_FIELDS = _object(
     {
-        'lines': _Field(_list(_whole, MAX_CHOICES, least=1), _REQUIRED, nullable=False),
+        'lines': _Field(_list(_whole, MAX_CHOICES), list, nullable=False),
+        'steps': _Field(_list(_whole, MAX_CHOICES), list, nullable=False),
         'mention': _Field(_NAME, _REQUIRED, nullable=False),
         'portion': _Field(_choice(SUGGESTED_PORTIONS)),
         'confidence': _Field(_choice(CONFIDENCE_LEVELS), Confidence.HIGH.value, nullable=False),
     }
 )
+
+
+def _suggested_input(value: Any, loc: Loc) -> dict[str, Any]:
+    suggestion = _SUGGESTED_INPUT_FIELDS(value, loc)
+    if not suggestion['lines'] and not suggestion['steps']:
+        raise DraftError(loc, 'must name lines or an earlier step')
+    if suggestion['lines'] and suggestion['steps']:
+        raise DraftError(loc, 'must name lines or an earlier step, not both')
+    return suggestion
 
 
 def _portion(value: Any, loc: Loc) -> dict[str, Any]:
@@ -330,7 +342,7 @@ _STEP = _object(
         'temperature_unit': _Field(_choice(TEMPERATURE_UNITS)),
         'confidence': _Field(_confidence(STEP_PARTS), dict, nullable=False),
         'checked': _Field(_checked(STEP_PARTS), list, nullable=False),
-        'suggested_inputs': _Field(_list(_SUGGESTED_INPUT, MAX_SUGGESTIONS), list, nullable=False),
+        'suggested_inputs': _Field(_list(_suggested_input, MAX_SUGGESTIONS), list, nullable=False),
         # What the cook made the step use in the review (#220), as a recipe's step has it: lines and other steps by
         # index, and how much of each as typed. Loose like the rest: a later step or an unreadable portion is
         # refused when the recipe is saved, not here.
@@ -399,18 +411,21 @@ def validate_draft(document: Any) -> dict[str, Any]:
 
 
 def _check_suggested_lines(draft: dict[str, Any]) -> None:
-    """Every line a step's suggestion names is one of the draft's, and named once."""
+    """Every line a step's suggestion names is one of the draft's, and every step one before it; each named once."""
     count = len(draft['lines'])
     for s, step in enumerate(draft['steps']):
         for i, suggestion in enumerate(step['suggested_inputs']):
-            seen = set()
-            for j, line in enumerate(suggestion['lines']):
-                loc = ('steps', s, 'suggested_inputs', i, 'lines', j)
-                if line >= count:
-                    raise DraftError(loc, 'is not a line of this draft')
-                if line in seen:
-                    raise DraftError(loc, 'names a line twice')
-                seen.add(line)
+            for field, what in (('lines', 'line'), ('steps', 'step')):
+                seen = set()
+                for j, index in enumerate(suggestion[field]):
+                    loc = ('steps', s, 'suggested_inputs', i, field, j)
+                    if what == 'line' and index >= count:
+                        raise DraftError(loc, 'is not a line of this draft')
+                    if what == 'step' and index >= s:  # an earlier step only: never itself or one after it
+                        raise DraftError(loc, 'is not an earlier step of this draft')
+                    if index in seen:
+                        raise DraftError(loc, f'names a {what} twice')
+                    seen.add(index)
 
 
 def _check_sub_recipe_variants(draft: dict[str, Any]) -> None:

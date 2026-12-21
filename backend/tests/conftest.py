@@ -36,3 +36,15 @@ def conn(tmp_path) -> Iterator[sqlite3.Connection]:
     connection = db.open_database(tmp_path / 'db')
     yield connection
     connection.close()
+
+
+@pytest.fixture(autouse=True)
+def _no_real_image_fetch(monkeypatch):
+    """An app built in a test never fetches a page's photo for real (#220): a test that wants one sets its own
+    `app.state.fetch_image` over a mock transport. Any page naming a photo otherwise only gets a note."""
+    from recipeasy import fetcher
+
+    def refuse(url, **kwargs):
+        raise fetcher.FetchError('tests fetch no photos from the network')
+
+    monkeypatch.setattr(fetcher, 'fetch_image', refuse)

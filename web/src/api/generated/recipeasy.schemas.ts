@@ -841,7 +841,7 @@ export const DraftStepTemperatureUnit = {
 } as const;
 
 /**
- * A fraction of the line the text says it uses ("half the butter"); null: the whole
+ * A fraction of the input the text says it uses ("half the butter"); null: the whole
  */
 export type DraftSuggestedInputPortion =
   (typeof DraftSuggestedInputPortion)[keyof typeof DraftSuggestedInputPortion] | null;
@@ -867,22 +867,29 @@ export const DraftSuggestedInputConfidence = {
 } as const;
 
 /**
- * A line a step's text seems to use (#46): one line, or two or more to choose between, by index in `lines`.
+ * An input a step seems to use, for the cook to confirm: a line its text names (#46), one or two or more to
+ * choose between, by index in `lines`; or an earlier step a model read it as using (#230), by index in `steps`.
+ * Exactly one of the two lists is filled.
  */
 export interface DraftSuggestedInput {
   /**
    * Indexes into the draft's `lines`; two or more when the text could mean any one of them
-   * @minItems 1
    * @maxItems 5
    * @items.minimum 0
    */
-  lines: number[];
+  lines?: number[];
+  /**
+   * Indexes of earlier steps in the draft's `steps` whose output it uses (#230)
+   * @maxItems 5
+   * @items.minimum 0
+   */
+  steps?: number[];
   /**
    * The words of the step that named it
    * @maxLength 200
    */
   mention: string;
-  /** A fraction of the line the text says it uses ("half the butter"); null: the whole */
+  /** A fraction of the input the text says it uses ("half the butter"); null: the whole */
   portion?: DraftSuggestedInputPortion;
   /** `low` for a choice between lines */
   confidence?: DraftSuggestedInputConfidence;
@@ -921,7 +928,7 @@ export interface DraftStep {
     Record<'text' | 'duration_s' | 'temperature' | 'temperature_unit', 'high' | 'medium' | 'low'>
   >;
   /**
-   * Lines the text seems to use, for the cook to confirm; none is an input until confirmed
+   * Lines or earlier steps it seems to use, for the cook to confirm; none is an input until confirmed
    * @maxItems 100
    */
   suggested_inputs?: DraftSuggestedInput[];
@@ -1241,6 +1248,10 @@ export interface ImportJobOut {
   offered_recipes?: OfferedRecipeOut[];
   /** Where to GET the photo the cook added in the review, versioned like a recipe photo; saved with the recipe. Null if none */
   photo_url?: string | null;
+  /** Where to GET a photo offered for the recipe (#220): cut from the original where the model saw the dish, or the page's own photo. Never applied: the cook accepts or dismisses it. Null if none */
+  suggested_photo_url?: string | null;
+  /** Why the page's photo could not be offered, in a line; null if nothing to say */
+  suggested_photo_note?: string | null;
 }
 
 export type ImportSummaryOutSourceKind =
@@ -3259,6 +3270,11 @@ export type ExtractImportParams = {
 };
 
 export type GetImportPhotoParams = {
+  /** The version the photo URL carries; only the current one may be cached for good */
+  v?: string | null;
+};
+
+export type GetImportSuggestedPhotoParams = {
   /** The version the photo URL carries; only the current one may be cached for good */
   v?: string | null;
 };

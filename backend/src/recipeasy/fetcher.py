@@ -46,6 +46,8 @@ import httpx
 ALLOWED_SCHEMES = frozenset({'http', 'https'})
 ALLOWED_PORTS = frozenset({80, 443})
 PAGE_MEDIA_TYPES = frozenset({'text/html', 'application/xhtml+xml'})
+# A page's own photo of the dish (#220): only what the photo pipeline takes. It sniffs the bytes again anyway.
+IMAGE_MEDIA_TYPES = frozenset({'image/jpeg', 'image/png', 'image/webp'})
 REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 # Generic on purpose: it names the app, not the person running it or their version.
 USER_AGENT = 'Mozilla/5.0 (compatible; Recipeasy)'
@@ -92,6 +94,19 @@ class FetchLimits:
     timeout_s: float = 10.0
     # For the whole fetch, DNS and redirects included, so a site trickling bytes cannot hold it open.
     total_timeout_s: float = 30.0
+
+
+@dataclass(frozen=True)
+class _Kind:
+    """What a fetch is for: the types it takes, what it asks for, and what it calls one in an error."""
+
+    media_types: frozenset[str]
+    accept: str
+    noun: str
+
+
+_PAGE = _Kind(PAGE_MEDIA_TYPES, 'text/html,application/xhtml+xml', 'web page')
+_IMAGE = _Kind(IMAGE_MEDIA_TYPES, 'image/jpeg,image/png,image/webp', 'image')
 
 
 @dataclass(frozen=True)
@@ -146,12 +161,39 @@ def fetch_page(
     `resolve`, `clock`, `network` (a fake httpcore network under httpx's real transport) and `transport` (an
     `httpx.MockTransport`, replacing the real one) are there for tests, which must not touch the network.
     """
+    return _fetch(url, _PAGE, limits, resolve, clock, network, transport)
+
+
+def fetch_image(
+    url: str,
+    *,
+    limits: FetchLimits,
+    resolve: Resolver = resolve_host,
+    clock: Clock = time.monotonic,
+    network: httpcore.NetworkBackend | None = None,
+    transport: httpx.BaseTransport | None = None,
+) -> FetchedPage:
+    """Fetch the JPEG, PNG or WebP image at `url` (#220), with every rule `fetch_page` keeps: only public addresses,
+    each redirect checked again, `limits` on bytes and time. Blocks. The body is untrusted: the photo pipeline
+    checks and re-encodes it before anything keeps it."""
+    return _fetch(url, _IMAGE, limits, resolve, clock, network, transport)
+
+
+def _fetch(
+    url: str,
+    kind: _Kind,
+    limits: FetchLimits,
+    resolve: Resolver,
+    clock: Clock,
+    network: httpcore.NetworkBackend | None,
+    transport: httpx.BaseTransport | None,
+) -> FetchedPage:
     deadline = _Deadline(clock() + limits.total_timeout_s, clock)
     target = _checked_url(url)
     for hop in range(limits.max_redirects + 1):
         client, guard = _client(transport, network, deadline)
         with client:
-            response = _send(client, guard, target, limits, deadline, resolve)
+            response = _send(client, guard, target, limits, deadline, resolve, kind.accept)
             try:
                 if response.status_code in REDIRECT_STATUSES:
                     if hop == limits.max_redirects:
@@ -160,8 +202,8 @@ def fetch_page(
                     continue
                 if not 200 <= response.status_code < 300:
                     raise FetchError(f'the site answered with status {response.status_code}')
-                media_type, charset = _content_type(response)
-                body = _read_body(response, limits, deadline)
+                media_type, charset = _content_type(response, kind)
+                body = _read_body(response, limits, deadline, kind.noun)
                 return FetchedPage(url=str(target), media_type=media_type, charset=charset, body=body)
             except httpx.TimeoutException as error:
                 raise FetchError('the site took too long to answer') from error
@@ -343,6 +385,7 @@ def _send(
     limits: FetchLimits,
     deadline: _Deadline,
     resolve: Resolver,
+    accept: str,
 ) -> httpx.Response:
     """Send a GET for `url` to the first of its vetted addresses that accepts a connection."""
     deadline.remaining()  # a redirect hop is not even resolved once the time is up
@@ -351,7 +394,7 @@ def _send(
     headers = {
         'Host': url.netloc.decode('ascii'),
         'User-Agent': USER_AGENT,
-        'Accept': 'text/html,application/xhtml+xml',
+        'Accept': accept,
         'Accept-Encoding': ACCEPT_ENCODING,
     }
     for address in addresses:
@@ -395,11 +438,13 @@ def _echo(text: str) -> str:
     return text if len(text) <= MAX_ECHOED_CHARS else text[:MAX_ECHOED_CHARS] + '…'
 
 
-def _content_type(response: httpx.Response) -> tuple[str, str | None]:
+def _content_type(response: httpx.Response, kind: _Kind) -> tuple[str, str | None]:
     media_type, _, params = response.headers.get('content-type', '').partition(';')
     media_type = media_type.strip().lower()
-    if media_type not in PAGE_MEDIA_TYPES:
-        raise FetchError(f'the address is not a web page (it is {_echo(media_type) or "of no stated type"})')
+    if media_type not in kind.media_types:
+        article = 'an' if kind.noun[0] in 'aeiou' else 'a'
+        stated = _echo(media_type) or 'of no stated type'
+        raise FetchError(f'the address is not {article} {kind.noun} (it is {stated})')
     charset = None
     for param in params.split(';'):
         name, _, value = param.partition('=')
@@ -408,9 +453,10 @@ def _content_type(response: httpx.Response) -> tuple[str, str | None]:
     return media_type, charset
 
 
-def _read_body(response: httpx.Response, limits: FetchLimits, deadline: _Deadline) -> bytes:
+def _read_body(response: httpx.Response, limits: FetchLimits, deadline: _Deadline, noun: str = 'web page') -> bytes:
     """The decoded body, read as a stream and abandoned as soon as it passes `limits.max_bytes`."""
-    too_large = FetchError(f'the page is larger than {limits.max_bytes:,} bytes, so it is not fetched')
+    what = 'page' if noun == 'web page' else noun
+    too_large = FetchError(f'the {what} is larger than {limits.max_bytes:,} bytes, so it is not fetched')
     declared = response.headers.get('content-length', '')
     if declared.isdigit() and int(declared) > limits.max_bytes:
         raise too_large
@@ -430,7 +476,7 @@ def _read_body(response: httpx.Response, limits: FetchLimits, deadline: _Deadlin
                 raise too_large
         body += decoder.flush()
     except zlib.error as error:
-        raise FetchError('the page could not be decoded') from error
+        raise FetchError(f'the {what} could not be decoded') from error
     if len(body) > limits.max_bytes:
         raise too_large
     return bytes(body)

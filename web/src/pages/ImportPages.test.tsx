@@ -980,6 +980,81 @@ describe('a photo added in the review (#220)', () => {
   });
 });
 
+describe('a photo the import suggests (#220)', () => {
+  const SUGGESTED = '/api/imports/j1/suggested-photo?v=fedcba9876543210fedcba9876543210';
+  const TAKEN = '/api/imports/j1/photo?v=fedcba9876543210fedcba9876543210';
+
+  it('only offers it: nothing is used until the cook says so', async () => {
+    const calls = fakeApi(reviewRoutes({}, job({ suggested_photo_url: SUGGESTED })));
+    renderApp('/imports/j1');
+
+    expect(await screen.findByText('Use this photo?')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Photo of Test oat bars' })).toHaveAttribute(
+      'src',
+      SUGGESTED,
+    );
+    expect(screen.getByText('No photo yet.')).toBeInTheDocument();
+    expect(calls.some((c) => c.path.includes('suggested-photo'))).toBe(false);
+    expect(calls.some((c) => c.method !== 'GET')).toBe(false);
+    // The original says where the picture came from, and that only the server fetched it.
+    expect(
+      screen.getByText(/Recipeasy fetched it once, when the page was imported/),
+    ).toBeInTheDocument();
+  });
+
+  it('uses it when the cook says yes, as the import photo', async () => {
+    const calls = fakeApi(
+      reviewRoutes(
+        { 'POST /api/imports/j1/suggested-photo/accept': () => [200, job({ photo_url: TAKEN })] },
+        job({ suggested_photo_url: SUGGESTED }),
+      ),
+    );
+    renderApp('/imports/j1');
+    fireEvent.change(await screen.findByLabelText('Title'), {
+      target: { value: 'Test oat bars, chewy' },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Use this photo' }));
+
+    await waitFor(() => expect(screen.queryByText('Use this photo?')).toBeNull());
+    expect(screen.getByRole('img', { name: 'Photo of Test oat bars, chewy' })).toHaveAttribute(
+      'src',
+      TAKEN,
+    );
+    expect(screen.getByLabelText('Title')).toHaveValue('Test oat bars, chewy');
+    expect(calls.filter((c) => c.method === 'POST').map((c) => c.path)).toEqual([
+      '/api/imports/j1/suggested-photo/accept',
+    ]);
+  });
+
+  it('turns it down when the cook says no thanks', async () => {
+    const calls = fakeApi(
+      reviewRoutes(
+        { 'DELETE /api/imports/j1/suggested-photo': () => [204, null] },
+        job({ suggested_photo_url: SUGGESTED }),
+      ),
+    );
+    renderApp('/imports/j1');
+
+    fireEvent.click(await screen.findByRole('button', { name: 'No thanks' }));
+
+    await waitFor(() => expect(screen.queryByText('Use this photo?')).toBeNull());
+    expect(screen.getByText('No photo yet.')).toBeInTheDocument();
+    expect(
+      calls.some((c) => c.method === 'DELETE' && c.path === '/api/imports/j1/suggested-photo'),
+    ).toBe(true);
+  });
+
+  it("quietly says why a page's photo could not be offered", async () => {
+    const note = "The page's own photo could not be offered: the address is not public.";
+    fakeApi(reviewRoutes({}, job({ suggested_photo_note: note })));
+    renderApp('/imports/j1');
+    expect(await screen.findByText(note)).toBeInTheDocument();
+    expect(screen.queryByText('Use this photo?')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
 describe('saving progress on the import review (#220)', () => {
   it('stores the edits and the checked marks, stays in review, and no longer asks before leaving', async () => {
     const calls = fakeApi(
@@ -1161,7 +1236,7 @@ describe('suggested step inputs', () => {
     await screen.findByLabelText('Title');
 
     // Nothing is an input yet: each suggestion waits under its step.
-    const first = within(step(1)).getByRole('list', { name: 'Suggested ingredients for step 1' });
+    const first = within(step(1)).getByRole('list', { name: 'Suggested inputs for step 1' });
     expect(within(step(1)).getByRole('checkbox', { name: '200 g Plain flour' })).not.toBeChecked();
     const use = within(first).getByRole('button', {
       name: 'Use ½ of 200 g Plain flour (named loosely, as “flour”) in step 1',
@@ -1173,7 +1248,7 @@ describe('suggested step inputs', () => {
     expect(within(step(1)).queryByRole('list', { name: /^Suggested/ })).toBeNull();
 
     // A name two lines answer to: the cook picks which.
-    const second = within(step(2)).getByRole('list', { name: 'Suggested ingredients for step 2' });
+    const second = within(step(2)).getByRole('list', { name: 'Suggested inputs for step 2' });
     expect(second).toHaveTextContent('“sugar”: which one?');
     fireEvent.click(
       within(second).getByRole('button', { name: 'Use 30 g Caster sugar for “sugar” in step 2' }),
@@ -1210,9 +1285,9 @@ describe('suggested step inputs', () => {
     const { router } = renderApp('/imports/j1');
     await screen.findByLabelText('Title');
 
-    expect(screen.getAllByRole('list', { name: /^Suggested ingredients/ })).toHaveLength(3);
+    expect(screen.getAllByRole('list', { name: /^Suggested inputs/ })).toHaveLength(3);
     fireEvent.click(screen.getByRole('button', { name: 'Skip all suggestions' }));
-    expect(screen.queryAllByRole('list', { name: /^Suggested ingredients/ })).toHaveLength(0);
+    expect(screen.queryAllByRole('list', { name: /^Suggested inputs/ })).toHaveLength(0);
     const skipped = await screen.findByText(/^Suggestions skipped/);
     await waitFor(() => expect(skipped).toHaveFocus());
     expect(skipped).toHaveAttribute('role', 'status');
@@ -1223,6 +1298,72 @@ describe('suggested step inputs', () => {
     for (const sent of (save.body as { steps: { input_lines: number[] }[] }).steps) {
       expect(sent.input_lines).toEqual([]);
     }
+  });
+
+  it('uses an earlier step a model suggested only once the cook confirms it (#230)', async () => {
+    const roll = {
+      title: 'Test sponge roll',
+      lines: [],
+      steps: [
+        { text: 'Whisk the eggs and sugar.' },
+        { text: 'Whip the cream.' },
+        {
+          text: 'Fold the flour into the egg mixture.',
+          suggested_inputs: [
+            { steps: [0], mention: 'the egg mixture', confidence: 'medium' as const },
+          ],
+        },
+        {
+          text: 'Spread with half the whipped cream.',
+          suggested_inputs: [
+            {
+              steps: [1],
+              mention: 'half the whipped cream',
+              portion: '½' as const,
+              confidence: 'medium' as const,
+            },
+          ],
+        },
+      ],
+    };
+    const calls = fakeApi(
+      reviewRoutes(
+        { 'POST /api/imports/j1/save': () => [201, savedRecipe()] },
+        job({ draft: roll }),
+      ),
+    );
+    const { router } = renderApp('/imports/j1');
+    await screen.findByLabelText('Title');
+
+    // Offered under the step, never ticked by itself.
+    const third = within(step(3)).getByRole('list', { name: 'Suggested inputs for step 3' });
+    expect(within(step(3)).getByRole('checkbox', { name: /^Step 1/ })).not.toBeChecked();
+    const use = within(third).getByRole('button', {
+      name: 'Use step 1 (named loosely, as “the egg mixture”) in step 3',
+    });
+    expect(use).toHaveTextContent('+ step 1 (as “the egg mixture”)');
+    fireEvent.click(use);
+    expect(within(step(3)).getByRole('checkbox', { name: /^Step 1/ })).toBeChecked();
+    expect(within(step(3)).queryByRole('list', { name: /^Suggested/ })).toBeNull();
+
+    // With the fraction the model read: half of step 2.
+    fireEvent.click(
+      within(step(4)).getByRole('button', {
+        name: 'Use ½ of step 2 (named loosely, as “half the whipped cream”) in step 4',
+      }),
+    );
+    expect(within(step(4)).getByRole('checkbox', { name: /^Step 2/ })).toBeChecked();
+    expect(within(step(4)).getByLabelText('How much of step 2')).toHaveValue('½');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save recipe' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/recipes/r-new'));
+    const save = calls.find((c) => c.path === '/api/imports/j1/save')!;
+    expect((save.body as { steps: object[] }).steps).toEqual([
+      expect.objectContaining({ input_steps: [], portions: [] }),
+      expect.objectContaining({ input_steps: [], portions: [] }),
+      expect.objectContaining({ input_steps: [0], portions: [] }),
+      expect.objectContaining({ input_steps: [1], portions: [{ step: 1, text: '½' }] }),
+    ]);
   });
 });
 

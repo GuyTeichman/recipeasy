@@ -600,8 +600,11 @@ function ImportReview({
                     const name = picked ? null : review.lines[lineKey]?.name;
                     return name ? `${lineLabel(lineKey)} ${name}` : lineLabel(lineKey);
                   }}
-                  confirm={(key, lineKey, portion) => {
-                    change(confirmedInputs(step, lineKey, portion));
+                  stepLabel={(stepKey) =>
+                    `step ${current.steps.findIndex((s) => s.key === stepKey) + 1}`
+                  }
+                  confirm={(key, inputKey, portion, kind) => {
+                    change(confirmedInputs(step, inputKey, portion, kind));
                     dropSuggestion(step.key, key); // a choice is made once one of its lines is picked
                   }}
                   drop={(key) => dropSuggestion(step.key, key)}
@@ -858,7 +861,10 @@ function Original({ job, image }: { job: ImportJobOut; image: ReturnType<typeof 
           <a href={image.href} target="_blank" rel="noopener noreferrer">
             {image.host}
           </a>
-          . It is not shown here, so reviewing never contacts that site.
+          .{' '}
+          {job.suggested_photo_url
+            ? 'Recipeasy fetched it once, when the page was imported, and offers it under Photo; your browser never contacts that site.'
+            : 'It is not shown here, so reviewing never contacts that site.'}
         </p>
       )}
     </section>
@@ -1037,21 +1043,23 @@ function RecipeOffers({
 }
 
 /**
- * A step's suggested inputs as chips: tap one to make its line an input of the step (with the
- * fraction the text says, if any), or × to drop it. A name several lines answer to offers each of
- * them; nothing is used until the cook taps it.
+ * A step's suggested inputs as chips: tap one to make its line, or the earlier step a model read it
+ * as using (#230), an input of the step (with the fraction the text says, if any), or × to drop it.
+ * A name several lines answer to offers each of them; nothing is used until the cook taps it.
  */
 function StepSuggestions({
   stepNumber,
   suggestions,
   lineLabel,
+  stepLabel,
   confirm,
   drop,
 }: {
   stepNumber: number;
   suggestions: StepSuggestion[];
   lineLabel: (lineKey: string) => string;
-  confirm: (key: string, lineKey: string, portion: string | null) => void;
+  stepLabel: (stepKey: string) => string;
+  confirm: (key: string, inputKey: string, portion: string | null, kind: 'line' | 'step') => void;
   drop: (key: string) => void;
 }) {
   // A tapped chip goes: focus moves to the next one left, else to the step's "Uses" list (where a
@@ -1076,10 +1084,13 @@ function StepSuggestions({
   return (
     <div ref={wrapper} className="step-suggestions">
       <p className="muted small">Suggested from the text:</p>
-      <ul className="chips" aria-label={`Suggested ingredients for step ${stepNumber}`}>
+      <ul className="chips" aria-label={`Suggested inputs for step ${stepNumber}`}>
         {suggestions.map((suggestion) => {
-          const { key, lineKeys, mention, portion, confidence } = suggestion;
-          const only = lineKeys.length === 1 ? lineKeys[0] : undefined;
+          const { key, lineKeys, stepKeys, mention, portion, confidence } = suggestion;
+          const kind = stepKeys.length > 0 ? 'step' : 'line';
+          const inputKeys = kind === 'step' ? stepKeys : lineKeys;
+          const label = kind === 'step' ? stepLabel : lineLabel;
+          const only = inputKeys.length === 1 ? inputKeys[0] : undefined;
           // What a sighted cook reads on the chip, spoken too: how loosely it was named.
           const how =
             confidence === 'medium'
@@ -1087,15 +1098,15 @@ function StepSuggestions({
               : confidence === 'low'
                 ? ` for “${mention}”`
                 : '';
-          const use = (lineKey: string) => (
+          const use = (inputKey: string) => (
             <button
-              key={lineKey}
+              key={inputKey}
               type="button"
               className="chip-use"
-              aria-label={`Use ${amount(portion, lineLabel(lineKey))}${how} in step ${stepNumber}`}
-              onClick={act(() => confirm(key, lineKey, portion))}
+              aria-label={`Use ${amount(portion, label(inputKey))}${how} in step ${stepNumber}`}
+              onClick={act(() => confirm(key, inputKey, portion, kind))}
             >
-              + {amount(portion, lineLabel(lineKey))}
+              + {amount(portion, label(inputKey))}
               {confidence === 'medium' && <span className="muted"> (as “{mention}”)</span>}
             </button>
           );
@@ -1106,7 +1117,7 @@ function StepSuggestions({
               ) : (
                 <>
                   <span className="suggestion-question">“{mention}”: which one?</span>
-                  {lineKeys.map(use)}
+                  {inputKeys.map(use)}
                 </>
               )}
               <button
@@ -1140,8 +1151,8 @@ function SuggestionsNote({ skipped, skip }: { skipped: boolean; skip: () => void
     </p>
   ) : (
     <p className="suggestions-note">
-      Under each step are the ingredients its text seems to use. None is used until you confirm it:
-      tap one to use it, or × to drop it.{' '}
+      Under each step are the ingredients and earlier steps it seems to use. None is used until you
+      confirm it: tap one to use it, or × to drop it.{' '}
       <button type="button" className="link-button" onClick={skip}>
         Skip all suggestions
       </button>

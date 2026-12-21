@@ -5275,6 +5275,207 @@
         }
       }
     },
+    "/api/imports/{job_id}/suggested-photo": {
+      "get": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Get Import Suggested Photo",
+        "description": "Download the photo offered for an import in review; 404 if none. Cached for good only at its URL.",
+        "operationId": "get_import_suggested_photo",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          },
+          {
+            "name": "v",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The version the photo URL carries; only the current one may be cached for good",
+              "title": "V"
+            },
+            "description": "The version the photo URL carries; only the current one may be cached for good"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The photo",
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Dismiss Import Suggested Photo",
+        "description": "Turn down the photo offered, and its note: its file is deleted. 204 if none was offered; 409 once saved.",
+        "operationId": "dismiss_import_suggested_photo",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Name taken, entity in use, a cycle, or a stored row this version cannot read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/imports/{job_id}/suggested-photo/accept": {
+      "post": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Accept Import Suggested Photo",
+        "description": "Use the photo offered as the import's photo, saved with its recipe; the photo it had before is deleted.\n\nOnly ever on the cook's word: nothing applies a suggestion by itself. 404 if none is offered; 409 once saved.",
+        "operationId": "accept_import_suggested_photo",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportJobOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Name taken, entity in use, a cycle, or a stored row this version cannot read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/model-usage": {
       "get": {
         "tags": [
@@ -7068,7 +7269,7 @@
             "type": "array",
             "maxItems": 100,
             "title": "Suggested Inputs",
-            "description": "Lines the text seems to use, for the cook to confirm; none is an input until confirmed"
+            "description": "Lines or earlier steps it seems to use, for the cook to confirm; none is an input until confirmed"
           },
           "checked": {
             "items": {
@@ -7131,9 +7332,18 @@
             },
             "type": "array",
             "maxItems": 5,
-            "minItems": 1,
             "title": "Lines",
             "description": "Indexes into the draft's `lines`; two or more when the text could mean any one of them"
+          },
+          "steps": {
+            "items": {
+              "type": "integer",
+              "minimum": 0.0
+            },
+            "type": "array",
+            "maxItems": 5,
+            "title": "Steps",
+            "description": "Indexes of earlier steps in the draft's `steps` whose output it uses (#230)"
           },
           "mention": {
             "type": "string",
@@ -7158,7 +7368,7 @@
               }
             ],
             "title": "Portion",
-            "description": "A fraction of the line the text says it uses (\"half the butter\"); null: the whole"
+            "description": "A fraction of the input the text says it uses (\"half the butter\"); null: the whole"
           },
           "confidence": {
             "type": "string",
@@ -7175,11 +7385,10 @@
         "additionalProperties": false,
         "type": "object",
         "required": [
-          "lines",
           "mention"
         ],
         "title": "DraftSuggestedInput",
-        "description": "A line a step's text seems to use (#46): one line, or two or more to choose between, by index in `lines`."
+        "description": "An input a step seems to use, for the cook to confirm: a line its text names (#46), one or two or more to\nchoose between, by index in `lines`; or an earlier step a model read it as using (#230), by index in `steps`.\nExactly one of the two lists is filled."
       },
       "DraftTag": {
         "properties": {
@@ -7728,6 +7937,30 @@
             ],
             "title": "Photo Url",
             "description": "Where to GET the photo the cook added in the review, versioned like a recipe photo; saved with the recipe. Null if none"
+          },
+          "suggested_photo_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggested Photo Url",
+            "description": "Where to GET a photo offered for the recipe (#220): cut from the original where the model saw the dish, or the page's own photo. Never applied: the cook accepts or dismisses it. Null if none"
+          },
+          "suggested_photo_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggested Photo Note",
+            "description": "Why the page's photo could not be offered, in a line; null if nothing to say"
           }
         },
         "type": "object",
