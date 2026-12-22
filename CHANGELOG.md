@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- When a recipe was saved elsewhere while you edited it, the conflict screen now lists every change to an ingredient or step (#304). It left out an item's size, which variant of a sub-recipe a line uses, and what a step uses and how much of it, so "Save mine over it" could undo such a change unseen. Each is now shown in words: "3 egg (size large)", "1 x Sponge (variant Plum)", "Uses: ½ of 200 g sugar". A difference in form only, such as a space, is not listed.
+
 ## [0.4.0] - 2026-12-22
 
 ### Added

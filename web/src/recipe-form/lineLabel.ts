@@ -1,8 +1,16 @@
-import type { UnitOut } from '../api/generated/recipeasy.schemas';
+import type { ItemSize, UnitOut } from '../api/generated/recipeasy.schemas';
 import type { LineDraft } from './draft';
 import { findUnit, isMultiple } from './units';
 
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+export const SIZE_LABELS: Record<ItemSize, string> = {
+  each: 'each',
+  s: 'small',
+  m: 'medium',
+  l: 'large',
+  xl: 'extra large',
+};
 
 /** A line in a few words, to pick it by in a step's "Uses" list: "200 g Flour", or "Line 3". */
 export function lineLabel(line: LineDraft, index: number, units: readonly UnitOut[]): string {

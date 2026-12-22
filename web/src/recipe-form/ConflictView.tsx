@@ -59,9 +59,9 @@ export function ConflictView({
                 <dt>When you started</dt>
                 <Value value={change.base} changed={false} />
                 <dt>{mineLabel}</dt>
-                <Value value={change.mine} changed={change.mine !== change.base} />
+                <Value value={change.mine} changed={change.mineChanged} />
                 <dt>Now on the server</dt>
-                <Value value={change.current} changed={change.current !== change.base} />
+                <Value value={change.current} changed={change.currentChanged} />
               </dl>
             </li>
           ))}

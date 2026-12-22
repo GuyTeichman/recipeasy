@@ -5,7 +5,15 @@
  */
 import type { RecipeOut, RecipeReplace } from '../api/generated/recipeasy.schemas';
 import { REGION_LABELS } from '../recipe/format';
-import { type LineDraft, type RecipeDraft, type StepDraft, toRequest } from './draft';
+import {
+  type LineDraft,
+  type LineItem,
+  type RecipeDraft,
+  type StepDraft,
+  textUnchanged,
+  toRequest,
+} from './draft';
+import { SIZE_LABELS } from './lineLabel';
 
 /**
  * One field that differs between the three versions: what it was when the edit began (`base`), the
@@ -19,7 +27,12 @@ export interface FieldChange {
   base: string | null;
   mine: string | null;
   current: string | null;
+  /** Whether the edit, and the server's version, differ from `base` in what a save sends. */
+  mineChanged: boolean;
+  currentChanged: boolean;
 }
+
+type Versions<T> = Record<'base' | 'mine' | 'current', T>;
 
 /** The draft's fields one by one, but for the yield's and servings' parts, each shown as one. */
 type FieldKey =
@@ -89,27 +102,69 @@ const FIELDS: Record<FieldKey, [label: string, read: (draft: RecipeDraft) => str
 
 const NO_ITEM = '(none picked)';
 
-/** A line in words: "200 g flour, sifted (optional)". */
-export function lineText(line: LineDraft): string {
-  const amount = line.quantityText.trim();
-  // Text that names its unit ("200 g", "a pinch") is not given it twice.
-  const unit = line.unit !== null && !/\p{L}/u.test(amount) ? line.unit : '';
-  const words = [amount, unit, line.item?.name ?? NO_ITEM].filter(Boolean).join(' ');
-  const note = line.prepNote.trim();
-  const group = line.groupLabel.trim();
-  return `${group ? `${group}: ` : ''}${words}${note ? `, ${note}` : ''}${
-    line.optional ? ' (optional)' : ''
-  }`;
+/** Names of recipes and of their variants by id: a line holds only their ids. */
+export type ItemNames = ReadonlyMap<string, string>;
+
+const itemName = (item: LineItem, names: ItemNames) => names.get(item.id) ?? item.name;
+
+/** What a line uses: "flour", "egg (size large)", "Pound cake (variant Lime)". */
+function itemText({ item, itemSize }: LineDraft, names: ItemNames): string {
+  if (item === null) return NO_ITEM;
+  const name = itemName(item, names);
+  if (item.kind === 'ingredient') {
+    return itemSize === null ? name : `${name} (size ${SIZE_LABELS[itemSize]})`;
+  }
+  if (item.variantId === undefined) return name;
+  const variant = names.get(item.variantId);
+  return `${name} (${variant === undefined ? 'a variant' : `variant ${variant}`})`;
 }
 
-/** A step in words: "Bake. (45 min, 180 °C)". */
-export function stepText(step: StepDraft): string {
+/**
+ * A line in words: "200 g flour, sifted (optional)". `asSaved` adds the number and unit it is saved
+ * with, which its amount's text can hide: "2 cups flour (saved as 2 uk cup)".
+ */
+function lineText(line: LineDraft, names: ItemNames, asSaved = false): string {
+  const quantity = textUnchanged(line) ? (line.known?.quantity ?? null) : null;
+  // A line saved without text shows its number.
+  const amount = line.quantityText.trim() || String(quantity ?? '');
+  // Text that names its unit ("200 g", "a pinch") is not given it twice.
+  const unit = line.unit !== null && !/\p{L}/u.test(amount) ? line.unit : '';
+  const words = [amount, unit, itemText(line, names)].filter(Boolean).join(' ');
+  const note = line.prepNote.trim();
+  const group = line.groupLabel.trim();
+  const saved = [quantity, line.unit].filter((part) => part !== null).join(' ') || 'no number';
+  return `${group ? `${group}: ` : ''}${words}${note ? `, ${note}` : ''}${
+    line.optional ? ' (optional)' : ''
+  }${asSaved ? ` (saved as ${saved})` : ''}`;
+}
+
+/** A step in words: "Bake. (45 min, 180 °C) Uses: 200 g flour; ½ of step 1 (Mix.)". */
+function stepText(step: StepDraft, draft: RecipeDraft, names: ItemNames): string {
   const extras = [
     step.duration.trim() && `${step.duration.trim()} min`,
     step.temperature.trim() && `${step.temperature.trim()} °${step.temperatureUnit}`,
   ].filter(Boolean);
-  const text = step.text.trim();
-  return extras.length > 0 ? `${text} (${extras.join(', ')})` : text;
+  const portion = (key: string) => {
+    const text = step.portions[key]?.trim();
+    return text ? `${text} of ` : '';
+  };
+  const uses = [
+    ...draft.lines
+      .filter((line) => step.inputLineKeys.includes(line.key))
+      .map((line) => portion(line.key) + lineText(line, names)),
+    ...draft.steps.flatMap(({ key, text }, index) =>
+      step.inputStepKeys.includes(key)
+        ? [`${portion(key)}step ${index + 1} (${short(text.trim())})`]
+        : [],
+    ),
+  ];
+  return [
+    step.text.trim(),
+    extras.length > 0 && `(${extras.join(', ')})`,
+    uses.length > 0 && `Uses: ${uses.join('; ')}`,
+  ]
+    .filter(Boolean)
+    .join(' ');
 }
 
 const tagsText = (draft: RecipeDraft) =>
@@ -119,9 +174,46 @@ const tagsText = (draft: RecipeDraft) =>
     .sort((a, b) => a.localeCompare(b))
     .join(', ');
 
-/** Items by stored id, or by form key for one not saved yet. */
+/** An item's stored id, or its form key when not saved yet. */
+const idOf = (item: { key: string; id?: string }) => item.id ?? item.key;
+
+/** Items by id. */
 const byId = <T extends { key: string; id?: string }>(items: readonly T[]) =>
-  new Map(items.map((item) => [item.id ?? item.key, item]));
+  new Map(items.map((item) => [idOf(item), item]));
+
+/**
+ * What a save sends for each line and step, by id, as text to compare: every field, so none can be
+ * left out here. A step's inputs are named by id, not by position, and in no order (they are a set).
+ */
+function sentItems(draft: RecipeDraft) {
+  const body = toRequest({
+    ...draft,
+    // Spaces typed around an amount would also hide that its known number still goes with it.
+    lines: draft.lines.map((line) => ({
+      ...line,
+      quantityText: line.quantityText.trim(),
+      unit: line.unit?.trim() || null,
+    })),
+  });
+  const lineIds = draft.lines.map(idOf);
+  const stepIds = draft.steps.map(idOf);
+  return {
+    lines: new Map(body.lines.map((line, index) => [lineIds[index]!, JSON.stringify(line)])),
+    steps: new Map(
+      body.steps.map((step, index) => [
+        stepIds[index]!,
+        JSON.stringify({
+          ...step,
+          input_lines: step.input_lines.map((i) => lineIds[i]).sort(),
+          input_steps: step.input_steps.map((i) => stepIds[i]).sort(),
+          portions: step.portions
+            .map((p) => [p.line != null ? lineIds[p.line] : stepIds[p.step!], p.text].join(' '))
+            .sort(),
+        }),
+      ]),
+    ),
+  };
+}
 
 /** Ids in the order to show them: the base's, then the edit's new ones, then the server's. */
 function itemOrder(...sides: Map<string, unknown>[]): string[] {
@@ -135,16 +227,23 @@ const short = (text: string) => (text.length > 40 ? `${text.slice(0, 40).trimEnd
 /**
  * Every field that differs between the three versions, changed on either side, in the form's
  * order: the recipe's own fields, its lines and steps (matched by stored id, so moving one is no
- * change), then its tags (as a set). A field the same in all three is left out.
+ * change), then its tags (as a set). A field the same in all three is left out. Lines and steps are
+ * compared by what a save sends for them, not by the words shown (#304).
  */
 export function changedFields(
   base: RecipeDraft,
   mine: RecipeDraft,
   current: RecipeDraft,
+  names: ItemNames = new Map(),
 ): FieldChange[] {
   const changes: FieldChange[] = [];
-  const add = (change: FieldChange) => {
-    if (change.mine !== change.base || change.current !== change.base) changes.push(change);
+  const add = (
+    change: Pick<FieldChange, 'key' | 'label'> & Versions<string | null>,
+    compared: Versions<string | null | undefined> = change,
+  ) => {
+    const mineChanged = compared.mine !== compared.base;
+    const currentChanged = compared.current !== compared.base;
+    if (mineChanged || currentChanged) changes.push({ ...change, mineChanged, currentChanged });
   };
   for (const [key, [label, read]] of Object.entries(FIELDS)) {
     // A draft from before extra yields leaves them to the server: saving it never changes them.
@@ -156,30 +255,53 @@ export function changedFields(
   const sides = <T extends { key: string; id?: string }>(pick: (d: RecipeDraft) => T[]) =>
     [byId(pick(base)), byId(pick(mine)), byId(pick(current))] as const;
 
+  const [sentBase, sentMine, sentCurrent] = [sentItems(base), sentItems(mine), sentItems(current)];
+
   const lines = sides((d) => d.lines);
   for (const id of itemOrder(...lines)) {
     const [b, m, c] = lines.map((side) => side.get(id));
-    const name = (m ?? c ?? b)?.item?.name ?? NO_ITEM;
-    const text = (line: LineDraft | undefined) => (line === undefined ? null : lineText(line));
-    add({
-      key: `lines.${id}`,
-      label: `Ingredient: ${name}`,
-      base: text(b),
-      mine: text(m),
-      current: text(c),
-    });
+    const sent = {
+      base: sentBase.lines.get(id),
+      mine: sentMine.lines.get(id),
+      current: sentCurrent.lines.get(id),
+    };
+    const words = (asSaved: boolean) => {
+      const text = (line?: LineDraft) => (line ? lineText(line, names, asSaved) : null);
+      return { base: text(b), mine: text(m), current: text(c) };
+    };
+    const plain = words(false);
+    const looksSame =
+      (sent.mine !== sent.base && plain.mine === plain.base) ||
+      (sent.current !== sent.base && plain.current === plain.base);
+    const item = (m ?? c ?? b)?.item ?? null;
+    add(
+      {
+        key: `lines.${id}`,
+        label: `Ingredient: ${item === null ? NO_ITEM : itemName(item, names)}`,
+        ...(looksSame ? words(true) : plain),
+      },
+      sent,
+    );
   }
   const steps = sides((d) => d.steps);
   for (const id of itemOrder(...steps)) {
     const [b, m, c] = steps.map((side) => side.get(id));
-    const text = (step: StepDraft | undefined) => (step === undefined ? null : stepText(step));
-    add({
-      key: `steps.${id}`,
-      label: `Step: ${short((m ?? c ?? b)?.text.trim() ?? '')}`,
-      base: text(b),
-      mine: text(m),
-      current: text(c),
-    });
+    const text = (step: StepDraft | undefined, draft: RecipeDraft) =>
+      step === undefined ? null : stepText(step, draft, names);
+    add(
+      {
+        key: `steps.${id}`,
+        label: `Step: ${short((m ?? c ?? b)?.text.trim() ?? '')}`,
+        base: text(b, base),
+        mine: text(m, mine),
+        current: text(c, current),
+      },
+      {
+        base: sentBase.steps.get(id),
+        mine: sentMine.steps.get(id),
+        current: sentCurrent.steps.get(id),
+      },
+    );
   }
   add({
     key: 'tags',

@@ -11,6 +11,7 @@ import {
 } from '../recipe-form/conflict';
 import { ConflictView } from '../recipe-form/ConflictView';
 import { draftFromRecipe } from '../recipe-form/draft';
+import { useItemNames } from '../recipe-form/useItemNames';
 import { onTopOf } from './start';
 import { deleteDraft, DRAFT_FORMAT, getDraft, type LocalDraft, putDraft } from './store';
 import { conflictCurrent } from './upload';
@@ -29,6 +30,7 @@ export function DraftConflictPage() {
   const [draft, setDraft] = useState<LocalDraft | null | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const names = useItemNames();
 
   useEffect(() => {
     let current = true;
@@ -53,7 +55,12 @@ export function DraftConflictPage() {
       </>
     );
   }
-  const changes = changedFields(draftFromRecipe(draft.base), draft.form, draftFromRecipe(current));
+  const changes = changedFields(
+    draftFromRecipe(draft.base),
+    draft.form,
+    draftFromRecipe(current),
+    names,
+  );
 
   const opened = async (recipeId: string) => {
     await queryClient.invalidateQueries();
@@ -78,7 +85,7 @@ export function DraftConflictPage() {
           onTopOf(
             draft,
             current,
-            changes.filter((change) => change.mine !== change.base),
+            changes.filter((change) => change.mineChanged),
           ),
         );
         navigate(`/drafts/${draft.id}`);

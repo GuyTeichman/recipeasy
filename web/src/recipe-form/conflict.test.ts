@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import type { LineOut, RecipeOut, StepOut } from '../api/generated/recipeasy.schemas';
+import type {
+  LineOut,
+  LineReplace,
+  RecipeOut,
+  StepOut,
+  StepReplace,
+} from '../api/generated/recipeasy.schemas';
 import { changedFields, droppedPhotos, overwriteRequest, revisionConflict } from './conflict';
 import { draftFromRecipe, emptyLine, type RecipeDraft } from './draft';
 import { lineOut, recipeOut, stepOut, tagOut } from '../test/builders';
@@ -67,7 +73,7 @@ describe('changedFields', () => {
       }),
     );
 
-    expect(changedFields(base, mine, current)).toEqual([
+    expect(changedFields(base, mine, current)).toMatchObject([
       {
         key: 'title',
         label: 'Title',
@@ -114,7 +120,7 @@ describe('changedFields', () => {
       }),
     );
 
-    expect(changedFields(base, mine, current)).toEqual([
+    expect(changedFields(base, mine, current)).toMatchObject([
       {
         key: 'lines.l-flour',
         label: 'Ingredient: flour',
@@ -161,10 +167,174 @@ describe('changedFields', () => {
         ],
       }),
     );
-    expect(changedFields(base, mine, current)).toEqual([
+    expect(changedFields(base, mine, current)).toMatchObject([
       { key: 'workTime', label: 'Work time (min)', base: '15', mine: '20', current: '15' },
       { key: 'tags', label: 'Tags', base: 'Cake', mine: 'Cake, Teatime', current: 'Cake, Teatime' },
     ]);
+  });
+});
+
+/** One saved field as it was, and as the server has it now. */
+type Change<T> = [was: Partial<T>, now: Partial<T>];
+
+const cakeLine = { ingredient_id: null, ingredient_name: null, sub_recipe_id: 'r-sponge' };
+
+// Each field a save sends for a line or step, but for its id. A new one is a type error here until
+// it has a change, which the tests below then expect the conflict view to list and to show.
+const LINE_CHANGES: Record<Exclude<keyof LineReplace, 'id'>, Change<LineOut>> = {
+  group_label: [{}, { group_label: 'Glaze' }],
+  quantity_text: [{}, { quantity_text: '150 g', quantity: 150 }],
+  quantity: [
+    { quantity_text: 'a few', quantity: 3 },
+    { quantity_text: 'a few', quantity: 4 },
+  ],
+  unit: [
+    { quantity_text: '2 cups', quantity: 2, unit: 'cup' },
+    { quantity_text: '2 cups', quantity: 2, unit: 'uk cup' },
+  ],
+  item_size: [{ item_size: 'm' }, { item_size: 'l' }],
+  ingredient_id: [{}, { ingredient_id: 'i-honey', ingredient_name: 'honey' }],
+  sub_recipe_id: [cakeLine, { ...cakeLine, sub_recipe_id: 'r-icing' }],
+  sub_recipe_variant_id: [cakeLine, { ...cakeLine, sub_recipe_variant_id: 'v-lime' }],
+  optional: [{}, { optional: true }],
+  prep_note: [{}, { prep_note: 'sifted' }],
+};
+const half = { kind: 'fraction', value: 0.5, text: '½' } as const;
+const STEP_CHANGES: Record<Exclude<keyof StepReplace, 'id'>, Change<StepOut>> = {
+  text: [{}, { text: 'Bake until golden.' }],
+  duration_s: [{}, { duration_s: 600 }],
+  temperature: [{}, { temperature: 180, temperature_unit: 'C' }],
+  temperature_unit: [
+    { temperature: 180, temperature_unit: 'C' },
+    { temperature: 180, temperature_unit: 'F' },
+  ],
+  input_lines: [{}, { input_line_ids: ['l-sugar'] }],
+  input_steps: [{}, { input_step_ids: ['s-mix'] }],
+  portions: [
+    { input_line_ids: ['l-sugar'] },
+    { input_line_ids: ['l-sugar'], portions: { 'l-sugar': half } },
+  ],
+};
+
+describe('every field a save sends (#304)', () => {
+  const NAMES = new Map([
+    ['r-sponge', 'Sponge'],
+    ['r-icing', 'Icing'],
+    ['v-lime', 'Lime'],
+  ]);
+  const withLine = (fields: Partial<LineOut>) =>
+    draftOf(drizzle({ lines: [line('l-flour', 'flour'), line('l-sugar', 'sugar', fields)] }));
+  const withStep = (fields: Partial<StepOut>) =>
+    draftOf(drizzle({ steps: [step('s-mix', 'Mix.'), step('s-bake', 'Bake.', fields)] }));
+
+  /** The one change listed, which must show the server's version as another than the base's. */
+  function onlyChange(base: RecipeDraft, current: RecipeDraft) {
+    const changes = changedFields(base, base, current, NAMES);
+    expect(changes).toHaveLength(1);
+    const change = changes[0]!;
+    expect(change).toMatchObject({ mineChanged: false, currentChanged: true });
+    expect(change.current).not.toBe(change.base);
+    return change;
+  }
+
+  it.each(Object.entries(LINE_CHANGES))('lists a line whose %s changed', (_, [was, now]) => {
+    expect(onlyChange(withLine(was), withLine(now)).key).toBe('lines.l-sugar');
+  });
+
+  it.each(Object.entries(STEP_CHANGES))('lists a step whose %s changed', (_, [was, now]) => {
+    expect(onlyChange(withStep(was), withStep(now)).key).toBe('steps.s-bake');
+  });
+
+  it('says in words a line’s size, variant and unit, and what a step uses', () => {
+    const words = (field: keyof typeof LINE_CHANGES) => {
+      const [was, now] = LINE_CHANGES[field];
+      const { base, current } = onlyChange(withLine(was), withLine(now));
+      return [base, current];
+    };
+    expect(words('item_size')).toEqual(['100 g sugar (size medium)', '100 g sugar (size large)']);
+    expect(words('sub_recipe_variant_id')).toEqual(['100 g Sponge', '100 g Sponge (variant Lime)']);
+    expect(words('unit')).toEqual([
+      '2 cups sugar (saved as 2 cup)',
+      '2 cups sugar (saved as 2 uk cup)',
+    ]);
+    expect(
+      onlyChange(
+        withStep({ input_line_ids: ['l-sugar'] }),
+        withStep({
+          input_line_ids: ['l-sugar'],
+          input_step_ids: ['s-mix'],
+          portions: { 's-mix': half },
+        }),
+      ),
+    ).toMatchObject({
+      base: 'Bake. Uses: 100 g sugar',
+      current: 'Bake. Uses: 100 g sugar; ½ of step 1 (Mix.)',
+    });
+  });
+
+  it('shows the stored amount of a line saved without text', () => {
+    const { base, current } = onlyChange(
+      withLine({ quantity_text: null, quantity: 100 }),
+      withLine({ quantity_text: null, quantity: 150 }),
+    );
+    expect([base, current]).toEqual(['100 g sugar', '150 g sugar']);
+  });
+
+  it('lists nothing for a difference in form only', () => {
+    const base = draftOf(
+      drizzle({
+        lines: [
+          line('l-flour', 'flour', { unit: 'handful', quantity_text: '2', quantity: 2 }),
+          line('l-sugar', 'sugar'),
+          line('l-cake', '', cakeLine),
+        ],
+        steps: [
+          step('s-mix', 'Mix.'),
+          step('s-bake', 'Bake.', {
+            duration_s: 600,
+            temperature: 180,
+            temperature_unit: 'C',
+            input_line_ids: ['l-flour', 'l-sugar'],
+          }),
+        ],
+      }),
+    );
+    const [flour, sugar, cake] = base.lines;
+    const [mix, bake] = base.steps;
+    const mine: RecipeDraft = {
+      ...base,
+      lines: [
+        // Moved, so the steps' inputs are at other positions in the request.
+        { ...sugar!, groupLabel: ' ', prepNote: ' ' },
+        { ...flour!, quantityText: ' 2 ', unit: 'handful ' },
+        // Named when picked; a size left from an ingredient is not sent for a recipe.
+        { ...cake!, item: { ...cake!.item!, name: 'Sponge' }, itemSize: 'l' },
+      ],
+      steps: [
+        // The unit of a temperature not given means nothing.
+        { ...mix!, text: ' Mix. ', temperatureUnit: 'F' },
+        {
+          ...bake!,
+          duration: '10.0',
+          temperature: '180,0 ',
+          inputLineKeys: [...bake!.inputLineKeys].reverse(), // unticked and ticked again
+          portions: { 'l-flour': ' ' },
+        },
+      ],
+    };
+    expect(changedFields(base, mine, base, NAMES)).toEqual([]);
+  });
+
+  it('does not list a step because a line it uses changed', () => {
+    const uses = { steps: [step('s-mix', 'Mix.', { input_line_ids: ['l-sugar'] })] };
+    const base = draftOf(drizzle(uses));
+    const current = draftOf(
+      drizzle({
+        ...uses,
+        lines: [drizzle().lines[0]!, line('l-sugar', 'sugar', { quantity_text: '150 g' })],
+      }),
+    );
+    expect(changedFields(base, base, current).map((c) => c.key)).toEqual(['lines.l-sugar']);
   });
 });
 
