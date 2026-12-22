@@ -1,7 +1,11 @@
 /** What the photo editors share: the accepted types, error wording, and how a change reaches the cache. */
 import { useQueryClient } from '@tanstack/react-query';
 import { createContext, useContext } from 'react';
-import { getGetRecipeQueryKey, getListRecipesQueryKey } from '../api/generated/recipeasy';
+import {
+  getGetRecipeQueryKey,
+  getListAllVariantsQueryKey,
+  getListRecipesQueryKey,
+} from '../api/generated/recipeasy';
 import type { RecipeOut } from '../api/generated/recipeasy.schemas';
 
 /** What the file picker offers; the server still checks the content, whatever the picker allowed. */
@@ -48,7 +52,10 @@ export function useRecipePhotoChanged(recipeId: string) {
     void queryClient.invalidateQueries({
       predicate: ({ queryKey: [path] }) =>
         typeof path === 'string' &&
-        (path === getListRecipesQueryKey()[0] || path.startsWith(`/api/recipes/${recipeId}/`)),
+        // The variant list too: a variant without a photo of its own shows its base's (#283).
+        (path === getListRecipesQueryKey()[0] ||
+          path === getListAllVariantsQueryKey()[0] ||
+          path.startsWith(`/api/recipes/${recipeId}/`)),
     });
   };
 }

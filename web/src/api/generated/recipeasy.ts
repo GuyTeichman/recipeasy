@@ -105,6 +105,7 @@ import type {
   UserChange,
   UserCreate,
   VariantIn,
+  VariantListEntryOut,
   VariantOut,
   VariantPhotoOut,
   VariantProposalIn,
@@ -6783,6 +6784,145 @@ export function useGetResolvedVariant<
 
   const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
     queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getResolvedVariant>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getListAllVariantsUrl = () => {
+  return `/api/variants`;
+};
+
+/**
+ * List every variant of every recipe, ordered by its own name, for the recipe list beside the recipes.
+ * @summary List All Variants
+ */
+export const listAllVariants = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<VariantListEntryOut[]> => {
+  return apiFetch<VariantListEntryOut[]>(getListAllVariantsUrl(), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getListAllVariantsQueryKey = () => {
+  const queryKey = [`/api/variants`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof listAllVariants>>,
+    ErrorType<unknown>
+  >;
+};
+
+export const getListAllVariantsQueryOptions = <
+  TData = Awaited<ReturnType<typeof listAllVariants>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listAllVariants>>, TError, TData>>;
+  request?: SecondParameter<typeof apiFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getListAllVariantsQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof listAllVariants>>> = ({ signal }) =>
+    listAllVariants({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof listAllVariants>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listAllVariants>>, TError> };
+};
+
+export type ListAllVariantsQueryResult = NonNullable<Awaited<ReturnType<typeof listAllVariants>>>;
+export type ListAllVariantsQueryError = ErrorType<unknown>;
+
+/**
+ * List every variant of every recipe, ordered by its own name, for the recipe list beside the recipes.
+ * @summary List All Variants
+ */
+export function useListAllVariants<
+  TData = Awaited<ReturnType<typeof listAllVariants>>,
+  TError = ErrorType<unknown>,
+>(
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof listAllVariants>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listAllVariants>>,
+          TError,
+          Awaited<ReturnType<typeof listAllVariants>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listAllVariants>>, TError>;
+};
+/**
+ * List every variant of every recipe, ordered by its own name, for the recipe list beside the recipes.
+ * @summary List All Variants
+ */
+export function useListAllVariants<
+  TData = Awaited<ReturnType<typeof listAllVariants>>,
+  TError = ErrorType<unknown>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listAllVariants>>, TError, TData>> &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listAllVariants>>,
+          TError,
+          Awaited<ReturnType<typeof listAllVariants>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listAllVariants>>, TError>;
+};
+/**
+ * List every variant of every recipe, ordered by its own name, for the recipe list beside the recipes.
+ * @summary List All Variants
+ */
+export function useListAllVariants<
+  TData = Awaited<ReturnType<typeof listAllVariants>>,
+  TError = ErrorType<unknown>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listAllVariants>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listAllVariants>>, TError>;
+};
+/**
+ * List every variant of every recipe, ordered by its own name, for the recipe list beside the recipes.
+ * @summary List All Variants
+ */
+export function useListAllVariants<
+  TData = Awaited<ReturnType<typeof listAllVariants>>,
+  TError = ErrorType<unknown>,
+>(
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof listAllVariants>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listAllVariants>>, TError>;
+} {
+  const queryOptions = getListAllVariantsQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof listAllVariants>>, TError>;
   };
 
   return withQueryKey(query, queryOptions.queryKey);

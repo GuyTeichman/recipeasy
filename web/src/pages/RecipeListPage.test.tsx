@@ -1,7 +1,7 @@
 import { fireEvent, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import type { RecipeSummaryOut } from '../api/generated/recipeasy.schemas';
-import { renderApp, stubFetch } from '../test/render';
+import type { RecipeSummaryOut, VariantListEntryOut } from '../api/generated/recipeasy.schemas';
+import { renderApp, stubApi, stubFetch } from '../test/render';
 
 function summary(fields: Partial<RecipeSummaryOut>): RecipeSummaryOut {
   return {
@@ -30,9 +30,35 @@ function summary(fields: Partial<RecipeSummaryOut>): RecipeSummaryOut {
   };
 }
 
+function variantEntry(fields: Partial<VariantListEntryOut>): VariantListEntryOut {
+  return {
+    id: 'v1',
+    recipe_id: 'r1',
+    name: 'Pear tart',
+    base_title: 'Quince tart',
+    work_time_s: null,
+    total_time_s: null,
+    complexity: null,
+    problem: null,
+    photo_url: null,
+    ...fields,
+  };
+}
+
+/** Answer the recipe list and the variant list (#283); every other request is a 404. */
+function stubLists(recipes: RecipeSummaryOut[], variants: VariantListEntryOut[] = []) {
+  return stubApi((url) =>
+    url.pathname === '/api/recipes'
+      ? [200, recipes]
+      : url.pathname === '/api/variants'
+        ? [200, variants]
+        : [404, { detail: 'not found' }],
+  );
+}
+
 describe('recipe list', () => {
   it('lists each recipe as a link to its view, with its times', async () => {
-    stubFetch(200, [
+    stubLists([
       summary({ id: 'a', title: 'Fig galette', work_time_s: 1200, total_time_s: 5400 }),
       summary({ id: 'b', title: 'Quince tart' }),
     ]);
@@ -49,7 +75,7 @@ describe('recipe list', () => {
   });
 
   it("shows a recipe's other names under its title (#268)", async () => {
-    stubFetch(200, [
+    stubLists([
       summary({
         id: 'a',
         title: 'Vegan chocolate cake',
@@ -64,7 +90,7 @@ describe('recipe list', () => {
   });
 
   it('shows the photo as a thumbnail, and the placeholder for a recipe without one', async () => {
-    stubFetch(200, [
+    stubLists([
       summary({ id: 'a', title: 'Fig galette', photo_url: '/api/recipes/a/photo?v=abc' }),
       summary({ id: 'b', title: 'Quince tart' }),
     ]);
@@ -85,7 +111,7 @@ describe('recipe list', () => {
   });
 
   it('falls back to the placeholder when the photo fails to load', async () => {
-    stubFetch(200, [summary({ id: 'a', photo_url: '/api/recipes/a/photo?v=gone' })]);
+    stubLists([summary({ id: 'a', photo_url: '/api/recipes/a/photo?v=gone' })]);
     renderApp('/');
 
     const [item] = await screen.findAllByRole('listitem');
@@ -96,13 +122,68 @@ describe('recipe list', () => {
   });
 
   it('says so when there are no recipes', async () => {
-    stubFetch(200, []);
+    stubLists([]);
     renderApp('/');
     expect(await screen.findByText('No recipes yet.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'New recipe' })).toHaveAttribute(
       'href',
       '/recipes/new',
     );
+  });
+
+  it('lists each variant beside the recipes, by its own name, linking to its page (#283)', async () => {
+    stubLists(
+      [
+        summary({ id: 'a', title: 'Fig galette' }),
+        summary({ id: 'b', title: 'Vanilla ice cream', work_time_s: 1200 }),
+      ],
+      [
+        variantEntry({
+          id: 'p',
+          recipe_id: 'b',
+          name: 'Pandan ice cream',
+          base_title: 'Vanilla ice cream',
+          work_time_s: 1800,
+        }),
+      ],
+    );
+    renderApp('/');
+
+    const items = await screen.findAllByRole('listitem');
+    // Sorted with the recipes by name: Fig, Pandan, Vanilla, not grouped under its base.
+    expect(items.map((item) => item.querySelector('.recipe-card-title')?.textContent)).toEqual([
+      'Fig galette',
+      'Pandan ice cream',
+      'Vanilla ice cream',
+    ]);
+    const pandan = within(items[1]!).getByRole('link');
+    expect(pandan).toHaveAttribute('href', '/recipes/b/variants/p');
+    // Its own name, the base it varies, and its own times as resolved (the patch's 30 min, not 20).
+    expect(pandan).toHaveTextContent(/^Pandan ice creamVariant of Vanilla ice creamWork 30 min$/);
+    expect(within(items[1]!).getByText('Variant of Vanilla ice cream')).toHaveClass('muted');
+  });
+
+  it("shows a variant's photo: its own, or the base's the server gives in its place", async () => {
+    stubLists(
+      [summary({ id: 'b', title: 'Vanilla ice cream' })],
+      [variantEntry({ id: 'p', recipe_id: 'b', photo_url: '/api/recipes/b/photo?v=base' })],
+    );
+    renderApp('/');
+
+    const items = await screen.findAllByRole('listitem');
+    expect(items[0]!.querySelector('img')).toHaveAttribute('src', '/api/recipes/b/photo?v=base');
+  });
+
+  it('still lists the recipes when the variants cannot be loaded, and says so', async () => {
+    stubApi((url) =>
+      url.pathname === '/api/recipes'
+        ? [200, [summary({ id: 'a', title: 'Fig galette' })]]
+        : [502, { detail: 'Bad Gateway' }],
+    );
+    renderApp('/');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the variants');
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
   });
 
   it('reports a failed request', async () => {

@@ -1,6 +1,7 @@
 import {
   getGetRecipeUrl,
   getGetVariantUrl,
+  getListAllVariantsUrl,
   getListIngredientsUrl,
   getListUnitsUrl,
   getListRecipesUrl,
@@ -225,7 +226,7 @@ async function prune(cache: Cache, keep: (path: string) => boolean) {
 }
 
 /**
- * Refresh the whole copy: the recipe list; every recipe's default view, variant list and variants
+ * Refresh the whole copy: the recipe list and its variants; every recipe's default view, variant list and variants
  * (up to the policy's limit); the kept pages' scaled views and photos. Then delete everything else,
  * which drops deleted recipes. Stops without deleting anything if the server goes out of reach, or
  * if storage runs out before the views are in; out of storage among the photos, it keeps the views.
@@ -241,6 +242,8 @@ export async function syncAll(deps: SyncDeps): Promise<SyncResult> {
     const list = await fetcher.keep<RecipeSummaryOut[]>(getListRecipesUrl());
     if (list === null) throw new Unreachable();
     recipes = list;
+    // The variants the recipe list shows beside the recipes (#283).
+    await fetcher.keep(getListAllVariantsUrl());
     for (const recipe of pickRecipes(recipes, kept)) {
       const url = defaultView(recipe.id, units);
       const view = await fetcher.keep<RecipeView>(url);

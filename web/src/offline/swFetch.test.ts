@@ -32,6 +32,9 @@ describe('isOfflinePath', () => {
     expect(isOfflinePath('/api/ingredients/i1')).toBe(false);
     expect(isOfflinePath('/api/search')).toBe(false);
     expect(isOfflinePath('/api/recipesx')).toBe(false);
+    // Every variant, which the recipe list shows beside the recipes (#283); nothing under it.
+    expect(isOfflinePath('/api/variants')).toBe(true);
+    expect(isOfflinePath('/api/variants/v1')).toBe(false);
   });
 });
 

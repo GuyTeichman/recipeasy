@@ -26,7 +26,7 @@ import { photoErrorText } from '../recipe-form/photoChanges';
 import { RecipeForm } from '../recipe-form/RecipeForm';
 import { useCatalogue } from '../recipe-form/useCatalogue';
 import { useUnsavedChangesWarning } from '../recipe-form/useUnsavedChangesWarning';
-import { describeStale, retarget, retargetKind, variantTitle } from '../variant/changes';
+import { describeStale, retarget, retargetKind } from '../variant/changes';
 import {
   diffToOperations,
   draftFromResolved,
@@ -402,9 +402,7 @@ function VariantEditor({
     navigate(`/recipes/${base.id}/variants/${saved.id}`, { state });
   };
 
-  const heading = variant
-    ? `Edit ${variantTitle(base.title, variant.name)}`
-    : `New variant of ${base.title}`;
+  const heading = variant ? `Edit ${variant.name}` : `New variant of ${base.title}`;
 
   return (
     <>
@@ -422,7 +420,7 @@ function VariantEditor({
           id="variant-name"
           type="text"
           value={name}
-          placeholder="e.g. vegan"
+          placeholder="e.g. Vegan shortbread"
           aria-invalid={nameError !== null || undefined}
           aria-describedby={nameError !== null ? 'variant-name-error' : 'variant-name-hint'}
           onChange={(event) => {
@@ -436,7 +434,7 @@ function VariantEditor({
           </span>
         ) : (
           <span id="variant-name-hint" className="field-hint">
-            Shown after the base title: “{variantTitle(base.title, name.trim() || 'vegan')}”.
+            Its own name, shown as its title with “Variant of {base.title}” below it.
           </span>
         )}
       </div>
@@ -466,15 +464,11 @@ function VariantEditor({
         <VariantPhotoEditor
           recipeId={base.id}
           variantId={variant.id}
-          title={variantTitle(base.title, variant.name)}
+          title={variant.name}
           url={variant.photo_url}
         />
       ) : (
-        <NewVariantPhoto
-          title={variantTitle(base.title, name.trim() || 'new variant')}
-          file={photo}
-          onChange={setPhoto}
-        />
+        <NewVariantPhoto title={name.trim() || 'new variant'} file={photo} onChange={setPhoto} />
       )}
       {units.isError && (
         <p role="alert" className="inline-error">

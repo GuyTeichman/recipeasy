@@ -328,6 +328,7 @@ Built in #36, on SQLite FTS5 (`resolved_fts`, an external-content index over fiv
 **Results**
 
 - Variants appear as their own cards with a "variant of" link to the base.
+- The recipe list (the start page) shows them the same way (#283): each variant an entry among the recipes, by its own name, with its own photo or its base's and a "Variant of" line. It reads `GET /api/variants`, every variant's resolved row (names and times after its patch) with its photo, beside `GET /api/recipes`, which stays recipes only for the pickers that choose a recipe. A variant's page, edit page and shopping list are headed by its own name alone; base and variant are named together ("Sponge · Oily") only where a variant is named inside another recipe.
 - An option groups variants under their base, highlighting the ones that match.
 
 **Freshness**
