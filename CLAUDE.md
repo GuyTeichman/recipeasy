@@ -24,11 +24,13 @@ public, the author's recipes are not.
   the backend's OpenAPI schema — never edit it; after changing an endpoint run `npm run api` in
   `web/` and commit the result (CI's `web` job fails on a stale client). Route function names are
   the operation ids (`list_ingredients` → `useListIngredients`), so keep them unique and readable.
+- `e2e/` — browser end-to-end tests (Playwright). `scripts/` — installing and updating the home server.
+  `tools/` — developer helpers (UI screenshots, preparing a release).
 - [`CONTEXT.md`](CONTEXT.md) — domain glossary (base recipe, variant, patch, resolved recipe, …).
   Use these terms in code, tests and issues; add or sharpen a term the moment it's settled.
-- [`docs/design/design-doc.md`](docs/design/design-doc.md) — **the full design**: data model, units/scaling, variants, search, import, security. Read the relevant section before implementing an issue.
-- [`docs/design/architecture.md`](docs/design/architecture.md) — data model summary, build phases,
-  what's explicitly out of scope.
+- [`docs/design/design-doc.md`](docs/design/design-doc.md) — **the full design**: data model, units/scaling, variants, search, import, security. Read the relevant section before implementing an issue. Its *Decided, not built yet* lists approved work.
+- [`docs/design/architecture.md`](docs/design/architecture.md) — data model summary, the backend's
+  layers, **every place a new recipe field must go**, build phases, what's explicitly out of scope.
 - [`docs/design/workflow.md`](docs/design/workflow.md) — issue → branch → PR → CI → merge loop,
   standing authorization, screenshots, releases. **Read it before opening a PR.**
 - [`docs/adr/`](docs/adr/) — decisions that are hard to reverse and had a real trade-off.
@@ -92,10 +94,9 @@ TDD catches a mismatch between test and code, not a misunderstanding they share.
   change, make sure each flow it touches has one test that goes from the user's first step to
   reading the result back (import → review → edit → save → recipe page): an integration test
   through the real app and a real SQLite database with state built through the API (in
-  `backend/tests/integration/` once #222 adds it; until then a `backend/tests/test_*_api.py`
-  test counts), or a browser end-to-end test (Playwright, against the real backend and the built
-  web app; optional until #222 adds the suite). Extend an existing one rather than adding a
-  near-copy. Model calls are mocked at the `Extractor` that `build_extractor` returns; no test
+  `backend/tests/integration/`), or a browser end-to-end test in `e2e/` (Playwright, against the
+  real backend and the built web app) when the flow depends on the screen. Extend an existing one
+  rather than adding a near-copy. Model calls are mocked at the `Extractor` that `build_extractor` returns; no test
   touches the network. A boundary-crossing change without such coverage is a review finding.
 
 ## Commands

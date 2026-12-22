@@ -29,7 +29,7 @@ whole), and at most five a step. The review offers each under its step, beside t
 is used until you tap it.
 
 Extraction is **off** by default (`RECIPEASY_EXTRACT_PROVIDER=none`), and imports work as before. Once it's on,
-it runs only when you ask: the **Extract** button on an import, or `recipeasy-batch-import --extract`
+it runs only when you ask: the **Read with …** button on an import, or `recipeasy-batch-import --extract`
 ([`bulk-import.md`](bulk-import.md)). It never runs on its own.
 
 ## What is sent, and where

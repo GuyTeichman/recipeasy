@@ -11,7 +11,7 @@ written for all agents despite its name. Read it; the short version follows.
    the gitignored `RECIPEASY_DATA_DIR`. Tests use invented sample recipes only.
 2. **PRs only into `main`** (or stacked on an open parent PR), from an `issue-<N>-<slug>` branch.
    No direct or force pushes. Agents never merge.
-3. **TDD for logic.** Failing test first; the `test`, `secrets` and `web` CI checks must pass.
+3. **TDD for logic.** Failing test first; the `test`, `secrets`, `web` and `e2e` CI checks must pass.
    A change that crosses a boundary (parser → draft → form → API → database) also needs each flow
    it touches covered by a golden-path test that runs the flow end to end — add or extend one if
    none covers it; unit tests of each piece alone are not enough (see *Testing habits* in
