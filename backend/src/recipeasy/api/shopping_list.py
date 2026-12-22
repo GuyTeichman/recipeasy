@@ -28,6 +28,7 @@ from recipeasy import db
 from recipeasy.api.auth import Reader
 from recipeasy.api.deps import Connection
 from recipeasy.api.errors import CONFLICT, NOT_FOUND
+from recipeasy.api.recipe_fields import Id
 from recipeasy.api.recipe_view import (
     BAKER_UNITS,
     MAX_FACTOR,
@@ -40,7 +41,6 @@ from recipeasy.api.recipe_view import (
     scale_factor,
     yield_text_of,
 )
-from recipeasy.api.recipes import Id
 from recipeasy.domain.catalogue import Ingredient, IngredientCategory, Region, RegionKey, top_category
 from recipeasy.domain.display import DisplayNote, DisplayPreference, display_free_text, display_line
 from recipeasy.domain.errors import NotFoundError

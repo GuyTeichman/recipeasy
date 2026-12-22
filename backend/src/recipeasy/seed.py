@@ -23,7 +23,7 @@ from pathlib import Path
 
 from recipeasy import db, photos
 from recipeasy.api.catalogue import IngredientIn
-from recipeasy.api.recipes import RecipeIn
+from recipeasy.api.recipe_requests import RecipeIn
 from recipeasy.config import Settings
 from recipeasy.repositories import catalogue as catalogue_repo
 from recipeasy.repositories import recipes as recipes_repo

@@ -9,7 +9,8 @@ from pydantic import BaseModel, Field
 from recipeasy.api.auth import Reader
 from recipeasy.api.deps import Connection
 from recipeasy.api.derived_tags import DerivedTagsOut
-from recipeasy.api.recipes import MAX_DURATION_S, TagOut
+from recipeasy.api.recipe_fields import MAX_DURATION_S
+from recipeasy.api.tags import TagOut
 from recipeasy.domain.derived_tags import TAG_KEYS
 from recipeasy.domain.errors import InvalidFieldError
 from recipeasy.domain.resolved import Problem

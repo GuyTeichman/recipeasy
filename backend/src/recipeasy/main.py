@@ -10,7 +10,20 @@ from typing import Any
 from fastapi import Depends, FastAPI
 
 from recipeasy import db, fetcher, imports, photos, web
-from recipeasy.api import auth, catalogue, derived_tags, recipe_view, recipes, search, shopping_list, units, variants
+from recipeasy.api import (
+    auth,
+    catalogue,
+    derived_tags,
+    quantity_text,
+    recipe_photos,
+    recipe_view,
+    recipes,
+    search,
+    shopping_list,
+    tags,
+    units,
+    variants,
+)
 from recipeasy.api import backup as backup_api
 from recipeasy.api import export as export_api
 from recipeasy.api import import_variants as import_variants_api
@@ -120,7 +133,10 @@ def create_app(data_dir: Path | None = None, *, schedule_backups: bool = True) -
     app.include_router(auth.router)
     app.include_router(users_api.router)
     app.include_router(catalogue.router)
+    app.include_router(quantity_text.router)
+    app.include_router(tags.router)
     app.include_router(recipes.router)
+    app.include_router(recipe_photos.router)
     app.include_router(recipe_view.router)
     app.include_router(units.router)
     app.include_router(quantity_checks_api.router)

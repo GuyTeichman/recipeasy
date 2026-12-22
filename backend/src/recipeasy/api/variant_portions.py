@@ -14,7 +14,7 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Discriminator, Field, Tag, model_validator
 
-from recipeasy.api.recipes import QuantityText
+from recipeasy.api.recipe_fields import QuantityText
 from recipeasy.domain.errors import InvalidFieldError
 from recipeasy.domain.patch import (
     AddLine,
