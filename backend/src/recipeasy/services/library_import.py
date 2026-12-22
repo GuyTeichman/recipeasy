@@ -443,7 +443,7 @@ def _with_prefix(loc: tuple[str | int, ...], error: InvalidFieldError) -> Invali
 def _recipe(
     doc: RecipeDoc, loc: tuple[str | int, ...], yield_units: dict[str, str | None], tags: dict[str, Tag]
 ) -> Recipe:
-    """The recipe a document entry describes, checked by `validate_recipe` as a save is."""
+    """The recipe a document entry describes, checked by `validate_recipe` as one saved before."""
     try:
         recipe = Recipe(
             id=doc.id,
@@ -494,7 +494,7 @@ def _recipe(
                 for step in doc.steps
             ),
         )
-        validate_recipe(recipe)
+        validate_recipe(recipe, stored=True)
     except InvalidFieldError as error:
         raise _with_prefix(loc, error) from None
     return recipe
@@ -548,7 +548,7 @@ def _variant(
             try:
                 # An export imports as it was written: a body without a quantity is read as it always was.
                 body = prepare_line_body(
-                    body, sub_recipe_yield_unit=unit, loc=('operations', index, 'line'), check_unit=False
+                    body, sub_recipe_yield_unit=unit, loc=('operations', index, 'line'), stored=True
                 )
             except InvalidFieldError as error:
                 raise _with_prefix(loc, error) from None

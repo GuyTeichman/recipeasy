@@ -22,6 +22,7 @@ export function ConflictView({
   title,
   intro,
   changes,
+  namesFailed,
   mineLabel = 'Your edit',
   busy,
   error,
@@ -32,6 +33,8 @@ export function ConflictView({
   title: string;
   intro: string;
   changes: FieldChange[];
+  /** Sub-recipes could not be named (`useItemNames`). */
+  namesFailed: boolean;
   mineLabel?: string;
   busy: boolean;
   error: string | null;
@@ -46,6 +49,12 @@ export function ConflictView({
       <p role="alert" className="conflict-intro">
         {intro}
       </p>
+      {namesFailed && (
+        <p role="note">
+          The names of your recipes and variants could not be loaded, so an ingredient that is
+          another recipe may show without its name.
+        </p>
+      )}
       {changes.length === 0 ? (
         <p className="muted">
           No field differs: the other save changed only photos, or nothing the form shows.

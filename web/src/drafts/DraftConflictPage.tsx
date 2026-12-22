@@ -30,7 +30,7 @@ export function DraftConflictPage() {
   const [draft, setDraft] = useState<LocalDraft | null | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const names = useItemNames();
+  const { names, loading, failed: namesFailed } = useItemNames();
 
   useEffect(() => {
     let current = true;
@@ -55,6 +55,7 @@ export function DraftConflictPage() {
       </>
     );
   }
+  if (loading) return <p role="status">Loading the comparison…</p>;
   const changes = changedFields(
     draftFromRecipe(draft.base),
     draft.form,
@@ -73,6 +74,7 @@ export function DraftConflictPage() {
       intro="It was saved on the server after you started this draft, so the draft was not uploaded. Compare the versions and choose what to keep."
       mineLabel="Your draft"
       changes={changes}
+      namesFailed={namesFailed}
       busy={busy}
       error={error ?? (offline ? 'Saving yours over it needs the server.' : null)}
       onKeepServer={async () => {

@@ -131,9 +131,9 @@ describe('the hint’s words', () => {
     const israeli = sodaHint({ suggestion: { quantity: 1, unit: 'il_tsp', share: 0.0187 } });
     expect(
       suggestionText(israeli, [
-        { name: 'il_tsp', label: 'tsp (IL)', system: 'il', dimension: 'volume', aliases: [] },
+        { name: 'il_tsp', label: 'tsp (5 ml)', system: 'il', dimension: 'volume', aliases: [] },
       ]),
-    ).toBe('Did the source mean 1 tsp (IL)?');
+    ).toBe('Did the source mean 1 tsp (5 ml)?');
     expect(suggestionText(sodaHint({ suggestion: null }), UNITS)).toBeNull();
   });
 });

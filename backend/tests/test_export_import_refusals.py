@@ -475,3 +475,50 @@ def test_a_patch_line_without_a_quantity_imports_as_it_always_did(client, data_d
     finally:
         conn.close()
     assert [op['line'] for op in json.loads(operations) if op['op'] == 'add_line'] == [line | {'quantity': 0.5}]
+
+
+# ---- names the unit table learned since (#296): data valid when it was exported still imports ----
+
+
+def test_yields_and_brackets_in_units_learned_since_still_import(client, export):
+    # Before #296, "pièces", "cs", "c. à soupe" and "gr" were free text: measures of their own beside "piece", "cups",
+    # "ml" and "g", and no bracket to compare with the line. An export saved then imports, unchanged.
+    layer = {}
+    pairs = [('piece', 'pièces'), ('cups', 'cs'), ('ml', 'c. à soupe'), ('g', 'gr')]
+    extras = [{'quantity': 2, 'unit': unit, 'note': None, 'tin': None} for _, unit in pairs]
+
+    def older(doc):
+        recipe = next(r for r in doc['recipes'] if r['lines'] and r['lines'][0]['ingredient_id'])
+        recipe.update(
+            yield_quantity=12, yield_unit='piece', yield_label=None, extra_yields=extras, measured_weight_g=900
+        )
+        recipe['extra_yields'] = [*extras, {'quantity': 3, 'unit': 'cups', 'note': None, 'tin': None}]
+        recipe['lines'][0].update(quantity=1, quantity_text='1 (2 pièces)', unit=None)
+        layer.update(recipe)
+
+    response = post(client, with_document(export, older))
+    assert response.status_code == 201, response.text
+    got = client.get(f'/api/recipes/{layer["id"]}').json()
+    assert (got['yield_quantity'], got['yield_unit'], got['measured_weight_g']) == (12, 'piece', 900)
+    assert [(e['quantity'], e['unit']) for e in got['extra_yields']] == [
+        (2, 'pièces'),
+        (2, 'cs'),
+        (2, 'c. à soupe'),
+        (2, 'gr'),
+        (3, 'cups'),
+    ]
+    assert (got['lines'][0]['quantity_text'], got['lines'][0]['quantity']) == ('1 (2 pièces)', 1)
+    # It opens and scales: 24 pieces are twice 12.
+    view = client.get(f'/api/recipes/{layer["id"]}/view', params={'yield_quantity': 24})
+    assert view.status_code == 200, view.text
+
+
+def test_a_patch_line_with_a_bracket_in_a_unit_learned_since_still_imports(client, export):
+    line = {'id': str(uuid.uuid4()), 'ingredient_id': BUTTER, 'quantity_text': '1 (2 pièces)', 'quantity': 1}
+
+    def add_line(doc):
+        hazelnut = next(v for v in doc['variants'] if v['name'] == 'Hazelnut')
+        hazelnut['operations'].append({'op': 'add_line', 'after_line_id': None, 'line': line})
+
+    response = post(client, with_document(export, add_line))
+    assert response.status_code == 201, response.text

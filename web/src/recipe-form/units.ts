@@ -5,9 +5,19 @@ export const MULTIPLE = 'x';
 // Spellings of the multiple a stored or imported line may carry ('x' is what the form sends).
 const MULTIPLE_KEYS = new Set([MULTIPLE, '\u00d7', 'recipe', 'recipes', 'batch', 'batches']);
 
-/** The backend's lookup key for a unit name: case, dots, underscores and spacing ignored. */
+/** The backend's lookup key for a unit name (domain/units.py): case, accents, dots, underscores and spacing ignored,
+ * Hebrew and typographic quotes as ASCII. */
 export function unitKey(name: string): string {
-  return name.toLowerCase().replace(/[._]/g, ' ').split(/\s+/).filter(Boolean).join(' ');
+  return name
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .replace(/[\u05f3\u2019]/g, "'")
+    .replace(/[\u05f4\u201c\u201d]/g, '"')
+    .replace(/[._]/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean)
+    .join(' ');
 }
 
 /** Whether a unit is a multiple of a sub-recipe ("× the recipe"), which only a sub-recipe line has. */
@@ -37,7 +47,7 @@ export function groupUnits(units: readonly UnitOut[]): Group[] {
     { label: 'US measures', units: units.filter((u) => u.system === 'us') },
     { label: 'UK (imperial) measures', units: units.filter((u) => u.system === 'uk') },
     // The Israeli cup (240 ml) and spoons: what a Hebrew recipe's כוס, כף and כפית mean.
-    { label: 'Israeli measures', units: units.filter((u) => u.system === 'il') },
+    { label: 'Israeli cup, 15 and 5 ml spoons', units: units.filter((u) => u.system === 'il') },
     { label: 'Count', units: units.filter((u) => u.dimension === 'count') },
   ];
   const shown = new Set(groups.flatMap((g) => g.units));
