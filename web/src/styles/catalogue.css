@@ -153,6 +153,34 @@
   border-bottom: 1px solid var(--line);
 }
 
+/* A type tag's tags under it (#317): a small step in per level, so four fit on a phone. */
+.manage-list .manage-list {
+  margin: 0.5rem 0 0 0.25rem;
+  padding-left: 0.75rem;
+  border-left: 2px solid var(--line);
+}
+
+.manage-list .manage-list > li:last-child {
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+.tag-find {
+  max-width: 24rem;
+}
+
+.settings-section .tag-parents {
+  display: grid;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.tag-parents legend {
+  padding: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
 .manage-row {
   display: flex;
   flex-wrap: wrap;

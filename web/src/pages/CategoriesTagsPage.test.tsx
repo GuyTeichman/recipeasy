@@ -3,12 +3,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type {
   CategoryOut,
   IngredientOut,
-  TagOut,
+  TagNodeOut,
   TagUsageOut,
 } from '../api/generated/recipeasy.schemas';
 import { type Call, fakeApi, type Routes } from '../test/fakeApi';
 import { renderApp } from '../test/render';
-import { tagOut } from '../test/builders';
 
 const PATH = '/categories-and-tags';
 
@@ -28,10 +27,17 @@ const INGREDIENTS = [
   ingredient('i-pecan', 'Test pecan', 'c-nuts'),
 ];
 
-const TAGS: TagOut[] = [
-  tagOut({ id: 't-loaf', name: 'Loaf', kind: 'type' }),
-  tagOut({ id: 't-picnic', name: 'Picnic', kind: 'occasion' }),
-  tagOut({ id: 't-pinic', name: 'Pinic', kind: 'occasion' }),
+const tag = (id: string, name: string, kind: TagNodeOut['kind'], parents: string[] = []) => ({
+  id,
+  name,
+  kind,
+  parents,
+});
+
+const TAGS: TagNodeOut[] = [
+  tag('t-loaf', 'Loaf', 'type'),
+  tag('t-picnic', 'Picnic', 'occasion'),
+  tag('t-pinic', 'Pinic', 'occasion'),
 ];
 
 const USAGE: TagUsageOut[] = [
@@ -227,13 +233,15 @@ describe('categories', () => {
 });
 
 describe('tags', () => {
-  it('lists every tag with its kind and how many use it', async () => {
+  it('lists every tag by kind, with how many use it', async () => {
     api();
     renderApp(PATH);
     await waitFor(() =>
       expect(within(row('Pinic')).getByText('3 recipes, 1 variant')).toBeTruthy(),
     );
-    expect(within(row('Pinic')).getByText('Occasion')).toBeTruthy();
+    const occasions = screen.getByRole('list', { name: 'Occasion tags' });
+    expect(within(occasions).getAllByRole('listitem')).toHaveLength(2);
+    expect(screen.queryByRole('list', { name: 'Cuisine tags' })).toBeNull();
     expect(within(row('Loaf')).getByText('Not used')).toBeTruthy();
   });
 
@@ -296,6 +304,175 @@ describe('tags', () => {
         { method: 'DELETE', path: '/api/tags/t-pinic', body: undefined },
       ]),
     );
+  });
+});
+
+describe('the type tag hierarchy (#317)', () => {
+  // Swiss meringue is four levels down, and in two places, as Meringue buttercreams is.
+  const TREE: TagNodeOut[] = [
+    tag('butter', 'Buttercreams', 'type', ['frost']),
+    tag('french', 'French', 'cuisine'),
+    tag('frost', 'Frostings', 'type'),
+    tag('mbc', 'Meringue buttercreams', 'type', ['butter', 'mer']),
+    tag('mer', 'Meringues', 'type'),
+    tag('smbc', 'Swiss meringue', 'type', ['mbc']),
+  ];
+  const tree = (extra: Routes = {}) =>
+    api({
+      'GET /api/tags': () => [200, TREE],
+      'GET /api/tags/usage': () => [
+        200,
+        TREE.map(({ id }) => ({ tag_id: id, recipes: id === 'smbc' ? 1 : 0, variants: 0 })),
+      ],
+      ...extra,
+    });
+  const under = (name: string) => screen.getByRole('list', { name: `Under ${name}` });
+  const parentBoxes = () => screen.queryAllByLabelText(/^Sits under, tag/) as HTMLSelectElement[];
+  const optionsOf = (select: HTMLSelectElement) => [...select.options].map((o) => o.textContent);
+  /** Edit a tag at the first place it is listed. */
+  const edit = async (name: string) =>
+    fireEvent.click((await screen.findAllByRole('button', { name: `Edit ${name}` }))[0]!);
+
+  it('nests type tags, one under several at each place, saying where else it is', async () => {
+    tree();
+    renderApp(PATH);
+    const types = await screen.findByRole('list', { name: 'Type tags' });
+    expect([...types.children].map((item) => item.getAttribute('aria-label'))).toEqual([
+      'Meringues',
+      'Frostings',
+    ]);
+    expect(within(under('Buttercreams')).getByText('also under Meringues')).toBeInTheDocument();
+    expect(within(under('Meringues')).getByText('also under Buttercreams')).toBeInTheDocument();
+    expect(await within(row('Frostings')).findAllByText('Not used itself')).toHaveLength(3);
+    expect(within(row('Frostings')).getByText('1 recipe')).toBeInTheDocument();
+  });
+
+  it('opens a tag listed twice only where it was tapped', async () => {
+    tree();
+    renderApp(PATH);
+    await screen.findByRole('list', { name: 'Type tags' });
+    fireEvent.click(
+      within(under('Buttercreams')).getByRole('button', { name: 'Edit Meringue buttercreams' }),
+    );
+    expect(within(under('Buttercreams')).getByLabelText('Name')).toHaveValue(
+      'Meringue buttercreams',
+    );
+    expect(within(under('Meringues')).queryByLabelText('Name')).toBeNull();
+  });
+
+  it('finds a tag by part of its name, in its place', async () => {
+    tree();
+    renderApp(PATH);
+    fireEvent.change(await screen.findByLabelText('Find a tag'), { target: { value: 'butter' } });
+    // Swiss meringue, below a match, and French are left out; Frostings and Meringues are above one.
+    expect(screen.queryAllByRole('listitem', { name: 'Swiss meringue' })).toHaveLength(0);
+    expect(screen.queryByRole('list', { name: 'Cuisine tags' })).toBeNull();
+    expect(row('Meringues')).toBeInTheDocument();
+    expect(within(under('Frostings')).getByRole('listitem', { name: 'Buttercreams' })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Find a tag'), { target: { value: 'nothing' } });
+    expect(screen.getByText('No tag matches.')).toBeInTheDocument();
+  });
+
+  it('puts a tag under others, and lists it there at once', async () => {
+    let tags = TREE;
+    const calls = tree({
+      'GET /api/tags': () => [200, tags],
+      'PUT /api/tags/butter': (body) => {
+        const saved = { ...TREE[0]!, ...(body as { parents: string[] }) };
+        tags = [saved, ...TREE.slice(1)];
+        return [200, saved];
+      },
+    });
+    renderApp(PATH);
+    await edit('Buttercreams');
+    expect(parentBoxes().map((box) => box.value)).toEqual(['frost', '']);
+    // Not itself, nor the two under it, nor a cuisine, nor the one chosen already.
+    expect(optionsOf(parentBoxes()[1]!)).toEqual(['Add another…', 'Meringues']);
+    fireEvent.change(parentBoxes()[1]!, { target: { value: 'mer' } });
+    fireEvent.change(parentBoxes()[0]!, { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect([...under('Meringues').children].map((i) => i.getAttribute('aria-label'))).toEqual([
+        'Buttercreams',
+        'Meringue buttercreams',
+      ]),
+    );
+    expect(writes(calls)).toEqual([
+      {
+        method: 'PUT',
+        path: '/api/tags/butter',
+        body: { name: 'Buttercreams', kind: 'type', parents: ['mer'] },
+      },
+    ]);
+    expect(screen.queryByRole('list', { name: 'Under Frostings' })).toBeNull();
+    expect(screen.queryByLabelText('Name', { selector: '.manage-edit input' })).toBeNull();
+  });
+
+  it('says a type tag under nothing is a shelf of its own', async () => {
+    tree();
+    renderApp(PATH);
+    await edit('Buttercreams');
+    expect(screen.queryByText(/shelf of its own/)).toBeNull();
+    fireEvent.change(parentBoxes()[0]!, { target: { value: '' } });
+    expect(screen.getByText('Under no other tag, it is a shelf of its own.')).toBeInTheDocument();
+  });
+
+  it('shows the server’s refusal beside the tag, keeping the form', async () => {
+    const detail =
+      "too deep: under 'Buttercreams' a path would be 5 levels long, and a path has at most 4";
+    tree({
+      'PUT /api/tags/mer': () => [422, { detail: [{ loc: ['body', 'parents', 0], msg: detail }] }],
+    });
+    renderApp(PATH);
+    await edit('Meringues');
+    fireEvent.change(parentBoxes()[0]!, { target: { value: 'butter' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await within(row('Meringues')).findByRole('alert')).toHaveTextContent(
+      `Could not save: ${detail}.`,
+    );
+    expect(parentBoxes()[0]).toHaveValue('butter');
+  });
+
+  it('explains why a linked tag cannot change kind', async () => {
+    tree();
+    renderApp(PATH);
+    await edit('Buttercreams');
+    fireEvent.change(screen.getByLabelText('Kind'), { target: { value: 'cuisine' } });
+    expect(parentBoxes()).toEqual([]);
+    expect(
+      screen.getByText(
+        'Only type tags sit under one another. To change the kind, first go back to Type and ' +
+          'set “Sits under” to None (now Frostings) and move the 1 tag under this one elsewhere.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('says what deleting or merging does to the tags under it', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const calls = tree();
+    renderApp(PATH);
+    await screen.findAllByText('Not used itself');
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Buttercreams' }));
+    expect(confirm).toHaveBeenLastCalledWith(
+      'Delete the tag Buttercreams? Nothing uses it. The tag under it, Meringue buttercreams, ' +
+        'moves up under Frostings. This cannot be undone.',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Merge Buttercreams' }));
+    fireEvent.change(screen.getByLabelText('Merge into'), { target: { value: 'frost' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Merge' }));
+    expect(confirm).toHaveBeenLastCalledWith(
+      'Merge Buttercreams into Frostings? Every recipe and variant tagged Buttercreams is tagged ' +
+        'Frostings instead, and Buttercreams is removed. The tag under it, Meringue ' +
+        'buttercreams, moves under Frostings. This cannot be undone.',
+    );
+    expect(writes(calls)).toEqual([]);
+  });
+
+  it('reads tags listed without parents, as an old copy has them', async () => {
+    tree({ 'GET /api/tags': () => [200, TREE.map(({ id, name, kind }) => ({ id, name, kind }))] });
+    renderApp(PATH);
+    const types = await screen.findByRole('list', { name: 'Type tags' });
+    expect(types.children).toHaveLength(5);
   });
 });
 

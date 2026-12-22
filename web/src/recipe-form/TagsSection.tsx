@@ -188,7 +188,9 @@ function TagRow({
       <span role="status">
         {isNew && (
           <span id={newId} className="field-hint">
-            New tag: none has this name yet.
+            {tag.kind === 'type'
+              ? 'New tag: a shelf of its own until you place it in Settings › Categories and tags.'
+              : 'New tag: none has this name yet.'}
           </span>
         )}
         {showList && <span className="sr-only"> {choices.length} found</span>}
