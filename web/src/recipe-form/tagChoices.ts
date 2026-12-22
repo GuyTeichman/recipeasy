@@ -1,5 +1,5 @@
 import { TagInKind, type TagNodeOut } from '../api/generated/recipeasy.schemas';
-import { tagParents, withAncestors } from '../matrix/matrix';
+import { type TagParents, tagParents, withAncestors } from '../matrix/matrix';
 import { shelfOrder, topTags } from '../shelves/shelves';
 import type { RecipeDraft } from './draft';
 import { nameKey, recipeNameKey } from './names';
@@ -17,6 +17,13 @@ export const TAG_KIND_LABELS: Record<TagInKind, string> = {
 export interface TagChoice {
   tag: TagNodeOut;
   place: string;
+}
+
+/** Where a tag sits: "under Frostings, Meringues", the top tags above it; '' for a top or flat tag. */
+export function placeUnder(id: string, tops: readonly TagNodeOut[], parents: TagParents): string {
+  const above = withAncestors(id, parents);
+  const names = tops.filter((top) => top.id !== id && above.has(top.id)).map((top) => top.name);
+  return names.length > 0 ? `under ${names.join(', ')}` : '';
 }
 
 /**
@@ -41,14 +48,10 @@ export function tagChoices(tags: readonly TagNodeOut[]): TagChoice[] {
   }
 
   const tops = topTags(tags);
-  return [...listed].map((tag) => {
-    const above = withAncestors(tag.id, parents);
-    const under = tops.filter((top) => top !== tag && above.has(top.id)).map((top) => top.name);
-    return {
-      tag,
-      place: under.length > 0 ? `under ${under.join(', ')}` : TAG_KIND_LABELS[tag.kind],
-    };
-  });
+  return [...listed].map((tag) => ({
+    tag,
+    place: placeUnder(tag.id, tops, parents) || TAG_KIND_LABELS[tag.kind],
+  }));
 }
 
 /**

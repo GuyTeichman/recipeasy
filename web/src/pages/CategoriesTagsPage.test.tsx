@@ -331,7 +331,9 @@ describe('the type tag hierarchy (#317)', () => {
   const optionsOf = (select: HTMLSelectElement) => [...select.options].map((o) => o.textContent);
   /** Edit a tag at the first place it is listed. */
   const edit = async (name: string) =>
-    fireEvent.click((await screen.findAllByRole('button', { name: `Edit ${name}` }))[0]!);
+    fireEvent.click(
+      (await screen.findAllByRole('button', { name: new RegExp(`^Edit ${name}`) }))[0]!,
+    );
 
   it('nests type tags, one under several at each place, saying where else it is', async () => {
     tree();
@@ -352,7 +354,9 @@ describe('the type tag hierarchy (#317)', () => {
     renderApp(PATH);
     await screen.findByRole('list', { name: 'Type tags' });
     fireEvent.click(
-      within(under('Buttercreams')).getByRole('button', { name: 'Edit Meringue buttercreams' }),
+      within(under('Buttercreams')).getByRole('button', {
+        name: 'Edit Meringue buttercreams, under Frostings, Buttercreams',
+      }),
     );
     expect(within(under('Buttercreams')).getByLabelText('Name')).toHaveValue(
       'Meringue buttercreams',
@@ -406,6 +410,166 @@ describe('the type tag hierarchy (#317)', () => {
     ]);
     expect(screen.queryByRole('list', { name: 'Under Frostings' })).toBeNull();
     expect(screen.queryByLabelText('Name', { selector: '.manage-edit input' })).toBeNull();
+  });
+
+  /** A tree whose reads give what its writes stored: `tags` and the PUTs, DELETEs and merges of `extra`. */
+  const editable = (extra: (set: (tags: TagNodeOut[]) => void) => Routes) => {
+    let tags = TREE;
+    return tree({ 'GET /api/tags': () => [200, tags], ...extra((next) => (tags = next)) });
+  };
+  const nameBox = () => screen.getByLabelText('Name', { selector: '.settings-section li input' });
+  // Buttercreams deleted: the server puts Meringue buttercreams under Frostings instead.
+  const deleteButter = (set: (tags: TagNodeOut[]) => void): Routes => ({
+    'DELETE /api/tags/butter': () => {
+      set(
+        TREE.filter((t) => t.id !== 'butter').map((t) =>
+          t.id === 'mbc' ? { ...t, parents: ['frost', 'mer'] } : t,
+        ),
+      );
+      return [204, null];
+    },
+  });
+
+  it('leaves the parents out of a rename', async () => {
+    const calls = tree({ 'PUT /api/tags/butter': () => [200, TREE[0]] });
+    renderApp(PATH);
+    await edit('Buttercreams');
+    fireEvent.change(nameBox(), { target: { value: 'Butter creams' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(writes(calls)).toHaveLength(1));
+    expect(writes(calls)[0]!.body).toEqual({ name: 'Butter creams', kind: 'type' });
+  });
+
+  it('keeps an open edit through the deletion of the parent it was opened under', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const calls = editable((set) => ({
+      ...deleteButter(set),
+      'PUT /api/tags/mbc': () => [200, TREE[3]],
+    }));
+    renderApp(PATH);
+    await screen.findByRole('list', { name: 'Type tags' });
+    fireEvent.click(
+      within(under('Buttercreams')).getByRole('button', { name: /^Edit Meringue buttercreams/ }),
+    );
+    fireEvent.change(nameBox(), { target: { value: 'Egg white creams' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Buttercreams' }));
+    await waitFor(() => expect(row('Meringues')).toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.queryByRole('listitem', { name: 'Buttercreams' })).toBeNull(),
+    );
+
+    expect(nameBox()).toHaveValue('Egg white creams');
+    // The parents the server gave it, not the deleted one.
+    expect(parentBoxes().map((box) => box.value)).toEqual(['frost', 'mer', '']);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(writes(calls)).toHaveLength(2));
+    expect(writes(calls)[1]!.body).toEqual({ name: 'Egg white creams', kind: 'type' });
+  });
+
+  it('keeps the tag being edited in sight whatever is typed in the Find box', async () => {
+    tree();
+    renderApp(PATH);
+    await edit('Buttercreams');
+    fireEvent.change(nameBox(), { target: { value: 'Butter creams' } });
+    fireEvent.change(screen.getByLabelText('Find a tag'), { target: { value: 'french' } });
+    expect(nameBox()).toHaveValue('Butter creams');
+    expect(screen.queryByRole('listitem', { name: 'Meringues' })).toBeNull();
+  });
+
+  it('a slow save finishing leaves the editor opened since', async () => {
+    let finish = () => {};
+    const calls = tree({
+      'PUT /api/tags/french': () =>
+        new Promise((resolve) => (finish = () => resolve([200, TREE[1]]))),
+    });
+    renderApp(PATH);
+    await edit('French');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(writes(calls)).toHaveLength(1));
+    await edit('Frostings');
+    fireEvent.change(nameBox(), { target: { value: 'Icings' } });
+    const reads = () => calls.filter((c) => c.path === '/api/tags').length;
+    const before = reads();
+    finish();
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(nameBox()).toHaveValue('Icings');
+  });
+
+  it('offers Remove, not None, while the tag is under several, and says so for a kind change', async () => {
+    tree();
+    renderApp(PATH);
+    await edit('Meringue buttercreams');
+    expect(parentBoxes().map((box) => box.options[0]!.textContent)).toEqual([
+      'Remove',
+      'Remove',
+      'Add another…',
+    ]);
+    fireEvent.change(screen.getByLabelText('Kind'), { target: { value: 'other' } });
+    expect(screen.getByText(/first go back to Type/)).toHaveTextContent(
+      'go back to Type and remove every tag it sits under (Buttercreams and Meringues) and move',
+    );
+    fireEvent.change(screen.getByLabelText('Kind'), { target: { value: 'type' } });
+    fireEvent.change(parentBoxes()[0]!, { target: { value: '' } });
+    expect(parentBoxes().map((box) => box.options[0]!.textContent)).toEqual([
+      'None',
+      'Add another…',
+    ]);
+  });
+
+  it('returns focus to the Edit button after Cancel and Save, where the tag now is', async () => {
+    editable((set) => ({
+      'PUT /api/tags/butter': () => {
+        const saved = { ...TREE[0]!, parents: [] };
+        set([saved, ...TREE.slice(1)]);
+        return [200, saved];
+      },
+    }));
+    renderApp(PATH);
+    await edit('Buttercreams');
+    screen.getByRole('button', { name: 'Cancel' }).focus();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Edit Buttercreams' })).toHaveFocus(),
+    );
+    await edit('Buttercreams');
+    fireEvent.change(parentBoxes()[0]!, { target: { value: '' } });
+    screen.getByRole('button', { name: 'Save' }).focus();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('list', { name: 'Under Frostings' })).toBeNull());
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Edit Buttercreams' })).toHaveFocus(),
+    );
+  });
+
+  it('moves focus to the kept tag after a merge', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    editable((set) => ({
+      'POST /api/tags/smbc/merge': () => {
+        set(TREE.filter((t) => t.id !== 'smbc'));
+        return [200, { ...TREE[1]!, dropped_links: [] }];
+      },
+    }));
+    renderApp(PATH);
+    fireEvent.click((await screen.findAllByRole('button', { name: /^Merge Swiss meringue/ }))[0]!);
+    fireEvent.change(screen.getByLabelText('Merge into'), { target: { value: 'french' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Merge' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Edit French' })).toHaveFocus());
+    expect(screen.queryAllByRole('listitem', { name: 'Swiss meringue' })).toHaveLength(0);
+  });
+
+  it('moves focus to the next tag after a delete', async () => {
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    editable(deleteButter);
+    renderApp(PATH);
+    const button = await screen.findByRole('button', { name: 'Delete Buttercreams' });
+    button.focus();
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(
+        screen.getByRole('button', { name: 'Edit Meringue buttercreams, under Frostings' }),
+      ).toHaveFocus(),
+    );
   });
 
   it('says a type tag under nothing is a shelf of its own', async () => {

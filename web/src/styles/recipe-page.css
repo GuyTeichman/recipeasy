@@ -83,6 +83,10 @@
   background: #f3e3d1;
 }
 
+.tag-place {
+  font-size: 0.8125rem;
+}
+
 .controls {
   display: flex;
   flex-wrap: wrap;

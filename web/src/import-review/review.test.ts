@@ -1261,10 +1261,13 @@ describe('a variant written out in full (#320)', () => {
       const { draft: initial, review } = reviewFromImport(imported, NAMES);
       const result = progressDraft(review, initial, initial, new Set(), review.suggestions);
       if (!('draft' in result)) throw new Error(result.problem);
-      return result.draft.variant_complete;
+      return [result.draft.variant_complete, result.draft.variant_cut_off];
     };
-    expect(saved({ ...scones(), variant_complete: true })).toBe(true);
-    const { variant_complete: _, ...old } = scones();
-    expect(saved(old as Draft)).toBe(false);
+    expect(saved({ ...scones(), variant_complete: true, variant_cut_off: true })).toEqual([
+      true,
+      true,
+    ]);
+    const { variant_complete: _, variant_cut_off: __, ...old } = scones();
+    expect(saved(old as Draft)).toEqual([false, false]);
   });
 });

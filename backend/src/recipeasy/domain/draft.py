@@ -425,6 +425,10 @@ class Draft(_Part):
         description='For a variant found beside its base: whether the source writes it out in full (#320), so what it '
         'leaves out is not in it. False, as in a draft stored before it: it holds only its changes',
     )
+    variant_cut_off: bool = Field(
+        default=False,
+        description='For a variant: whether the document begins or ends within it (#320), so part is missing',
+    )
 
 
 # Entries of a source's list of other names read at most: a long list is no longer read to its end.

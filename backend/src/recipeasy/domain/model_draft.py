@@ -112,10 +112,12 @@ USER_INSTRUCTION = (
     'cups, or enough for 30 cupcakes"), and the servings it states (such as "Serves 8") into "servings_text"; '
     'leave them null if the recipe states none. A recipe given as a variation of another one in the document (such '
     'as a chocolate version of a vanilla cake) is kind "variant", with "variant_of" the index of its base, its '
-    'differences from the base in "changes" as written, and only the lines and steps it adds or replaces. Another '
-    'version of a recipe in the document that is written out in full (vegan, whipped, gluten free, or another flavour '
-    'of the same formula) is also kind "variant", with "variant_of" the index of that recipe, all its lines and '
-    'steps, and "complete" true (false for one given only as changes); its "changes" may be empty. A different recipe '
+    'differences from the base in "changes" as written, and only the lines and steps it adds or replaces. When '
+    'written out in full, another version of a recipe in the document (vegan, whipped, gluten free, or another flavour '
+    'of the same formula) is also kind "variant", with "variant_of" the index of that recipe (a "recipe", never '
+    'another variant) and all its lines and steps. "complete" is true only if every ingredient and every step is '
+    'written out there (not "as above", not cut off), else false; "changes" may be empty only if it is true. A '
+    'different recipe '
     '(another cake, or a filling or sauce it is used with) is kind "recipe", even if it shares a theme or an '
     'occasion; when unsure, use "recipe". A recipe '
     'that uses another recipe keeps that line as written. If a recipe is cut off where the document begins or ends, '
@@ -362,7 +364,9 @@ class Transcription:
     photo_problem: str | None = None  # why a box the model gave was refused, for the log (#246); never shown
     # Other names the document gives the recipe (#270), as `draft.suggested_aliases` kept them: only ever suggested.
     aliases: tuple[str, ...] = ()
-    complete: bool = False  # a variant written out in full (#320), not only its changes; never set on a recipe
+    complete: bool = (
+        False  # a variant written out in full (#320), not only its changes; set on a recipe only by `_keep_bases`
+    )
     step_photos: tuple[StepPhotoBox, ...] = ()
     step_photo_problems: tuple[str, ...] = ()  # as `photo_problem`, for each entry refused
 
@@ -592,13 +596,14 @@ def _says(text: str, words: str) -> bool:
 def _keep_bases(recipes: list[Transcription]) -> list[Transcription]:
     """The recipes, with a complete variant that a changes-only one builds on read as a recipe of its own (#320).
 
-    A base is never a variant, so linking it would leave the other's few lines with no base to complete them.
+    A base is never a variant, so linking it would leave the other's few lines with no base to complete them. It is
+    still complete: a whole recipe, whatever it is compared with.
     """
     bases = {
         r.variant_of for i, r in enumerate(recipes) if r.kind == 'variant' and not r.complete and r.variant_of != i
     }
     return [
-        replace(recipe, kind='recipe', variant_of=None, complete=False) if recipe.complete and i in bases else recipe
+        replace(recipe, kind='recipe', variant_of=None) if recipe.complete and i in bases else recipe
         for i, recipe in enumerate(recipes)
     ]
 
@@ -767,6 +772,8 @@ def draft_from_recipe(reply: Transcription) -> dict[str, Any]:
         )
     draft['variant_changes'] = [change[: draft_schema.MAX_TEXT] for change in reply.changes]
     draft['variant_complete'] = reply.complete
+    is_version = reply.kind == 'variant' or reply.complete
+    draft['variant_cut_off'] = is_version and (reply.starts_before or reply.continues_after)
     # Only offered: the cook adds each, or none (#270). Checked again against the title as the draft keeps it.
     draft['alias_suggestions'] = draft_schema.suggested_aliases(list(reply.aliases), draft['title'])
 

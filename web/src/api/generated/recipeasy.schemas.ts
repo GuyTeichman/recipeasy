@@ -1093,6 +1093,8 @@ export interface Draft {
   source_language?: string | null;
   /** For a variant found beside its base: whether the source writes it out in full (#320), so what it leaves out is not in it. False, as in a draft stored before it: it holds only its changes */
   variant_complete?: boolean;
+  /** For a variant: whether the document begins or ends within it (#320), so part is missing */
+  variant_cut_off?: boolean;
 }
 
 /**
@@ -2116,6 +2118,9 @@ export const ProblemReason = {
   new_tag: 'new_tag',
   meta: 'meta',
   changes_text: 'changes_text',
+  cut_off: 'cut_off',
+  mostly_removed: 'mostly_removed',
+  kept_unsaid: 'kept_unsaid',
   does_not_apply: 'does_not_apply',
 } as const;
 
@@ -3600,7 +3605,7 @@ export interface VariantPhotoOut {
 }
 
 /**
- * 'whole_recipe': what the draft lacks is removed; 'changes_only': it is kept. Default: 'changes_only' for a draft a model read as a variant (`variant_of_import`) and not as a complete one (`variant_complete`)
+ * 'whole_recipe': what the draft lacks is removed; 'changes_only': it is kept. Default: 'changes_only' for a draft a model read as a variant (`variant_of_import`, or `variant_changes` alone) and not as a complete one (`variant_complete`)
  */
 export type VariantProposalInDraftHolds =
   (typeof VariantProposalInDraftHolds)[keyof typeof VariantProposalInDraftHolds] | null;
@@ -3618,7 +3623,7 @@ export interface VariantProposalIn {
   base_recipe_id?: string | null;
   /** Another import in review to be the base, read as the recipe its draft would save ('a stand-in') */
   base_import_id?: string | null;
-  /** 'whole_recipe': what the draft lacks is removed; 'changes_only': it is kept. Default: 'changes_only' for a draft a model read as a variant (`variant_of_import`) and not as a complete one (`variant_complete`) */
+  /** 'whole_recipe': what the draft lacks is removed; 'changes_only': it is kept. Default: 'changes_only' for a draft a model read as a variant (`variant_of_import`, or `variant_changes` alone) and not as a complete one (`variant_complete`) */
   draft_holds?: VariantProposalInDraftHolds;
   /**
    * The cook's pairings of draft lines, made before the rest (basis 'cook'); 422 at one naming a line the draft could not read, a base line there is not, or a line twice

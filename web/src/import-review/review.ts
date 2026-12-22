@@ -678,6 +678,7 @@ export function progressDraft(
     variant_of_import: imported?.variant_of_import ?? null,
     variant_changes: imported?.variant_changes ?? [],
     variant_complete: imported?.variant_complete ?? false,
+    variant_cut_off: imported?.variant_cut_off ?? false,
     // Still only offered (#270): kept as the import read them, whichever the cook added.
     alias_suggestions: imported?.alias_suggestions ?? [],
     // What a model translated it from (#294): kept for the review's note, never saved with the recipe.

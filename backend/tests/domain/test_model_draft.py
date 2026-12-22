@@ -226,13 +226,26 @@ def test_a_full_version_that_a_variation_builds_on_stays_a_recipe_so_the_variati
     lime = recipe(kind='variant', variant_of=1, title='Vegan lime loaf', changes=['Use lime.'])
     parsed = parse_reply(json.dumps({'recipes': [recipe(), vegan(), lime]}))
     assert [model_draft.variant_base(parsed, i) for i in (0, 1, 2)] == [None, None, 1]
-    assert drafts_from_reply(parsed)[1]['variant_complete'] is False
+    assert drafts_from_reply(parsed)[1]['variant_complete'] is True  # still a whole recipe, whatever it is held against
+
+
+@pytest.mark.parametrize('edge', ['starts_before_document', 'continues_after_document'])
+@pytest.mark.parametrize('complete', [True, False])
+def test_a_variant_cut_off_at_the_documents_edge_says_so_in_its_draft(edge, complete):
+    parsed = parse_reply(json.dumps({'recipes': [recipe(), vegan(complete=complete, **{edge: True}), vegan()]}))
+    assert [d['variant_cut_off'] for d in drafts_from_reply(parsed)] == [False, True, False]
+
+
+def test_the_prompt_says_when_a_variant_is_complete_and_what_it_may_be_a_variant_of():
+    instruction = model_draft.USER_INSTRUCTION
+    assert 'every ingredient and every step is written out there (not "as above", not cut off)' in instruction
+    assert '(a "recipe", never another variant)' in instruction
 
 
 def test_the_schema_asks_for_complete_as_an_optional_boolean():
     assert model_draft.RECIPE_SCHEMA['properties']['complete'] == {'type': 'boolean'}
     assert 'complete' not in model_draft.RECIPE_SCHEMA['required']
-    assert '"complete" true' in model_draft.USER_INSTRUCTION
+    assert '"complete" is true only if' in model_draft.USER_INSTRUCTION
 
 
 def test_a_whole_recipe_naming_a_base_is_kept_unlinked():

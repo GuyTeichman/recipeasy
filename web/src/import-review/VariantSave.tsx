@@ -32,6 +32,7 @@ import {
   problemText,
   type ProposalRow,
   proposalRows,
+  proposalSummary,
   singleSave,
   type Variation,
   withPair,
@@ -215,8 +216,8 @@ export function LeftOut({
       {proposal.problems.length > 0 && (
         <>
           <p>
-            <strong>Not in the variant as proposed.</strong> Fix these in the review and save
-            progress to have them proposed again, or save without them:
+            <strong>Check these before saving.</strong> Fix what is wrong in the review and save
+            progress to have the changes proposed again, or save the variant as proposed:
           </p>
           <ul>
             {proposal.problems.map((problem, i) => (
@@ -229,7 +230,7 @@ export function LeftOut({
               checked={acknowledged}
               onChange={(event) => onAcknowledge(event.target.checked)}
             />
-            I have checked these: save the variant without them
+            I have checked these: save the variant as proposed
           </label>
         </>
       )}
@@ -544,7 +545,7 @@ export function SaveWithVariations({
               <p className={note ? 'review-note' : 'muted small'}>
                 {note ??
                   (proposal
-                    ? summary(proposal)
+                    ? proposalSummary(proposal)
                     : item.ticked
                       ? ''
                       : 'Not saved now: it stays in review.')}
@@ -610,22 +611,4 @@ export function SaveWithVariations({
       )}
     </section>
   );
-}
-
-/** A proposal in a line: how many ingredients and steps it changes. */
-function summary(proposal: VariantProposalOut): string {
-  const changed = (rows: { change: string }[]) =>
-    rows.filter((row) => row.change !== 'same' && row.change !== 'kept').length;
-  const lines = changed(proposal.lines);
-  const steps = changed(proposal.steps);
-  const parts = [
-    lines > 0 ? `${lines} ${lines === 1 ? 'ingredient' : 'ingredients'}` : null,
-    steps > 0 ? `${steps} ${steps === 1 ? 'step' : 'steps'}` : null,
-  ].filter(Boolean);
-  const guesses = [...proposal.lines, ...proposal.steps].filter((row) => !row.certain).length;
-  const what =
-    parts.length === 0 ? 'Changes nothing it can save' : `Changes ${parts.join(' and ')}`;
-  return guesses > 0
-    ? `${what}; ${guesses} ${guesses === 1 ? 'guess' : 'guesses'} to check.`
-    : `${what}.`;
 }

@@ -320,8 +320,9 @@ def _draft(job: ImportJob, what: str) -> dict[str, Any]:
 
 
 def _holds_whole(draft: dict[str, Any]) -> bool:
-    """Whether a draft lists the whole recipe: any but one a model read as a variant given only as its changes."""
-    return not draft.get('variant_of_import') or bool(draft.get('variant_complete'))
+    """Whether a draft lists the whole recipe: any but one a model read as a variant given only as its changes, which
+    a link to its base says, or, when that link was dropped, its changes in words."""
+    return bool(draft.get('variant_complete')) or not (draft.get('variant_of_import') or draft.get('variant_changes'))
 
 
 def _base(

@@ -1,4 +1,4 @@
-import { type FormEvent, useId, useState } from 'react';
+import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import {
   deleteTag,
   mergeTag,
@@ -12,6 +12,7 @@ import { matchTags, TAG_KIND_LABELS, tagChoices } from '../recipe-form/tagChoice
 import { listed, plural } from '../text';
 import {
   deleteEffect,
+  keepParentEdits,
   mergeEffect,
   tagNames,
   tagOutline,
@@ -22,16 +23,43 @@ import { useWrite } from './useWrite';
 
 const MAX_PARENTS = 3; // the server's cap (domain/tag_hierarchy.py)
 
+/** One place in the lists. If it goes (a parent deleted), the tag's first other place stands for it. */
+interface Spot {
+  tagId: string;
+  path: string;
+}
+
+/** An edit under way: kept out of the row, which a change of the hierarchy may move. */
+interface TagEdit {
+  name: string;
+  kind: TagInKind;
+  /** The parents picked, and the stored ones they were picked over. */
+  parents: readonly string[];
+  over: readonly string[];
+}
+
+type Open = Spot & { mode: 'edit' | 'merge'; edit: TagEdit };
+
 /** What every row needs: all the tags, their use, and which place is open or was refused a change. */
 interface TagTools {
   all: TagNodeOut[];
   uses: Map<string, TagUsageOut>;
   /** By place, not by tag, so a tag listed under several is opened only where it was tapped. */
-  open: { path: string; mode: 'edit' | 'merge' } | null;
-  refused: { path: string; message: string } | null;
-  onOpen: (path: string, mode: 'edit' | 'merge' | null) => void;
-  onError: (path: string, message: string) => void;
+  open: Open | null;
+  refused: (Spot & { message: string }) | null;
+  onOpen: (open: Open) => void;
+  onEdit: (edit: TagEdit) => void;
+  /** Close this tag's panel, if it is still the open one, and focus `next`'s Edit button (its own). */
+  onDone: (spot: Spot, next?: Spot) => void;
+  onError: (spot: Spot, message: string) => void;
+  /** Where focus goes when this tag is deleted: the next tag listed (where it moves to), or the one before. */
+  neighbour: (spot: Spot) => Spot | null;
+  onDeleted: (spot: Spot, next: Spot | null) => void;
 }
+
+/** Every place in a list, the nested ones included. */
+const flat = (places: TagPlace[]): TagPlace[] =>
+  places.flatMap((place) => [place, ...flat(place.children)]);
 
 /** The recipe tags (#174): type tags as the outline of their hierarchy (#317), the others by kind. */
 export function TagSection() {
@@ -41,6 +69,8 @@ export function TagSection() {
   const [find, setFind] = useState('');
   const [open, setOpen] = useState<TagTools['open']>(null);
   const [refused, setRefused] = useState<TagTools['refused']>(null);
+  const [focus, setFocus] = useState<{ spot: Spot | null; closed: boolean } | null>(null);
+  const section = useRef<HTMLElement>(null);
   const all = tags.data ?? [];
 
   // A tag found is shown in its place: with every tag above it.
@@ -48,22 +78,74 @@ export function TagSection() {
   const found = new Set(
     matchTags(tagChoices(all), find).flatMap(({ tag }) => [...withAncestors(tag.id, parents)]),
   );
+  // The tag being changed stays in sight, or its edit would be lost.
+  if (open) for (const id of withAncestors(open.tagId, parents)) found.add(id);
   const shown = all.filter((tag) => found.has(tag.id));
+
+  const groups = Object.values(TagInKind).map((kind) => ({
+    kind,
+    places:
+      kind === 'type'
+        ? tagOutline(shown)
+        : shown
+            .filter((tag) => tag.kind === kind)
+            .map((tag) => ({ tag, path: tag.id, alsoUnder: [], where: '', children: [] })),
+  }));
+  const listedPlaces = flat(groups.flatMap((group) => group.places));
+  const placed = <T extends Spot>(spot: T | null): T | null => {
+    if (spot === null || listedPlaces.some((place) => place.path === spot.path)) return spot;
+    const other = listedPlaces.find((place) => place.tag.id === spot.tagId);
+    return other ? { ...spot, path: other.path } : spot;
+  };
+
+  const focusPath = placed(focus?.spot ?? null)?.path;
+  useEffect(() => {
+    // Only a lost focus is put back: the cook may have moved on, or opened another tag, while a save ran.
+    if (focus === null || document.activeElement !== document.body) return;
+    if (focus.closed && open !== null) return;
+    const buttons = [...(section.current?.querySelectorAll<HTMLElement>('[data-edit]') ?? [])];
+    const button = buttons.find((candidate) => candidate.dataset.edit === focusPath);
+    (button ?? section.current?.querySelector<HTMLElement>('input[type="search"]'))?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per request, not as places move
+  }, [focus]);
+
+  // After a timeout: the lists just read again are drawn by then, so the button found stays.
+  const focusSpot = (spot: Spot | null, closed: boolean) =>
+    void setTimeout(() => setFocus({ spot, closed }));
 
   const tools: TagTools = {
     all,
     uses: new Map((usage.data ?? []).map((use) => [use.tag_id, use])),
-    open,
-    refused,
-    onOpen: (path, mode) => {
+    open: placed(open),
+    refused: placed(refused),
+    onOpen: (next) => {
       setRefused(null);
-      setOpen(mode === null ? null : { path, mode });
+      setOpen(next);
     },
-    onError: (path, message) => setRefused(message === '' ? null : { path, message }),
+    onEdit: (edit) => setOpen((current) => current && { ...current, edit }),
+    onDone: (spot, next = spot) => {
+      setRefused((current) => (current?.tagId === spot.tagId ? null : current));
+      setOpen((current) => (current?.tagId === spot.tagId ? null : current));
+      focusSpot(next, true);
+    },
+    onError: (spot, message) => setRefused({ ...spot, message }),
+    neighbour: ({ tagId, path }) => {
+      const at = listedPlaces.findIndex((place) => place.path === path);
+      const next =
+        listedPlaces.slice(at).find((place) => place.tag.id !== tagId) ??
+        listedPlaces.slice(0, at).findLast((place) => place.tag.id !== tagId);
+      if (next === undefined) return null;
+      const left = next.path.split('/').filter((id) => id !== tagId);
+      return { tagId: next.tag.id, path: left.join('/') };
+    },
+    onDeleted: (spot, next) => {
+      setOpen((current) => (current?.tagId === spot.tagId ? null : current));
+      focusSpot(next, false);
+    },
   };
 
   return (
-    <section aria-labelledby="tags-heading" className="settings-section">
+    <section ref={section} aria-labelledby="tags-heading" className="settings-section">
       <h2 id="tags-heading">Recipe tags</h2>
       <p>
         A recipe with a type tag is also on the shelf of every tag above it. The top type tags are
@@ -93,13 +175,7 @@ export function TagSection() {
             />
           </div>
           {shown.length === 0 && <p role="status">No tag matches.</p>}
-          {Object.values(TagInKind).map((kind) => {
-            const places =
-              kind === 'type'
-                ? tagOutline(shown)
-                : shown
-                    .filter((tag) => tag.kind === kind)
-                    .map((tag) => ({ tag, path: tag.id, alsoUnder: [], children: [] }));
+          {groups.map(({ kind, places }) => {
             const label = `${TAG_KIND_LABELS[kind]} tags`;
             return (
               places.length > 0 && (
@@ -145,13 +221,17 @@ const usedBy = (use: TagUsageOut): string[] => [
 ];
 
 function TagRow({ place, tools }: { place: TagPlace; tools: TagTools }) {
-  const { tag, path, alsoUnder } = place;
+  const { tag, path, alsoUnder, where } = place;
   const { all, open, refused } = tools;
   const write = useWrite();
   const use = tools.uses.get(tag.id);
+  const spot = { tagId: tag.id, path };
   const mode = open?.path === path ? open.mode : null;
-  const done = () => tools.onOpen(path, null);
-  const onError = (message: string) => tools.onError(path, message);
+  const onError = (message: string) => tools.onError(spot, message);
+  const start = (mode: 'edit' | 'merge') => {
+    const over = tagParents(all).get(tag.id) ?? [];
+    tools.onOpen({ ...spot, mode, edit: { name: tag.name, kind: tag.kind, parents: over, over } });
+  };
 
   const remove = async () => {
     const users =
@@ -162,13 +242,23 @@ function TagRow({ place, tools }: { place: TagPlace; tools: TagTools }) {
           : ` ${listed(usedBy(use))} use it; it comes off all of them.`;
     const question = `Delete the tag ${tag.name}?${users}${deleteEffect(tag, all)} This cannot be undone.`;
     if (!window.confirm(question)) return;
-    onError(await write('delete the tag', () => deleteTag(tag.id)));
+    const next = tools.neighbour(spot);
+    const message = await write('delete the tag', () => deleteTag(tag.id));
+    if (message === '') tools.onDeleted(spot, next);
+    else onError(message);
   };
 
   return (
     <>
       {mode === 'edit' ? (
-        <TagEditor tag={tag} all={all} onDone={done} onError={onError} />
+        <TagEditor
+          tag={tag}
+          all={all}
+          edit={open!.edit}
+          onEdit={tools.onEdit}
+          onDone={() => tools.onDone(spot)}
+          onError={onError}
+        />
       ) : (
         <div className="manage-row">
           <span className="manage-name">{tag.name}</span>
@@ -178,8 +268,9 @@ function TagRow({ place, tools }: { place: TagPlace; tools: TagTools }) {
             <button
               type="button"
               className="button-link small"
-              aria-label={`Edit ${tag.name}`}
-              onClick={() => tools.onOpen(path, 'edit')}
+              aria-label={`Edit ${tag.name}${where}`}
+              data-edit={path}
+              onClick={() => start('edit')}
             >
               Edit
             </button>
@@ -187,8 +278,8 @@ function TagRow({ place, tools }: { place: TagPlace; tools: TagTools }) {
               <button
                 type="button"
                 className="button-link small"
-                aria-label={`Merge ${tag.name}`}
-                onClick={() => tools.onOpen(path, 'merge')}
+                aria-label={`Merge ${tag.name}${where}`}
+                onClick={() => start('merge')}
               >
                 Merge…
               </button>
@@ -196,7 +287,7 @@ function TagRow({ place, tools }: { place: TagPlace; tools: TagTools }) {
             <button
               type="button"
               className="button-link small"
-              aria-label={`Delete ${tag.name}`}
+              aria-label={`Delete ${tag.name}${where}`}
               onClick={() => void remove()}
             >
               Delete
@@ -204,7 +295,15 @@ function TagRow({ place, tools }: { place: TagPlace; tools: TagTools }) {
           </span>
         </div>
       )}
-      {mode === 'merge' && <TagMerge tag={tag} all={all} onDone={done} onError={onError} />}
+      {mode === 'merge' && (
+        <TagMerge
+          tag={tag}
+          all={all}
+          onDone={() => tools.onDone(spot)}
+          onMerged={(into) => tools.onDone(spot, { tagId: into, path: '' })}
+          onError={onError}
+        />
+      )}
       {refused?.path === path && (
         <p role="alert" className="inline-error">
           {refused.message}
@@ -217,27 +316,35 @@ function TagRow({ place, tools }: { place: TagPlace; tools: TagTools }) {
 function TagEditor({
   tag,
   all,
+  edit,
+  onEdit,
   onDone,
   onError,
 }: {
   tag: TagNodeOut;
   all: TagNodeOut[];
+  edit: TagEdit;
+  onEdit: (edit: TagEdit) => void;
   onDone: () => void;
   onError: (message: string) => void;
 }) {
   const write = useWrite();
   const id = useId();
   const links = tagParents(all);
-  const [stored] = useState(() => links.get(tag.id) ?? []);
-  const [name, setName] = useState(tag.name);
-  const [kind, setKind] = useState(tag.kind);
-  const [parents, setParents] = useState(stored);
+  const stored = links.get(tag.id) ?? [];
+  const { name, kind } = edit;
   const [busy, setBusy] = useState(false);
   const children = tagsUnder(tag.id, all);
 
   // Neither itself nor a tag under it: placing it there would loop. Other rules are the server's.
   const choices = tagChoices(all).filter(
     ({ tag: other }) => other.kind === 'type' && !withAncestors(other.id, links).has(tag.id),
+  );
+  const parents = keepParentEdits(
+    edit.over,
+    edit.parents,
+    stored,
+    new Set(choices.map((choice) => choice.tag.id)),
   );
   // One box per parent, and an empty one to add another.
   const boxes = parents.length < MAX_PARENTS ? [...parents, ''] : parents;
@@ -250,8 +357,8 @@ function TagEditor({
       updateTag(tag.id, { name: name.trim(), kind, ...(moved && { parents: [...parents] }) }),
     );
     setBusy(false);
-    onError(message);
     if (message === '') onDone();
+    else onError(message);
   };
 
   return (
@@ -263,7 +370,7 @@ function TagEditor({
             id={`${id}-name`}
             value={name}
             required
-            onChange={(event) => setName(event.target.value)}
+            onChange={(event) => onEdit({ ...edit, name: event.target.value })}
           />
         </div>
         <div className="field">
@@ -271,7 +378,7 @@ function TagEditor({
           <select
             id={`${id}-kind`}
             value={kind}
-            onChange={(event) => setKind(event.target.value as TagInKind)}
+            onChange={(event) => onEdit({ ...edit, kind: event.target.value as TagInKind })}
           >
             {Object.values(TagInKind).map((value) => (
               <option key={value} value={value}>
@@ -290,10 +397,16 @@ function TagEditor({
               aria-label={`Sits under, tag ${index + 1} of up to ${MAX_PARENTS}`}
               value={parent}
               onChange={(event) =>
-                setParents(boxes.with(index, event.target.value).filter((value) => value !== ''))
+                onEdit({
+                  ...edit,
+                  parents: boxes.with(index, event.target.value).filter((value) => value !== ''),
+                  over: stored,
+                })
               }
             >
-              <option value="">{index === 0 ? 'None' : parent ? 'Remove' : 'Add another…'}</option>
+              <option value="">
+                {parents.length > 1 && parent ? 'Remove' : index === 0 ? 'None' : 'Add another…'}
+              </option>
               {choices
                 .filter(({ tag: { id } }) => id === parent || !parents.includes(id))
                 .map(({ tag: other, place }) => (
@@ -312,8 +425,10 @@ function TagEditor({
           <p className="field-hint">
             Only type tags sit under one another. To change the kind, first go back to Type and{' '}
             {[
-              parents.length > 0 &&
+              parents.length === 1 &&
                 `set “Sits under” to None (now ${listed(tagNames(parents, all))})`,
+              parents.length > 1 &&
+                `remove every tag it sits under (${listed(tagNames(parents, all))})`,
               children.length > 0 &&
                 `move the ${plural(children.length, 'tag')} under this one elsewhere`,
             ]
@@ -339,21 +454,23 @@ function TagMerge({
   tag,
   all,
   onDone,
+  onMerged,
   onError,
 }: {
   tag: TagNodeOut;
   all: TagNodeOut[];
   onDone: () => void;
+  onMerged: (into: string) => void;
   onError: (message: string) => void;
 }) {
   const write = useWrite();
   const id = useId();
   const others = all.filter((other) => other.id !== tag.id);
-  const [into, setInto] = useState(others[0]?.id ?? '');
+  const [into, setInto] = useState('');
+  const kept = others.find((other) => other.id === into) ?? others[0];
   const [busy, setBusy] = useState(false);
 
   const merge = async () => {
-    const kept = others.find((other) => other.id === into);
     if (kept === undefined) return;
     const question =
       `Merge ${tag.name} into ${kept.name}? Every recipe and variant tagged ${tag.name} is ` +
@@ -361,17 +478,21 @@ function TagMerge({
       'This cannot be undone.';
     if (!window.confirm(question)) return;
     setBusy(true);
-    const message = await write('merge the tags', () => mergeTag(tag.id, { into }));
+    const message = await write('merge the tags', () => mergeTag(tag.id, { into: kept.id }));
     setBusy(false);
-    onError(message);
-    if (message === '') onDone();
+    if (message === '') onMerged(kept.id);
+    else onError(message);
   };
 
   return (
     <div className="manage-edit" role="group" aria-label={`Merge ${tag.name}`}>
       <div className="field">
         <label htmlFor={`${id}-into`}>Merge into</label>
-        <select id={`${id}-into`} value={into} onChange={(event) => setInto(event.target.value)}>
+        <select
+          id={`${id}-into`}
+          value={kept?.id}
+          onChange={(event) => setInto(event.target.value)}
+        >
           {others.map((other) => (
             <option key={other.id} value={other.id}>
               {other.name}

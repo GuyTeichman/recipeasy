@@ -4,6 +4,7 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'reac
 import { useQueryClient } from '@tanstack/react-query';
 import {
   useGetVariant,
+  useListTags,
   useSetRecipeRegion,
   useViewRecipe,
   useViewVariant,
@@ -52,6 +53,9 @@ import { noteViewed } from '../offline/controller';
 import { EditLink, PinControl } from '../offline/OfflineParts';
 import { pageKey } from '../offline/policy';
 import { useOfflineState } from '../offline/store';
+import { tagParents } from '../matrix/matrix';
+import { placeUnder } from '../recipe-form/tagChoices';
+import { topTags } from '../shelves/shelves';
 import { listed } from '../text';
 
 /** What a save hands the recipe view through the router: what the method uses more than all of. */
@@ -536,6 +540,7 @@ function Metadata({
           {recipe.tags.map((tag) => (
             <li key={tag.id} className={addedTags.has(tag.id) ? 'mark-added' : undefined}>
               {tag.name}
+              <TagPlace id={tag.id} />
               {addedTags.has(tag.id) && <MarkBadge mark="added" />}
             </li>
           ))}
@@ -549,6 +554,14 @@ function Metadata({
       )}
     </>
   );
+}
+
+/** The shelves a type tag is on through the hierarchy (#317); nothing for a top tag, or with no list. */
+function TagPlace({ id }: { id: string }) {
+  const { data } = useListTags();
+  if (!Array.isArray(data)) return null;
+  const place = placeUnder(id, topTags(data), tagParents(data));
+  return place === '' ? null : <span className="muted tag-place"> {place}</span>;
 }
 
 type Region = keyof typeof REGION_LABELS;

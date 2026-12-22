@@ -412,7 +412,7 @@ _UNIT_NAME_WORD = re.compile(UNIT_NAME_WORD)
 # "de", "di" and "d'" after an amount, as French, Spanish, Portuguese and Italian write "of": in small letters or
 # all capitals, so a brand ("De Cecco", "Di Giorno", "D'Artagnan") and the English "de veined" are not one.
 _NOT_OF = (
-    r'(?!(?i:cecco|puy|arbol|la\s+rosa|giorno|saronno|bufala|anjou|artagnan|angelo|avignon|agen|espelette|lite|vita|olla|jour|pollo'
+    r'(?!(?i:cecco|puy|arbol|la\s+rosa|giorno|saronno|bufala|anjou|artagnan|angelo|avignon|agen|espelette|lite|vita|olla|jour'
     r'|luxe|caf|veined|seeded|boned|stemmed|shelled|husked|hulled|skinned|pitted|ribbed|fatted|gassed|germinated)\b)'
 )
 _CAPITALS = r'(?=[A-Z]{2})'
@@ -428,11 +428,13 @@ _SPOON_WORD = (
     r'|rase?|rasa|raso|bombee?|colmada|colmo|cheia|pleine|grande|pequena|petite)'
 )
 _FOREIGN_AFTER = re.compile(
-    rf'\s*\(?\s*(?:{FOREIGN_OF}|(?i:sopera|sobremesa)\b'
+    rf'\s*(?:\(\s*)?(?:{FOREIGN_OF}|(?i:sopera|sobremesa)\b'
     rf'|(?:(?i:a|da)\s+(?:\w+\s+)?)?(?:{_SPOON_WORD}\s*\)?\s+){{0,2}}{FOREIGN_OF})'
 )
 # "c. à ..." in any spelling of the accent; "à la" is English too ("1 c à la king sauce").
-_ACCENTED_A = re.compile(r'[\s-]*\(?\s*(?:[àáÀÁ]|[aA][\u0300\u0301])(?![^\W\d_]|[\u0300-\u036f]|\s+[lL][aA]\b|\s*\d)')
+_ACCENTED_A = re.compile(
+    r'[\s-]*(?:\(\s*)?(?:[àáÀÁ]|[aA][\u0300\u0301])(?![^\W\d_]|[\u0300-\u036f]|\s+[lL][aA]\b|\s*\d)'
+)
 # "c.c.", "c.s.", "c/s": written as one word. "1 c. s.r. flour" and "1 c s/r flour" are cups.
 _SECOND_LETTER = re.compile(r'(?:(?<=\.)|/)[csCS]\.?(?=[\s,;)]|$)')
 # Without its accent "à" is also the English "a": "c. a s." is a spoon with an "of" (or nothing) after it, and no unit
