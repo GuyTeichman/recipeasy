@@ -1093,6 +1093,32 @@ describe('new variant page', () => {
       kind: 'other',
     });
   });
+
+  it('no longer calls a tag new once a save that then failed has stored it (#316)', async () => {
+    const tags: { id: string; name: string; kind: string; parents: string[] }[] = [];
+    api({
+      'GET /api/tags': () => [200, [...tags]],
+      'POST /api/tags': () => {
+        tags.push({ id: 't-crisp', name: 'Crisp', kind: 'type', parents: [] });
+        return [200, tagOut({ id: 't-crisp', name: 'Crisp', kind: 'type' })];
+      },
+      'POST /api/recipes/r1/variants': () => [409, { detail: "name 'vegan' is taken" }],
+    });
+    renderApp('/recipes/r1/variants/new');
+
+    fireEvent.change(await screen.findByLabelText('Variant name'), { target: { value: 'vegan' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add tag' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Tag 2' }), {
+      target: { value: 'Crisp' },
+    });
+    const tagRow = screen.getByRole('textbox', { name: 'Tag 2' }).closest('li')!;
+    expect(await within(tagRow).findByText(/New tag/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Create variant' }));
+
+    expect(await screen.findByText(/Could not save: name 'vegan' is taken/)).toBeInTheDocument();
+    expect(await within(tagRow).findByText('Type', { selector: '.tag-kind' })).toBeInTheDocument();
+    expect(within(tagRow).queryByText(/New tag/)).toBeNull();
+  });
 });
 
 describe('edit variant page', () => {

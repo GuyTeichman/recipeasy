@@ -25,7 +25,7 @@ def make(server, title, *tags):
 
 
 def tag_in_the_form(page: Page, server, recipe_id):
-    """Tag a recipe Ganache by typing part of the name and picking the suggestion."""
+    """Tag a recipe Ganache by typing part of the name and pressing Enter, or a phone's Go."""
     stored = server.api.get('/api/tags').json()
     page.goto(f'{server.url}/recipes/{recipe_id}/edit')
     page.get_by_role('button', name='Add tag').click()
@@ -37,10 +37,18 @@ def tag_in_the_form(page: Page, server, recipe_id):
     box.fill('ganaches')
     expect(page.get_by_text('New tag')).to_be_visible()
     expect(suggestions).to_have_text(['Ganache under Fillings, Frostings, Glazes & syrups'])
+    # Enter never saves the form while tags are suggested: with several to choose from, it does nothing.
+    box.fill('butter')
+    expect(suggestions).not_to_have_count(1)
+    box.press('Enter')
+    expect(box).to_have_value('butter')
     box.fill('gan')
-    suggestions.click()
+    box.press('Enter')
     expect(box).to_have_value('Ganache')
-    expect(page.get_by_text('New tag')).to_have_count(0)
+    expect(suggestions).to_have_count(0)
+    # Still in the form, nothing saved.
+    expect(page.get_by_role('button', name='Save changes')).to_be_enabled()
+    assert server.api.get(f'/api/recipes/{recipe_id}').json()['tags'] == []
     page.get_by_role('button', name='Save changes').click()
     page.wait_for_url(f'{server.url}/recipes/{recipe_id}')
     # The stored tag itself, not a new one beside it.

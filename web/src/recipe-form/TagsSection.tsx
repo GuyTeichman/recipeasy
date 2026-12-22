@@ -3,10 +3,15 @@ import { TagInKind, type TagNodeOut } from '../api/generated/recipeasy.schemas';
 import { emptyTag, type TagDraft } from './draft';
 import type { FormTools } from './formTools';
 import { nameKey } from './names';
-import { findTag, matchTags, TAG_KIND_LABELS, tagChoices } from './tagChoices';
+import { completion, findTag, matchTags, TAG_KIND_LABELS, tagChoices } from './tagChoices';
 import type { KnownTags } from './useKnownTags';
 
-const NO_KNOWN_TAGS: KnownTags = { tags: [], complete: false };
+const NO_KNOWN_TAGS: KnownTags = {
+  tags: [],
+  complete: false,
+  failed: false,
+  refresh: () => {},
+};
 
 /** The recipe's manual tags, and adding one. */
 export function TagsSection({
@@ -23,6 +28,7 @@ export function TagsSection({
     <section className="form-section" aria-labelledby="tags-heading">
       <h2 id="tags-heading">Tags</h2>
       {note}
+      {knownTags.failed && <p className="error">Could not load the tags.</p>}
       <ul className="tag-edit-list">
         {draft.tags.map((tag, index) => (
           <TagRow key={tag.key} form={form} tag={tag} index={index} knownTags={knownTags} />
@@ -43,7 +49,7 @@ export function TagsSection({
 /**
  * One tag: its name, with the existing tags suggested as it is typed (#316), and its kind. A name an
  * existing tag has is that tag, so its kind is shown, not asked. Suggestions are plain buttons, as
- * the ingredient picker's; Down and Up move through them and Escape closes them.
+ * the ingredient picker's; Down and Up move through them, Enter completes the name and Escape closes them.
  */
 function TagRow({
   form,
@@ -82,12 +88,6 @@ function TagRow({
     : [];
   const showList = choices.length > 0;
 
-  // A name typed before the list loaded, or read by an import, takes its tag's kind too: the server
-  // refuses any other.
-  useEffect(() => {
-    if (existing !== undefined && existing.kind !== tag.kind) change({ kind: existing.kind });
-  });
-
   // Closed by a finished tap or a key pressed elsewhere, not on blur: that would move the button
   // being tapped below the list before the tap lands.
   useEffect(() => {
@@ -118,6 +118,10 @@ function TagRow({
     if (event.key === 'Escape' && open) {
       input.current?.focus();
       setOpen(false);
+    } else if (event.key === 'Enter' && showList && event.target === input.current) {
+      event.preventDefault(); // Enter never saves the form with tags on offer
+      const completed = completion(choices, tag.name);
+      if (completed) pick(completed);
     } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       const stops = [input.current, ...(list.current?.querySelectorAll('button') ?? [])];
       const at = stops.findIndex((stop) => stop === event.target);

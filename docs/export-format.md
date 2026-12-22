@@ -250,6 +250,11 @@ name key), must keep data that was valid before importing: keep it as the app ke
 (marked for review, as an unreadable patch is, or left as it is, as a line whose amount no longer converts is), or
 add an upgrade step. Add a case to the fixture's library for the rule, so CI checks it.
 
+A name the unit table learns is such a tightening: "pièces" was free text, a measure of its own beside "piece", until
+#296. So the two rules that compare units are not applied to an import: that a recipe's yields are in different
+measures, and that a bracketed amount agrees with its line's. Such a recipe imports as it was, and the rule is applied
+when it is next edited (`validate_recipe`, `stored`).
+
 ## What an import checks
 
 The file is untrusted (CLAUDE.md rule 8). Before anything is written:
@@ -262,7 +267,7 @@ The file is untrusted (CLAUDE.md rule 8). Before anything is written:
   lowercase uuid used once, every reference resolving inside the document, no two names sharing a name key where the
   catalogue forbids it, the tags' parents keeping the type tag hierarchy's rules, and no recipe or variant
   containing itself.
-- Each recipe passes the rules a save checks, within the bounds a save enforces (times, servings, quantity text,
+- Each recipe passes the rules a save checks (but the two that compare units, above), within the bounds a save enforces (times, servings, quantity text,
   captions), and each patch's line bodies the rules a variant save checks. A photo must decode whole.
 
 An error is a 422 naming its place in the document: `recipes.3.lines.2.ingredient_id: names no ingredient in the
