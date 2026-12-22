@@ -39,6 +39,7 @@ LEMON = SPONGE | {
     'title': 'Invented lemon sponge',
     'ingredient_groups': [{'label': None, 'lines': ['1 lemon']}],
     'steps': ['Grate the lemon zest into the creamed butter.'],
+    'changes': ['Add the zest of 1 lemon.'],
 }
 COCOA = SPONGE | {
     'kind': 'variant',
@@ -46,6 +47,7 @@ COCOA = SPONGE | {
     'title': 'Invented cocoa sponge',
     'ingredient_groups': [{'label': None, 'lines': ['250 g all-purpose flour', '30 g cocoa powder']}],
     'steps': [],
+    'changes': ['Use 250 g flour and add 30 g cocoa powder.'],
 }
 
 
@@ -74,15 +76,21 @@ def test_a_base_and_its_variations_read_from_one_page_are_saved_together(page: P
     lemon_item = variations.locator('.variation-checklist > li').filter(
         has=page.get_by_role('checkbox', name='Invented lemon sponge')
     )
+    # Each states its changes in words: for the cook to check against the proposal, before anything can be saved.
+    expect(lemon_item).to_contain_text('Add the zest of 1 lemon.')
+    save = variations.get_by_role('button', name='Save base + all variations')
+    expect(save).to_be_disabled()
+    checked = 'I have checked these: save the variant as proposed'
+    lemon_item.get_by_label(checked).check()
     expect(lemon_item).to_contain_text('Changes 1 ingredient and 1 step; 2 guesses to check.')
     cocoa_item = variations.locator('.variation-checklist > li').filter(
         has=page.get_by_role('checkbox', name='Invented cocoa sponge')
     )
-    expect(cocoa_item).to_contain_text('Changes 2 ingredients.')
-    cocoa_item.get_by_text('Its changes').click()
     expect(cocoa_item.locator('.proposal-row').first).to_contain_text('Amount changed (×1.25)')
+    cocoa_item.get_by_label(checked).check()
+    expect(cocoa_item).to_contain_text('Changes 2 ingredients.')
 
-    variations.get_by_role('button', name='Save base + all variations').click()
+    save.click()
 
     # The base recipe, with both variants.
     page.wait_for_url(re.compile(rf'/recipes/{ID}(\?.*)?$'))
