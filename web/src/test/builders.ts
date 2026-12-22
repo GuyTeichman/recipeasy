@@ -13,7 +13,7 @@ import type {
 } from '../api/generated/recipeasy.schemas';
 
 /*
- * Complete API objects for tests: each builder fills in every field the API sends, plainly (nothing
+ * Complete API objects for tests: each builder fills in every required field, plainly (nothing
  * set, nothing flagged), and takes the ones the test is about. A new required field then needs its
  * default here, not an edit in every test file. Write whatever a test's assertions read in the test.
  */
@@ -137,7 +137,7 @@ export function recipeView(fields: Partial<RecipeView> = {}): RecipeView {
     region_inferred: false,
     region_suggestion: { region: null, clues: [] },
     tags: [],
-    derived_tags: null,
+    derived_tags: null, // hidden, as for a variant that needs review; not "nothing recorded"
     flags: [],
     lines: [],
     steps: [],
@@ -220,7 +220,7 @@ export function importJob(fields: Partial<ImportJobOut> = {}): ImportJobOut {
     source_url: null,
     final_url: null,
     original_name: null,
-    original_url: '/api/imports/j1/original',
+    original_url: `/api/imports/${fields.id ?? 'j1'}/original`,
     media_type: 'application/pdf',
     charset: null,
     size_bytes: 1200,

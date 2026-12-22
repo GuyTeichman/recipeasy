@@ -1,11 +1,15 @@
 import '@testing-library/jest-dom/vitest';
 import 'fake-indexeddb/auto';
-import { cleanup } from '@testing-library/react';
+import { cleanup, configure } from '@testing-library/react';
 import { afterEach, vi } from 'vitest';
 import { resetSession } from '../auth/session';
 import { closeDrafts, DRAFTS_DB } from '../drafts/store';
 import { resetConnection } from '../offline/connection';
 import { reloadOfflineState } from '../offline/store';
+
+// How long findBy… and waitFor wait: the default second is short for a page that refetches and navigates on a busy
+// machine. Under Vitest's own 5 s limit, so a real miss still says what it was waiting for.
+configure({ asyncUtilTimeout: 3000 });
 
 afterEach(async () => {
   cleanup();
