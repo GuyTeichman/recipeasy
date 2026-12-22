@@ -153,3 +153,9 @@ def test_a_fixture_from_before_aliases_imports_every_recipe_with_none_and_is_sea
     client, _, _ = imported
     assert {tuple(r['aliases']) for r in get(client, '/api/recipes')} == {()}
     assert all(hit['matched_alias'] is None for hit in get(client, '/api/search', q='butter'))
+
+
+def test_a_fixture_from_before_shelves_imports_with_the_default_layout(imported):
+    # v1 (schema 14) predates #285: `settings` has no `shelves`, so none is stored and the page shows its default.
+    client, _, _ = imported
+    assert get(client, '/api/settings/shelves') == {'order': [], 'hidden': []}

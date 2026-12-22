@@ -1,0 +1,99 @@
+"""Tag recipes → see them on the Recipes page's shelves → hide shelves → 🎲 never picks from them (#285).
+
+A fresh install has the starter taxonomy, where Ganache sits under Frostings, Fillings and Glazes & syrups, Curds
+under Fillings, and Sponge cakes under Cakes. Recipes are saved over the API with those tags; the shelves, the arranging
+and the lucky draw are driven in the browser. Hiding is saved on the server, so it holds after a reload, and a recipe
+reached only through hidden shelves is never drawn, while one on a visible shelf too still is.
+"""
+
+import time
+
+from playwright.sync_api import Page, expect
+
+SPONGE = 'Invented vanilla sponge'
+GANACHE = 'Invented dark ganache'
+CURD = 'Invented lemon curd'
+CARAMEL = 'Invented caramel sauce'
+
+
+def make(server, title, tag):
+    body = {'title': title, 'steps': [{'text': 'Mix.'}], 'tags': [{'name': tag, 'kind': 'type'}]}
+    response = server.api.post('/api/recipes', json=body)
+    assert response.status_code == 201, response.text
+    return response.json()['id']
+
+
+def shelves(page: Page) -> list[tuple[str, list[str]]]:
+    """Each shelf on the page, top to bottom: its title and its cards' titles."""
+    found = []
+    for section in page.locator('section.shelf').all():
+        name = section.locator('h2').inner_text().rsplit(' ', 1)[0]  # without its count
+        found.append((name, section.locator('.shelf-card-title').all_inner_texts()))
+    return found
+
+
+def test_recipes_land_on_their_shelves_and_the_dice_skip_hidden_ones(page: Page, server):
+    # Saved one after another, so each is newer than the last: a shelf shows the newest first.
+    sponge = make(server, SPONGE, 'Sponge cakes')
+    make(server, CURD, 'Curds')
+    ganache = make(server, GANACHE, 'Ganache')
+    make(server, CARAMEL, 'Sauces')
+
+    page.goto(f'{server.url}/')
+    expect(page.locator('section.shelf')).to_have_count(5)
+    # The default order; Ganache on each of its parents' shelves, though no recipe carries those tags.
+    assert shelves(page) == [
+        ('Cakes', [SPONGE]),
+        ('Frostings', [GANACHE]),
+        ('Fillings', [GANACHE, CURD]),
+        ('Glazes & syrups', [GANACHE]),
+        ('Sauces', [CARAMEL]),
+    ]
+
+    # Hide Fillings and Sauces. The curd and the caramel are on no other shelf; the ganache still is.
+    # A click, not uncheck(): the box follows the stored layout, a render after the click.
+    page.get_by_text('Arrange shelves').click()
+    for name, left in (('Fillings', 4), ('Sauces', 3)):
+        box = page.get_by_role('checkbox', name=f'Show {name}')
+        box.click()
+        expect(box).not_to_be_checked()
+        expect(page.locator('section.shelf')).to_have_count(left)
+    # Saved on the server, so it holds after a reload, and on any other device.
+    hidden = {tag['id'] for tag in server.api.get('/api/tags').json() if tag['name'] in ('Fillings', 'Sauces')}
+    deadline = time.monotonic() + 5
+    while set(server.api.get('/api/settings/shelves').json()['hidden']) != hidden:
+        assert time.monotonic() < deadline, 'the hidden shelves were not saved'
+        time.sleep(0.1)
+    page.reload()
+    expect(page.locator('section.shelf')).to_have_count(3)
+    assert shelves(page) == [('Cakes', [SPONGE]), ('Frostings', [GANACHE]), ('Glazes & syrups', [GANACHE])]
+
+    # The dice draw from the visible shelves only: the sponge and the ganache, never the curd or the caramel.
+    page.get_by_role('button', name="I'm feeling lucky").click()
+    pick = page.get_by_role('region', name='Lucky pick')
+    picked = set()
+    for _ in range(12):
+        card = pick.locator('.shelf-card')
+        expect(card).to_have_count(1)
+        title = card.locator('.shelf-card-title').inner_text()
+        assert title in (SPONGE, GANACHE), title
+        picked.add(card.get_attribute('href'))
+        pick.get_by_role('button', name='Try another').click()
+    # With two to draw from and the last pick avoided, Try another alternates: both come up.
+    assert picked == {f'/recipes/{sponge}', f'/recipes/{ganache}'}
+
+    # A shelf's own dice draw from it alone.
+    page.get_by_role('button', name='Lucky pick from Cakes').click()
+    expect(pick).to_contain_text('From Cakes')
+    expect(pick.locator('.shelf-card-title')).to_have_text(SPONGE)
+
+    # The pick opens its recipe.
+    pick.locator('.shelf-card').click()
+    page.wait_for_url(f'{server.url}/recipes/{sponge}')
+    expect(page.get_by_role('heading', level=1)).to_have_text(SPONGE)
+
+    # A shelf's title opens its tag's page, with a sub-shelf per tag under it.
+    page.go_back()
+    page.get_by_role('link', name='Frostings', exact=True).click()
+    expect(page.get_by_role('heading', level=1)).to_have_text('Frostings')
+    assert shelves(page) == [('Ganache', [GANACHE])]

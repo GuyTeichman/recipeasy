@@ -1,10 +1,39 @@
-import { Link } from 'react-router';
+import { type ReactNode, useEffect } from 'react';
+import { Link, useSearchParams } from 'react-router';
 import { EditLink } from '../offline/OfflineParts';
-import { useListAllVariants, useListRecipes } from '../api/generated/recipeasy';
-import type { RecipeSummaryOut, VariantListEntryOut } from '../api/generated/recipeasy.schemas';
+import {
+  useGetShelfLayoutSetting,
+  useListAllVariants,
+  useListRecipes,
+  useListTags,
+} from '../api/generated/recipeasy';
+import type {
+  RecipeSummaryOut,
+  ShelfLayoutSetting,
+  TagNodeOut,
+  VariantListEntryOut,
+} from '../api/generated/recipeasy.schemas';
+import { filterByTags, tagParents } from '../matrix/matrix';
 import { RecipeThumbnail } from '../recipe/RecipePhoto';
 import { formatDuration } from '../recipe/format';
 import { nameKey } from '../recipe-form/names';
+import {
+  ArrangeShelves,
+  FilterPanel,
+  LuckyPick,
+  ShelfRow,
+  ViewSwitch,
+} from '../shelves/ShelfParts';
+import { useLuckyDraw, useTagFilter } from '../shelves/hooks';
+import {
+  buildShelves,
+  filterEntries,
+  luckyPool,
+  readVariants,
+  type Shelf,
+  shelfEntries,
+} from '../shelves/shelves';
+import { readView, type RecipesView, saveView } from '../shelves/storage';
 
 /** One entry of the list: a recipe, or a variant shown as the resolved recipe it is (#283). */
 type Entry =
@@ -39,26 +68,64 @@ function listEntries(
   return entries.sort((a, b) => compare(sortKey.get(a)!, sortKey.get(b)!) || compare(a.key, b.key));
 }
 
-/** Every recipe and every variant, by name: the start page. */
+const NO_TAGS: TagNodeOut[] = [];
+const NO_LAYOUT: ShelfLayoutSetting = { order: [], hidden: [] };
+
+/**
+ * Every recipe and every variant: the start page. Shelves by type tag (#285) or a list by name, as
+ * last chosen on this device (`?view=` overrides it), both narrowed by the chosen tags (`?tag=`),
+ * with a 🎲 that picks one from the visible shelves.
+ */
 export function RecipeListPage() {
   const recipes = useListRecipes();
   const variants = useListAllVariants();
+  // The hierarchy and the layout; if either fails, the shelves follow the defaults.
+  const tagList = useListTags();
+  const layoutQuery = useGetShelfLayoutSetting();
+  const [searchParams] = useSearchParams();
+  const asked = searchParams.get('view');
+  const view: RecipesView = asked === 'list' || asked === 'shelves' ? asked : readView();
+  useEffect(() => saveView(view), [view]);
+
+  const allTags = Array.isArray(tagList.data) ? tagList.data : NO_TAGS;
+  const layout = layoutQuery.data ?? NO_LAYOUT;
+  const recipeList = recipes.data ?? [];
+  const variantList = readVariants(variants.data);
+  const entries = shelfEntries(recipeList, variantList);
+  const filter = useTagFilter(entries, allTags);
+  const shown = filterEntries(entries, filter.chosen, allTags);
+  const shelves = buildShelves(shown, allTags, layout);
+  const lucky = useLuckyDraw((scope) => {
+    if (scope === 'all') return { name: 'the shelves', pool: luckyPool(shelves) };
+    const shelf = shelves.find((s) => s.id === scope);
+    return { name: shelf?.name ?? 'this shelf', pool: shelf?.entries ?? [] };
+  });
+  // The 🎲 draws from the visible shelves in either view, so both wait for the layout too.
+  const loading = recipes.isPending || tagList.isPending || layoutQuery.isPending;
+
   return (
     <>
       <div className="page-heading">
         <h1>Recipes</h1>
-        <Link to="/matrix">Recipe matrix</Link>
-        <EditLink to="/recipes/new" className="button-link primary" draftable>
-          New recipe
-        </EditLink>
+        <div className="page-heading-actions">
+          {!loading && recipeList.length > 0 && (
+            <button type="button" className="lucky-button" onClick={() => lucky.draw('all')}>
+              <span aria-hidden="true">🎲</span> I'm feeling lucky
+            </button>
+          )}
+          <EditLink to="/recipes/new" className="button-link primary" draftable>
+            New recipe
+          </EditLink>
+        </div>
       </div>
-      {recipes.isPending ? (
+      <ViewSwitch current={view} />
+      {loading ? (
         <p role="status">Loading recipes…</p>
       ) : recipes.isError ? (
         <p role="alert" className="error">
           Could not load recipes. Check that the server is running, then reload.
         </p>
-      ) : recipes.data.length === 0 ? (
+      ) : recipeList.length === 0 ? (
         <p>No recipes yet.</p>
       ) : (
         <>
@@ -67,20 +134,87 @@ export function RecipeListPage() {
               Could not load the variants: only recipes are listed. Reload to try again.
             </p>
           )}
-          <ul className="recipe-list">
-            {listEntries(recipes.data, variants.data ?? []).map((entry) => (
-              <li key={entry.key}>
-                {entry.kind === 'recipe' ? (
-                  <RecipeCard recipe={entry.recipe} />
+          <FilterPanel items={entries} allTags={allTags} filter={filter} />
+          {lucky.drawn !== null && (
+            <LuckyPick
+              drawn={lucky.drawn}
+              onAnother={() => lucky.draw(lucky.drawn!.scope)}
+              onClose={lucky.close}
+            />
+          )}
+          {shown.length === 0 ? (
+            <p>Nothing has all the chosen tags.</p>
+          ) : view === 'shelves' ? (
+            <ShelvesView
+              shelves={shelves}
+              chosen={filter.chosen}
+              onLucky={lucky.draw}
+              arrange={
+                // Arranged from a layout or a tag list that failed to load, a tap would save
+                // over the cook's own layout.
+                layoutQuery.isError || tagList.isError ? (
+                  <p role="alert" className="inline-error">
+                    Could not load the shelf layout or the tags: shelves are in the default order.
+                    Reload to arrange them.
+                  </p>
                 ) : (
-                  <VariantCard variant={entry.variant} />
-                )}
-              </li>
-            ))}
-          </ul>
+                  <ArrangeShelves tags={allTags} layout={layout} />
+                )
+              }
+            />
+          ) : (
+            <ListView
+              recipes={filterByTags(recipeList, filter.chosen, tagParents(allTags))}
+              variants={filterByTags(variantList, filter.chosen, tagParents(allTags))}
+            />
+          )}
         </>
       )}
     </>
+  );
+}
+
+function ShelvesView({
+  shelves,
+  chosen,
+  onLucky,
+  arrange,
+}: {
+  shelves: Shelf[];
+  chosen: readonly string[];
+  onLucky: (scope: string) => void;
+  arrange: ReactNode;
+}) {
+  return (
+    <>
+      {shelves.length === 0 && <p>Every shelf with something on it is hidden.</p>}
+      {shelves.map((shelf) => (
+        <ShelfRow key={shelf.id} shelf={shelf} chosen={chosen} onLucky={() => onLucky(shelf.id)} />
+      ))}
+      {arrange}
+    </>
+  );
+}
+
+function ListView({
+  recipes,
+  variants,
+}: {
+  recipes: readonly RecipeSummaryOut[];
+  variants: readonly VariantListEntryOut[];
+}) {
+  return (
+    <ul className="recipe-list">
+      {listEntries(recipes, variants).map((entry) => (
+        <li key={entry.key}>
+          {entry.kind === 'recipe' ? (
+            <RecipeCard recipe={entry.recipe} />
+          ) : (
+            <VariantCard variant={entry.variant} />
+          )}
+        </li>
+      ))}
+    </ul>
   );
 }
 

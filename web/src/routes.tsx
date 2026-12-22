@@ -18,6 +18,7 @@ import { RecipeListPage } from './pages/RecipeListPage';
 import { RecipeMatrixPage } from './pages/RecipeMatrixPage';
 import { RecipeViewPage } from './pages/RecipeViewPage';
 import { SearchPage } from './pages/SearchPage';
+import { ShelfPage } from './pages/ShelfPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { UsersPage } from './pages/UsersPage';
 import { ShoppingListPage } from './pages/ShoppingListPage';
@@ -45,6 +46,7 @@ export const routes: RouteObject[] = [
     children: [
       { index: true, element: <RecipeListPage /> },
       { path: 'matrix', element: <RecipeMatrixPage /> },
+      { path: 'shelves/:tagId', element: <ShelfPage /> },
       { path: 'search', element: <SearchPage /> },
       {
         path: 'settings',

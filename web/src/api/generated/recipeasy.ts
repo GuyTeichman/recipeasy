@@ -87,6 +87,7 @@ import type {
   SearchRecipesParams,
   SessionOut,
   SetRecipeRegionParams,
+  ShelfLayoutSetting,
   ShoppingListView,
   SignInIn,
   StepPhotoPatch,
@@ -8316,6 +8317,249 @@ export const usePutKitchenRegionSetting = <
   TContext
 > => {
   return useMutation(getPutKitchenRegionSettingMutationOptions(options), queryClient);
+};
+
+export const getGetShelfLayoutSettingUrl = () => {
+  return `/api/settings/shelves`;
+};
+
+/**
+ * Read the shelf layout; both lists empty when unset. A shelf whose tag was deleted is left out.
+ * @summary Get Shelf Layout Setting
+ */
+export const getShelfLayoutSetting = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ShelfLayoutSetting> => {
+  return apiFetch<ShelfLayoutSetting>(getGetShelfLayoutSettingUrl(), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getGetShelfLayoutSettingQueryKey = () => {
+  const queryKey = [`/api/settings/shelves`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getShelfLayoutSetting>>,
+    ErrorType<unknown>
+  >;
+};
+
+export const getGetShelfLayoutSettingQueryOptions = <
+  TData = Awaited<ReturnType<typeof getShelfLayoutSetting>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: Partial<
+    UseQueryOptions<Awaited<ReturnType<typeof getShelfLayoutSetting>>, TError, TData>
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetShelfLayoutSettingQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getShelfLayoutSetting>>> = ({ signal }) =>
+    getShelfLayoutSetting({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getShelfLayoutSetting>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getShelfLayoutSetting>>, TError> };
+};
+
+export type GetShelfLayoutSettingQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getShelfLayoutSetting>>
+>;
+export type GetShelfLayoutSettingQueryError = ErrorType<unknown>;
+
+/**
+ * Read the shelf layout; both lists empty when unset. A shelf whose tag was deleted is left out.
+ * @summary Get Shelf Layout Setting
+ */
+export function useGetShelfLayoutSetting<
+  TData = Awaited<ReturnType<typeof getShelfLayoutSetting>>,
+  TError = ErrorType<unknown>,
+>(
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getShelfLayoutSetting>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getShelfLayoutSetting>>,
+          TError,
+          Awaited<ReturnType<typeof getShelfLayoutSetting>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getShelfLayoutSetting>>, TError>;
+};
+/**
+ * Read the shelf layout; both lists empty when unset. A shelf whose tag was deleted is left out.
+ * @summary Get Shelf Layout Setting
+ */
+export function useGetShelfLayoutSetting<
+  TData = Awaited<ReturnType<typeof getShelfLayoutSetting>>,
+  TError = ErrorType<unknown>,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getShelfLayoutSetting>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getShelfLayoutSetting>>,
+          TError,
+          Awaited<ReturnType<typeof getShelfLayoutSetting>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getShelfLayoutSetting>>, TError>;
+};
+/**
+ * Read the shelf layout; both lists empty when unset. A shelf whose tag was deleted is left out.
+ * @summary Get Shelf Layout Setting
+ */
+export function useGetShelfLayoutSetting<
+  TData = Awaited<ReturnType<typeof getShelfLayoutSetting>>,
+  TError = ErrorType<unknown>,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getShelfLayoutSetting>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getShelfLayoutSetting>>, TError>;
+};
+/**
+ * Read the shelf layout; both lists empty when unset. A shelf whose tag was deleted is left out.
+ * @summary Get Shelf Layout Setting
+ */
+export function useGetShelfLayoutSetting<
+  TData = Awaited<ReturnType<typeof getShelfLayoutSetting>>,
+  TError = ErrorType<unknown>,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getShelfLayoutSetting>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getShelfLayoutSetting>>, TError>;
+} {
+  const queryOptions = getGetShelfLayoutSettingQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getShelfLayoutSetting>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getPutShelfLayoutSettingUrl = () => {
+  return `/api/settings/shelves`;
+};
+
+/**
+ * Replace the shelf layout; both lists empty unsets it. An id naming no tag is left out; a repeat is a 422.
+ * @summary Put Shelf Layout Setting
+ */
+export const putShelfLayoutSetting = async (
+  shelfLayoutSetting: ShelfLayoutSetting,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ShelfLayoutSetting> => {
+  return apiFetch<ShelfLayoutSetting>(getPutShelfLayoutSettingUrl(), {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(shelfLayoutSetting),
+  });
+};
+
+export const getPutShelfLayoutSettingMutationKey = () => ['putShelfLayoutSetting'] as const;
+
+export const getPutShelfLayoutSettingMutationOptions = <
+  TError = ErrorType<HTTPValidationError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof putShelfLayoutSetting>>,
+    TError,
+    PutShelfLayoutSettingMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof putShelfLayoutSetting>>,
+  TError,
+  PutShelfLayoutSettingMutationVariables,
+  TContext
+> => {
+  const mutationKey = getPutShelfLayoutSettingMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof putShelfLayoutSetting>>,
+    PutShelfLayoutSettingMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return putShelfLayoutSetting(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type PutShelfLayoutSettingMutationResult = NonNullable<
+  Awaited<ReturnType<typeof putShelfLayoutSetting>>
+>;
+export type PutShelfLayoutSettingMutationBody = ShelfLayoutSetting;
+export type PutShelfLayoutSettingMutationError = ErrorType<HTTPValidationError>;
+export type PutShelfLayoutSettingMutationVariables = { data: ShelfLayoutSetting };
+
+/**
+ * Replace the shelf layout; both lists empty unsets it. An id naming no tag is left out; a repeat is a 422.
+ * @summary Put Shelf Layout Setting
+ */
+export const usePutShelfLayoutSetting = <
+  TError = ErrorType<HTTPValidationError>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof putShelfLayoutSetting>>,
+      TError,
+      PutShelfLayoutSettingMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof putShelfLayoutSetting>>,
+  TError,
+  PutShelfLayoutSettingMutationVariables,
+  TContext
+> => {
+  return useMutation(getPutShelfLayoutSettingMutationOptions(options), queryClient);
 };
 
 export const getCreateImportFromUrlUrl = () => {

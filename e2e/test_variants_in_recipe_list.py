@@ -27,6 +27,8 @@ def test_a_new_variant_is_listed_beside_its_base_and_its_page_goes_by_its_own_na
     variant_path = page.url.removeprefix(server.url).split('?')[0]
 
     page.get_by_role('link', name='All recipes').click()
+    # The List view (Shelves is the default since #285).
+    page.get_by_role('navigation', name='View').get_by_role('link', name='List').click()
     entries = page.locator('.recipe-list > li')
     # By name: "Invented pandan …" before "Invented vanilla …", the variant beside the recipes, not under its base.
     expect(entries).to_have_count(2)

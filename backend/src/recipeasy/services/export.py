@@ -151,16 +151,22 @@ def _document(conn: sqlite3.Connection) -> dict[str, Any]:
         'schema_version': db.schema_version(conn),
         'app_version': _app_version(),
         'exported_at': datetime.now(UTC).strftime('%Y-%m-%dT%H:%M:%S.%f')[:-3] + 'Z',
-        'settings': {
-            'kitniyot': 'on' if settings.kitniyot(conn) else 'off',
-            'kitchen_region': settings.kitchen_region(conn),
-        },
+        'settings': _settings(conn),
         'categories': _categories(conn),
         'ingredients': _ingredients(conn),
         'tags': _tags(conn),
         'recipes': _recipes(conn),
         'variants': _variants(conn),
     }
+
+
+def _settings(conn: sqlite3.Connection) -> dict[str, Any]:
+    """The settings, with the shelf layout (#285) only when set, so an export without one reads as before it."""
+    shelves = settings.shelf_layout(conn)
+    return {
+        'kitniyot': 'on' if settings.kitniyot(conn) else 'off',
+        'kitchen_region': settings.kitchen_region(conn),
+    } | ({} if shelves.is_empty else {'shelves': {'order': list(shelves.order), 'hidden': list(shelves.hidden)}})
 
 
 def _tags(conn: sqlite3.Connection) -> list[dict[str, Any]]:

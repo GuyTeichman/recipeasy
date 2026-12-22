@@ -113,16 +113,31 @@ class VariantEntry:
     problem: Problem | None
     photo: str | None
     base_photo: str | None
+    tags: tuple[Tag, ...]
+    created_at: str
+    updated_at: str
 
 
 def variant_entries(conn: sqlite3.Connection) -> list[VariantEntry]:
-    """Every variant's resolved row, ordered by the name key of the variant's own name (as recipes are by title)."""
-    rows = conn.execute(
-        'SELECT r.recipe_id, r.variant_id, r.variant_name, r.title, r.work_time_s, r.total_time_s, r.complexity, '
-        'r.problem, v.photo, b.photo AS base_photo '
-        'FROM resolved_recipe r JOIN variant v ON v.id = r.variant_id JOIN recipe b ON b.id = r.recipe_id '
-        'WHERE r.variant_id IS NOT NULL'
-    ).fetchall()
+    """Every variant's resolved row, ordered by the name key of the variant's own name (as recipes are by title).
+
+    Its tags are the resolved ones, its base's after its patch's add_tag and remove_tag, by name key (#285).
+    """
+    # One snapshot: a rebuild committed between the two reads would renumber the resolved rows the tags hang on.
+    with db.read_snapshot(conn):
+        rows = conn.execute(
+            'SELECT r.id, r.recipe_id, r.variant_id, r.variant_name, r.title, r.work_time_s, r.total_time_s, '
+            'r.complexity, r.problem, v.photo, b.photo AS base_photo, v.created_at, v.updated_at '
+            'FROM resolved_recipe r JOIN variant v ON v.id = r.variant_id JOIN recipe b ON b.id = r.recipe_id '
+            'WHERE r.variant_id IS NOT NULL'
+        ).fetchall()
+        tags: dict[int, list[Tag]] = {}
+        for row in conn.execute(
+            'SELECT rt.resolved_id, t.id, t.name, t.kind FROM resolved_tag rt '
+            'JOIN resolved_recipe r ON r.id = rt.resolved_id '
+            'JOIN tag t ON t.id = rt.tag_id WHERE r.variant_id IS NOT NULL'
+        ):
+            tags.setdefault(row['resolved_id'], []).append(Tag(row['id'], row['name'], row['kind']))
     entries = [
         VariantEntry(
             recipe_id=row['recipe_id'],
@@ -135,6 +150,9 @@ def variant_entries(conn: sqlite3.Connection) -> list[VariantEntry]:
             problem=row['problem'],
             photo=row['photo'],
             base_photo=row['base_photo'],
+            tags=tuple(sorted(tags.get(row['id'], ()), key=lambda tag: (tag.name_key, tag.id))),
+            created_at=row['created_at'],
+            updated_at=row['updated_at'],
         )
         for row in rows
     ]

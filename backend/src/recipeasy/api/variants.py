@@ -38,6 +38,7 @@ from recipeasy.api.recipes import (
     PhotoFile,
     PhotoVersion,
     RecipeOut,
+    TagOut,
     photo_version,
     recipe_photo_url,
     serve_photo,
@@ -162,6 +163,11 @@ class VariantListEntryOut(BaseModel):
         description='Set when it could not be resolved (an unreadable variant, a tree too deep or too large)'
     )
     photo_url: str | None = Field(description="Its own photo, or its base's when it has none; null when neither has")
+    tags: list[TagOut] = Field(
+        description="Its manual tags after its patch: its base's, then the patch's add_tag and remove_tag, by name"
+    )
+    created_at: str
+    updated_at: str = Field(description='When the variant itself was last saved; an edit of its base does not move it')
 
 
 @every_router.get('', dependencies=[Reader])
@@ -179,6 +185,9 @@ def list_all_variants(conn: Connection) -> list[VariantListEntryOut]:
             problem=entry.problem,
             photo_url=variant_photo_url(entry.recipe_id, entry.variant_id, entry.photo)
             or recipe_photo_url(entry.recipe_id, entry.base_photo),
+            tags=[TagOut(id=tag.id, name=tag.name, kind=tag.kind) for tag in entry.tags],
+            created_at=entry.created_at,
+            updated_at=entry.updated_at,
         )
         for entry in resolved_repo.variant_entries(conn)
     ]

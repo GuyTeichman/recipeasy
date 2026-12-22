@@ -292,12 +292,28 @@ describe('recipe matrix', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load recipes');
   });
 
-  it('is linked from the recipe list', async () => {
+  it("is one of the Recipes page's views (#285)", async () => {
     stubFetch(200, []);
     renderApp('/');
-    expect(await screen.findByRole('link', { name: 'Recipe matrix' })).toHaveAttribute(
+    const views = await screen.findByRole('navigation', { name: 'View' });
+    expect(within(views).getByRole('link', { name: 'Matrix' })).toHaveAttribute('href', '/matrix');
+  });
+
+  it('carries its chosen tags to the other views (#285)', async () => {
+    stubFetch(200, []);
+    renderApp('/matrix?tag=t-french');
+    const views = await screen.findByRole('navigation', { name: 'View' });
+    expect(within(views).getByRole('link', { name: 'Matrix' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    expect(within(views).getByRole('link', { name: 'Shelves' })).toHaveAttribute(
       'href',
-      '/matrix',
+      '/?view=shelves&tag=t-french',
+    );
+    expect(within(views).getByRole('link', { name: 'List' })).toHaveAttribute(
+      'href',
+      '/?view=list&tag=t-french',
     );
   });
 });

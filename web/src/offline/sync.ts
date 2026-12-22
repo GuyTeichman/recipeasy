@@ -1,10 +1,12 @@
 import {
   getGetRecipeUrl,
   getGetVariantUrl,
+  getGetShelfLayoutSettingUrl,
   getListAllVariantsUrl,
   getListIngredientsUrl,
   getListUnitsUrl,
   getListRecipesUrl,
+  getListTagsUrl,
   getListVariantsUrl,
   getViewRecipeUrl,
   getViewVariantUrl,
@@ -242,8 +244,10 @@ export async function syncAll(deps: SyncDeps): Promise<SyncResult> {
     const list = await fetcher.keep<RecipeSummaryOut[]>(getListRecipesUrl());
     if (list === null) throw new Unreachable();
     recipes = list;
-    // The variants the recipe list shows beside the recipes (#283).
+    // The variants the recipe list shows beside the recipes (#283), and its shelves (#285).
     await fetcher.keep(getListAllVariantsUrl());
+    await fetcher.keep(getListTagsUrl());
+    await fetcher.keep(getGetShelfLayoutSettingUrl());
     for (const recipe of pickRecipes(recipes, kept)) {
       const url = defaultView(recipe.id, units);
       const view = await fetcher.keep<RecipeView>(url);

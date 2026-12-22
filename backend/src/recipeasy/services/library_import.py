@@ -47,6 +47,7 @@ from recipeasy.domain.recipe import (
     normalise_multiple,
     validate_recipe,
 )
+from recipeasy.domain.shelves import ShelfLayout
 from recipeasy.domain.variant import Variant
 from recipeasy.repositories import catalogue, recipes, resolved, settings, variant_review, variants
 from recipeasy.repositories import tags as tags_repo
@@ -400,8 +401,12 @@ class _Plan:
             [IngredientCategory(c.id, c.name, c.parent_id) for c in doc.categories],
             [(_ingredient(i), i.created_at, i.updated_at) for i in doc.ingredients],
         )
+        shelves = doc.settings.shelves
         settings.restore_settings(
-            conn, kitniyot=doc.settings.kitniyot == 'on', kitchen_region=doc.settings.kitchen_region
+            conn,
+            kitniyot=doc.settings.kitniyot == 'on',
+            kitchen_region=doc.settings.kitchen_region,
+            shelf_layout=None if shelves is None else ShelfLayout(tuple(shelves.order), tuple(shelves.hidden)),
         )
         # The export's tags replace the target's: only starter tags as seeded, unused (`require_empty`).
         conn.execute('DELETE FROM tag')

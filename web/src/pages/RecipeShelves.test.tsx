@@ -1,0 +1,389 @@
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type {
+  RecipeSummaryOut,
+  ShelfLayoutSetting,
+  TagNodeOut,
+  VariantListEntryOut,
+} from '../api/generated/recipeasy.schemas';
+import { RECENT_PICKS_KEY, VIEW_KEY } from '../shelves/storage';
+import { fakeApi } from '../test/fakeApi';
+import { renderApp } from '../test/render';
+
+// The Recipes page's shelves (#285), with invented recipes on a small hierarchy shaped like the
+// starter tags: Ganache sits under Frostings and Fillings; Layer cakes and Cheesecakes under Cakes.
+
+const tag = (id: string, name: string, parents: string[] = [], kind = 'type'): TagNodeOut => ({
+  id,
+  name,
+  kind: kind as TagNodeOut['kind'],
+  parents,
+});
+const TAGS = [
+  tag('cakes', 'Cakes'),
+  tag('layer', 'Layer cakes', ['cakes']),
+  tag('cheese', 'Cheesecakes', ['cakes']),
+  tag('frostings', 'Frostings'),
+  tag('fillings', 'Fillings'),
+  tag('ganache', 'Ganache', ['frostings', 'fillings']),
+  tag('sauces', 'Sauces'),
+  tag('french', 'French', [], 'cuisine'),
+];
+const tagOut = (id: string) => {
+  const { name, kind } = TAGS.find((t) => t.id === id)!;
+  return { id, name, kind };
+};
+
+function recipe(id: string, title: string, tags: string[], updated: string): RecipeSummaryOut {
+  return {
+    id,
+    title,
+    description: null,
+    yield_quantity: null,
+    yield_unit: null,
+    yield_label: null,
+    extra_yields: [],
+    aliases: [],
+    work_time_s: null,
+    total_time_s: null,
+    complexity: null,
+    tin_size: null,
+    servings_low: null,
+    servings_high: null,
+    measured_weight_g: null,
+    region: null,
+    region_inferred: false,
+    photo_url: null,
+    tags: tags.map(tagOut),
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: updated,
+  };
+}
+
+const RECIPES = [
+  recipe('sponge', 'Invented sponge', ['layer'], '2026-03-01T00:00:00Z'),
+  recipe('basque', 'Invented basque cheesecake', ['cheese', 'french'], '2026-05-01T00:00:00Z'),
+  recipe('ganache', 'Invented ganache', ['ganache'], '2026-04-01T00:00:00Z'),
+  recipe('caramel', 'Invented caramel sauce', ['sauces'], '2026-02-01T00:00:00Z'),
+  recipe('toast', 'Invented toast', [], '2026-01-01T00:00:00Z'),
+];
+// A variant of the sponge whose patch adds Ganache: its own card, filed by its own tags.
+const VARIANTS: VariantListEntryOut[] = [
+  {
+    id: 'mocha',
+    recipe_id: 'sponge',
+    name: 'Invented mocha sponge',
+    base_title: 'Invented sponge',
+    work_time_s: null,
+    total_time_s: null,
+    complexity: null,
+    problem: null,
+    photo_url: null,
+    tags: ['ganache', 'layer'].map(tagOut),
+    created_at: '2026-06-01T00:00:00Z',
+    updated_at: '2026-06-01T00:00:00Z',
+  },
+];
+
+function serve(layout: ShelfLayoutSetting = { order: [], hidden: [] }) {
+  let stored = layout;
+  return fakeApi({
+    'GET /api/recipes': () => [200, RECIPES],
+    'GET /api/variants': () => [200, VARIANTS],
+    'GET /api/tags': () => [200, TAGS],
+    'GET /api/settings/shelves': () => [200, stored],
+    'PUT /api/settings/shelves': (body) => {
+      stored = body as ShelfLayoutSetting;
+      return [200, stored];
+    },
+  });
+}
+
+/** Each shelf on screen: its heading's text and its cards' titles. */
+function shelvesShown() {
+  return screen.queryAllByRole('region').flatMap((section) => {
+    const heading = section.querySelector('h2');
+    if (heading === null) return [];
+    const titles = [...section.querySelectorAll('.shelf-card-title')].map((t) => t.textContent);
+    return [[heading.textContent, titles]];
+  });
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe('recipe shelves', () => {
+  it('shelves every recipe and variant on each top tag it reaches, newest first', async () => {
+    serve();
+    renderApp('/');
+    await screen.findByRole('heading', { name: /Cakes/ });
+    // The default order (Cakes … Frostings, Fillings, Sauces), Untagged last. The mocha sponge
+    // reaches Cakes through Layer cakes and both component shelves through Ganache.
+    expect(shelvesShown()).toEqual([
+      ['Cakes 3', ['Invented mocha sponge', 'Invented basque cheesecake', 'Invented sponge']],
+      ['Frostings 2', ['Invented mocha sponge', 'Invented ganache']],
+      ['Fillings 2', ['Invented mocha sponge', 'Invented ganache']],
+      ['Sauces 1', ['Invented caramel sauce']],
+      ['Untagged 1', ['Invented toast']],
+    ]);
+    // A shelf's title opens its tag's page; Untagged has none.
+    expect(screen.getByRole('link', { name: 'Cakes' })).toHaveAttribute('href', '/shelves/cakes');
+    expect(screen.queryByRole('link', { name: 'Untagged' })).toBeNull();
+    // A variant's card opens its page and names its base.
+    const mocha = screen.getAllByRole('link', { name: /Invented mocha sponge/ })[0]!;
+    expect(mocha).toHaveAttribute('href', '/recipes/sponge/variants/mocha');
+    expect(mocha).toHaveTextContent('Variant of Invented sponge');
+  });
+
+  it("follows the cook's order and leaves hidden shelves out", async () => {
+    serve({ order: ['sauces', 'fillings'], hidden: ['frostings', 'untagged'] });
+    renderApp('/');
+    await screen.findByRole('heading', { name: /Sauces/ });
+    expect(shelvesShown().map(([name]) => name)).toEqual(['Sauces 1', 'Fillings 2', 'Cakes 3']);
+  });
+
+  it('arranges the shelves with up and down buttons and a Show box, saved on the server', async () => {
+    const calls = serve();
+    renderApp('/');
+    fireEvent.click(await screen.findByText('Arrange shelves'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Move Sauces up' }));
+    await waitFor(() => expect(shelvesShown()[2]?.[0]).toBe('Sauces 1'));
+    expect(calls.filter((c) => c.method === 'PUT').map((c) => c.body)).toEqual([
+      // Every shelf, Sauces swapped with Fillings; none hidden. Untagged, not moved, stays last.
+      { order: ['cakes', 'frostings', 'sauces', 'fillings'], hidden: [] },
+    ]);
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Show Cakes' }));
+    await waitFor(() => expect(shelvesShown()[0]?.[0]).toBe('Frostings 2'));
+    expect(screen.getByRole('checkbox', { name: 'Show Cakes' })).not.toBeChecked();
+    await waitFor(() =>
+      expect(calls.filter((c) => c.method === 'PUT').at(-1)?.body).toEqual({
+        order: ['cakes', 'frostings', 'sauces', 'fillings'],
+        hidden: ['cakes'],
+      }),
+    );
+
+    // Back to the default: the layout is unset.
+    fireEvent.click(screen.getByRole('button', { name: /Back to the default order/ }));
+    await waitFor(() => expect(shelvesShown()[0]?.[0]).toBe('Cakes 3'));
+    expect(calls.filter((c) => c.method === 'PUT').at(-1)?.body).toEqual({ order: [], hidden: [] });
+  });
+
+  it('sends taps one save at a time, the server ending on the last', async () => {
+    let release: () => void = () => {};
+    let stored: ShelfLayoutSetting = { order: [], hidden: [] };
+    const calls = fakeApi({
+      'GET /api/recipes': () => [200, RECIPES],
+      'GET /api/variants': () => [200, VARIANTS],
+      'GET /api/tags': () => [200, TAGS],
+      'GET /api/settings/shelves': () => [200, stored],
+      // The first save is held until released, while two more taps come.
+      'PUT /api/settings/shelves': (body) =>
+        new Promise((resolve) => {
+          release = () => {
+            stored = body as ShelfLayoutSetting;
+            resolve([200, stored]);
+          };
+        }),
+    });
+    renderApp('/');
+    fireEvent.click(await screen.findByText('Arrange shelves'));
+    const puts = () => calls.filter((c) => c.method === 'PUT').map((c) => c.body);
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Show Sauces' }));
+    await waitFor(() => expect(puts()).toEqual([{ order: [], hidden: ['sauces'] }]));
+    // Two more taps while that save is on its way: each shows at once, nothing more is sent yet.
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Show Cakes' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Show Untagged' }));
+    await waitFor(() =>
+      expect(shelvesShown().map(([name]) => name)).toEqual(['Frostings 2', 'Fillings 2']),
+    );
+    expect(puts()).toHaveLength(1);
+    release();
+    // The middle tap is skipped for the last, which goes once the first is back.
+    await waitFor(() => expect(puts()).toHaveLength(2));
+    expect(puts()[1]).toEqual({ order: [], hidden: ['sauces', 'cakes', 'untagged'] });
+    release();
+    await waitFor(() => expect(stored.hidden).toEqual(['sauces', 'cakes', 'untagged']));
+    expect(shelvesShown().map(([name]) => name)).toEqual(['Frostings 2', 'Fillings 2']);
+  });
+
+  it('says so when a change cannot be saved, and shows the stored layout again', async () => {
+    fakeApi({
+      'GET /api/recipes': () => [200, RECIPES],
+      'GET /api/variants': () => [200, VARIANTS],
+      'GET /api/tags': () => [200, TAGS],
+      'GET /api/settings/shelves': () => [200, { order: [], hidden: [] }],
+      'PUT /api/settings/shelves': () => [500, { detail: 'boom' }],
+    });
+    renderApp('/');
+    fireEvent.click(await screen.findByText('Arrange shelves'));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Show Cakes' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not save the shelves');
+    await waitFor(() => expect(shelvesShown()[0]?.[0]).toBe('Cakes 3'));
+    expect(screen.getByRole('checkbox', { name: 'Show Cakes' })).toBeChecked();
+  });
+
+  it('offers no arranging when the stored layout could not be read', async () => {
+    // Arranged from the default, a tap would save over the cook's layout.
+    fakeApi({
+      'GET /api/recipes': () => [200, RECIPES],
+      'GET /api/variants': () => [200, VARIANTS],
+      'GET /api/tags': () => [200, TAGS],
+      'GET /api/settings/shelves': () => [502, { detail: 'Bad Gateway' }],
+    });
+    renderApp('/');
+    await screen.findByRole('heading', { name: /Cakes/ });
+    expect(screen.queryByText('Arrange shelves')).toBeNull();
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not load the shelf layout');
+  });
+
+  it('reads a variant list saved offline before shelves, without tags', async () => {
+    const { tags: _tags, updated_at: _updated, ...old } = VARIANTS[0]!;
+    fakeApi({
+      'GET /api/recipes': () => [200, RECIPES],
+      'GET /api/variants': () => [200, [old]],
+      'GET /api/tags': () => [200, TAGS],
+      'GET /api/settings/shelves': () => [200, { order: [], hidden: [] }],
+    });
+    renderApp('/');
+    await screen.findByRole('heading', { name: /Untagged/ });
+    expect(shelvesShown().at(-1)).toEqual([
+      'Untagged 2',
+      // As old as it was made (June), so before the toast.
+      ['Invented mocha sponge', 'Invented toast'],
+    ]);
+  });
+
+  it('narrows the shelves to the chosen tags, and carries them to the other views', async () => {
+    serve();
+    renderApp('/?tag=french');
+    await screen.findByRole('heading', { name: /Cakes/ });
+    expect(shelvesShown()).toEqual([['Cakes 1', ['Invented basque cheesecake']]]);
+    expect(screen.getByRole('checkbox', { name: 'French' })).toBeChecked();
+    const views = screen.getByRole('navigation', { name: 'View' });
+    expect(within(views).getByRole('link', { name: 'List' })).toHaveAttribute(
+      'href',
+      '/?view=list&tag=french',
+    );
+    expect(within(views).getByRole('link', { name: 'Matrix' })).toHaveAttribute(
+      'href',
+      '/matrix?tag=french',
+    );
+    // And onto a shelf's page.
+    expect(screen.getByRole('link', { name: 'Cakes' })).toHaveAttribute(
+      'href',
+      '/shelves/cakes?tag=french',
+    );
+  });
+
+  it('remembers the view last used on this device', async () => {
+    serve();
+    const first = renderApp('/');
+    await screen.findByRole('heading', { name: /Cakes/ });
+    fireEvent.click(screen.getByRole('link', { name: 'List' }));
+    await waitFor(() => expect(document.querySelector('.recipe-list')).not.toBeNull());
+    expect(localStorage.getItem(VIEW_KEY)).toBe('list');
+    first.unmount();
+
+    renderApp('/');
+    await waitFor(() => expect(document.querySelector('.recipe-list')).not.toBeNull());
+    expect(screen.queryByRole('heading', { name: /Cakes/ })).toBeNull();
+    const views = screen.getByRole('navigation', { name: 'View' });
+    expect(within(views).getByRole('link', { name: 'List' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+  });
+});
+
+describe("I'm feeling lucky", () => {
+  it('picks from the visible shelves only, and offers another', async () => {
+    // Cakes, Frostings and Untagged hidden: left are Fillings (mocha sponge, ganache) and Sauces
+    // (caramel). The mocha sponge is on a visible shelf, so it may be picked though Cakes is hidden.
+    serve({ order: [], hidden: ['cakes', 'frostings', 'untagged'] });
+    renderApp('/');
+    await screen.findByRole('heading', { name: /Fillings/ });
+    const seen = new Set<string>();
+    for (const r of [0, 0.4, 0.99]) {
+      vi.spyOn(Math, 'random').mockReturnValue(r);
+      localStorage.removeItem(RECENT_PICKS_KEY);
+      fireEvent.click(screen.getByRole('button', { name: "I'm feeling lucky" }));
+      seen.add(pick()!);
+    }
+    // In the order the shelves list them, each once: Fillings', then Sauces'.
+    expect([...seen]).toEqual([
+      'Invented mocha sponge',
+      'Invented ganache',
+      'Invented caramel sauce',
+    ]);
+
+    // Try another avoids the last pick: from three, with the first just shown, the next is drawn
+    // from the other two.
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    localStorage.removeItem(RECENT_PICKS_KEY);
+    fireEvent.click(screen.getByRole('button', { name: "I'm feeling lucky" }));
+    expect(pick()).toBe('Invented mocha sponge');
+    fireEvent.click(screen.getByRole('button', { name: 'Try another' }));
+    expect(pick()).toBe('Invented ganache');
+    expect(JSON.parse(localStorage.getItem(RECENT_PICKS_KEY)!)).toEqual([
+      '/recipes/ganache',
+      '/recipes/sponge/variants/mocha',
+    ]);
+  });
+
+  it("draws from one shelf with that shelf's 🎲, within the chosen tags", async () => {
+    serve();
+    renderApp('/?tag=french');
+    await screen.findByRole('heading', { name: /Cakes/ });
+    for (const r of [0, 0.99]) {
+      vi.spyOn(Math, 'random').mockReturnValue(r);
+      fireEvent.click(screen.getByRole('button', { name: 'Lucky pick from Cakes' }));
+      // Only the Basque cheesecake is French.
+      expect(pick()).toBe('Invented basque cheesecake');
+    }
+    expect(screen.getByRole('region', { name: 'Lucky pick' })).toHaveTextContent('From Cakes');
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('region', { name: 'Lucky pick' })).toBeNull();
+  });
+});
+
+describe('a shelf page', () => {
+  it('shows a sub-shelf per tag under it, then the rest', async () => {
+    serve();
+    renderApp('/shelves/cakes');
+    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('Cakes');
+    expect(shelvesShown()).toEqual([
+      ['Cheesecakes 1', ['Invented basque cheesecake']],
+      ['Layer cakes 2', ['Invented mocha sponge', 'Invented sponge']],
+    ]);
+    expect(screen.getByRole('link', { name: 'Layer cakes' })).toHaveAttribute(
+      'href',
+      '/shelves/layer',
+    );
+    expect(screen.getByRole('link', { name: 'All recipes' })).toHaveAttribute('href', '/');
+  });
+
+  it('draws from everything under the tag', async () => {
+    serve();
+    renderApp('/shelves/frostings');
+    await screen.findByRole('heading', { name: /Ganache/ });
+    vi.spyOn(Math, 'random').mockReturnValue(0.99);
+    fireEvent.click(screen.getByRole('button', { name: "I'm feeling lucky" }));
+    expect(screen.getByRole('region', { name: 'Lucky pick' })).toHaveTextContent('From Frostings');
+    expect(pick()).toBe('Invented ganache');
+  });
+
+  it('says so for a tag that is gone', async () => {
+    serve();
+    renderApp('/shelves/gone');
+    expect(await screen.findByRole('heading', { name: 'No such shelf' })).toBeInTheDocument();
+  });
+});
+
+function pick() {
+  return within(screen.getByRole('region', { name: 'Lucky pick' }))
+    .getByRole('link')
+    .querySelector('.shelf-card-title')?.textContent;
+}

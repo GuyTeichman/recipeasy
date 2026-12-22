@@ -2972,6 +2972,24 @@ export interface SessionOut {
   csrf_token: string | null;
 }
 
+/**
+ * How the Recipes page arranges its shelves (#285): the cook's order, and the shelves hidden from it.
+ */
+export interface ShelfLayoutSetting {
+  /**
+   * Shelves in the order the page shows them. A shelf left out comes after these, in the default order (Cakes, Pastries, Cookies, ... then the rest by name, Untagged last)
+   * @maxItems 1000
+   * @items.pattern ^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|untagged)$
+   */
+  order: string[];
+  /**
+   * Shelves left off the page, and out of its lucky draw
+   * @maxItems 1000
+   * @items.pattern ^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|untagged)$
+   */
+  hidden: string[];
+}
+
 export type ShoppingPartViewItemSize =
   (typeof ShoppingPartViewItemSize)[keyof typeof ShoppingPartViewItemSize] | null;
 
@@ -3390,6 +3408,11 @@ export interface VariantListEntryOut {
   problem: VariantListEntryOutProblem;
   /** Its own photo, or its base's when it has none; null when neither has */
   photo_url: string | null;
+  /** Its manual tags after its patch: its base's, then the patch's add_tag and remove_tag, by name */
+  tags: TagOut[];
+  created_at: string;
+  /** When the variant itself was last saved; an edit of its base does not move it */
+  updated_at: string;
 }
 
 /**
