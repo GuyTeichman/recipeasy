@@ -1233,3 +1233,24 @@ describe('other names the import suggests (#270)', () => {
     expect(result.draft.alias_suggestions).toEqual(['Cheese biscuits', 'Savoury scones']);
   });
 });
+
+describe('a translated draft (#294)', () => {
+  it('keeps the language it was translated from with saved progress, and never in the recipe', () => {
+    const imported: Draft = { ...scones(), source_language: 'Hebrew' };
+    const { draft: initial, review } = reviewFromImport(imported, NAMES);
+    const result = progressDraft(review, initial, initial, new Set(), review.suggestions);
+    if (!('draft' in result)) throw new Error(result.problem);
+    expect(result.draft.source_language).toBe('Hebrew');
+    // The recipe the form saves holds no trace of it.
+    expect(JSON.stringify(toRequest(initial))).not.toContain('Hebrew');
+    expect(initial.notes ?? '').toBe(imported.notes ?? '');
+  });
+
+  it('saves a draft that was not translated, or stored before translation, with no language', () => {
+    const { source_language: _, ...old } = scones();
+    const { draft: initial, review } = reviewFromImport(old as Draft, NAMES);
+    const result = progressDraft(review, initial, initial, new Set(), review.suggestions);
+    if (!('draft' in result)) throw new Error(result.problem);
+    expect(result.draft.source_language).toBeNull();
+  });
+});

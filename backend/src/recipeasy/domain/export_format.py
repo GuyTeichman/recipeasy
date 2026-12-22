@@ -123,6 +123,9 @@ class SettingsDoc(_Model):
     kitchen_region: RegionKey | None = None
     # Left out while unset, and by an export from before shelves: the page then shows its default layout.
     shelves: ShelvesDoc | None = None
+    # Whether a model translates an import into English (#294). Left out while on, the default, and by an export
+    # from before the setting, which then imports as on.
+    translate_imports: Literal['on', 'off'] = 'on'
 
 
 class CategoryDoc(_Model):

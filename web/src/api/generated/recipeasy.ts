@@ -101,6 +101,7 @@ import type {
   TagUpdateIn,
   TagUsageOut,
   TextImportIn,
+  TranslateImportsSetting,
   UnitOut,
   UpdateStepPhotoParams,
   UrlImportIn,
@@ -8562,6 +8563,253 @@ export const usePutShelfLayoutSetting = <
   TContext
 > => {
   return useMutation(getPutShelfLayoutSettingMutationOptions(options), queryClient);
+};
+
+export const getGetTranslateImportsSettingUrl = () => {
+  return `/api/settings/translate-imports`;
+};
+
+/**
+ * Read whether imports are translated into English.
+ * @summary Get Translate Imports Setting
+ */
+export const getTranslateImportsSetting = async (
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<TranslateImportsSetting> => {
+  return apiFetch<TranslateImportsSetting>(getGetTranslateImportsSettingUrl(), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getGetTranslateImportsSettingQueryKey = () => {
+  const queryKey = [`/api/settings/translate-imports`] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getTranslateImportsSetting>>,
+    ErrorType<unknown>
+  >;
+};
+
+export const getGetTranslateImportsSettingQueryOptions = <
+  TData = Awaited<ReturnType<typeof getTranslateImportsSetting>>,
+  TError = ErrorType<unknown>,
+>(options?: {
+  query?: Partial<
+    UseQueryOptions<Awaited<ReturnType<typeof getTranslateImportsSetting>>, TError, TData>
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetTranslateImportsSettingQueryKey();
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getTranslateImportsSetting>>> = ({
+    signal,
+  }) => getTranslateImportsSetting({ signal, ...requestOptions });
+
+  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getTranslateImportsSetting>>,
+    TError,
+    TData
+  > & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTranslateImportsSetting>>, TError>;
+  };
+};
+
+export type GetTranslateImportsSettingQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getTranslateImportsSetting>>
+>;
+export type GetTranslateImportsSettingQueryError = ErrorType<unknown>;
+
+/**
+ * Read whether imports are translated into English.
+ * @summary Get Translate Imports Setting
+ */
+export function useGetTranslateImportsSetting<
+  TData = Awaited<ReturnType<typeof getTranslateImportsSetting>>,
+  TError = ErrorType<unknown>,
+>(
+  options: {
+    query: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getTranslateImportsSetting>>, TError, TData>
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getTranslateImportsSetting>>,
+          TError,
+          Awaited<ReturnType<typeof getTranslateImportsSetting>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTranslateImportsSetting>>, TError>;
+};
+/**
+ * Read whether imports are translated into English.
+ * @summary Get Translate Imports Setting
+ */
+export function useGetTranslateImportsSetting<
+  TData = Awaited<ReturnType<typeof getTranslateImportsSetting>>,
+  TError = ErrorType<unknown>,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getTranslateImportsSetting>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getTranslateImportsSetting>>,
+          TError,
+          Awaited<ReturnType<typeof getTranslateImportsSetting>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTranslateImportsSetting>>, TError>;
+};
+/**
+ * Read whether imports are translated into English.
+ * @summary Get Translate Imports Setting
+ */
+export function useGetTranslateImportsSetting<
+  TData = Awaited<ReturnType<typeof getTranslateImportsSetting>>,
+  TError = ErrorType<unknown>,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getTranslateImportsSetting>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTranslateImportsSetting>>, TError>;
+};
+/**
+ * Read whether imports are translated into English.
+ * @summary Get Translate Imports Setting
+ */
+export function useGetTranslateImportsSetting<
+  TData = Awaited<ReturnType<typeof getTranslateImportsSetting>>,
+  TError = ErrorType<unknown>,
+>(
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getTranslateImportsSetting>>, TError, TData>
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTranslateImportsSetting>>, TError>;
+} {
+  const queryOptions = getGetTranslateImportsSettingQueryOptions(options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getTranslateImportsSetting>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getPutTranslateImportsSettingUrl = () => {
+  return `/api/settings/translate-imports`;
+};
+
+/**
+ * Turn translating imports into English on or off; drafts already read stay as they are.
+ * @summary Put Translate Imports Setting
+ */
+export const putTranslateImportsSetting = async (
+  translateImportsSetting: TranslateImportsSetting,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<TranslateImportsSetting> => {
+  return apiFetch<TranslateImportsSetting>(getPutTranslateImportsSettingUrl(), {
+    ...options,
+    method: 'PUT',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(translateImportsSetting),
+  });
+};
+
+export const getPutTranslateImportsSettingMutationKey = () =>
+  ['putTranslateImportsSetting'] as const;
+
+export const getPutTranslateImportsSettingMutationOptions = <
+  TError = ErrorType<HTTPValidationError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof putTranslateImportsSetting>>,
+    TError,
+    PutTranslateImportsSettingMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof putTranslateImportsSetting>>,
+  TError,
+  PutTranslateImportsSettingMutationVariables,
+  TContext
+> => {
+  const mutationKey = getPutTranslateImportsSettingMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof putTranslateImportsSetting>>,
+    PutTranslateImportsSettingMutationVariables
+  > = (props) => {
+    const { data } = props ?? {};
+
+    return putTranslateImportsSetting(data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type PutTranslateImportsSettingMutationResult = NonNullable<
+  Awaited<ReturnType<typeof putTranslateImportsSetting>>
+>;
+export type PutTranslateImportsSettingMutationBody = TranslateImportsSetting;
+export type PutTranslateImportsSettingMutationError = ErrorType<HTTPValidationError>;
+export type PutTranslateImportsSettingMutationVariables = { data: TranslateImportsSetting };
+
+/**
+ * Turn translating imports into English on or off; drafts already read stay as they are.
+ * @summary Put Translate Imports Setting
+ */
+export const usePutTranslateImportsSetting = <
+  TError = ErrorType<HTTPValidationError>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof putTranslateImportsSetting>>,
+      TError,
+      PutTranslateImportsSettingMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof putTranslateImportsSetting>>,
+  TError,
+  PutTranslateImportsSettingMutationVariables,
+  TContext
+> => {
+  return useMutation(getPutTranslateImportsSettingMutationOptions(options), queryClient);
 };
 
 export const getCreateImportFromUrlUrl = () => {

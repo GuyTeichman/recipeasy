@@ -90,7 +90,7 @@ function job(overrides: Partial<ImportJobOut> = {}): ImportJobOut {
     duplicates: [],
     extracted_from: null,
     model_outcome: null,
-    extraction: { state: 'off', provider: null, model: null, local: null },
+    extraction: { state: 'off', provider: null, model: null, local: null, translate: null },
     ...overrides,
   };
 }
@@ -1633,6 +1633,7 @@ const CLAUDE = {
   provider: 'anthropic',
   model: 'claude-opus-5-5',
   local: false,
+  translate: true,
 } as const;
 const ESTIMATE = { likely_usd: 0.0186, month_spent_usd: 0.081, monthly_cap_usd: 20 };
 
@@ -1783,7 +1784,13 @@ describe('reading the original with a model (#45)', () => {
       reviewRoutes(
         {},
         photoJob({
-          extraction: { state: 'available', provider: 'ollama', model: 'llava', local: true },
+          extraction: {
+            state: 'available',
+            provider: 'ollama',
+            model: 'llava',
+            local: true,
+            translate: true,
+          },
         }),
       ),
     );
@@ -1934,7 +1941,13 @@ describe('a local model and a PDF (#45)', () => {
         photoJob({
           media_type: 'application/pdf',
           original_name: 'card.pdf',
-          extraction: { state: 'available', provider: 'ollama', model: 'llava', local: true },
+          extraction: {
+            state: 'available',
+            provider: 'ollama',
+            model: 'llava',
+            local: true,
+            translate: true,
+          },
         }),
       ),
     );
@@ -2071,5 +2084,74 @@ describe('other names the import read (#270)', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/recipes/r-new'));
     const save = calls.find((c) => c.path === '/api/imports/j1/save');
     expect((save?.body as RecipeOut | undefined)?.aliases).toEqual(['Flapjacks']);
+  });
+});
+
+describe('a recipe translated into English (#294)', () => {
+  it('says what it was translated from, linking to the original, after a reading', async () => {
+    const translated = { ...honeyCake(), source_language: 'Hebrew' } as Draft;
+    fakeApi(
+      reviewRoutes(
+        {
+          'GET /api/imports/j1/extract/estimate': () => [200, ESTIMATE],
+          'POST /api/imports/j1/extract': () => [
+            200,
+            photoJob({ draft: translated, model_outcome: 'ok' }),
+          ],
+        },
+        photoJob(),
+      ),
+    );
+    renderApp('/imports/j1');
+    expect(screen.queryByText(/Translated from/)).toBeNull();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Read with Claude' }));
+
+    const note = await screen.findByText(/Translated from Hebrew/);
+    expect(note).toHaveTextContent(
+      'Translated from Hebrew — check names and amounts against the original.',
+    );
+    const link = within(note).getByRole('link', { name: 'the original' });
+    expect(link).toHaveAttribute('href', '/api/imports/j1/original');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+    // A note beside the form: none of the recipe's own fields holds it.
+    expect(screen.getByLabelText('Title')).toHaveValue('Invented honey cake');
+    expect(screen.queryByDisplayValue(/Hebrew/)).toBeNull();
+  });
+
+  it('shows no note for a draft that was not translated', async () => {
+    fakeApi(reviewRoutes({}, photoJob({ draft: honeyCake(), model_outcome: 'ok' })));
+    renderApp('/imports/j1');
+    await screen.findByLabelText('Title');
+    expect(screen.queryByText(/Translated from/)).toBeNull();
+    expect(screen.queryByText(/not translated/)).toBeNull();
+  });
+
+  it('says a draft read without the model is not translated, while translation is on', async () => {
+    fakeApi(
+      reviewRoutes(
+        { 'GET /api/imports/j1/extract/estimate': () => [200, ESTIMATE] },
+        job({ extraction: CLAUDE }),
+      ),
+    );
+    renderApp('/imports/j1');
+    expect(
+      await screen.findByText(
+        'Drafted without the model, so it is not translated into English. Reading it with the model translates it.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('says nothing of translation for such a draft while translation is off', async () => {
+    fakeApi(
+      reviewRoutes(
+        { 'GET /api/imports/j1/extract/estimate': () => [200, ESTIMATE] },
+        job({ extraction: { ...CLAUDE, translate: false } }),
+      ),
+    );
+    renderApp('/imports/j1');
+    await screen.findByRole('button', { name: /Read again with Claude/ });
+    expect(screen.queryByText(/not translated/)).toBeNull();
   });
 });

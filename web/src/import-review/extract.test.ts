@@ -7,12 +7,14 @@ const CLAUDE: ExtractionOut = {
   provider: 'anthropic',
   model: 'claude-opus-5-5',
   local: false,
+  translate: true,
 };
 const LOCAL: ExtractionOut = {
   state: 'available',
   provider: 'ollama',
   model: 'llava',
   local: true,
+  translate: true,
 };
 
 function failure(status: number, info: unknown) {

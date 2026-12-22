@@ -276,3 +276,17 @@ def test_the_host_is_kept_plain(host, kept, monkeypatch):
 
     monkeypatch.setenv('RECIPEASY_OLLAMA_HOST', host)
     assert Settings().ollama_host == kept
+
+
+# ---- translated into English (#294) ----
+
+
+def test_a_translating_reading_is_sent_under_the_translating_prompt_and_schema():
+    recorder = Recorder(reply())
+    extractor(recorder).extract(ModelDocument('text', 'text/plain', text=TEXT.text, translate=True))
+    body = recorder.body()
+    assert body['format'] == model_draft.TRANSLATING_OUTPUT_SCHEMA
+    assert body['messages'] == [
+        {'role': 'system', 'content': model_draft.TRANSLATING_SYSTEM_PROMPT},
+        {'role': 'user', 'content': f'{TEXT.text}\n\n{model_draft.TRANSLATING_USER_INSTRUCTION}'},
+    ]

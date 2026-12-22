@@ -2,9 +2,9 @@
 
 What is sent is the document and nothing else: a photo as an image block, a PDF as a document block (it is never
 opened here), or text as `document_for` cleaned and wrapped it in `<document>` delimiters; with
-`model_draft.SYSTEM_PROMPT` as the system prompt and `model_draft.OUTPUT_SCHEMA` as the required output format
-(structured outputs). No tools of any kind. The SDK's HTTP
-client is injected, so tests drive this over a mock transport and never reach the network.
+`model_draft.system_prompt` as the system prompt and `model_draft.output_schema` as the required output format
+(structured outputs), each translating into English or not as the document says (#294). No tools of any kind. The
+SDK's HTTP client is injected, so tests drive this over a mock transport and never reach the network.
 
 Thinking is adaptive (Claude Opus 5.5 cannot turn it off) at low effort: transcription needs little reasoning. A
 refusal is answered once more by a named fallback model on the server (`fallbacks`), whose price is known, so the
@@ -119,13 +119,16 @@ class AnthropicExtractor:
         if document.kind == 'text' and document.size > MAX_TEXT_CHARS:
             raise DocumentRefusedError(f'the text is over {MAX_TEXT_CHARS:,} characters long')
 
-    def _request(self) -> dict[str, Any]:
-        """Everything but the document: fixed for every call."""
+    def _request(self, document: ModelDocument) -> dict[str, Any]:
+        """Everything but the document: fixed for every call, but for translating into English or not (#294)."""
         return {
             'model': self.model,
-            'system': model_draft.SYSTEM_PROMPT,
+            'system': model_draft.system_prompt(translate=document.translate),
             'thinking': {'type': 'adaptive'},
-            'output_config': {'effort': 'low', 'format': {'type': 'json_schema', 'schema': model_draft.OUTPUT_SCHEMA}},
+            'output_config': {
+                'effort': 'low',
+                'format': {'type': 'json_schema', 'schema': model_draft.output_schema(translate=document.translate)},
+            },
         }
 
     def _messages(self, document: ModelDocument) -> list[dict[str, Any]]:
@@ -138,12 +141,20 @@ class AnthropicExtractor:
                 'data': base64.standard_b64encode(document.data).decode('ascii'),
             }
             block = {'type': 'image' if document.kind == 'image' else 'document', 'source': source}
-        return [{'role': 'user', 'content': [block, {'type': 'text', 'text': model_draft.USER_INSTRUCTION}]}]
+        return [
+            {
+                'role': 'user',
+                'content': [
+                    block,
+                    {'type': 'text', 'text': model_draft.user_instruction(translate=document.translate)},
+                ],
+            }
+        ]
 
     def count_input_tokens(self, document: ModelDocument) -> int:
         """The exact input size of the request for `document`, from the free token-counting endpoint."""
         try:
-            counted = self._client().messages.count_tokens(messages=self._messages(document), **self._request())
+            counted = self._client().messages.count_tokens(messages=self._messages(document), **self._request(document))
         except anthropic.CredentialsError as exc:  # a sign-in that ran out mid-way
             raise ExtractionFailedError('auth', NO_CREDENTIALS) from exc
         except anthropic.APIError as exc:
@@ -165,7 +176,7 @@ class AnthropicExtractor:
                 self._client()
                 .with_options(max_retries=0)
                 .beta.messages.create(
-                    max_tokens=MAX_TOKENS, messages=self._messages(document), **self._request(), **fallback
+                    max_tokens=MAX_TOKENS, messages=self._messages(document), **self._request(document), **fallback
                 )
             )
         except anthropic.CredentialsError as exc:  # a sign-in that ran out mid-way

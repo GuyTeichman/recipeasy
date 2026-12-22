@@ -80,6 +80,7 @@ as `null` (or `false`, `[]`, `{}` for the fields that default to those).
 | `kitniyot` | `"on"` \| `"off"` | Whether Kosher for Passover also excludes kitniyot. Left out: `"on"`. |
 | `kitchen_region` | `"us"` \| `"eu"` \| null | The eggs the cook buys; null when unset. |
 | `shelves` | object | The Recipes page's shelf layout (#285). Left out while unset, and by an export from before it: the page then shows its default order with every shelf. |
+| `translate_imports` | `"on"` \| `"off"` | Whether a model reading an import translates it into English (#294). Left out while `"on"`, the default, and by an export from before it, which then imports as `"on"`. |
 
 `shelves` holds two lists of shelves, each a tag id in the export's `tags` or `"untagged"` (the shelf of recipes with
 no type tag), none listed twice in a list:

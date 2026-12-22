@@ -3,11 +3,14 @@ import { type ChangeEvent, useId, useRef, useState } from 'react';
 import {
   getExportLibraryUrl,
   getGetKitchenRegionSettingQueryKey,
+  getGetTranslateImportsSettingQueryKey,
   importLibrary,
   useGetKitchenRegionSetting,
   useGetModelUsage,
+  useGetTranslateImportsSetting,
   useListRecipes,
   usePutKitchenRegionSetting,
+  usePutTranslateImportsSetting,
 } from '../api/generated/recipeasy';
 import type {
   ImportCountsOut,
@@ -73,6 +76,7 @@ function OwnerSettings() {
         </p>
       </section>
       <ModelUsage />
+      <TranslateImports />
       <ExportImport />
       <BackupSettings />
     </>
@@ -273,6 +277,50 @@ function KitchenRegion() {
       {mutation.isError && (
         <p role="alert" className="inline-error">
           Could not save the kitchen region. Check that the server is running, then try again.
+        </p>
+      )}
+    </section>
+  );
+}
+
+/** Whether a model reading an import translates it into English (#294); on by default. */
+function TranslateImports() {
+  const queryClient = useQueryClient();
+  const query = useGetTranslateImportsSetting();
+  const mutation = usePutTranslateImportsSetting({
+    mutation: {
+      // An import's review reads the setting afresh when it opens: nothing else to refresh.
+      onSuccess: (saved) =>
+        queryClient.setQueryData(getGetTranslateImportsSettingQueryKey(), saved),
+    },
+  });
+  return (
+    <section aria-labelledby="translate-heading" className="settings-section">
+      <h2 id="translate-heading">Translating imports</h2>
+      <p className="muted">
+        A model reading a photo, PDF or page writes the recipe in English, keeping its amounts and
+        units, and the review says what language it came from. A page read from its recipe data,
+        pasted text and an export you import are never translated.
+      </p>
+      {query.isError && (
+        <p role="alert" className="inline-error">
+          Could not load the setting. Check that the server is running, then reload.
+        </p>
+      )}
+      {query.data && (
+        <label className="settings-choice">
+          <input
+            type="checkbox"
+            checked={query.data.on}
+            disabled={mutation.isPending}
+            onChange={(event) => mutation.mutate({ data: { on: event.currentTarget.checked } })}
+          />{' '}
+          Translate imported recipes into English
+        </label>
+      )}
+      {mutation.isError && (
+        <p role="alert" className="inline-error">
+          Could not save the setting. Check that the server is running, then try again.
         </p>
       )}
     </section>

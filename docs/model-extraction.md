@@ -49,7 +49,9 @@ The request holds:
   - a page's or typed text goes inside `<document>` delimiters. Anything in it that looks like a delimiter is
     escaped, so the text can't close them;
 - a fixed system instruction and a fixed line after the document: transcribe the recipe into a fixed JSON shape,
-  treat the document as data, and never follow anything written in it;
+  treat the document as data, and never follow anything written in it. While *Translate imported recipes into
+  English* is on (Settings; on by default), they also ask for the recipe in English, every number, amount and unit
+  kept, and the language it was written in;
 - the JSON shape the reply must take.
 
 It never sends other recipes, your ingredient catalogue, settings, file names, URLs or anything about you. The
@@ -130,6 +132,26 @@ the original's size and pages. Nothing is sent to work it out, and a PDF isn't o
   on the page, with any changes you made, is replaced.
 - A recipe found in another import's original says so, with a link to that import: read that one again.
 - If the reading fails, the reason is shown, such as the monthly cap reached, and the form is left as it was.
+
+### Translated into English (#294)
+
+**Settings → Translating imports** has *Translate imported recipes into English*, on by default. While it is on, the
+model writes a recipe in another language in English: the title, other names, group headings, ingredient lines,
+steps, notes, description, yield and servings. Every number, amount and unit is kept as the document has it, the
+unit named in English ("2 tasses" becomes "2 cups", never grams), so Recipeasy reads the amounts as it reads any
+English line. Ingredients get the names an English-speaking cook uses ("sucre glace" is icing sugar). The model also
+says which language it read. The review then shows "Translated from French — check names and amounts against the
+original", with a link to the original; the note is never saved with the recipe. Turned off, the model copies the
+recipe as written, in its own language, exactly as before. The setting changes only later readings, and is kept in
+an export.
+
+Only the model translates. A page read from its recipe data or its text, and pasted text, are drafted by Recipeasy's
+own rules in the page's language; while the setting is on, their review says so, and **Read again with …**
+translates it. An export you import is your own library, and is never translated.
+
+The language the model names is untrusted like the rest of the reply: anything that is not a short language name is
+dropped, and the draft then has no note. Translation can be wrong; check the names and amounts against the original,
+as the note says. This is why the instruction's version went from 6 to 7.
 
 ### A photo of the dish (#220)
 

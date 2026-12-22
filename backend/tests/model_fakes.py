@@ -106,3 +106,8 @@ def ok(text: str | None = None, **kwargs) -> ModelReply:
 
 def unreachable() -> ExtractionFailedError:
     return ExtractionFailedError('unreachable', 'The model could not be reached; try again')
+
+
+def translated(*found: dict, language: str | None) -> str:
+    """A translating reading's reply (#294): these recipes, and the language it says it translated from."""
+    return json.dumps({'recipes': list(found), 'source_language': language}, ensure_ascii=False)
