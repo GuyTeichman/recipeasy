@@ -190,3 +190,18 @@ def test_a_short_abbreviation_is_read_with_an_assumption():
 def test_unit_names_ignore_accents():
     assert get_unit('pièces') is get_unit('piece')
     assert get_unit('CUILLÈRES À SOUPE') is get_unit('cuilleres a soupe')
+
+
+@pytest.mark.parametrize(
+    ('line', 'name'),
+    [
+        ("200 g d'épinards", 'épinards'),
+        ("200 g d'e\u0301pinards", 'e\u0301pinards'),
+        ('1 c. à soupe d\u2019échalotes', 'échalotes'),
+        ("200 g D'ÉPINARDS", 'ÉPINARDS'),
+        ('200 g DE ÉPINARDS', 'ÉPINARDS'),
+        ('200 g de pollo', 'pollo'),
+    ],
+)
+def test_an_of_before_an_accented_name_is_dropped_too(line, name):
+    assert parse_ingredient_line(line).name == name
