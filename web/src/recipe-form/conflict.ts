@@ -21,24 +21,37 @@ export interface FieldChange {
   current: string | null;
 }
 
-type Field = [key: string, label: string, read: (draft: RecipeDraft) => string];
+/** The draft's fields one by one, but for the yield's and servings' parts, each shown as one. */
+type FieldKey =
+  | Exclude<
+      keyof RecipeDraft,
+      | 'yieldQuantity'
+      | 'yieldUnit'
+      | 'yieldLabel'
+      | 'servingsLow'
+      | 'servingsHigh'
+      | 'regionInferred' // says how the region was found, not what it is
+      | 'lines'
+      | 'steps'
+      | 'tags' // these three are compared item by item, below
+    >
+  | 'yield'
+  | 'servings';
 
 const trimmed = (value: string) => value.trim();
 
-/** The recipe's own fields, in the form's order. */
-const FIELDS: Field[] = [
-  ['title', 'Title', (d) => trimmed(d.title)],
-  ['description', 'Description', (d) => trimmed(d.description)],
-  [
-    'yield',
+/** The recipe's own fields, in the form's order; one missing is a type error. */
+const FIELDS: Record<FieldKey, [label: string, read: (draft: RecipeDraft) => string]> = {
+  title: ['Title', (d) => trimmed(d.title)],
+  description: ['Description', (d) => trimmed(d.description)],
+  yield: [
     'Yield',
     (d) =>
       [trimmed(d.yieldQuantity), trimmed(d.yieldUnit), trimmed(d.yieldLabel)]
         .filter(Boolean)
         .join(' '),
   ],
-  [
-    'extraYields',
+  extraYields: [
     'Other yields',
     (d) =>
       (d.extraYields ?? [])
@@ -52,8 +65,7 @@ const FIELDS: Field[] = [
         )
         .join('; '),
   ],
-  [
-    'aliases',
+  aliases: [
     'Also known as',
     (d) =>
       (d.aliases ?? [])
@@ -61,20 +73,19 @@ const FIELDS: Field[] = [
         .filter(Boolean)
         .join(', '),
   ],
-  ['workTime', 'Work time (min)', (d) => trimmed(d.workTime)],
-  ['totalTime', 'Total time (min)', (d) => trimmed(d.totalTime)],
-  ['complexity', 'Complexity (1–10)', (d) => trimmed(d.complexity)],
-  ['tinSize', 'Tin size', (d) => trimmed(d.tinSize)],
-  [
-    'servings',
+  workTime: ['Work time (min)', (d) => trimmed(d.workTime)],
+  totalTime: ['Total time (min)', (d) => trimmed(d.totalTime)],
+  complexity: ['Complexity (1–10)', (d) => trimmed(d.complexity)],
+  tinSize: ['Tin size', (d) => trimmed(d.tinSize)],
+  servings: [
     'Serves',
     (d) => [trimmed(d.servingsLow), trimmed(d.servingsHigh)].filter(Boolean).join('–'),
   ],
-  ['measuredWeight', 'Weighs (g)', (d) => trimmed(d.measuredWeight)],
-  ['source', 'Source', (d) => trimmed(d.source)],
-  ['notes', 'Notes', (d) => trimmed(d.notes)],
-  ['region', 'Region', (d) => (d.region === null ? 'Unknown' : REGION_LABELS[d.region])],
-];
+  measuredWeight: ['Weighs (g)', (d) => trimmed(d.measuredWeight)],
+  source: ['Source', (d) => trimmed(d.source)],
+  notes: ['Notes', (d) => trimmed(d.notes)],
+  region: ['Region', (d) => (d.region === null ? 'Unknown' : REGION_LABELS[d.region])],
+};
 
 const NO_ITEM = '(none picked)';
 
@@ -135,7 +146,7 @@ export function changedFields(
   const add = (change: FieldChange) => {
     if (change.mine !== change.base || change.current !== change.base) changes.push(change);
   };
-  for (const [key, label, read] of FIELDS) {
+  for (const [key, [label, read]] of Object.entries(FIELDS)) {
     // A draft from before extra yields leaves them to the server: saving it never changes them.
     if (key === 'extraYields' && mine.extraYields === undefined) continue;
     // Likewise a draft from before aliases (#268).

@@ -58,23 +58,28 @@ A recipe has one meaning and several forms, each for its own reason, so a new fi
 (#260) and aliases (#269) are worked examples.
 
 1. **Stored:** a migration (rule 6), then read and written in `repositories/recipes.py`.
-2. **Domain:** `Recipe` and `validate_recipe` in `domain/recipe.py`; `domain/scaling.py` if it scales. A variant
-   takes it from its base with no change (`apply` in `domain/patch.py` copies the base).
-3. **API:** `RecipeIn` and `RecipeReplace` in `api/recipe_requests.py`, `RecipeSummaryOut` in `api/recipe_responses.py`;
-   `api/recipe_view.py` if the page shows it. Then `npm run api`. **An older client's `PUT` must not erase the field.** Making it optional is not enough:
-   left out, it would be saved as its default. The route (`api/recipes.py`) has to notice it is missing (`model_fields_set`) and tell
-   `update_recipe` to keep the stored value, as `keep_aliases` does, with a test of a `PUT` without it.
+2. **Domain:** `Recipe` and `validate_recipe` in `domain/recipe.py`; `domain/scaling.py` if it scales. A variant takes
+   it from its base with no change (`apply` in `domain/patch.py` copies the base).
+3. **API:** `RecipeIn` and `RecipeReplace` in `api/recipe_requests.py`, `RecipeSummaryOut` in
+   `api/recipe_responses.py`; `api/recipe_view.py` if the page shows it. Then `npm run api`. **An older client's `PUT`
+   must not erase the field.** Making it optional is not enough: left out, it would be saved as its default. The route
+   (`api/recipes.py`) has to notice it is missing (`model_fields_set`) and tell `update_recipe` to keep the stored
+   value, as `keep_aliases` does, with a test of a `PUT` without it.
 4. **Export:** `RecipeDoc` in `domain/export_format.py`, written by `services/export.py` only when set, read by
    `services/library_import.py`; `docs/export-format.md`; the Markdown in `domain/export_markdown.py`.
-5. **Import draft**, if an import can hold it: `domain/draft.py` *and* its API twin `Draft` in `api/imports.py`; the readers
-   (`schema_org.py`, `model_draft.py`); `variant_proposal.py`. If a variant can't change it, also the lists that say so:
-   `NOT_EXPRESSED_FIELDS` there, its description in `api/import_variants.py`, and its label in
+5. **Import draft**, if an import can hold it: `domain/draft.py` *and* its API twin `Draft` in `api/imports.py`; the
+   readers (`schema_org.py`, `model_draft.py`); `variant_proposal.py`. If a variant can't change it, also the lists
+   that say so: `NOT_EXPRESSED_FIELDS` there, its description in `api/import_variants.py`, and its label in
    `web/src/import-review/variantProposal.ts`.
-6. **Search**, if it is searched: `domain/resolved.py`, and `repositories/resolved.py`, which also builds the rows of recipes that
-   can't be resolved and holds `BUILD_VERSION`, to raise.
-7. **Web:** `pages/RecipeViewPage.tsx` to show it; `recipe-form/draft.ts` and `RecipeForm.tsx`; `drafts/upload.ts`, which
-   must read a draft kept on a device from before the field existed; the conflict view (`recipe-form/conflict.ts`), the import review
-   (`import-review/review.ts`), and which fields a variant may change (`pages/VariantEditPages.tsx`).
+6. **Search**, if it is searched: `domain/resolved.py`, and `repositories/resolved.py`, which also builds the rows of
+   recipes that can't be resolved and holds `BUILD_VERSION`, to raise.
+7. **Web:** `pages/RecipeViewPage.tsx` to show it. `drafts/upload.ts` must read a draft kept on a device from before
+   the field existed. In the forms, a field with one input gets a row in `recipe-form/fields.ts` (a type error until it
+   has one), which the draft, the request, the import review and the variant form read. Then it needs an input in one
+   of the form's sections, such as `DetailsSection.tsx` (a test asks for it), and a line in the conflict view,
+   `recipe-form/conflict.ts` (a type error until it has one). A list, or a field with a shape of its own, also goes by
+   hand into `recipe-form/draft.ts` and `import-review/review.ts`, and into `BASE_FIELDS` in
+   `pages/VariantEditPages.tsx` if a variant cannot change it.
 
 ## Build phases
 

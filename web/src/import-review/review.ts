@@ -3,30 +3,36 @@
  * the review shows beside it (how sure each field is, each line as written and its match), which
  * marks still apply as the cook edits, and what saving refuses. Nothing here fetches.
  */
-import type {
-  Draft,
+import {
+  type Draft,
   DraftCheckedItem,
-  DraftExtraYield,
-  DraftExtraYieldCheckedItem,
-  DraftLine,
-  DraftLineCheckedItem,
-  DraftStep,
-  DraftStepCheckedItem,
-  DraftSuggestedInputPortion,
-  OfferedRecipeOut,
+  type DraftExtraYield,
+  type DraftExtraYieldCheckedItem,
+  type DraftLine,
+  type DraftLineCheckedItem,
+  type DraftStep,
+  type DraftStepCheckedItem,
+  type DraftSuggestedInputPortion,
+  type OfferedRecipeOut,
 } from '../api/generated/recipeasy.schemas';
 import {
   emptyAlias,
   emptyDraft,
   parseNumber,
   toRequest,
+  type ExtraYieldDraft,
   type FieldErrors,
   type LineDraft,
   type LineItem,
+  minutes,
   newKey,
+  number,
   type RecipeDraft,
   type StepDraft,
+  text,
+  typedFields,
 } from '../recipe-form/draft';
+import { RECIPE_FIELDS, RECIPE_PATHS, type RecipePath } from '../recipe-form/fields';
 
 /** How sure the import is of a field, below high (a field with no mark is high). */
 export type Level = 'medium' | 'low';
@@ -115,38 +121,83 @@ export interface Review {
   extraYieldSources: Record<string, DraftExtraYield>;
 }
 
-/** A draft's recipe fields as the form names them (the form's error paths). */
-const RECIPE_PATHS = [
-  'title',
-  'description',
-  'yield_quantity',
-  'yield_unit',
-  'yield_label',
-  'servings_low',
-  'servings_high',
-  'work_time_s',
-  'total_time_s',
-  'complexity',
-  'tin_size',
-  'source',
-  'notes',
-] as const;
+/** A part of an import's draft that the import can be unsure of and the cook can check (#220). */
+interface ReviewPart<Item> {
+  /** The form's input for it, by the last piece of its path. */
+  field: string;
+  /** What to call it: "the amount of line 2". */
+  name: string;
+  /** Its value in the form, to tell whether the cook changed it. */
+  read: (item: Item) => unknown;
+  /** The form shows no note on it, so it is never marked; the cook changing it still counts. */
+  unmarked?: true;
+}
 
-/** A line part's form field: the name and the match both concern the ingredient picked. */
-const LINE_PATHS: Record<string, string> = {
-  quantity: 'quantity_text',
-  unit: 'unit',
-  item_size: 'item_size',
-  name: 'item',
-  ingredient: 'item',
-  prep_note: 'prep_note',
+// Every part the API's draft names has a row, or it is a type error; in the order `checked` is sent.
+// The recipe's region has no part: its note says what it was inferred from, not how sure it is.
+const RECIPE_PARTS = Object.fromEntries(
+  Object.values(DraftCheckedItem)
+    .filter((path) => path !== 'region')
+    .map((path) => {
+      const { prop, name } = RECIPE_FIELDS[path];
+      return [path, { field: path, name, read: (draft: RecipeDraft) => draft[prop] }];
+    }),
+) as Record<Exclude<DraftCheckedItem, 'region'>, ReviewPart<RecipeDraft>>;
+
+/** A line's name and its match both concern the ingredient picked. */
+const LINE_ITEM: ReviewPart<LineDraft> = {
+  field: 'item',
+  name: 'ingredient',
+  read: (line) => line.item?.id ?? null,
 };
-const STEP_PATHS: Record<string, string> = {
-  text: 'text',
-  duration_s: 'duration_s',
-  temperature: 'temperature',
-  temperature_unit: 'temperature',
+const LINE_PARTS: Record<DraftLineCheckedItem, ReviewPart<LineDraft>> = {
+  quantity: { field: 'quantity_text', name: 'amount', read: (line) => line.quantityText },
+  unit: { field: 'unit', name: 'unit', read: (line) => line.unit },
+  item_size: { field: 'item_size', name: 'size', read: (line) => line.itemSize },
+  name: LINE_ITEM,
+  ingredient: LINE_ITEM,
+  prep_note: { field: 'prep_note', name: 'prep note', read: (line) => line.prepNote },
+  optional: { field: 'optional', name: 'optional', read: (line) => line.optional, unmarked: true },
 };
+
+const STEP_TEMPERATURE: ReviewPart<StepDraft> = {
+  field: 'temperature',
+  name: 'temperature',
+  read: (step) => [step.temperature, step.temperatureUnit],
+};
+const STEP_PARTS: Record<DraftStepCheckedItem, ReviewPart<StepDraft>> = {
+  text: { field: 'text', name: 'text', read: (step) => step.text },
+  duration_s: { field: 'duration_s', name: 'time', read: (step) => step.duration },
+  temperature: STEP_TEMPERATURE,
+  temperature_unit: STEP_TEMPERATURE,
+};
+
+const EXTRA_YIELD_PARTS: Record<DraftExtraYieldCheckedItem, ReviewPart<ExtraYieldDraft>> = {
+  quantity: { field: 'quantity', name: 'amount', read: (extra) => extra.quantity },
+  unit: { field: 'unit', name: 'unit', read: (extra) => extra.unit },
+  note: { field: 'note', name: 'note', read: (extra) => extra.note },
+  tin: { field: 'tin', name: 'tin', read: (extra) => extra.tin },
+};
+
+/** The parts of one item, or of the recipe: `never` lets one lookup serve every kind of item. */
+type Parts<Name extends string = string> = Readonly<Record<Name, ReviewPart<never>>>;
+
+const partNames = <Name extends string>(parts: Parts<Name>) => Object.keys(parts) as Name[];
+
+const partFor = (parts: Parts, field: string) =>
+  Object.values(parts).find((part) => part.field === field);
+
+/** The list a path's section names, with its items' parts; undefined for a field of the recipe. */
+function listAt(
+  draft: RecipeDraft,
+  section: string | undefined,
+): { noun: string; items: readonly { key: string }[]; parts: Parts } | undefined {
+  if (section === 'lines') return { noun: 'line', items: draft.lines, parts: LINE_PARTS };
+  if (section === 'steps') return { noun: 'step', items: draft.steps, parts: STEP_PARTS };
+  if (section === 'extra_yields')
+    return { noun: 'other yield', items: draft.extraYields ?? [], parts: EXTRA_YIELD_PARTS };
+  return undefined;
+}
 
 const below = (level: string | undefined): Level | null =>
   level === 'low' ? 'low' : level === 'medium' ? 'medium' : null;
@@ -156,11 +207,20 @@ function mark(marks: Record<string, Level>, path: string, level: Level | null) {
   if (level !== null && marks[path] !== 'low') marks[path] = level;
 }
 
-const text = (value: string | null | undefined) => value ?? '';
-const number = (value: number | null | undefined) =>
-  value === null || value === undefined ? '' : String(value);
-const minutes = (seconds: number | null | undefined) =>
-  seconds === null || seconds === undefined ? '' : String(seconds / 60);
+/** Mark each part of a list's item the import was unsure of, but for those the cook has checked. */
+function markParts<Name extends string>(
+  marks: Record<string, Level>,
+  path: string,
+  parts: Parts<Name>,
+  confidence: Partial<Record<Name, string>> | undefined,
+  checked: ReadonlySet<string>,
+) {
+  for (const name of partNames(parts)) {
+    const part = parts[name];
+    if (!part.unmarked && !checked.has(name))
+      mark(marks, `${path}.${part.field}`, below(confidence?.[name]));
+  }
+}
 
 /**
  * The form's draft for an import's draft, and what the review shows beside it. `ingredientNames`
@@ -189,7 +249,7 @@ export function reviewFromImport(
 
   // A part the cook checked in an earlier visit (#220) is theirs: it carries no mark.
   const topChecked = new Set<string>(imported.checked ?? []);
-  for (const path of RECIPE_PATHS) {
+  for (const path of partNames(RECIPE_PARTS)) {
     if (!topChecked.has(path)) mark(review.marks, path, below(imported.confidence?.[path]));
   }
   review.regionClues = imported.region ? [...(imported.region_clues ?? [])] : [];
@@ -199,9 +259,13 @@ export function reviewFromImport(
     const key = newKey();
     review.extraYieldSources[key] = extra;
     const extraChecked = new Set<string>(extra.checked ?? []);
-    for (const [part, level] of Object.entries(extra.confidence ?? {})) {
-      if (!extraChecked.has(part)) mark(review.marks, `extra_yields.${key}.${part}`, below(level));
-    }
+    markParts(
+      review.marks,
+      `extra_yields.${key}`,
+      EXTRA_YIELD_PARTS,
+      extra.confidence,
+      extraChecked,
+    );
     return {
       key,
       quantity: number(extra.quantity),
@@ -219,12 +283,7 @@ export function reviewFromImport(
     const key = stepKeys[index] ?? newKey();
     review.stepSources[key] = step;
     const stepChecked = new Set<string>(step.checked ?? []);
-    for (const [part, level] of Object.entries(step.confidence ?? {})) {
-      const field = STEP_PATHS[part];
-      if (field && !stepChecked.has(part)) {
-        mark(review.marks, `steps.${key}.${field}`, below(level));
-      }
-    }
+    markParts(review.marks, `steps.${key}`, STEP_PARTS, step.confidence, stepChecked);
     const suggestions = (step.suggested_inputs ?? []).flatMap((suggested): StepSuggestion[] => {
       // By index into the draft's lines and steps: one the draft does not have names nothing, and
       // a step names only an earlier one.
@@ -273,23 +332,10 @@ export function reviewFromImport(
   return {
     draft: {
       ...emptyDraft(),
-      title: text(imported.title),
-      description: text(imported.description),
-      yieldQuantity: number(imported.yield_quantity),
-      yieldUnit: text(imported.yield_unit),
-      yieldLabel: text(imported.yield_label),
+      ...typedFields(imported),
       extraYields,
       // Other names the cook added before saving progress (#268); a draft from before them has none.
       aliases: (imported.aliases ?? []).map((name) => emptyAlias(name)),
-      workTime: minutes(imported.work_time_s),
-      totalTime: minutes(imported.total_time_s),
-      complexity: number(imported.complexity),
-      tinSize: text(imported.tin_size),
-      servingsLow: number(imported.servings_low),
-      servingsHigh: number(imported.servings_high),
-      measuredWeight: number(imported.measured_weight_g),
-      source: text(imported.source),
-      notes: text(imported.notes),
       region: imported.region ?? null,
       regionInferred: imported.region_inferred ?? false,
       lines,
@@ -338,10 +384,7 @@ function importLine(
     // A checked mark never outlives what it confirmed: with nothing picked (since deleted), it is low.
     if (item === null || !itemChecked) mark(review.marks, `${path}.item`, 'low');
   } else {
-    for (const [part, level] of Object.entries(line.confidence ?? {})) {
-      const field = LINE_PATHS[part];
-      if (field && !checked.has(part)) mark(review.marks, `${path}.${field}`, below(level));
-    }
+    markParts(review.marks, path, LINE_PARTS, line.confidence, checked);
     // A line with nothing picked, whatever the import said or the cook once checked: a match or a
     // pick since deleted, or none.
     if (item === null) mark(review.marks, `${path}.item`, 'low');
@@ -457,59 +500,22 @@ export function tied(candidates: readonly Candidate[]): boolean {
   return candidates.length > 1 && candidates.every((candidate) => candidate.score === 1);
 }
 
-const TOP_FIELDS: Record<string, (draft: RecipeDraft) => unknown> = {
-  title: (d) => d.title,
-  description: (d) => d.description,
-  yield_quantity: (d) => d.yieldQuantity,
-  yield_unit: (d) => d.yieldUnit,
-  yield_label: (d) => d.yieldLabel,
-  servings_low: (d) => d.servingsLow,
-  servings_high: (d) => d.servingsHigh,
-  work_time_s: (d) => d.workTime,
-  total_time_s: (d) => d.totalTime,
-  complexity: (d) => d.complexity,
-  tin_size: (d) => d.tinSize,
-  source: (d) => d.source,
-  notes: (d) => d.notes,
-};
-const LINE_FIELDS: Record<string, (line: LineDraft) => unknown> = {
-  quantity_text: (l) => l.quantityText,
-  unit: (l) => l.unit,
-  item: (l) => l.item?.id ?? null,
-  item_size: (l) => l.itemSize,
-  prep_note: (l) => l.prepNote,
-};
-const STEP_FIELDS: Record<string, (step: StepDraft) => unknown> = {
-  text: (s) => s.text,
-  duration_s: (s) => s.duration,
-  temperature: (s) => [s.temperature, s.temperatureUnit],
-};
-
 /**
  * The value a mark's path names in a draft, as JSON to compare; undefined once its line or step is
  * gone. A whole line ("lines.<key>") is all of its fields.
  */
 export function valueAt(draft: RecipeDraft, path: string): string | undefined {
   const [section, key, field] = path.split('.');
-  if (section === 'extra_yields') {
-    const extra = draft.extraYields?.find((e) => e.key === key);
-    if (extra === undefined) return undefined;
-    if (field === undefined) return JSON.stringify(extra);
-    return Object.hasOwn(EXTRA_YIELD_PARTS, field)
-      ? JSON.stringify(extra[field as keyof typeof EXTRA_YIELD_PARTS])
-      : undefined;
+  const list = listAt(draft, section);
+  if (list === undefined) {
+    const part = partFor(RECIPE_PARTS, path);
+    return part && JSON.stringify(part.read(draft as never));
   }
-  if (section === 'lines' || section === 'steps') {
-    const items: { key: string }[] = draft[section];
-    const item = items.find((i) => i.key === key);
-    if (item === undefined) return undefined;
-    if (field === undefined) return JSON.stringify({ ...item, known: undefined });
-    const read = (section === 'lines' ? LINE_FIELDS : STEP_FIELDS)[field] as
-      ((value: unknown) => unknown) | undefined;
-    return read === undefined ? undefined : JSON.stringify(read(item));
-  }
-  const read = TOP_FIELDS[path];
-  return read === undefined ? undefined : JSON.stringify(read(draft));
+  const item = list.items.find((i) => i.key === key);
+  if (item === undefined) return undefined;
+  if (field === undefined) return JSON.stringify({ ...item, known: undefined });
+  const part = partFor(list.parts, field);
+  return part && JSON.stringify(part.read(item as never));
 }
 
 /**
@@ -578,126 +584,37 @@ export function externalLink(
   }
 }
 
-const FIELD_NAMES: Record<string, string> = {
-  title: 'title',
-  description: 'description',
-  yield_quantity: 'yield',
-  yield_unit: 'yield unit',
-  yield_label: 'yield label',
-  servings_low: 'servings',
-  servings_high: 'servings, high end',
-  work_time_s: 'work time',
-  total_time_s: 'total time',
-  complexity: 'complexity',
-  tin_size: 'tin size',
-  source: 'source',
-  notes: 'notes',
-  quantity_text: 'amount',
-  unit: 'unit',
-  item: 'ingredient',
-  item_size: 'size',
-  prep_note: 'prep note',
-  text: 'text',
-  duration_s: 'time',
-  temperature: 'temperature',
-};
-
 /** What a mark is on, in words, to name it on a control: "work time", "the unit of line 2", "line 5". */
 export function markLabel(path: string, draft: RecipeDraft): string {
   const [section, key, field] = path.split('.');
-  if (section === 'extra_yields') {
-    const item = `other yield ${(draft.extraYields ?? []).findIndex((e) => e.key === key) + 1}`;
-    return field === undefined ? item : `the ${EXTRA_YIELD_NAMES[field] ?? field} of ${item}`;
-  }
-  if (section === 'lines' || section === 'steps') {
-    const items: { key: string }[] = draft[section];
-    const item = `${section === 'lines' ? 'line' : 'step'} ${items.findIndex((i) => i.key === key) + 1}`;
-    return field === undefined ? item : `the ${FIELD_NAMES[field] ?? field} of ${item}`;
-  }
-  return FIELD_NAMES[path] ?? path;
-}
-
-/** Each form field a mark can be on, and the draft parts it stands for (#220). */
-const TOP_PARTS: Record<string, DraftCheckedItem[]> = Object.fromEntries(
-  RECIPE_PATHS.map((path) => [path, [path]]),
-);
-const LINE_PARTS: Record<string, DraftLineCheckedItem[]> = {
-  quantity_text: ['quantity'],
-  unit: ['unit'],
-  item_size: ['item_size'],
-  item: ['name', 'ingredient'],
-  prep_note: ['prep_note'],
-  optional: ['optional'],
-};
-const STEP_PARTS: Record<string, DraftStepCheckedItem[]> = {
-  text: ['text'],
-  duration_s: ['duration_s'],
-  temperature: ['temperature', 'temperature_unit'],
-};
-/** An extra yield's form fields, each its own draft part (#259). */
-const EXTRA_YIELD_PARTS: Record<
-  'quantity' | 'unit' | 'note' | 'tin',
-  DraftExtraYieldCheckedItem[]
-> = {
-  quantity: ['quantity'],
-  unit: ['unit'],
-  note: ['note'],
-  tin: ['tin'],
-};
-const EXTRA_YIELD_NAMES: Record<string, string> = {
-  quantity: 'amount',
-  unit: 'unit',
-  note: 'note',
-  tin: 'tin',
-};
-const ALL_EXTRA_YIELD_PARTS = Object.values(EXTRA_YIELD_PARTS).flat();
-const ALL_LINE_PARTS = Object.values(LINE_PARTS).flat();
-const ALL_STEP_PARTS = Object.values(STEP_PARTS).flat();
-
-/** A form field's value to compare: `valueAt`'s, and a line's "optional", which no mark is on. */
-function fieldValue(draft: RecipeDraft, path: string): string | undefined {
-  const [section, key, field] = path.split('.');
-  if (section === 'lines' && field === 'optional') {
-    const line = draft.lines.find((l) => l.key === key);
-    return line === undefined ? undefined : JSON.stringify(line.optional);
-  }
-  return valueAt(draft, path);
+  const list = listAt(draft, section);
+  if (list === undefined) return partFor(RECIPE_PARTS, path)?.name ?? path;
+  const item = `${list.noun} ${list.items.findIndex((i) => i.key === key) + 1}`;
+  return field === undefined ? item : `the ${partFor(list.parts, field)?.name ?? field} of ${item}`;
 }
 
 /**
  * The parts the cook has confirmed: those checked in an earlier visit, those marked checked now, and
  * those changed since the import's draft was loaded. Each is the cook's word; none raises the
- * import's confidence, which the saved draft keeps as the import read it. In the schema's order.
+ * import's confidence, which the saved draft keeps as the import read it. In the table's order.
  */
-function checkedParts<T extends string>(
-  previous: readonly T[] | undefined,
-  fields: Record<string, T[]>,
+function checkedParts<Name extends string>(
+  previous: readonly string[] | undefined,
+  parts: Parts<Name>,
   prefix: string,
   initial: RecipeDraft,
   current: RecipeDraft,
   checked: ReadonlySet<string>,
-): T[] {
-  const parts = new Set<T>(previous ?? []);
-  for (const [field, named] of Object.entries(fields)) {
-    const path = `${prefix}${field}`;
-    if (checked.has(path) || fieldValue(current, path) !== fieldValue(initial, path)) {
-      for (const part of named) parts.add(part);
-    }
-  }
-  return Object.values(fields)
-    .flat()
-    .filter((part) => parts.has(part));
+): Name[] {
+  return partNames(parts).filter((name) => {
+    const path = `${prefix}${parts[name].field}`;
+    return (
+      previous?.includes(name) ||
+      checked.has(path) ||
+      valueAt(current, path) !== valueAt(initial, path)
+    );
+  });
 }
-
-const NUMBER_NAMES: Record<string, string> = {
-  yield_quantity: 'the yield',
-  work_time_s: 'the work time',
-  total_time_s: 'the total time',
-  complexity: 'the complexity',
-  servings_low: 'the servings',
-  servings_high: 'the servings, high end',
-  measured_weight_g: 'the measured weight',
-};
 
 type Fits = (value: number | null | undefined) => boolean;
 const whole: Fits = (value) =>
@@ -720,17 +637,11 @@ export function progressDraft(
 ): { draft: Draft } | { problem: string } {
   const body = toRequest(current);
   const unreadable: string[] = [];
-  const numbers: [string, number | null | undefined, Fits][] = [
-    ['yield_quantity', body.yield_quantity, nonNegative],
-    ['work_time_s', body.work_time_s, whole],
-    ['total_time_s', body.total_time_s, whole],
-    ['complexity', body.complexity, whole],
-    ['servings_low', body.servings_low, whole],
-    ['servings_high', body.servings_high, whole],
-    ['measured_weight_g', body.measured_weight_g, nonNegative],
-  ];
-  for (const [field, value, fits] of numbers) {
-    if (!fits(value)) unreadable.push(NUMBER_NAMES[field] ?? field);
+  for (const path of RECIPE_PATHS) {
+    const { kind, name } = RECIPE_FIELDS[path];
+    const value = body[path];
+    if (typeof value !== 'number') continue;
+    if (!(kind === 'number' ? nonNegative : whole)(value)) unreadable.push(`the ${name}`);
   }
   body.steps.forEach((step, index) => {
     if (!whole(step.duration_s)) unreadable.push(`the time of step ${index + 1}`);
@@ -751,19 +662,9 @@ export function progressDraft(
   const lineIndex = new Map(current.lines.map((line, index) => [line.key, index]));
   const stepIndex = new Map(current.steps.map((step, index) => [step.key, index]));
   const draft: Draft = {
-    title: body.title === '' ? null : body.title,
-    description: body.description ?? null,
-    yield_quantity: body.yield_quantity ?? null,
-    yield_unit: body.yield_unit ?? null,
-    yield_label: body.yield_label ?? null,
-    servings_low: body.servings_low ?? null,
-    servings_high: body.servings_high ?? null,
-    work_time_s: body.work_time_s ?? null,
-    total_time_s: body.total_time_s ?? null,
-    complexity: body.complexity ?? null,
-    tin_size: body.tin_size ?? null,
-    source: body.source ?? null,
-    notes: body.notes ?? null,
+    ...(Object.fromEntries(
+      RECIPE_PATHS.map((path) => [path, body[path] === '' ? null : (body[path] ?? null)]),
+    ) as Pick<Draft, RecipePath>),
     region: current.region,
     region_inferred: current.regionInferred,
     region_clues: imported?.region_clues ?? [],
@@ -774,9 +675,8 @@ export function progressDraft(
     alias_suggestions: imported?.alias_suggestions ?? [],
     // What a model translated it from (#294): kept for the review's note, never saved with the recipe.
     source_language: imported?.source_language ?? null,
-    measured_weight_g: body.measured_weight_g ?? null,
     confidence: imported?.confidence ?? {},
-    checked: checkedParts(imported?.checked, TOP_PARTS, '', initial, current, checked),
+    checked: checkedParts(imported?.checked, RECIPE_PARTS, '', initial, current, checked),
     tags: body.tags.map((tag) => ({ name: tag.name, kind: tag.kind })),
     aliases: body.aliases ?? [],
     // As the cook left them; an amount not yet a number (a range to set) is kept empty, never guessed.
@@ -792,7 +692,7 @@ export function progressDraft(
         // One the cook added is theirs throughout.
         checked:
           source === undefined
-            ? ALL_EXTRA_YIELD_PARTS
+            ? partNames(EXTRA_YIELD_PARTS)
             : checkedParts(
                 source.checked,
                 EXTRA_YIELD_PARTS,
@@ -822,7 +722,7 @@ export function progressDraft(
         // A line the cook added is theirs throughout.
         checked:
           source === undefined
-            ? ALL_LINE_PARTS
+            ? partNames(LINE_PARTS)
             : checkedParts(
                 source.checked,
                 LINE_PARTS,
@@ -860,7 +760,7 @@ export function progressDraft(
         })),
         checked:
           source === undefined
-            ? ALL_STEP_PARTS
+            ? partNames(STEP_PARTS)
             : checkedParts(
                 source.checked,
                 STEP_PARTS,

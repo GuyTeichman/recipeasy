@@ -4,6 +4,7 @@
  * the right inputs. Nothing here fetches; the import review screen builds drafts the same way.
  */
 import type {
+  Draft,
   ItemSize,
   RecipeOut,
   RecipeOutRegion,
@@ -12,6 +13,7 @@ import type {
   UnitOut,
   ValidationError,
 } from '../api/generated/recipeasy.schemas';
+import { RECIPE_FIELDS, RECIPE_PATHS, type RecipePath, type RecipeProp } from './fields';
 import { recipeNameKey, type TakenNames } from './names';
 import { findUnit } from './units';
 
@@ -99,13 +101,11 @@ export interface TagDraft {
   kind: TagInKind;
 }
 
-/** The whole recipe being edited. Numbers are kept as typed and checked on submit. */
-export interface RecipeDraft {
-  title: string;
-  description: string;
-  yieldQuantity: string;
-  yieldUnit: string;
-  yieldLabel: string;
+/**
+ * The whole recipe being edited: its one-input fields as typed (`RECIPE_FIELDS`), numbers checked on
+ * submit, and the rest below.
+ */
+export interface RecipeDraft extends Record<RecipeProp, string> {
   /**
    * The same batch in other terms, in order. Undefined in a draft kept on the device from before extra
    * yields (#257): such a draft knows nothing of them, so saving it leaves the stored ones alone.
@@ -116,18 +116,6 @@ export interface RecipeDraft {
    * before aliases: saving it leaves the stored ones alone.
    */
   aliases?: AliasDraft[];
-  /** Minutes, as typed. */
-  workTime: string;
-  totalTime: string;
-  complexity: string;
-  tinSize: string;
-  /** How many it serves: the low end alone is one number, with the high end a range. */
-  servingsLow: string;
-  servingsHigh: string;
-  /** What the whole recipe weighs, in grams. */
-  measuredWeight: string;
-  source: string;
-  notes: string;
   /**
    * Where the recipe's text comes from (what its egg sizes mean), and whether the app inferred it.
    * A stored region is sent back as stored, inferred or not, so an edit never drops it; one not set
@@ -227,22 +215,9 @@ export function emptyTag(): TagDraft {
 /** A blank recipe, for /recipes/new. */
 export function emptyDraft(): RecipeDraft {
   return {
-    title: '',
-    description: '',
-    yieldQuantity: '',
-    yieldUnit: '',
-    yieldLabel: '',
+    ...typedFields({}),
     extraYields: [],
     aliases: [],
-    workTime: '',
-    totalTime: '',
-    complexity: '',
-    tinSize: '',
-    servingsLow: '',
-    servingsHigh: '',
-    measuredWeight: '',
-    source: '',
-    notes: '',
     region: null,
     regionInferred: false,
     lines: [],
@@ -251,9 +226,28 @@ export function emptyDraft(): RecipeDraft {
   };
 }
 
-const text = (value: string | null | undefined) => value ?? '';
-const minutes = (seconds: number | null) => (seconds === null ? '' : String(seconds / 60));
-const number = (value: number | null) => (value === null ? '' : String(value));
+/** Stored values as the form's text: a missing one is blank. */
+export const text = (value: string | null | undefined) => value ?? '';
+export const minutes = (seconds: number | null | undefined) =>
+  seconds === null || seconds === undefined ? '' : String(seconds / 60);
+export const number = (value: number | null | undefined) =>
+  value === null || value === undefined ? '' : String(value);
+
+/** The one-input fields of a stored recipe or an import's draft, as the form's text. */
+export function typedFields(
+  values: Pick<RecipeOut, RecipePath> | Pick<Draft, RecipePath>,
+): Record<RecipeProp, string> {
+  return Object.fromEntries(
+    RECIPE_PATHS.map((path) => {
+      const { prop, kind } = RECIPE_FIELDS[path];
+      const value = values[path];
+      return [
+        prop,
+        typeof value === 'number' && kind === 'minutes' ? minutes(value) : String(value ?? ''),
+      ];
+    }),
+  ) as Record<RecipeProp, string>;
+}
 
 /**
  * The draft for a stored recipe. A line's stored id is its form key. `recipeTitles` names the
@@ -264,11 +258,7 @@ export function draftFromRecipe(
   recipeTitles: ReadonlyMap<string, string> = new Map(),
 ): RecipeDraft {
   return {
-    title: recipe.title,
-    description: text(recipe.description),
-    yieldQuantity: number(recipe.yield_quantity),
-    yieldUnit: text(recipe.yield_unit),
-    yieldLabel: text(recipe.yield_label),
+    ...typedFields(recipe),
     extraYields: recipe.extra_yields.map((extra) => ({
       key: newKey(),
       quantity: String(extra.quantity),
@@ -277,15 +267,6 @@ export function draftFromRecipe(
       tin: text(extra.tin),
     })),
     aliases: recipe.aliases.map((name) => ({ key: newKey(), name })),
-    workTime: minutes(recipe.work_time_s),
-    totalTime: minutes(recipe.total_time_s),
-    complexity: number(recipe.complexity),
-    tinSize: text(recipe.tin_size),
-    servingsLow: number(recipe.servings_low),
-    servingsHigh: number(recipe.servings_high),
-    measuredWeight: number(recipe.measured_weight_g),
-    source: text(recipe.source),
-    notes: text(recipe.notes),
     region: recipe.region,
     regionInferred: recipe.region_inferred,
     lines: recipe.lines.map((line) => {
@@ -439,7 +420,7 @@ function separatorErrors(fields: Record<string, string>): FieldErrors {
   );
 }
 
-// The backend's bound (api/recipes.py MAX_SERVINGS); checking here too keeps a typo off the network.
+// The backend's bound (api/recipe_fields.py MAX_SERVINGS); checking here too keeps a typo off the network.
 const MAX_SERVINGS = 10_000;
 
 /**
@@ -587,13 +568,12 @@ export function validateDraft(draft: RecipeDraft, taken?: TakenNames): FieldErro
   return {
     ...errors,
     ...separatorErrors({
-      yield_quantity: draft.yieldQuantity,
-      work_time_s: draft.workTime,
-      total_time_s: draft.totalTime,
-      complexity: draft.complexity,
-      servings_low: draft.servingsLow,
-      servings_high: draft.servingsHigh,
-      measured_weight_g: draft.measuredWeight,
+      ...Object.fromEntries(
+        RECIPE_PATHS.filter((path) => RECIPE_FIELDS[path].kind !== 'text').map((path) => [
+          path,
+          draft[RECIPE_FIELDS[path].prop],
+        ]),
+      ),
       ...Object.fromEntries(
         (draft.extraYields ?? []).map((extra) => [
           `extra_yields.${extra.key}.quantity`,
@@ -635,6 +615,16 @@ export function chooseRegion(
     : { ...draft, region: choice, regionInferred: false };
 }
 
+/** The one-input fields as a request sends them; a blank one is null, but for the title. */
+function sentFields(draft: RecipeDraft): Pick<RecipeReplace, RecipePath> {
+  const read = { text: orNull, number: parseNumber, whole: parseNumber, minutes: toSeconds };
+  const sent = RECIPE_PATHS.map((path) => {
+    const { prop, kind } = RECIPE_FIELDS[path];
+    return [path, read[kind](draft[prop])];
+  });
+  return { ...Object.fromEntries(sent), title: draft.title.trim() };
+}
+
 /**
  * The request body for a draft that passed `validateDraft`: a full PUT body, which is also a valid
  * POST body for a draft with no stored ids. Lines and steps keep their stored id (wherever they were
@@ -645,13 +635,8 @@ export function chooseRegion(
 export function toRequest(draft: RecipeDraft): RecipeReplace {
   const lineIndex = new Map(draft.lines.map((line, index) => [line.key, index]));
   const stepIndex = new Map(draft.steps.map((step, index) => [step.key, index]));
-  const yieldQuantity = parseNumber(draft.yieldQuantity);
   return {
-    title: draft.title.trim(),
-    description: orNull(draft.description),
-    yield_quantity: yieldQuantity,
-    yield_unit: orNull(draft.yieldUnit),
-    yield_label: orNull(draft.yieldLabel),
+    ...sentFields(draft),
     // Left out by a draft from before extra yields, so the server keeps the stored ones.
     ...(draft.extraYields !== undefined && {
       extra_yields: draft.extraYields.map((extra) => ({
@@ -665,15 +650,6 @@ export function toRequest(draft: RecipeDraft): RecipeReplace {
     ...(draft.aliases !== undefined && {
       aliases: draft.aliases.map((alias) => alias.name.trim()),
     }),
-    work_time_s: toSeconds(draft.workTime),
-    total_time_s: toSeconds(draft.totalTime),
-    complexity: parseNumber(draft.complexity),
-    tin_size: orNull(draft.tinSize),
-    servings_low: parseNumber(draft.servingsLow),
-    servings_high: parseNumber(draft.servingsHigh),
-    measured_weight_g: parseNumber(draft.measuredWeight),
-    source: orNull(draft.source),
-    notes: orNull(draft.notes),
     // A region with no value is the app's to work out from this text; any other is kept as it is.
     region: draft.region,
     region_inferred: draft.region === null || draft.regionInferred,
