@@ -117,6 +117,8 @@ class BaseLineOut(BaseModel):
     id: Id
     text: str = Field(description='Its amount and what it measures, as the base has them')
     group_label: str | None
+    ingredient_id: Id | None
+    sub_recipe_id: Id | None
 
 
 class BaseStepOut(BaseModel):
@@ -294,7 +296,13 @@ def propose_import_variant(conn: Connection, job_id: str, body: VariantProposalI
         ),
         draft_updated_at=result.draft_updated_at,
         base_lines=[
-            BaseLineOut(id=line.id, text=_line_text(line, result.sub_recipe_titles), group_label=line.group_label)
+            BaseLineOut(
+                id=line.id,
+                text=_line_text(line, result.sub_recipe_titles),
+                group_label=line.group_label,
+                ingredient_id=line.ingredient_id,
+                sub_recipe_id=line.sub_recipe_id,
+            )
             for line in result.base_recipe.lines
         ],
         base_steps=[BaseStepOut(id=step.id, text=step.text) for step in result.base_recipe.steps],

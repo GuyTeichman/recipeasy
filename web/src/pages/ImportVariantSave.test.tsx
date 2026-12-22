@@ -8,7 +8,8 @@ import type {
   ImportSummaryOut,
   VariantProposalOut,
 } from '../api/generated/recipeasy.schemas';
-import { CHOICES_KEY } from '../import-review/choices';
+import { CHOICES_KEY, updateChoices } from '../import-review/choices';
+import { storedPairs } from '../import-review/variantProposal';
 import { fakeApi, type Routes } from '../test/fakeApi';
 import { renderApp } from '../test/render';
 import { UNITS } from '../test/units';
@@ -100,9 +101,27 @@ const STAND_IN = {
   problems: [],
 };
 const BASE_LINES = [
-  { id: 'b-flour', text: '200 g Plain flour', group_label: null },
-  { id: 'b-butter', text: '100 g Butter', group_label: null },
-  { id: 'b-sugar', text: '150 g Caster sugar', group_label: null },
+  {
+    id: 'b-flour',
+    text: '200 g Plain flour',
+    group_label: null,
+    ingredient_id: 'i-flour',
+    sub_recipe_id: null,
+  },
+  {
+    id: 'b-butter',
+    text: '100 g Butter',
+    group_label: null,
+    ingredient_id: 'i-butter',
+    sub_recipe_id: null,
+  },
+  {
+    id: 'b-sugar',
+    text: '150 g Caster sugar',
+    group_label: null,
+    ingredient_id: 'i-sugar',
+    sub_recipe_id: null,
+  },
 ];
 const BASE_STEPS = [
   { id: 'b-cream', text: 'Cream the butter and sugar.' },
@@ -883,6 +902,7 @@ describe('the order to review a base and its variations in (#323)', () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     renderApp('/imports/j-lemon', client);
     await screen.findByRole('link', { name: 'Invented sponge' });
+    expect(screen.getByRole('heading', { name: 'Review the import' })).toHaveFocus();
     answer = [status, { detail: 'no' }];
     await act(() => client.refetchQueries({ queryKey: getGetImportQueryKey('j-base') }));
     await waitFor(() =>
@@ -915,6 +935,80 @@ describe('the order to review a base and its variations in (#323)', () => {
     expect(
       await screen.findByRole('link', { name: 'Next: save it with its base' }),
     ).toBeInTheDocument();
+  });
+
+  /** The lemon paired with the butter, as chosen on an earlier visit. */
+  const lemonIsButter = () =>
+    storedPairs(
+      { lines: new Map([[0, 'b-butter']]), steps: new Map() },
+      lemonDraft(),
+      lemonProposal(),
+    );
+  const sure = () =>
+    lemonProposal({
+      lines: lemonProposal().lines.map((row) => ({ ...row, certain: true })),
+      problems: [],
+      not_expressed: [],
+    });
+
+  it('holds the save when a variation’s draft cannot be loaded, its kept pairings unread', async () => {
+    updateChoices('j-lemon', { pairs: lemonIsButter() });
+    fakeApi(
+      routes({
+        'GET /api/imports/j-lemon': () => [500, { detail: 'no' }],
+        'POST /api/imports/j-lemon/variant-proposal': () => [200, sure()],
+      }),
+    );
+    renderApp('/imports/j-base');
+    expect(
+      await screen.findByText('Its draft could not be loaded: untick it, or reload to try again.'),
+    ).toBeInTheDocument();
+    await screen.findByText('Ready. Changes 2 ingredients.');
+    expect(screen.getByRole('button', { name: 'Save base + all variations' })).toBeDisabled();
+  });
+
+  it.each(['base', 'variation'])(
+    'says once, on the %s’s page, that a pairing no longer applies',
+    async (page) => {
+      updateChoices('j-lemon', { pairs: lemonIsButter() });
+      // The butter is gone from the base.
+      const without = () => {
+        const proposal = sure();
+        return {
+          ...proposal,
+          base_lines: proposal.base_lines.filter(({ id }) => id !== 'b-butter'),
+        };
+      };
+      fakeApi(routes({ 'POST /api/imports/j-lemon/variant-proposal': () => [200, without()] }));
+      renderApp(page === 'base' ? '/imports/j-base' : '/imports/j-lemon');
+      const gone = /A pairing you chose no longer applies/;
+      expect((await screen.findAllByText(gone)).length).toBeGreaterThan(0);
+      const save = await screen.findByRole('button', {
+        name: page === 'base' ? 'Save base + all variations' : 'Save base and this variant',
+      });
+      if (page === 'base') await screen.findByText('Ready. Changes 2 ingredients.');
+      expect(save).toBeDisabled();
+      const tick = screen.getByLabelText(/^I have checked these/);
+      expect(tick).not.toBeChecked();
+      fireEvent.click(tick);
+      expect(screen.queryByText(gone)).toBeNull();
+      await waitFor(() => expect(save).toBeEnabled());
+      expect(JSON.parse(sessionStorage.getItem(CHOICES_KEY)!)['j-lemon'].pairs).toEqual([]);
+    },
+  );
+
+  it('shows a name of the cook’s own beside the variation it is for', async () => {
+    updateChoices('j-lemon', { name: ' Zesty ' });
+    updateChoices('j-cocoa', { name: 'Invented cocoa sponge' });
+    fakeApi(routes());
+    renderApp('/imports/j-base');
+    const lemon = await screen.findByRole('checkbox', { name: 'Invented lemon sponge' });
+    const said = await within(lemon.closest('li')!).findByText('To be saved as “Zesty”.');
+    expect(said.closest('details')).toBeNull();
+    await screen.findByText('Ready. Changes 2 ingredients.');
+    expect(screen.getAllByText(/^To be saved as/)).toHaveLength(1);
+    fireEvent.click(lemon);
+    expect(screen.queryByText(/^To be saved as/)).toBeNull();
   });
 
   it('changes nothing for an import without variations', async () => {

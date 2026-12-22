@@ -226,6 +226,8 @@ export interface BaseLineOut {
   /** Its amount and what it measures, as the base has them */
   text: string;
   group_label: string | null;
+  ingredient_id: string | null;
+  sub_recipe_id: string | null;
 }
 
 /**

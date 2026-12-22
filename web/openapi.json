@@ -6723,13 +6723,39 @@
               }
             ],
             "title": "Group Label"
+          },
+          "ingredient_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "A lowercase uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ingredient Id"
+          },
+          "sub_recipe_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "A lowercase uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sub Recipe Id"
           }
         },
         "type": "object",
         "required": [
           "id",
           "text",
-          "group_label"
+          "group_label",
+          "ingredient_id",
+          "sub_recipe_id"
         ],
         "title": "BaseLineOut",
         "description": "A line of the base, as a proposal shows it."
