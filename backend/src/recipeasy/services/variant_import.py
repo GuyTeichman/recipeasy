@@ -92,17 +92,16 @@ def propose_variant(
     """Propose the patch turning a base into an import's draft; nothing is written.
 
     With neither base given, the draft's `variant_of_import` is the base: its recipe if saved, else its draft as a
-    stand-in. `draft_holds` defaults to the changes only for a draft a model read as a variant (it transcribes only
-    what the variant changes), else the whole recipe. `line_pairs` and `step_pairs` are the cook's own pairings,
-    made before the rest (`variant_proposal.propose`). NotFoundError, ConflictError (saved, or no draft) or
-    InvalidFieldError (no base to compare with, or a pairing that names a line or step there is not) as the API maps
-    them.
+    stand-in. `draft_holds` defaults to what the draft was read as (`_holds_whole`). `line_pairs` and
+    `step_pairs` are the cook's own pairings, made before the rest (`variant_proposal.propose`).
+    NotFoundError, ConflictError (saved, or no draft) or InvalidFieldError (no base to compare with, or a
+    pairing that names a line or step there is not) as the API maps them.
     """
     with db.read_snapshot(conn):
         job = _job_in_review(conn, job_id)
         draft = _draft(job, 'import')
         base, base_ref = _base(conn, job, draft, base_recipe_id, base_import_id)
-        holds = draft_holds or ('changes_only' if draft.get('variant_of_import') else 'whole_recipe')
+        holds = draft_holds or ('whole_recipe' if _holds_whole(draft) else 'changes_only')
         proposal = _propose(
             conn, base, draft, whole=holds == 'whole_recipe', line_pairs=line_pairs, step_pairs=step_pairs
         )
@@ -316,7 +315,8 @@ def _draft(job: ImportJob, what: str) -> dict[str, Any]:
 
 
 def _holds_whole(draft: dict[str, Any]) -> bool:
-    return not draft.get('variant_of_import')
+    """Whether a draft lists the whole recipe: any but one a model read as a variant given only as its changes."""
+    return not draft.get('variant_of_import') or bool(draft.get('variant_complete'))
 
 
 def _base(

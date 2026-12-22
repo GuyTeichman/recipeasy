@@ -7404,6 +7404,12 @@
             ],
             "title": "Source Language",
             "description": "The language a model translated this draft from into English (#294), such as \"Hebrew\", for the review's note only: never saved with the recipe. Null when it was not translated"
+          },
+          "variant_complete": {
+            "type": "boolean",
+            "title": "Variant Complete",
+            "description": "For a variant found beside its base: whether the source writes it out in full (#320), so what it leaves out is not in it. False, as in a draft stored before it: it holds only its changes",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -16756,7 +16762,7 @@
               }
             ],
             "title": "Draft Holds",
-            "description": "'whole_recipe': what the draft lacks is removed; 'changes_only': it is kept. Default: 'changes_only' for a draft a model read as a variant (`variant_of_import`), which holds only the changes"
+            "description": "'whole_recipe': what the draft lacks is removed; 'changes_only': it is kept. Default: 'changes_only' for a draft a model read as a variant (`variant_of_import`) and not as a complete one (`variant_complete`)"
           },
           "line_pairs": {
             "items": {

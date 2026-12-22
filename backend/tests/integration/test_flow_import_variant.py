@@ -7,11 +7,12 @@ against its base, still in review, and both are saved in one step. Nothing is se
 """
 
 import pytest
-from flows import FLOUR, get, post, put, search, texts
+from flows import EGG, FLOUR, get, post, put, search, texts
 from model_fakes import CARD, FakeExtractor, ok, recipes
 
 BUTTER = '0a74503f-86fa-47f7-8a36-a621bb45d106'  # Butter, seeded
 SUGAR = '62172916-e38a-4e56-a9a8-ed8184544131'  # Granulated sugar, seeded
+OIL = '8fd7c384-8f5c-4aef-939c-f0816e0c8739'  # Sunflower oil, seeded
 COCOA = '3658df1c-294a-4954-a574-a00dcc23c717'  # Cocoa powder, seeded
 PDF = b'%PDF-1.7\n% an invented card holding a sponge and its chocolate variant\n'
 
@@ -173,3 +174,60 @@ def test_reading_the_card_again_drafts_no_second_copy_of_a_variant_already_saved
     post(client, f'/api/imports/{base_job["id"]}/extract?replace=true', None, status=200)
 
     assert [item['id'] for item in get(client, '/api/imports')] == [base_job['id']]
+
+
+LOAF = SPONGE | {
+    'title': 'Invented loaf',
+    'ingredient_groups': [{'label': None, 'lines': ['200 g flour', '100 g butter', '150 g sugar', '3 eggs']}],
+    'steps': ['Cream the butter and sugar until pale.', 'Beat in the eggs.', 'Fold in the flour and bake.'],
+}
+VEGAN_LOAF = LOAF | {
+    'kind': 'variant',
+    'variant_of': 0,
+    'complete': True,
+    'title': 'Invented vegan loaf',
+    'ingredient_groups': [{'label': None, 'lines': ['200 g flour', '90 g sunflower oil', '150 g sugar']}],
+    'steps': ['Whisk the oil and sugar until smooth.', 'Fold in the flour and bake.'],
+}
+
+
+def test_a_version_written_out_in_full_saves_as_a_variant_without_what_it_leaves_out(client, extractor):
+    extractor.replies = [ok(recipes(LOAF, VEGAN_LOAF))]
+    base_job = client.post('/api/imports/file', files={'file': ('card.pdf', PDF, 'application/pdf')}).json()
+    base_draft = post(client, f'/api/imports/{base_job["id"]}/extract', None, status=200)['draft']
+    [vegan] = [item['id'] for item in get(client, '/api/imports') if item['id'] != base_job['id']]
+    vegan_job = get(client, f'/api/imports/{vegan}')
+    assert vegan_job['draft_problem'] == (
+        'A complete version of Invented loaf: save it as its variant, or as a recipe of its own.'
+    )
+    assert vegan_job['draft']['variant_of_import'] == base_job['id']
+    put(client, f'/api/imports/{base_job["id"]}/draft', reviewed(base_draft, [FLOUR, BUTTER, SUGAR, EGG]))
+    # Saving progress keeps what the model said the draft is.
+    kept = put(client, f'/api/imports/{vegan}/draft', reviewed(vegan_job['draft'], [FLOUR, OIL, SUGAR]))
+    assert kept['draft']['variant_complete'] is True
+
+    proposal = post(client, f'/api/imports/{vegan}/variant-proposal', {}, status=200)
+    assert (proposal['draft_holds'], proposal['problems']) == ('whole_recipe', [])
+    variation = {'import_id': vegan, 'operations': proposal['operations']}
+    saved = post(
+        client,
+        f'/api/imports/{base_job["id"]}/save-with-variations',
+        {'variations': [variation], 'base_updated_at': proposal['base']['import_updated_at']},
+    )
+
+    recipe, [variant] = saved['recipe'], saved['variants']
+    assert (variant['name'], variant['status']) == ('Invented vegan loaf', 'ok')
+    view = get(client, f'/api/recipes/{recipe["id"]}/variants/{variant["id"]}/view', units='as_entered')
+    assert texts(view) == [('All-purpose flour', '200 g'), ('Sunflower oil', '90 g'), ('Granulated sugar', '150 g')]
+    assert [step['text'] for step in view['steps']] == [
+        'Whisk the oil and sugar until smooth.',
+        'Fold in the flour and bake.',
+    ]
+    # The base keeps its eggs.
+    base_view = get(client, f'/api/recipes/{recipe["id"]}/view', units='as_entered')
+    assert texts(base_view) == [
+        ('All-purpose flour', '200 g'),
+        ('Butter', '100 g'),
+        ('Granulated sugar', '150 g'),
+        ('Egg', '3'),
+    ]

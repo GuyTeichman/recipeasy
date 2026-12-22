@@ -41,6 +41,7 @@ def test_an_empty_document_is_the_empty_draft_with_every_field():
         'checked': [],
         'measured_weight_g': None,
         'source_language': None,
+        'variant_complete': False,
     }
 
 
@@ -668,6 +669,12 @@ def test_a_value_that_fits_is_kept_cleaned(field, value, read):
     assert type(kept) is type(read)
 
 
+def test_a_draft_stored_before_complete_variants_reads_as_changes_only():
+    stored = empty_draft()
+    del stored['variant_complete']
+    assert validate_draft(stored)['variant_complete'] is False
+
+
 def test_a_draft_is_stored_as_exactly_this_text():
     # What the database holds, character for character: every field, in this order, its text not escaped.
     draft = validate_draft(
@@ -695,7 +702,8 @@ def test_a_draft_is_stored_as_exactly_this_text():
         '"confidence": {}, "checked": [], '
         '"suggested_inputs": [{"lines": [0], "steps": [], "mention": "cup", "portion": null, "confidence": "high"}], '
         '"input_lines": [0], "input_steps": [], "portions": []}], '
-        '"confidence": {}, "checked": [], "measured_weight_g": null, "source_language": null}'
+        '"confidence": {}, "checked": [], "measured_weight_g": null, "source_language": null, '
+        '"variant_complete": false}'
     )
 
 

@@ -7,6 +7,7 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- An import links a version written out in full to its base (#320): a vegan or whipped version beside the original recipe is now offered as its variant, as one given only as a list of changes already was. What the full version leaves out is removed, so a vegan variant does not keep the base's eggs. You can still save it as a recipe of its own, and drafts already in review are read as before.
 - The tag box suggests the tags you already have (#316), in the recipe form, the import review, a variant's changes and a draft kept on the device. Opened empty it lists them all, type tags arranged as on the shelves; typing narrows the list, and each tag says where it sits ("Swiss meringue buttercream, under Frostings, Meringues"). Picking one fills in its name and kind, and a name typed in full counts as that tag, with its kind. A name no tag has is marked "New tag", so a typo is noticed. Offline, the suggestions come from the copy on the device, and no name is called new.
 
 ### Fixed

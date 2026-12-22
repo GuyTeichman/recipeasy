@@ -19,8 +19,9 @@ base's. Each pairing records whether it is **certain** or a **guess**, so a revi
 - steps pair by the same text (folded): certain; else by similar text and the same place: a guess.
 
 A draft written as the variant's changes only (a model's reading of a variant beside its base, which transcribes
-only the lines and steps it adds or replaces) is compared with `whole=False`: what the draft does not list is kept
-from the base, never removed, and only the same top category pairs a swap.
+only the lines and steps it adds or replaces, unless the source writes it out in full) is compared
+with `whole=False`: what the draft does not list is kept from the base, never removed, and only the same top
+category pairs a swap.
 
 The draft's silence is never a claim: a step with no inputs keeps the base step's, a time or a duration the draft
 leaves empty keeps the base's, and a tag the base has and the draft lacks is kept. Pure: no database, no FastAPI.

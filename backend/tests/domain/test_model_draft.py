@@ -184,6 +184,57 @@ def test_a_variant_of_a_variant_is_kept_unlinked():
     assert [model_draft.variant_base(parsed, i) for i in (0, 1, 2)] == [None, 0, None]
 
 
+def vegan(**changes):
+    return recipe(kind='variant', variant_of=0, title='Vegan lemon loaf', unsure=[], complete=True) | changes
+
+
+def test_a_version_written_out_in_full_is_a_complete_variant_of_its_base():
+    parsed = parse_reply(json.dumps({'recipes': [recipe(), vegan()]}))
+    assert model_draft.variant_base(parsed, 1) == 0
+    base, variant = drafts_from_reply(parsed)
+    assert (base['variant_complete'], variant['variant_complete']) == (False, True)
+    assert variant['variant_changes'] == []
+    assert [line['text'] for line in variant['lines']] == [
+        '225 g self-raising flour', '1 tsp baking powder', 'zest of 2 lemons', '85 g caster sugar'
+    ]  # fmt: skip
+    assert model_draft.review_note(parsed, 1) == (
+        'A complete version of Lemon drizzle loaf: save it as its variant, or as a recipe of its own.'
+    )
+
+
+@pytest.mark.parametrize('changes', [{'complete': False}, {'complete': None}, {'complete': 'yes'}])
+def test_a_variant_not_said_to_be_complete_holds_only_its_changes(changes):
+    # The field only ever adds to a paid reading: one off its type is dropped, never a failed reply.
+    parsed = parse_reply(json.dumps({'recipes': [recipe(), vegan(**changes)]}))
+    assert drafts_from_reply(parsed)[1]['variant_complete'] is False
+
+
+def test_a_reply_without_the_field_reads_as_changes_only():
+    old = vegan()
+    del old['complete']
+    parsed = parse_reply(json.dumps({'recipes': [recipe(), old]}))
+    assert drafts_from_reply(parsed)[1]['variant_complete'] is False
+    assert 'holds only what it changes' in model_draft.review_note(parsed, 1)
+
+
+def test_a_whole_recipe_is_never_a_complete_variant():
+    assert draft_of(complete=True)['variant_complete'] is False
+
+
+def test_a_full_version_that_a_variation_builds_on_stays_a_recipe_so_the_variation_keeps_its_base():
+    # A base is never a variant itself: linking the vegan loaf would leave its lime variation with no base.
+    lime = recipe(kind='variant', variant_of=1, title='Vegan lime loaf', changes=['Use lime.'])
+    parsed = parse_reply(json.dumps({'recipes': [recipe(), vegan(), lime]}))
+    assert [model_draft.variant_base(parsed, i) for i in (0, 1, 2)] == [None, None, 1]
+    assert drafts_from_reply(parsed)[1]['variant_complete'] is False
+
+
+def test_the_schema_asks_for_complete_as_an_optional_boolean():
+    assert model_draft.RECIPE_SCHEMA['properties']['complete'] == {'type': 'boolean'}
+    assert 'complete' not in model_draft.RECIPE_SCHEMA['required']
+    assert '"complete" true' in model_draft.USER_INSTRUCTION
+
+
 def test_a_whole_recipe_naming_a_base_is_kept_unlinked():
     parsed = parse_reply(json.dumps({'recipes': [recipe(), recipe(kind='recipe', variant_of=0)]}))
     assert model_draft.variant_base(parsed, 1) is None
@@ -334,8 +385,8 @@ def test_the_output_schema_matches_what_we_validate():
     schema = outer['properties']['recipes']['items']
     assert schema['additionalProperties'] is False
     assert set(schema['required']) == set(SAMPLE)
-    # Optional: the dish photo's place (#220), the other names (#270).
-    assert set(schema['properties']) == set(SAMPLE) | {'photo', 'aliases'}
+    # Optional: the dish photo's place (#220), the other names (#270), a full version (#320).
+    assert set(schema['properties']) == set(SAMPLE) | {'photo', 'aliases', 'complete'}
     box = schema['properties']['photo']['anyOf'][0]
     assert box['additionalProperties'] is False
     assert set(box['required']) == {'page', 'width', 'height', 'left', 'top', 'right', 'bottom'}
