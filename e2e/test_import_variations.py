@@ -121,6 +121,7 @@ def test_a_base_and_its_variations_are_reviewed_in_order_and_saved_together(page
     expect(save).to_be_disabled()
     checked = 'I have checked these: save the variant as proposed'
     lemon_item.get_by_text('Its changes', exact=True).click()
+    expect(lemon_item.get_by_text('To be saved as “Lemon zest sponge”.')).to_be_visible()
     expect(lemon_item.get_by_label('Variant name')).to_have_value('Lemon zest sponge')
     lemon_item.get_by_label(checked).check()
     expect(lemon_item).to_contain_text('Ready. Changes 1 ingredient and 1 step.')

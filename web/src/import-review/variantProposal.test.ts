@@ -76,9 +76,27 @@ function cocoaProposal(overrides: Partial<VariantProposalOut> = {}): VariantProp
       problems: [],
     },
     base_lines: [
-      { id: 'b-flour', text: '200 g Plain flour', group_label: null },
-      { id: 'b-butter', text: '100 g Butter', group_label: null },
-      { id: 'b-sugar', text: '150 g Caster sugar', group_label: null },
+      {
+        id: 'b-flour',
+        text: '200 g Plain flour',
+        group_label: null,
+        ingredient_id: 'i-flour',
+        sub_recipe_id: null,
+      },
+      {
+        id: 'b-butter',
+        text: '100 g Butter',
+        group_label: null,
+        ingredient_id: 'i-butter',
+        sub_recipe_id: null,
+      },
+      {
+        id: 'b-sugar',
+        text: '150 g Caster sugar',
+        group_label: null,
+        ingredient_id: 'i-sugar',
+        sub_recipe_id: null,
+      },
     ],
     base_steps: [
       { id: 'b-cream', text: 'Cream the butter and sugar.' },
@@ -421,7 +439,8 @@ describe('a base with its variations', () => {
     ticked: true,
     name,
     proposal: cocoaProposal({ problems: [], complete: true }),
-    failed: false,
+    failed: null,
+    dropped: 0,
     acknowledged: false,
     ...extra,
   });
@@ -434,7 +453,7 @@ describe('a base with its variations', () => {
   it('flags each ticked variation that needs the cook, and passes over unticked ones', () => {
     const items = [
       ready('a', 'One', { proposal: null }),
-      ready('b', 'Two', { proposal: null, failed: true }),
+      ready('b', 'Two', { proposal: null, failed: 'changes' }),
       ready('c', 'Three', { proposal: cocoaProposal() }),
       ready('d', 'Four', { proposal: cocoaProposal(), acknowledged: true }),
       ready('e', '  '),
@@ -452,6 +471,17 @@ describe('a base with its variations', () => {
         e: 'Give it a name.',
         f: 'Another variation has this name.',
       },
+    });
+    // A pairing of the cook's that was dropped, alone or beside the rest; a draft that did not load.
+    const more = [
+      ready('h', 'Eight', { dropped: 1 }),
+      ready('i', 'Nine', { dropped: 2, proposal: cocoaProposal() }),
+      ready('j', 'Ten', { failed: 'draft' }),
+    ];
+    expect(batchCheck(more).notes).toEqual({
+      h: 'A pairing you chose no longer applies: check “Its changes”. Or untick it.',
+      i: '2 pairings you chose no longer apply: check “Its changes”. Still to do: check 2 points in “Its changes”. Or untick it.',
+      j: 'Its draft could not be loaded: untick it, or reload to try again.',
     });
     expect(batchCheck([ready('a', 'One', { ticked: false })])).toEqual({
       ready: false,
@@ -561,14 +591,47 @@ describe('the cook’s pairings, kept while drafts change (#323)', () => {
     storedPairs(pairs, draft, proposal);
   const cocoaIsButter: Pairs = { lines: new Map([[1, 'b-butter']]), steps: new Map() };
 
+  it('are never given to another base line that names no ingredient yet', () => {
+    const [flour, butter, ...rest] = cocoaProposal().base_lines;
+    const unmatched = { ingredient_id: null, sub_recipe_id: null };
+    const before = cocoaProposal({ base_lines: [flour!, { ...butter!, ...unmatched }, ...rest] });
+    const after = cocoaProposal({ base_lines: [{ ...flour!, ...unmatched }, butter!, ...rest] });
+    const stored = storedPairs(
+      { lines: new Map([[1, butter!.id]]), steps: new Map() },
+      cocoaDraft(),
+      before,
+    );
+    expect(stored).toHaveLength(1);
+    expect(restoredPairs(stored, cocoaDraft(), before).lines).toEqual(new Map([[1, butter!.id]]));
+    expect(restoredPairs(stored, cocoaDraft(), after).lines).toEqual(new Map());
+  });
+
   it('follows a line moved in the draft, and a base line whose id is another’s now', () => {
     const moved = cocoaDraft();
     moved.lines!.reverse(); // the unread line, cocoa, flour
     // Ids of a base in review go by place: a line put before the butter takes its id.
     const base_lines = [
-      { id: 'b-flour', text: '200 g Plain flour', group_label: null },
-      { id: 'b-butter', text: '5 g Salt', group_label: null },
-      { id: 'b-sugar', text: '100 g Butter', group_label: null },
+      {
+        id: 'b-flour',
+        text: '200 g Plain flour',
+        group_label: null,
+        ingredient_id: 'i-flour',
+        sub_recipe_id: null,
+      },
+      {
+        id: 'b-butter',
+        text: '5 g Salt',
+        group_label: null,
+        ingredient_id: 'i-salt',
+        sub_recipe_id: null,
+      },
+      {
+        id: 'b-sugar',
+        text: '100 g Butter',
+        group_label: null,
+        ingredient_id: 'i-butter',
+        sub_recipe_id: null,
+      },
     ];
     expect(restoredPairs(kept(cocoaIsButter), moved, cocoaProposal({ base_lines })).lines).toEqual(
       new Map([[1, 'b-sugar']]),
@@ -583,11 +646,28 @@ describe('the cook’s pairings, kept while drafts change (#323)', () => {
     );
   });
 
+  it('keeps it when only the amount of the base’s line changes', () => {
+    const base_lines = cocoaProposal().base_lines.map((base) =>
+      base.id === 'b-butter' ? { ...base, text: '110 g Butter' } : base,
+    );
+    expect(
+      restoredPairs(kept(cocoaIsButter), cocoaDraft(), cocoaProposal({ base_lines })).lines,
+    ).toEqual(new Map([[1, 'b-butter']]));
+  });
+
   it('drops one whose line is gone, is another ingredient, or can no longer be told apart', () => {
     const stored = kept(cocoaIsButter);
     const none = new Map();
     const butterGone = cocoaProposal({
-      base_lines: [{ id: 'b-butter', text: '5 g Salt', group_label: null }],
+      base_lines: [
+        {
+          id: 'b-butter',
+          text: '5 g Salt',
+          group_label: null,
+          ingredient_id: 'i-salt',
+          sub_recipe_id: null,
+        },
+      ],
     });
     expect(restoredPairs(stored, cocoaDraft(), butterGone).lines).toEqual(none);
     const swapped = cocoaDraft();

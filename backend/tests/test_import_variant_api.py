@@ -553,9 +553,21 @@ def test_a_proposal_shows_the_base_lines_and_steps_by_id(client, sponge):
 
     # Each line's amount as typed and its ingredient's catalogue name.
     assert proposal['base_lines'] == [
-        {'id': flour, 'text': '200 g All-purpose flour', 'group_label': None},
-        {'id': butter, 'text': '100 g Butter', 'group_label': None},
-        {'id': sugar, 'text': '150 g Granulated sugar', 'group_label': None},
+        {
+            'id': flour,
+            'text': '200 g All-purpose flour',
+            'group_label': None,
+            'ingredient_id': FLOUR,
+            'sub_recipe_id': None,
+        },
+        {'id': butter, 'text': '100 g Butter', 'group_label': None, 'ingredient_id': BUTTER, 'sub_recipe_id': None},
+        {
+            'id': sugar,
+            'text': '150 g Granulated sugar',
+            'group_label': None,
+            'ingredient_id': SUGAR,
+            'sub_recipe_id': None,
+        },
     ]
     assert proposal['base_steps'] == [
         {'id': cream, 'text': 'Cream the butter and sugar until pale.'},
@@ -570,8 +582,20 @@ def test_a_stand_in_base_shows_its_lines_under_their_stand_in_ids(client):
     proposal = propose(client, job['id'], {'base_import_id': base['id']})
 
     assert proposal['base_lines'] == [
-        {'id': stand_in_id(base['id'], 'line', 0), 'text': '200 g All-purpose flour', 'group_label': None},
-        {'id': stand_in_id(base['id'], 'line', 1), 'text': '100 g Butter', 'group_label': None},
+        {
+            'id': stand_in_id(base['id'], 'line', 0),
+            'text': '200 g All-purpose flour',
+            'group_label': None,
+            'ingredient_id': FLOUR,
+            'sub_recipe_id': None,
+        },
+        {
+            'id': stand_in_id(base['id'], 'line', 1),
+            'text': '100 g Butter',
+            'group_label': None,
+            'ingredient_id': BUTTER,
+            'sub_recipe_id': None,
+        },
     ]
     assert proposal['base_steps'] == [
         {'id': stand_in_id(base['id'], 'step', 0), 'text': 'Fold in the flour and bake for 30 minutes.'}

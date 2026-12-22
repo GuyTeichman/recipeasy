@@ -25,6 +25,7 @@ import {
   type BatchItem,
   batchBody,
   batchCheck,
+  droppedText,
   guessesIn,
   NO_PAIRS,
   notExpressedText,
@@ -73,6 +74,17 @@ interface Asked {
   stored: readonly StoredPair[];
 }
 
+const NOT_ASKED = {
+  data: undefined,
+  error: null,
+  pairs: NO_PAIRS,
+  working: false,
+  /** The cook's pairings could not be looked up: the draft is missing, or not the one compared. */
+  unread: false,
+  /** How many of them no longer apply. */
+  dropped: 0,
+};
+
 /**
  * Each variation's proposal with the cook's pairings. They are kept by what the lines are (#323), so
  * the proposal without them comes first, for the lines as they are now; with none kept, it is all.
@@ -100,10 +112,16 @@ function useProposals(asked: readonly Asked[]) {
   const paired = useQueries({ queries: asked.map((item, i) => query(item, pairs[i]!)) });
   return asked.map((item, i) => {
     if (item.against === null) {
-      return { data: undefined, error: null, pairs: NO_PAIRS, working: false };
+      return NOT_ASKED;
     }
     const [first, last] = [plain[i]!, paired[i]!];
+    // Kept pairings are looked up in the draft the proposal was made from.
+    const lookedUp =
+      item.job?.draft != null && first.data?.draft_updated_at === item.job.updated_at;
+    const applied = pairs[i]!.lines.size + pairs[i]!.steps.size;
     return {
+      unread: item.stored.length > 0 && first.data !== undefined && !lookedUp,
+      dropped: lookedUp ? item.stored.length - applied : 0,
       data: last.data,
       error: first.error ?? last.error,
       pairs: pairs[i]!,
@@ -123,6 +141,20 @@ const pairedChoice = (
   draft: Draft,
   ...choice: ['line' | 'step', number, string]
 ): Partial<Choices> => ({ pairs: storedPairs(withPair(pairs, ...choice), draft, proposal) });
+
+/**
+ * The cook's tick on a proposal. It is for the pairings shown: any that no longer apply are let go,
+ * so they are told of once.
+ */
+const checkedChoice = (
+  checked: boolean,
+  pairs: Pairs,
+  proposal: VariantProposalOut,
+  draft: Draft,
+): Partial<Choices> =>
+  checked
+    ? { accepted: proposalSignature(proposal), pairs: storedPairs(pairs, draft, proposal) }
+    : { accepted: null };
 
 /** What is left on the base before the server would save it: the save is held until then (#323). */
 function BaseLeft({
@@ -306,20 +338,26 @@ function ProposalList({
 export function LeftOut({
   proposal,
   draft,
+  dropped,
   acknowledged,
   onAcknowledge,
 }: {
   proposal: VariantProposalOut;
   draft: Draft;
+  /** The cook's pairings that no longer apply. */
+  dropped: number;
   acknowledged: boolean;
   onAcknowledge: (acknowledged: boolean) => void;
 }) {
   const notExpressed = notExpressedText(proposal.not_expressed);
   const problems = proposal.problems.length > 0;
   const guesses = guessesIn(proposal) > 0;
-  if (!problems && !guesses && notExpressed === null) return null;
+  if (!problems && !guesses && dropped === 0 && notExpressed === null) return null;
   return (
     <div className="left-out" role="note">
+      {dropped > 0 && (
+        <p>{droppedText(dropped)}: check the changes above, and pair it again if need be.</p>
+      )}
       {problems ? (
         <>
           <p>
@@ -335,7 +373,7 @@ export function LeftOut({
       ) : (
         guesses && <p>Check the guesses above, and pair by hand any that is wrong.</p>
       )}
-      {(problems || guesses) && (
+      {(problems || guesses || dropped > 0) && (
         <label className="acknowledge">
           <input
             type="checkbox"
@@ -407,7 +445,8 @@ export function SaveAsVariant({
   const sorted = [...recipes].sort((a, b) => a.title.localeCompare(b.title));
   const shownName = choices.name ?? shown?.name ?? '';
   const notKept = notKeptText(job.step_photos);
-  const acknowledged = shown !== undefined && choices.accepted === proposalSignature(shown);
+  const acknowledged =
+    shown !== undefined && proposal.dropped === 0 && choices.accepted === proposalSignature(shown);
   const baseProblems = shown?.base.problems ?? [];
   const save = async () => {
     if (shown === undefined) return;
@@ -437,7 +476,8 @@ export function SaveAsVariant({
     proposal.error !== null ||
     baseProblems.length > 0 ||
     shownName.trim() === '' ||
-    (shown.problems.length > 0 && !acknowledged);
+    proposal.unread ||
+    ((shown.problems.length > 0 || proposal.dropped > 0) && !acknowledged);
   return (
     <details id={VARIANT_SAVE_ID} className="variant-save" open={linked !== null || undefined}>
       <summary>Save as a variant</summary>
@@ -488,6 +528,11 @@ export function SaveAsVariant({
           Could not work out its changes: {failureText(proposal.error)}
         </p>
       )}
+      {proposal.unread && !proposal.working && (
+        <p role="alert" className="inline-error">
+          This draft was changed elsewhere: reload to go on from it.
+        </p>
+      )}
       {proposal.working && <p role="status">Working out its changes…</p>}
       {shown !== undefined && (
         <>
@@ -503,8 +548,9 @@ export function SaveAsVariant({
             proposal={shown}
             draft={draft}
             acknowledged={acknowledged}
+            dropped={proposal.dropped}
             onAcknowledge={(checked) =>
-              update({ accepted: checked ? proposalSignature(shown) : null })
+              update(checkedChoice(checked, proposal.pairs, shown, draft))
             }
           />
           <div className="field">
@@ -555,6 +601,10 @@ export function SaveAsVariant({
   );
 }
 
+/** Whether the cook gave it a name that is not its draft's title. */
+const ownName = (item: BatchItem, chosen: string | null | undefined): boolean =>
+  Boolean(chosen?.trim()) && chosen!.trim() !== (item.proposal?.name ?? item.title);
+
 /**
  * "Save base + all variations", on the page of a base with variations read beside it: a checklist,
  * all ticked, each with its proposal against this draft. One request saves them all, or none.
@@ -600,7 +650,8 @@ export function SaveWithVariations({
   );
   const items: BatchItem[] = variations.map((variation, i) => {
     const s = choices[variation.id] ?? FRESH;
-    const { data, working, error } = proposals[i]!;
+    const { data, working, error, unread, dropped } = proposals[i]!;
+    const noDraft = unread || (drafts[i]?.isError === true && drafts[i]?.data === undefined);
     // The kept pairings wait for the draft they are looked up in.
     const waiting = working || (s.pairs.length > 0 && (drafts[i]?.isFetching ?? false));
     return {
@@ -609,8 +660,9 @@ export function SaveWithVariations({
       ticked: s.ticked,
       name: s.name ?? data?.name ?? variation.title,
       proposal: waiting ? null : (data ?? null),
-      failed: error !== null,
-      acknowledged: data !== undefined && s.accepted === proposalSignature(data),
+      failed: error !== null ? 'changes' : noDraft && !waiting ? 'draft' : null,
+      dropped,
+      acknowledged: data !== undefined && dropped === 0 && s.accepted === proposalSignature(data),
     };
   });
   // The same base in each: what the server would refuse it for, as last saved.
@@ -677,6 +729,9 @@ export function SaveWithVariations({
                       ? readyText(proposal, item.acknowledged)
                       : '')}
               </p>
+              {item.ticked && ownName(item, choices[item.id]?.name) && (
+                <p className="muted small">To be saved as “{item.name.trim()}”.</p>
+              )}
               <Link to={`/imports/${item.id}`} className="button-link">
                 Open its review <span className="sr-only">({item.title})</span>
               </Link>
@@ -710,10 +765,9 @@ export function SaveWithVariations({
                     proposal={proposal}
                     draft={draft}
                     acknowledged={item.acknowledged}
+                    dropped={proposals[i]!.dropped}
                     onAcknowledge={(checked) =>
-                      updateChoices(item.id, {
-                        accepted: checked ? proposalSignature(proposal) : null,
-                      })
+                      updateChoices(item.id, checkedChoice(checked, pairs, proposal, draft))
                     }
                   />
                 </details>
