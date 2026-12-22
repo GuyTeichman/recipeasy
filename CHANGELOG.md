@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-22
+
 ### Added
 - A variant can say who or where it comes from, separately from its base recipe's source (#286): a "Variant source" field on the new- and edit-variant pages. Its page then reads `Variant by: X · based on <base> (source: Y)`, each a link when it is a web address. Without one, or when it is the base's own source, the page looks as before. An import saved as a variant keeps the source in its review. Exports carry it (`source`, left out when a variant has none, so the format stays version 1), and older exports import unchanged.
 - An import links a version written out in full to its base (#320): a vegan or whipped version beside the original recipe is now offered as its variant, as one given only as a list of changes already was. What the full version leaves out is removed, so a vegan variant does not keep the base's eggs, and the base's page counts what each variation removes. If the version is cut off, has half the base's ingredients or steps or fewer, or lists changes in words, you are asked to check it before saving. You can still save it as a recipe of its own, and drafts already in review are read as before.
