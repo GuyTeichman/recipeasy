@@ -174,13 +174,14 @@ def test_0011_upgrades_a_version_10_database_and_keeps_its_data(tmp_path):
     for table in ('resolved_recipe', 'resolved_ingredient', 'resolved_tag'):
         assert conn.execute(f'SELECT count(*) FROM {table}').fetchone()[0] == 0, table
     assert conn.execute('SELECT count(*) FROM recipe_tag').fetchone()[0] == 1  # the cook's own tag stays
-    assert resolved.stored_build_version(conn) == 0
+    assert conn.execute('SELECT build_version FROM resolved_meta').fetchone()[0] == 0
 
-    # Today's code reads each recipe's extra yields (#257) and aliases (#268), tables added after the curated catalogue;
-    # each adds a table and changes no data, so creating them here leaves what this test checks as the migrations
-    # up to 0011 left it.
-    conn.executescript((db.MIGRATIONS_DIR / '0027_recipe_extra_yield.sql').read_text(encoding='utf-8'))
-    conn.executescript((db.MIGRATIONS_DIR / '0028_recipe_alias.sql').read_text(encoding='utf-8'))
+    # The start-up is today's code, so it needs today's whole schema. The curated catalogue on the way there records
+    # more flags; put the flags back as 0011 seeded them, since the tags below are worked out from those.
+    seeded = [tuple(row) for row in conn.execute('SELECT ingredient_id, flag, value FROM ingredient_flag')]
+    db.migrate(conn)
+    conn.execute('DELETE FROM ingredient_flag')
+    conn.executemany('INSERT INTO ingredient_flag (ingredient_id, flag, value) VALUES (?, ?, ?)', seeded)
     assert resolved.ensure_current(conn)  # what the start-up does
     assert resolved.stored_build_version(conn) == resolved.BUILD_VERSION
     row = conn.execute('SELECT * FROM resolved_recipe WHERE recipe_id = ?', (ids['shortbread'],)).fetchone()

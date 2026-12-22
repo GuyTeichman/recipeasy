@@ -382,17 +382,17 @@ def test_0013_keeps_every_child_row_of_a_populated_version_12_database(tmp_path)
     assert after == {table: count + added.get(table, 0) for table, count in before.items()}
     # Every old weight row is kept, plus the six EU rows (egg M and L, white and yolk M and L).
     assert conn.execute('SELECT count(*) FROM ingredient_item_weight').fetchone()[0] == weights_before + 6
-    assert dict(catalogue.get_ingredient(conn, duck).item_weights) == {(L, None): ItemWeight(70.0, 'mine')}
+    duck_weights = conn.execute(
+        'SELECT size, region, weight_g, source FROM ingredient_item_weight WHERE ingredient_id = ?', (duck,)
+    )
+    assert [tuple(row) for row in duck_weights] == [('l', None, 70.0, 'mine')]
     # Deleting an ingredient still cascades to its weights in the rebuilt table.
     conn.execute('DELETE FROM ingredient_line WHERE ingredient_id = ?', (duck,))
     conn.execute('DELETE FROM ingredient WHERE id = ?', (duck,))
     left = conn.execute('SELECT count(*) FROM ingredient_item_weight WHERE ingredient_id = ?', (duck,)).fetchone()
     assert left[0] == 0
-    # Today's code reads each recipe's extra yields (#257) and aliases (#268), tables added after the curated catalogue;
-    # each adds a table and changes no data, so creating them here leaves what this test checks as the migrations
-    # up to 0013 left it.
-    conn.executescript((db.MIGRATIONS_DIR / '0027_recipe_extra_yield.sql').read_text(encoding='utf-8'))
-    conn.executescript((db.MIGRATIONS_DIR / '0028_recipe_alias.sql').read_text(encoding='utf-8'))
+    # The repository is today's code, so it reads the recipe on today's whole schema.
+    db.migrate(conn)
     loaded = recipe_repo.get_recipe(conn, cake)
     assert [line.ingredient_id for line in loaded.lines] == [EGG, None]
     assert (loaded.region, loaded.region_inferred) == (None, False)
