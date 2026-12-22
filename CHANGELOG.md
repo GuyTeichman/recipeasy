@@ -26,6 +26,7 @@ All notable changes to this project are documented here. The format follows
 - A variant goes by its own name (#283): its page is headed "Pandan ice cream", not "Vanilla ice cream · Pandan ice cream", with "Variant of Vanilla ice cream" and its link below. Its edit page, its photo, its shopping list and its entry on a shopping list of several recipes use the same name. A variant named inside another recipe, as a sub-recipe that needs review, still reads "Sponge · Oily", and so does one on a shopping list beside another chosen recipe of the same name (two bases' "Vegan"). Nothing stored changes, so a variant named with a short label ("vegan") now shows just that: rename it to a full name to read well.
 
 ### Fixed
+- Picking an ingredient the moment its match appears moves the keyboard focus to "Change", as any other pick does. Before, the focus could be lost.
 - Editing a variant after editing its base works again (#281). The variant editor could open on the variant as it was before the base edit: saving was then refused because "a variant cannot change the notes", though the notes were never touched, and an ingredient or step added to the base was saved as removed from the variant. The editor now waits for the variant as it is and never removes a base line or step it did not show. A variant already saved with such a removal lists it under "Removed from the base" in its editor, with a Restore button; the variant's page says so too.
 
 ## [0.3.2] - 2026-12-21

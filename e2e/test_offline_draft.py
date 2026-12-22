@@ -18,6 +18,10 @@ def test_a_recipe_typed_offline_is_kept_on_the_device_and_uploaded_when_back(pag
     expect(page.get_by_text('Test rye flour')).to_be_visible()
     page.get_by_role('link', name='Recipes', exact=True).click()
 
+    # The form's units come from the copy the app keeps for offline use, saved in the background, units last.
+    page.wait_for_function(
+        "async () => Boolean(await (await caches.open('recipeasy-offline-v1')).match('/api/units', {ignoreVary: true}))"
+    )
     page.context.set_offline(True)
     page.get_by_role('link', name='New recipe').click()
     # Offline, a new recipe starts as a draft on this device.

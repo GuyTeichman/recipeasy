@@ -284,4 +284,35 @@ describe('IngredientPicker', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Keep rye flour' }));
     expect(screen.getByRole('button', { name: 'Change the ingredient of line 1' })).toHaveFocus();
   });
+
+  it('moves focus to Change when a match is picked the moment it appears', async () => {
+    const search = vi.fn<Catalogue['search']>(async () => [
+      { kind: 'ingredient', id: 'i-rye', name: 'rye flour' },
+    ]);
+    render(
+      <ControlledPicker
+        catalogue={{ search, createIngredient: vi.fn<Catalogue['createIngredient']>() }}
+        onChange={() => {}}
+      />,
+    );
+    // Click from a mutation observer: right after the matches are in the page, before React has run the effects of
+    // that render. Those must not use up the move of focus that the pick asks for.
+    const picked = new Promise<void>((resolve) => {
+      const observer = new MutationObserver(() => {
+        const match = screen.queryByRole('button', { name: 'rye flour' });
+        if (match === null) return;
+        observer.disconnect();
+        match.click();
+        resolve();
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+    });
+
+    fireEvent.change(screen.getByLabelText('Ingredient'), { target: { value: 'rye' } });
+    await picked;
+
+    expect(
+      await screen.findByRole('button', { name: 'Change the ingredient of line 1' }),
+    ).toHaveFocus();
+  });
 });
