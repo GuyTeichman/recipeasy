@@ -111,6 +111,11 @@ def create_recipe(conn: sqlite3.Connection, recipe: Recipe, *, minted_ids: Colle
         return get_recipe(conn, recipe.id)
 
 
+def check_new(conn: sqlite3.Connection, recipe: Recipe, *, minted_ids: Collection[str]) -> None:
+    """InvalidFieldError if `create_recipe` would refuse the recipe; nothing is written."""
+    recipe_checks.check(conn, _with_multiples_normalised(conn, recipe), minted_ids)
+
+
 class SavedRecipe(NamedTuple):
     """A recipe as stored after an edit, and the photo files the edit left unreferenced."""
 

@@ -14,9 +14,14 @@ import {
   pairChoices,
   pairsBody,
   problemText,
+  readyText,
+  restoredPairs,
   proposalRows,
+  type Pairs,
+  proposalSignature,
   proposalSummary,
   singleSave,
+  storedPairs,
   variationsOf,
   withPair,
 } from './variantProposal';
@@ -68,6 +73,7 @@ function cocoaProposal(overrides: Partial<VariantProposalOut> = {}): VariantProp
       title: 'Invented sponge',
       import_id: 'j-base',
       import_updated_at: '2026-12-01T10:00:00Z',
+      problems: [],
     },
     base_lines: [
       { id: 'b-flour', text: '200 g Plain flour', group_label: null },
@@ -342,6 +348,7 @@ describe('saving one variation', () => {
         title: 'Invented sponge',
         import_id: null,
         import_updated_at: null,
+        problems: [],
       },
     });
     expect(singleSave(saved, 'Cocoa sponge')).toEqual({
@@ -441,7 +448,7 @@ describe('a base with its variations', () => {
       notes: {
         a: 'Still working out its changes…',
         b: 'Its changes could not be worked out: untick it, or reload to try again.',
-        c: 'Check what it leaves out (below), or untick it.',
+        c: 'Still to do: check 2 points in “Its changes”. Or untick it.',
         e: 'Give it a name.',
         f: 'Another variation has this name.',
       },
@@ -494,12 +501,113 @@ describe('a proposal in a line (#320)', () => {
   it('counts what is removed apart from what is changed', () => {
     const lines = [line('same'), line('swap', false), line('add'), line('remove'), line('remove')];
     expect(said({ lines, steps: [step('replace'), step('remove')] })).toBe(
-      'Changes 2 ingredients and 1 step; removes 2 ingredients and 1 step; 1 guess to check.',
+      'Changes 2 ingredients and 1 step; removes 2 ingredients and 1 step.',
     );
     expect(said({ lines: [line('same'), line('remove')] })).toBe('Removes 1 ingredient.');
   });
 
   it('says when there is nothing to save', () => {
-    expect(said({ lines: [line('same'), line('kept')] })).toBe('Changes nothing it can save.');
+    expect(said({ lines: [line('same'), line('kept')] })).toBe('No changes to save.');
+  });
+
+  it('says ready once no guess is left, or the cook has checked them (#323)', () => {
+    const lines = [line('swap', false), line('add')];
+    const proposal = cocoaProposal({ lines, steps: [], problems: [], not_expressed: [] });
+    expect(readyText(proposal, false)).toBe('Changes 2 ingredients; 1 guess to check.');
+    expect(readyText(proposal, true)).toBe('Ready. Changes 2 ingredients.');
+    const sure = cocoaProposal({
+      lines: [line('add')],
+      steps: [],
+      problems: [],
+      not_expressed: [],
+    });
+    expect(readyText(sure, false)).toBe('Ready. Changes 1 ingredient.');
+  });
+
+  it('names everything the variant will not hold (#323)', () => {
+    const problem = (part: 'line' | 'step' | 'tag', index: number | null, reason: string) =>
+      ({ part, index, reason, message: '', field: null }) as ProposalProblemOut;
+    const proposal = cocoaProposal({
+      lines: [line('add')],
+      steps: [],
+      problems: [
+        problem('line', 1, 'no_ingredient'),
+        problem('line', 2, 'unparsed'),
+        problem('step', 0, 'no_text'),
+        problem('tag', null, 'new_tag'),
+      ],
+      not_expressed: ['yield', 'notes'],
+    });
+    expect(readyText(proposal, true)).toBe(
+      'Ready. Changes 1 ingredient. Not saved: 2 ingredients, 1 empty step, 1 new tag, the yield, the notes.',
+    );
+  });
+
+  it('never calls a variation without changes ready (#323)', () => {
+    const lines = [line('same'), line('kept')];
+    const none = { lines, steps: [], operations: [], problems: [] };
+    expect(readyText(cocoaProposal({ ...none, not_expressed: ['yield'] }), true)).toBe(
+      'No changes to save. Not saved: the yield.',
+    );
+    const meta = { ...none, operations: [{ op: 'set_meta' as const, servings_low: 6 }] };
+    expect(readyText(cocoaProposal({ ...meta, not_expressed: [] }), false)).toBe(
+      'Ready. Changes its times, servings or tags.',
+    );
+  });
+});
+
+describe('the cook’s pairings, kept while drafts change (#323)', () => {
+  const kept = (pairs: Pairs, draft = cocoaDraft(), proposal = cocoaProposal()) =>
+    storedPairs(pairs, draft, proposal);
+  const cocoaIsButter: Pairs = { lines: new Map([[1, 'b-butter']]), steps: new Map() };
+
+  it('follows a line moved in the draft, and a base line whose id is another’s now', () => {
+    const moved = cocoaDraft();
+    moved.lines!.reverse(); // the unread line, cocoa, flour
+    // Ids of a base in review go by place: a line put before the butter takes its id.
+    const base_lines = [
+      { id: 'b-flour', text: '200 g Plain flour', group_label: null },
+      { id: 'b-butter', text: '5 g Salt', group_label: null },
+      { id: 'b-sugar', text: '100 g Butter', group_label: null },
+    ];
+    expect(restoredPairs(kept(cocoaIsButter), moved, cocoaProposal({ base_lines })).lines).toEqual(
+      new Map([[1, 'b-sugar']]),
+    );
+  });
+
+  it('keeps it when only the amount of the draft’s line changes', () => {
+    const edited = cocoaDraft();
+    edited.lines![1] = { ...edited.lines![1]!, quantity_text: '40 g', quantity: 40 };
+    expect(restoredPairs(kept(cocoaIsButter), edited, cocoaProposal()).lines).toEqual(
+      new Map([[1, 'b-butter']]),
+    );
+  });
+
+  it('drops one whose line is gone, is another ingredient, or can no longer be told apart', () => {
+    const stored = kept(cocoaIsButter);
+    const none = new Map();
+    const butterGone = cocoaProposal({
+      base_lines: [{ id: 'b-butter', text: '5 g Salt', group_label: null }],
+    });
+    expect(restoredPairs(stored, cocoaDraft(), butterGone).lines).toEqual(none);
+    const swapped = cocoaDraft();
+    swapped.lines![1] = { ...swapped.lines![1]!, ingredient_id: 'i-lemon' };
+    expect(restoredPairs(stored, swapped, cocoaProposal()).lines).toEqual(none);
+    const twice = cocoaDraft();
+    twice.lines!.push(twice.lines![1]!);
+    expect(restoredPairs(stored, twice, cocoaProposal()).lines).toEqual(none);
+    // A line the server could not read this time cannot be paired: it is in no pairing.
+    const unread = cocoaProposal({ lines: [] });
+    expect(restoredPairs(stored, cocoaDraft(), unread).lines).toEqual(none);
+  });
+
+  it('knows a proposal made again as the same, whatever ids it minted, and any other as new', () => {
+    const again = JSON.parse(
+      JSON.stringify(cocoaProposal()).replaceAll('n-cocoa', 'n-1').replaceAll('n-sift', 'n-2'),
+    ) as VariantProposalOut;
+    again.draft_updated_at = '2026-12-03T09:00:00Z';
+    expect(proposalSignature(again)).toBe(proposalSignature(cocoaProposal()));
+    const other = cocoaProposal({ not_expressed: ['yield'] });
+    expect(proposalSignature(other)).not.toBe(proposalSignature(cocoaProposal()));
   });
 });

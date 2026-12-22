@@ -65,6 +65,7 @@ class BaseRef:
     title: str
     import_id: str | None = None
     import_updated_at: str | None = None  # the base draft as compared; a save with operations names it
+    problems: tuple[Problem, ...] = ()  # why an import's draft could not be saved as the base yet (#323)
 
 
 @dataclass(frozen=True)
@@ -231,14 +232,13 @@ def save_with_variations(
                 )
         reading = _stand_in(conn, base_job)
         _refuse_problems(reading.problems, reading.unsure, ('base_import',))
-        ids = {line.id for line in reading.recipe.lines} | {step.id for step in reading.recipe.steps}
         try:
             saved_base = imports_repo.save_job(
                 conn,
                 base_import_id,
                 reading.recipe,
-                minted_ids=ids,
-                step_photos=[_draft(base_job, 'base import')['steps'][index]['photos'] for index in reading.step_index],
+                minted_ids=_minted_ids(reading),
+                step_photos=_step_photos(base_job, reading),
             )
         except InvalidFieldError as error:
             raise InvalidFieldError(('base_import', *error.loc), error.message) from None
@@ -357,8 +357,40 @@ def _base(
         raise InvalidFieldError(('base_import_id',), 'an import cannot be the base of its own variant')
     base_job = _job_in_review(conn, base_import_id, field='base_import_id')
     reading = _stand_in(conn, base_job)
-    ref = BaseRef('import', reading.recipe.id, reading.recipe.title, base_job.id, base_job.updated_at)
+    problems = _base_problems(conn, base_job, reading)
+    ref = BaseRef('import', reading.recipe.id, reading.recipe.title, base_job.id, base_job.updated_at, problems)
     return reading.recipe, ref
+
+
+def _base_problems(conn: sqlite3.Connection, base_job: ImportJob, reading: DraftReading) -> tuple[Problem, ...]:
+    """What `save_with_variations` would refuse the base for: each part not read or not checked, else the first rule
+    of a recipe it breaks."""
+    problems = reading.problems + tuple(
+        Problem('recipe', None, ProblemReason.UNSURE, f'the import could not read the {name}; check it', field=name)
+        for name in sorted(reading.unsure)
+    )
+    if problems:
+        return problems
+    try:
+        recipes_repo.check_new(conn, reading.recipe, minted_ids=_minted_ids(reading))
+        imports_repo.accepted_by_step(conn, base_job.id, _step_photos(base_job, reading))
+    except InvalidFieldError as error:
+        match error.loc:
+            case ('lines', int(index), *_):
+                return (Problem('line', reading.line_index[index], ProblemReason.REFUSED, error.message),)
+            case ('steps', int(index), *_):
+                return (Problem('step', reading.step_index[index], ProblemReason.REFUSED, error.message),)
+        return (Problem('recipe', None, ProblemReason.REFUSED, error.message, field=str(error.loc[0])),)
+    return ()
+
+
+def _minted_ids(reading: DraftReading) -> set[str]:
+    return {line.id for line in reading.recipe.lines} | {step.id for step in reading.recipe.steps}
+
+
+def _step_photos(base_job: ImportJob, reading: DraftReading) -> list[list[str]]:
+    """The ids of the photos on each step the reading kept."""
+    return [_draft(base_job, 'base import')['steps'][index]['photos'] for index in reading.step_index]
 
 
 def _stand_in(conn: sqlite3.Connection, base_job: ImportJob) -> DraftReading:

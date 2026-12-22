@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { discardImport, getListImportsQueryKey } from '../api/generated/recipeasy';
 import { sentence } from '../recipe-form/draft';
+import { forgetChoices } from './choices';
 
 export const DISCARD_IMPORT_QUESTION =
   'Discard this import? Its draft and its original will be deleted, and nothing is saved.';
@@ -33,6 +34,7 @@ export function useDiscardImport(jobId: string, allowLeaving: () => void) {
         return;
       }
     }
+    forgetChoices([jobId]);
     await queryClient.invalidateQueries({ queryKey: getListImportsQueryKey() });
     allowLeaving();
     navigate('/imports');

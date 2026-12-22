@@ -706,7 +706,9 @@ def variant_base(reply: Reply, index: int) -> int | None:
     return recipe.variant_of if recipe.kind == 'variant' else None
 
 
-VARIANT_NOTE = 'A variant of {}: this draft holds only what it changes. Add the rest of the recipe before saving it.'
+VARIANT_NOTE = (
+    'A variant of {}: this draft holds only what it changes. Saved as its variant, the rest stays as in that recipe.'
+)
 COMPLETE_VARIANT_NOTE = 'A complete version of {}: save it as its variant, or as a recipe of its own.'
 CUT_NOTE = 'Some text was too long for the draft and was cut: check it against the original.'
 

@@ -190,6 +190,128 @@ export function withPair(
   return kind === 'line' ? { ...pairs, lines: next } : { ...pairs, steps: next };
 }
 
+/** A pairing kept by what its lines or steps are, since both sides are otherwise known by place (#323). */
+export interface StoredPair {
+  kind: 'line' | 'step';
+  draft: string;
+  /** Null: nothing in the base. */
+  base: string | null;
+}
+
+/** What tells a line or step from the others: `short` when that is enough, else everything it says. */
+interface Described {
+  short: string;
+  full: string;
+}
+
+/** A name for each item that no other item of the list has, now or after a move. */
+function identities(items: readonly Described[]): string[] {
+  const count = (part: keyof Described, value: string) =>
+    items.filter((item) => item[part] === value).length;
+  return items.map((item, i) => {
+    if (count('short', item.short) === 1) return item.short;
+    // Alike in all they say, only their order tells them apart: gone as soon as their number changes.
+    const nth = items.slice(0, i).filter((other) => other.full === item.full).length;
+    return `${item.full} #${nth + 1}/${count('full', item.full)}`;
+  });
+}
+
+const same = (text: string): Described => ({ short: text, full: text });
+
+/** The draft's lines by the source's words and what they name, so an edited amount is the same line. */
+function draftIdentities(draft: Draft, kind: 'line' | 'step'): string[] {
+  if (kind === 'step') return identities((draft.steps ?? []).map((step) => same(step.text ?? '')));
+  return identities(
+    (draft.lines ?? []).map((line) => {
+      const what = [line.text, line.ingredient_id ?? line.sub_recipe_id ?? null];
+      return {
+        short: JSON.stringify(what),
+        full: JSON.stringify([...what, line.quantity_text, line.group_label, line.prep_note]),
+      };
+    }),
+  );
+}
+
+function baseIdentities(proposal: VariantProposalOut, kind: 'line' | 'step'): string[] {
+  return identities(
+    kind === 'step'
+      ? proposal.base_steps.map((step) => same(step.text))
+      : proposal.base_lines.map((line) => same(JSON.stringify([line.text, line.group_label]))),
+  );
+}
+
+/** The pairings as kept while either draft may change. */
+export function storedPairs(
+  pairs: Pairs,
+  draft: Draft,
+  proposal: VariantProposalOut,
+): StoredPair[] {
+  return (['line', 'step'] as const).flatMap((kind) => {
+    const drafts = draftIdentities(draft, kind);
+    const bases = baseIdentities(proposal, kind);
+    const items = kind === 'line' ? proposal.base_lines : proposal.base_steps;
+    return [...(kind === 'line' ? pairs.lines : pairs.steps)].flatMap(([index, baseId]) => {
+      const from = drafts[index];
+      const to = baseId === null ? null : bases[items.findIndex((item) => item.id === baseId)];
+      return from === undefined || to === undefined ? [] : [{ kind, draft: from, base: to }];
+    });
+  });
+}
+
+/**
+ * The kept pairings, for the draft and base as they are now. One whose line or step is gone from
+ * either, or is no longer read, is left out: it is never given to another line.
+ */
+export function restoredPairs(
+  stored: readonly StoredPair[],
+  draft: Draft,
+  proposal: VariantProposalOut,
+): Pairs {
+  const restore = (kind: 'line' | 'step') => {
+    const drafts = draftIdentities(draft, kind);
+    const bases = baseIdentities(proposal, kind);
+    const items = kind === 'line' ? proposal.base_lines : proposal.base_steps;
+    const read = new Set(
+      kind === 'line'
+        ? proposal.lines.map((row) => row.draft_line)
+        : proposal.steps.map((row) => row.draft_step),
+    );
+    const found = new Map<number, string | null>();
+    for (const pair of stored) {
+      if (pair.kind !== kind) continue;
+      const index = drafts.indexOf(pair.draft);
+      const baseId = pair.base === null ? null : items[bases.indexOf(pair.base)]?.id;
+      if (index >= 0 && read.has(index) && baseId !== undefined) found.set(index, baseId);
+    }
+    return found;
+  };
+  return { lines: restore('line'), steps: restore('step') };
+}
+
+/**
+ * All that a proposal would do and leave out, to tell whether it is the one the cook checked. The ids
+ * minted for added lines and steps differ each time it is made, so each is replaced by its place.
+ */
+export function proposalSignature(proposal: VariantProposalOut): string {
+  const { base_lines, base_steps, draft_holds, operations, lines, steps, problems, not_expressed } =
+    proposal;
+  let text = JSON.stringify([
+    base_lines,
+    base_steps,
+    draft_holds,
+    operations,
+    lines,
+    steps,
+    problems,
+    not_expressed,
+  ]);
+  operations.forEach((op, i) => {
+    const minted = op.op === 'add_line' ? op.line.id : op.op === 'add_step' ? op.step.id : null;
+    if (minted) text = text.replaceAll(JSON.stringify(minted), `"added ${i}"`);
+  });
+  return text;
+}
+
 /** The pairings as the proposal request takes them. */
 export function pairsBody(pairs: Pairs): { line_pairs: LinePairIn[]; step_pairs: StepPairIn[] } {
   return {
@@ -205,10 +327,10 @@ export function pairsBody(pairs: Pairs): { line_pairs: LinePairIn[]; step_pairs:
 }
 
 /** A problem in plain words, with the ingredient or step it is about. */
-export function problemText(problem: ProposalProblemOut, draft: Draft): string {
+export function problemText(problem: ProposalProblemOut, draft: Draft | null): string {
   const message = problem.message.replace(/[.\s]+$/, '');
   if (problem.part === 'line' && problem.index !== null) {
-    const text = draft.lines?.[problem.index]?.text;
+    const text = draft?.lines?.[problem.index]?.text;
     const what = text ? ` (“${text}”)` : '';
     return `Ingredient ${problem.index + 1}${what}: ${message}.`;
   }
@@ -228,10 +350,12 @@ const NOT_EXPRESSED: Record<string, string> = {
   step_order: 'the order of the steps',
 };
 
+const fieldWords = (field: string) => NOT_EXPRESSED[field] ?? `the ${field.replaceAll('_', ' ')}`;
+
 /** What the draft changes that a variant cannot store (#287): kept from the base. Null if nothing. */
 export function notExpressedText(fields: readonly string[]): string | null {
   if (fields.length === 0) return null;
-  const words = fields.map((field) => NOT_EXPRESSED[field] ?? field.replaceAll('_', ' '));
+  const words = fields.map(fieldWords);
   const list =
     words.length === 1 ? words[0] : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`;
   return `Not saved on the variant: ${list}. A variant cannot change these yet; it keeps the base’s.`;
@@ -268,28 +392,97 @@ export function singleSave(
   };
 }
 
+const counted = (count: number, one: string, many = `${one}s`) =>
+  `${count} ${count === 1 ? one : many}`;
+
+/** Whether a pairing or a place in the proposal is a guess, for the cook to check. */
+export const guessesIn = (proposal: VariantProposalOut): number =>
+  [...proposal.lines, ...proposal.steps].filter((row) => !row.certain).length;
+
 /** A proposal in a line: how many ingredients and steps it changes, and how many it removes. */
 export function proposalSummary(proposal: VariantProposalOut): string {
   const count = (wanted: (change: string) => boolean) => {
     const lines = proposal.lines.filter((row) => wanted(row.change)).length;
     const steps = proposal.steps.filter((row) => wanted(row.change)).length;
-    return [
-      lines > 0 ? `${lines} ${lines === 1 ? 'ingredient' : 'ingredients'}` : null,
-      steps > 0 ? `${steps} ${steps === 1 ? 'step' : 'steps'}` : null,
-    ]
+    return [lines > 0 && counted(lines, 'ingredient'), steps > 0 && counted(steps, 'step')]
       .filter(Boolean)
       .join(' and ');
   };
   const changed = count((change) => !['same', 'kept', 'remove'].includes(change));
   const removed = count((change) => change === 'remove');
-  const guesses = [...proposal.lines, ...proposal.steps].filter((row) => !row.certain).length;
-  const parts = [
-    changed && `changes ${changed}`,
-    removed && `removes ${removed}`,
-    guesses > 0 && `${guesses} ${guesses === 1 ? 'guess' : 'guesses'} to check`,
-  ].filter(Boolean);
-  if (!changed && !removed) parts.unshift('changes nothing it can save');
+  const parts = [changed && `changes ${changed}`, removed && `removes ${removed}`].filter(Boolean);
+  if (parts.length === 0) {
+    const details = proposal.operations.some((op) => op.op === 'set_meta' || op.op === 'add_tag');
+    parts.push(details ? 'changes its times, servings or tags' : NO_CHANGES);
+  }
   return sentence(parts.join('; '));
+}
+
+const NO_CHANGES = 'no changes to save';
+
+/** What is left to do about these problems, counted: "1 ingredient to pick or create; 2 points to check". */
+export function toDoText(problems: readonly ProposalProblemOut[]): string {
+  const { unpicked, others } = sorted(problems);
+  return [
+    unpicked > 0 && `${counted(unpicked, 'ingredient')} to pick or create`,
+    others > 0 && `${counted(others, 'point')} to check`,
+  ]
+    .filter(Boolean)
+    .join('; ');
+}
+
+function sorted(problems: readonly ProposalProblemOut[]) {
+  const unpicked = problems.filter((problem) => problem.reason === 'no_ingredient').length;
+  return { unpicked, others: problems.length - unpicked };
+}
+
+/** What the cook has left to do on a variation whose proposal has problems, and where. */
+function leftText(problems: readonly ProposalProblemOut[]): string {
+  const { unpicked, others } = sorted(problems);
+  const parts = [
+    unpicked > 0 && `pick or create ${counted(unpicked, 'ingredient')} in its review`,
+    others > 0 && `check ${counted(others, 'point')} in “Its changes”`,
+  ].filter(Boolean);
+  return `Still to do: ${parts.join('; ')}. Or untick it.`;
+}
+
+/** Everything of the draft the variant will not hold, in a few words each. */
+function notSaved(proposal: VariantProposalOut): string[] {
+  const { problems, not_expressed } = proposal;
+  const of = (wanted: (problem: ProposalProblemOut) => boolean) =>
+    new Set(problems.filter(wanted).map((problem) => problem.index)).size;
+  const lines = of(({ part }) => part === 'line');
+  const empty = of(({ reason }) => reason === 'no_text');
+  const partly = of(({ part, reason }) => part === 'step' && reason !== 'no_text');
+  const tags = problems.filter(({ part }) => part === 'tag').length;
+  const fields = [
+    ...problems.flatMap(({ part, reason, field }) =>
+      part === 'recipe' && reason === 'unsure' && field ? [field] : [],
+    ),
+    ...not_expressed,
+  ];
+  return [
+    ...(lines > 0 ? [counted(lines, 'ingredient')] : []),
+    ...(empty > 0 ? [counted(empty, 'empty step')] : []),
+    ...(partly > 0 ? [`details of ${counted(partly, 'step')}`] : []),
+    ...(tags > 0 ? [counted(tags, 'new tag')] : []),
+    ...(problems.some(({ reason }) => reason === 'meta') ? ['the times, servings or weight'] : []),
+    ...new Set(fields.map(fieldWords)),
+  ];
+}
+
+/**
+ * A variation that can be saved, at a glance. "Ready" only with changes to save, and no guess the
+ * cook has not checked; what will not be saved is named even once the cook has accepted that.
+ */
+export function readyText(proposal: VariantProposalOut, acknowledged: boolean): string {
+  const summary = proposalSummary(proposal);
+  const left = notSaved(proposal);
+  const guesses = acknowledged ? 0 : guessesIn(proposal);
+  const ready = guesses === 0 && summary !== sentence(NO_CHANGES) ? 'Ready. ' : '';
+  const toCheck = guesses > 0 ? `; ${counted(guesses, 'guess', 'guesses')} to check.` : '.';
+  const lost = left.length > 0 ? ` Not saved: ${left.join(', ')}.` : '';
+  return `${ready}${summary.replace(/\.$/, toCheck)}${lost}`;
 }
 
 /** An import read beside this one as its variation. */
@@ -339,7 +532,7 @@ export function batchCheck(items: readonly BatchItem[]): {
       : item.proposal === null
         ? 'Still working out its changes…'
         : item.proposal.problems.length > 0 && !item.acknowledged
-          ? 'Check what it leaves out (below), or untick it.'
+          ? leftText(item.proposal.problems)
           : key === ''
             ? 'Give it a name.'
             : seen.has(key)
