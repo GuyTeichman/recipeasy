@@ -16,11 +16,13 @@ from typing import Any, BinaryIO
 from recipeasy import fetcher, imports, photos
 from recipeasy.domain import draft as draft_schema
 from recipeasy.domain import ingredient_matching, schema_org, step_inputs, text_recipe
+from recipeasy.domain.article import MAX_PHOTOS, match_step_photos, read_article
 from recipeasy.domain.html_text import page_heading, page_text
 from recipeasy.domain.ingredient_matching import CatalogueEntry, IngredientIndex
 from recipeasy.fetcher import FetchedPage, FetchError
 from recipeasy.repositories import catalogue as catalogue_repo
 from recipeasy.repositories import imports as imports_repo
+from recipeasy.repositories.imports import ImportJob
 from recipeasy.services import photo_suggestion
 
 log = logging.getLogger(__name__)
@@ -79,8 +81,9 @@ def capture_url(
     """Fetch a public web page, store it as a new import's original and draft it; return the job's id.
 
     Only the page itself is fetched (the fetcher's rules), and, with `fetch_image`, the one photo its draft names
-    (#220), under the same rules, to offer the cook; nothing else it links to is. CaptureError with the reason if the
-    page is refused or fails, leaving no job and no file; a photo that cannot be fetched only leaves a note.
+    (#220) and those of its steps (#310), under the same rules, to offer the cook; nothing else it links to is.
+    CaptureError with the reason if the page is refused or fails, leaving no job and no file; the dish's photo that
+    cannot be fetched only leaves a note, a step's is left out.
     """
     if len(url) > MAX_URL_CHARS:
         raise CaptureError(f'the address is over {MAX_URL_CHARS} characters long')
@@ -98,6 +101,7 @@ def capture_url(
     _extract_page(conn, job_id, page)
     if fetch_image is not None:
         _suggest_page_photo(conn, data_dir, job_id, fetch_image)
+        _suggest_step_photos(conn, data_dir, job_id, page, fetch_image)
     return job_id
 
 
@@ -124,6 +128,68 @@ def _suggest_page_photo(
             )
         except Exception:
             log.warning('import %s: nor could the note saying so', job_id, exc_info=True)
+
+
+def _suggest_step_photos(
+    conn: sqlite3.Connection,
+    data_dir: Path,
+    job_id: str,
+    page: FetchedPage,
+    fetch_image: Callable[[str], FetchedPage],
+) -> None:
+    """Offer the page's photos of its draft's steps (#310). Matched now, the draft still in the page's own words: a
+    model may translate it later. Never failing: without photos the import is only what it was before."""
+    try:
+        job = imports_repo.get_job(conn, job_id)
+        steps = [step['text'] for step in job.draft['steps']] if job.draft is not None else []
+        wanted = _step_photo_urls(page, steps)
+        if not wanted:
+            return
+        found = photo_suggestion.step_photos_from_page(wanted, fetch_image)
+        log.info('import %s: %d of %d step photos fetched', job_id, len(found), len(wanted))
+        # Another window may have opened, changed or read the import again meanwhile: its draft is not written over.
+        if found and imports_repo.get_job(conn, job_id).updated_at == job.updated_at:
+            photo_suggestion.offer_step_photos(conn, data_dir, job_id, found)
+    except Exception:  # the job is stored and committed: a suggestion is no reason to fail it
+        log.warning('import %s: its step photos could not be offered', job_id, exc_info=True)
+
+
+def _step_photo_urls(page: FetchedPage, steps: list[str]) -> list[tuple[int, str]]:
+    """(step index, photo address) for each photo to offer: the one the recipe data names for the step, else those the
+    article shows beside its words. Never one the recipe data names for the dish."""
+    if not steps:
+        return []
+    document = schema_org.decode_page(page.body, page.charset)
+    own, dish = schema_org.step_images(document, page.url)
+    if len(own) != len(steps):  # the draft was read from the page's text
+        own = [None] * len(steps)
+    in_article = match_step_photos(read_article(document, page.url), steps)
+    wanted = []
+    for step, (image, shown) in enumerate(zip(own, in_article, strict=True)):
+        urls = [image] if image else [photo.url for photo in shown if photo.url not in own and photo.url not in dish]
+        wanted += [(step, url) for url in urls]
+    return wanted[:MAX_PHOTOS]
+
+
+def captured_steps(job: ImportJob, data_dir: Path) -> list[str] | None:
+    """The words of the steps a page or a typed text was drafted with when captured, read from its original again (free:
+    no model); None if it cannot be read, or gives no draft."""
+    try:
+        path = imports.locate(data_dir, job.original_path)
+        if path is None:
+            return None
+        data, source = path.read_bytes(), job.final_url or job.source_url
+        if job.media_type == 'text/plain':
+            draft = text_recipe.text_draft(data.decode('utf-8'), title=None, source=None).draft
+        else:
+            draft = schema_org.page_draft(data, job.charset, source or '')
+            if draft is None:
+                document = schema_org.decode_page(data, job.charset)
+                draft = text_recipe.text_draft(page_text(document), title=page_heading(document), source=source).draft
+        return None if draft is None else [step['text'] for step in draft_schema.validate_draft(draft)['steps']]
+    except Exception:  # untrusted input: not knowing costs only the photos' places
+        log.warning('import %s: its first steps could not be read again', job.id, exc_info=True)
+        return None
 
 
 def capture_text(conn: sqlite3.Connection, data_dir: Path, text: str) -> str:

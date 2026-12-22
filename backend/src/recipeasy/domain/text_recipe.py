@@ -408,6 +408,7 @@ def _step(text: str) -> dict[str, Any]:
         'input_lines': [],
         'input_steps': [],
         'portions': [],
+        'photos': [],  # named once they are stored (#310)
     }
     if len(text) > draft_schema.MAX_TEXT:
         step['text'] = text[: draft_schema.MAX_TEXT].rstrip()

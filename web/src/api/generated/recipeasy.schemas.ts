@@ -977,6 +977,11 @@ export interface DraftStep {
    * @maxItems 100
    */
   suggested_inputs?: DraftSuggestedInput[];
+  /**
+   * The import's step photos (#310) that are for this step, by id, in order; each on one step only. Whether one was accepted is in the import's `step_photos`. An id the import has no photo of is dropped
+   * @maxItems 6
+   */
+  photos?: string[];
   /** Parts the cook confirmed in the review (#220): no longer unsure; `confidence` is kept as read */
   checked?: DraftStepCheckedItem[];
   /**
@@ -1343,6 +1348,20 @@ export interface OfferedRecipeOut {
 }
 
 /**
+ * A photo suggested for a step of an import in review (#310).
+ */
+export interface ImportStepPhotoOut {
+  /** As the draft's `steps.N.photos` name it */
+  id: string;
+  /** Where to GET it, versioned like a recipe photo */
+  url: string;
+  /** True: paired with its step by what it shows and its order alone, with no number or caption */
+  best_guess: boolean;
+  /** True: saved with the step it is on; else deleted when the import is saved */
+  accepted: boolean;
+}
+
+/**
  * An import job: where it came from, its original, and its draft (or the raw output that failed validation).
  */
 export interface ImportJobOut {
@@ -1391,6 +1410,163 @@ export interface ImportJobOut {
   suggested_photo_url?: string | null;
   /** Why the page's photo could not be offered, in a line; null if nothing to say */
   suggested_photo_note?: string | null;
+  /** Photos suggested for the recipe's steps (#310), each on the draft step whose `photos` names it; one on no step (its step was removed, or the draft read again) is to be moved to a step or dismissed. Never applied: the cook accepts or dismisses each. Saving as a variant keeps none, accepted ones too */
+  step_photos?: ImportStepPhotoOut[];
+}
+
+/**
+ * Where the recipe's text comes from, which says what its item sizes mean (a US large egg is 50 g, an EU one 60 g): 'us', or 'eu' (EU and UK). Null when unknown: counted items whose weight depends on it then have no grams
+ */
+export type ImportSaveInRegion =
+  (typeof ImportSaveInRegion)[keyof typeof ImportSaveInRegion] | null;
+
+export const ImportSaveInRegion = {
+  us: 'us',
+  eu: 'eu',
+} as const;
+
+/**
+ * An ingredient line of a new recipe: exactly one of `ingredient_id` and `sub_recipe_id`.
+ */
+export interface LineIn {
+  group_label?: string | null;
+  /** As typed ("2-3", "a pinch"). A number or range in it must agree with `quantity` (a range ends at it), or a bracketed amount in `unit` must ("1 stick (113 g)" saved as 113 g) */
+  quantity_text?: string | null;
+  /** For a range, the high end; null for 'to taste', or 'as needed' on a sub-recipe line. Leave it out to have it read from `quantity_text` (a number, a range's high end, or a lone bracketed amount in `unit`; null when the text has none; refused when the text names another unit than `unit`, as '1/2 cup' on a line in g) */
+  quantity?: number | null;
+  /** A unit name or alias, or free text; null is a bare count. On a sub-recipe line a multiple: 'x', '×', 'times', 'recipe(s)', 'batch(es)' or null, all stored as 'x' */
+  unit?: string | null;
+  /** Ingredient lines only; null means the ingredient's default size */
+  item_size?: ItemSize | null;
+  ingredient_id?: string | null;
+  sub_recipe_id?: string | null;
+  /** Sub-recipe lines only: one of the sub-recipe's variants to use ('2x pound cake (chocolate)'); null for the sub-recipe itself */
+  sub_recipe_variant_id?: string | null;
+  optional?: boolean;
+  prep_note?: string | null;
+}
+
+export type ImportSaveStepTemperatureUnit =
+  (typeof ImportSaveStepTemperatureUnit)[keyof typeof ImportSaveStepTemperatureUnit] | null;
+
+export const ImportSaveStepTemperatureUnit = {
+  C: 'C',
+  F: 'F',
+} as const;
+
+/**
+ * How much of one of the step's inputs it uses, as typed `text`: the one way in, so it is always read
+ * against its line and converted to the line's unit.
+ *
+ * The input is a line (`line`) or an earlier step (`step`), by its index in this body, and must be among
+ * the step's `input_lines` or `input_steps`. An input with no portion uses the whole, or whatever is left.
+ */
+export interface PortionIn {
+  /** Index into `lines` of this body; one of `line` and `step` */
+  line?: number | null;
+  /** Index of an earlier step in `steps` */
+  step?: number | null;
+  /**
+   * As typed: a number alone is a fraction ("½", "1/3", at most 1); with a unit, an amount ("½ cup"), converted to the line's unit (a step's output takes a fraction only)
+   * @maxLength 200
+   */
+  text: string;
+}
+
+/**
+ * A step of a reviewed import, with the import's photos on it.
+ */
+export interface ImportSaveStep {
+  text: string;
+  duration_s?: number | null;
+  temperature?: number | null;
+  temperature_unit?: ImportSaveStepTemperatureUnit;
+  /**
+   * Indexes into `lines` of this body
+   * @items.minimum 0
+   */
+  input_lines?: number[];
+  /**
+   * Indexes of earlier steps in `steps`
+   * @items.minimum 0
+   */
+  input_steps?: number[];
+  /** How much of an input it uses, for inputs that take less than the whole */
+  portions?: PortionIn[];
+  /**
+   * The import's step photos on this step (#310), by id, in order, as the draft's step has them. The accepted ones become its photos; the rest are deleted
+   * @maxItems 6
+   */
+  photos?: string[];
+}
+
+export type TagInKind = (typeof TagInKind)[keyof typeof TagInKind];
+
+export const TagInKind = {
+  type: 'type',
+  cuisine: 'cuisine',
+  occasion: 'occasion',
+  other: 'other',
+} as const;
+
+/**
+ * A manual tag, found by name (compared by name key) or created if new.
+ */
+export interface TagIn {
+  name: string;
+  kind: TagInKind;
+}
+
+/**
+ * A reviewed import to save: a new recipe, its steps naming the import's photos on them.
+ */
+export interface ImportSaveIn {
+  title: string;
+  description?: string | null;
+  yield_quantity?: number | null;
+  /** Free text: g, kg, cookies, slices… */
+  yield_unit?: string | null;
+  yield_label?: string | null;
+  /**
+   * The same batch as the main yield, stated in other terms, in order: "6 cups", "30 cupcakes" (to frost), "18 cupcakes" (muffin tin). At most 5, and only beside a main yield. A line of another recipe may ask for an amount in any of them: one the main yield cannot be converted to is taken against the first extra yield that can
+   * @maxItems 5
+   */
+  extra_yields?: ExtraYieldIn[];
+  /**
+   * Other names the recipe is known by, in order: "Depression cake", "Wacky cake". At most 10, each at most 200 characters. Searched like the title, and offered on import like it. Compared with case, spacing, punctuation and accents folded, no two recipes share one, and none is another recipe's title: a collision is a 422 on the alias (or, on a title that is another recipe's alias, on the title)
+   * @maxItems 10
+   * @items.maxLength 200
+   */
+  aliases?: string[];
+  work_time_s?: number | null;
+  /** At least `work_time_s` */
+  total_time_s?: number | null;
+  complexity?: number | null;
+  /** Free text, e.g. "23 cm round" */
+  tin_size?: string | null;
+  /** How many it serves; alone it is one number ("Serves 8"), with `servings_high` a range */
+  servings_low?: number | null;
+  /** The high end of a range ("Serves 8-10"); needs `servings_low`, and is at least it */
+  servings_high?: number | null;
+  /** What the whole recipe weighs, in grams. A weight of this recipe asked for by another recipe's line is taken against it when the yield is not a weight ("400 g" of a sponge yielding "2 layers") */
+  measured_weight_g?: number | null;
+  source?: string | null;
+  notes?: string | null;
+  /** Where the recipe's text comes from, which says what its item sizes mean (a US large egg is 50 g, an EU one 60 g): 'us', or 'eu' (EU and UK). Null when unknown: counted items whose weight depends on it then have no grams */
+  region?: ImportSaveInRegion;
+  /** True when the app inferred `region` from the recipe; false when the cook set it. Sent true with a null `region`, it asks the app to infer it on save from the lines' units and the steps' oven temperatures (cups, °F: US; grams, millilitres, °C: EU/UK); it stays null, still marked inferred, when they disagree or say nothing. A region sent with it is stored as sent */
+  region_inferred?: boolean;
+  lines?: LineIn[];
+  steps?: ImportSaveStep[];
+  tags?: TagIn[];
+}
+
+/**
+ * Photos suggested for an import's steps, to use.
+ */
+export interface ImportStepPhotosAcceptIn {
+  /** @maxItems 40 */
+  photo_ids: string[];
 }
 
 export type ImportSummaryOutSourceKind =
@@ -1586,27 +1762,6 @@ export interface LineBody {
   item_size?: LineBodyItemSize;
   ingredient_id?: string | null;
   sub_recipe_id?: string | null;
-  optional?: boolean;
-  prep_note?: string | null;
-}
-
-/**
- * An ingredient line of a new recipe: exactly one of `ingredient_id` and `sub_recipe_id`.
- */
-export interface LineIn {
-  group_label?: string | null;
-  /** As typed ("2-3", "a pinch"). A number or range in it must agree with `quantity` (a range ends at it), or a bracketed amount in `unit` must ("1 stick (113 g)" saved as 113 g) */
-  quantity_text?: string | null;
-  /** For a range, the high end; null for 'to taste', or 'as needed' on a sub-recipe line. Leave it out to have it read from `quantity_text` (a number, a range's high end, or a lone bracketed amount in `unit`; null when the text has none; refused when the text names another unit than `unit`, as '1/2 cup' on a line in g) */
-  quantity?: number | null;
-  /** A unit name or alias, or free text; null is a bare count. On a sub-recipe line a multiple: 'x', '×', 'times', 'recipe(s)', 'batch(es)' or null, all stored as 'x' */
-  unit?: string | null;
-  /** Ingredient lines only; null means the ingredient's default size */
-  item_size?: ItemSize | null;
-  ingredient_id?: string | null;
-  sub_recipe_id?: string | null;
-  /** Sub-recipe lines only: one of the sub-recipe's variants to use ('2x pound cake (chocolate)'); null for the sub-recipe itself */
-  sub_recipe_variant_id?: string | null;
   optional?: boolean;
   prep_note?: string | null;
 }
@@ -1926,25 +2081,6 @@ export interface PortionBody {
   unit?: string | null;
 }
 
-/**
- * How much of one of the step's inputs it uses, as typed `text`: the one way in, so it is always read
- * against its line and converted to the line's unit.
- *
- * The input is a line (`line`) or an earlier step (`step`), by its index in this body, and must be among
- * the step's `input_lines` or `input_steps`. An input with no portion uses the whole, or whatever is left.
- */
-export interface PortionIn {
-  /** Index into `lines` of this body; one of `line` and `step` */
-  line?: number | null;
-  /** Index of an earlier step in `steps` */
-  step?: number | null;
-  /**
-   * As typed: a number alone is a fraction ("½", "1/3", at most 1); with a unit, an amount ("½ cup"), converted to the line's unit (a step's output takes a fraction only)
-   * @maxLength 200
-   */
-  text: string;
-}
-
 export type PortionOutKind = (typeof PortionOutKind)[keyof typeof PortionOutKind];
 
 export const PortionOutKind = {
@@ -2179,23 +2315,6 @@ export interface StepIn {
   portions?: PortionIn[];
 }
 
-export type TagInKind = (typeof TagInKind)[keyof typeof TagInKind];
-
-export const TagInKind = {
-  type: 'type',
-  cuisine: 'cuisine',
-  occasion: 'occasion',
-  other: 'other',
-} as const;
-
-/**
- * A manual tag, found by name (compared by name key) or created if new.
- */
-export interface TagIn {
-  name: string;
-  kind: TagInKind;
-}
-
 /**
  * A new recipe (POST), optionally under an id the client minted.
  */
@@ -2240,60 +2359,6 @@ export interface RecipeCreate {
   tags?: TagIn[];
   /** An id the client minted for it, a lowercase uuid4: a device saves a recipe away from the server under it, so retrying a create whose answer was lost is refused (409 `id_taken`), never stored twice. Omitted, the server mints one */
   id?: string | null;
-}
-
-/**
- * Where the recipe's text comes from, which says what its item sizes mean (a US large egg is 50 g, an EU one 60 g): 'us', or 'eu' (EU and UK). Null when unknown: counted items whose weight depends on it then have no grams
- */
-export type RecipeInRegion = (typeof RecipeInRegion)[keyof typeof RecipeInRegion] | null;
-
-export const RecipeInRegion = {
-  us: 'us',
-  eu: 'eu',
-} as const;
-
-/**
- * A new recipe. A yield is a quantity with a unit, or a label, or neither.
- */
-export interface RecipeIn {
-  title: string;
-  description?: string | null;
-  yield_quantity?: number | null;
-  /** Free text: g, kg, cookies, slices… */
-  yield_unit?: string | null;
-  yield_label?: string | null;
-  /**
-   * The same batch as the main yield, stated in other terms, in order: "6 cups", "30 cupcakes" (to frost), "18 cupcakes" (muffin tin). At most 5, and only beside a main yield. A line of another recipe may ask for an amount in any of them: one the main yield cannot be converted to is taken against the first extra yield that can
-   * @maxItems 5
-   */
-  extra_yields?: ExtraYieldIn[];
-  /**
-   * Other names the recipe is known by, in order: "Depression cake", "Wacky cake". At most 10, each at most 200 characters. Searched like the title, and offered on import like it. Compared with case, spacing, punctuation and accents folded, no two recipes share one, and none is another recipe's title: a collision is a 422 on the alias (or, on a title that is another recipe's alias, on the title)
-   * @maxItems 10
-   * @items.maxLength 200
-   */
-  aliases?: string[];
-  work_time_s?: number | null;
-  /** At least `work_time_s` */
-  total_time_s?: number | null;
-  complexity?: number | null;
-  /** Free text, e.g. "23 cm round" */
-  tin_size?: string | null;
-  /** How many it serves; alone it is one number ("Serves 8"), with `servings_high` a range */
-  servings_low?: number | null;
-  /** The high end of a range ("Serves 8-10"); needs `servings_low`, and is at least it */
-  servings_high?: number | null;
-  /** What the whole recipe weighs, in grams. A weight of this recipe asked for by another recipe's line is taken against it when the yield is not a weight ("400 g" of a sponge yielding "2 layers") */
-  measured_weight_g?: number | null;
-  source?: string | null;
-  notes?: string | null;
-  /** Where the recipe's text comes from, which says what its item sizes mean (a US large egg is 50 g, an EU one 60 g): 'us', or 'eu' (EU and UK). Null when unknown: counted items whose weight depends on it then have no grams */
-  region?: RecipeInRegion;
-  /** True when the app inferred `region` from the recipe; false when the cook set it. Sent true with a null `region`, it asks the app to infer it on save from the lines' units and the steps' oven temperatures (cups, °F: US; grams, millilitres, °C: EU/UK); it stays null, still marked inferred, when they disagree or say nothing. A region sent with it is stored as sent */
-  region_inferred?: boolean;
-  lines?: LineIn[];
-  steps?: StepIn[];
-  tags?: TagIn[];
 }
 
 /**
@@ -3972,6 +4037,11 @@ export type GetImportPhotoParams = {
 };
 
 export type GetImportSuggestedPhotoParams = {
+  /** The version the photo URL carries; only the current one may be cached for good */
+  v?: string | null;
+};
+
+export type GetImportStepPhotoParams = {
   /** The version the photo URL carries; only the current one may be cached for good */
   v?: string | null;
 };

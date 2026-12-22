@@ -861,7 +861,7 @@ def test_a_page_with_recipe_data_gets_its_draft(app, client):
     no_line_part |= {'candidates': [], 'new_ingredient_name': None, 'recipe_offers': [], 'checked': []}
     no_step_part = {'duration_s': None, 'temperature': None, 'temperature_unit': None, 'confidence': {}}
     no_step_part |= {'suggested_inputs': []}  # the step names no line (#46)
-    no_step_part |= {'checked': [], 'input_lines': [], 'input_steps': [], 'portions': []}  # nothing the cook did
+    no_step_part |= {'checked': [], 'input_lines': [], 'input_steps': [], 'portions': [], 'photos': []}
     assert job['draft'] == {
         'title': 'עוגת לימון',
         'description': None,
@@ -1130,7 +1130,9 @@ def test_a_draft_put_keeps_an_image_url_and_clears_the_problem(app, client):
 
 def test_every_import_route_runs_in_the_threadpool():
     routes = [route for route in imports_api.router.routes if isinstance(route, APIRoute)]
-    assert len(routes) == 18  # 12, the review photo's three and the suggested photo's three (#220)
+    assert (
+        len(routes) == 22
+    )  # 12, the review photo's three, the suggested photo's three (#220) and the step photos' four (#310)
     for route in routes:
         assert not inspect.iscoroutinefunction(route.endpoint), route.name
 

@@ -634,7 +634,9 @@ def test_every_recipe_endpoint_is_in_the_openapi_schema_with_its_models(client):
     request = paths['/api/recipes/{recipe_id}']['put']['requestBody']['content']['application/json']['schema']
     assert request['$ref'].endswith('/RecipeReplace')
     models = schema['components']['schemas']
-    assert {'RecipeIn', 'RecipeReplace', 'RecipeOut', 'RecipeSummaryOut', 'LineOut', 'StepOut', 'TagOut'} <= set(models)
+    assert {'RecipeCreate', 'RecipeReplace', 'RecipeOut', 'RecipeSummaryOut', 'LineOut', 'StepOut', 'TagOut'} <= set(
+        models
+    )
     assert set(models['RecipeReplace']['required']) >= {'title', 'notes', 'lines', 'steps', 'tags'}
 
 

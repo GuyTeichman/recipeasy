@@ -5,11 +5,12 @@ deleted takes its photos with it.
 """
 
 import sqlite3
+from collections.abc import Sequence
 
 from recipeasy import db
 from recipeasy.domain.errors import InvalidFieldError, LimitReachedError, NotFoundError
 from recipeasy.domain.names import name_key
-from recipeasy.domain.recipe import StepPhoto
+from recipeasy.domain.recipe import MAX_STEP_PHOTOS, StepPhoto
 from recipeasy.repositories import recipes
 
 
@@ -22,14 +23,18 @@ def get_photo(conn: sqlite3.Connection, recipe_id: str) -> str | None:
 
 
 def photo_paths(conn: sqlite3.Connection) -> set[str]:
-    """Every stored photo path a recipe, step, variant or import in review (its own or suggested) refers to: what
-    the start-up sweep keeps, a backup copies."""
-    # Leave a table out and the sweep deletes its live photos at the next start (#176 added variants, #220 imports).
+    """Every stored photo path a recipe, step, variant or import in review (its own, suggested, or for its
+    steps) refers to: what the start-up sweep keeps, a backup copies."""
+    # Leave a table out and the sweep deletes its live photos at the next start (#176 added variants, #220 imports,
+    # #310 their steps).
+    # An update backs up with the new code before the new schema is there: a table not made yet holds no photos.
+    step_photos = conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'import_step_photo'")
     rows = conn.execute(
         'SELECT photo FROM recipe WHERE photo IS NOT NULL UNION SELECT path FROM step_photo '
         'UNION SELECT photo FROM variant WHERE photo IS NOT NULL '
         'UNION SELECT photo FROM import_job WHERE photo IS NOT NULL '
-        'UNION SELECT suggested_photo FROM import_job WHERE suggested_photo IS NOT NULL'
+        'UNION SELECT suggested_photo FROM import_job WHERE suggested_photo IS NOT NULL '
+        + ('UNION SELECT path FROM import_step_photo' if step_photos.fetchone() else '')
     )
     return {row[0] for row in rows}
 
@@ -52,7 +57,6 @@ def set_photo(
 
 # ---- step photos ----
 
-MAX_STEP_PHOTOS = 6
 _KEEP = object()  # update_step_photo: leave the caption as it is
 
 
@@ -77,6 +81,15 @@ def add_step_photo(
             (photo.id, step_id, count, photo.path, stored_caption(photo.caption)),
         )
         _touch(conn, recipe_id)
+
+
+def give_step_photos(conn: sqlite3.Connection, step_id: str, photos: Sequence[StepPhoto]) -> None:
+    """Give a step just created, inside the transaction creating it, its photos in order (#310). The recipe's revision
+    stays the first: it is made with them."""
+    conn.executemany(
+        'INSERT INTO step_photo (id, step_id, position, path, caption) VALUES (?, ?, ?, ?, ?)',
+        [(photo.id, step_id, i, photo.path, stored_caption(photo.caption)) for i, photo in enumerate(photos)],
+    )
 
 
 def get_step_photo(conn: sqlite3.Connection, recipe_id: str, step_id: str, photo_id: str) -> StepPhoto:

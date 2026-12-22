@@ -21,6 +21,7 @@ from recipeasy import imports, photos
 from recipeasy.api.auth import Owner
 from recipeasy.api.deps import Connection, DataDir
 from recipeasy.api.errors import CONFLICT, NOT_FOUND, TOO_LARGE, UNSUPPORTED, CodedError, CodedMessage, ErrorMessage
+from recipeasy.api.recipe_fields import Id
 from recipeasy.api.recipe_photos import (
     PHOTO_MULTIPART_OVERHEAD,
     SERVED_PHOTO,
@@ -29,18 +30,19 @@ from recipeasy.api.recipe_photos import (
     serve_photo,
     store_upload,
 )
-from recipeasy.api.recipe_requests import RecipeIn
+from recipeasy.api.recipe_requests import RecipeIn, StepIn
 from recipeasy.api.recipe_responses import RecipeOut, photo_version
 from recipeasy.domain import draft as draft_schema
 from recipeasy.domain import model_draft, schema_org
-from recipeasy.domain.draft import NOT_STORED, Draft, DraftLine
+from recipeasy.domain.draft import MAX_IMPORT_STEP_PHOTOS, NOT_STORED, Draft, DraftLine
 from recipeasy.domain.errors import InvalidFieldError, NotFoundError
 from recipeasy.domain.extractor import DocumentRefusedError, ExtractionFailedError
 from recipeasy.domain.html_text import page_text
 from recipeasy.domain.ranges import QuantityTextError, quantity_from_text
+from recipeasy.domain.recipe import MAX_STEP_PHOTOS
 from recipeasy.repositories import imports as imports_repo
 from recipeasy.repositories import settings as settings_repo
-from recipeasy.repositories.imports import ImportJob
+from recipeasy.repositories.imports import ImportJob, ImportStepPhoto
 from recipeasy.services import import_capture, model_budget, model_extraction
 from recipeasy.services.import_capture import (  # noqa: F401 - re-exported: the reasons tests and the web read
     NO_RECIPE_DATA,
@@ -138,6 +140,27 @@ class ExtractionOut(BaseModel):
     )
 
 
+class ImportStepPhotoOut(BaseModel):
+    """A photo suggested for a step of an import in review (#310)."""
+
+    id: str = Field(description="As the draft's `steps.N.photos` name it")
+    url: str = Field(description='Where to GET it, versioned like a recipe photo')
+    best_guess: bool = Field(
+        description='True: paired with its step by what it shows and its order alone, with no number or caption'
+    )
+    accepted: bool = Field(description='True: saved with the step it is on; else deleted when the import is saved')
+
+    @classmethod
+    def from_domain(cls, job_id: str, photo: ImportStepPhoto) -> 'ImportStepPhotoOut':
+        """Describe a stored photo by its URL rather than its path."""
+        return cls(
+            id=photo.id,
+            url=f'/api/imports/{job_id}/step-photos/{photo.id}?v={photo_version(photo.path)}',
+            best_guess=photo.best_guess,
+            accepted=photo.accepted,
+        )
+
+
 class ImportJobOut(BaseModel):
     """An import job: where it came from, its original, and its draft (or the raw output that failed validation)."""
 
@@ -187,6 +210,12 @@ class ImportJobOut(BaseModel):
     suggested_photo_note: str | None = Field(
         default=None, description="Why the page's photo could not be offered, in a line; null if nothing to say"
     )
+    step_photos: list[ImportStepPhotoOut] = Field(
+        default_factory=list,
+        description="Photos suggested for the recipe's steps (#310), each on the draft step whose `photos` names it; "
+        'one on no step (its step was removed, or the draft read again) is to be moved to a step or dismissed. Never '
+        'applied: the cook accepts or dismisses each. Saving as a variant keeps none, accepted ones too',
+    )
 
     @classmethod
     def from_domain(
@@ -222,6 +251,7 @@ class ImportJobOut(BaseModel):
             if job.suggested_photo is None
             else f'/api/imports/{job.id}/suggested-photo?v={photo_version(job.suggested_photo)}',
             suggested_photo_note=job.suggested_photo_note,
+            step_photos=[ImportStepPhotoOut.from_domain(job.id, photo) for photo in job.step_photos],
         )
 
 
@@ -283,6 +313,31 @@ class TextImportIn(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
     text: str = Field(max_length=imports.MAX_TEXT_CHARS)
+
+
+class ImportSaveStep(StepIn):
+    """A step of a reviewed import, with the import's photos on it."""
+
+    photos: list[Id] = Field(
+        default_factory=list,
+        max_length=MAX_STEP_PHOTOS,
+        description="The import's step photos on this step (#310), by id, in order, as the draft's step has them. The "
+        'accepted ones become its photos; the rest are deleted',
+    )
+
+
+class ImportSaveIn(RecipeIn):
+    """A reviewed import to save: a new recipe, its steps naming the import's photos on them."""
+
+    steps: list[ImportSaveStep] = Field(default_factory=list)
+
+
+class ImportStepPhotosAcceptIn(BaseModel):
+    """Photos suggested for an import's steps, to use."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    photo_ids: list[Id] = Field(max_length=MAX_IMPORT_STEP_PHOTOS)
 
 
 ImportFile = Annotated[
@@ -532,25 +587,35 @@ def get_import_text(conn: Connection, data_dir: DataDir, job_id: str) -> PlainTe
 def update_import_draft(request: Request, conn: Connection, job_id: str, body: Draft) -> ImportJobOut:
     """Replace an import's draft with the reviewed one, which also drops any raw extractor output.
 
-    409 once the import is saved, or if its stored draft was written by a newer Recipeasy.
+    409 once the import is saved, or if its stored draft was written by a newer Recipeasy. Moving a step photo (#310)
+    is an edit here, of the steps' `photos`; an id the import has no photo of (dismissed meanwhile) is dropped. A step
+    sent without `photos` keeps those of the stored step at its place, as long as the number of steps is the same;
+    else they are on no step, still the import's.
     """
-    imports_repo.update_draft(conn, job_id, body.model_dump(mode='json', exclude=NOT_STORED))
+    document = body.model_dump(mode='json', exclude=NOT_STORED)
+    for step, sent in zip(document['steps'], body.steps, strict=True):
+        if 'photos' not in sent.model_fields_set:
+            del step['photos']
+    imports_repo.update_draft(conn, job_id, document)
     return _job_out(request, conn, job_id)
 
 
 @router.post('/{job_id}/save', dependencies=[Owner], status_code=201, responses=NOT_FOUND | CONFLICT)
-def save_import(conn: Connection, data_dir: DataDir, job_id: str, body: RecipeIn) -> RecipeOut:
-    """Save the reviewed import as a new recipe, the body exactly as `POST /api/recipes` takes it.
+def save_import(conn: Connection, data_dir: DataDir, job_id: str, body: ImportSaveIn) -> RecipeOut:
+    """Save the reviewed import as a new recipe, the body as `POST /api/recipes` takes it, with each step's photos.
 
     In one transaction the recipe is created and the import marked saved, its draft cleared; it and its original
     are kept for as long as the recipe is. 409 if it was saved already; 422 for any recipe rule, the import then
     left in review.
+
+    A step's accepted photos (#310), named in its `photos`, become its own; any other suggested photo is deleted. 422 at
+    `step_photos` while an accepted one is on no step sent, and at a step's `photos` for one the import does not have.
     """
     imports_repo.check_in_review(conn, job_id)  # 404 or 409 before the recipe is built (save_job checks again)
     recipe, minted = body.to_domain(str(uuid.uuid4()))
-    saved = imports_repo.save_job(conn, job_id, recipe, minted_ids=minted)
-    if saved.unused_photo is not None:  # a photo offered and never accepted (#220): only now that the save committed
-        photos.remove(data_dir, saved.unused_photo)
+    saved = imports_repo.save_job(conn, job_id, recipe, minted_ids=minted, step_photos=[s.photos for s in body.steps])
+    for photo in saved.unused_photos:  # offered and never accepted (#220, #310): only now that the save committed
+        photos.remove(data_dir, photo)
     return RecipeOut.from_domain(saved.recipe)
 
 
@@ -561,9 +626,8 @@ def discard_import(conn: Connection, data_dir: DataDir, job_id: str) -> Response
     # Only now that the delete has committed. No original: other jobs drafted from the same one still use it.
     if discarded.original is not None:
         imports.remove(data_dir, discarded.original)
-    for photo in (discarded.photo, discarded.suggested_photo):
-        if photo is not None:
-            photos.remove(data_dir, photo)
+    for photo in discarded.photos:
+        photos.remove(data_dir, photo)
     return Response(status_code=204)
 
 
@@ -645,4 +709,53 @@ def dismiss_import_suggested_photo(conn: Connection, data_dir: DataDir, job_id: 
     previous = imports_repo.dismiss_suggested_photo(conn, job_id)
     if previous is not None:
         photos.remove(data_dir, previous)
+    return Response(status_code=204)
+
+
+# ---- photos suggested for its steps (#310) ----
+
+
+@router.get(
+    '/{job_id}/step-photos/{photo_id}',
+    dependencies=[Owner],
+    response_class=FileResponse,
+    responses=SERVED_PHOTO | NOT_FOUND,
+)
+def get_import_step_photo(
+    conn: Connection, data_dir: DataDir, job_id: str, photo_id: str, v: PhotoVersion = None
+) -> FileResponse:
+    """Download a photo suggested for a step of an import in review. Cached for good only at its URL."""
+    stored = imports_repo.get_step_photo(conn, job_id, photo_id).path
+    return serve_photo(data_dir, stored, f'import {job_id} has no step photo {photo_id}', v)
+
+
+@router.post('/{job_id}/step-photos/accept', dependencies=[Owner], responses=NOT_FOUND | CONFLICT)
+def accept_import_step_photos(
+    request: Request, conn: Connection, job_id: str, body: ImportStepPhotosAcceptIn
+) -> ImportJobOut:
+    """Use several of the photos suggested for the import's steps at once: the caller names them, since the steps in its
+    form may be ahead of the stored draft. One that is gone is passed over.
+
+    As accepting one, it leaves the draft and `updated_at` alone: edits not yet saved stand. 409 once saved.
+    """
+    imports_repo.accept_step_photos(conn, job_id, body.photo_ids)
+    return _job_out(request, conn, job_id)
+
+
+@router.post('/{job_id}/step-photos/{photo_id}/accept', dependencies=[Owner], responses=NOT_FOUND | CONFLICT)
+def accept_import_step_photo(request: Request, conn: Connection, job_id: str, photo_id: str) -> ImportJobOut:
+    """Use a photo suggested for a step: it is saved with the step it is on. 404 if there is none; 409 once saved."""
+    imports_repo.accept_step_photo(conn, job_id, photo_id)
+    return _job_out(request, conn, job_id)
+
+
+@router.delete(
+    '/{job_id}/step-photos/{photo_id}', dependencies=[Owner], status_code=204, responses=NOT_FOUND | CONFLICT
+)
+def dismiss_import_step_photo(conn: Connection, data_dir: DataDir, job_id: str, photo_id: str) -> Response:
+    """Turn down a photo suggested for a step, or take back one accepted: its file is deleted. 204 if it was gone
+    already; 409 once saved."""
+    removed = imports_repo.dismiss_step_photo(conn, job_id, photo_id)
+    if removed is not None:
+        photos.remove(data_dir, removed)
     return Response(status_code=204)

@@ -20,7 +20,7 @@ from recipeasy.config import Settings
 from recipeasy.domain.extractor import ExtractionFailedError
 from recipeasy.fetcher import FetchedPage, FetchError, FetchLimits, fetch_page
 from recipeasy.main import create_app
-from recipeasy.services import model_extraction
+from recipeasy.services import import_capture, model_extraction
 
 PUBLIC = '93.184.216.34'
 RECIPE_PAGE = (
@@ -405,6 +405,17 @@ def test_ctrl_c_during_the_photo_fetch_reports_the_item_drafted_with_a_note_and_
         'https://cakes.example/photo-recipe',
         'https://cakes.example/recipe',
     ]
+
+
+def test_ctrl_c_while_the_step_photos_are_awaited_still_reports_the_item_captured(data_dir, monkeypatch):
+    def interrupted(*args):
+        raise KeyboardInterrupt  # it reaches the main thread, not the ones fetching (#310)
+
+    monkeypatch.setattr(import_capture, '_suggest_step_photos', interrupted)
+    with pytest.raises(batch_import.CaptureInterrupted) as stop:
+        capture_with(data_dir, 'https://cakes.example/recipe')
+    (row,) = jobs(data_dir)
+    assert row['id'] == stop.value.job_id
 
 
 def test_the_cli_and_the_server_fetch_page_photos_with_the_same_limits(data_dir, monkeypatch):

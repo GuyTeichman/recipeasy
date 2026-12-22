@@ -26,6 +26,13 @@ export function StepsSection({
     <section className="form-section" aria-labelledby="method-heading">
       <h2 id="method-heading">Method</h2>
       {note}
+      {/* An import's photos (#310) on no step: shown here, by the steps they can be moved to. */}
+      {form.noteFor('step_photos')}
+      {form.errors.step_photos && (
+        <span className="field-error item-error" tabIndex={-1}>
+          {form.errors.step_photos}
+        </span>
+      )}
       {draft.steps.length === 0 && <p className="muted">No steps yet.</p>}
       <ol className="edit-list step-list">
         {draft.steps.map((step, index) => (

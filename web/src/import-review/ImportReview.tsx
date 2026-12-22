@@ -29,11 +29,14 @@ import {
   reviewFromImport,
 } from './review';
 import { reviewNotes } from './reviewNotes';
+import { onNoStep, photosOn, PLACE_BEFORE_SAVING, unplacedText } from './stepPhotos';
+import { StepPhotosNote, StepPhotoSuggestions } from './StepPhotoSuggestions';
 import { StepSuggestions, SuggestionsNote } from './StepSuggestions';
 import { type KnownNames, useAliasOffers } from './useAliasOffers';
 import { useDiscardImport } from './useDiscardImport';
 import { useQuantityChecks } from './useQuantityChecks';
 import { useSaveProgress } from './useSaveProgress';
+import { useStepPhotos } from './useStepPhotos';
 import { variationsOf } from './variantProposal';
 import { SaveAsVariant, SaveWithVariations } from './VariantSave';
 
@@ -87,13 +90,20 @@ export function ImportReview({
   const [dirty, setDirty] = useState(false);
   const [reading, setReading] = useState(false);
   const busy = reading || job.extraction.state === 'running';
-  const [photoBusy, setPhotoBusy] = useState(false);
+  const [dishPhotoBusy, setDishPhotoBusy] = useState(false);
+  const stepPhotos = useStepPhotos(job, review.photos);
+  const photoBusy = dishPhotoBusy || stepPhotos.busy !== null;
   const progress = useSaveProgress(
     job.id,
-    { review, initial, current, checked, suggestions },
+    { review, initial, current, checked, suggestions, photos: stepPhotos.placement },
     knownTags,
   );
   const { unsaved } = progress;
+  // "Save recipe", or a save as a variant, until it fails: once saved, the page is left.
+  const [saving, setSaving] = useState(false);
+  // A reading or a save takes the photos, and the steps they are on, as they were when it began.
+  const held = busy || saving || progress.saving;
+  const photosHeld = held || photoBusy;
   const allowLeaving = useUnsavedChangesWarning(unsaved);
   const { discarding, error: discardError, discard } = useDiscardImport(job.id, allowLeaving);
   // The variations read beside this draft (#290): saved with it as its variants, if the cook says so.
@@ -107,19 +117,43 @@ export function ImportReview({
   };
 
   const amounts = useQuantityChecks(current);
+  // Photos the cook chose to use that no step has: said by the steps, and never dropped in silence (#310).
+  const unplaced = unplacedText(onNoStep(stepPhotos.placement, stepPhotos.photos, current.steps));
   const notes = reviewNotes(review, initial, current, checked, (paths) =>
     setChecked((was) => new Set([...was, ...paths])),
   );
 
   const onSubmit = async (body: RecipeReplace, draft: RecipeDraft) => {
+    setSaving(true);
+    try {
+      await saveRecipe(body, draft);
+    } catch (error) {
+      setSaving(false);
+      throw error;
+    }
+  };
+
+  const saveRecipe = async (body: RecipeReplace, draft: RecipeDraft) => {
     const putBack = await aliases.save(draft);
     let saved;
     try {
-      saved = await saveImport(job.id, body);
+      saved = await saveImport(job.id, {
+        ...body,
+        steps: body.steps.map((step, index) => ({
+          ...step,
+          photos: photosOn(
+            stepPhotos.placement,
+            stepPhotos.photos,
+            draft.steps[index]?.key ?? '',
+          ).map((photo) => photo.id),
+        })),
+      });
     } catch (error) {
       await putBack();
-      // Saved already (another tab): show that, rather than a form that can no longer save.
-      if ((error as { status?: number }).status === 409) {
+      // Saved already (another tab): show that, rather than a form that can no longer save. Refused
+      // (422): its photos may have changed there too, so show them as they are now.
+      const { status } = error as { status?: number };
+      if (status === 409 || status === 422) {
         void queryClient.invalidateQueries({ queryKey: getGetImportQueryKey(job.id) });
       }
       throw error;
@@ -182,6 +216,7 @@ export function ImportReview({
               names={names}
               recipeTitles={recipeTitles}
               onSaved={onVariantSaved}
+              onSavingChange={setSaving}
             />
           ) : (
             <SaveAsVariant
@@ -192,6 +227,7 @@ export function ImportReview({
               recipeTitles={recipeTitles}
               recipes={recipes}
               onSaved={onVariantSaved}
+              onSavingChange={setSaving}
             />
           )}
         </div>
@@ -209,8 +245,13 @@ export function ImportReview({
           <ImportPhoto
             job={job}
             title={current.title.trim() || 'This recipe'}
-            onBusyChange={setPhotoBusy}
+            held={held || stepPhotos.busy !== null}
+            onBusyChange={setDishPhotoBusy}
           />
+          {/* Outside what is held below, where it would not be announced. */}
+          <p role="status" className={stepPhotos.busy === null ? 'sr-only' : 'live-status'}>
+            {stepPhotos.busy ?? stepPhotos.done}
+          </p>
           {/* Held while a photo change is on its way: a save or discard meanwhile would leave it out. */}
           <div inert={photoBusy}>
             <RecipeForm
@@ -223,10 +264,13 @@ export function ImportReview({
               submitLabel="Save recipe"
               onDirtyChange={setDirty}
               onDraftChange={setCurrent}
-              fieldNotes={notes}
+              fieldNotes={unplaced === null ? notes : { ...notes, step_photos: { text: unplaced } }}
               takenNames={taken}
               aliasSuggestions={review.imported?.alias_suggestions}
-              validate={(draft) => reviewErrors(activeMarks(review.marks, initial, draft, checked))}
+              validate={(draft) => ({
+                ...reviewErrors(activeMarks(review.marks, initial, draft, checked)),
+                ...(unplaced !== null && { step_photos: PLACE_BEFORE_SAVING }),
+              })}
               lineHint={(line, choose) => (
                 <LineReview
                   line={line}
@@ -241,14 +285,23 @@ export function ImportReview({
                 />
               )}
               sectionNotes={{
-                steps: (anySuggestion || skipped) && (
-                  <SuggestionsNote
-                    skipped={skipped}
-                    skip={() => {
-                      setSuggestions({});
-                      setSkipped(true);
-                    }}
-                  />
+                steps: (
+                  <>
+                    {(anySuggestion || skipped) && (
+                      <SuggestionsNote
+                        skipped={skipped}
+                        skip={() => {
+                          setSuggestions({});
+                          setSkipped(true);
+                        }}
+                      />
+                    )}
+                    <StepPhotosNote
+                      stepPhotos={stepPhotos}
+                      steps={current.steps}
+                      disabled={photosHeld}
+                    />
+                  </>
                 ),
               }}
               stepHint={(step, stepNumber, { change, lineLabel }) => (
@@ -269,6 +322,15 @@ export function ImportReview({
                     dropSuggestion(step.key, key); // a choice is made once one of its lines is picked
                   }}
                   drop={(key) => dropSuggestion(step.key, key)}
+                />
+              )}
+              stepPhotos={(step, stepNumber) => (
+                <StepPhotoSuggestions
+                  stepKey={step.key}
+                  stepNumber={stepNumber}
+                  stepPhotos={stepPhotos}
+                  steps={current.steps}
+                  disabled={photosHeld}
                 />
               )}
               cancel={

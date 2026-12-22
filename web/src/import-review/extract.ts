@@ -6,12 +6,29 @@
 import type {
   ExtractionEstimate,
   ExtractionOut,
+  ImportJobOut,
   ModelUsageOut,
 } from '../api/generated/recipeasy.schemas';
 import { sentence } from '../recipe-form/draft';
 
 export const REPLACE_QUESTION =
   'Read the original again? The draft here, and any changes you made to it, will be replaced. Other recipes found in the same original that are still in review are discarded, with any progress and photos saved on them.';
+
+/** What reading again asks first: a file's step photos go with the draft, a page's stay (#310). */
+export function replaceQuestion(job: ImportJobOut): string {
+  const chosen = (job.step_photos ?? []).filter((photo) => photo.accepted).length;
+  if (chosen === 0) return REPLACE_QUESTION;
+  const [which, is] =
+    chosen === 1
+      ? ['step photo you chose to use', 'is']
+      : [`${chosen} step photos you chose to use`, 'are'];
+  const file = job.media_type === 'application/pdf' || job.media_type.startsWith('image/');
+  return `${REPLACE_QUESTION} The ${which} ${is} ${
+    file
+      ? 'deleted too.'
+      : 'kept, but may end up on no step, for you to place: when the steps were changed since the import, or the new draft has more or fewer.'
+  }`;
+}
 
 export const REPLACE_TYPED_QUESTION =
   'Read the original? What you typed here will be replaced by what the model reads.';

@@ -35,7 +35,8 @@ import codecs
 import json
 import math
 import re
-from collections.abc import Iterable
+from collections import Counter
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from typing import Any
@@ -238,6 +239,22 @@ def page_draft(body: bytes, charset: str | None, url: str) -> dict[str, Any] | N
         return prefer_metric(document, draft, draft_line)
     except Exception:  # noqa: BLE001 - an optional step on untrusted input may never cost the page's own draft
         return draft
+
+
+def step_images(document: str, url: str) -> tuple[list[str | None], set[str]]:
+    """For each step of the draft `page_draft` gives, the photo the recipe data names for it alone (#310), or None;
+    and every photo it names for the dish.
+
+    Many sites name the dish's photo for every step: one named twice, or for the recipe itself, shows no step.
+    """
+    found = find_recipe(document)
+    if found is None:
+        return [], set()
+    read = _Draft(found.node, found.index, url)
+    read.build()
+    dish = set(read.image_urls(read.get('image')))
+    named = Counter(read.step_images)
+    return [image if image not in dish and named[image] == 1 else None for image in read.step_images], dish
 
 
 @dataclass(frozen=True)
@@ -665,14 +682,17 @@ class _Draft:
         self.draft['tags'] = tags
 
     def _image(self) -> None:
-        for entry in _entries(self.get('image')):
+        self.draft['image_url'] = next(self.image_urls(self.get('image')), None)
+
+    def image_urls(self, value: Any) -> Iterator[str]:
+        """The addresses an `image` value names, in order."""
+        for entry in _entries(value):
             entry = _deref(entry, self.index)
             raw = entry.get('url') or entry.get('contentUrl') if isinstance(entry, dict) else entry
             url = raw.strip() if isinstance(raw, str) else None
             # Kept as text only: never fetched here. Only an http(s) address, so it is never a script or data URL.
             if url and len(url) <= MAX_URL and _HTTP_URL.fullmatch(url):
-                self.draft['image_url'] = draft_schema.clean_text(url)
-                return
+                yield draft_schema.clean_text(url)
 
     # -- lines --
 
@@ -699,6 +719,7 @@ class _Draft:
 
     def _steps(self) -> None:
         steps: list[dict[str, Any]] = []
+        self.step_images: list[str | None] = []  # each step's own, beside `steps` (#310)
         self._visits = 0
         self._path: set[int] = set()
         self._read_instructions(self.get('recipeInstructions'), steps, None, 0)
@@ -743,6 +764,7 @@ class _Draft:
             return section
         text = _first_text(entry.get('text'), self.index)
         children = entry.get('itemListElement')
+        image = next(self.image_urls(entry.get('image')), None)
         before = len(steps)
         if 'HowToSection' in types:
             heading = _first_text(entry.get('name'), self.index)
@@ -751,12 +773,18 @@ class _Draft:
             return section if len(steps) == before else None
         if text is None and children is not None:  # a step made of directions
             self._read_instructions(children, steps, section, depth + 1)
-            return section if len(steps) == before else None
+            if len(steps) == before:
+                return section
+            self.step_images[before] = self.step_images[before] or image  # the step's own, beside its first direction
+            return None
         text = text or _first_text(entry.get('name'), self.index)
-        self._add_step(steps, text, entry.get('totalTime') or entry.get('performTime'), section)
+        duration = entry.get('totalTime') or entry.get('performTime')
+        self._add_step(steps, text, duration, section, image)
         return section if len(steps) == before else None
 
-    def _add_step(self, steps: list, text: str | None, duration: Any, section: str | None) -> None:
+    def _add_step(
+        self, steps: list, text: str | None, duration: Any, section: str | None, image: str | None = None
+    ) -> None:
         if not text:
             return
         if section:
@@ -774,8 +802,10 @@ class _Draft:
                 confidence['duration_s'] = _LOW
         step['confidence'] = confidence
         step['suggested_inputs'] = []  # filled in once the lines are matched (#46)
-        step |= {'checked': [], 'input_lines': [], 'input_steps': [], 'portions': []}  # the cook's, in review (#220)
+        step |= {'checked': [], 'input_lines': [], 'input_steps': [], 'portions': []}  # the cook's (#220)
+        step['photos'] = []  # named once they are stored (#310)
         steps.append(step)
+        self.step_images.append(image)
 
     def _author_and_notes(self) -> None:
         names = []

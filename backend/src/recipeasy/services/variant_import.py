@@ -138,7 +138,7 @@ def save_as_variant(
 
 @dataclass(frozen=True)
 class SavedWithBase:
-    """The base recipe and the variant saved together, and the suggested photos neither import took."""
+    """The base recipe and the variant saved together, and the photos neither import's save took."""
 
     recipe: Recipe
     variant: Variant
@@ -186,7 +186,7 @@ class VariationToSave:
 
 @dataclass(frozen=True)
 class SavedWithVariations:
-    """The base recipe, each variant saved on it in the order given, and the suggested photos no import took."""
+    """The base recipe, each variant saved on it in the order given, and the photos no import's save took."""
 
     recipe: Recipe
     variants: tuple[Variant, ...]
@@ -233,11 +233,17 @@ def save_with_variations(
         _refuse_problems(reading.problems, reading.unsure, ('base_import',))
         ids = {line.id for line in reading.recipe.lines} | {step.id for step in reading.recipe.steps}
         try:
-            saved_base = imports_repo.save_job(conn, base_import_id, reading.recipe, minted_ids=ids)
+            saved_base = imports_repo.save_job(
+                conn,
+                base_import_id,
+                reading.recipe,
+                minted_ids=ids,
+                step_photos=[_draft(base_job, 'base import')['steps'][index]['photos'] for index in reading.step_index],
+            )
         except InvalidFieldError as error:
             raise InvalidFieldError(('base_import', *error.loc), error.message) from None
         variants: list[Variant] = []
-        unused = [saved_base.unused_photo]
+        unused = [*saved_base.unused_photos]
         for index, (variation, draft) in enumerate(zip(variations, drafts, strict=True)):
             at = (*where, index) if where else ()
             if variation.operations is None:
@@ -260,9 +266,8 @@ def save_with_variations(
             except InvalidFieldError as error:
                 raise InvalidFieldError((*at, *error.loc), error.message) from None
             variants.append(saved.variant)
-            unused.append(saved.unused_photo)
-    photos = tuple(photo for photo in unused if photo is not None)
-    return SavedWithVariations(recipes_repo.get_recipe(conn, saved_base.recipe.id), tuple(variants), photos)
+            unused += saved.unused_photos
+    return SavedWithVariations(recipes_repo.get_recipe(conn, saved_base.recipe.id), tuple(variants), tuple(unused))
 
 
 # ---- helpers ----

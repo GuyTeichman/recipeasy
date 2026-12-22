@@ -9,6 +9,7 @@ import { type RecipeDraft, sentence } from '../recipe-form/draft';
 import { withTagKinds } from '../recipe-form/tagChoices';
 import type { KnownTags } from '../recipe-form/useKnownTags';
 import { progressDraft, type Review, type StepSuggestion } from './review';
+import type { Placement } from './stepPhotos';
 
 /** The review as it stands, to store. */
 interface Standing {
@@ -17,21 +18,23 @@ interface Standing {
   current: RecipeDraft;
   checked: ReadonlySet<string>;
   suggestions: Readonly<Record<string, StepSuggestion[]>>;
+  /** Which step each suggested photo is on (#310). */
+  photos: Placement;
 }
 
 /** "Save progress" (#220): whether anything is unsaved, storing it, and what came of that. */
 export function useSaveProgress(
   jobId: string,
-  { review, initial, current, checked, suggestions }: Standing,
+  { review, initial, current, checked, suggestions, photos }: Standing,
   { tags }: KnownTags,
 ) {
   const queryClient = useQueryClient();
   // What "Save progress" last stored (#220): leaving asks only about what came after it. Checked
-  // marks count too, since they are stored with the draft.
-  const snapshot = (draft: RecipeDraft, marks: ReadonlySet<string>) =>
-    JSON.stringify([draft, [...marks].sort()]);
-  const [stored, setStored] = useState(() => snapshot(initial, new Set()));
-  const unsaved = snapshot(current, checked) !== stored;
+  // marks and the photos' steps count too, since they are stored with the draft.
+  const snapshot = (draft: RecipeDraft, marks: ReadonlySet<string>, placement: Placement) =>
+    JSON.stringify([draft, [...marks].sort(), placement]);
+  const [stored, setStored] = useState(() => snapshot(initial, new Set(), review.photos));
+  const unsaved = snapshot(current, checked, photos) !== stored;
   const [saving, setSaving] = useState(false);
   const [note, setNote] = useState<{ text: string; failed: boolean } | null>(null);
 
@@ -40,16 +43,25 @@ export function useSaveProgress(
    * import stays in review, and coming back to it brings both back. Nothing is saved as a recipe.
    */
   const save = async () => {
-    const built = progressDraft(review, initial, withTagKinds(current, tags), checked, suggestions);
+    const built = progressDraft(
+      review,
+      initial,
+      withTagKinds(current, tags),
+      checked,
+      suggestions,
+      photos,
+    );
     if ('problem' in built) {
       setNote({ text: built.problem, failed: true });
       return;
     }
-    const sent = snapshot(current, checked);
+    const sent = snapshot(current, checked, photos);
     setSaving(true);
     setNote(null);
     try {
       const out = await updateImportDraft(jobId, built.draft);
+      // A reload already on its way must not put the old draft back.
+      await queryClient.cancelQueries({ queryKey: getGetImportQueryKey(jobId) });
       // The form keeps its state; the cache holds what is stored, for the next visit.
       queryClient.setQueryData(getGetImportQueryKey(jobId), out);
       void queryClient.invalidateQueries({ queryKey: getListImportsQueryKey() });

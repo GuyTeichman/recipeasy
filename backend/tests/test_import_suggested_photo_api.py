@@ -642,4 +642,4 @@ def test_cutting_stops_past_its_time_budget_and_keeps_the_reading(client, extrac
     assert out['suggested_photo_url'] is None
     assert out['draft']['title'] == CARD['title']
     assert stored_photos(data_dir) == []
-    assert f'import {job["id"]}: no more dish photos cut: past the 0 s budget' in caplog.text
+    assert f'import {job["id"]}: no more photos cut: past the 0 s budget' in caplog.text

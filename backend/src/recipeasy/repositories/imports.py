@@ -7,12 +7,18 @@ recipe lives. Discarding deletes the row; the caller deletes the original's file
 The draft is JSON (`domain/draft.py`), not tables, so the ingredient and sub-recipe ids in it are not foreign keys:
 saving re-checks every reference through `recipes.create_recipe`, and a read shows an id that no longer exists as
 unmatched (null).
+
+The photos suggested for its steps (#310) are rows of `import_step_photo`. The draft alone says which step each is for
+(`steps.N.photos`, ids in order), the table alone whether it was accepted, so accepting or dismissing one never writes
+the draft: a cook's unsaved edits and a model's reading in flight both stand. An id the import has no photo of (one
+dismissed since) is dropped when a draft is read or written. A photo no step names (its step was removed) stays the
+import's, for the cook to put on another step or dismiss: saving a recipe is refused while an accepted one is on none.
 """
 
 import json
 import sqlite3
 import uuid
-from collections.abc import Callable, Collection
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from typing import Any, NamedTuple
 from urllib.parse import urlsplit
@@ -21,6 +27,7 @@ from recipeasy import db
 from recipeasy.domain.draft import (
     DRAFT_VERSION,
     MAX_DRAFT_CHARS,
+    MAX_IMPORT_STEP_PHOTOS,
     DraftError,
     clean_text,
     dump_draft,
@@ -29,8 +36,9 @@ from recipeasy.domain.draft import (
 )
 from recipeasy.domain.errors import ConflictError, InvalidFieldError, NotFoundError, UnreadableError
 from recipeasy.domain.model_draft import RecipeName
-from recipeasy.domain.recipe import Recipe
+from recipeasy.domain.recipe import MAX_STEP_PHOTOS, Recipe, StepPhoto
 from recipeasy.domain.variant import Variant
+from recipeasy.repositories import recipe_photos as photos_repo
 from recipeasy.repositories import recipes as recipes_repo
 from recipeasy.repositories import variants as variants_repo
 
@@ -45,6 +53,24 @@ class Duplicate:
     id: str
     status: str
     recipe_id: str | None
+
+
+@dataclass(frozen=True)
+class ImportStepPhoto:
+    """A photo suggested for a step of an import in review (#310); which step, its draft says."""
+
+    id: str
+    path: str
+    accepted: bool
+    best_guess: bool  # paired with its step by its look and order alone
+
+
+class StepPhotoOffer(NamedTuple):
+    """A photo already stored, to offer for the draft's step at index `step` (#310)."""
+
+    step: int
+    path: str
+    best_guess: bool
 
 
 @dataclass(frozen=True)
@@ -79,6 +105,7 @@ class ImportJob:
     # A photo offered for it (#220), cut from its original or fetched from its page; the cook accepts or dismisses it.
     suggested_photo: str | None = None
     suggested_photo_note: str | None = None  # why a page's photo could not be offered
+    step_photos: tuple[ImportStepPhoto, ...] = ()  # suggested for its steps (#310), in the order they were found
 
 
 @dataclass(frozen=True)
@@ -139,13 +166,18 @@ def create_sibling(conn: sqlite3.Connection, job_id: str) -> str:
 
 def discard_siblings_in_review(conn: sqlite3.Connection, job_id: str) -> list[str]:
     """Delete the jobs still in review that were extracted from `job_id` (their original is its original); return
-    their photos and suggested photos (#220), for the caller to delete once this has committed."""
+    every photo they had (their own and suggested ones), for the caller to delete once this has committed."""
     with db.transaction(conn):
+        steps = conn.execute(
+            'SELECT p.path FROM import_step_photo p JOIN import_job j ON j.id = p.import_job_id '
+            "WHERE j.extracted_from = ? AND j.status = 'review'",
+            (job_id,),
+        ).fetchall()
         rows = conn.execute(
             "DELETE FROM import_job WHERE extracted_from = ? AND status = 'review' RETURNING photo, suggested_photo",
             (job_id,),
         ).fetchall()
-        return [path for row in rows for path in row if path is not None]
+        return [path for row in (*rows, *steps) for path in row if path is not None]
 
 
 def get_job(conn: sqlite3.Connection, job_id: str) -> ImportJob:
@@ -153,6 +185,7 @@ def get_job(conn: sqlite3.Connection, job_id: str) -> ImportJob:
     with db.read_snapshot(conn):
         row = _row(conn, job_id)
         draft_version, draft, raw, problem = _read_draft(conn, row)
+        step_photos = _step_photos(conn, job_id)
         duplicates = conn.execute(
             'SELECT id, status, recipe_id FROM import_job '
             'WHERE id != ? AND original_path != ? AND (sha256 = ? OR (final_url IS NOT NULL AND final_url = ?)) '
@@ -184,6 +217,7 @@ def get_job(conn: sqlite3.Connection, job_id: str) -> ImportJob:
         photo=row['photo'],
         suggested_photo=row['suggested_photo'],
         suggested_photo_note=row['suggested_photo_note'],
+        step_photos=step_photos,
     )
 
 
@@ -232,13 +266,20 @@ def update_draft(conn: sqlite3.Connection, job_id: str, document: Any) -> None:
 
     InvalidFieldError where the draft breaks the schema; ConflictError once the job is saved; UnreadableError if
     the stored draft is of a version this Recipeasy does not know, which is never overwritten.
+
+    Steps that do not say their `photos` (a client that knows nothing of them, #310) keep those stored, by place, when
+    the draft still has as many steps.
     """
     try:
         draft = validate_draft(document)
     except DraftError as exc:
         raise InvalidFieldError(exc.loc, exc.message) from exc
+    unsaid = [i for i, step in enumerate(document.get('steps') or ()) if 'photos' not in step]
     with db.transaction(conn):
-        _writable(conn, job_id)
+        row = _writable(conn, job_id)
+        if unsaid and row['draft'] is not None:
+            _keep_stored_photos(parse_draft_text(row['draft']), draft, unsaid)
+        _keep_own_photos(conn, job_id, draft)
         _set_draft(conn, job_id, dump_draft(draft), DRAFT_VERSION, None, None)
 
 
@@ -350,36 +391,77 @@ def check_in_review(conn: sqlite3.Connection, job_id: str) -> None:
 
 
 class SavedJob(NamedTuple):
-    """The recipe a saved job became, and a suggested photo it never took, to delete once the save has committed."""
+    """The recipe a saved job became, and the suggested photos it never took, to delete once the save has committed."""
 
     recipe: Recipe
-    unused_photo: str | None
+    unused_photos: tuple[str, ...]
 
 
-def save_job(conn: sqlite3.Connection, job_id: str, recipe: Recipe, *, minted_ids: Collection[str]) -> SavedJob:
+def save_job(
+    conn: sqlite3.Connection,
+    job_id: str,
+    recipe: Recipe,
+    *,
+    minted_ids: Collection[str],
+    step_photos: Sequence[Sequence[str]] = (),
+) -> SavedJob:
     """Create the reviewed recipe and mark the job saved, in one transaction; return the recipe as stored.
 
     Every rule for a recipe applies (`recipes.create_recipe`). ConflictError if the job is saved already,
     including by a concurrent save; then nothing is written.
+
+    `step_photos` lists, for each of the recipe's steps in order, the ids of the import's photos on it (#310). The
+    accepted ones become the step's photos, in that order; the rest are never kept. InvalidFieldError for an id that is
+    not this import's, or while an accepted photo is on no step: it is never dropped without a word.
     """
     with db.transaction(conn):
         row = _in_review(conn, job_id)
         photo, unused = row['photo'], row['suggested_photo']
+        kept = _accepted_by_step(conn, job_id, step_photos)
         saved = recipes_repo.create_recipe(conn, recipe, minted_ids=minted_ids)
+        dropped = _drop_step_photos(conn, job_id)
         _mark_saved(conn, job_id, saved.id)
-        if photo is None:
-            return SavedJob(saved, unused)
-        # The photo added in the review (#220) moves to the recipe with it: one file, one owner, at every moment
-        # another connection can see. The recipe is created with it, so its revision stays the first.
-        conn.execute('UPDATE recipe SET photo = ? WHERE id = ?', (photo, saved.id))
-        return SavedJob(recipes_repo.get_recipe(conn, saved.id), unused)
+        # The photos of the review (#220, #310) move to the recipe with it: one file, one owner, at every moment
+        # another connection can see. The recipe is created with them, so its revision stays the first.
+        if photo is not None:
+            conn.execute('UPDATE recipe SET photo = ? WHERE id = ?', (photo, saved.id))
+        moved = {p.path for step in kept for p in step}
+        for step, step_photo in zip(recipe.steps, kept, strict=False):
+            photos_repo.give_step_photos(conn, step.id, step_photo)
+        unused_paths = [path for path in dropped if path not in moved] + ([unused] if unused is not None else [])
+        return SavedJob(recipes_repo.get_recipe(conn, saved.id), tuple(unused_paths))
+
+
+def _accepted_by_step(
+    conn: sqlite3.Connection, job_id: str, step_photos: Sequence[Sequence[str]]
+) -> list[list[StepPhoto]]:
+    """The accepted photos on each step; refused as `save_job` says."""
+    own = {photo.id: photo for photo in _step_photos(conn, job_id)}
+    seen: set[str] = set()
+    kept: list[list[StepPhoto]] = []
+    for s, ids in enumerate(step_photos):
+        kept.append([])
+        for i, photo_id in enumerate(ids):
+            loc = ('steps', s, 'photos', i)
+            if photo_id not in own:
+                raise InvalidFieldError(loc, 'this photo is no longer one of the import; take it off the step')
+            if photo_id in seen:
+                raise InvalidFieldError(loc, 'this photo is on another step already')
+            seen.add(photo_id)
+            if own[photo_id].accepted:
+                kept[-1].append(StepPhoto(photo_id, own[photo_id].path, None))
+    lost = sum(photo.accepted and photo.id not in seen for photo in own.values())
+    if lost:
+        what = 'a photo you chose to use is' if lost == 1 else f'{lost} photos you chose to use are'
+        raise InvalidFieldError(('step_photos',), f'{what} on no step: move it to a step or remove it')
+    return kept
 
 
 class SavedVariantJob(NamedTuple):
-    """The variant a saved job became, and a suggested photo it never took, to delete once the save has committed."""
+    """The variant a saved job became, and the photos it did not take, to delete once the save has committed."""
 
     variant: Variant
-    unused_photo: str | None
+    unused_photos: tuple[str, ...]
 
 
 def save_job_as_variant(conn: sqlite3.Connection, job_id: str, create: Callable[[], Variant]) -> SavedVariantJob:
@@ -387,19 +469,21 @@ def save_job_as_variant(conn: sqlite3.Connection, job_id: str, create: Callable[
 
     The job records the variant's base as the recipe it was saved as: the schema links a saved job to a recipe only
     (#275), and a variant lives no longer than its base, so the job and its original go when the base does. The photo
-    added in the review becomes the variant's own, as a recipe's import gives the recipe its photo. ConflictError if
-    the job is saved already; then nothing is written.
+    added in the review becomes the variant's own, as a recipe's import gives the recipe its photo. A variant's own
+    steps can't hold photos, so its step photos, accepted ones too, are never kept (#310): the review says so first.
+    ConflictError if the job is saved already; then nothing is written.
     """
     with db.transaction(conn):
         row = _in_review(conn, job_id)
-        photo, unused = row['photo'], row['suggested_photo']
+        photo, suggested = row['photo'], row['suggested_photo']
         variant = create()
+        unused = _drop_step_photos(conn, job_id) + ([suggested] if suggested is not None else [])
         _mark_saved(conn, job_id, variant.base_recipe_id)
         if photo is not None:
             # One file, one owner, at every moment another connection can see: the job's column is cleared above.
             conn.execute('UPDATE variant SET photo = ? WHERE id = ?', (photo, variant.id))
             variant = variants_repo.get_variant(conn, variant.id)
-        return SavedVariantJob(variant, unused)
+        return SavedVariantJob(variant, tuple(unused))
 
 
 def _mark_saved(conn: sqlite3.Connection, job_id: str, recipe_id: str) -> None:
@@ -418,20 +502,21 @@ class Discarded(NamedTuple):
     """The files a discarded job leaves for the caller to delete once the delete has committed."""
 
     original: str | None  # None while another job drafted from the same original still refers to it
-    photo: str | None  # the photo the cook added in the review (#220), if any
-    suggested_photo: str | None  # the photo offered and never accepted (#220), if any
+    photos: tuple[str, ...]  # its own photo and every one suggested, for the dish or a step (#220, #310)
 
 
 def discard_job(conn: sqlite3.Connection, job_id: str) -> Discarded:
-    """Delete a job in review; return its original's and its photo's stored paths, to delete once this has committed.
+    """Delete a job in review; return its original's and its photos' stored paths, to delete once this has committed.
 
     ConflictError for a saved job: its original goes with its recipe.
     """
     with db.transaction(conn):
         row = _in_review(conn, job_id)
+        steps = _drop_step_photos(conn, job_id)
         conn.execute("DELETE FROM import_job WHERE id = ? AND status = 'review'", (job_id,))
         shared = conn.execute('SELECT 1 FROM import_job WHERE original_path = ?', (row['original_path'],)).fetchone()
-        return Discarded(None if shared else row['original_path'], row['photo'], row['suggested_photo'])
+        photos = [path for path in (row['photo'], row['suggested_photo'], *steps) if path is not None]
+        return Discarded(None if shared else row['original_path'], tuple(photos))
 
 
 def get_photo(conn: sqlite3.Connection, job_id: str) -> str | None:
@@ -488,6 +573,116 @@ def dismiss_suggested_photo(conn: sqlite3.Connection, job_id: str) -> str | None
             'UPDATE import_job SET suggested_photo = NULL, suggested_photo_note = NULL WHERE id = ?', (job_id,)
         )
         return previous
+
+
+# ---- photos suggested for its steps (#310) ----
+
+
+def set_step_photos(conn: sqlite3.Connection, job_id: str, offers: Sequence[StepPhotoOffer]) -> list[str]:
+    """Offer these stored photos for a job's steps, in place of any it had; return the paths nothing refers to now
+    (those replaced, and any not taken), for the caller to delete once this has committed.
+
+    Each is put on its step in the stored draft, in the order given. Not taken: one for a step the draft does not
+    have, past MAX_STEP_PHOTOS a step or MAX_IMPORT_STEP_PHOTOS in all, or any if the job has no draft. This writes the
+    draft, so it belongs with storing one (a capture, a model's reading), before a cook can have it open.
+    """
+    with db.transaction(conn):
+        row = _writable(conn, job_id)
+        unused = _drop_step_photos(conn, job_id)
+        if row['draft'] is None or not offers:
+            return unused + [offer.path for offer in offers]
+        draft = parse_draft_text(row['draft'])
+        for step in draft['steps']:
+            step['photos'] = []
+        taken: list[tuple[str, StepPhotoOffer]] = []
+        for offer in offers:
+            steps = draft['steps']
+            on_step = steps[offer.step]['photos'] if 0 <= offer.step < len(steps) else None
+            if on_step is None or len(on_step) >= MAX_STEP_PHOTOS or len(taken) >= MAX_IMPORT_STEP_PHOTOS:
+                unused.append(offer.path)
+                continue
+            photo_id = str(uuid.uuid4())
+            on_step.append(photo_id)
+            taken.append((photo_id, offer))
+        text = dump_draft(draft)
+        if len(text) > MAX_DRAFT_CHARS:  # no room for the ids: a suggestion never costs the draft
+            return unused + [offer.path for _, offer in taken]
+        conn.executemany(
+            'INSERT INTO import_step_photo (id, import_job_id, path, best_guess) VALUES (?, ?, ?, ?)',
+            [(photo_id, job_id, offer.path, int(offer.best_guess)) for photo_id, offer in taken],
+        )
+        conn.execute(f'UPDATE import_job SET draft = ?, updated_at = {_NOW} WHERE id = ?', (text, job_id))
+        return unused
+
+
+def get_step_photo(conn: sqlite3.Connection, job_id: str, photo_id: str) -> ImportStepPhoto:
+    """One photo suggested for a job's steps; NotFoundError if this job has none of that id."""
+    _row(conn, job_id)
+    photo = next((photo for photo in _step_photos(conn, job_id) if photo.id == photo_id), None)
+    if photo is None:
+        raise NotFoundError(f'import {job_id} has no step photo {photo_id}')
+    return photo
+
+
+def accept_step_photo(conn: sqlite3.Connection, job_id: str, photo_id: str) -> None:
+    """Mark one photo accepted: saved with its step. Like `set_photo`, it leaves the draft and `updated_at` alone.
+    NotFoundError if the job has none of that id; ConflictError once saved."""
+    with db.transaction(conn):
+        _in_review(conn, job_id)
+        get_step_photo(conn, job_id, photo_id)
+        conn.execute("UPDATE import_step_photo SET state = 'accepted' WHERE id = ?", (photo_id,))
+
+
+def accept_step_photos(conn: sqlite3.Connection, job_id: str, photo_ids: Sequence[str]) -> None:
+    """Mark these photos accepted, as `accept_step_photo` does one; an id the job has no photo of is passed over."""
+    with db.transaction(conn):
+        _in_review(conn, job_id)
+        conn.executemany(
+            "UPDATE import_step_photo SET state = 'accepted' WHERE id = ? AND import_job_id = ?",
+            [(photo_id, job_id) for photo_id in photo_ids],
+        )
+
+
+def dismiss_step_photo(conn: sqlite3.Connection, job_id: str, photo_id: str) -> str | None:
+    """Drop one photo, accepted or not; return its path, to delete once this has committed, or None if it was gone.
+    The draft may still name it: read, it no longer does."""
+    with db.transaction(conn):
+        _in_review(conn, job_id)
+        row = conn.execute(
+            'DELETE FROM import_step_photo WHERE id = ? AND import_job_id = ? RETURNING path', (photo_id, job_id)
+        ).fetchone()
+        return None if row is None else row['path']
+
+
+def _step_photos(conn: sqlite3.Connection, job_id: str) -> tuple[ImportStepPhoto, ...]:
+    rows = conn.execute(
+        'SELECT id, path, state, best_guess FROM import_step_photo WHERE import_job_id = ? ORDER BY rowid', (job_id,)
+    )
+    return tuple(
+        ImportStepPhoto(row['id'], row['path'], row['state'] == 'accepted', bool(row['best_guess'])) for row in rows
+    )
+
+
+def _drop_step_photos(conn: sqlite3.Connection, job_id: str) -> list[str]:
+    rows = conn.execute('DELETE FROM import_step_photo WHERE import_job_id = ? RETURNING path', (job_id,)).fetchall()
+    return [row['path'] for row in rows]
+
+
+def _keep_stored_photos(stored: dict[str, Any], draft: dict[str, Any], steps: Sequence[int]) -> None:
+    """Give these steps of the draft the photos the stored one has at their place, but any another step now names."""
+    if len(stored['steps']) != len(draft['steps']):
+        return
+    named = {photo_id for step in draft['steps'] for photo_id in step['photos']}
+    for i in steps:
+        draft['steps'][i]['photos'] = [p for p in stored['steps'][i]['photos'] if p not in named]
+
+
+def _keep_own_photos(conn: sqlite3.Connection, job_id: str, draft: dict[str, Any]) -> None:
+    """Take off the draft's steps every photo id this job has no photo of: dismissed since, or never its own."""
+    if any(step['photos'] for step in draft['steps']):
+        own = {photo.id for photo in _step_photos(conn, job_id)}
+        for step in draft['steps']:
+            step['photos'] = [photo_id for photo_id in step['photos'] if photo_id in own]
 
 
 def _row(conn: sqlite3.Connection, job_id: str) -> sqlite3.Row:
@@ -547,6 +742,7 @@ def _read_draft(
         draft = parse_draft_text(stored)
     except DraftError as exc:
         return version, None, stored, str(exc)[:MAX_PROBLEM_CHARS]
+    _keep_own_photos(conn, row['id'], draft)
     # A problem beside a draft: a later model reading that left nothing, the draft kept (#45).
     return version, _unmatch_missing(conn, draft), None, row['draft_problem']
 

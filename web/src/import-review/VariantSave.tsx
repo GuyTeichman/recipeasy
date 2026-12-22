@@ -17,6 +17,7 @@ import type {
   VariantProposalOut,
 } from '../api/generated/recipeasy.schemas';
 import { sentence } from '../recipe-form/draft';
+import { notKeptText } from './stepPhotos';
 import {
   AS_PROPOSED,
   type BatchItem,
@@ -250,6 +251,7 @@ export function SaveAsVariant({
   recipeTitles,
   recipes,
   onSaved,
+  onSavingChange,
 }: {
   job: ImportJobOut;
   unsaved: boolean;
@@ -257,6 +259,8 @@ export function SaveAsVariant({
   recipeTitles: ReadonlyMap<string, string>;
   recipes: readonly RecipeSummaryOut[];
   onSaved: (recipeId: string) => void;
+  /** Told when a save starts and when it fails, so the page can hold the photos meanwhile (#310). */
+  onSavingChange: (saving: boolean) => void;
 }) {
   const draft = job.draft;
   const linked = draft?.variant_of_import ?? null;
@@ -266,7 +270,11 @@ export function SaveAsVariant({
   const [pairs, setPairs] = useState<Pairs>(NO_PAIRS);
   const [name, setName] = useState<string | null>(null);
   const [acknowledged, setAcknowledged] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [saving, setSavingState] = useState(false);
+  const setSaving = (next: boolean) => {
+    setSavingState(next);
+    onSavingChange(next);
+  };
   const [failure, setFailure] = useState<string | null>(null);
   const queryClient = useQueryClient();
   const body: VariantProposalIn = {
@@ -285,6 +293,7 @@ export function SaveAsVariant({
   if (draft === null) return null;
   const sorted = [...recipes].sort((a, b) => a.title.localeCompare(b.title));
   const shownName = name ?? proposal.data?.name ?? '';
+  const notKept = notKeptText(job.step_photos);
   const problems = proposal.data !== undefined && proposal.data.problems.length > 0;
   const save = async () => {
     if (proposal.data === undefined) return;
@@ -405,6 +414,7 @@ export function SaveAsVariant({
               <Link to={`/imports/${proposal.data.base.import_id}`}>Open its review</Link>
             </p>
           )}
+          {notKept && <p className="field-hint">{notKept}</p>}
           {unsaved && (
             <p className="field-hint">
               Save progress first: the variant is made from this draft as last saved.
@@ -449,6 +459,7 @@ export function SaveWithVariations({
   names,
   recipeTitles,
   onSaved,
+  onSavingChange,
 }: {
   job: ImportJobOut;
   variations: readonly Variation[];
@@ -456,9 +467,15 @@ export function SaveWithVariations({
   names: ReadonlyMap<string, string>;
   recipeTitles: ReadonlyMap<string, string>;
   onSaved: (recipeId: string) => void;
+  /** Told when a save starts and when it fails, so the page can hold the photos meanwhile (#310). */
+  onSavingChange: (saving: boolean) => void;
 }) {
   const [states, setStates] = useState<Readonly<Record<string, ItemState>>>({});
-  const [saving, setSaving] = useState(false);
+  const [saving, setSavingState] = useState(false);
+  const setSaving = (next: boolean) => {
+    setSavingState(next);
+    onSavingChange(next);
+  };
   const [failure, setFailure] = useState<string | null>(null);
   const state = (id: string) => states[id] ?? FRESH;
   const update = (id: string, change: Partial<ItemState>) =>
@@ -528,6 +545,7 @@ export function SaveWithVariations({
           const proposal = proposals[i]?.data;
           const draft = drafts[i]?.data?.draft ?? null;
           const note = check.notes[item.id];
+          const notKept = item.ticked ? notKeptText(drafts[i]?.data?.step_photos) : null;
           return (
             <li key={item.id} className={note ? 'needs-cook' : undefined}>
               <label className="variation-tick">
@@ -546,6 +564,7 @@ export function SaveWithVariations({
                       ? ''
                       : 'Not saved now: it stays in review.')}
               </p>
+              {notKept && <p className="field-hint">{notKept}</p>}
               {proposal && draft && (
                 <details open={(note !== undefined && proposal.problems.length > 0) || undefined}>
                   <summary>Its changes</summary>

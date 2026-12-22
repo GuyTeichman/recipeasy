@@ -1,4 +1,5 @@
-"""A photo to suggest for an import in review (#220): the dish cut from its original, or the photo its page names.
+"""Photos to suggest for an import in review: the dish (#220) or its steps (#310) cut from its original, or the photo
+its page names.
 
 Every suggestion is made by our code from untrusted input (rule 8) and goes through the recipe photo pipeline
 (`photos.prepare`: the size and pixel limits on the whole image, metadata stripped, re-encoded), so what is stored is
@@ -10,6 +11,8 @@ a photo the app wrote. It is only ever offered: the cook accepts it (it becomes 
   it. Where each image lies, and the pixels of the one chosen, are read from the file in the isolated, time-limited
   PDF worker, never rendered. The image on top that holds most of the box is cut, only where the box lies on it; a box
   over no image, or over one drawn turned, gives no suggestion.
+- **A page's step photos (a URL import, #310):** those its recipe data names for a step, or its article shows beside the
+  step's words (`domain/article.py`), fetched the same way, a few at once, all within one time limit.
 - **A page's own photo (a URL import):** the `image_url` its schema.org data or og:image names, fetched when the page
   is captured, through the same fetcher and its rules (public addresses only, each redirect checked again, bytes and
   time limited). A fetch that fails gives no suggestion and a quiet note; it never holds up the import.
@@ -23,7 +26,10 @@ would be cut instead of the photo beneath.
 
 import io
 import logging
-from collections.abc import Callable
+import sqlite3
+import threading
+from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -39,6 +45,8 @@ from recipeasy.domain.photo_box import (
     page_image_fractions,
 )
 from recipeasy.fetcher import FetchedPage, FetchError
+from recipeasy.repositories import imports as imports_repo
+from recipeasy.repositories.imports import StepPhotoOffer
 
 log = logging.getLogger(__name__)
 
@@ -52,7 +60,7 @@ class NoSuggestion(Exception):  # noqa: N818 (an outcome, not a fault)
 
 
 def from_photo(original: bytes, box: PhotoBox) -> photos.PreparedPhoto:
-    """The dish cut from a photo import's stored original; NoSuggestion if the box gives no usable photo."""
+    """A photo cut from a photo import's stored original; NoSuggestion if the box gives no usable photo."""
     if box.page not in (None, 1):
         raise NoSuggestion(f'the box is on page {box.page} of a single image')  # a confused model: not trusted
     try:
@@ -68,16 +76,21 @@ def from_photo(original: bytes, box: PhotoBox) -> photos.PreparedPhoto:
         raise NoSuggestion(f'the cut could not be prepared ({type(exc).__name__})') from exc
 
 
+# Images kept while cutting one reading's photos: a scanned page's one image serves all its boxes, and a page of photos
+# drawn apart never needs one twice, so a few are enough; each may be 10 MiB.
+MAX_IMAGES_KEPT = 4
+
+
 @dataclass
 class PdfReads:
-    """What the PDF worker has read of one import, so several recipes' boxes cost one run a page and image."""
+    """What the PDF worker has read of one import, so several boxes on a page or image cost one run."""
 
     pages: dict[int, pdf_pages.PageImages | None] = field(default_factory=dict)
     images: dict[tuple[int, int], bytes | None] = field(default_factory=dict)
 
 
 def from_pdf(original: bytes, box: PhotoBox, work_dir: Path, read: PdfReads | None = None) -> photos.PreparedPhoto:
-    """The dish cut from the image a PDF page draws under the box; NoSuggestion if there is none to cut."""
+    """A photo cut from the image a PDF page draws under the box; NoSuggestion if there is none to cut."""
     if box.page is None:
         raise NoSuggestion('the box names no page')
     read = PdfReads() if read is None else read
@@ -99,6 +112,8 @@ def from_pdf(original: bytes, box: PhotoBox, work_dir: Path, read: PdfReads | No
         raise NoSuggestion(f'the image holding the box on page {box.page} is drawn turned, mirrored or skewed')
     key = (box.page, index)
     if key not in read.images:
+        if len(read.images) >= MAX_IMAGES_KEPT:
+            read.images.pop(next(iter(read.images)))  # the one read first
         read.images[key] = pdf_pages.image_data(original, box.page, index, work_dir)
     data = read.images[key]
     if data is None:
@@ -107,6 +122,64 @@ def from_pdf(original: bytes, box: PhotoBox, work_dir: Path, read: PdfReads | No
         return photos.prepare(data, crop=page_image_fractions(box, PageImage(placed.page, placed.images[index])))
     except photos.PhotoError as exc:
         raise NoSuggestion(f'the cut could not be prepared ({type(exc).__name__})') from exc
+
+
+def offer_step_photos(
+    conn: sqlite3.Connection, data_dir: Path, job_id: str, found: Sequence[tuple[int, photos.PreparedPhoto, bool]]
+) -> None:
+    """Store photos found for an import's steps and offer them (#310): (step index in its draft, photo, best guess).
+
+    They replace any it was offered before. `imports_repo.set_step_photos` says which are not taken, and why this must
+    run right after the draft is stored, before a cook can have it open. If it fails, no file is left behind.
+    """
+    offers: list[StepPhotoOffer] = []
+    try:
+        for step, prepared, best_guess in found:
+            offers.append(StepPhotoOffer(step, photos.save(data_dir, prepared), best_guess))
+        unused = imports_repo.set_step_photos(conn, job_id, offers)
+    except BaseException:
+        for offer in offers:
+            photos.remove(data_dir, offer.path)  # the database never pointed at it
+        raise
+    for path in unused:
+        photos.remove(data_dir, path)
+
+
+# Fetching a page's step photos (#310): how long it may hold up a capture in all, and how many are fetched at once.
+STEP_PHOTOS_S = 20.0
+STEP_PHOTO_FETCHES = 4
+
+
+def step_photos_from_page(
+    wanted: Sequence[tuple[int, str]], fetch_image: Callable[[str], FetchedPage]
+) -> list[tuple[int, photos.PreparedPhoto, bool]]:
+    """The photos at these (step index, address) pairs, for `offer_step_photos`, in order.
+
+    One that fails, or is not there within STEP_PHOTOS_S of the start, is left out and logged. A fetch still going then
+    is not waited for: it ends at its own time limit, and what it brings is dropped.
+    """
+    decoding = threading.Lock()  # a decoded photo is large, so one at a time however many are fetched
+
+    def fetch(url: str) -> photos.PreparedPhoto:
+        fetched = fetch_image(url)
+        with decoding:
+            return photos.prepare(fetched.body)
+
+    pool = ThreadPoolExecutor(STEP_PHOTO_FETCHES, thread_name_prefix='step-photo')
+    try:
+        fetches = [pool.submit(fetch, url) for _, url in wanted]
+        wait(fetches, timeout=STEP_PHOTOS_S)
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
+    found = []
+    for (step, _), fetching in zip(wanted, fetches, strict=True):
+        if fetching.cancelled() or not fetching.done():
+            log.info('a photo of step %d was not fetched in time', step + 1)
+        elif (error := fetching.exception()) is not None:  # never the address: it may carry a token
+            log.info('a photo of step %d could not be fetched (%s)', step + 1, type(error).__name__)
+        else:
+            found.append((step, fetching.result(), False))
+    return found
 
 
 def fetch_page_photo(url: str) -> FetchedPage:

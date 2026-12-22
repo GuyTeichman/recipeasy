@@ -74,6 +74,7 @@ def step(text, *, duration_s=None, confidence=None):
         'input_lines': [],
         'input_steps': [],
         'portions': [],
+        'photos': [],
     }
 
 

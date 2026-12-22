@@ -32,7 +32,7 @@ from recipeasy.domain.derived_tags import FLAG_KEYS
 from recipeasy.domain.errors import InvalidFieldError
 from recipeasy.domain.names import name_key
 from recipeasy.domain.patch import Seconds, Servings
-from recipeasy.domain.recipe import recipe_name_key
+from recipeasy.domain.recipe import MAX_STEP_PHOTOS, recipe_name_key
 from recipeasy.domain.shelves import MAX_SHELVES, SHELF_ID, UNTAGGED
 from recipeasy.domain.tag_hierarchy import graph_problem
 
@@ -67,7 +67,6 @@ MAX_JSON_BYTES = 64 * 1024 * 1024
 # A stored photo is re-encoded at most 2048 px a side (`photos.MAX_EDGE`), so even an RGBA PNG of noise is under
 # 17 MiB; an upload's own 10 MiB limit applies to what was sent, not to what was stored.
 MAX_PHOTO_BYTES = 32 * 1024 * 1024
-MAX_STEP_PHOTOS = 6
 # A photo as `photos.save` names it, relative to the data dir; the export holds it under the same name.
 PHOTO_NAME = re.compile(r'photos/[0-9a-f]{32}\.(jpg|png|webp)')
 

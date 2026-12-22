@@ -398,8 +398,9 @@ def test_the_output_schema_matches_what_we_validate():
     schema = outer['properties']['recipes']['items']
     assert schema['additionalProperties'] is False
     assert set(schema['required']) == set(SAMPLE)
-    # Optional: the dish photo's place (#220), the other names (#270), a full version (#320).
-    assert set(schema['properties']) == set(SAMPLE) | {'photo', 'aliases', 'complete'}
+    # Optional: the dish photo's place (#220), the other names (#270), a full version (#320), the step photos' places
+    # (#310).
+    assert set(schema['properties']) == set(SAMPLE) | {'photo', 'aliases', 'complete', 'step_photos'}
     box = schema['properties']['photo']['anyOf'][0]
     assert box['additionalProperties'] is False
     assert set(box['required']) == {'page', 'width', 'height', 'left', 'top', 'right', 'bottom'}
