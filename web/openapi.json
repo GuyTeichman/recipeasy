@@ -16125,7 +16125,7 @@
               }
             ],
             "title": "System",
-            "description": "metric (g, kg, mg, ml, l, dl, cl); us or uk for a unit whose size differs between the two (cup, pint, quart, gallon, fl oz, tsp, tbsp); il for the Israeli cup (240 ml) and spoons (15 and 5 ml), named only by their Hebrew words; null for a unit US and UK share (lb, oz) and for counted items (egg, stick)"
+            "description": "metric (g, kg, mg, ml, l, dl, cl); us or uk for a unit whose size differs between the two (cup, pint, quart, gallon, fl oz, tsp, tbsp); il for the Israeli cup (240 ml) and spoons (15 and 5 ml), named by their Hebrew words, the spoons by their French ones too (\"c. à soupe\"); null for a unit US and UK share (lb, oz) and for counted items (egg, stick)"
           },
           "dimension": {
             "$ref": "#/components/schemas/Dimension"

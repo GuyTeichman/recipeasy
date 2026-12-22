@@ -7,6 +7,7 @@ reads it: the stored recipe, its view, its scaled view, and search.
 """
 
 import io
+from functools import partial
 
 import pytest
 from flows import EGG, FLOUR, form_line, get, post, put, review_body, serve_image, serve_page, shown_amount, texts
@@ -321,3 +322,38 @@ def test_a_dual_unit_amount_edited_to_another_unit_is_refused_never_half_a_gram(
     assert response.json()['detail'][0]['loc'] == ['body', 'lines', 0, 'quantity_text']
     assert get(client, '/api/recipes') == []
     assert get(client, f'/api/imports/{salt_bread[0]["id"]}')['status'] == 'review'
+
+
+def test_french_spoons_are_saved_and_shown_as_spoons_never_cups(client):
+    # #296: "c. à soupe" was read as a US cup, 16 times too much.
+    text = (
+        'Invented honey biscuits\n\nIngredients\n200 g de farine\n4 c. à soupe de miel\n1 tasse de lait\n\n'
+        'Method\nMix and bake.\n'
+    )
+    job = post(client, '/api/imports/text', {'text': text})
+    flour, honey, milk = job['draft']['lines']
+    # A cuillère à soupe is 15 ml; a tasse has no single size, so it stays the cook's word.
+    assert (honey['quantity_text'], honey['quantity'], honey['name']) == ('4 c. à soupe', 4, 'miel')
+    assert (milk['quantity_text'], milk['quantity'], milk['unit'], milk['name']) == ('1 tasse', 1, 'tasse', 'lait')
+
+    # The honey weighs 1.5 g/ml, by its label.
+    honey_id = post(client, '/api/ingredients', {'name': 'Invented miel', 'density_g_per_ml': 1.5})['id']
+    milk_id = post(client, '/api/ingredients', {'name': 'Invented lait'})['id']
+    body = review_body(
+        job['draft'],
+        [
+            form_line(flour, ingredient_id=FLOUR),
+            form_line(honey, ingredient_id=honey_id),
+            form_line(milk, ingredient_id=milk_id),
+        ],
+    )
+    recipe = post(client, f'/api/imports/{job["id"]}/save', body)
+    assert recipe['region'] == 'eu'  # the grams say so; the spoons are no US clue against it
+
+    # The review sends the number beside its unit menu, so the page reads "4 tbsp", a cook's word for 15 ml.
+    # 4 x 15 ml = 60 ml, and 60 ml x 1.5 g/ml = 90 g.
+    view = partial(get, client, f'/api/recipes/{recipe["id"]}/view')
+    assert [line['text'] for line in view(units='as_entered')['lines']] == ['200 g', '4 tbsp', '1 tasse']
+    assert [line['text'] for line in view(units='metric_volume')['lines']][1] == '60 ml'
+    assert [line['text'] for line in view(units='metric_weight')['lines']][1] == '90 g'
+    assert [line['text'] for line in view(units='as_entered', factor=2)['lines']][1] == '8 tbsp'

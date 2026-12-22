@@ -28,6 +28,8 @@ Design choices (see docs/design/design-doc.md, "Import pipeline" and "Units and 
   the name and "או Y" in the note, so the name can match the catalogue. A line starting with a unit
   word in the singular ("כוס סוכר", a cup of sugar; "כוס וחצי", a cup and a half) is one of it, as
   the singular says. A number after its noun ("ביצה אחת") is not read.
+- French spoons are the 15 ml and 5 ml ones (#296), and a "tasse" is a free-text unit: it has no single size. A
+  one-letter "c" or "t" is no English unit when what follows is French or Spanish ("c. à ...", "c. de ...", "c.c.").
 - A line written name first, "Heavy Cream 2 cups (475ml)", is read as "2 cups (475ml) Heavy Cream" would be,
   further brackets going to the note, but only when everything after the name is one amount with a unit or an
   item size; and its amount, unit, size and name are at most medium, since the order is assumed. A number glued
@@ -46,6 +48,7 @@ from typing import Literal
 
 from recipeasy.domain.catalogue import ItemSize
 from recipeasy.domain.ranges import (
+    UNIT_NAME_WORD,
     QuantityTextError,
     leading_amount,
     quantity_from_text,
@@ -168,6 +171,8 @@ _PACKAGE_WORDS = frozenset(
         # Hebrew: a can, a packet, a bag, a box, a jar, a bottle, a pinch; singular, construct and plural.
         *('פחית', 'פחיות', 'חבילה', 'חבילת', 'חבילות', 'שקית', 'שקיות', 'קופסה', 'קופסת', 'קופסאות'),
         *('צנצנת', 'צנצנות', 'בקבוק', 'בקבוקים', 'קורט', 'קורטים'),
+        # A French or German cup, of no single size (150 to 250 ml): kept as typed, never the US cup (#296).
+        *('tasse', 'tasses', 'tassen'),
     }
 )
 # Hebrew unit words in the singular, which say "one" when no number comes before them ("כוס סוכר": a cup of
@@ -191,6 +196,14 @@ _SHORTHAND = {'T': 'us_tbsp', 't': 'us_tsp'}
 _AMBIGUOUS_ALIASES = frozenset({'oz', 'ounce', 'ounces', 'cl'})
 # Common spellings the unit table does not list.
 _EXTRA_ALIASES = {'tbs': 'us_tbsp', 'tbsps': 'us_tbsp', 'tbl': 'us_tbsp', 'tsps': 'us_tsp'}
+# What follows a one-letter "c" or "t" that is no English cup or teaspoon but a French or Spanish abbreviation
+# (#296): "c. à table", "c. de miel", "t. d'eau", "c. sopera", "c.c.", "c/s". Lower case where a brand is written
+# with a capital ("1 c. De Cecco pasta"); "1 c. C&H sugar" and "1 c/240 ml" stay cups.
+_ONE_LETTER_UNITS = frozenset({'c', 't'})
+_NOT_ENGLISH = re.compile(
+    r"\s*(?:[àÀ]|[aA]\u0300|a[\s.]|(?:de|du|des|di)\s|d['\u2019][^\W\d_A-Z]"
+    r'|(?:soupe|sopera|caf[eé]|th[eé])\b|[csCS](?:[\s.]|$)|/\s*[^\W\d_])'
+)
 _QUALIFIERS = frozenset({'us', 'uk', 'imperial'})
 
 _SIZE = re.compile(r'\s*(extra[- ]large|x-large|xl|small|medium|large)(?![\w-])', re.IGNORECASE)
@@ -200,9 +213,8 @@ _NAME_ENDING_IN_SIZE = re.compile(r'\s(extra[- ]large|x-large|xl|small|medium|la
 # A name ending in one of these is tied to the amount after it ("Zest of 2 lemons", "Juice from 1 lime").
 _TYING_WORDS = frozenset({'of', 'from', 'for', 'to', 'about', 'approx', 'approx.', 'approximately', 'and', 'or'})
 
-# One word of a unit name ("fl.", "oz"); a unit name is at most three ("us fl oz"). A Hebrew abbreviation
-# carries a geresh or gershayim, ASCII or Hebrew ("ג'", "ק\"ג", "מ״ל").
-_WORD = re.compile(r'\s*([\u05d0-\u05ea]+["\'\u05f3\u05f4\u2019\u201c\u201d][\u05d0-\u05ea]*|[^\W\d_]+\.?)')
+# One word of a unit name; a unit name is at most three ("us fl oz", "c. à soupe").
+_WORD = re.compile(rf'\s*({UNIT_NAME_WORD})')
 _MAX_UNIT_WORDS = 3
 
 # An amount that is no number: "a pinch of", "pinch of", "a handful".
@@ -224,7 +236,9 @@ _PACKAGE_TIMES = re.compile(r'\s*[x×]\s*', re.IGNORECASE)
 _OPENING = re.compile(r'\s*\(')
 # A slash after the number with a space before it: "1 / 2 cup" is a spaced fraction, not 1.
 _SPACED_SLASH = re.compile(r'\s*/')
-_OF = re.compile(r'(?:of|של)\s+', re.IGNORECASE)
+# "of" between the amount and the name: English, Hebrew, French ("de miel", "d'huile"). The French elision only
+# before a small letter: "2 d'Anjou pears" are pears.
+_OF = re.compile(r"(?i:of|של)\s+|de\s+|DE\s+|d['\u2019](?=[^\W\d_A-Z])")
 # A one-letter "C" for a unit, which after a name may be degrees Celsius ("Oven 180 C").
 _CAPITAL_C = re.compile(r'(?<![^\W\d_])C(?![^\W\d_])')
 # Between a name and the amount after it: "Flour - 2 cups", "Flour: 2 cups".
@@ -574,7 +588,7 @@ class _Parser:
             ends.append(match.end())
         for count in range(len(words), 0, -1):
             typed, end = ' '.join(words[:count]), ends[count - 1]
-            read = None if packages_only else self._table_unit(typed, end)
+            read = None if packages_only or self._is_foreign_letter(typed, end) else self._table_unit(typed, end)
             if read is None and typed.lower() in _PACKAGE_WORDS:
                 read = _UnitRead(typed, None, end)
             if read is None and not packages_only and typed.lower() in _MULTIPLE_WORDS:
@@ -582,6 +596,10 @@ class _Parser:
             if read is not None:
                 return read
         return None
+
+    def _is_foreign_letter(self, typed: str, end: int) -> bool:
+        """Whether a one-letter "c" or "t" is, by what follows it, another language's abbreviation ("c. à table")."""
+        return typed.lower().removesuffix('.') in _ONE_LETTER_UNITS and _NOT_ENGLISH.match(self.line, end) is not None
 
     def _table_unit(self, typed: str, end: int) -> _UnitRead | None:
         """The unit table's unit for `typed`, US or UK as the source says; None if it names none."""

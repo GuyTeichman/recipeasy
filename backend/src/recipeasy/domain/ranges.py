@@ -41,6 +41,7 @@ from recipeasy.domain.units import Dimension, Quantity, Unit, UnitError, convert
 __all__ = [
     'LeadingAmount',
     'QuantityTextError',
+    'UNIT_NAME_WORD',
     'leading_amount',
     'quantity_from_text',
     'quantity_text_problem',
@@ -391,8 +392,12 @@ def _stand_in_amount(quantity_text: str, unit: str | None) -> float | None:
 _MAX_UNIT_WORDS = 3
 # How far into the text a unit is looked for: past a word or two such as "heaped" or "level", no further.
 _MAX_SCANNED_WORDS = 4
-# One word of a unit name, as the line parser reads one ("fl.", "oz", a Hebrew abbreviation with its geresh "ג'").
-_UNIT_NAME_WORD = re.compile(r'[\u05d0-\u05ea]+["\'\u05f3\u05f4\u2019\u201c\u201d][\u05d0-\u05ea]*|[^\W\d_]+\.?')
+# One word of a unit name ("fl.", "oz"): a Hebrew abbreviation carries a geresh or gershayim, ASCII or Hebrew
+# ("ג'", "ק\"ג", "מ״ל"), and an accent may be a combining mark of its own ("a\u0300"). The line parser reads it too.
+UNIT_NAME_WORD = (
+    r'(?:[\u05d0-\u05ea]+["\'\u05f3\u05f4\u2019\u201c\u201d][\u05d0-\u05ea]*|(?:[^\W\d_][\u0300-\u036f]*)+\.?)'
+)
+_UNIT_NAME_WORD = re.compile(UNIT_NAME_WORD)
 _SYSTEM_PREFIXES = ('us_', 'uk_', 'il_')
 
 

@@ -17,7 +17,8 @@ class UnitOut(BaseModel):
     system: System | None = Field(
         description='metric (g, kg, mg, ml, l, dl, cl); us or uk for a unit whose size differs between the two '
         '(cup, pint, quart, gallon, fl oz, tsp, tbsp); il for the Israeli cup (240 ml) and spoons (15 and 5 ml), '
-        'named only by their Hebrew words; null for a unit US and UK share (lb, oz) and for counted items (egg, stick)'
+        'named by their Hebrew words, the spoons by their French ones too ("c. à soupe"); '
+        'null for a unit US and UK share (lb, oz) and for counted items (egg, stick)'
     )
     dimension: Dimension
     aliases: list[str] = Field(description='Other names typed text may use; an unqualified "cup" is the US cup')
