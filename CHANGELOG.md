@@ -6,6 +6,8 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-22
+
 ### Added
 - The import review can save an import as a variant (#290). A recipe the model read as a variation of another on the same page (a "chocolate chiffon" beside the "chiffon") opens with "Save as a variant": its base is the recipe it was read beside, or any saved recipe you pick. Each ingredient and step is shown as the same, changed, replaced, added, removed or kept from the base, with each guess marked; "Wrong pairing?" lets you say which base ingredient or step it really is, and the changes are worked out again. What the variant can't hold is said plainly: lines that could not be read, and changes to the yield, notes, tin or description, which a variant keeps from its base for now. The base recipe's review lists its variations instead, all ticked, with "Save base + all variations", which saves the recipe and every ticked variation together, or nothing; one with something left out must be checked or unticked first. Either way you land on the base recipe, with its new variants. Any other draft can be saved as a variant of a saved recipe the same way, from the folded "Save as a variant".
 - A new variant can have its own photo from the start (#277): pick one on the new-variant page, see it there, and replace or remove it before saving. It is uploaded once the variant is created. If the upload fails, the variant is still created, and its page says the photo was not saved and why, with "Try again". As with the variant's edit page, this needs the server: variants have no drafts on the device, so offline the page stays locked.
