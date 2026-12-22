@@ -135,6 +135,58 @@ describe('recipe view', () => {
     expect(screen.queryByText(/Also known as/)).not.toBeInTheDocument();
   });
 
+  describe('what its tags sit under (#317)', () => {
+    const TAG_LIST = [
+      { id: 'french', name: 'French', kind: 'cuisine', parents: [] },
+      { id: 'frost', name: 'Frostings', kind: 'type', parents: [] },
+      { id: 'mbc', name: 'Meringue buttercreams', kind: 'type', parents: ['frost', 'mer'] },
+      { id: 'mer', name: 'Meringues', kind: 'type', parents: [] },
+      { id: 'smbc', name: 'Swiss meringue', kind: 'type', parents: ['mbc'] },
+    ];
+    const tagsShown = async (answer: [number, unknown] | Promise<[number, unknown]>) => {
+      fakeApi({
+        'GET /api/recipes/r1/view': () => [
+          200,
+          {
+            ...biscuits(),
+            tags: ['smbc', 'frost', 'french'].map((id) => {
+              const { name, kind } = TAG_LIST.find((tag) => tag.id === id)!;
+              return { id, name, kind };
+            }),
+          },
+        ],
+        'GET /api/recipes/r1/variants': () => [200, []],
+        'GET /api/tags': () => answer,
+      });
+      renderApp('/recipes/r1');
+      const list = await screen.findByRole('list', { name: 'Tags' });
+      return () =>
+        within(list)
+          .getAllByRole('listitem')
+          .map((item) => item.textContent);
+    };
+
+    it('names the shelves a type tag is under, and nothing for a top or cuisine tag', async () => {
+      const shown = await tagsShown([200, TAG_LIST]);
+      await waitFor(() =>
+        expect(shown()).toEqual([
+          'Swiss meringue under Frostings, Meringues',
+          'Frostings',
+          'French',
+        ]),
+      );
+    });
+
+    it('shows the names alone while the list loads, or from an old copy without parents', async () => {
+      let send: (answer: [number, unknown]) => void = () => {};
+      const shown = await tagsShown(new Promise((resolve) => (send = resolve)));
+      expect(shown()).toEqual(['Swiss meringue', 'Frostings', 'French']);
+      send([200, TAG_LIST.map(({ id, name, kind }) => ({ id, name, kind }))]);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(shown()).toEqual(['Swiss meringue', 'Frostings', 'French']);
+    });
+  });
+
   it('links to the editor', async () => {
     stubView();
     renderApp('/recipes/r1');
