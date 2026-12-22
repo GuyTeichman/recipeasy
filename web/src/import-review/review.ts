@@ -772,6 +772,8 @@ export function progressDraft(
     variant_changes: imported?.variant_changes ?? [],
     // Still only offered (#270): kept as the import read them, whichever the cook added.
     alias_suggestions: imported?.alias_suggestions ?? [],
+    // What a model translated it from (#294): kept for the review's note, never saved with the recipe.
+    source_language: imported?.source_language ?? null,
     measured_weight_g: body.measured_weight_g ?? null,
     confidence: imported?.confidence ?? {},
     checked: checkedParts(imported?.checked, TOP_PARTS, '', initial, current, checked),

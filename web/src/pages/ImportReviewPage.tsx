@@ -517,6 +517,16 @@ function ImportReview({
       </p>
       <Duplicates job={job} />
       {job.draft_problem && <p className="save-notice">{sentence(job.draft_problem)}</p>}
+      {job.draft?.source_language && (
+        // The review's own note (#294): never written into the recipe.
+        <p className="save-notice">
+          Translated from {job.draft.source_language} — check names and amounts against{' '}
+          <a href={job.original_url} target="_blank" rel="noopener noreferrer">
+            the original
+          </a>
+          .
+        </p>
+      )}
       {job.draft_raw !== null && (
         <details className="raw-draft">
           <summary>What was read, which could not be used</summary>
@@ -826,6 +836,13 @@ function ModelReading({
           </>
         )}
       </p>
+      {extraction.translate && job.draft !== null && job.model_outcome === null && (
+        // A page's recipe data or typed text, read by our own rules (#294): only a model translates.
+        <p className="muted">
+          Drafted without the model, so it is not translated into English. Reading it with the model
+          translates it.
+        </p>
+      )}
       <button type="button" disabled={reading || elsewhere} onClick={() => void read()}>
         {extractLabel(extraction, again)}
       </button>

@@ -13,7 +13,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 from images import encode
-from model_fakes import CARD, NO_RECIPE, FakeExtractor, card, ok, recipes, unreachable
+from model_fakes import CARD, NO_RECIPE, FakeExtractor, card, ok, recipes, translated, unreachable
 from PIL import Image
 from pypdf import PdfReader, PdfWriter
 
@@ -109,7 +109,7 @@ def test_with_no_provider_everything_works_as_before_and_extract_answers_503(dat
     with TestClient(app) as client:
         job = upload(client)
         assert job['draft'] is None and job['draft_problem'] is None
-        assert job['extraction'] == {'state': 'off', 'provider': None, 'model': None, 'local': None}
+        assert job['extraction'] == {'state': 'off', 'provider': None, 'model': None, 'local': None, 'translate': None}
         response = client.post(f'/api/imports/{job["id"]}/extract')
         assert response.status_code == 503
         assert response.json()['code'] == 'extraction_off'
@@ -122,7 +122,7 @@ def test_with_no_provider_everything_works_as_before_and_extract_answers_503(dat
 def test_a_photo_is_sent_as_stored_and_the_reply_becomes_a_matched_draft(client, extractor, data_dir):
     job = upload(client)
     assert job['extraction'] == {'state': 'available', 'provider': 'anthropic', 'model': 'invented-model',
-                                 'local': False}  # fmt: skip
+                                 'local': False, 'translate': True}  # fmt: skip
     response = client.post(f'/api/imports/{job["id"]}/extract')
     assert response.status_code == 200, response.text
     out = response.json()
@@ -1146,3 +1146,87 @@ def test_the_estimate_of_a_long_pdf_counts_each_part_its_prompt_and_reply(app, c
     job = upload(client, long_pdf(150), 'book.pdf', 'application/pdf')
     out = client.get(f'/api/imports/{job["id"]}/extract/estimate').json()
     assert out['likely_usd'] == 0.501
+
+
+# ---- translated into English (#294) ----
+
+
+def set_translation(client, on):
+    response = client.put('/api/settings/translate-imports', json={'on': on})
+    assert response.status_code == 200, response.text
+
+
+def test_on_by_default_a_reading_translates_and_its_draft_says_from_what(client, extractor):
+    job = upload(client)
+    assert job['extraction']['translate'] is True
+    extractor.replies = [ok(translated(CARD, language='Hebrew'))]
+    out = client.post(f'/api/imports/{job["id"]}/extract').json()
+    [sent] = extractor.sent
+    assert sent.translate is True
+    assert out['draft']['source_language'] == 'Hebrew'
+    assert out['draft']['title'] == 'Invented honey cake'
+    # Kept as read: nothing about the translation is put in a field of the recipe to be saved.
+    assert out['draft']['notes'] is None and out['draft_problem'] is None
+    assert client.get(f'/api/imports/{job["id"]}').json()['draft']['source_language'] == 'Hebrew'
+
+
+def test_off_a_reading_is_sent_untranslated_and_records_no_language(client, extractor):
+    set_translation(client, False)
+    job = upload(client)
+    assert job['extraction']['translate'] is False
+    # A model that says a language anyway was not asked to translate: the draft never says it was.
+    extractor.replies = [ok(translated(CARD, language='Hebrew'))]
+    out = client.post(f'/api/imports/{job["id"]}/extract').json()
+    [sent] = extractor.sent
+    assert sent.translate is False
+    assert out['draft']['source_language'] is None
+
+
+def test_with_no_provider_translation_is_not_offered(data_dir):
+    with TestClient(create_app(data_dir=data_dir)) as client:
+        assert upload(client)['extraction']['translate'] is None
+
+
+def test_every_part_of_a_long_pdf_is_translated_and_each_draft_keeps_its_language(app, client, extractor):
+    caps(app, max_input=500)
+    extractor.tokens_per_page = 100
+    extractor.replies = [
+        ok(translated(CARD, language='French')),
+        ok(translated(VANILLA, language='French')),
+    ]
+    job = upload(client, long_pdf(9), 'book.pdf', 'application/pdf')
+    assert client.post(f'/api/imports/{job["id"]}/extract').status_code == 200
+    assert pages_sent(extractor) == [[1, 2, 3, 4, 5], [5, 6, 7, 8, 9]]
+    # Each part, and each count of a part, under the translating prompt.
+    assert [doc.translate for doc in extractor.sent] == [True, True]
+    assert all(doc.translate for doc in extractor.counted)
+    languages = sorted(
+        (j['draft']['title'], j['draft']['source_language'])
+        for j in (client.get(f'/api/imports/{i["id"]}').json() for i in client.get('/api/imports').json())
+    )
+    assert languages == [('Invented honey cake', 'French'), ('Vanilla chiffon cake', 'French')]
+
+
+def test_the_review_keeps_the_language_when_it_saves_the_draft(client, extractor):
+    job = upload(client)
+    extractor.replies = [ok(translated(CARD, language='Hebrew'))]
+    draft = client.post(f'/api/imports/{job["id"]}/extract').json()['draft']
+    response = client.put(f'/api/imports/{job["id"]}/draft', json=draft | {'title': 'Invented honey loaf'})
+    assert response.status_code == 200, response.text
+    assert (response.json()['draft']['title'], response.json()['draft']['source_language']) == (
+        'Invented honey loaf',
+        'Hebrew',
+    )
+
+
+def test_a_page_read_without_the_model_is_never_translated(client, extractor, app):
+    # A page with schema.org data is read by our own code at capture: no model, no language.
+    app.state.fetch_page = serve(
+        b'<html><head><script type="application/ld+json">{"@type": "Recipe", "name": "Invented flan",'
+        b' "recipeIngredient": ["3 oeufs", "500 ml lait"], "recipeInstructions": ["Cuire."]}</script></head></html>'
+    )
+    job = client.post('/api/imports/url', json={'url': 'https://invented.example/flan'}).json()
+    assert job['draft']['title'] == 'Invented flan'
+    assert job['draft']['source_language'] is None
+    assert job['model_outcome'] is None
+    assert extractor.sent == []

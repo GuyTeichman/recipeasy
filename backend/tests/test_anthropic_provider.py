@@ -361,3 +361,19 @@ def test_an_empty_key_setting_means_none_so_the_sign_in_is_used(monkeypatch):
 
     monkeypatch.setenv('RECIPEASY_ANTHROPIC_API_KEY', '  ')
     assert Settings(extract_provider='anthropic').anthropic_api_key is None
+
+
+# ---- translated into English (#294) ----
+
+
+def test_a_translating_reading_is_sent_and_counted_under_the_translating_prompt_and_schema():
+    translated = ModelDocument('image', 'image/png', data=PNG.data, translate=True)
+    for call in ('extract', 'count'):
+        recorder = Recorder(ok() if call == 'extract' else httpx2.Response(200, json={'input_tokens': 2345}))
+        model = extractor(recorder)
+        model.extract(translated) if call == 'extract' else model.count_input_tokens(translated)
+        body = recorder.body()
+        assert body['system'] == model_draft.TRANSLATING_SYSTEM_PROMPT
+        assert body['output_config']['format']['schema'] == model_draft.TRANSLATING_OUTPUT_SCHEMA
+        assert body['messages'][0]['content'][1] == {'type': 'text', 'text': model_draft.TRANSLATING_USER_INSTRUCTION}
+        assert 'tools' not in body

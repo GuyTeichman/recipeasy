@@ -6,7 +6,8 @@ fills the job with the first and gives each further one a sibling job sharing th
 
 What is sent is exactly the job's original, or its text: a photo as stored (re-encoded, its metadata already
 stripped), a PDF as uploaded (its own metadata included), a page's readable text (never its markup), or the typed
-text. Nothing else: no other recipe, no catalogue, no setting. The reply is untrusted until
+text. Nothing else: no other recipe, no catalogue, no setting (the translation setting, #294, only picks which of
+the two prompts it is sent under). The reply is untrusted until
 `model_draft.parse_reply` has checked it.
 """
 
@@ -44,6 +45,7 @@ from recipeasy.domain.ingredient_matching import fold
 from recipeasy.domain.model_draft import RecipeName
 from recipeasy.domain.photo_box import PhotoBox
 from recipeasy.repositories import imports as imports_repo
+from recipeasy.repositories import settings as settings_repo
 from recipeasy.repositories.imports import ImportJob
 from recipeasy.services import model_budget, photo_suggestion
 from recipeasy.services.import_capture import prepare_draft
@@ -144,16 +146,17 @@ def settle_abandoned(conn: sqlite3.Connection, data_dir: Path) -> int:
         return 0
 
 
-def document_for(job: ImportJob, data_dir: Path) -> ModelDocument:
-    """The document a job sends: its original as stored, or a page's readable text. NotFoundError if it is gone."""
+def document_for(job: ImportJob, data_dir: Path, *, translate: bool = False) -> ModelDocument:
+    """The document a job sends: its original as stored, or a page's readable text, to be translated into English or
+    not (#294). NotFoundError if it is gone."""
     path = imports.locate(data_dir, job.original_path)
     if path is None:
         raise NotFoundError(f'the original of import {job.id} is missing')
     data = path.read_bytes()
     if job.media_type == 'application/pdf':
-        return ModelDocument('pdf', job.media_type, data=data)
+        return ModelDocument('pdf', job.media_type, data=data, translate=translate)
     if job.media_type.startswith('image/'):
-        return ModelDocument('image', job.media_type, data=data)
+        return ModelDocument('image', job.media_type, data=data, translate=translate)
     if job.media_type == 'text/plain':
         text = data.decode('utf-8', errors='replace')
     else:
@@ -161,7 +164,8 @@ def document_for(job: ImportJob, data_dir: Path) -> ModelDocument:
         text = page_text(schema_org.decode_page(data, job.charset))
     # Cleaned like any draft string (control and direction characters out), then inside the delimiters every
     # provider sends text in: wrapped here, once, so no provider can forget it.
-    return ModelDocument('text', 'text/plain', text=model_draft.wrap_text(draft_schema.clean_text(text)))
+    wrapped = model_draft.wrap_text(draft_schema.clean_text(text))
+    return ModelDocument('text', 'text/plain', text=wrapped, translate=translate)
 
 
 def likely_usd(
@@ -204,14 +208,15 @@ class ReadReply:
     problem: str | None = None
 
 
-def read_reply(reply: ModelReply) -> ReadReply:
-    """A reply checked and mapped into drafts (version 1); anything that fails is kept as raw text with why."""
+def read_reply(reply: ModelReply, *, translated: bool = False) -> ReadReply:
+    """A reply checked and mapped into drafts (version 1); anything that fails is kept as raw text with why. Only a
+    `translated` reading's drafts say what language they were translated from (#294)."""
     if reply.stop == 'refusal':
         return ReadReply('refused', problem=REFUSED)
     if reply.stop == 'max_tokens':
         return ReadReply('truncated', raw=reply.text, problem=TRUNCATED)
     try:
-        parsed = model_draft.parse_reply(reply.text)
+        parsed = model_draft.parse_reply(reply.text, translated=translated)
         drafts = model_draft.drafts_from_reply(parsed)
     except (model_draft.ModelReplyError, draft_schema.DraftError) as exc:
         return ReadReply('invalid_output', raw=reply.text, problem=UNREADABLE.format(exc))
@@ -274,7 +279,8 @@ def extract_job(
         if not replace and has_draft:
             raise HasDraftError(f'import {job_id} already has a draft; replace it to extract again')
         before = imports_repo.draft_state(conn, job_id)
-        document = document_for(job, data_dir)
+        # Read now, so a reading is sent under the prompt the setting names when it starts (#294).
+        document = document_for(job, data_dir, translate=settings_repo.translate_imports(conn))
         if _parts_by_size(extractor, document) == 1:
             extractor.check(document)  # else each part is checked as it is split off
         parts = _parts(extractor, document, data_dir, budget)
@@ -391,7 +397,7 @@ def _parts(
         raise DocumentRefusedError(f'{exc}, so it could not be sent in parts') from exc
     ranges = _even_ranges(pages, paid.max_pdf_pages, whole, budget.max_input_tokens, min_parts=by_size)
     try:
-        parts = _fit(paid, document.data, ranges, data_dir, budget, pricing)
+        parts = _fit(paid, document.data, ranges, data_dir, budget, pricing, translate=document.translate)
     except pdf_pages.PdfPagesError as exc:
         raise DocumentRefusedError(f'{exc}, so it could not be sent in parts') from exc
     model_budget.check_parts(budget, pricing, [part.tokens or 0 for part in parts])
@@ -428,6 +434,8 @@ def _fit(
     data_dir: Path,
     budget: model_budget.Budget,
     pricing: model_budget.CallPricing,
+    *,
+    translate: bool = False,
 ) -> list[Part]:
     """Split the PDF into `ranges`, count each part, and halve any still over the input or byte limit until all fit.
 
@@ -445,7 +453,7 @@ def _fit(
             )
         over: list[tuple[int, int, int]] = []
         for (first, last), part in zip(pending, pdf_pages.split(data, pending, data_dir), strict=True):
-            document = ModelDocument('pdf', 'application/pdf', data=part)
+            document = ModelDocument('pdf', 'application/pdf', data=part, translate=translate)
             if extractor.max_pdf_bytes is not None and len(part) > extractor.max_pdf_bytes and first != last:
                 over.append((first, last, 0))  # too large to send, so to count: halved, its tokens not yet known
                 continue
@@ -497,7 +505,7 @@ def _read_part(
             model_budget.settle(conn, usage_id, cost_microusd=None, input_tokens=None, output_tokens=None,
                                 outcome='error')  # fmt: skip
         raise
-    read = _on_whole_pages(read_reply(reply), part)
+    read = _on_whole_pages(read_reply(reply, translated=part.document.translate), part)
     if usage_id is not None:
         model_budget.settle(
             conn, usage_id, cost_microusd=model_budget.reply_cost(extractor, reply),  # type: ignore[arg-type]

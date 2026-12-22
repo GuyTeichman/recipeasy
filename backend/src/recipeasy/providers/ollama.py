@@ -2,10 +2,11 @@
 
 What is sent, to `http://127.0.0.1:11434` or another address on this machine (config.py refuses any other): a photo
 as an image, or text as `document_for` cleaned and wrapped it in `<document>` delimiters; with
-`model_draft.SYSTEM_PROMPT` as the system message and `model_draft.OUTPUT_SCHEMA` as the required output (Ollama's
-structured `format`). No tools. Nothing leaves the machine, and nothing is charged, so no cost caps apply: a time
-limit and size caps do instead. A PDF is refused: Ollama's vision models read images, and turning a PDF into page
-images would mean rendering an untrusted file here.
+`model_draft.system_prompt` as the system message and `model_draft.output_schema` as the required output (Ollama's
+structured `format`), each translating into English or not as the document says (#294). No tools. Nothing leaves
+the machine, and nothing is charged, so no cost caps apply: a time limit and size caps do instead. A PDF is
+refused: Ollama's vision models read images, and turning a PDF into page images would mean rendering an untrusted
+file here.
 
 The HTTP client is injected, so tests drive this over a mock transport and never reach the network.
 """
@@ -58,17 +59,18 @@ class OllamaExtractor:
             raise DocumentRefusedError(f'the text is over {MAX_TEXT_CHARS:,} characters long')
 
     def _request(self, document: ModelDocument) -> dict[str, Any]:
+        instruction = model_draft.user_instruction(translate=document.translate)
         if document.kind == 'text':  # cleaned and wrapped by document_for
-            user: dict[str, Any] = {'role': 'user', 'content': f'{document.text}\n\n{model_draft.USER_INSTRUCTION}'}
+            user: dict[str, Any] = {'role': 'user', 'content': f'{document.text}\n\n{instruction}'}
         else:
             image = base64.standard_b64encode(document.data).decode('ascii')
-            user = {'role': 'user', 'content': model_draft.USER_INSTRUCTION, 'images': [image]}
+            user = {'role': 'user', 'content': instruction, 'images': [image]}
         return {
             'model': self.model,
             'stream': False,
-            'format': model_draft.OUTPUT_SCHEMA,
+            'format': model_draft.output_schema(translate=document.translate),
             'options': {'temperature': 0, 'num_ctx': NUM_CTX, 'num_predict': MAX_TOKENS},
-            'messages': [{'role': 'system', 'content': model_draft.SYSTEM_PROMPT}, user],
+            'messages': [{'role': 'system', 'content': model_draft.system_prompt(translate=document.translate)}, user],
         }
 
     def extract(self, document: ModelDocument) -> ModelReply:

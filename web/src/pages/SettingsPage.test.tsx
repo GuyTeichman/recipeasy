@@ -52,7 +52,8 @@ describe('settings', () => {
     fakeApi({
       'GET /api/settings/kitchen-region': () => [200, { region: 'us' }],
       'PUT /api/settings/kitchen-region': () => [500, { detail: 'boom' }],
-      // Backups and model usage read fine, so the only alert on the page is the kitchen region's.
+      // Backups, model usage and translation read fine, so the only alert on the page is the kitchen region's.
+      'GET /api/settings/translate-imports': () => [200, { on: true }],
       'GET /api/backup/status': () => [200, { state: 'not_configured', running: false }],
       'GET /api/model-usage': () => [
         200,
@@ -260,5 +261,48 @@ describe('export and import', () => {
     );
     expect(confirm).not.toHaveBeenCalled();
     expect(calls.filter((c) => c.method === 'POST')).toEqual([]);
+  });
+});
+
+describe('translating imports (#294)', () => {
+  it('is on by default, and turns off and on again', async () => {
+    let on = true;
+    const calls = fakeApi({
+      'GET /api/settings/translate-imports': () => [200, { on }],
+      'PUT /api/settings/translate-imports': (body) => {
+        on = (body as { on: boolean }).on;
+        return [200, { on }];
+      },
+    });
+    renderApp('/settings');
+
+    const box = await screen.findByRole('checkbox', {
+      name: 'Translate imported recipes into English',
+    });
+    await waitFor(() => expect(box).toBeChecked());
+    fireEvent.click(box);
+    await waitFor(() => expect(box).not.toBeChecked());
+    fireEvent.click(box);
+    await waitFor(() => expect(box).toBeChecked());
+    expect(calls.filter((c) => c.method === 'PUT' && c.path.endsWith('translate-imports'))).toEqual(
+      [
+        { method: 'PUT', path: '/api/settings/translate-imports', body: { on: false } },
+        { method: 'PUT', path: '/api/settings/translate-imports', body: { on: true } },
+      ],
+    );
+  });
+
+  it('says so when it cannot be saved, and keeps the stored value', async () => {
+    fakeApi({
+      'GET /api/settings/translate-imports': () => [200, { on: true }],
+      'PUT /api/settings/translate-imports': () => [500, { detail: 'boom' }],
+    });
+    renderApp('/settings');
+    const section = await screen.findByRole('region', { name: 'Translating imports' });
+    const box = await within(section).findByRole('checkbox');
+    await waitFor(() => expect(box).toBeChecked());
+    fireEvent.click(box);
+    expect(await within(section).findByRole('alert')).toHaveTextContent(/could not save/i);
+    expect(box).toBeChecked();
   });
 });

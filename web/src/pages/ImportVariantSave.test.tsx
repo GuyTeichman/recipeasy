@@ -90,7 +90,7 @@ function job(id: string, draft: Draft): ImportJobOut {
     duplicates: [],
     extracted_from: id === 'j-base' ? null : 'j-base',
     model_outcome: null,
-    extraction: { state: 'off', provider: null, model: null, local: null },
+    extraction: { state: 'off', provider: null, model: null, local: null, translate: null },
   };
 }
 

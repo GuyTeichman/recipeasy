@@ -4403,6 +4403,68 @@
         }
       }
     },
+    "/api/settings/translate-imports": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Get Translate Imports Setting",
+        "description": "Read whether imports are translated into English.",
+        "operationId": "get_translate_imports_setting",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TranslateImportsSetting"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Put Translate Imports Setting",
+        "description": "Turn translating imports into English on or off; drafts already read stay as they are.",
+        "operationId": "put_translate_imports_setting",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TranslateImportsSetting"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TranslateImportsSetting"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/imports/url": {
       "post": {
         "tags": [
@@ -7329,6 +7391,19 @@
             ],
             "title": "Measured Weight G",
             "description": "What the whole recipe weighs, if the cook weighed it"
+          },
+          "source_language": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 40
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Language",
+            "description": "The language a model translated this draft from into English (#294), such as \"Hebrew\", for the review's note only: never saved with the recipe. Null when it was not translated"
           }
         },
         "additionalProperties": false,
@@ -8312,6 +8387,18 @@
             ],
             "title": "Local",
             "description": "True: runs on this machine, so nothing leaves it and nothing is charged"
+          },
+          "translate": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Translate",
+            "description": "True: a reading translates the recipe into English (#294, the setting); null when off"
           }
         },
         "type": "object",
@@ -8319,7 +8406,8 @@
           "state",
           "provider",
           "model",
-          "local"
+          "local",
+          "translate"
         ],
         "title": "ExtractionOut",
         "description": "Model extraction for this import (#45): off, or which model would read it, and whether it is reading it now."
@@ -15947,6 +16035,22 @@
         ],
         "title": "TextImportIn",
         "description": "Typed or pasted text to import."
+      },
+      "TranslateImportsSetting": {
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "title": "On",
+            "description": "True: a model writes an imported recipe in English, its amounts and units kept, and the draft says what language it was translated from. False: it copies the recipe in its own language. Only later readings change; a page read from its recipe data, pasted text and a library import are never translated"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "on"
+        ],
+        "title": "TranslateImportsSetting",
+        "description": "Whether a model reading an import translates it into English (#294); on by default."
       },
       "TranslationView": {
         "properties": {

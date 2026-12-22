@@ -2,7 +2,8 @@
 
 A provider (Claude in the cloud, or a local Ollama model) is chosen in configuration and built with its transport
 injected, so tests drive the real request building over a fake transport and never touch the network. A provider
-only sends the document under `model_draft.SYSTEM_PROMPT` and asks for `model_draft.OUTPUT_SCHEMA`; it has no tools,
+only sends the document under `model_draft.system_prompt` and asks for `model_draft.output_schema` (each translating
+into English or not, as the document says: #294); it has no tools,
 and what it returns is raw text for `model_draft.parse_reply` to validate. Pure: these are only the shapes.
 """
 
@@ -24,6 +25,8 @@ class ModelDocument:
     media_type: str
     data: bytes = b''
     text: str = ''
+    # Whether to translate it into English as it is read (#294): it picks `model_draft`'s prompt and schema.
+    translate: bool = False
 
     @property
     def size(self) -> int:

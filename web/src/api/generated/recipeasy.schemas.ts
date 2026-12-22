@@ -1084,6 +1084,8 @@ export interface Draft {
   checked?: DraftCheckedItem[];
   /** What the whole recipe weighs, if the cook weighed it */
   measured_weight_g?: number | null;
+  /** The language a model translated this draft from into English (#294), such as "Hebrew", for the review's note only: never saved with the recipe. Null when it was not translated */
+  source_language?: string | null;
 }
 
 /**
@@ -1236,6 +1238,8 @@ export interface ExtractionOut {
   model: string | null;
   /** True: runs on this machine, so nothing leaves it and nothing is charged */
   local: boolean | null;
+  /** True: a reading translates the recipe into English (#294, the setting); null when off */
+  translate: boolean | null;
 }
 
 /**
@@ -3356,6 +3360,14 @@ export interface TagUsageOut {
 export interface TextImportIn {
   /** @maxLength 100000 */
   text: string;
+}
+
+/**
+ * Whether a model reading an import translates it into English (#294); on by default.
+ */
+export interface TranslateImportsSetting {
+  /** True: a model writes an imported recipe in English, its amounts and units kept, and the draft says what language it was translated from. False: it copies the recipe in its own language. Only later readings change; a page read from its recipe data, pasted text and a library import are never translated */
+  on: boolean;
 }
 
 /**

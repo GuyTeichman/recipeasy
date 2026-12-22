@@ -407,6 +407,7 @@ class _Plan:
             kitniyot=doc.settings.kitniyot == 'on',
             kitchen_region=doc.settings.kitchen_region,
             shelf_layout=None if shelves is None else ShelfLayout(tuple(shelves.order), tuple(shelves.hidden)),
+            translate_imports=doc.settings.translate_imports == 'on',
         )
         # The export's tags replace the target's: only starter tags as seeded, unused (`require_empty`).
         conn.execute('DELETE FROM tag')

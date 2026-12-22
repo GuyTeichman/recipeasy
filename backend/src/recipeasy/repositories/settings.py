@@ -1,4 +1,5 @@
-"""App-wide settings (the `setting` table, one row per key): kitniyot (#35), kitchen region (#67), shelves (#285)."""
+"""App-wide settings (the `setting` table, one row per key): kitniyot (#35), kitchen region (#67), shelves (#285),
+and whether a model reading an import translates it into English (#294)."""
 
 import sqlite3
 
@@ -18,12 +19,15 @@ __all__ = [
     'set_kitchen_region',
     'set_kitniyot',
     'set_shelf_layout',
+    'set_translate_imports',
     'shelf_layout',
+    'translate_imports',
 ]
 
 _KITNIYOT = 'kitniyot'
 _KITCHEN_REGION = 'kitchen_region'
 _SHELVES = 'shelves'
+_TRANSLATE_IMPORTS = 'translate_imports'
 
 
 def kitniyot(conn: sqlite3.Connection) -> bool:
@@ -70,6 +74,32 @@ def set_kitchen_region(conn: sqlite3.Connection, region: Region | None) -> None:
             )
 
 
+def translate_imports(conn: sqlite3.Connection) -> bool:
+    """Whether a model reading an import translates it into English (#294). On unless stored 'off'.
+
+    On is the default, and also what a missing or unreadable value reads as: either way the cook reviews every
+    draft beside its original, and a translated one says what it was translated from.
+    """
+    row = conn.execute('SELECT value FROM setting WHERE key = ?', (_TRANSLATE_IMPORTS,)).fetchone()
+    return row is None or row[0] != 'off'
+
+
+def set_translate_imports(conn: sqlite3.Connection, on: bool) -> None:
+    """Store the translation setting, on (the default) as no row. Only later readings change; no draft does."""
+    with db.transaction(conn):
+        _store_translate_imports(conn, on)
+
+
+def _store_translate_imports(conn: sqlite3.Connection, on: bool) -> None:
+    if on:
+        conn.execute('DELETE FROM setting WHERE key = ?', (_TRANSLATE_IMPORTS,))
+    else:
+        conn.execute(
+            'INSERT INTO setting (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value',
+            (_TRANSLATE_IMPORTS, 'off'),
+        )
+
+
 def _tag_ids(conn: sqlite3.Connection) -> set[str]:
     return {tag_id for (tag_id,) in conn.execute('SELECT id FROM tag')}
 
@@ -109,6 +139,7 @@ def restore_settings(
     kitniyot: bool,
     kitchen_region: Region | None,
     shelf_layout: ShelfLayout | None = None,
+    translate_imports: bool = True,
 ) -> None:
     """Store every setting from an export (#49), in the caller's transaction; resolved rows are not rebuilt.
 
@@ -119,9 +150,12 @@ def restore_settings(
     if shelf_layout is not None:
         shelves.check_layout(shelf_layout)
     with db.transaction(conn):
-        conn.execute('DELETE FROM setting WHERE key IN (?, ?, ?)', (_KITNIYOT, _KITCHEN_REGION, _SHELVES))
+        conn.execute(
+            'DELETE FROM setting WHERE key IN (?, ?, ?, ?)', (_KITNIYOT, _KITCHEN_REGION, _SHELVES, _TRANSLATE_IMPORTS)
+        )
         conn.execute('INSERT INTO setting (key, value) VALUES (?, ?)', (_KITNIYOT, 'on' if kitniyot else 'off'))
         if kitchen_region is not None:
             conn.execute('INSERT INTO setting (key, value) VALUES (?, ?)', (_KITCHEN_REGION, kitchen_region))
         if shelf_layout is not None:
             _store_shelves(conn, shelf_layout)
+        _store_translate_imports(conn, translate_imports)

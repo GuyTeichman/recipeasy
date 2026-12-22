@@ -902,6 +902,7 @@ def test_a_page_with_recipe_data_gets_its_draft(app, client):
         'confidence': {},
         'checked': [],
         'measured_weight_g': None,
+        'source_language': None,  # read from recipe data by our own code: never translated (#294)
     }
     # The list shows the draft's title.
     assert [summary['title'] for summary in client.get('/api/imports').json()] == ['עוגת לימון']

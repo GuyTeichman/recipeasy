@@ -1,4 +1,5 @@
-"""The kitchen region setting (#67), the eggs the cook buys, and the Recipes page's shelf layout (#285)."""
+"""The kitchen region setting (#67), the eggs the cook buys, the Recipes page's shelf layout (#285), and whether a
+model translates imports into English (#294)."""
 
 from typing import Annotated
 
@@ -73,3 +74,29 @@ def get_shelf_layout_setting(conn: Connection) -> ShelfLayoutSetting:
 def put_shelf_layout_setting(conn: Connection, body: ShelfLayoutSetting) -> ShelfLayoutSetting:
     """Replace the shelf layout; both lists empty unsets it. An id naming no tag is left out; a repeat is a 422."""
     return _layout_out(settings.set_shelf_layout(conn, ShelfLayout(tuple(body.order), tuple(body.hidden))))
+
+
+class TranslateImportsSetting(BaseModel):
+    """Whether a model reading an import translates it into English (#294); on by default."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    on: bool = Field(
+        strict=True,
+        description='True: a model writes an imported recipe in English, its amounts and units kept, and the draft '
+        'says what language it was translated from. False: it copies the recipe in its own language. Only later '
+        'readings change; a page read from its recipe data, pasted text and a library import are never translated',
+    )
+
+
+@router.get('/settings/translate-imports', dependencies=[Reader])
+def get_translate_imports_setting(conn: Connection) -> TranslateImportsSetting:
+    """Read whether imports are translated into English."""
+    return TranslateImportsSetting(on=settings.translate_imports(conn))
+
+
+@router.put('/settings/translate-imports', dependencies=[Owner])
+def put_translate_imports_setting(conn: Connection, body: TranslateImportsSetting) -> TranslateImportsSetting:
+    """Turn translating imports into English on or off; drafts already read stay as they are."""
+    settings.set_translate_imports(conn, body.on)
+    return TranslateImportsSetting(on=settings.translate_imports(conn))

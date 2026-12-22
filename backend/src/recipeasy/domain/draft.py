@@ -35,6 +35,8 @@ MAX_CLUES = 50
 MAX_TEXT = 10_000
 MAX_NAME = 200
 MAX_URL = 2048
+# A language's name, as a translated draft records it (#294): "Hebrew", "Brazilian Portuguese".
+MAX_LANGUAGE = 40
 # As the draft column's CHECK has it: characters of the stored JSON.
 MAX_DRAFT_CHARS = 1_048_576
 
@@ -419,6 +421,9 @@ _DRAFT = _object(
         'checked': _Field(_checked(RECIPE_PARTS), list, nullable=False),
         # What the whole recipe weighs, in grams, if the cook weighed it in the review (#220); never imported.
         'measured_weight_g': _Field(_number()),
+        # The language a model translated the draft from into English (#294), for the review's note only: never saved
+        # with the recipe. Null when it was not translated, and in a draft stored before translation.
+        'source_language': _Field(_text(MAX_LANGUAGE)),
     }
 )
 

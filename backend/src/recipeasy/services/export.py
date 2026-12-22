@@ -161,12 +161,17 @@ def _document(conn: sqlite3.Connection) -> dict[str, Any]:
 
 
 def _settings(conn: sqlite3.Connection) -> dict[str, Any]:
-    """The settings, with the shelf layout (#285) only when set, so an export without one reads as before it."""
+    """The settings, with the shelf layout (#285) only when set and translation (#294) only when off, so an export
+    that keeps the defaults reads as one from before them."""
     shelves = settings.shelf_layout(conn)
-    return {
-        'kitniyot': 'on' if settings.kitniyot(conn) else 'off',
-        'kitchen_region': settings.kitchen_region(conn),
-    } | ({} if shelves.is_empty else {'shelves': {'order': list(shelves.order), 'hidden': list(shelves.hidden)}})
+    return (
+        {
+            'kitniyot': 'on' if settings.kitniyot(conn) else 'off',
+            'kitchen_region': settings.kitchen_region(conn),
+        }
+        | ({} if shelves.is_empty else {'shelves': {'order': list(shelves.order), 'hidden': list(shelves.hidden)}})
+        | ({} if settings.translate_imports(conn) else {'translate_imports': 'off'})
+    )
 
 
 def _tags(conn: sqlite3.Connection) -> list[dict[str, Any]]:

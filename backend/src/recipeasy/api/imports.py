@@ -42,6 +42,7 @@ from recipeasy.domain.html_text import page_text
 from recipeasy.domain.ranges import QuantityTextError, quantity_from_text
 from recipeasy.domain.recipe import MAX_ALIAS_LENGTH, MAX_ALIASES, MAX_EXTRA_YIELDS
 from recipeasy.repositories import imports as imports_repo
+from recipeasy.repositories import settings as settings_repo
 from recipeasy.repositories.imports import ImportJob
 from recipeasy.services import import_capture, model_budget, model_extraction
 from recipeasy.services.import_capture import (  # noqa: F401 - re-exported: the reasons tests and the web read
@@ -361,6 +362,12 @@ class Draft(BaseModel):
         description='Parts the cook confirmed in the review (#220): no longer unsure; `confidence` is kept as read',
     )
     measured_weight_g: _Number = Field(default=None, description='What the whole recipe weighs, if the cook weighed it')
+    source_language: str | None = Field(
+        default=None,
+        max_length=draft_schema.MAX_LANGUAGE,
+        description='The language a model translated this draft from into English (#294), such as "Hebrew", for the '
+        "review's note only: never saved with the recipe. Null when it was not translated",
+    )
 
 
 # ---- responses ----
@@ -383,6 +390,9 @@ class ExtractionOut(BaseModel):
     provider: Literal['anthropic', 'ollama'] | None = Field(description='Null when off')
     model: str | None
     local: bool | None = Field(description='True: runs on this machine, so nothing leaves it and nothing is charged')
+    translate: bool | None = Field(
+        description='True: a reading translates the recipe into English (#294, the setting); null when off'
+    )
 
 
 class ImportJobOut(BaseModel):
@@ -472,23 +482,24 @@ class ImportJobOut(BaseModel):
         )
 
 
-def _extraction(request: Request, job_id: str) -> ExtractionOut:
+def _extraction(request: Request, conn: Connection, job_id: str) -> ExtractionOut:
     extractor = request.app.state.extractor
     if extractor is None:
-        return ExtractionOut(state='off', provider=None, model=None, local=None)
+        return ExtractionOut(state='off', provider=None, model=None, local=None, translate=None)
     running = request.app.state.extraction.job_id == job_id
     return ExtractionOut(
         state='running' if running else 'available',
         provider=extractor.provider,
         model=extractor.model,
         local=extractor.local,
+        translate=settings_repo.translate_imports(conn),
     )
 
 
 def _job_out(request: Request, conn: Connection, job_id: str) -> ImportJobOut:
     job = imports_repo.get_job(conn, job_id)
     if job.draft is None or job.status != 'review':
-        return ImportJobOut.from_domain(job, _extraction(request, job_id))
+        return ImportJobOut.from_domain(job, _extraction(request, conn, job_id))
     # Offers are worked out now, not kept from extraction: an import read later in a batch, or one saved since,
     # is offered as it is now (the stored offers are replaced; nothing is written).
     recipes = imports_repo.offerable_recipes(conn, besides=job_id)
@@ -496,7 +507,7 @@ def _job_out(request: Request, conn: Connection, job_id: str) -> ImportJobOut:
     titles = {(recipe.recipe_id, recipe.import_id): recipe.title for recipe in recipes}
     offered = {(offer['recipe_id'], offer['import_id']) for line in draft['lines'] for offer in line['recipe_offers']}
     out = [OfferedRecipeOut(recipe_id=key[0], import_id=key[1], title=titles[key]) for key in sorted(offered, key=str)]
-    return ImportJobOut.from_domain(dataclasses.replace(job, draft=draft), _extraction(request, job_id), out)
+    return ImportJobOut.from_domain(dataclasses.replace(job, draft=draft), _extraction(request, conn, job_id), out)
 
 
 class ImportSummaryOut(BaseModel):
