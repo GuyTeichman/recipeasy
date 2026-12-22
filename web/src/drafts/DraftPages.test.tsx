@@ -15,7 +15,7 @@ import {
   putDraft,
   putDraftPhoto,
 } from './store';
-import { lineOut, recipeOut } from '../test/builders';
+import { lineOut, recipeOut, recipeSummary, variantListEntry } from '../test/builders';
 
 /** An invented recipe as the server stores it. */
 function soda(revision = 3, overrides: Partial<RecipeOut> = {}): RecipeOut {
@@ -272,6 +272,28 @@ describe('a draft that meets a newer version', () => {
     ).toHaveTextContent('Score a deep cross.');
     const draft = (await getDraft(ID))!;
     expect([draft.baseRevision, draft.state, draft.form.notes]).toEqual([5, 'unsent', '']);
+  });
+
+  it('names a sub-recipe and its variant, which the draft holds only by id (#304)', async () => {
+    api({
+      'GET /api/recipes': () => [200, [recipeSummary({ id: 'r-sponge', title: 'Test sponge' })]],
+      'GET /api/variants': () => [200, [variantListEntry({ id: 'v-lime', name: 'Lime' })]],
+    });
+    const sponge = { id: 'l-sponge', ingredient_id: null, sub_recipe_id: 'r-sponge' };
+    const base = soda(3, { lines: [lineOut(sponge)] });
+    const current = soda(5, { lines: [lineOut({ ...sponge, sub_recipe_variant_id: 'v-lime' })] });
+    await stored({
+      kind: 'edit',
+      recipeId: 'r-soda',
+      baseRevision: 3,
+      base,
+      form: draftFromRecipe(base),
+      state: 'conflict',
+      problem: { status: 409, detail: { detail: 'x', code: 'revision_changed', current } },
+    });
+    renderApp(`/drafts/${ID}/conflict`);
+    expect(await screen.findByText('Test sponge (variant Lime)')).toBeVisible();
+    expect(screen.getAllByText('Test sponge')).toHaveLength(2);
   });
 
   it('keeping the server’s version forgets the draft', async () => {

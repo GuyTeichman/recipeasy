@@ -31,6 +31,7 @@ import { readQuantity } from '../recipe-form/readQuantity';
 import { takenNames } from '../recipe-form/names';
 import { RecipeForm } from '../recipe-form/RecipeForm';
 import { useCatalogue } from '../recipe-form/useCatalogue';
+import { useItemNames } from '../recipe-form/useItemNames';
 import { useUnsavedChangesWarning } from '../recipe-form/useUnsavedChangesWarning';
 import type { SavedState } from './RecipeViewPage';
 import { startEditDraft, startNewDraft, useDrafts } from '../drafts/start';
@@ -222,7 +223,6 @@ function OnlineEditRecipe({ recipeId }: { recipeId: string }) {
         recipeId={recipeId}
         base={start.base}
         conflict={conflict}
-        titles={titles}
         onConflictAgain={setConflict}
         onEditOnTop={(yours) => {
           photoWrites.current = 0;
@@ -327,7 +327,6 @@ function EditConflict({
   recipeId,
   base,
   conflict,
-  titles,
   onConflictAgain,
   onEditOnTop,
   onDone,
@@ -335,7 +334,6 @@ function EditConflict({
   recipeId: string;
   base: RecipeOut;
   conflict: Conflict;
-  titles: ReadonlyMap<string, string>;
   onConflictAgain: (conflict: Conflict) => void;
   onEditOnTop: (yours: FieldChange[]) => void;
   onDone: (state: SavedState) => void;
@@ -345,10 +343,12 @@ function EditConflict({
   const [error, setError] = useState<string | null>(null);
   // The edit exists only here now: leaving asks first, as the form did.
   const allowLeaving = useUnsavedChangesWarning(true);
+  const { names, loading, failed: namesFailed } = useItemNames();
   const changes = changedFields(
-    draftFromRecipe(base, titles),
+    draftFromRecipe(base),
     conflict.mine,
-    draftFromRecipe(conflict.current, titles),
+    draftFromRecipe(conflict.current),
+    names,
   );
   const leave = async (saved: RecipeOut | null) => {
     await queryClient.invalidateQueries();
@@ -359,15 +359,17 @@ function EditConflict({
     });
   };
 
+  if (loading) return <p role="status">Loading the comparison…</p>;
   return (
     <ConflictView
       title={`${conflict.current.title} changed while you were editing`}
       intro="It was saved somewhere else since you opened it, so your changes were not saved. Compare the versions and choose what to keep."
       changes={changes}
+      namesFailed={namesFailed}
       busy={busy}
       error={error}
       onKeepServer={() => void leave(null)}
-      onEditOnTop={() => onEditOnTop(changes.filter((change) => change.mine !== change.base))}
+      onEditOnTop={() => onEditOnTop(changes.filter((change) => change.mineChanged))}
       onUseMine={async () => {
         const photos = droppedPhotos(conflict.mine, conflict.current);
         if (photos > 0 && !window.confirm(dropPhotosQuestion(photos))) return;

@@ -1060,6 +1060,51 @@ describe('a save that meets a newer version (#106)', () => {
     expect(puts(calls)).toHaveLength(1);
   });
 
+  /** The conflict screen, opened by a save that met `current`. */
+  async function openConflict(
+    current: RecipeOut,
+    variants: () => Answer | Promise<Answer>,
+    base = sodaBread(),
+  ) {
+    fakeApi({
+      'GET /api/units': () => [200, UNITS],
+      'GET /api/recipes': () => [200, []],
+      'GET /api/variants': variants,
+      'GET /api/recipes/r-soda': () => [200, base],
+      'PUT /api/recipes/r-soda': () => [409, { code: 'revision_changed', current }],
+      'GET /api/quantity-text': () => [200, { quantity: null, problem: null }],
+    });
+    renderApp('/recipes/r-soda/edit');
+    await screen.findByLabelText('Title');
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+  }
+
+  it('says so when only the order changed (#313)', async () => {
+    const salt = lineOut({ id: 'l-salt', ingredient_name: 'salt' });
+    const base = { ...sodaBread(), lines: [...sodaBread().lines, salt] };
+    const current = { ...base, revision: 3, lines: [...base.lines].reverse() };
+    await openConflict(current, () => [200, []], base);
+    const heading = await screen.findByRole('heading', { name: 'Order of the ingredients' });
+    expect(
+      within(heading.closest('li') as HTMLElement)
+        .getAllByRole('definition')
+        .map((d) => d.textContent),
+    ).toEqual(['As it was', 'As it was', 'Changed (changed)']);
+    expect(screen.queryByText(/No field differs/)).toBeNull();
+  });
+
+  it('waits for the names of sub-recipes, and says when they could not be loaded', async () => {
+    let answer: (value: Answer) => void = () => undefined;
+    const variants = new Promise<Answer>((resolve) => (answer = resolve));
+    await openConflict(onThePc(), () => variants);
+    expect(await screen.findByText('Loading the comparison…')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save mine over it' })).toBeNull();
+
+    answer([404, { detail: 'not found' }]);
+    expect(await screen.findByRole('button', { name: 'Save mine over it' })).toBeInTheDocument();
+    expect(screen.getByText(/names of your recipes and variants could not be/)).toBeInTheDocument();
+  });
+
   it('keeps the server’s version: no second save, and the recipe opens', async () => {
     const calls = editPage(conflict);
     renderApp('/recipes/r-soda/edit');

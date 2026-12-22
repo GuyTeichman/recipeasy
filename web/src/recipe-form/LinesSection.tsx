@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { ItemSize } from '../api/generated/recipeasy.schemas';
+import { SIZE_LABELS } from './lineLabel';
 import { AmountNote } from './AmountNote';
 import {
   emptyLine,
@@ -20,14 +21,6 @@ type LineParts = Pick<
   RecipeFormProps,
   'units' | 'catalogue' | 'readQuantity' | 'subRecipeVariant' | 'lineHint'
 >;
-
-const SIZE_LABELS: Record<ItemSize, string> = {
-  each: 'each',
-  s: 'small',
-  m: 'medium',
-  l: 'large',
-  xl: 'extra large',
-};
 
 /** The ingredient lines, and adding one. */
 export function LinesSection({
