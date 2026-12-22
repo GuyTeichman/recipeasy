@@ -39,7 +39,13 @@ from pydantic import (
 
 from recipeasy.domain.catalogue import ItemSize, RegionKey
 from recipeasy.domain.ingredient_parser import MAX_LINE_LENGTH
-from recipeasy.domain.recipe import MAX_ALIAS_LENGTH, MAX_ALIASES, MAX_EXTRA_YIELDS, recipe_name_key
+from recipeasy.domain.recipe import (
+    MAX_ALIAS_LENGTH,
+    MAX_ALIASES,
+    MAX_EXTRA_YIELDS,
+    MAX_STEP_PHOTOS,
+    recipe_name_key,
+)
 
 DRAFT_VERSION = 1
 MAX_LINES = 500
@@ -63,6 +69,8 @@ MAX_CHANGES = 100
 # A step's suggested inputs (#46): at most this many a step, each naming at most this many lines to pick from.
 MAX_SUGGESTIONS = 100
 MAX_CHOICES = 5
+# Photos an import may be offered for its steps (#310); a step holds at most MAX_STEP_PHOTOS of them.
+MAX_IMPORT_STEP_PHOTOS = 40
 # The largest whole number a JSON reader is sure to hold exactly (2^53 - 1); far past any time or count.
 MAX_WHOLE = 2**53 - 1
 
@@ -318,6 +326,12 @@ class DraftStep(_Part):
         max_length=MAX_LINES + MAX_STEPS,
         description='How much of an input it uses, as typed; checked when the recipe is saved',
     )
+    photos: list[_Id] = Field(
+        default_factory=list,
+        max_length=MAX_STEP_PHOTOS,
+        description="The import's step photos (#310) that are for this step, by id, in order; each on one step only. "
+        "Whether one was accepted is in the import's `step_photos`. An id the import has no photo of is dropped",
+    )
 
 
 class DraftExtraYield(_Part):
@@ -492,7 +506,8 @@ def validate_draft(document: Any) -> dict[str, Any]:
 
 
 def _check_parts(draft: dict[str, Any]) -> None:
-    """Each checked mark is made once, and an offer, a suggestion and a portion each name one kind of thing."""
+    """Each checked mark is made once, an offer, a suggestion and a portion each name one kind of thing, and a photo
+    is on one step."""
     objects = [((), draft)]
     objects += [
         ((field, i), item) for field in ('extra_yields', 'lines', 'steps') for i, item in enumerate(draft[field])
@@ -515,6 +530,12 @@ def _check_parts(draft: dict[str, Any]) -> None:
         for j, portion in enumerate(step['portions']):
             if (portion['line'] is None) == (portion['step'] is None):
                 raise DraftError(('steps', i, 'portions', j), 'must name either a line or a step')
+    photos = set()
+    for i, step in enumerate(draft['steps']):
+        for j, photo in enumerate(step['photos']):
+            if photo in photos:
+                raise DraftError(('steps', i, 'photos', j), 'names a photo twice')
+            photos.add(photo)
 
 
 def _check_suggested_lines(draft: dict[str, Any]) -> None:

@@ -45,6 +45,7 @@ import type {
   ExtractImportParams,
   ExtractionEstimate,
   GetImportPhotoParams,
+  GetImportStepPhotoParams,
   GetImportSuggestedPhotoParams,
   GetRecipePhotoParams,
   GetScaledRecipeParams,
@@ -57,6 +58,7 @@ import type {
   IdTakenOut,
   ImportCountsOut,
   ImportJobOut,
+  ImportSaveIn,
   ImportSummaryOut,
   IngredientIn,
   IngredientOut,
@@ -72,7 +74,6 @@ import type {
   QuantityReadingOut,
   ReadQuantityTextParams,
   RecipeCreate,
-  RecipeIn,
   RecipeOut,
   RecipeReplace,
   RecipeSummaryOut,
@@ -10090,7 +10091,8 @@ export const getUpdateImportDraftUrl = (jobId: string) => {
 /**
  * Replace an import's draft with the reviewed one, which also drops any raw extractor output.
  *
- * 409 once the import is saved, or if its stored draft was written by a newer Recipeasy.
+ * 409 once the import is saved, or if its stored draft was written by a newer Recipeasy. Moving a step photo (#310)
+ * is an edit here, of the steps' `photos`; an id the import has no photo of (dismissed meanwhile) is dropped.
  * @summary Update Import Draft
  */
 export const updateImportDraft = async (
@@ -10154,7 +10156,8 @@ export type UpdateImportDraftMutationVariables = { jobId: string; data: Draft };
 /**
  * Replace an import's draft with the reviewed one, which also drops any raw extractor output.
  *
- * 409 once the import is saved, or if its stored draft was written by a newer Recipeasy.
+ * 409 once the import is saved, or if its stored draft was written by a newer Recipeasy. Moving a step photo (#310)
+ * is an edit here, of the steps' `photos`; an id the import has no photo of (dismissed meanwhile) is dropped.
  * @summary Update Import Draft
  */
 export const useUpdateImportDraft = <
@@ -10185,23 +10188,26 @@ export const getSaveImportUrl = (jobId: string) => {
 };
 
 /**
- * Save the reviewed import as a new recipe, the body exactly as `POST /api/recipes` takes it.
+ * Save the reviewed import as a new recipe, the body as `POST /api/recipes` takes it, with each step's photos.
  *
  * In one transaction the recipe is created and the import marked saved, its draft cleared; it and its original
  * are kept for as long as the recipe is. 409 if it was saved already; 422 for any recipe rule, the import then
  * left in review.
+ *
+ * A step's accepted photos (#310), named in its `photos`, become its own; any other suggested photo is deleted. 422 at
+ * `step_photos` while an accepted one is on no step sent, and at a step's `photos` for one the import does not have.
  * @summary Save Import
  */
 export const saveImport = async (
   jobId: string,
-  recipeIn: RecipeIn,
+  importSaveIn: ImportSaveIn,
   options?: Parameters<typeof apiFetch>[1],
 ): Promise<RecipeOut> => {
   return apiFetch<RecipeOut>(getSaveImportUrl(jobId), {
     ...options,
     method: 'POST',
     headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
-    body: JSON.stringify(recipeIn),
+    body: JSON.stringify(importSaveIn),
   });
 };
 
@@ -10244,16 +10250,19 @@ export const getSaveImportMutationOptions = <
 };
 
 export type SaveImportMutationResult = NonNullable<Awaited<ReturnType<typeof saveImport>>>;
-export type SaveImportMutationBody = RecipeIn;
+export type SaveImportMutationBody = ImportSaveIn;
 export type SaveImportMutationError = ErrorType<ErrorMessage | HTTPValidationError>;
-export type SaveImportMutationVariables = { jobId: string; data: RecipeIn };
+export type SaveImportMutationVariables = { jobId: string; data: ImportSaveIn };
 
 /**
- * Save the reviewed import as a new recipe, the body exactly as `POST /api/recipes` takes it.
+ * Save the reviewed import as a new recipe, the body as `POST /api/recipes` takes it, with each step's photos.
  *
  * In one transaction the recipe is created and the import marked saved, its draft cleared; it and its original
  * are kept for as long as the recipe is. 409 if it was saved already; 422 for any recipe rule, the import then
  * left in review.
+ *
+ * A step's accepted photos (#310), named in its `photos`, become its own; any other suggested photo is deleted. 422 at
+ * `step_photos` while an accepted one is on no step sent, and at a step's `photos` for one the import does not have.
  * @summary Save Import
  */
 export const useSaveImport = <
@@ -11013,6 +11022,473 @@ export const useAcceptImportSuggestedPhoto = <
   return useMutation(getAcceptImportSuggestedPhotoMutationOptions(options), queryClient);
 };
 
+export const getGetImportStepPhotoUrl = (
+  jobId: string,
+  photoId: string,
+  params?: GetImportStepPhotoParams,
+) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value));
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0
+    ? `/api/imports/${jobId}/step-photos/${photoId}?${stringifiedParams}`
+    : `/api/imports/${jobId}/step-photos/${photoId}`;
+};
+
+/**
+ * Download a photo suggested for a step of an import in review. Cached for good only at its URL.
+ * @summary Get Import Step Photo
+ */
+export const getImportStepPhoto = async (
+  jobId: string,
+  photoId: string,
+  params?: GetImportStepPhotoParams,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<Blob> => {
+  return apiFetch<Blob>(getGetImportStepPhotoUrl(jobId, photoId, params), {
+    ...options,
+    method: 'GET',
+  });
+};
+
+export const getGetImportStepPhotoQueryKey = (
+  jobId: string,
+  photoId: string,
+  params?: GetImportStepPhotoParams,
+) => {
+  const queryKey = [
+    `/api/imports/${jobId}/step-photos/${photoId}`,
+    ...(params ? [params] : []),
+  ] as const;
+  return queryKey as DataTag<
+    typeof queryKey,
+    Awaited<ReturnType<typeof getImportStepPhoto>>,
+    ErrorType<ErrorMessage | HTTPValidationError>
+  >;
+};
+
+export const getGetImportStepPhotoQueryOptions = <
+  TData = Awaited<ReturnType<typeof getImportStepPhoto>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+>(
+  jobId: string,
+  photoId: string,
+  params?: GetImportStepPhotoParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getImportStepPhoto>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+) => {
+  const { query: queryOptions, request: requestOptions } = options ?? {};
+
+  const queryKey = queryOptions?.queryKey ?? getGetImportStepPhotoQueryKey(jobId, photoId, params);
+
+  const queryFn: QueryFunction<Awaited<ReturnType<typeof getImportStepPhoto>>> = ({ signal }) =>
+    getImportStepPhoto(jobId, photoId, params, { signal, ...requestOptions });
+
+  return {
+    queryKey,
+    queryFn,
+    enabled: jobId !== null && jobId !== undefined && photoId !== null && photoId !== undefined,
+    ...queryOptions,
+  } as UseQueryOptions<Awaited<ReturnType<typeof getImportStepPhoto>>, TError, TData> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImportStepPhoto>>, TError>;
+  };
+};
+
+export type GetImportStepPhotoQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getImportStepPhoto>>
+>;
+export type GetImportStepPhotoQueryError = ErrorType<ErrorMessage | HTTPValidationError>;
+
+/**
+ * Download a photo suggested for a step of an import in review. Cached for good only at its URL.
+ * @summary Get Import Step Photo
+ */
+export function useGetImportStepPhoto<
+  TData = Awaited<ReturnType<typeof getImportStepPhoto>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+>(
+  jobId: string,
+  photoId: string,
+  params: undefined | GetImportStepPhotoParams,
+  options: {
+    query: Partial<UseQueryOptions<Awaited<ReturnType<typeof getImportStepPhoto>>, TError, TData>> &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getImportStepPhoto>>,
+          TError,
+          Awaited<ReturnType<typeof getImportStepPhoto>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): DefinedUseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImportStepPhoto>>, TError>;
+};
+/**
+ * Download a photo suggested for a step of an import in review. Cached for good only at its URL.
+ * @summary Get Import Step Photo
+ */
+export function useGetImportStepPhoto<
+  TData = Awaited<ReturnType<typeof getImportStepPhoto>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+>(
+  jobId: string,
+  photoId: string,
+  params?: GetImportStepPhotoParams,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<Awaited<ReturnType<typeof getImportStepPhoto>>, TError, TData>
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getImportStepPhoto>>,
+          TError,
+          Awaited<ReturnType<typeof getImportStepPhoto>>
+        >,
+        'initialData'
+      >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImportStepPhoto>>, TError>;
+};
+/**
+ * Download a photo suggested for a step of an import in review. Cached for good only at its URL.
+ * @summary Get Import Step Photo
+ */
+export function useGetImportStepPhoto<
+  TData = Awaited<ReturnType<typeof getImportStepPhoto>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+>(
+  jobId: string,
+  photoId: string,
+  params?: GetImportStepPhotoParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getImportStepPhoto>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImportStepPhoto>>, TError>;
+};
+/**
+ * Download a photo suggested for a step of an import in review. Cached for good only at its URL.
+ * @summary Get Import Step Photo
+ */
+export function useGetImportStepPhoto<
+  TData = Awaited<ReturnType<typeof getImportStepPhoto>>,
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+>(
+  jobId: string,
+  photoId: string,
+  params?: GetImportStepPhotoParams,
+  options?: {
+    query?: Partial<UseQueryOptions<Awaited<ReturnType<typeof getImportStepPhoto>>, TError, TData>>;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseQueryResult<TData, TError> & {
+  queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImportStepPhoto>>, TError>;
+} {
+  const queryOptions = getGetImportStepPhotoQueryOptions(jobId, photoId, params, options);
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, Awaited<ReturnType<typeof getImportStepPhoto>>, TError>;
+  };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+export const getDismissImportStepPhotoUrl = (jobId: string, photoId: string) => {
+  return `/api/imports/${jobId}/step-photos/${photoId}`;
+};
+
+/**
+ * Turn down a photo suggested for a step, or take back one accepted: its file is deleted. 204 if it was gone
+ * already; 409 once saved.
+ * @summary Dismiss Import Step Photo
+ */
+export const dismissImportStepPhoto = async (
+  jobId: string,
+  photoId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<void> => {
+  return apiFetch<void>(getDismissImportStepPhotoUrl(jobId, photoId), {
+    ...options,
+    method: 'DELETE',
+  });
+};
+
+export const getDismissImportStepPhotoMutationKey = () => ['dismissImportStepPhoto'] as const;
+
+export const getDismissImportStepPhotoMutationOptions = <
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof dismissImportStepPhoto>>,
+    TError,
+    DismissImportStepPhotoMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof dismissImportStepPhoto>>,
+  TError,
+  DismissImportStepPhotoMutationVariables,
+  TContext
+> => {
+  const mutationKey = getDismissImportStepPhotoMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof dismissImportStepPhoto>>,
+    DismissImportStepPhotoMutationVariables
+  > = (props) => {
+    const { jobId, photoId } = props ?? {};
+
+    return dismissImportStepPhoto(jobId, photoId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type DismissImportStepPhotoMutationResult = NonNullable<
+  Awaited<ReturnType<typeof dismissImportStepPhoto>>
+>;
+
+export type DismissImportStepPhotoMutationError = ErrorType<ErrorMessage | HTTPValidationError>;
+export type DismissImportStepPhotoMutationVariables = { jobId: string; photoId: string };
+
+/**
+ * Turn down a photo suggested for a step, or take back one accepted: its file is deleted. 204 if it was gone
+ * already; 409 once saved.
+ * @summary Dismiss Import Step Photo
+ */
+export const useDismissImportStepPhoto = <
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof dismissImportStepPhoto>>,
+      TError,
+      DismissImportStepPhotoMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof dismissImportStepPhoto>>,
+  TError,
+  DismissImportStepPhotoMutationVariables,
+  TContext
+> => {
+  return useMutation(getDismissImportStepPhotoMutationOptions(options), queryClient);
+};
+
+export const getAcceptAllImportStepPhotosUrl = (jobId: string) => {
+  return `/api/imports/${jobId}/step-photos/accept`;
+};
+
+/**
+ * Use every photo suggested for the import's steps, those on no step too (to be placed before saving).
+ *
+ * As accepting one, it leaves the draft and `updated_at` alone: edits not yet saved stand. 409 once saved.
+ * @summary Accept All Import Step Photos
+ */
+export const acceptAllImportStepPhotos = async (
+  jobId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ImportJobOut> => {
+  return apiFetch<ImportJobOut>(getAcceptAllImportStepPhotosUrl(jobId), {
+    ...options,
+    method: 'POST',
+  });
+};
+
+export const getAcceptAllImportStepPhotosMutationKey = () => ['acceptAllImportStepPhotos'] as const;
+
+export const getAcceptAllImportStepPhotosMutationOptions = <
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof acceptAllImportStepPhotos>>,
+    TError,
+    AcceptAllImportStepPhotosMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof acceptAllImportStepPhotos>>,
+  TError,
+  AcceptAllImportStepPhotosMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAcceptAllImportStepPhotosMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof acceptAllImportStepPhotos>>,
+    AcceptAllImportStepPhotosMutationVariables
+  > = (props) => {
+    const { jobId } = props ?? {};
+
+    return acceptAllImportStepPhotos(jobId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AcceptAllImportStepPhotosMutationResult = NonNullable<
+  Awaited<ReturnType<typeof acceptAllImportStepPhotos>>
+>;
+
+export type AcceptAllImportStepPhotosMutationError = ErrorType<ErrorMessage | HTTPValidationError>;
+export type AcceptAllImportStepPhotosMutationVariables = { jobId: string };
+
+/**
+ * Use every photo suggested for the import's steps, those on no step too (to be placed before saving).
+ *
+ * As accepting one, it leaves the draft and `updated_at` alone: edits not yet saved stand. 409 once saved.
+ * @summary Accept All Import Step Photos
+ */
+export const useAcceptAllImportStepPhotos = <
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof acceptAllImportStepPhotos>>,
+      TError,
+      AcceptAllImportStepPhotosMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof acceptAllImportStepPhotos>>,
+  TError,
+  AcceptAllImportStepPhotosMutationVariables,
+  TContext
+> => {
+  return useMutation(getAcceptAllImportStepPhotosMutationOptions(options), queryClient);
+};
+
+export const getAcceptImportStepPhotoUrl = (jobId: string, photoId: string) => {
+  return `/api/imports/${jobId}/step-photos/${photoId}/accept`;
+};
+
+/**
+ * Use a photo suggested for a step: it is saved with the step it is on. 404 if there is none; 409 once saved.
+ * @summary Accept Import Step Photo
+ */
+export const acceptImportStepPhoto = async (
+  jobId: string,
+  photoId: string,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<ImportJobOut> => {
+  return apiFetch<ImportJobOut>(getAcceptImportStepPhotoUrl(jobId, photoId), {
+    ...options,
+    method: 'POST',
+  });
+};
+
+export const getAcceptImportStepPhotoMutationKey = () => ['acceptImportStepPhoto'] as const;
+
+export const getAcceptImportStepPhotoMutationOptions = <
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof acceptImportStepPhoto>>,
+    TError,
+    AcceptImportStepPhotoMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof acceptImportStepPhoto>>,
+  TError,
+  AcceptImportStepPhotoMutationVariables,
+  TContext
+> => {
+  const mutationKey = getAcceptImportStepPhotoMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof acceptImportStepPhoto>>,
+    AcceptImportStepPhotoMutationVariables
+  > = (props) => {
+    const { jobId, photoId } = props ?? {};
+
+    return acceptImportStepPhoto(jobId, photoId, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type AcceptImportStepPhotoMutationResult = NonNullable<
+  Awaited<ReturnType<typeof acceptImportStepPhoto>>
+>;
+
+export type AcceptImportStepPhotoMutationError = ErrorType<ErrorMessage | HTTPValidationError>;
+export type AcceptImportStepPhotoMutationVariables = { jobId: string; photoId: string };
+
+/**
+ * Use a photo suggested for a step: it is saved with the step it is on. 404 if there is none; 409 once saved.
+ * @summary Accept Import Step Photo
+ */
+export const useAcceptImportStepPhoto = <
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof acceptImportStepPhoto>>,
+      TError,
+      AcceptImportStepPhotoMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof acceptImportStepPhoto>>,
+  TError,
+  AcceptImportStepPhotoMutationVariables,
+  TContext
+> => {
+  return useMutation(getAcceptImportStepPhotoMutationOptions(options), queryClient);
+};
+
 export const getProposeImportVariantUrl = (jobId: string) => {
   return `/api/imports/${jobId}/variant-proposal`;
 };
@@ -11119,6 +11595,9 @@ export const getSaveImportAsVariantUrl = (jobId: string) => {
 /**
  * Save the import as a variant of a saved recipe, and mark it saved; its review photo becomes the variant's.
  *
+ * Its step photos are not kept, accepted ones too: a variant's own steps can't hold photos (#310). They are deleted,
+ * so say so before saving while the import's `step_photos` has any accepted.
+ *
  * Every variant rule applies, as for `POST /api/recipes/{id}/variants`: 422 at an operation whose target the base
  * does not have, 409 if the name is taken or the import is saved already; nothing is written then. The import
  * records the base as the recipe it was saved as.
@@ -11185,6 +11664,9 @@ export type SaveImportAsVariantMutationVariables = { jobId: string; data: SaveAs
 /**
  * Save the import as a variant of a saved recipe, and mark it saved; its review photo becomes the variant's.
  *
+ * Its step photos are not kept, accepted ones too: a variant's own steps can't hold photos (#310). They are deleted,
+ * so say so before saving while the import's `step_photos` has any accepted.
+ *
  * Every variant rule applies, as for `POST /api/recipes/{id}/variants`: 422 at an operation whose target the base
  * does not have, 409 if the name is taken or the import is saved already; nothing is written then. The import
  * records the base as the recipe it was saved as.
@@ -11222,7 +11704,8 @@ export const getSaveImportWithBaseUrl = (jobId: string) => {
  *
  * The base is saved from its draft as stored, every recipe rule applying (422 under `base_import`); the variant
  * from `operations`, or the proposal made now. 409 if either import is saved already, or the base draft changed
- * since `base_updated_at`.
+ * since `base_updated_at`. The base's accepted step photos are saved on its steps (422 while one is on no step); this
+ * import's are deleted, as `save-as-variant` says.
  * @summary Save Import With Base
  */
 export const saveImportWithBase = async (
@@ -11288,7 +11771,8 @@ export type SaveImportWithBaseMutationVariables = { jobId: string; data: SaveWit
  *
  * The base is saved from its draft as stored, every recipe rule applying (422 under `base_import`); the variant
  * from `operations`, or the proposal made now. 409 if either import is saved already, or the base draft changed
- * since `base_updated_at`.
+ * since `base_updated_at`. The base's accepted step photos are saved on its steps (422 while one is on no step); this
+ * import's are deleted, as `save-as-variant` says.
  * @summary Save Import With Base
  */
 export const useSaveImportWithBase = <
@@ -11323,7 +11807,8 @@ export const getSaveImportWithVariationsUrl = (jobId: string) => {
  *
  * As `save-with-base` for each variation in turn, this import the base: 422 under `variations`, at the variation's
  * place, for one that cannot be saved; 409 if any import is saved already, a name is taken twice, or the base draft
- * changed since `base_updated_at`. Each review photo becomes its variant's own.
+ * changed since `base_updated_at`. Each review photo becomes its variant's own. Step photos are
+ * kept for the base and deleted for each variation, as `save-with-base` says.
  * @summary Save Import With Variations
  */
 export const saveImportWithVariations = async (
@@ -11392,7 +11877,8 @@ export type SaveImportWithVariationsMutationVariables = {
  *
  * As `save-with-base` for each variation in turn, this import the base: 422 under `variations`, at the variation's
  * place, for one that cannot be saved; 409 if any import is saved already, a name is taken twice, or the base draft
- * changed since `base_updated_at`. Each review photo becomes its variant's own.
+ * changed since `base_updated_at`. Each review photo becomes its variant's own. Step photos are
+ * kept for the base and deleted for each variation, as `save-with-base` says.
  * @summary Save Import With Variations
  */
 export const useSaveImportWithVariations = <

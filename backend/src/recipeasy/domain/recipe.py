@@ -66,6 +66,7 @@ MAX_EXTRA_YIELDS = 5
 MAX_EXTRA_YIELD_TEXT = 200
 """The longest unit, note or tin an extra yield may have: a few words, like the yield they stand beside."""
 
+MAX_STEP_PHOTOS = 6  # photos one step may have
 MAX_ALIASES = 10
 """How many other names a recipe may be known by (#268)."""
 

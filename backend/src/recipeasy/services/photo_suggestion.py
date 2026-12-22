@@ -1,4 +1,5 @@
-"""A photo to suggest for an import in review (#220): the dish cut from its original, or the photo its page names.
+"""Photos to suggest for an import in review: the dish (#220) or its steps (#310) cut from its original, or the photo
+its page names.
 
 Every suggestion is made by our code from untrusted input (rule 8) and goes through the recipe photo pipeline
 (`photos.prepare`: the size and pixel limits on the whole image, metadata stripped, re-encoded), so what is stored is
@@ -23,7 +24,8 @@ would be cut instead of the photo beneath.
 
 import io
 import logging
-from collections.abc import Callable
+import sqlite3
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -39,6 +41,8 @@ from recipeasy.domain.photo_box import (
     page_image_fractions,
 )
 from recipeasy.fetcher import FetchedPage, FetchError
+from recipeasy.repositories import imports as imports_repo
+from recipeasy.repositories.imports import StepPhotoOffer
 
 log = logging.getLogger(__name__)
 
@@ -52,7 +56,7 @@ class NoSuggestion(Exception):  # noqa: N818 (an outcome, not a fault)
 
 
 def from_photo(original: bytes, box: PhotoBox) -> photos.PreparedPhoto:
-    """The dish cut from a photo import's stored original; NoSuggestion if the box gives no usable photo."""
+    """A photo cut from a photo import's stored original; NoSuggestion if the box gives no usable photo."""
     if box.page not in (None, 1):
         raise NoSuggestion(f'the box is on page {box.page} of a single image')  # a confused model: not trusted
     try:
@@ -68,16 +72,21 @@ def from_photo(original: bytes, box: PhotoBox) -> photos.PreparedPhoto:
         raise NoSuggestion(f'the cut could not be prepared ({type(exc).__name__})') from exc
 
 
+# Images kept while cutting one reading's photos: a scanned page's one image serves all its boxes, and a page of photos
+# drawn apart never needs one twice, so a few are enough; each may be 10 MiB.
+MAX_IMAGES_KEPT = 4
+
+
 @dataclass
 class PdfReads:
-    """What the PDF worker has read of one import, so several recipes' boxes cost one run a page and image."""
+    """What the PDF worker has read of one import, so several boxes on a page or image cost one run."""
 
     pages: dict[int, pdf_pages.PageImages | None] = field(default_factory=dict)
     images: dict[tuple[int, int], bytes | None] = field(default_factory=dict)
 
 
 def from_pdf(original: bytes, box: PhotoBox, work_dir: Path, read: PdfReads | None = None) -> photos.PreparedPhoto:
-    """The dish cut from the image a PDF page draws under the box; NoSuggestion if there is none to cut."""
+    """A photo cut from the image a PDF page draws under the box; NoSuggestion if there is none to cut."""
     if box.page is None:
         raise NoSuggestion('the box names no page')
     read = PdfReads() if read is None else read
@@ -99,6 +108,8 @@ def from_pdf(original: bytes, box: PhotoBox, work_dir: Path, read: PdfReads | No
         raise NoSuggestion(f'the image holding the box on page {box.page} is drawn turned, mirrored or skewed')
     key = (box.page, index)
     if key not in read.images:
+        if len(read.images) >= MAX_IMAGES_KEPT:
+            read.images.pop(next(iter(read.images)))  # the one read first
         read.images[key] = pdf_pages.image_data(original, box.page, index, work_dir)
     data = read.images[key]
     if data is None:
@@ -107,6 +118,27 @@ def from_pdf(original: bytes, box: PhotoBox, work_dir: Path, read: PdfReads | No
         return photos.prepare(data, crop=page_image_fractions(box, PageImage(placed.page, placed.images[index])))
     except photos.PhotoError as exc:
         raise NoSuggestion(f'the cut could not be prepared ({type(exc).__name__})') from exc
+
+
+def offer_step_photos(
+    conn: sqlite3.Connection, data_dir: Path, job_id: str, found: Sequence[tuple[int, photos.PreparedPhoto, bool]]
+) -> None:
+    """Store photos found for an import's steps and offer them (#310): (step index in its draft, photo, best guess).
+
+    They replace any it was offered before. `imports_repo.set_step_photos` says which are not taken, and why this must
+    run right after the draft is stored, before a cook can have it open. If it fails, no file is left behind.
+    """
+    offers: list[StepPhotoOffer] = []
+    try:
+        for step, prepared, best_guess in found:
+            offers.append(StepPhotoOffer(step, photos.save(data_dir, prepared), best_guess))
+        unused = imports_repo.set_step_photos(conn, job_id, offers)
+    except BaseException:
+        for offer in offers:
+            photos.remove(data_dir, offer.path)  # the database never pointed at it
+        raise
+    for path in unused:
+        photos.remove(data_dir, path)
 
 
 def fetch_page_photo(url: str) -> FetchedPage:
