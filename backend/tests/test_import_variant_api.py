@@ -142,6 +142,7 @@ def test_a_proposal_against_a_saved_recipe_pairs_its_lines_and_writes_nothing(cl
         'title': 'Invented vanilla sponge',
         'import_id': None,
         'import_updated_at': None,
+        'problems': [],
     }
     assert proposal['draft_holds'] == 'whole_recipe'
     assert proposal['name'] == 'Invented chocolate sponge'
@@ -245,6 +246,7 @@ def test_a_proposal_against_a_base_still_in_review_uses_its_stand_in_ids(client)
         'title': 'Invented vanilla sponge',
         'import_id': base['id'],
         'import_updated_at': base['updated_at'],
+        'problems': [],
     }
     # The stand-in's flour is the base draft's line 0, under the id it keeps when saved with its variant.
     assert proposal['operations'][1] == {
@@ -252,6 +254,45 @@ def test_a_proposal_against_a_base_still_in_review_uses_its_stand_in_ids(client)
         'line_id': stand_in_id(base['id'], 'line', 0),
         'factor': 1.25,
     }
+
+
+BUTTER_UNPICKED = {'text': '100 g butter', 'quantity_text': '100 g', 'quantity': 100, 'unit': 'g'}
+
+
+@pytest.mark.parametrize(
+    ('changes', 'expected'),
+    [
+        # Two parts the draft leaves unread, and the servings read low and not checked: each is named.
+        (
+            {
+                'lines': [SPONGE_LINES[0], BUTTER_UNPICKED],
+                'steps': [{'text': ''}],
+                'servings_low': 8,
+                'servings_high': 8,
+                'confidence': {'servings_low': 'low'},
+            },
+            [('line', 1, 'no_ingredient'), ('step', 0, 'no_text'), ('recipe', None, 'unsure')],
+        ),
+        # All read, but a rule of every recipe refuses it: 20 minutes in all with 30 of work.
+        ({'work_time_s': 1800, 'total_time_s': 1200}, [('recipe', None, 'refused')]),
+        # An ingredient there no longer is: the draft is read without it.
+        ({'lines': [SPONGE_LINES[0], line('9 g dust', 9, 'g', UNKNOWN)], 'steps': []}, [('line', 1, 'no_ingredient')]),
+        ({}, []),
+    ],
+)
+def test_a_proposal_says_what_would_refuse_its_base_and_the_save_agrees(client, changes, expected):
+    base = new_import(client, sponge_draft(**changes))
+    job = new_import(client, chocolate_draft())
+
+    proposal = propose(client, job['id'], {'base_import_id': base['id']})
+
+    assert [(p['part'], p['index'], p['reason']) for p in proposal['base']['problems']] == expected
+    body = {
+        'variations': [{'import_id': job['id'], 'operations': []}],
+        'base_updated_at': proposal['base']['import_updated_at'],
+    }
+    saved = client.post(f'/api/imports/{base["id"]}/save-with-variations', json=body)
+    assert saved.status_code == (422 if expected else 201), saved.text
 
 
 def test_a_draft_a_model_read_as_a_variant_defaults_to_its_base_and_to_changes_only(client, sponge, data_dir):

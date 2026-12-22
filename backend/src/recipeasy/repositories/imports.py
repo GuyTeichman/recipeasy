@@ -417,7 +417,7 @@ def save_job(
     with db.transaction(conn):
         row = _in_review(conn, job_id)
         photo, unused = row['photo'], row['suggested_photo']
-        kept = _accepted_by_step(conn, job_id, step_photos)
+        kept = accepted_by_step(conn, job_id, step_photos)
         saved = recipes_repo.create_recipe(conn, recipe, minted_ids=minted_ids)
         dropped = _drop_step_photos(conn, job_id)
         _mark_saved(conn, job_id, saved.id)
@@ -432,7 +432,7 @@ def save_job(
         return SavedJob(recipes_repo.get_recipe(conn, saved.id), tuple(unused_paths))
 
 
-def _accepted_by_step(
+def accepted_by_step(
     conn: sqlite3.Connection, job_id: str, step_photos: Sequence[Sequence[str]]
 ) -> list[list[StepPhoto]]:
     """The accepted photos on each step; refused as `save_job` says."""

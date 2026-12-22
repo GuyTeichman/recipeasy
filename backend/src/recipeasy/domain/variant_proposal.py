@@ -107,6 +107,7 @@ class ProblemReason(StrEnum):
     CUT_OFF = 'cut_off'  # a version the document cuts off: the draft misses part of it
     MOSTLY_REMOVED = 'mostly_removed'  # a version read as whole that has at most half the base's lines or steps
     KEPT_UNSAID = 'kept_unsaid'  # a version not read as whole that says no change: what it lacks is kept
+    REFUSED = 'refused'  # a base, all read, that a rule every recipe follows refuses
     DOES_NOT_APPLY = 'does_not_apply'  # an operation stale on the base it was proposed for (never expected)
 
 
