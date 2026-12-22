@@ -691,9 +691,10 @@ def test_an_article_that_cannot_be_read_never_fails_the_capture(client, conn, da
 
 def test_photos_are_not_put_on_a_draft_changed_while_they_were_fetched(client, conn, data_dir):
     def fetch(url):
-        [job] = answer(client.get('/api/imports'))
-        draft = answer(client.get(f'/api/imports/{job["id"]}'))['draft']
-        answer(client.put(f'/api/imports/{job["id"]}/draft', json=draft | {'steps': draft['steps'][1:]}))
+        if url.endswith('/one.png'):  # one edit: the two photos are fetched at the same time
+            [job] = answer(client.get('/api/imports'))
+            draft = answer(client.get(f'/api/imports/{job["id"]}'))['draft']
+            answer(client.put(f'/api/imports/{job["id"]}/draft', json=draft | {'steps': draft['steps'][1:]}))
         return picture(url)
 
     job = captured(conn, data_dir, web_page(told('one', 'two')), fetch)
