@@ -6,6 +6,7 @@ client cannot encode a lone surrogate itself, so these tests send the escaped JS
 """
 
 import json
+import math
 
 import pytest
 from fastapi import FastAPI
@@ -56,6 +57,26 @@ def test_ingredient_put_with_a_lone_surrogate_is_422_on_its_field(client):
     }
     # Refused, so nothing changed.
     assert client.get(f'/api/ingredients/{ingredient["id"]}').json()['aliases'] == []
+
+
+@pytest.mark.parametrize(('number', 'echoed'), [(math.nan, 'nan'), (math.inf, 'inf'), (-math.inf, '-inf')])
+@pytest.mark.parametrize(
+    ('url', 'body', 'field'),
+    [
+        ('/api/recipes', {'title': 'Quince tart'}, 'yield_quantity'),
+        ('/api/ingredients', {'name': 'Quince paste'}, 'density_g_per_ml'),
+    ],
+)
+def test_a_number_that_is_not_finite_is_422_on_its_field(client, url, body, field, number, echoed):
+    # Python's JSON parser reads a bare NaN or Infinity, but the answer cannot hold one: it was a 500 (#303).
+    before = client.get(url).json()  # the catalogue starts seeded
+    response = send_raw(client, 'POST', url, body | {field: number})
+
+    assert response.status_code == 422, response.text
+    [error] = response.json()['detail']
+    assert error['loc'] == ['body', field]
+    assert error['input'] == echoed
+    assert client.get(url).json() == before
 
 
 def test_a_lone_surrogate_in_a_key_and_a_nested_value_is_422_on_each(client):
