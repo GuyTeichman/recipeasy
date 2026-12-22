@@ -704,6 +704,8 @@ def _store(
     on the same steps of the new draft, by place, if `_steps_in_place`; else on none, for the cook to place or dismiss.
     """
     in_place = suggested is None and read.outcome == 'ok' and _steps_in_place(job, read.drafts, data_dir)
+    # The model gives no source: keep the one there, the cook's own perhaps, for all that this original holds (#331).
+    source = (job.draft or {}).get('source') or job.final_url or job.source_url
     unused: list[str] = []
     drafts = [prepare_draft(conn, job.id, draft) for draft in read.drafts]  # reads the catalogue; no write yet
     existing = imports_repo.saved_recipe_names(conn)
@@ -734,6 +736,7 @@ def _store(
                 continue
             base = read.bases[index]
             draft['variant_of_import'] = ids[base] if base is not None else None
+            draft['source'] = source
             siblings = [
                 RecipeName(other['title'], import_id=other_id)
                 for other, other_id in zip(drafts, ids, strict=True)

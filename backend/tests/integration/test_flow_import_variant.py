@@ -7,7 +7,7 @@ against its base, still in review, and both are saved in one step. Nothing is se
 """
 
 import pytest
-from flows import EGG, FLOUR, get, post, put, search, texts
+from flows import EGG, FLOUR, get, post, put, search, serve_page, texts
 from model_fakes import CARD, FakeExtractor, ok, recipes
 
 BUTTER = '0a74503f-86fa-47f7-8a36-a621bb45d106'  # Butter, seeded
@@ -137,6 +137,55 @@ def test_a_variant_read_beside_its_base_saves_as_a_variant_and_both_are_found(cl
     response = client.delete(f'/api/recipes/{recipe["id"]}')
     assert response.status_code == 204, response.text
     assert not originals[0].exists()
+
+
+SPONGE_PAGE = (
+    b'<html><head><title>Invented vanilla sponge</title><script type="application/ld+json">'
+    b'{"@context":"https://schema.org","@type":"Recipe","name":"Invented vanilla sponge",'
+    b'"recipeIngredient":["200 g flour","100 g butter","150 g sugar"],'
+    b'"recipeInstructions":["Cream the butter and sugar.","Fold in the flour and bake."]}'
+    b'</script></head><body><p>For chocolate, use 250 g flour and add 30 g cocoa powder.</p></body></html>'
+)
+WORDS_PAGE = b'<html><body><p>My sponge is flour, butter and sugar. For chocolate, add cocoa powder.</p></body></html>'
+ADDRESS = 'https://bakes.example/sponge'
+
+
+@pytest.mark.parametrize(
+    ('page', 'typed', 'source'),
+    [(SPONGE_PAGE, None, ADDRESS), (SPONGE_PAGE, 'Dana Sample', 'Dana Sample'), (WORDS_PAGE, None, ADDRESS)],
+    ids=['as imported', 'typed by the cook', 'no draft before'],
+)
+def test_a_web_page_read_by_the_model_keeps_its_source_on_the_recipe_and_its_variant(
+    app, client, extractor, page, typed, source
+):
+    app.state.fetch_page = serve_page(page)
+    job = post(client, '/api/imports/url', {'url': ADDRESS})
+    assert (job['draft'] is None) == (page == WORDS_PAGE)
+    if typed is not None:
+        put(client, f'/api/imports/{job["id"]}/draft', job['draft'] | {'source': typed})
+    extractor.replies = [ok(recipes(SPONGE, CHOCOLATE))]
+
+    base_draft = post(client, f'/api/imports/{job["id"]}/extract?replace=true', None, status=200)['draft']
+
+    [variant_item] = [item for item in get(client, '/api/imports') if item['id'] != job['id']]
+    variant_draft = get(client, f'/api/imports/{variant_item["id"]}')['draft']
+    assert (base_draft['source'], variant_draft['source']) == (source, source)
+
+    put(client, f'/api/imports/{job["id"]}/draft', reviewed(base_draft, [FLOUR, BUTTER, SUGAR]))
+    put(client, f'/api/imports/{variant_item["id"]}/draft', reviewed(variant_draft, [FLOUR, COCOA]))
+    proposal = post(client, f'/api/imports/{variant_item["id"]}/variant-proposal', {}, status=200)
+    saved = post(
+        client,
+        f'/api/imports/{variant_item["id"]}/save-with-base',
+        {
+            'base_import_id': job['id'],
+            'operations': proposal['operations'],
+            'base_updated_at': proposal['base']['import_updated_at'],
+        },
+    )
+    recipe, variant = saved['recipe']['id'], saved['variant']['id']
+    assert get(client, f'/api/recipes/{recipe}')['source'] == source
+    assert get(client, f'/api/recipes/{recipe}/variants/{variant}')['source'] == source
 
 
 def test_reading_the_card_again_drafts_no_second_copy_of_a_variant_already_saved(client, extractor):
