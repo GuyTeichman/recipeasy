@@ -1,5 +1,7 @@
 """The draft schema, version 1: what an import's draft may hold, how its text is cleaned, and how a problem is named."""
 
+import traceback
+
 import pytest
 
 from recipeasy.domain.draft import DraftError, clean_text, dump_draft, empty_draft, parse_draft_text, validate_draft
@@ -622,7 +624,8 @@ def test_a_checked_mark_or_a_step_input_that_does_not_fit_is_refused(document, p
         ({'steps': [{'text': 'x', 'portions': [{'text': 'x', 'of': 1}]}]}, 'steps.0.portions.0.of: is not a field'),
         ({3: 'x'}, '3: is not a field'),
         ({'\ud800': 1}, '\ud800: is not a field'),
-        # The first problem is the one reported: an unknown field, then the fields in the order they are stored.
+        # Of several problems one is reported: an unknown field, then the fields in the order they are stored (rules
+        # between fields, such as a part checked twice, only once every field is sound).
         ({'title': 5, 'calories': 300}, 'calories: is not a field'),
         ({'steps': 5, 'lines': 5, 'title': 5}, 'title: must be text'),
         ({'steps': [{'text': 'x', 'suggested_inputs': 5, 'checked': 5}]}, 'steps.0.checked: must be a list'),
@@ -632,6 +635,13 @@ def test_a_value_of_the_wrong_kind_or_past_a_limit_is_refused_never_coerced(docu
     with pytest.raises(DraftError) as caught:
         validate_draft(document)
     assert str(caught.value) == problem
+
+
+def test_a_refused_drafts_traceback_does_not_quote_the_recipe():
+    # Failures are logged with their traceback, and a recipe's text does not belong in the log.
+    with pytest.raises(DraftError) as caught:
+        validate_draft({'title': ['An invented secret cake']})
+    assert 'invented secret cake' not in ''.join(traceback.format_exception(caught.value))
 
 
 @pytest.mark.parametrize(

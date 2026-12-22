@@ -480,7 +480,7 @@ def validate_draft(document: Any) -> dict[str, Any]:
     try:
         checked = Draft.model_validate(document, strict=True, context=_STORED)
     except ValidationError as exc:
-        raise _draft_error(exc) from exc
+        raise _draft_error(exc) from None  # Pydantic's error quotes the recipe, and failures are logged
     draft = checked.model_dump(exclude=NOT_STORED)
     _check_parts(draft)
     _check_suggested_lines(draft)
