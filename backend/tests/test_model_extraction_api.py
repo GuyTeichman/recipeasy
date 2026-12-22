@@ -585,8 +585,8 @@ def test_a_variant_says_its_draft_holds_only_its_differences(client, extractor):
     [sibling] = [item['id'] for item in client.get('/api/imports').json() if item['id'] != job['id']]
     note = client.get(f'/api/imports/{sibling}').json()['draft_problem']
     assert note == (
-        'A variant of Vanilla chiffon cake: this draft holds only what it changes. Add the rest of the recipe '
-        'before saving it.'
+        'A variant of Vanilla chiffon cake: this draft holds only what it changes. Saved as its variant, the '
+        'rest stays as in that recipe.'
     )
 
 
