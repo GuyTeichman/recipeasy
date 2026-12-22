@@ -1,0 +1,474 @@
+/* ---- recipe view ---- */
+
+/* A fixed 4:3 frame: the page keeps its layout while the photo loads, whatever its own shape. */
+.recipe-photo {
+  max-width: 40rem;
+  margin: 0 0 1rem;
+}
+
+.recipe-photo img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 3;
+  border-radius: 0.75rem;
+  object-fit: cover;
+  background: #f3e3d1;
+}
+
+/* Whose photo it is, when not the page's own: a variant showing its base's (#176). */
+.recipe-photo figcaption {
+  margin-top: 0.25rem;
+  font-size: 0.875rem;
+}
+
+.recipe .back {
+  margin: 0 0 0.5rem;
+}
+
+.description {
+  margin: 0 0 1rem;
+  font-size: 1.125rem;
+}
+
+.metadata {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  margin: 0 0 0.75rem;
+}
+
+.metadata dt {
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+
+.metadata dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+.metadata .flags {
+  font-weight: 400;
+}
+
+/* Each yield on its own line once one is flagged: its flags sit under it (#258). */
+.yields.stacked .yield {
+  display: block;
+}
+
+.yields.stacked .yield + .yield {
+  margin-top: 0.25rem;
+}
+
+/* "Also known as: …" under a recipe's title, and under a card's or result's. */
+.also-known {
+  margin: 0.25rem 0 0.75rem;
+  color: var(--muted);
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.tags li {
+  padding: 0.125rem 0.625rem;
+  border-radius: 999px;
+  font-size: 0.875rem;
+  background: #f3e3d1;
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin: 0 0 1rem;
+}
+
+.controls fieldset {
+  flex: 1 1 18rem;
+  margin: 0;
+  padding: 0.5rem 0.75rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  background: var(--card);
+}
+
+.controls legend {
+  padding: 0 0.25rem;
+  font-weight: 600;
+}
+
+.scale-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+}
+
+.scale-input {
+  display: inline-flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.scale-input input {
+  width: 5.5rem;
+  min-height: 2.75rem;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--muted);
+  border-radius: 0.5rem;
+  font: inherit;
+  background: #fff;
+}
+
+.scale-input input[aria-invalid='true'] {
+  border-color: #8a1c12;
+}
+
+/* A target weight's unit (#175), beside the amount. */
+.scale-unit {
+  min-height: 2.75rem;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--muted);
+  border-radius: 0.5rem;
+  font: inherit;
+  background: #fff;
+}
+
+/* "To weight" for a recipe never weighed: shown, greyed, with why just below. */
+.segmented .segment-disabled {
+  color: var(--muted);
+}
+
+.scale-note {
+  margin: -0.25rem 0 0.5rem;
+}
+
+.presets {
+  display: flex;
+  gap: 0.375rem;
+}
+
+.presets button {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  border: 1px solid var(--muted);
+  border-radius: 0.5rem;
+  font: inherit;
+  color: var(--ink);
+  background: #fff;
+  cursor: pointer;
+}
+
+.presets button[aria-pressed='true'] {
+  border-color: var(--accent);
+  color: #fff;
+  background: var(--accent);
+}
+
+.field-hint {
+  margin: 0.375rem 0 0;
+  font-size: 0.875rem;
+  color: #8a1c12;
+}
+
+.recipe-body {
+  display: grid;
+  gap: 0 2rem;
+}
+
+@media (min-width: 52rem) {
+  .recipe-body {
+    grid-template-columns: minmax(16rem, 2fr) 3fr;
+    align-items: start;
+  }
+
+  .ingredients {
+    position: sticky;
+    top: 1rem;
+    /* A long list scrolls on its own instead of running past the bottom of the screen. */
+    max-height: calc(100vh - 2rem);
+    overflow-y: auto;
+  }
+}
+
+.line-group ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.line {
+  padding: 0.375rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.amount {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.optional {
+  font-style: italic;
+  color: var(--muted);
+}
+
+.line-note {
+  display: block;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+.sub-recipe-toggle {
+  display: block;
+  min-height: 2.75rem; /* a comfortable touch target, in a kitchen */
+  padding: 0 0.25rem;
+  border: none;
+  font: inherit;
+  font-size: 0.875rem;
+  color: var(--accent);
+  background: none;
+  cursor: pointer;
+}
+
+/* A sub-recipe opened in place: indented under its line, so its lines read as part of it. */
+.sub-recipe {
+  margin: 0 0 0.25rem 0.5rem;
+  padding: 0 0 0 0.75rem;
+  border-left: 3px solid var(--line);
+}
+
+.sub-recipe > p {
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.sub-recipe h4 {
+  margin: 0.5rem 0 0.125rem;
+  font-size: 0.8125rem;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.sub-recipe .line:last-child {
+  border-bottom: none;
+}
+
+.sub-recipe ol {
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+.steps ol {
+  margin: 0;
+  padding-left: 1.5rem;
+}
+
+.step {
+  margin-bottom: 0.75rem;
+}
+
+.step p {
+  margin: 0;
+}
+
+.step .muted {
+  font-size: 0.875rem;
+}
+
+/* The portions a step uses, listed small under its text: "½ of Spelt flour (≈ 125 g)". */
+.portions {
+  margin: 0.25rem 0 0;
+  padding: 0;
+  font-size: 0.875rem;
+  list-style: none;
+}
+
+.portions li {
+  display: inline;
+}
+
+.portions li + li::before {
+  content: ' · ';
+  color: var(--muted);
+}
+
+/* Step photos: a row of square thumbnails under the step, each a button that enlarges it. */
+.step-photos {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.step-photos li {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  max-width: 4.5rem;
+}
+
+.step-photo-button {
+  display: block;
+  padding: 0;
+  border: none;
+  border-radius: 0.5rem;
+  background: none;
+  cursor: zoom-in;
+}
+
+.step-thumbnail {
+  display: block;
+  width: 4.5rem;
+  height: 4.5rem;
+  border-radius: 0.5rem;
+  object-fit: cover;
+  background: #f3e3d1;
+}
+
+.step-photo-caption {
+  font-size: 0.8125rem;
+  line-height: 1.25;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+/* One step photo shown large over the page. */
+.lightbox-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgb(43 29 23 / 0.95);
+}
+
+.lightbox {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  align-items: flex-end;
+  max-width: min(60rem, 100%);
+  max-height: 100%;
+}
+
+.lightbox img {
+  display: block;
+  max-width: 100%;
+  max-height: calc(100vh - 8rem);
+  border-radius: 0.5rem;
+  object-fit: contain;
+}
+
+.lightbox-caption {
+  align-self: stretch;
+  margin: 0;
+  color: var(--paper);
+  text-align: center;
+}
+
+.lightbox-close {
+  min-height: 2.75rem;
+  padding: 0.25rem 1rem;
+  border: 1px solid var(--paper);
+  border-radius: 0.5rem;
+  font: inherit;
+  color: var(--ink);
+  background: var(--paper);
+  cursor: pointer;
+}
+
+.notes {
+  white-space: pre-line;
+}
+
+.recipe-nav {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.recipe-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+/* ---- region (#67) ---- */
+
+.region-flag {
+  margin: 0 0 1rem;
+  padding: 0.5rem 1rem 0.75rem;
+  border-left: 4px solid var(--flag-border);
+  border-radius: 0.25rem;
+  color: var(--flag-ink);
+  background: var(--flag-bg);
+}
+
+.region-flag h2 {
+  margin: 0.25rem 0;
+  font-size: 1.125rem;
+}
+
+.region-flag p {
+  margin: 0.25rem 0;
+}
+
+.region-actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+}
+
+.region-actions button {
+  min-height: 2.75rem; /* a comfortable touch target */
+  padding: 0.25rem 1rem;
+  border: 1px solid var(--muted);
+  border-radius: 0.5rem;
+  font: inherit;
+  color: var(--ink);
+  background: #fff;
+  cursor: pointer;
+}
+
+.region-actions button.primary {
+  border-color: var(--accent);
+  font-weight: 600;
+  color: #fff;
+  background: var(--accent);
+}
+
+.region-actions button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+/* A line shown as the kitchen's own eggs ("≈ 3 medium"): dotted, as an abbreviation is, so it reads
+   as something to tap for the recipe's own amount. A button, so touch and keyboard reach it. */
+.translation {
+  /* The only way to the original on a phone: padding gives it a full-size tap target, and the
+     negative margin keeps the line where it was. */
+  margin: -0.75rem 0;
+  padding: 0.75rem 0;
+  border: none;
+  text-decoration: underline dotted;
+  text-underline-offset: 0.2em;
+  font: inherit;
+  color: inherit;
+  background: none;
+  cursor: help;
+}

@@ -1,0 +1,122 @@
+/* ---- settings and backup ---- */
+
+.settings-section fieldset {
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.backup-banner {
+  margin: 0 0 1rem;
+  padding: 0.5rem 0.75rem;
+  border-left: 4px solid #8a1c12;
+  border-radius: 0.25rem;
+  color: #8a1c12;
+  background: #f7dcd6;
+}
+
+.backup-banner a {
+  color: inherit;
+  font-weight: 600;
+}
+
+.backup-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 1rem;
+  margin: 0 0 1rem;
+}
+
+.backup-facts dt {
+  font-weight: 600;
+}
+
+.backup-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere; /* a long folder path wraps on a phone */
+}
+
+.backup-error {
+  color: #8a1c12;
+}
+
+.settings-choice {
+  display: block;
+  padding: 0.5rem 0;
+  min-height: 2.75rem; /* a comfortable touch target */
+}
+
+/* Sign-in (#47): the whole page while signed out, a narrow card in the middle. */
+.sign-in {
+  max-width: 24rem;
+  margin: 3rem auto;
+}
+.sign-in .app-name {
+  color: var(--accent);
+  font-size: 1.75rem;
+  margin-bottom: 1.5rem;
+}
+.sign-in-form {
+  display: grid;
+  gap: 0.75rem;
+}
+.sign-in-form h2 {
+  margin: 0;
+}
+.sign-in-form input {
+  width: 100%;
+}
+.change-password {
+  max-width: 24rem;
+}
+.sign-out-warning .actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+/* The owner's accounts (#47). */
+.account-list {
+  list-style: none;
+  padding: 0;
+  margin: 1rem 0;
+  display: grid;
+  gap: 0.75rem;
+}
+.account-row {
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  background: #fff;
+}
+.account-who p {
+  margin: 0.25rem 0 0;
+}
+.account-role,
+.account-disabled {
+  margin-left: 0.5rem;
+  padding: 0.1rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.875rem;
+  background: var(--paper);
+}
+.account-disabled {
+  color: #fff;
+  background: var(--muted);
+}
+.account-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 0.75rem 0 0;
+}
+.account-form button.danger {
+  border-color: #9b2c1f;
+  color: #9b2c1f;
+}
+.account-reset {
+  margin-top: 0.75rem;
+  display: grid;
+  gap: 0.5rem;
+  max-width: 24rem;
+}

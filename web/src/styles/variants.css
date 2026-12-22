@@ -1,0 +1,224 @@
+/* ---- variants ---- */
+
+.variant-of {
+  margin: -0.25rem 0 0.75rem;
+  color: var(--muted);
+}
+
+.variant-switcher ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.variant-switcher li {
+  display: flex;
+  flex-direction: column;
+}
+
+.variant-switcher a,
+.variant-disabled {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0.25rem 0.875rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--ink);
+  text-decoration: none;
+  background: var(--card);
+}
+
+/* The page shown: filled, and named by aria-current for assistive technology. */
+.variant-switcher a[aria-current='page'] {
+  border-color: var(--accent);
+  font-weight: 600;
+  color: #fff;
+  background: var(--accent);
+}
+
+.variant-switcher a.new-variant {
+  border-style: dashed;
+  color: var(--accent);
+}
+
+.variant-disabled {
+  color: var(--muted);
+  background: transparent;
+  cursor: not-allowed;
+}
+
+.variant-reason {
+  max-width: 18rem;
+  padding: 0.125rem 0.5rem;
+  font-size: 0.8125rem;
+}
+
+.variant-status {
+  font-size: 0.875rem;
+}
+
+.needs-review {
+  margin: 0 0 1rem;
+  padding: 0.5rem 1rem 0.75rem;
+  border-left: 4px solid var(--flag-border);
+  border-radius: 0.25rem;
+  color: var(--flag-ink);
+  background: var(--flag-bg);
+}
+
+.needs-review h2 {
+  margin: 0.25rem 0;
+  font-size: 1.125rem;
+}
+
+.needs-review .button-link {
+  background: #fff;
+}
+
+.broken-list {
+  padding-left: 1.25rem;
+}
+
+.broken-list li {
+  margin: 0 0 0.75rem;
+}
+
+.broken-list button,
+.delete-variant button {
+  min-height: 2.75rem;
+  padding: 0.25rem 1rem;
+  border: 1px solid var(--muted);
+  border-radius: 0.5rem;
+  font: inherit;
+  background: #fff;
+  cursor: pointer;
+}
+
+.delete-variant {
+  margin: 2rem 0 0;
+}
+
+.delete-variant button.danger {
+  border-color: #8a1c12;
+  color: #8a1c12;
+}
+
+.variant-name {
+  max-width: 24rem;
+  margin: 0 0 1rem;
+}
+
+.variant-name input {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.375rem 0.5rem;
+  border: 1px solid var(--muted);
+  border-radius: 0.5rem;
+  font: inherit;
+}
+
+/* A base field a variant cannot change: still readable, plainly not editable. */
+.recipe-form input[readonly],
+.recipe-form textarea[readonly] {
+  border-style: dashed;
+  color: var(--muted);
+  background: transparent;
+}
+
+/* What a variant changes: a word on every marked item, the colour only a second cue. */
+.mark-badge {
+  display: inline-block;
+  margin-left: 0.375rem;
+  padding: 0 0.5rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  vertical-align: 0.1em;
+}
+
+.mark-badge-changed {
+  color: #5a3a00;
+  background: #f6dfa4;
+}
+
+.mark-badge-added {
+  color: #1d4d26;
+  background: #cfe9d2;
+}
+
+.mark-badge-removed {
+  color: #6e1a12;
+  background: #f4d0ca;
+}
+
+.line.mark-changed,
+.step.mark-changed {
+  box-shadow: inset 3px 0 0 #d99a2b;
+}
+
+.line.mark-added,
+.step.mark-added {
+  box-shadow: inset 3px 0 0 #3c8a4a;
+}
+
+.line.mark-removed,
+.step.mark-removed {
+  color: var(--muted);
+  box-shadow: inset 3px 0 0 #b5482f;
+}
+
+.line.mark-changed,
+.line.mark-added,
+.line.mark-removed,
+.step.mark-changed,
+.step.mark-added,
+.step.mark-removed {
+  padding-left: 0.625rem;
+}
+
+.step.mark-removed {
+  list-style: none;
+}
+
+.variant-status {
+  margin-left: 0.25em;
+}
+
+.broken-list select {
+  display: block;
+  width: 100%;
+  min-height: 2.75rem;
+  margin: 0.25rem 0 0.5rem;
+  padding: 0.375rem 0.5rem;
+  border: 1px solid var(--muted);
+  border-radius: 0.5rem;
+  font: inherit;
+  background: #fff;
+}
+
+/* A variant editor's list of the base's lines and steps the variant leaves out (#281). */
+.removed-from-base {
+  margin: 0 0 1rem;
+  padding: 0.5rem 1rem 0.75rem;
+  border-left: 4px solid var(--muted);
+  border-radius: 0.25rem;
+}
+
+.removed-from-base h2 {
+  margin: 0.25rem 0;
+  font-size: 1.125rem;
+}
+
+.removed-from-base .broken-list button {
+  min-height: 2.75rem;
+  padding: 0.25rem 1rem;
+  border: 1px solid var(--muted);
+  border-radius: 0.5rem;
+  font: inherit;
+  background: #fff;
+  cursor: pointer;
+}
