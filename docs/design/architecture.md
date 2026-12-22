@@ -6,7 +6,7 @@ The long-form source is [`design-doc.md`](design-doc.md); this is the short summ
 
 - **Backend** (`backend/`): FastAPI + SQLite. Domain logic (units, scaling, resolution, derived
   tags, import parsing) lives in plain Python modules with no web or DB imports, so it is tested
-  directly. A thin persistence layer and API sit on top.
+  directly. A thin persistence layer and API sit on top (the layers are below).
 - **Front end** (`web/`): an installable web app for phone and computer, in React + TypeScript (ADR-0001).
 - **Data** (`RECIPEASY_DATA_DIR`): the SQLite file, photos, and import originals. Never in git.
 - **Deployment** ([`docs/deploy.md`](../deploy.md)): one process on a home machine serves the API and the
@@ -20,26 +20,76 @@ The long-form source is [`design-doc.md`](design-doc.md); this is the short summ
 
 Recipe → ingredient lines (ingredient *or* sub-recipe) and steps (with optional input lines/steps);
 ingredients with density, weight per item, plural name, how they are measured and diet/allergen flags,
-in a small category hierarchy; variants as patches; a resolved-recipe table rebuilt on change that search
-reads exclusively; import jobs keeping the original; app-wide settings (kitniyot, kitchen region) in a
-`setting` table. Each recipe has a revision for conditional saves. Accounts (owner or reader) and their
+in a small category hierarchy; extra yields and aliases (other names) on a recipe; manual tags, the type tags
+among them in a hierarchy; variants as patches; a resolved-recipe table rebuilt on change that search
+reads exclusively; import jobs keeping the original, a draft and photos; app-wide settings (kitniyot, kitchen
+region, shelf layout, translating imports) in a `setting` table; a ledger of what the cloud model cost.
+Each recipe has a revision for conditional saves. Accounts (owner or reader) and their
 sessions, stored as hashes, in `app_user` and `user_session` (#47); never exported. Terms: [`CONTEXT.md`](../../CONTEXT.md).
 Not stored: a shopping list across several recipes is worked out per request from the chosen recipes, which
 the web app keeps in its URL and the browser (no table); the flow chart (#52) and the recipe matrix (#97)
 are views of what is stored; display units are a per-device choice in the browser.
 
+## Backend layers
+
+In `backend/src/recipeasy/`, each layer imports only from those under it in this list. Nothing enforces that, but it held
+everywhere when last checked (2026-12), and a review should keep it so.
+
+| Where | Holds |
+| --- | --- |
+| `api/` | FastAPI routes and the request and response models |
+| `services/` | Work that spans several repositories, files or a model: capture, extraction, export, library import, variant import |
+| `repositories/` | SQL, and the save rules that need the database (uniqueness, cycles, amounts other recipes rely on) |
+| `providers/` | The model providers behind `domain/extractor.py` |
+| `auth/` | Password hashing and sign-in rate limits |
+| `domain/` | Pure logic: no FastAPI, no database, no files |
+| `db/` | Connections, transactions and the numbered migrations |
+
+Beside them at the top level are the modules that touch the outside world (`photos`, `imports` for the originals' files,
+`fetcher`, `pdf_pages`, `backup`, `offsite`, `locks`), the seeded data (`curated_catalogue`, `starter_tags`, `seed_data`)
+and the command-line entry points (`*_cli`, `rebuild`, `seed`, `openapi`, `main`).
+
+In `web/src/`, `pages/` holds the routes and each other folder one feature: its components and, in plain `.ts` files, the
+logic they are tested through. `recipe-form/` is shared by the recipe, variant, draft and import review pages.
+
+## Adding a field to a recipe
+
+A recipe has one meaning and several forms, each for its own reason, so a new field visits all of these. Extra yields
+(#260) and aliases (#269) are worked examples.
+
+1. **Stored:** a migration (rule 6), then read and written in `repositories/recipes.py`.
+2. **Domain:** `Recipe` and `validate_recipe` in `domain/recipe.py`; `domain/scaling.py` if it scales. A variant
+   takes it from its base with no change (`apply` in `domain/patch.py` copies the base).
+3. **API:** `RecipeIn`, `RecipeReplace` and `RecipeSummaryOut` in `api/recipes.py`; `api/recipe_view.py` if the page
+   shows it. Then `npm run api`. **An older client's `PUT` must not erase the field.** Making it optional is not enough:
+   left out, it would be saved as its default. The route has to notice it is missing (`model_fields_set`) and tell
+   `update_recipe` to keep the stored value, as `keep_aliases` does, with a test of a `PUT` without it.
+4. **Export:** `RecipeDoc` in `domain/export_format.py`, written by `services/export.py` only when set, read by
+   `services/library_import.py`; `docs/export-format.md`; the Markdown in `domain/export_markdown.py`.
+5. **Import draft**, if an import can hold it: `domain/draft.py` *and* its API twin `Draft` in `api/imports.py`; the readers
+   (`schema_org.py`, `model_draft.py`); `variant_proposal.py`. If a variant can't change it, also the lists that say so:
+   `NOT_EXPRESSED_FIELDS` there, its description in `api/import_variants.py`, and its label in
+   `web/src/import-review/variantProposal.ts`.
+6. **Search**, if it is searched: `domain/resolved.py`, and `repositories/resolved.py`, which also builds the rows of recipes that
+   can't be resolved and holds `BUILD_VERSION`, to raise.
+7. **Web:** `pages/RecipeViewPage.tsx` to show it; `recipe-form/draft.ts` and `RecipeForm.tsx`; `drafts/upload.ts`, which
+   must read a draft kept on a device from before the field existed; the conflict view (`recipe-form/conflict.ts`), the import review
+   (`import-review/review.ts`), and which fields a variant may change (`pages/VariantEditPages.tsx`).
+
 ## Build phases
+
+All five are built; what is agreed but not built is in the design doc's *Decided, not built yet*.
 
 1. **Core** — data model, manual entry, unit conversion, scaling, recipe view.
 2. **Composition and variants** — sub-recipe lines, patches, resolution, stale patches.
 3. **Search** — resolved table, derived tags, full-text search, filters.
-4. **Import** — websites (schema.org) first, then PDFs and photos, with the review screen.
+4. **Import** — websites (schema.org) and text by rules, PDFs and photos through a model, with the review screen.
 5. **Hardening and extras** — backups, export, offline copy and local drafts, home deployment over
-   Tailscale, the flow chart and accounts with sign-in (#47) are built.
+   Tailscale, the flow chart and accounts with sign-in (#47).
 
 ## Explicitly out of scope for now
 
 Public access, public sign-up, or separate libraries per person (a few accounts the owner creates,
 owner and reader, sharing one library, are built in #47; passkeys after passwords); meal planning (shopping lists, for one recipe or across several, are in:
-#66), nutrition; a native mobile app; variants of variants; automatic detection of sub-recipes
-on import. Don't build these unless asked.
+#66), nutrition; a native mobile app; variants of variants; linking a sub-recipe or a
+variant automatically on import (each is only offered, for the cook to confirm). Don't build these unless asked.

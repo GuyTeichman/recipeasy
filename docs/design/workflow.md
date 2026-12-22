@@ -42,27 +42,29 @@ clean-context agent review stands in for a second pair of eyes. Only the author 
 7. **Review.** Immediately after opening the PR, run `/code-review` in a clean-context subagent,
    steered toward correctness, data safety/privacy, security and YAGNI. Report findings in chat
    (nothing is posted to GitHub), fix the real ones, and push.
-8. **Merge.** When CI is green the author merges (squash by default). The branch is deleted
+8. **Merge.** When CI is green the author merges (usually as a merge commit). The branch is deleted
    automatically and the issue closes.
 
 ## Stacked PRs
 
 Preferred whenever an issue builds on work that is still in review: don't wait for the blocker to
-merge — stack on it. Independent issues run in parallel, dependent ones stack, and the author
-reviews a whole stack in one sitting, bottom to top.
+merge — stack on it. While several PRs are open they form one linear stack (below), and the author
+reviews it in one sitting, bottom to top.
 
 - **Branch off the parent's branch**, not `main`, and open the PR with `--base <parent-branch>`,
   so its diff shows only its own changes. CI runs on it as on any PR.
 - **First line of the body:** `Stacked on #<parent PR> — review and merge that first.` Each PR
   still has its own issue, `Closes #<N>`, review, changelog line and screenshots.
-- **The long-running linear stack.** Since 2026-12 the open PRs form one linear stack, tracked in a
-  pinned issue (#167 now) with a table of PR, branch and base and the merge order. New work branches
-  off the top PR's branch and opens with it as base; its body starts with a *Stack* section, and the
-  PR is added to the issue's table. A branch below that changes is merged into the ones above it,
-  never rebased. The author merges such a stack **top-down, as merge commits**: the top PR into its
-  base, then the next, and `main` last, once; each step merges a branch into one it already contains,
-  so nothing goes stale. The tracking issue spells out the order.
-- **Short stacks off `main`** (a tree is fine; keep them shallow, ≤ 3) merge bottom-up instead:
+- **The long-running linear stack.** Open PRs form one linear stack, even across unrelated topics. New work
+  branches off the top PR's branch and opens with it as base; its body says where it sits. A review
+  fix in a lower branch is merged into the ones above it. The author merges the stack either
+  **top-down as merge commits** (the top PR into its base, and so on, `main` last), or **bottom-up**
+  after rebasing it onto `main`.
+- **After a partial merge**, the PRs left are brought up to date at once, and CI re-run. After merge
+  commits, merge each base into the PR above it. After a rebase the merged commits were rewritten, so
+  merging conflicts: replay only each PR's own commits onto the new base instead, check that its change
+  is the same as before, and push that feature branch with `--force-with-lease` (never `main`).
+- **Short stacks off `main`**, when the author asks for them instead (a tree is fine; keep them shallow, ≤ 3), merge bottom-up instead:
   merging a child first would merge it into the parent's *branch*, not `main`.
 - **After the parent squash-merges**, GitHub deletes its branch and retargets the children to
   `main` automatically, but each child's diff then repeats the parent's changes (the squash
@@ -84,6 +86,10 @@ open the PR (`gh pr create`) without asking each time, and may push follow-up co
 PR's branch. This includes the screenshot flow for that PR: pushing images under `pr-<N>/` to
 the `assets` branch and commenting on or editing that PR to attach them. This does **not** cover: merging, force-pushing, pushing to `main`, changing repo
 settings or rulesets, creating releases or tags, or anything outside that issue.
+
+One exception, agreed with the author: when the base of a stacked PR was rebased, Claude may force-push that PR's own
+feature branch, for any open PR of the stack, to replay it onto the new base. Only with `--force-with-lease`, only after
+checking that the PR's change is the same as before, and never `main` or `assets`.
 
 ## Attaching screenshots to a PR
 

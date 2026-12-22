@@ -22,7 +22,7 @@ A single-user recipe store built around a structured data model: recipes compose
 
 **Assumed out of scope for now**
 
-- Public access, public sign-up, or separate libraries per person. A few accounts the owner creates, sharing the one library behind a login, are planned (#47, below); public access stays out.
+- Public access, public sign-up, or separate libraries per person. A few accounts the owner creates share the one library behind a login (#47, built; below); public access stays out.
 - Meal planning and nutrition data. (Shopping lists, for one recipe or across several, are in: #66.)
 - A native mobile app; a web app installable on the phone covers access.
 
@@ -40,7 +40,7 @@ A single-user recipe store built around a structured data model: recipes compose
 | Search | By tags or free text |
 | Filters | Include or exclude tags, ingredient types, and similar |
 | Metadata | Optional photo, work time, total time, and complexity |
-| Access | Phone and computer, at home or away through Tailscale (ADR-0005); one user for now, a few accounts the owner creates later, behind a login (#10, #47, planned) |
+| Access | Phone and computer, at home or away through Tailscale (ADR-0005); one user, or a few accounts the owner creates, behind a login (#10, #47) |
 | Offline | The app and every recipe open without a connection; recipes drafted or edited offline are kept on the device and uploaded by hand once the server answers (#9, #51, #106) |
 | Safety | Security, backups, and safe handling of imported content |
 | Flow chart | A recipe flow chart in the style of Cooking for Engineers (built, #52) |
@@ -60,7 +60,7 @@ Recipes are stored once as a base; variants are stored as patches; a separate re
 | Tag | Name, kind (type, cuisine, occasion, other), parents (type tags only, #272) | Manual tags attach to a recipe; a variant can add or remove them. Type tags form a hierarchy (`tag_parent`, below). Diet and allergen tags are derived, never stored as tags. A tag can be renamed or change kind (its id stays), merged into another (every recipe and patch use moves onto the kept tag), or deleted (it comes off every recipe, and its add/remove operations leave every patch), each in one transaction that rebuilds the resolved rows (#174) |
 | Resolved recipe | One row per base and per named variant: final ingredient list, derived tags, searchable text, times | Rebuilt on change; the only thing search reads. Derived data: never exported, rebuilt at start-up when built by another version, and by `recipeasy-rebuild` |
 | Import job | Source (URL or file), original artefact, extracted draft, status | Keeps the original for side-by-side review |
-| Setting | Key, value | One row per app-wide setting: the kitniyot custom and the kitchen region. Exported. Per-device choices (display units) are not settings: they stay in the browser |
+| Setting | Key, value | One row per app-wide setting: the kitniyot custom, the kitchen region, the shelf layout (#285) and whether a model translates imports (#294). Exported. Per-device choices (display units) are not settings: they stay in the browser |
 
 **The type tag hierarchy** (#272, migration 0029). Type tags form a DAG through `tag_parent` (child tag, parent tag), so a recipe tagged *Swiss meringue buttercream* is also under *Meringue buttercreams*, *Buttercreams*, *Frostings* and *Meringues*. The rules (`domain/tag_hierarchy.py`), checked on every save and import:
 - Only type tags have parents or are parents; cuisine, occasion and other tags stay flat. A tag that keeps a link cannot change kind.
@@ -82,7 +82,8 @@ Not stored on the server, so no table: shopping lists (#66, the selection in the
 - Replace, add, remove, or rescale an ingredient line.
 - Switch which variant of a sub-recipe a line uses.
 - Edit, add, or remove a step. A step replaced or removed takes its photos with it.
-- Add or remove a manual tag; override time or complexity. A variant's own photo is not an operation: it
+- Add or remove a manual tag; override times, complexity, servings or measured weight (nothing else of the base's yet:
+  see [Decided, not built yet](#decided-not-built-yet)). A variant's own photo is not an operation: it
   is a column of the variant row, a file the variant owns (#176, ADR-0003).
 
 Patches target line and step ids, not positions, so reordering the base does not break them. The
@@ -103,7 +104,7 @@ Every quantity is stored twice: as entered, and normalised to grams or millilitr
 - Upgrading to regions (migration 0013) leaves existing recipes' region unknown, never guessed; the seeded egg rows become US where they are still exactly the seed's, and a weight the cook edited stays theirs for every region. Lines that counted an egg size whose weight became regional lose their grams until the recipe is given a region. An export (#49) carries each recipe's region and each weight's region; a later format without them would read as region unknown and weights for every region, the same rule as the upgrade.
 - US and UK cups, pints, quarts, gallons and fluid ounces are distinct units; an unqualified cup, pint, quart, gallon, fl oz, tsp or tbsp means the US unit, and an import records which one the source meant.
 - **Israeli measures** (#181). A Hebrew recipe's כוס is the Israeli cup, 240 ml, and its כף and כפית the 15 ml and 5 ml spoons: units of their own (`il_cup`, `il_tbsp`, `il_tsp`), in a measuring system of their own (`il`), named only by their Hebrew words. A system of their own, rather than `metric`, keeps them apart in the unit menu ("cup (IL)") and keeps the parser from taking an Israeli cup for the metric amount of a dual unit, so "1 כוס (240 מ"ל)" stores the millilitres as "1 cup (240 ml)" does. No schema change: units live in code. Display labels them "Israeli cup(s)", "tbsp" and "tsp" (the spoons are within 1.4 % of the US ones); they give no region clue. Hebrew words for metric units (גרם, ג', גר', ק"ג, קילו, מ"ל, ליטר) are aliases, with an ASCII or Hebrew geresh and gershayim.
-- Display is a per-device choice (metric weight, labelled "Metric"; imperial; metric volume; or as entered), kept in the browser's localStorage, with sensible rounding. It may become a per-user choice with accounts (#47). The default is metric weight: grams scale and weigh cleanly, and a line that can't be converted falls back to its entered form with a note.
+- Display is a per-device choice (metric weight, labelled "Metric"; imperial; metric volume; or as entered), kept in the browser's localStorage, with sensible rounding. It stayed per device when accounts came (#47). The default is metric weight: grams scale and weigh cleanly, and a line that can't be converted falls back to its entered form with a note.
 - An ingredient bought by the piece can be *shown as a count* (eggs are, from the seed): under metric weight its lines entered as a count read count first with their grams after the name, "3 large eggs (150 g)", since grams alone are awkward for eggs. Display only; a line typed in grams shows as typed.
 - **Measured as** (#169). Metric weight shows each amount as a baker with a scale and a marked jug measures it, set per ingredient (`measured_as`): *weigh* (grams; the default, and sticky liquids such as honey, syrups and molasses, and spooned dairy such as sour cream, yoghurt and cream cheese), *pour* (millilitres: water, milks, creams, oils, juices, liquid extracts, alcohol) or *count* (shown as a count, above; it replaced `display_as_count`, so an ingredient can never be both poured and counted). A poured weight with no density stays in grams, and a weighed volume with no density shows as entered with its note, as before.
   - *Small amounts.* Any weight or volume under 15 ml (1 US tbsp, 14.8 ml, is under; a weight by its density) shows the nearest measuring spoon with its grams after the name, the way eggs show a count: "¾ tsp baking powder (3 g)". Spoons are the unit table's US tsp and tbsp, whatever the kitchen region (a metric 5 ml teaspoon is 1.4 % larger, far inside the tolerance): ⅛ tsp to 3 tsp on the measuring-spoon grid (whole plus ⅛ ¼ ½ ¾), 3 tsp read as 1 tbsp. The spoon is derived from the grams through the density; with no density a small volume stays as typed with the missing-density note, and a small weight with none is just grams. The grams are the real amount, rounded by the usual rules ("1 tsp vanilla extract (4.5 g)": 4.33 g), never the spoon's.
@@ -209,7 +210,7 @@ Search reads only the resolved recipe table, so a base and each of its variants 
 **Tags**
 
 - Manual tags (type, cuisine, occasion) are set on the base and inherited; a variant can add or remove them. A sub-recipe passes none to the recipes using it: a layer cake using a buttercream tagged *frosting* is not a frosting.
-- Diet and allergen tags are derived from the resolved ingredients, including sub-recipes; the list is under [Derived tags](#derived-tags).
+- Diet and allergen tags are derived from the resolved ingredients, including sub-recipes; the list is under [Derived tags](#search-and-filtering).
 - If any ingredient in a recipe is unclassified, a diet tag can read "no" or "unknown", never "yes".
 - Optional ingredients count towards exclusion, shown as "contains optional nuts".
 
@@ -370,7 +371,7 @@ Every source is turned into the same draft format and nothing is saved until it 
 **Import jobs, originals and drafts** *(decided in #39)*
 
 - **One job per capture**, in the `import_job` table: created in *review*, then either saved (the only transition) or discarded (the row and its original deleted). A failed capture (a refused URL, an unreadable upload) makes no job: the request answers 422, 413 or 415 with the reason, and nothing is left behind.
-- **Capture runs inside the request**, in the server's thread pool, and so does extraction; at most 4 URL imports run at once, and a fifth is refused (429) rather than queued. A background worker with an *extracting* state can come with model extraction (#45) if it proves slow.
+- **Capture runs inside the request**, in the server's thread pool, and so does extraction; at most 4 URL imports run at once, and a fifth is refused (429) rather than queued. Model extraction (#45) kept to this: it too runs inside the request, one at a time, with no background worker.
 - **Originals** are files under the data dir, `imports/<random hex>.<ext>`. The server picks every name and takes the extension from the content, never from the client's file name or the URL; a CHECK constraint and an app-side pattern both hold the name to that shape, so even a tampered row cannot point outside `imports/`. Each is written to a temp file and renamed, before its job is inserted; a failed insert deletes it, and a start-up sweep deletes originals no job refers to (and temp files) once they are an hour old.
 
   | Source | Accepted when | Limit | Stored as |
@@ -427,7 +428,7 @@ A draft that is a variant of another recipe (a card with a base and its variants
   - the source is the final URL; the region is inferred from the lines, the steps and the ingredient names as the page writes them, and marked inferred.
 - **A site's metric option.** A page whose recipe plugin offers its amounts in a second unit system is drafted in the metric one, with no setting (metric is the default). Only WP Recipe Maker is read: its JSON-LD gives the site's default system, its `window.wprm_recipes` script each ingredient's amount in the others (`converted`). The metric system is the one whose unit button is labelled "Metric", else the only one whose units are metric; a site that is metric by default is left as it is. Each plugin ingredient must match the line in its place (the same count; the line starts with the ingredient's amount and unit and holds its name); a matched line is redrafted from the metric amount and unit plus the rest of its text, its text as written kept for the review, and a line with no metric amount keeps its own. Anything uncertain leaves every line as the page writes it, never part converted, and the notes say why; where lines were converted, the notes say the amounts are the site's. The script is never run: the object after `wprm_recipes =` is read as JSON (1 MiB, 20 recipes, 500 ingredients), and a metric amount or unit is used only if it is plainly one. The region is still inferred from the lines as the page writes them.
 - **Untrusted.** Every string has its markup removed and its entities decoded, is cleaned like any draft string and is cut to its field's limit (a cut field is marked low); nothing a page names is fetched. JSON-LD is read up to 50 blocks and 2 MiB a page (a block past that is dropped, not cut), its walk up to depth 32 and 20 000 values; instructions up to depth 32 and 20 000 entries, a node already on the path (an `@id` cycle) skipped; microdata up to 256 nested elements, 1 000 items and 500 000 collected characters a page, with HTML's implied end tags (an unclosed `<li>` or `<p>`) honoured. Escaped markup (`&lt;p&gt;`) is removed as markup too. A block that is not JSON is skipped. A draft still over the 1 MiB limit is kept as raw text, as any extractor's output that fails validation.
-- **No Recipe data:** the page's readable text is read instead, as typed text is (below). Only when that finds no ingredient list does the job keep no draft, with the reason in its problem, for the cook to fill in by hand (or, later, model extraction, #45). Should an extractor itself fail, the job is kept the same way, with a reason, rather than the capture failing.
+- **No Recipe data:** the page's readable text is read instead, as typed text is (below). Only when that finds no ingredient list does the job keep no draft, with the reason in its problem, for the cook to fill in by hand or have a model read (#45). Should an extractor itself fail, the job is kept the same way, with a reason, rather than the capture failing.
 - **Readable text.** `GET /api/imports/{id}/text` gives a page's title and body as plain text, without markup, scripts or styles (and typed text as typed), for the review to show beside the form.
 
 **Model extraction** *(decided in #45; built)*
@@ -527,7 +528,7 @@ Recommended starting point: SQLite, a Python backend, and a small installable we
 
 **Supporting pieces**
 
-- Import: a schema.org reader for websites and a rule-based reader for plain text (built, #41, #173); a vision-capable model API for PDFs, photos and pages neither reads (planned, #45).
+- Import: a schema.org reader for websites and a rule-based reader for plain text (#41, #173); a vision-capable model, in the cloud or local, for PDFs, photos and pages neither reads (#45).
 - Units: a small own table of fixed factors (`recipeasy.domain.units`) plus the app's own density table; `pint` was evaluated and not needed (see #15).
 - Backup: a nightly copy using SQLite's backup command plus the files (chosen in #48 over Litestream, which covers only the database and doesn't support Windows).
 - Photos and original import files: stored on disk beside the database and included in backups.
@@ -610,17 +611,33 @@ Decided in #9; built in #51 (the offline copy) and #106 (revisions, the conflict
 - Offline, *New recipe* and *Edit* open a local draft, kept in the device's IndexedDB as the cook types and marked on every screen as not saved; an editor open when the connection drops offers to keep its work as one. Photos and step photos (each up to 10 MiB) are kept with it.
 - The Drafts page lists them and uploads one only when the cook presses Upload, whenever the server answers (at home or, through Tailscale, away). A new recipe is created under its device-minted id; an edit is saved only at the revision it started from, else it shows the conflict screen. Photos upload after the recipe. A draft the server refuses keeps its errors beside the inputs; one whose recipe was deleted can be kept as a new recipe.
 
+## Decided, not built yet
+
+Agreed with the author, so the rest of this document describes the app *without* them. Move each into its own section
+in the PR that builds it.
+
+- **A variant's own source** (#286, schema change approved): an optional `source` beside the variant's photo, outside
+  the patch. The page credits both: "Variant by: X · based on <base> (source: Y)". Exported only when set.
+- **Patch format v2** (#287, approved in principle; a written plan comes first, rule 6): `set_meta` also overrides the
+  description, notes, main yield, extra yields and tin size, which a variant now always takes from its base. v1 patches
+  stay valid and are never rewritten. Open: how a variant's own yield meets extra yields and sub-recipe amounts.
+- **Type tags suggested for the recipes already saved** (#288): one pass by the model, each suggestion confirmed by the
+  cook. It costs money, so it runs only on the author's go-ahead.
+
+Not decided: how to edit the type tag hierarchy in the app. The API sets a tag's parents (#272); the Categories & tags
+page does not offer it yet.
+
 ## Open questions and build phases
 
-The build runs in five phases, each usable on its own. Open questions are tracked as decision issues under #1; phases are #2–#6.
+The build ran in five phases, each usable on its own; all five are built. Open questions were tracked as decision issues under #1, phases as #2–#6. Work since then is tracked issue by issue.
 
 **Open questions**
 
 - [x] Which language is most comfortable: Python, TypeScript, or either? → Python (ADR-0001)
 - [x] Is there an always-on device at home, or should this run on a rented server? (#8) → at home: the author's PC or a Raspberry Pi (ADR-0004), reached over HTTPS through Tailscale, from home or away, with plain HTTP on the host itself and an mkcert fallback that needs no Tailscale (#50, ADR-0005)
 - [x] Does it need to work offline in the kitchen, or is a connection always available? (#9) → yes: the app and all recipes open offline (#51); a recipe written or edited offline is kept as a local draft on the device and uploaded by hand once the server answers, refused with a conflict view if the recipe was saved since (#106); see [Offline copy and local drafts](#offline-copy-and-local-drafts)
-- [x] Is anyone else going to use it, even read-only? (#10) → not for now: one user, from a PC and a phone. Later, a few accounts the owner creates, as owner or reader, behind a login (#47: built; see [Access](#security-backup-and-safety))
-- [x] Which diet and allergen tags matter enough to derive automatically? (#11) → see [Derived tags](#derived-tags)
+- [x] Is anyone else going to use it, even read-only? (#10) → yes, a few people: accounts the owner creates, as owner or reader, behind a login (#47, built; see [Access](#security-backup-and-safety))
+- [x] Which diet and allergen tags matter enough to derive automatically? (#11) → see [Derived tags](#search-and-filtering)
 - [x] Should a variant be able to build on another variant? (#12) → not for now: a variant patches a base only (ADR-0003)
 - [x] Front end: SvelteKit or React? (#7) — **React** (TypeScript, Vite); see ADR-0001.
 
@@ -630,4 +647,4 @@ The build runs in five phases, each usable on its own. Open questions are tracke
 2. **Composition and variants.** Sub-recipe lines, patches, resolution, and stale-patch handling.
 3. **Search.** Resolved table, derived tags, full-text search, and filters.
 4. **Import.** Websites first, then PDFs and photos, with the review screen.
-5. **Hardening and extras.** Backups (#48), export (#49), the offline copy and local drafts (#51, #106), home deployment over Tailscale (#50), the flow chart (#52) and accounts with sign-in (#47) are built.
+5. **Hardening and extras.** Backups (#48), export (#49), the offline copy and local drafts (#51, #106), home deployment over Tailscale (#50), the flow chart (#52) and accounts with sign-in (#47).

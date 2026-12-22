@@ -21,7 +21,7 @@ uv run recipeasy-batch-import [--folder PATH]... [--bookmarks-folder PATH]... [-
   can be given with `--bookmarks-file`.
 - `--urls FILE`: one URL a line; blank lines and lines starting with `#` are left out.
 - `--extract`: have the model read the files, and the pages that hold no recipe data. Without it, files are
-  captured and wait for the Extract button, and pages are drafted only from their recipe data.
+  captured and wait for the review page's **Read with …** button, and pages are drafted only from their recipe data.
 - `--dry-run`: list what would happen, with a rough estimate of the model's likely cost, and import nothing.
   The estimate is worked out locally from each file's size and pages; nothing is sent, not even to count.
 
@@ -49,7 +49,7 @@ uv run recipeasy-batch-import [--folder PATH]... [--bookmarks-folder PATH]... [-
   billing) or wait for next month, and run the same command again to carry on.
 - **One model call at a time**, between the command and the app: while the app is extracting, the command
   waits for it (checking every 10 s, up to about 2.5 minutes, then that item fails and a re-run picks it up),
-  and the app's Extract button says another extraction is running while the command sends one.
+  and the app's **Read with …** button says another extraction is running while the command sends one.
 - Folder links and junctions are not followed, and URLs holding control characters are skipped.
 
 At the end it prints a summary: drafts created, items skipped, failures with their reasons, what is left,

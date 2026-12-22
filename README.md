@@ -5,15 +5,19 @@ recipe, quantities convert and scale (including through sub-recipes), and search
 resolved result of both.
 
 Status: pre-1.0, under active development. Built: recipes, sub-recipes, variants, units and scaling,
-search with derived diet tags, import from web pages and text, shopping lists, a flow chart, an offline
-copy with local drafts, backups and export, and accounts with sign-in for a few people (#47). Planned: model
-extraction for PDFs and photos (#45).
+search with derived diet tags, import from web pages and text, and from PDFs and photos through a model (off by
+default), shopping lists, a flow chart, an offline copy with local drafts, backups and export, and accounts with
+sign-in for a few people.
 
 ## Layout
 
 ```
 backend/   Python API (FastAPI, SQLite) — domain logic: units, scaling, variant resolution, import
 web/       Front end (installable web app, works offline) — React + TypeScript, Vite
+e2e/       Browser end-to-end tests — Playwright against the real backend and the built web app
+scripts/   Install and update the app on the home machine
+tools/     Developer helpers: UI screenshots, release preparation
+docs/      Design, decisions (ADRs), workflow and user guides; start at docs/design/architecture.md
 ```
 
 ## Development
@@ -74,7 +78,7 @@ HTTPS (Tailscale, or the mkcert fallback) and update it to a release, see [`docs
 ## Model extraction
 
 Off by default. With `RECIPEASY_EXTRACT_PROVIDER=anthropic`, plus `ant auth login` or a key, an import's
-**Extract** button has Claude transcribe a PDF, a photo, or a page with no recipe data into a draft to review.
+**Read with Claude** button has Claude transcribe a PDF, a photo, or a page with no recipe data into a draft to review.
 It sends only that import's original or text to Anthropic's API, and only when you press it. Or, with
 `RECIPEASY_EXTRACT_PROVIDER=ollama`, a model on this PC reads photos and text for free, and nothing leaves the
 machine. Monthly and
