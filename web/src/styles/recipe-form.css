@@ -446,6 +446,23 @@
   background: var(--paper);
 }
 
+/* A note above the buttons, which keep one row. */
+.form-actions:has(> .actions-note) {
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+  gap: 0.5rem 0.75rem;
+  justify-content: start;
+}
+
+.actions-note {
+  grid-column: 1 / -1;
+  font-size: 0.875rem;
+}
+
+.actions-note p {
+  margin: 0;
+}
+
 .inline-inputs input.narrow {
   flex: 0 1 7rem;
 }

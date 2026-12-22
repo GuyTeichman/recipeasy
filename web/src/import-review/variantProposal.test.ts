@@ -14,6 +14,7 @@ import {
   pairChoices,
   pairsBody,
   problemText,
+  readyText,
   proposalRows,
   proposalSummary,
   singleSave,
@@ -441,7 +442,7 @@ describe('a base with its variations', () => {
       notes: {
         a: 'Still working out its changes…',
         b: 'Its changes could not be worked out: untick it, or reload to try again.',
-        c: 'Check what it leaves out (below), or untick it.',
+        c: 'Still to do: 2 points to check in “Its changes”.',
         e: 'Give it a name.',
         f: 'Another variation has this name.',
       },
@@ -501,5 +502,23 @@ describe('a proposal in a line (#320)', () => {
 
   it('says when there is nothing to save', () => {
     expect(said({ lines: [line('same'), line('kept')] })).toBe('Changes nothing it can save.');
+  });
+
+  it('says ready only with no guess left, and what an accepted proposal leaves out (#323)', () => {
+    const lines = [line('swap'), line('add')];
+    const problem = (index: number, reason: 'no_ingredient' | 'unparsed') => ({
+      part: 'line' as const,
+      index,
+      reason,
+      message: '',
+      field: null,
+    });
+    const ready = (overrides: Partial<VariantProposalOut>) =>
+      readyText(cocoaProposal({ lines, steps: [], problems: [], ...overrides }));
+    expect(ready({})).toBe('Ready. Changes 2 ingredients.');
+    expect(ready({ lines: [line('swap', false)] })).toBe('Changes 1 ingredient; 1 guess to check.');
+    expect(ready({ problems: [problem(2, 'no_ingredient'), problem(3, 'unparsed')] })).toBe(
+      'Ready. Changes 2 ingredients. Leaves out 2 ingredients.',
+    );
   });
 });

@@ -1,7 +1,12 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { getGetImportQueryKey, saveImport, useListImports } from '../api/generated/recipeasy';
+import {
+  getGetImportQueryKey,
+  saveImport,
+  useGetImport,
+  useListImports,
+} from '../api/generated/recipeasy';
 import type {
   ImportJobOut,
   RecipeReplace,
@@ -38,7 +43,22 @@ import { useQuantityChecks } from './useQuantityChecks';
 import { useSaveProgress } from './useSaveProgress';
 import { useStepPhotos } from './useStepPhotos';
 import { variationsOf } from './variantProposal';
-import { SaveAsVariant, SaveWithVariations } from './VariantSave';
+import { SaveAsVariant, SaveWithVariations, VARIANT_SAVE_ID } from './VariantSave';
+
+/** Where a variation's base is now: its review, or the recipe it was saved as; null if that is gone. */
+function baseOf(
+  job: ImportJobOut,
+  recipeTitles: ReadonlyMap<string, string>,
+): { to: string; title: string; saved: boolean } | null {
+  const saved = job.status === 'saved';
+  if (saved && !job.recipe_id) return null;
+  return {
+    to: saved ? `/recipes/${job.recipe_id}` : `/imports/${job.id}`,
+    title:
+      (job.recipe_id && recipeTitles.get(job.recipe_id)) || job.draft?.title || 'its base recipe',
+    saved,
+  };
+}
 
 /**
  * An import's draft in the recipe form, beside its original: what the import was unsure of is marked,
@@ -109,6 +129,12 @@ export function ImportReview({
   // The variations read beside this draft (#290): saved with it as its variants, if the cook says so.
   const imports = useListImports();
   const variations = variationsOf(imports.data ?? [], job.id);
+  const hasVariations = variations.length > 0;
+  // A variation's own base (#323): where it is reviewed, or its recipe once saved.
+  const baseId = hasVariations ? null : (job.draft?.variant_of_import ?? null);
+  const isVariation = baseId !== null;
+  const baseJob = useGetImport(baseId ?? '', { query: { enabled: isVariation, retry: false } });
+  const base = isVariation && baseJob.data ? baseOf(baseJob.data, recipeTitles) : null;
   /** After a save as a variant, or of a base with its variations: the base recipe, with its variants. */
   const onVariantSaved = (recipeId: string) => {
     allowLeaving();
@@ -168,6 +194,38 @@ export function ImportReview({
     void queryClient.invalidateQueries();
   };
 
+  // "Saved" stands only until the next edit; a failure stays until the next try.
+  const progressNote = progress.note && (progress.note.failed || !unsaved) && (
+    <p
+      role={progress.note.failed ? 'alert' : 'status'}
+      className={progress.note.failed ? 'inline-error' : 'save-notice'}
+    >
+      {progress.note.text}
+      {!progress.note.failed && hasVariations && (
+        <>
+          {' '}
+          <a href={`#${VARIANT_SAVE_ID}`}>Next: its variations</a>
+        </>
+      )}
+      {!progress.note.failed && base && (
+        <>
+          {' '}
+          {base.saved ? (
+            <a href={`#${VARIANT_SAVE_ID}`}>Next: save it as a variant</a>
+          ) : (
+            <Link to={base.to}>Back to {base.title}</Link>
+          )}
+        </>
+      )}
+    </p>
+  );
+  // With variants to save, "Save recipe" is the lesser button, and what it does is said beside it.
+  const saveRecipeNote = hasVariations
+    ? '“Save recipe” saves this one alone. Its variations stay in review, to save on it later.'
+    : isVariation
+      ? '“Save recipe” makes this a separate recipe, not a variant.'
+      : null;
+
   const image = externalLink(job.draft?.image_url);
   return (
     <>
@@ -175,6 +233,14 @@ export function ImportReview({
         <Link to="/imports">All imports</Link>
       </p>
       <h1>Review the import</h1>
+      {base && (
+        <p>
+          A variation of <Link to={base.to}>{base.title}</Link>
+          {base.saved
+            ? ', already saved. Fix it here and save progress, then save it as a variant.'
+            : '. Fix it here and save progress, then go back there to save them all together.'}
+        </p>
+      )}
       <ModelReading
         job={job}
         dirty={dirty}
@@ -206,7 +272,7 @@ export function ImportReview({
       {job.draft !== null && (
         // As the form: out of reach while a model reads it, or while a photo change is on its way.
         <div inert={busy || photoBusy}>
-          {variations.length > 0 ? (
+          {hasVariations ? (
             <SaveWithVariations
               // A draft saved again may have moved its lines: the cook's pairings start afresh.
               key={job.updated_at}
@@ -262,6 +328,15 @@ export function ImportReview({
               readQuantity={readQuantity}
               onSubmit={onSubmit}
               submitLabel="Save recipe"
+              submitSecondary={saveRecipeNote !== null}
+              actionsNote={
+                saveRecipeNote !== null && (
+                  <>
+                    <p>{saveRecipeNote}</p>
+                    {progressNote}
+                  </>
+                )
+              }
               onDirtyChange={setDirty}
               onDraftChange={setCurrent}
               fieldNotes={unplaced === null ? notes : { ...notes, step_photos: { text: unplaced } }}
@@ -349,15 +424,7 @@ export function ImportReview({
               }
             />
           </div>
-          {/* "Saved" stands only until the next edit; a failure stays until the next try. */}
-          {progress.note && (progress.note.failed || !unsaved) && (
-            <p
-              role={progress.note.failed ? 'alert' : 'status'}
-              className={progress.note.failed ? 'inline-error' : 'save-notice'}
-            >
-              {progress.note.text}
-            </p>
-          )}
+          {saveRecipeNote === null && progressNote}
           {discardError && (
             <p role="alert" className="inline-error">
               {discardError}

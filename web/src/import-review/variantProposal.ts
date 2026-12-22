@@ -292,6 +292,33 @@ export function proposalSummary(proposal: VariantProposalOut): string {
   return sentence(parts.join('; '));
 }
 
+const counted = (count: number, one: string, many: string) =>
+  `${count} ${count === 1 ? one : many}`;
+
+/** What the cook has left to do on a variation whose proposal has problems. */
+export function leftText(problems: readonly ProposalProblemOut[]): string {
+  const unpicked = problems.filter((problem) => problem.reason === 'no_ingredient').length;
+  const others = problems.length - unpicked;
+  const parts = [
+    unpicked > 0 && counted(unpicked, 'ingredient', 'ingredients') + ' to pick or create',
+    others > 0 && counted(others, 'point', 'points') + ' to check in “Its changes”',
+  ].filter(Boolean);
+  return `Still to do: ${parts.join('; ')}.`;
+}
+
+/** A variation that can be saved, at a glance: "ready" only when nothing in it is still a guess. */
+export function readyText(proposal: VariantProposalOut): string {
+  const summary = proposalSummary(proposal);
+  // A line with a problem is not in the proposal: said even once the cook has accepted that.
+  const missing = new Set(
+    proposal.problems.filter((problem) => problem.part === 'line').map((problem) => problem.index),
+  ).size;
+  const leavesOut =
+    missing > 0 ? ` Leaves out ${counted(missing, 'ingredient', 'ingredients')}.` : '';
+  const guesses = [...proposal.lines, ...proposal.steps].some((row) => !row.certain);
+  return `${guesses ? '' : 'Ready. '}${summary}${leavesOut}`;
+}
+
 /** An import read beside this one as its variation. */
 export interface Variation {
   id: string;
@@ -339,7 +366,7 @@ export function batchCheck(items: readonly BatchItem[]): {
       : item.proposal === null
         ? 'Still working out its changes…'
         : item.proposal.problems.length > 0 && !item.acknowledged
-          ? 'Check what it leaves out (below), or untick it.'
+          ? leftText(item.proposal.problems)
           : key === ''
             ? 'Give it a name.'
             : seen.has(key)

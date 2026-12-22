@@ -32,11 +32,14 @@ import {
   problemText,
   type ProposalRow,
   proposalRows,
-  proposalSummary,
+  readyText,
   singleSave,
   type Variation,
   withPair,
 } from './variantProposal';
+
+/** The part of the page that saves the variants, for a link from the end of the form. */
+export const VARIANT_SAVE_ID = 'variant-save';
 
 /**
  * Saving an import as a variant (#290), on its review page: one variation on a base the cook picks,
@@ -323,7 +326,7 @@ export function SaveAsVariant({
     shownName.trim() === '' ||
     (problems && !acknowledged);
   return (
-    <details className="variant-save" open={linked !== null || undefined}>
+    <details id={VARIANT_SAVE_ID} className="variant-save" open={linked !== null || undefined}>
       <summary>Save as a variant</summary>
       <fieldset className="variant-base">
         <legend>Its base recipe</legend>
@@ -533,11 +536,15 @@ export function SaveWithVariations({
     }
   };
   return (
-    <section className="variant-save variations" aria-labelledby={`variations-${job.id}`}>
+    <section
+      id={VARIANT_SAVE_ID}
+      className="variant-save variations"
+      aria-labelledby={`variations-${job.id}`}
+    >
       <h2 id={`variations-${job.id}`}>Its variations</h2>
       <p>
-        The page holds {variations.length === 1 ? 'a variation' : `${variations.length} variations`}{' '}
-        of this recipe. Save this recipe with each one ticked as its variant, in one go:
+        Check this recipe and save progress, then open each variation, fix it and save progress
+        there. Back here, check what each one changes and save them all together.
       </p>
       <ul className="variation-checklist">
         {items.map((item, i) => {
@@ -558,15 +565,18 @@ export function SaveWithVariations({
               </label>
               <p className={note ? 'review-note' : 'muted small'}>
                 {note ??
-                  (proposal
-                    ? proposalSummary(proposal)
-                    : item.ticked
-                      ? ''
-                      : 'Not saved now: it stays in review.')}
+                  (!item.ticked
+                    ? 'Not saved now: it stays in review.'
+                    : proposal
+                      ? readyText(proposal)
+                      : '')}
               </p>
+              <Link to={`/imports/${item.id}`} className="button-link">
+                Open its review <span className="sr-only">({item.title})</span>
+              </Link>
               {notKept && <p className="field-hint">{notKept}</p>}
               {proposal && draft && (
-                <details open={(note !== undefined && proposal.problems.length > 0) || undefined}>
+                <details>
                   <summary>Its changes</summary>
                   <div className="field">
                     <label htmlFor={`name-${item.id}`}>Variant name</label>
@@ -593,9 +603,6 @@ export function SaveWithVariations({
                     acknowledged={s.acknowledged}
                     onAcknowledge={(acknowledged) => update(item.id, { acknowledged })}
                   />
-                  <p className="muted small">
-                    <Link to={`/imports/${item.id}`}>Open its review</Link> to fix its draft.
-                  </p>
                 </details>
               )}
             </li>

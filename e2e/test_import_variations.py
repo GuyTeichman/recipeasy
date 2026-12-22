@@ -1,5 +1,5 @@
-"""Import a page holding a base and two variations → review → "Save base + all variations" → the base recipe shows
-both variants, each resolved to the page's changes (#290).
+"""Import a page holding a base and two variations → review them in the order the page says (#323) → "Save base + all
+variations" → the base recipe shows both variants, each resolved to the page's changes (#290).
 
 The page is `pages/sponge-card.html`; the model is mocked at the `Extractor` (`serve_app.InventedModel`), answering
 with three recipes as a real model is told to: the base whole, each variation as its changes only. Every recipe is
@@ -51,7 +51,7 @@ COCOA = SPONGE | {
 }
 
 
-def test_a_base_and_its_variations_read_from_one_page_are_saved_together(page: Page, start, tmp_path):
+def test_a_base_and_its_variations_are_reviewed_in_order_and_saved_together(page: Page, start, tmp_path):
     reply = tmp_path / 'reply.json'
     reply.write_text(json.dumps({'recipes': [SPONGE, LEMON, COCOA]}), encoding='utf-8')
     server = start(model_reply=reply)
@@ -65,8 +65,26 @@ def test_a_base_and_its_variations_read_from_one_page_are_saved_together(page: P
     page.get_by_role('button', name='Read again with the local model').click()
     expect(page.get_by_label('Title', exact=True)).to_have_value('Invented sponge', timeout=20_000)
 
-    # The base's page lists the two variations read beside it, both ticked, each proposed against this draft.
+    # The base first: an edit, kept with "Save progress", which points to the variations.
+    base_url = page.url
     variations = page.get_by_role('region', name='Its variations')
+    expect(variations).to_contain_text('Check this recipe and save progress, then open each variation')
+    sugar = page.get_by_role('listitem', name='Ingredient 3').get_by_role('textbox', name='Amount')
+    sugar.fill('160 g')
+    page.get_by_role('button', name='Save progress').click()
+    page.get_by_role('link', name='Next: its variations').click()
+    expect(variations.get_by_role('heading', name='Its variations')).to_be_in_viewport()
+
+    # Then a variation, from its link in sight: its cocoa is wrong, fixed and kept, and back to the base.
+    variations.get_by_role('link', name='Open its review (Invented cocoa sponge)').click()
+    expect(page.get_by_label('Title', exact=True)).to_have_value('Invented cocoa sponge')
+    page.get_by_role('listitem', name='Ingredient 2').get_by_role('textbox', name='Amount').fill('40 g')
+    page.get_by_role('button', name='Save progress').click()
+    page.get_by_role('link', name='Back to Invented sponge').click()
+    page.wait_for_url(base_url)
+    expect(page.get_by_label('Title', exact=True)).to_have_value('Invented sponge')
+
+    # The base's page lists the two variations read beside it, both ticked, each proposed against this draft.
     lemon = variations.get_by_role('checkbox', name='Invented lemon sponge')
     cocoa = variations.get_by_role('checkbox', name='Invented cocoa sponge')
     expect(lemon).to_be_checked()
@@ -77,18 +95,21 @@ def test_a_base_and_its_variations_read_from_one_page_are_saved_together(page: P
         has=page.get_by_role('checkbox', name='Invented lemon sponge')
     )
     # Each states its changes in words: for the cook to check against the proposal, before anything can be saved.
+    expect(lemon_item).to_contain_text('Still to do: 1 point to check in “Its changes”.')
     expect(lemon_item).to_contain_text('Add the zest of 1 lemon.')
     save = variations.get_by_role('button', name='Save base + all variations')
     expect(save).to_be_disabled()
     checked = 'I have checked these: save the variant as proposed'
+    lemon_item.get_by_text('Its changes', exact=True).click()
     lemon_item.get_by_label(checked).check()
     expect(lemon_item).to_contain_text('Changes 1 ingredient and 1 step; 2 guesses to check.')
     cocoa_item = variations.locator('.variation-checklist > li').filter(
         has=page.get_by_role('checkbox', name='Invented cocoa sponge')
     )
+    cocoa_item.get_by_text('Its changes', exact=True).click()
     expect(cocoa_item.locator('.proposal-row').first).to_contain_text('Amount changed (×1.25)')
     cocoa_item.get_by_label(checked).check()
-    expect(cocoa_item).to_contain_text('Changes 2 ingredients.')
+    expect(cocoa_item).to_contain_text('Ready. Changes 2 ingredients.')
 
     save.click()
 
@@ -102,8 +123,10 @@ def test_a_base_and_its_variations_read_from_one_page_are_saved_together(page: P
     lines = page.locator('section.ingredients li.line')
     expect(lines).to_have_count(3)
     expect(lines.nth(0)).to_contain_text('200 g')
+    expect(lines.nth(2)).to_contain_text('160 g')
 
-    # The cocoa sponge: 250 g flour (200 × 1.25), the cocoa after it, the base's butter and sugar kept.
+    # The cocoa sponge: 250 g flour (200 × 1.25), the 40 g of cocoa set in its review, the base's butter and
+    # sugar kept, the sugar as edited.
     switcher.get_by_role('link', name='Invented cocoa sponge').click()
     page.wait_for_url(re.compile(rf'/recipes/{ID}/variants/{ID}(\?.*)?$'))
     expect(page.get_by_role('heading', level=1)).to_have_text('Invented cocoa sponge')
@@ -111,9 +134,10 @@ def test_a_base_and_its_variations_read_from_one_page_are_saved_together(page: P
     expect(lines).to_have_count(4)
     expect(lines.nth(0)).to_contain_text('250 g')
     expect(lines.nth(0)).to_contain_text('flour', ignore_case=True)
-    expect(lines.nth(1)).to_contain_text('30 g')
+    expect(lines.nth(1)).to_contain_text('40 g')
     expect(lines.nth(1)).to_contain_text('cocoa', ignore_case=True)
     expect(lines.nth(2)).to_contain_text('butter', ignore_case=True)
+    expect(lines.nth(3)).to_contain_text('160 g')
     expect(lines.nth(3)).to_contain_text('sugar', ignore_case=True)
 
     # The lemon sponge: the base's lines with the lemon last, and the zest step after the base's two.

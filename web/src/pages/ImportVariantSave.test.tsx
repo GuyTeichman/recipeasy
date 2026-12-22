@@ -524,10 +524,10 @@ describe('a base’s review page, with its variations', () => {
     const cocoaItem = screen
       .getByRole('checkbox', { name: 'Invented cocoa sponge' })
       .closest('li')!;
-    expect(await within(cocoaItem).findByText('Changes 2 ingredients.')).toBeInTheDocument();
+    expect(await within(cocoaItem).findByText('Ready. Changes 2 ingredients.')).toBeInTheDocument();
     const lemonItem = lemon.closest('li')!;
     expect(
-      await within(lemonItem).findByText('Check what it leaves out (below), or untick it.'),
+      await within(lemonItem).findByText('Still to do: 1 point to check in “Its changes”.'),
     ).toBeInTheDocument();
     const save = within(checklist()).getByRole('button', { name: 'Save base + all variations' });
     expect(save).toBeDisabled();
@@ -580,7 +580,7 @@ describe('a base’s review page, with its variations', () => {
     const cocoaItem = screen
       .getByRole('checkbox', { name: 'Invented cocoa sponge' })
       .closest('li')!;
-    await within(cocoaItem).findByText('Changes 2 ingredients.');
+    await within(cocoaItem).findByText('Ready. Changes 2 ingredients.');
 
     fireEvent.click(lemon);
     const save = within(checklist()).getByRole('button', { name: 'Save base + 1 variation' });
@@ -601,7 +601,7 @@ describe('a base’s review page, with its variations', () => {
     const cocoaItem = (
       await screen.findByRole('checkbox', { name: 'Invented cocoa sponge' })
     ).closest('li')!;
-    await within(cocoaItem).findByText('Changes 2 ingredients.');
+    await within(cocoaItem).findByText('Ready. Changes 2 ingredients.');
 
     fireEvent.click(within(cocoaItem).getByText('Its changes'));
     fireEvent.change(within(cocoaItem).getByLabelText('Variant name'), {
@@ -609,5 +609,137 @@ describe('a base’s review page, with its variations', () => {
     });
 
     expect(within(cocoaItem).getByText('Another variation has this name.')).toBeInTheDocument();
+  });
+});
+
+describe('the order to review a base and its variations in (#323)', () => {
+  const saveRecipe = () => screen.getByRole('button', { name: 'Save recipe' });
+  const actions = () => saveRecipe().closest('.form-actions') as HTMLElement;
+  const saveProgress = (id: string): Routes => ({
+    [`PUT /api/imports/${id}/draft`]: (body) => [
+      200,
+      { ...job(id, body as Draft), updated_at: '2026-12-01T11:00:00Z' },
+    ],
+  });
+
+  it('says it on the base’s page, with each variation’s state and its link in sight', async () => {
+    const unpicked = (index: number) => ({
+      part: 'line' as const,
+      index,
+      reason: 'no_ingredient',
+      message: 'names no ingredient yet: pick or create one',
+      field: null,
+    });
+    const lemon = lemonProposal();
+    fakeApi(
+      routes({
+        ...saveProgress('j-base'),
+        'POST /api/imports/j-lemon/variant-proposal': () => [
+          200,
+          { ...lemon, problems: [unpicked(0), unpicked(1), ...lemon.problems] },
+        ],
+      }),
+    );
+    const { router } = renderApp('/imports/j-base');
+    const section = await screen.findByRole('region', { name: 'Its variations' });
+    expect(section).toHaveTextContent(
+      'Check this recipe and save progress, then open each variation, fix it and save progress there. Back here, check what each one changes and save them all together.',
+    );
+    expect(
+      await within(section).findByText(
+        'Still to do: 2 ingredients to pick or create; 1 point to check in “Its changes”.',
+      ),
+    ).toBeInTheDocument();
+    expect(await within(section).findByText('Ready. Changes 2 ingredients.')).toBeInTheDocument();
+
+    // One main button: saving them together. "Save recipe" is the lesser one, and says what it does.
+    expect(saveRecipe()).not.toHaveClass('primary');
+    expect(actions()).toHaveTextContent(
+      '“Save recipe” saves this one alone. Its variations stay in review, to save on it later.',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Save progress' }));
+    expect(await within(actions()).findByRole('status')).toHaveTextContent(
+      'Progress saved. The import stays in review. Next: its variations',
+    );
+
+    // The section is made afresh from the draft just saved.
+    const fresh = within(screen.getByRole('region', { name: 'Its variations' }));
+    const links = fresh.getAllByRole('link', { name: /^Open its review/ });
+    expect(links.map((link) => link.closest('details'))).toEqual([null, null]);
+    fireEvent.click(fresh.getByRole('link', { name: 'Open its review (Invented lemon sponge)' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/imports/j-lemon'));
+  });
+
+  it('says a variation left unticked stays in review', async () => {
+    fakeApi(routes());
+    renderApp('/imports/j-base');
+    const cocoa = await screen.findByRole('checkbox', { name: 'Invented cocoa sponge' });
+    const item = cocoa.closest('li')!;
+    await within(item).findByText('Ready. Changes 2 ingredients.');
+    fireEvent.click(cocoa);
+    expect(within(item).getByText('Not saved now: it stays in review.')).toBeInTheDocument();
+  });
+
+  it('leads from a variation back to its base, before and after its progress is saved', async () => {
+    fakeApi(routes(saveProgress('j-lemon')));
+    const { router } = renderApp('/imports/j-lemon');
+    const link = await screen.findByRole('link', { name: 'Invented sponge' });
+    expect(link).toHaveAttribute('href', '/imports/j-base');
+    expect(link.closest('p')).toHaveTextContent(
+      'A variation of Invented sponge. Fix it here and save progress, then go back there to save them all together.',
+    );
+    expect(saveRecipe()).not.toHaveClass('primary');
+    expect(actions()).toHaveTextContent(
+      '“Save recipe” makes this a separate recipe, not a variant.',
+    );
+    expect(screen.queryByRole('link', { name: 'Back to Invented sponge' })).toBeNull();
+
+    // Leaving with an unsaved edit still asks.
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    const title = screen.getByLabelText('Title');
+    fireEvent.change(title, { target: { value: 'Invented lemony sponge' } });
+    fireEvent.click(link);
+    await waitFor(() => expect(confirm).toHaveBeenCalledOnce());
+    expect(router.state.location.pathname).toBe('/imports/j-lemon');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save progress' }));
+    fireEvent.click(await screen.findByRole('link', { name: 'Back to Invented sponge' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/imports/j-base'));
+    expect(confirm).toHaveBeenCalledOnce();
+  });
+
+  it('leads to the base’s recipe once that is saved, and then to saving the variant', async () => {
+    fakeApi(
+      routes({
+        ...saveProgress('j-lemon'),
+        'GET /api/imports/j-base': () => [
+          200,
+          { ...BASE_JOB, status: 'saved', recipe_id: SPONGE_RECIPE.id },
+        ],
+      }),
+    );
+    renderApp('/imports/j-lemon');
+    // By the recipe's title as it is now, not the draft's.
+    const link = await screen.findByRole('link', { name: 'Invented old sponge' });
+    expect(link).toHaveAttribute('href', '/recipes/r-old');
+    expect(link.closest('p')).toHaveTextContent(
+      'A variation of Invented old sponge, already saved. Fix it here and save progress, then save it as a variant.',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Save progress' }));
+    expect(await screen.findByRole('link', { name: 'Next: save it as a variant' })).toHaveAttribute(
+      'href',
+      '#variant-save',
+    );
+  });
+
+  it('changes nothing for an import without variations', async () => {
+    fakeApi(routes({ ...saveProgress('j-base'), 'GET /api/imports': () => [200, []] }));
+    renderApp('/imports/j-base');
+    await screen.findByRole('heading', { name: 'Review the import' });
+    expect(saveRecipe()).toHaveClass('primary');
+    expect(actions()).toHaveTextContent(/^Save recipeSave progressDiscard import$/);
+    fireEvent.click(screen.getByRole('button', { name: 'Save progress' }));
+    const note = await screen.findByText('Progress saved. The import stays in review.');
+    expect(actions()).not.toContainElement(note);
   });
 });
