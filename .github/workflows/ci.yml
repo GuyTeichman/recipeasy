@@ -35,7 +35,8 @@ jobs:
         run: uvx pre-commit run --all-files --show-diff-on-failure
         env:
           SKIP: gitleaks,forbid-private-data
-      - run: uv run pytest -q
+      # One worker per core: nearly all of this job is the tests, each on its own database in its own temp dir.
+      - run: uv run pytest -q -n auto
 
   secrets:
     name: secrets
