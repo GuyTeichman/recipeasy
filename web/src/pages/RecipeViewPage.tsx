@@ -370,6 +370,8 @@ export function RecipeViewPage() {
       {changes && (
         <p className="muted variant-legend">
           Marked lines and steps differ from {recipe.title}: changed, added or removed.
+          {(removed(changes.lines).size > 0 || removed(changes.steps).size > 0) &&
+            ' To bring back a removed one, edit the variant and restore it.'}
         </p>
       )}
       {asChart ? (

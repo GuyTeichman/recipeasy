@@ -19,6 +19,9 @@ All notable changes to this project are documented here. The format follows
 ### Changed
 - A step can be inserted where it goes, not only added at the end (#278). Every form with a method (the recipe form, the import review, a draft kept on the device, the variant form) has an "Insert step" place above each step, and "Add step" still adds one at the end; either puts the cursor in the new step's text. In a variant, an inserted step is placed after the step before it, or first, so a step can now go before the base's first step without moving it up step by step. A step's inputs and photos stay with it when one is inserted before it.
 
+### Fixed
+- Editing a variant after editing its base works again (#281). The variant editor could open on the variant as it was before the base edit: saving was then refused because "a variant cannot change the notes", though the notes were never touched, and an ingredient or step added to the base was saved as removed from the variant. The editor now waits for the variant as it is and never removes a base line or step it did not show. A variant already saved with such a removal lists it under "Removed from the base" in its editor, with a Restore button; the variant's page says so too.
+
 ## [0.3.2] - 2026-12-21
 
 ### Fixed

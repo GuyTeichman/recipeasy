@@ -213,3 +213,106 @@ def test_removing_a_line_the_patch_uses_marks_the_variant_for_review_and_claims_
     # The list of variants says so too.
     [summary] = get(client, f'/api/recipes/{cake["base"]["id"]}/variants')
     assert summary['status'] == 'needs_review'
+
+
+def add_to_base(client, cake, *, notes, line, step):
+    """One base save as the form sends it: new notes, a line and a step appended (no ids: the server mints them)."""
+    body = replace_body(cake['base'], notes=notes)
+    body['lines'].append(
+        {
+            'group_label': None,
+            'quantity_text': line['text'],
+            'unit': line['unit'],
+            'item_size': None,
+            'ingredient_id': line['ingredient_id'],
+            'sub_recipe_id': None,
+            'sub_recipe_variant_id': None,
+            'optional': False,
+            'prep_note': None,
+        }
+    )
+    body['steps'].append(
+        {
+            'text': step,
+            'duration_s': None,
+            'temperature': None,
+            'temperature_unit': None,
+            'input_lines': [len(body['lines']) - 1],
+            'input_steps': [1],
+            'portions': [],
+        }
+    )
+    return edit_base(client, cake, body)
+
+
+def test_after_a_base_edit_of_notes_a_line_and_a_step_the_variant_inherits_them_and_saves_unchanged(client, cake):
+    """#281: a later base edit must leave nothing for the variant to undo; its stored patch saves back as it is."""
+    salt = flagged(client, 'Test flaky salt')
+    base = add_to_base(
+        client,
+        cake,
+        notes='Invented note: rest the batter.',
+        line={'text': '2 g', 'unit': 'g', 'ingredient_id': salt['id']},
+        step='Sprinkle with the salt.',
+    )
+    salt_line = base['lines'][-1]['id']
+    salt_step = base['steps'][-1]['id']
+
+    # The variant holds no operation for what the base added, so it inherits all three as the base has them.
+    stored = get(client, variant_path(cake))
+    assert [op['op'] for op in stored['operations']] == ['replace_line', 'rescale_line', 'add_line']
+    resolved = get(client, f'{variant_path(cake)}/resolved')
+    assert resolved['notes'] == 'Invented note: rest the batter.'
+    assert resolved['lines'][-1]['id'] == salt_line
+    assert resolved['lines'][-1]['quantity'] == 2
+    assert [step['id'] for step in resolved['steps']][-1] == salt_step
+    view = get(client, f'{variant_path(cake)}/view', units='as_entered')
+    assert texts(view)[-1] == ('Test flaky salt', '2 g')
+    assert view['steps'][-1]['text'] == 'Sprinkle with the salt.'
+    assert view['notes'] == 'Invented note: rest the batter.'
+    assert view['variant']['status'] == 'ok'
+
+    # Saved back unchanged (what the editor sends when the cook changes nothing): accepted, nothing new stored.
+    saved = put(client, variant_path(cake), {'name': 'Vegan cocoa', 'operations': stored['operations']})
+    assert saved['operations'] == stored['operations']
+    assert saved['status'] == 'ok'
+    after = get(client, f'{variant_path(cake)}/view', units='as_entered')
+    # Flour 200 g, cocoa 30 g, oil 180 g, sugar 75 g, salt 2 g: the swap is still there and the salt inherited.
+    assert texts(after) == [
+        ('Test spelt flour', '200 g'),
+        ('Test cocoa powder', '30 g'),
+        ('Test sunflower oil', '180 g'),
+        ('Test caster sugar', '75 g'),
+        ('Test flaky salt', '2 g'),
+    ]
+
+
+def test_a_variant_saved_with_a_removal_of_a_later_base_line_gets_it_back_once_the_removal_goes(client, cake):
+    """#281: a variant saved by the stale editor holds a real remove_line / remove_step; dropping them restores both."""
+    salt = flagged(client, 'Test flaky salt')
+    base = add_to_base(
+        client,
+        cake,
+        notes=None,
+        line={'text': '2 g', 'unit': 'g', 'ingredient_id': salt['id']},
+        step='Sprinkle with the salt.',
+    )
+    salt_line = base['lines'][-1]['id']
+    salt_step = base['steps'][-1]['id']
+    stored = get(client, variant_path(cake))['operations']
+
+    # What the stale editor saved: the patch plus a removal of the line and step it never showed.
+    wrong = [*stored, {'op': 'remove_line', 'line_id': salt_line}, {'op': 'remove_step', 'step_id': salt_step}]
+    put(client, variant_path(cake), {'name': 'Vegan cocoa', 'operations': wrong})
+    view = get(client, f'{variant_path(cake)}/view', units='as_entered')
+    assert 'Test flaky salt' not in [name for name, _ in texts(view)]
+    assert 'Sprinkle with the salt.' not in [step['text'] for step in view['steps']]
+
+    # Restored: the editor saves the patch without those two removals.
+    restored = put(client, variant_path(cake), {'name': 'Vegan cocoa', 'operations': stored})
+    assert restored['operations'] == stored
+    view = get(client, f'{variant_path(cake)}/view', units='as_entered')
+    assert texts(view)[-1] == ('Test flaky salt', '2 g')
+    assert view['steps'][-1]['text'] == 'Sprinkle with the salt.'
+    assert view['steps'][-1]['input_line_ids'] == [salt_line]
+    assert view['variant']['status'] == 'ok'
