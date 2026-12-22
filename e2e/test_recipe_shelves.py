@@ -1,9 +1,10 @@
 """Tag recipes → see them on the Recipes page's shelves → hide shelves → 🎲 never picks from them (#285).
 
 A fresh install has the starter taxonomy, where Ganache sits under Frostings, Fillings and Glazes & syrups, Curds
-under Fillings, and Sponge cakes under Cakes. Recipes are saved over the API with those tags; the shelves, the arranging
-and the lucky draw are driven in the browser. Hiding is saved on the server, so it holds after a reload, and a recipe
-reached only through hidden shelves is never drawn, while one on a visible shelf too still is.
+under Fillings, and Sponge cakes under Cakes. Recipes are saved over the API with those tags, but for the ganache,
+tagged in the form from a suggestion (#316); the shelves, the arranging and the lucky draw are driven in the browser.
+Hiding is saved on the server, so it holds after a reload, and a recipe reached only through hidden shelves is never
+drawn, while one on a visible shelf too still is.
 """
 
 import time
@@ -16,11 +17,42 @@ CURD = 'Invented lemon curd'
 CARAMEL = 'Invented caramel sauce'
 
 
-def make(server, title, tag):
-    body = {'title': title, 'steps': [{'text': 'Mix.'}], 'tags': [{'name': tag, 'kind': 'type'}]}
+def make(server, title, *tags):
+    body = {'title': title, 'steps': [{'text': 'Mix.'}], 'tags': [{'name': tag, 'kind': 'type'} for tag in tags]}
     response = server.api.post('/api/recipes', json=body)
     assert response.status_code == 201, response.text
     return response.json()['id']
+
+
+def tag_in_the_form(page: Page, server, recipe_id):
+    """Tag a recipe Ganache by typing part of the name and pressing Enter, or a phone's Go."""
+    stored = server.api.get('/api/tags').json()
+    page.goto(f'{server.url}/recipes/{recipe_id}/edit')
+    page.get_by_role('button', name='Add tag').click()
+    box = page.get_by_role('textbox', name='Tag 1')
+    box.click()
+    suggestions = page.get_by_role('list', name='Existing tags for tag 1').get_by_role('button')
+    expect(suggestions).to_have_count(len(stored))
+    # A plural of its own would be a new tag, and says so with the real one still in sight.
+    box.fill('ganaches')
+    expect(page.get_by_text('New tag')).to_be_visible()
+    expect(suggestions).to_have_text(['Ganache under Fillings, Frostings, Glazes & syrups'])
+    # Enter never saves the form while tags are suggested: with several to choose from, it does nothing.
+    box.fill('butter')
+    expect(suggestions).not_to_have_count(1)
+    box.press('Enter')
+    expect(box).to_have_value('butter')
+    box.fill('gan')
+    box.press('Enter')
+    expect(box).to_have_value('Ganache')
+    expect(suggestions).to_have_count(0)
+    # Still in the form, nothing saved.
+    expect(page.get_by_role('button', name='Save changes')).to_be_enabled()
+    assert server.api.get(f'/api/recipes/{recipe_id}').json()['tags'] == []
+    page.get_by_role('button', name='Save changes').click()
+    page.wait_for_url(f'{server.url}/recipes/{recipe_id}')
+    # The stored tag itself, not a new one beside it.
+    assert server.api.get('/api/tags').json() == stored
 
 
 def shelves(page: Page) -> list[tuple[str, list[str]]]:
@@ -36,7 +68,8 @@ def test_recipes_land_on_their_shelves_and_the_dice_skip_hidden_ones(page: Page,
     # Saved one after another, so each is newer than the last: a shelf shows the newest first.
     sponge = make(server, SPONGE, 'Sponge cakes')
     make(server, CURD, 'Curds')
-    ganache = make(server, GANACHE, 'Ganache')
+    ganache = make(server, GANACHE)
+    tag_in_the_form(page, server, ganache)
     make(server, CARAMEL, 'Sauces')
 
     page.goto(f'{server.url}/')

@@ -26,6 +26,7 @@ import { RECIPE_FIELDS, RECIPE_PATHS } from '../recipe-form/fields';
 import { photoErrorText } from '../recipe-form/photoChanges';
 import { RecipeForm } from '../recipe-form/RecipeForm';
 import { useCatalogue } from '../recipe-form/useCatalogue';
+import { useKnownTags } from '../recipe-form/useKnownTags';
 import { useUnsavedChangesWarning } from '../recipe-form/useUnsavedChangesWarning';
 import { describeStale, retarget, retargetKind } from '../variant/changes';
 import {
@@ -227,6 +228,7 @@ function VariantEditor({
   const queryClient = useQueryClient();
   const units = useListUnits({ query: { staleTime: Infinity } });
   const catalogue = useCatalogue(base.id);
+  const storedTags = useKnownTags();
   const names = useNames();
   const [name, setName] = useState(variant?.name ?? '');
   const [nameError, setNameError] = useState<string | null>(null);
@@ -473,6 +475,7 @@ function VariantEditor({
         initial={initial}
         units={units.data ?? NO_UNITS}
         catalogue={catalogue}
+        knownTags={storedTags}
         readQuantity={readQuantity}
         onSubmit={onSubmit}
         submitLabel={variant ? 'Save variant' : 'Create variant'}

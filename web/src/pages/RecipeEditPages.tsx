@@ -31,6 +31,7 @@ import { readQuantity } from '../recipe-form/readQuantity';
 import { takenNames } from '../recipe-form/names';
 import { RecipeForm } from '../recipe-form/RecipeForm';
 import { useCatalogue } from '../recipe-form/useCatalogue';
+import { useKnownTags } from '../recipe-form/useKnownTags';
 import { useItemNames } from '../recipe-form/useItemNames';
 import { useUnsavedChangesWarning } from '../recipe-form/useUnsavedChangesWarning';
 import type { SavedState } from './RecipeViewPage';
@@ -427,6 +428,7 @@ function RecipeEditor({
   const queryClient = useQueryClient();
   const units = useListUnits({ query: { staleTime: Infinity } });
   const catalogue = useCatalogue(excludeRecipeId);
+  const knownTags = useKnownTags();
   // Other recipes' titles and other names, so a name one of them has is refused as it is typed (#268).
   const recipes = useListRecipes();
   const taken = useMemo(
@@ -508,6 +510,7 @@ function RecipeEditor({
         initial={initial}
         units={units.data ?? NO_UNITS}
         catalogue={catalogue}
+        knownTags={knownTags}
         readQuantity={readQuantity}
         onSubmit={onSubmit}
         submitLabel={submitLabel}

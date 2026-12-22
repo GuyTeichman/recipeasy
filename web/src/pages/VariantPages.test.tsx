@@ -1058,7 +1058,7 @@ describe('new variant page', () => {
     await waitFor(() =>
       expect(calls.some((c) => c.path === '/api/recipes/r1/variants')).toBe(true),
     );
-    expect(calls.find((c) => c.path === '/api/tags')?.body).toEqual({
+    expect(calls.find((c) => c.method === 'POST' && c.path === '/api/tags')?.body).toEqual({
       name: 'Vegan',
       kind: 'other',
     });
@@ -1066,6 +1066,58 @@ describe('new variant page', () => {
       name: 'vegan',
       operations: [{ op: 'add_tag', tag_id: 't-vegan' }],
     });
+  });
+
+  it('suggests an existing tag, and adds it with its own kind (#316)', async () => {
+    const calls = api({
+      'GET /api/tags': () => [200, [{ id: 't-vegan', name: 'Vegan', kind: 'other', parents: [] }]],
+      'POST /api/tags': () => [200, tagOut({ id: 't-vegan', name: 'Vegan', kind: 'other' })],
+      'POST /api/recipes/r1/variants': () => [201, { ...vegan(), id: 'v-new' }],
+    });
+    renderApp('/recipes/r1/variants/new');
+
+    fireEvent.change(await screen.findByLabelText('Variant name'), { target: { value: 'vegan' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add tag' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Tag 2' }), { target: { value: 'veg' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Vegan Other' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create variant' }));
+
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === 'POST' && c.path.endsWith('/variants'))?.body).toEqual({
+        name: 'vegan',
+        operations: [{ op: 'add_tag', tag_id: 't-vegan' }],
+      }),
+    );
+    expect(calls.find((c) => c.method === 'POST' && c.path === '/api/tags')?.body).toEqual({
+      name: 'Vegan',
+      kind: 'other',
+    });
+  });
+
+  it('no longer calls a tag new once a save that then failed has stored it (#316)', async () => {
+    const tags: { id: string; name: string; kind: string; parents: string[] }[] = [];
+    api({
+      'GET /api/tags': () => [200, [...tags]],
+      'POST /api/tags': () => {
+        tags.push({ id: 't-crisp', name: 'Crisp', kind: 'type', parents: [] });
+        return [200, tagOut({ id: 't-crisp', name: 'Crisp', kind: 'type' })];
+      },
+      'POST /api/recipes/r1/variants': () => [409, { detail: "name 'vegan' is taken" }],
+    });
+    renderApp('/recipes/r1/variants/new');
+
+    fireEvent.change(await screen.findByLabelText('Variant name'), { target: { value: 'vegan' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add tag' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Tag 2' }), {
+      target: { value: 'Crisp' },
+    });
+    const tagRow = screen.getByRole('textbox', { name: 'Tag 2' }).closest('li')!;
+    expect(await within(tagRow).findByText(/New tag/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Create variant' }));
+
+    expect(await screen.findByText(/Could not save: name 'vegan' is taken/)).toBeInTheDocument();
+    expect(await within(tagRow).findByText('Type', { selector: '.tag-kind' })).toBeInTheDocument();
+    expect(within(tagRow).queryByText(/New tag/)).toBeNull();
   });
 });
 
@@ -1217,7 +1269,7 @@ describe('edit variant page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save variant' }));
 
     expect(await screen.findByText(/you also edited that line/)).toBeInTheDocument();
-    expect(calls.some((c) => c.method === 'PUT' || c.path === '/api/tags')).toBe(false);
+    expect(calls.filter((c) => c.method !== 'GET')).toEqual([]);
   });
 
   it('says why a variant from a newer Recipeasy cannot be edited', async () => {

@@ -11,6 +11,7 @@ import {
 } from '../recipe-form/draft';
 import { RecipeForm } from '../recipe-form/RecipeForm';
 import { useCatalogue } from '../recipe-form/useCatalogue';
+import { useKnownTags } from '../recipe-form/useKnownTags';
 import { editorOpened } from '../offline/update';
 import { SubRecipeVariantSelect } from '../variant/SubRecipeVariantSelect';
 import { DraftRecipePhoto, DraftStepPhotos } from './DraftPhotos';
@@ -110,6 +111,7 @@ function DraftEditor({ draft }: { draft: LocalDraft }) {
   const navigate = useNavigate();
   const units = useListUnits({ query: { staleTime: Infinity } });
   const catalogue = useCatalogue(draft.recipeId ?? undefined);
+  const knownTags = useKnownTags();
   const initialErrors = useMemo(() => refusedErrors(draft), [draft]);
   const photos = useDraftPhotos(draft.id) ?? NO_PHOTOS;
   const [savedAt, setSavedAt] = useState<string | null>(null);
@@ -176,7 +178,8 @@ function DraftEditor({ draft }: { draft: LocalDraft }) {
     pending.current = setTimeout(() => void write(), DRAFT_SAVE_DELAY_MS);
   };
 
-  const done = async () => {
+  const done = async (_body: unknown, form: RecipeDraft) => {
+    latest.current = form;
     await write();
     // A new recipe left blank, with no photo either, is not kept: there is nothing to upload.
     if (draft.kind === 'new' && isBlank(latest.current) && photos.length === 0) {
@@ -218,6 +221,7 @@ function DraftEditor({ draft }: { draft: LocalDraft }) {
         initial={draft.form}
         units={units.data ?? NO_UNITS}
         catalogue={catalogue}
+        knownTags={knownTags}
         onSubmit={done}
         submitLabel="Done"
         unchecked

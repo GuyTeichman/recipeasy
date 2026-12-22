@@ -15,6 +15,7 @@ import {
   putDraft,
   putDraftPhoto,
 } from './store';
+import { DRAFT_SAVE_DELAY_MS } from './DraftEditPage';
 import { lineOut, recipeOut, recipeSummary, variantListEntry } from '../test/builders';
 
 /** An invented recipe as the server stores it. */
@@ -99,6 +100,59 @@ describe('offline, the recipe editors keep a draft on the device', () => {
     await stored({ form: { ...emptyDraft(), title: 'Rye crackers' } });
     renderApp(`/drafts/${ID}`);
     expect(await screen.findByLabelText('Title')).toHaveValue('Rye crackers');
+  });
+
+  it('suggests tags from the offline copy, but never calls one new (#316)', async () => {
+    api({
+      'GET /api/tags': () => [200, [{ id: 't-fr', name: 'French', kind: 'cuisine', parents: [] }]],
+    });
+    reportReachable(false);
+    await stored({ form: { ...emptyDraft(), title: 'Rye crackers' } });
+    renderApp(`/drafts/${ID}`);
+    fireEvent.click(await screen.findByRole('button', { name: 'Add tag' }));
+    const tag = screen.getByRole('textbox', { name: 'Tag 1' });
+    fireEvent.change(tag, { target: { value: 'Swedish' } });
+    expect(screen.queryByText(/New tag/)).toBeNull();
+    fireEvent.change(tag, { target: { value: 'fre' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'French Cuisine' }));
+
+    // The kept draft has the tag's own kind, so its upload is not refused for it.
+    await waitFor(async () =>
+      expect((await getDraft(ID))?.form.tags).toMatchObject([{ name: 'French', kind: 'cuisine' }]),
+    );
+  });
+
+  it('opening a refused draft keeps its error; "Done" keeps the tag with the kind shown (#316)', async () => {
+    api({
+      'GET /api/tags': () => [200, [{ id: 't-fr', name: 'French', kind: 'cuisine', parents: [] }]],
+    });
+    const msg = "tag 'French' already exists with kind 'cuisine'";
+    await stored({
+      form: {
+        ...emptyDraft(),
+        title: 'Rye crackers',
+        tags: [{ key: 'new-t', name: 'French', kind: 'type' }],
+      },
+      state: 'refused',
+      problem: {
+        status: 422,
+        detail: { detail: [{ loc: ['body', 'tags', 0, 'kind'], msg, type: 'value_error' }] },
+      },
+    });
+    const before = await getDraft(ID);
+    renderApp(`/drafts/${ID}`);
+    expect(await screen.findByText('Cuisine', { selector: '.tag-kind' })).toBeInTheDocument();
+    expect(screen.getByText(/already exists with kind/)).toBeInTheDocument();
+    await act(() => new Promise((resolve) => setTimeout(resolve, DRAFT_SAVE_DELAY_MS + 100)));
+    expect(await getDraft(ID)).toEqual(before);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    // Once the page is left, with its last write done.
+    expect(await screen.findByRole('link', { name: 'Open Rye crackers' })).toBeInTheDocument();
+    await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+    const kept = await getDraft(ID);
+    expect(kept?.state).toBe('unsent');
+    expect(kept?.form.tags).toMatchObject([{ name: 'French', kind: 'cuisine' }]);
   });
 
   it('"Edit" starts from the copy on the device, expecting its revision, once per recipe', async () => {

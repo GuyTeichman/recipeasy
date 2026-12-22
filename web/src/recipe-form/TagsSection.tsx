@@ -1,73 +1,38 @@
-import type { ReactNode } from 'react';
-import { TagInKind } from '../api/generated/recipeasy.schemas';
+import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react';
+import { TagInKind, type TagNodeOut } from '../api/generated/recipeasy.schemas';
 import { emptyTag, type TagDraft } from './draft';
 import type { FormTools } from './formTools';
+import { nameKey } from './names';
+import { completion, findTag, matchTags, TAG_KIND_LABELS, tagChoices } from './tagChoices';
+import type { KnownTags } from './useKnownTags';
 
-const TAG_KIND_LABELS: Record<TagInKind, string> = {
-  type: 'Type',
-  cuisine: 'Cuisine',
-  occasion: 'Occasion',
-  other: 'Other',
+const NO_KNOWN_TAGS: KnownTags = {
+  tags: [],
+  complete: false,
+  failed: false,
+  refresh: () => {},
 };
 
 /** The recipe's manual tags, and adding one. */
-export function TagsSection({ form, note }: { form: FormTools; note: ReactNode }) {
-  const { draft, update, removeItem, field, errorFor, itemErrors } = form;
-  const updateTag = (key: string, patch: Partial<TagDraft>) =>
-    update(
-      { ...draft, tags: draft.tags.map((tag) => (tag.key === key ? { ...tag, ...patch } : tag)) },
-      `tags.${key}`,
-    );
-
+export function TagsSection({
+  form,
+  note,
+  knownTags = NO_KNOWN_TAGS,
+}: {
+  form: FormTools;
+  note: ReactNode;
+  knownTags?: KnownTags;
+}) {
+  const { draft, update } = form;
   return (
     <section className="form-section" aria-labelledby="tags-heading">
       <h2 id="tags-heading">Tags</h2>
       {note}
+      {knownTags.failed && <p className="error">Could not load the tags.</p>}
       <ul className="tag-edit-list">
-        {draft.tags.map((tag, index) => {
-          const path = `tags.${tag.key}`;
-          return (
-            <li key={tag.key}>
-              <span className="inline-inputs">
-                <input
-                  type="text"
-                  aria-label={`Tag ${index + 1}`}
-                  {...field(`${path}.name`)}
-                  value={tag.name}
-                  onChange={(event) => updateTag(tag.key, { name: event.target.value })}
-                />
-                <select
-                  aria-label={`Kind of tag ${index + 1}`}
-                  value={tag.kind}
-                  onChange={(event) =>
-                    updateTag(tag.key, { kind: event.target.value as TagInKind })
-                  }
-                >
-                  {Object.values(TagInKind).map((kind) => (
-                    <option key={kind} value={kind}>
-                      {TAG_KIND_LABELS[kind]}
-                    </option>
-                  ))}
-                </select>
-                <button
-                  type="button"
-                  className="icon-button"
-                  aria-label={`Remove tag ${index + 1}`}
-                  onClick={() =>
-                    removeItem('tags', index, {
-                      ...draft,
-                      tags: draft.tags.filter((t) => t.key !== tag.key),
-                    })
-                  }
-                >
-                  ✕
-                </button>
-              </span>
-              {errorFor(`${path}.name`)}
-              {itemErrors('tags', tag.key)}
-            </li>
-          );
-        })}
+        {draft.tags.map((tag, index) => (
+          <TagRow key={tag.key} form={form} tag={tag} index={index} knownTags={knownTags} />
+        ))}
       </ul>
       <button
         type="button"
@@ -78,5 +43,178 @@ export function TagsSection({ form, note }: { form: FormTools; note: ReactNode }
         Add tag
       </button>
     </section>
+  );
+}
+
+/**
+ * One tag: its name, with the existing tags suggested as it is typed (#316), and its kind. A name an
+ * existing tag has is that tag, so its kind is shown, not asked. Suggestions are plain buttons, as
+ * the ingredient picker's; Down and Up move through them, Enter completes the name and Escape closes them.
+ */
+function TagRow({
+  form,
+  tag,
+  index,
+  knownTags: { tags, complete },
+}: {
+  form: FormTools;
+  tag: TagDraft;
+  index: number;
+  knownTags: KnownTags;
+}) {
+  const { draft, update, removeItem, field, describedBy, errorFor, itemErrors } = form;
+  const path = `tags.${tag.key}`;
+  const nameField = field(`${path}.name`);
+  const listId = `${nameField.id}-existing`;
+  const newId = `${nameField.id}-new`;
+  const [open, setOpen] = useState(false);
+  // The kind a new tag gets: the cook's choice, kept while the typed name passes through an existing tag's.
+  const [newKind, setNewKind] = useState(tag.kind);
+  const row = useRef<HTMLLIElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+
+  const change = (patch: Partial<TagDraft>) =>
+    update(
+      { ...draft, tags: draft.tags.map((t) => (t.key === tag.key ? { ...t, ...patch } : t)) },
+      path,
+    );
+
+  const existing = findTag(tags, tag.name);
+  const isNew = complete && tag.name.trim() !== '' && existing === undefined;
+  const added = new Set(draft.tags.filter((t) => t !== tag).map((t) => nameKey(t.name)));
+  const choices = open
+    ? matchTags(tagChoices(tags), tag.name).filter((c) => !added.has(nameKey(c.tag.name)))
+    : [];
+  const showList = choices.length > 0;
+
+  // Closed by a finished tap or a key pressed elsewhere, not on blur: that would move the button
+  // being tapped below the list before the tap lands.
+  useEffect(() => {
+    if (!open) return;
+    const elsewhere = (event: Event) => {
+      if (!row.current?.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener('click', elsewhere);
+    document.addEventListener('keyup', elsewhere);
+    return () => {
+      document.removeEventListener('click', elsewhere);
+      document.removeEventListener('keyup', elsewhere);
+    };
+  }, [open]);
+
+  // Above the phone's keyboard and the form's Save bar.
+  useEffect(() => {
+    if (showList) list.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [showList, tag.name]);
+
+  const pick = (picked: TagNodeOut) => {
+    change({ name: picked.name, kind: picked.kind });
+    input.current?.focus(); // before closing: focusing an empty box opens it
+    setOpen(false);
+  };
+
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key === 'Escape' && open) {
+      input.current?.focus();
+      setOpen(false);
+    } else if (event.key === 'Enter' && showList && event.target === input.current) {
+      event.preventDefault(); // Enter never saves the form with tags on offer
+      const completed = completion(choices, tag.name);
+      if (completed) pick(completed);
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      const stops = [input.current, ...(list.current?.querySelectorAll('button') ?? [])];
+      const at = stops.findIndex((stop) => stop === event.target);
+      if (at === -1) return; // the kind select has its own arrow keys
+      event.preventDefault();
+      setOpen(true);
+      stops[at + (event.key === 'ArrowDown' ? 1 : -1)]?.focus();
+    }
+  };
+
+  return (
+    <li ref={row} onKeyDown={onKeyDown}>
+      <span className="inline-inputs">
+        <input
+          ref={input}
+          type="text"
+          autoComplete="off"
+          aria-label={`Tag ${index + 1}`}
+          {...nameField}
+          aria-describedby={
+            [describedBy(`${path}.name`), isNew && newId].filter(Boolean).join(' ') || undefined
+          }
+          aria-controls={showList ? listId : undefined}
+          value={tag.name}
+          onFocus={() => tag.name.trim() === '' && setOpen(true)}
+          onClick={() => setOpen(true)}
+          onChange={(event) => {
+            const name = event.target.value;
+            change({ name, kind: findTag(tags, name)?.kind ?? newKind });
+            setOpen(true);
+          }}
+        />
+        {existing !== undefined ? (
+          <span className="tag-kind">{TAG_KIND_LABELS[existing.kind]}</span>
+        ) : (
+          <select
+            aria-label={`Kind of tag ${index + 1}`}
+            value={tag.kind}
+            onChange={(event) => {
+              const kind = event.target.value as TagInKind;
+              setNewKind(kind);
+              change({ kind });
+            }}
+          >
+            {Object.values(TagInKind).map((kind) => (
+              <option key={kind} value={kind}>
+                {TAG_KIND_LABELS[kind]}
+              </option>
+            ))}
+          </select>
+        )}
+        <button
+          type="button"
+          className="icon-button"
+          aria-label={`Remove tag ${index + 1}`}
+          onClick={() =>
+            removeItem('tags', index, {
+              ...draft,
+              tags: draft.tags.filter((t) => t.key !== tag.key),
+            })
+          }
+        >
+          ✕
+        </button>
+      </span>
+      {errorFor(`${path}.name`)}
+      {itemErrors('tags', tag.key)}
+      <span role="status">
+        {isNew && (
+          <span id={newId} className="field-hint">
+            New tag: none has this name yet.
+          </span>
+        )}
+        {showList && <span className="sr-only"> {choices.length} found</span>}
+      </span>
+      {showList && (
+        <ul
+          ref={list}
+          id={listId}
+          className="picker-results tag-results"
+          aria-label={`Existing tags for tag ${index + 1}`}
+          // Keep focus in the box, so a phone's keyboard stays up and the list still.
+          onMouseDown={(event) => event.preventDefault()}
+        >
+          {choices.map(({ tag: choice, place }) => (
+            <li key={choice.id}>
+              <button type="button" onClick={() => pick(choice)}>
+                {choice.name} <span className="muted">{place}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </li>
   );
 }

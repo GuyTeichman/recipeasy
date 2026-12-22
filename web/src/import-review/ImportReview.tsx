@@ -14,6 +14,7 @@ import type { TakenNames } from '../recipe-form/names';
 import { readQuantity } from '../recipe-form/readQuantity';
 import { RecipeForm } from '../recipe-form/RecipeForm';
 import { useCatalogue } from '../recipe-form/useCatalogue';
+import { useKnownTags } from '../recipe-form/useKnownTags';
 import { useUnsavedChangesWarning } from '../recipe-form/useUnsavedChangesWarning';
 import { ImportPhoto } from './ImportPhoto';
 import { LineReview } from './LineReview';
@@ -64,6 +65,7 @@ export function ImportReview({
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const catalogue = useCatalogue();
+  const knownTags = useKnownTags();
   // Built once: the form keeps its own draft, and lines are known by the keys made here.
   const [{ draft: initial, review }] = useState(() =>
     reviewFromImport(job.draft, names, job.offered_recipes, recipeTitles),
@@ -86,7 +88,11 @@ export function ImportReview({
   const [reading, setReading] = useState(false);
   const busy = reading || job.extraction.state === 'running';
   const [photoBusy, setPhotoBusy] = useState(false);
-  const progress = useSaveProgress(job.id, { review, initial, current, checked, suggestions });
+  const progress = useSaveProgress(
+    job.id,
+    { review, initial, current, checked, suggestions },
+    knownTags,
+  );
   const { unsaved } = progress;
   const allowLeaving = useUnsavedChangesWarning(unsaved);
   const { discarding, error: discardError, discard } = useDiscardImport(job.id, allowLeaving);
@@ -211,6 +217,7 @@ export function ImportReview({
               initial={initial}
               units={units}
               catalogue={catalogue}
+              knownTags={knownTags}
               readQuantity={readQuantity}
               onSubmit={onSubmit}
               submitLabel="Save recipe"
