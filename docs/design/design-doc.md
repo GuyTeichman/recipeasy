@@ -72,6 +72,8 @@ Recipes are stored once as a base; variants are stored as patches; a separate re
 
 `GET /api/tags` gives each tag's `parents`, so one call holds the whole graph; `PUT /api/tags/{id}` sets them (left out, they are kept), with a 422 at `parents` (and the index) naming the rule a value breaks.
 
+**Its screen** is `/categories-and-tags` (#317): the type tags as nested lists, a tag under several shown under each with "also under …", and the cuisine, occasion and other tags in lists of their own. "Find a tag" narrows them to the matches and the tags above those. A tag's Edit form sets what it sits under, leaving out itself and the tags under it; the other rules are the server's, its message shown beside the tag. Merge and delete say first what happens to the tags under it. A new type tag has no parent, so it is a shelf of its own until it is placed; the recipe form says so. The recipe page shows beside each type tag the top tags it is under.
+
 **Ancestors are expanded at query time, never stored.** The resolved rows hold each row's own final tag set, as before; search's tag filters and the recipe matrix walk the links when they filter (a recursive CTE, as ingredient categories are walked). So a link change rebuilds nothing, and a variant comes along with the tags it inherits or changes. The search text holds the row's own tag names only: typing "frosting" does not find a recipe tagged only Swiss meringue buttercream; the filter does.
 
 **The starter taxonomy** (#272, migration 0029): about 50 type tags for what a baker makes, already arranged (cakes, frostings, fillings, glazes and syrups, meringues, pastries, cookies, brownies and bars, pies and tarts, breads, sauces), kept as a reviewable data module (`recipeasy/starter_tags.py`) with fixed ids. Seeded beside the cook's tags, never over them: a starter tag whose name (by name key) any tag already has is skipped, never merged, renamed or retyped, and a link is made only between two starter tags the seed added, so none touches a tag of the cook's (a starter tag under one the cook already had is left without that parent: linking the cook's tag, which might be another kind or already full, would change a tag the cook made). The import's seed catch-up re-applies it, by the same rule, to an export from before 0029.
@@ -625,9 +627,6 @@ in the PR that builds it.
   stay valid and are never rewritten. Open: how a variant's own yield meets extra yields and sub-recipe amounts.
 - **Type tags suggested for the recipes already saved** (#288): one pass by the model, each suggestion confirmed by the
   cook. It costs money, so it runs only on the author's go-ahead.
-
-Not decided: how to edit the type tag hierarchy in the app. The API sets a tag's parents (#272); the Categories & tags
-page does not offer it yet.
 
 ## Open questions and build phases
 

@@ -7,6 +7,7 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Categories and tags shows how the recipe tags are arranged, and lets you change it (#317). Type tags are an outline (Frostings, then Buttercreams, then Meringue buttercreams), a tag under several others listed under each with "also under …"; cuisine, occasion and other tags have lists of their own, and "Find a tag" narrows them all. Editing a type tag sets what it "Sits under", up to 3 others, and its recipes are on their shelves at once. Merging or deleting a tag first says what happens to the tags under it. A recipe's page shows the shelves each type tag is under. The recipe form says that a new type tag is a shelf of its own until you place it.
 - The tag box suggests the tags you already have (#316), in the recipe form, the import review, a variant's changes and a draft kept on the device. Opened empty it lists them all, type tags arranged as on the shelves; typing narrows the list, and each tag says where it sits ("Swiss meringue buttercream, under Frostings, Meringues"). Picking one, or pressing Enter when only one fits, fills in its name and kind, and a name typed in full counts as that tag, with its kind. A name no tag has is marked "New tag", so a typo is noticed. Offline, the suggestions come from the copy on the device, and no name is called new.
 
 ### Fixed

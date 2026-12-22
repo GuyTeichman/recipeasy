@@ -117,7 +117,8 @@ export interface Shelf {
 
 /** The type tags at the top of the hierarchy: one shelf each. */
 export function topTags(tags: readonly TagNodeOut[]): TagNodeOut[] {
-  return tags.filter((tag) => tag.kind === 'type' && tag.parents.length === 0);
+  const parents = tagParents(tags);
+  return tags.filter((tag) => tag.kind === 'type' && parents.get(tag.id)?.length === 0);
 }
 
 const DEFAULT_RANK = new Map(DEFAULT_ORDER.map((name, index) => [nameKey(name), index]));
@@ -251,7 +252,7 @@ export function childShelves(
 ): Shelf[] {
   const parents = tagParents(tags);
   const children = tags
-    .filter((tag) => tag.parents.includes(tagId))
+    .filter((tag) => parents.get(tag.id)?.includes(tagId))
     .sort((a, b) => compareKeys(nameKey(a.name), nameKey(b.name)) || compareKeys(a.id, b.id));
   const reached = entries.map((entry) => ({
     entry,

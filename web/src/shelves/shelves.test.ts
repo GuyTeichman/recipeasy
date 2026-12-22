@@ -83,6 +83,15 @@ describe('shelfOrder', () => {
   });
 });
 
+describe('an old offline copy of the tags, without parents', () => {
+  it('reads each type tag as a top tag', () => {
+    const old = [CAKES, LAYER].map(({ id, name, kind }) => ({ id, name, kind }) as TagNodeOut);
+    expect(shelfOrder(old, NO_LAYOUT)).toEqual(['cakes', 'layer', UNTAGGED]);
+    const shelves = childShelves('cakes', [entry('/plain', [CAKES])], old);
+    expect(shelves.map((shelf) => keys(shelf.entries))).toEqual([['/plain']]);
+  });
+});
+
 describe('moveShelf', () => {
   // The default: cakes, cookies, frostings, fillings, sauces, own, untagged.
   it('stores the order without Untagged, which stays last', () => {

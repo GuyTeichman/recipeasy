@@ -92,9 +92,13 @@ describe('the tag box (#316)', () => {
     const { savedTags } = renderTags();
     add();
     type('Ganaches');
-    expect(box()).toHaveAccessibleDescription(/^New tag/);
+    // A new type tag has nothing above it (#317); the other kinds make no shelf.
+    expect(box()).toHaveAccessibleDescription(
+      'New tag: a shelf of its own until you place it in Settings › Categories and tags.',
+    );
     expect(offered()).toEqual(['Ganache under Frostings']);
     fireEvent.change(screen.getByLabelText('Kind of tag 1'), { target: { value: 'other' } });
+    expect(box()).toHaveAccessibleDescription('New tag: none has this name yet.');
     expect(await savedTags()).toEqual([{ name: 'Ganaches', kind: 'other' }]);
   });
 
