@@ -44,6 +44,7 @@ from recipeasy.domain.html_text import page_text
 from recipeasy.domain.ingredient_matching import fold
 from recipeasy.domain.model_draft import RecipeName, StepPhotoBox
 from recipeasy.domain.photo_box import PhotoBox
+from recipeasy.domain.variant import clean_source
 from recipeasy.repositories import imports as imports_repo
 from recipeasy.repositories import settings as settings_repo
 from recipeasy.repositories.imports import ImportJob, StepPhotoOffer
@@ -682,6 +683,25 @@ def _steps_in_place(job: ImportJob, drafts: Sequence[dict[str, Any]], data_dir: 
     return [step['text'] for step in job.draft['steps']] == captured_steps(job, data_dir)
 
 
+def _sources(job: ImportJob, read: ReadReply) -> list[str | None]:
+    """The source of each recipe read (#331), as the model gives none: the page's address, true of all it holds.
+
+    One the cook typed is kept for the recipe it was typed for and its variants only, since it may credit a person: the
+    recipe with the stored draft's title, or the only one there is besides variants. Else it is let go, not guessed.
+    """
+    address = job.final_url or job.source_url
+    sources = [address] * len(read.drafts)
+    typed = clean_source((job.draft or {}).get('source'))
+    if job.draft is None or typed is None or typed == address:
+        return sources
+    title = fold(job.draft['title'] or '')
+    named = [i for i, draft in enumerate(read.drafts) if title and fold(draft['title'] or '') == title]
+    own = named or [i for i, base in enumerate(read.bases) if base is None]
+    if len(own) == 1:
+        sources = [typed if own[0] in (i, base) else address for i, base in enumerate(read.bases)]
+    return sources
+
+
 def _store(
     conn: sqlite3.Connection,
     data_dir: Path,
@@ -704,8 +724,7 @@ def _store(
     on the same steps of the new draft, by place, if `_steps_in_place`; else on none, for the cook to place or dismiss.
     """
     in_place = suggested is None and read.outcome == 'ok' and _steps_in_place(job, read.drafts, data_dir)
-    # The model gives no source: keep the one there, the cook's own perhaps, for all that this original holds (#331).
-    source = (job.draft or {}).get('source') or job.final_url or job.source_url
+    sources = _sources(job, read)
     unused: list[str] = []
     drafts = [prepare_draft(conn, job.id, draft) for draft in read.drafts]  # reads the catalogue; no write yet
     existing = imports_repo.saved_recipe_names(conn)
@@ -736,7 +755,7 @@ def _store(
                 continue
             base = read.bases[index]
             draft['variant_of_import'] = ids[base] if base is not None else None
-            draft['source'] = source
+            draft['source'] = sources[index]
             siblings = [
                 RecipeName(other['title'], import_id=other_id)
                 for other, other_id in zip(drafts, ids, strict=True)

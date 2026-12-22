@@ -196,8 +196,9 @@ minutes. They are only offered: the ones you accept are saved with their steps, 
 as a variant keeps none, since a variant's own steps can't hold photos. Reading a photo or PDF again replaces them, the
 accepted ones too, along with the draft. This is why the instruction's version went from 8 to 9.
 
-A reading never changes the source: every recipe found takes the one the draft had, yours if you typed one, else the
-page's address.
+The model never gives a source. Every recipe found on a web page gets the page's address. A source you typed and saved
+stays with that recipe and its variations, and is not given to other recipes in the same original; if the new reading
+finds several and none has that title, it is dropped.
 
 A web page's step photos do not come from the model: Recipeasy finds them in the page's article when it is captured.
 Reading the page with the model leaves them on the same steps when it finds one recipe, there are as many steps and the steps are still as they

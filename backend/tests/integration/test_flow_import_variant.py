@@ -152,8 +152,13 @@ ADDRESS = 'https://bakes.example/sponge'
 
 @pytest.mark.parametrize(
     ('page', 'typed', 'source'),
-    [(SPONGE_PAGE, None, ADDRESS), (SPONGE_PAGE, 'Dana Sample', 'Dana Sample'), (WORDS_PAGE, None, ADDRESS)],
-    ids=['as imported', 'typed by the cook', 'no draft before'],
+    [
+        (SPONGE_PAGE, None, ADDRESS),
+        (SPONGE_PAGE, 'Dana Sample', 'Dana Sample'),
+        (SPONGE_PAGE, ' \u200b', ADDRESS),
+        (WORDS_PAGE, None, ADDRESS),
+    ],
+    ids=['as imported', 'typed by the cook', 'blank', 'no draft before'],
 )
 def test_a_web_page_read_by_the_model_keeps_its_source_on_the_recipe_and_its_variant(
     app, client, extractor, page, typed, source
@@ -186,6 +191,38 @@ def test_a_web_page_read_by_the_model_keeps_its_source_on_the_recipe_and_its_var
     recipe, variant = saved['recipe']['id'], saved['variant']['id']
     assert get(client, f'/api/recipes/{recipe}')['source'] == source
     assert get(client, f'/api/recipes/{recipe}/variants/{variant}')['source'] == source
+
+
+def test_a_source_typed_for_one_recipe_never_goes_to_another_of_the_same_original(client, extractor):
+    scone = SPONGE | {'title': 'Invented scone'}
+    chocolate = CHOCOLATE | {'title': 'Invented chocolate sponge'}
+    renamed = [SPONGE | {'title': 'Invented plain cake'}, scone]
+    extractor.replies = [
+        ok(recipes(SPONGE, scone)),
+        ok(recipes(scone, SPONGE, chocolate | {'variant_of': 1})),  # another order, and a variant found this time
+        ok(recipes(*renamed)),
+    ]
+    job = client.post('/api/imports/file', files={'file': ('card.pdf', PDF, 'application/pdf')}).json()['id']
+
+    def read_again():
+        post(client, f'/api/imports/{job}/extract?replace=true', None, status=200)
+        drafts = [get(client, f'/api/imports/{item["id"]}')['draft'] for item in get(client, '/api/imports')]
+        return {draft['title']: draft['source'] for draft in drafts}
+
+    assert read_again() == {'Invented vanilla sponge': None, 'Invented scone': None}
+    draft = get(client, f'/api/imports/{job}')['draft']
+    put(client, f'/api/imports/{job}/draft', draft | {'source': 'Dana Sample'})
+
+    assert read_again() == {
+        'Invented scone': None,
+        'Invented vanilla sponge': 'Dana Sample',
+        'Invented chocolate sponge': 'Dana Sample',
+    }
+
+    # Two recipes, neither under the title it was typed for: whose it is can't be known.
+    draft = get(client, f'/api/imports/{job}')['draft']
+    put(client, f'/api/imports/{job}/draft', draft | {'title': 'Invented bun', 'source': 'Dana Sample'})
+    assert read_again() == {'Invented plain cake': None, 'Invented scone': None}
 
 
 def test_reading_the_card_again_drafts_no_second_copy_of_a_variant_already_saved(client, extractor):
