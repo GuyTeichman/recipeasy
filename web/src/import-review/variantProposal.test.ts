@@ -591,6 +591,21 @@ describe('the cook’s pairings, kept while drafts change (#323)', () => {
     storedPairs(pairs, draft, proposal);
   const cocoaIsButter: Pairs = { lines: new Map([[1, 'b-butter']]), steps: new Map() };
 
+  it('are never given to another base line that names no ingredient yet', () => {
+    const [flour, butter, ...rest] = cocoaProposal().base_lines;
+    const unmatched = { ingredient_id: null, sub_recipe_id: null };
+    const before = cocoaProposal({ base_lines: [flour!, { ...butter!, ...unmatched }, ...rest] });
+    const after = cocoaProposal({ base_lines: [{ ...flour!, ...unmatched }, butter!, ...rest] });
+    const stored = storedPairs(
+      { lines: new Map([[1, butter!.id]]), steps: new Map() },
+      cocoaDraft(),
+      before,
+    );
+    expect(stored).toHaveLength(1);
+    expect(restoredPairs(stored, cocoaDraft(), before).lines).toEqual(new Map([[1, butter!.id]]));
+    expect(restoredPairs(stored, cocoaDraft(), after).lines).toEqual(new Map());
+  });
+
   it('follows a line moved in the draft, and a base line whose id is another’s now', () => {
     const moved = cocoaDraft();
     moved.lines!.reverse(); // the unread line, cocoa, flour

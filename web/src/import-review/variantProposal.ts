@@ -238,7 +238,8 @@ function baseIdentities(proposal: VariantProposalOut, kind: 'line' | 'step'): st
     kind === 'step'
       ? proposal.base_steps.map((step) => same(step.text))
       : proposal.base_lines.map((line) => {
-          const what = line.ingredient_id ?? line.sub_recipe_id;
+          // A line that names nothing yet is known by its words alone.
+          const what = line.ingredient_id ?? line.sub_recipe_id ?? line.text;
           return {
             short: JSON.stringify([what]),
             full: JSON.stringify([what, line.text, line.group_label]),
