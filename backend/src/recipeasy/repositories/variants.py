@@ -39,7 +39,7 @@ from recipeasy.domain.patch import (
     parse_operations,
     prepare_line_body,
 )
-from recipeasy.domain.variant import Variant, VariantStatus, status_for
+from recipeasy.domain.variant import Variant, VariantStatus, clean_source, status_for
 from recipeasy.repositories import patch_uses, recipe_checks, resolved, sub_recipe_amounts, variant_review
 
 _NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
@@ -97,8 +97,8 @@ def create_variant(conn: sqlite3.Connection, variant: Variant) -> Variant:
         operations = _prepared(conn, variant, base_title)
         status = _status(conn, variant, operations)
         conn.execute(
-            'INSERT INTO variant (id, base_recipe_id, name, name_key, format_version, operations, status) '
-            'VALUES (?, ?, ?, ?, ?, ?, ?)',
+            'INSERT INTO variant (id, base_recipe_id, name, name_key, format_version, operations, status, source) '
+            'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
             (
                 variant.id,
                 variant.base_recipe_id,
@@ -107,6 +107,7 @@ def create_variant(conn: sqlite3.Connection, variant: Variant) -> Variant:
                 FORMAT_VERSION,
                 json.dumps(dump_operations(operations)),
                 status,
+                clean_source(variant.source),
             ),
         )
         resolved.rebuild_all(conn)
@@ -131,7 +132,7 @@ def restore_variant(
     stored = operations if operations is not None else dump_operations(variant.operations)
     conn.execute(
         'INSERT INTO variant (id, base_recipe_id, name, name_key, format_version, operations, status, photo, '
-        "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'ok', ?, ?, ?)",
+        "source, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'ok', ?, ?, ?, ?)",
         (
             variant.id,
             variant.base_recipe_id,
@@ -140,6 +141,7 @@ def restore_variant(
             format_version,
             json.dumps(stored),
             variant.photo,
+            clean_source(variant.source),
             variant.created_at,
             variant.updated_at,
         ),
@@ -147,7 +149,7 @@ def restore_variant(
 
 
 def update_variant(conn: sqlite3.Connection, variant: Variant) -> Variant:
-    """Replace a stored variant's name and operations; return it as stored. Its base never changes.
+    """Replace a stored variant's name, operations and source; return it as stored. Its base never changes.
 
     Its status is worked out again from the patch, so fixing the operations a base edit broke clears it.
     """
@@ -164,7 +166,7 @@ def update_variant(conn: sqlite3.Connection, variant: Variant) -> Variant:
         )
         status = _status(conn, variant, operations)
         conn.execute(
-            'UPDATE variant SET name = ?, name_key = ?, format_version = ?, operations = ?, status = ?, '
+            'UPDATE variant SET name = ?, name_key = ?, format_version = ?, operations = ?, status = ?, source = ?, '
             f'updated_at = {_NOW} WHERE id = ?',
             (
                 variant.name,
@@ -172,6 +174,7 @@ def update_variant(conn: sqlite3.Connection, variant: Variant) -> Variant:
                 FORMAT_VERSION,
                 json.dumps(dump_operations(operations)),
                 status,
+                clean_source(variant.source),
                 variant.id,
             ),
         )
@@ -369,6 +372,7 @@ def variant_from_row(row: sqlite3.Row) -> Variant:
         operations=operations,
         status=row['status'],
         photo=row['photo'],
+        source=row['source'],
         created_at=row['created_at'],
         updated_at=row['updated_at'],
     )

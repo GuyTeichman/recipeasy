@@ -151,6 +151,7 @@ function vegan(): VariantOut {
     status: 'ok',
     operations: veganOps,
     photo_url: null,
+    source: null,
     created_at: '2026-12-02T00:00:00Z',
     updated_at: '2026-12-02T00:00:00Z',
   };
@@ -165,7 +166,7 @@ function veganView(): VariantView {
     lines: [base.lines[0]!, shownLine('butter', 'Coconut oil', '90 g')],
     steps: [shownStep('a-mix', 'Mix everything.'), base.steps[1]!],
     photo_is_base: base.photo_url !== null,
-    variant: { id: 'v-vegan', name: 'vegan', status: 'ok' },
+    variant: { id: 'v-vegan', name: 'vegan', status: 'ok', source: null },
     stale_operations: [],
   };
 }
@@ -311,6 +312,68 @@ describe('variant view', () => {
       'aria-current',
       'page',
     );
+  });
+
+  describe('its own source (#286)', () => {
+    /** The variant's page, with these two sources; the line under its heading once it shows. */
+    async function creditLine(own: string | null | undefined, base: string | null) {
+      const view = veganView();
+      api({
+        'GET /api/recipes/r1/variants/v-vegan/view': () => [
+          200,
+          { ...view, source: base, variant: { ...view.variant, source: own } },
+        ],
+      });
+      const { container } = renderApp('/recipes/r1/variants/v-vegan');
+      await screen.findByRole('heading', { level: 1, name: 'vegan' });
+      return container.querySelector<HTMLElement>('.variant-of')!;
+    }
+    const sourceFact = () => screen.queryByText('Source');
+
+    it('credits the variant and its base in one line, web addresses as safe links', async () => {
+      const line = await creditLine('https://rye.example/vegan', 'https://bakes.example/short');
+      expect(line).toHaveTextContent(
+        /^Variant by: https:\/\/rye\.example\/vegan · based on Shortbread \(source: https:\/\/bakes\.example\/short\)$/,
+      );
+      for (const address of ['https://rye.example/vegan', 'https://bakes.example/short']) {
+        const link = within(line).getByRole('link', { name: address });
+        expect(link).toHaveAttribute('href', address);
+        expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+        expect(link).toHaveAttribute('target', '_blank');
+      }
+      expect(within(line).getByRole('link', { name: 'Shortbread' })).toHaveAttribute(
+        'href',
+        '/recipes/r1',
+      );
+      expect(sourceFact()).toBeNull(); // the base's is in the line already
+    });
+
+    it('leaves out the base’s source when it has none', async () => {
+      const line = await creditLine('Dana Sample', null);
+      expect(line).toHaveTextContent(/^Variant by: Dana Sample · based on Shortbread$/);
+    });
+
+    it('links nothing but a web address, on either side', async () => {
+      const line = await creditLine('javascript:alert(1)', '<b>data:text/html,x</b>');
+      expect(line).toHaveTextContent(
+        'Variant by: javascript:alert(1) · based on Shortbread (source: <b>data:text/html,x</b>)',
+      );
+      expect(
+        within(line)
+          .getAllByRole('link')
+          .map((a) => a.textContent),
+      ).toEqual(['Shortbread']);
+    });
+
+    it.each([
+      ['none', null],
+      ['none, from a copy kept before the field', undefined],
+      ['the base’s own', ' A baking book '],
+    ])('shows the base’s source alone, as before, when its own is %s', async (_, own) => {
+      const line = await creditLine(own, 'A baking book');
+      expect(line).toHaveTextContent(/^Variant of Shortbread$/);
+      expect(sourceFact()!.parentElement).toHaveTextContent('SourceA baking book');
+    });
   });
 
   it('marks changed, added and removed lines and steps in words, the removed ones struck through', async () => {
@@ -632,6 +695,32 @@ describe('new variant page', () => {
     });
   });
 
+  it('sends the variant’s own source, trimmed, and leaves it out when blank (#286)', async () => {
+    const calls = api({
+      'POST /api/recipes/r1/variants': () => [409, { detail: 'the name is taken' }],
+    });
+    renderApp('/recipes/r1/variants/new');
+
+    const source = await screen.findByLabelText('Variant source');
+    expect(source).toHaveValue('');
+    expect(screen.getByLabelText('Source')).toHaveAttribute('readonly'); // the base's
+    fireEvent.change(screen.getByLabelText('Variant name'), { target: { value: 'rye' } });
+    fireEvent.change(source, { target: { value: ' Dana Sample ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create variant' }));
+    await waitFor(() => expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1));
+
+    // Refused for its name: the source is still there to send again, or to clear.
+    await screen.findAllByText(/the name is taken/i);
+    expect(source).toHaveValue(' Dana Sample ');
+    fireEvent.change(source, { target: { value: '  ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create variant' }));
+    await waitFor(() => expect(calls.filter((c) => c.method === 'POST')).toHaveLength(2));
+    expect(calls.filter((c) => c.method === 'POST').map((c) => c.body)).toEqual([
+      { name: 'rye', operations: [], source: 'Dana Sample' },
+      { name: 'rye', operations: [] },
+    ]);
+  });
+
   it('saves a step inserted before the base’s first, and one between, each after the step before it', async () => {
     const calls = api({
       'POST /api/recipes/r1/variants': () => [201, { ...vegan(), id: 'v-new', operations: [] }],
@@ -765,7 +854,7 @@ describe('new variant page', () => {
         ...veganView(),
         photo_url: photo ?? BASE_PHOTO,
         photo_is_base: photo === null,
-        variant: { id: 'v-new', name: 'vegan', status: 'ok' },
+        variant: { id: 'v-new', name: 'vegan', status: 'ok', source: null },
       };
     }
 
@@ -1456,12 +1545,13 @@ describe('a variant edited after its base was (#281)', () => {
   }
 
   /** A server whose base can be edited between requests, as the cook's other tab would. */
-  function server(operations: VariantOut['operations'], start: RecipeOut) {
-    const state = { base: start, operations };
+  function server(operations: VariantOut['operations'], start: RecipeOut, source?: string) {
+    const state = { base: start, operations, source: source ?? null };
     const variant = (): VariantOut => ({
       ...vegan(),
       name: 'coconut',
       operations: state.operations,
+      source: state.source,
     });
     const removed = new Set(
       operations.flatMap((op) =>
@@ -1475,7 +1565,7 @@ describe('a variant edited after its base was (#281)', () => {
       'GET /api/recipes/r1/variants/v-vegan/resolved': () => [200, resolvedOn(state.base, removed)],
       'GET /api/recipes/r1/variants/v-vegan/view': () => [
         200,
-        { ...veganView(), variant: { id: 'v-vegan', name: 'coconut', status: 'ok' } },
+        { ...veganView(), variant: { ...veganView().variant, name: 'coconut' } },
       ],
       'PUT /api/recipes/r1/variants/v-vegan': (body) => [
         200,
@@ -1557,6 +1647,48 @@ describe('a variant edited after its base was (#281)', () => {
       await screen.findByText(/changed somewhere else after you opened it/),
     ).toBeInTheDocument();
     expect(calls.some((c) => c.method === 'PUT')).toBe(false);
+  });
+
+  it.each([
+    ['another', 'Noor Sample', 'Its source there is now “Noor Sample”.'],
+    ['none', null, 'Its source was removed there.'],
+  ])(
+    'refuses to save over %s source saved elsewhere, and names it (#286)',
+    async (_, now, said) => {
+      const { state, calls } = server(swap, shortbread(), 'Dana Sample');
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      renderApp('/recipes/r1/variants/v-vegan/edit', queryClient);
+      expect(await screen.findByLabelText('Variant source')).toHaveValue('Dana Sample');
+
+      state.source = now;
+      await act(() => queryClient.invalidateQueries());
+      await waitFor(() =>
+        expect(calls.filter((c) => c.path === '/api/recipes/r1/variants/v-vegan')).toHaveLength(2),
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: 'Save variant' }));
+      expect(
+        await screen.findByText(
+          new RegExp(`changed somewhere else after you opened it. ${said} Reload the page`),
+        ),
+      ).toBeInTheDocument();
+      expect(calls.some((c) => c.method === 'PUT')).toBe(false);
+    },
+  );
+
+  it.each([
+    ['left alone, so the server keeps it', null, {}],
+    ['changed', ' Noor Sample ', { source: 'Noor Sample' }],
+    ['cleared', '', { source: null }],
+  ])('saves the variant’s source %s (#286)', async (_, typed, sent) => {
+    const { calls } = server(swap, shortbread(), 'Dana Sample');
+    renderApp('/recipes/r1/variants/v-vegan/edit');
+    const source = await screen.findByLabelText('Variant source');
+    expect(source).toHaveValue('Dana Sample');
+    if (typed !== null) fireEvent.change(source, { target: { value: typed } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save variant' }));
+    await waitFor(() => expect(putBody(calls)).toBeDefined());
+    expect(putBody(calls)).toEqual({ name: 'coconut', operations: swap, ...sent });
   });
 
   it('lists the base lines and steps the variant removes, and restores one when asked', async () => {

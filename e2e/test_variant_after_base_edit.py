@@ -4,6 +4,7 @@ All in one browser session, moving by the app's own links as a cook does, so the
 variant as it was before the base edit. The variant editor used to fill its form from that cached answer and work
 the patch out against the refreshed base: saving was refused for notes the cook never touched, and the base's new
 line and step were saved as removed. Here the new line and step show as inherited, and the variant saves unchanged.
+The variant's own source (#286), typed as it is created, stays beside its base's through all of it.
 """
 
 import re
@@ -51,6 +52,13 @@ def expect_variant(page: Page) -> None:
     expect(page.locator('.mark-badge-removed')).to_have_count(0)
     expect(page.get_by_text('Rest the dough overnight.')).to_be_visible()
     expect(page.get_by_text('needs review')).to_have_count(0)
+    credit = page.locator('.variant-of')
+    expect(credit).to_have_text(
+        'Variant by: https://coconut.example/shortbread · based on Invented spelt shortbread (source: Dana Sample)'
+    )
+    link = credit.get_by_role('link', name='https://coconut.example/shortbread')
+    expect(link).to_have_attribute('href', 'https://coconut.example/shortbread')
+    expect(link).to_have_attribute('rel', 'noopener noreferrer')
 
 
 def test_a_variant_inherits_a_later_base_edit_and_saves_after_it(page: Page, server):
@@ -64,12 +72,14 @@ def test_a_variant_inherits_a_later_base_edit_and_saves_after_it(page: Page, ser
     add_line(page, 2, '100', 'Test butter')
     page.get_by_role('button', name='Add step').click()
     page.keyboard.type('Rub the butter into the flour.')
+    page.get_by_label('Source', exact=True).fill('Dana Sample')
     page.get_by_role('button', name='Create recipe').click()
     page.wait_for_url(RECIPE_PAGE)
 
     # The variant swaps the butter for coconut oil.
     page.get_by_role('link', name='New variant').click()
     page.get_by_label('Variant name').fill('Coconut')
+    page.get_by_label('Variant source').fill('https://coconut.example/shortbread')
     page.get_by_role('listitem', name='Ingredient 2').get_by_role(
         'button', name=re.compile('^Change the ingredient')
     ).click()
@@ -82,6 +92,7 @@ def test_a_variant_inherits_a_later_base_edit_and_saves_after_it(page: Page, ser
     page.get_by_role('link', name='Edit variant').click()
     page.wait_for_url(VARIANT_EDIT)
     expect(page.get_by_label('Variant name')).to_have_value('Coconut')
+    expect(page.get_by_label('Variant source')).to_have_value('https://coconut.example/shortbread')
     page.get_by_role('link', name='Cancel').click()
     page.wait_for_url(VARIANT_PAGE)
 

@@ -218,11 +218,12 @@ function VariantEditor({
   // patch is worked out against the base the form was filled from, never one a later refetch brings
   // (#281). The server applies it to the base as it is then, so a line the base gains meanwhile is
   // inherited. The variant's name and photo are read live.
-  const [{ base, initial, stale, previous }] = useState(() => ({
+  const [{ base, initial, stale, previous, openedSource }] = useState(() => ({
     base: opening.base,
     initial: opening.initial,
     stale: opening.stale ?? [],
     previous: variant?.operations ?? [],
+    openedSource: variant?.source ?? '',
   }));
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -231,6 +232,8 @@ function VariantEditor({
   const storedTags = useKnownTags();
   const names = useNames();
   const [name, setName] = useState(variant?.name ?? '');
+  // The variant's own source (#286), outside its patch; the form below holds the base's, locked.
+  const [source, setSource] = useState(openedSource);
   const [nameError, setNameError] = useState<string | null>(null);
   const [broken, setBroken] = useState<BrokenOp[]>(() =>
     stale.map((item) => ({ stale: item, operation: item.operation, removed: false })),
@@ -251,6 +254,7 @@ function VariantEditor({
     formDirty ||
     restored.size > 0 ||
     name !== (variant?.name ?? '') ||
+    source !== openedSource ||
     photo !== null ||
     broken.some((b) => b.removed || b.operation !== b.stale.operation);
   const allowLeaving = useUnsavedChangesWarning(dirty);
@@ -307,10 +311,21 @@ function VariantEditor({
     }
     setNameError(null);
     // The patch is worked out from the one the editor opened on; saving over one stored since (in
-    // another tab) would silently undo it.
-    if (variant && JSON.stringify(variant.operations) !== JSON.stringify(previous)) {
+    // another tab) would silently undo it, and so for its source, which is named: the form shows the
+    // old one.
+    const sourceNow = variant?.source ?? '';
+    const sourceMoved = variant !== undefined && sourceNow !== openedSource;
+    if (
+      sourceMoved ||
+      (variant && JSON.stringify(variant.operations) !== JSON.stringify(previous))
+    ) {
+      const what = !sourceMoved
+        ? ''
+        : sourceNow === ''
+          ? ' Its source was removed there.'
+          : ` Its source there is now “${sourceNow}”.`;
       throw saveError(
-        'this variant was changed somewhere else after you opened it. Reload the page to edit it as it is now',
+        `this variant was changed somewhere else after you opened it.${what} Reload the page to edit it as it is now`,
       );
     }
 
@@ -350,7 +365,12 @@ function VariantEditor({
     }
 
     const diff = diffFor(draft, ids);
-    const body = { name: trimmed, operations: diff.operations };
+    const body = {
+      name: trimmed,
+      operations: diff.operations,
+      // Left out when the cook did not touch it: the server keeps the one it has.
+      ...(source.trim() === openedSource ? {} : { source: source.trim() || null }),
+    };
     let saved: VariantOut;
     try {
       saved = variant
@@ -430,9 +450,23 @@ function VariantEditor({
           </span>
         ) : (
           <span id="variant-name-hint" className="field-hint">
-            Its own name, shown as its title with “Variant of {base.title}” below it.
+            Its own name, shown as its title, with {base.title} named below it as its base.
           </span>
         )}
+      </div>
+      <div className="field variant-name">
+        <label htmlFor="variant-source">Variant source</label>
+        <input
+          id="variant-source"
+          type="text"
+          value={source}
+          placeholder="A book, a person or a web address"
+          aria-describedby="variant-source-hint"
+          onChange={(event) => setSource(event.target.value)}
+        />
+        <span id="variant-source-hint" className="field-hint">
+          Who or where this variant comes from, shown beside the base recipe’s source. Optional.
+        </span>
       </div>
       {broken.length > 0 && (
         <BrokenOperations
@@ -503,7 +537,12 @@ function VariantEditor({
               The base’s steps keep the base’s order; steps you add go where you put them.
             </p>
           ),
-          source: <p className="field-hint">The source and notes are the base recipe’s.</p>,
+          source: (
+            <p className="field-hint">
+              The source and notes are the base recipe’s. The variant’s own source is above, under
+              its name.
+            </p>
+          ),
         }}
         subRecipeVariant={(line, label, onChange) => (
           <SubRecipeVariantSelect line={line} label={label} onChange={onChange} />

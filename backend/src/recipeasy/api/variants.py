@@ -16,6 +16,8 @@ It can still be deleted, even while other variants switch to it, but not while a
 A variant may own a photo of the finished dish (#176), a column of its row beside its name and outside the patch, so
 setting or removing it never rewrites the operations: an unreadable variant can have its photo changed too. Without
 one, its view shows the base's photo and says so (`photo_is_base`).
+
+Its own source (#286) is a column too: who or where the variant comes from, beside its base's own `source`.
 """
 
 import uuid
@@ -65,6 +67,10 @@ PHOTO_URL_DESCRIPTION = (
     "Where to GET the variant's own photo, null when it has none (its view then shows the base's); the query "
     'changes with each upload, so a cached copy is never shown for a new photo'
 )
+SOURCE_DESCRIPTION = (
+    "Who or where the variant comes from (a person, a book, a web address), separately from its base's `source`; free "
+    'text, stored without the spaces around it. Null when it has none, which a blank one is'
+)
 STATUS_DESCRIPTION = (
     "'needs_review' while an operation is stale (its target gone since a base edit; derived diet and allergen tags "
     "are then hidden), 'ok' otherwise. Kept current by every save of the variant, its base or an ingredient it reads"
@@ -78,12 +84,17 @@ class VariantIn(BaseModel):
 
     name: Name = Field(description="Unique among the recipe's variants, compared by name key")
     operations: list[OperationIn] = Field(default_factory=list, description=OPERATIONS_DESCRIPTION)
+    source: str | None = Field(default=None, description=SOURCE_DESCRIPTION)
 
 
 class VariantReplace(VariantIn):
-    """The full replacement for a variant (PUT): both fields are required."""
+    """The full replacement for a variant (PUT): the name and the operations are required."""
 
     operations: list[OperationIn] = Field(description=OPERATIONS_DESCRIPTION)
+    # Optional even in a PUT: a client from before variant sources (#286) knows of none, and must not erase it.
+    source: str | None = Field(
+        default=None, description=f'{SOURCE_DESCRIPTION}. Left out, the stored one is kept; null removes it'
+    )
 
 
 class VariantOut(BaseModel):
@@ -95,6 +106,7 @@ class VariantOut(BaseModel):
     status: VariantStatus = Field(description=STATUS_DESCRIPTION)
     operations: list[Operation] = Field(description='As stored: only the fields each operation was given')
     photo_url: str | None = Field(description=PHOTO_URL_DESCRIPTION)
+    source: str | None = Field(description=SOURCE_DESCRIPTION)
     created_at: str
     updated_at: str
 
@@ -108,6 +120,7 @@ class VariantOut(BaseModel):
             status=variant.status,
             operations=list(variant.operations),
             photo_url=variant_photo_url(variant.base_recipe_id, variant.id, variant.photo),
+            source=variant.source,
             created_at=variant.created_at,
             updated_at=variant.updated_at,
         )
@@ -207,6 +220,7 @@ class VariantRef(BaseModel):
     id: Id
     name: str
     status: VariantStatus = Field(description=STATUS_DESCRIPTION)
+    source: str | None = Field(description=f"{SOURCE_DESCRIPTION}. The view's own `source` is the base's")
 
 
 class VariantView(RecipeView):
@@ -262,7 +276,13 @@ def create_variant(conn: Connection, recipe_id: str, body: VariantIn) -> Variant
     """
     with db.transaction(conn):
         operations = _stored_operations(conn, recipe_id, body.operations)
-        variant = Variant(id=str(uuid.uuid4()), base_recipe_id=recipe_id, name=body.name, operations=operations)
+        variant = Variant(
+            id=str(uuid.uuid4()),
+            base_recipe_id=recipe_id,
+            name=body.name,
+            operations=operations,
+            source=body.source,
+        )
         stored = repo.create_variant(conn, variant)
         variant_review.check_save(conn, stored, previous=None)
     return VariantOut.from_domain(stored)
@@ -283,7 +303,9 @@ def get_variant(conn: Connection, recipe_id: str, variant_id: str) -> VariantOut
 
 @router.put('/{variant_id}', dependencies=[Owner], responses=NOT_FOUND | CONFLICT, **_AS_STORED)
 def update_variant(conn: Connection, recipe_id: str, variant_id: str, body: VariantReplace) -> VariantOut:
-    """Replace a variant's name and operations; its status is worked out again from them.
+    """Replace a variant's name, operations and source; its status is worked out again from the operations.
+
+    A source left out of the body is kept as stored.
 
     422 at an operation it would newly break (whose target the base does not have, or a `remove_tag` that changes
     nothing); one already broken in the stored version is kept, so sending back what was read always works. 409 if
@@ -292,7 +314,13 @@ def update_variant(conn: Connection, recipe_id: str, variant_id: str, body: Vari
     with db.transaction(conn):
         stored = repo.get_variant(conn, variant_id, base_recipe_id=recipe_id)
         operations = _stored_operations(conn, recipe_id, body.operations)
-        variant = Variant(id=stored.id, base_recipe_id=stored.base_recipe_id, name=body.name, operations=operations)
+        variant = Variant(
+            id=stored.id,
+            base_recipe_id=stored.base_recipe_id,
+            name=body.name,
+            operations=operations,
+            source=body.source if 'source' in body.model_fields_set else stored.source,
+        )
         updated = repo.update_variant(conn, variant)
         variant_review.check_save(conn, updated, previous=stored)
     return VariantOut.from_domain(updated)
@@ -386,7 +414,7 @@ def view_variant(
     return VariantView(
         **(dict(view) | {'photo_url': own or view.photo_url}),
         photo_is_base=own is None and view.photo_url is not None,
-        variant=VariantRef(id=variant.id, name=variant.name, status=variant.status),
+        variant=VariantRef(id=variant.id, name=variant.name, status=variant.status, source=variant.source),
         stale_operations=[
             StaleOperationOut(index=s.index, operation=s.operation, missing_id=s.missing_id, reason=s.reason)
             for s in stale

@@ -3043,6 +3043,8 @@ export interface VariantOut {
   )[];
   /** Where to GET the variant's own photo, null when it has none (its view then shows the base's); the query changes with each upload, so a cached copy is never shown for a new photo */
   photo_url: string | null;
+  /** Who or where the variant comes from (a person, a book, a web address), separately from its base's `source`; free text, stored without the spaces around it. Null when it has none, which a blank one is */
+  source: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -3563,6 +3565,8 @@ export interface VariantIn {
     | RemoveTag
     | SetMeta
   )[];
+  /** Who or where the variant comes from (a person, a book, a web address), separately from its base's `source`; free text, stored without the spaces around it. Null when it has none, which a blank one is */
+  source?: string | null;
 }
 
 /**
@@ -3713,10 +3717,12 @@ export interface VariantRef {
   name: string;
   /** 'needs_review' while an operation is stale (its target gone since a base edit; derived diet and allergen tags are then hidden), 'ok' otherwise. Kept current by every save of the variant, its base or an ingredient it reads */
   status: VariantRefStatus;
+  /** Who or where the variant comes from (a person, a book, a web address), separately from its base's `source`; free text, stored without the spaces around it. Null when it has none, which a blank one is. The view's own `source` is the base's */
+  source: string | null;
 }
 
 /**
- * The full replacement for a variant (PUT): both fields are required.
+ * The full replacement for a variant (PUT): the name and the operations are required.
  */
 export interface VariantReplace {
   /** Unique among the recipe's variants, compared by name key */
@@ -3735,6 +3741,8 @@ export interface VariantReplace {
     | RemoveTag
     | SetMeta
   )[];
+  /** Who or where the variant comes from (a person, a book, a web address), separately from its base's `source`; free text, stored without the spaces around it. Null when it has none, which a blank one is. Left out, the stored one is kept; null removes it */
+  source?: string | null;
 }
 
 /**

@@ -194,6 +194,7 @@ no type tag), none listed twice in a list:
 | `operations` | list | The patch as stored, in that patch format version. An import reads and upgrades it as a variant save does; a patch it cannot read (from a newer Recipeasy) is kept as it was, its variant marked as needing review. |
 | `status` | `"ok"` \| `"needs_review"` | As the exporting app had it. An import works it out again. |
 | `photo` | photo name \| null | The variant's own photo, an entry of `files` (#176). Left out when it has none (so an export with no variant photo still imports into 0.1.0), and by every export from before it; null or left out: it shows its base's. |
+| `source` | string \| null | The variant's own source (#286), beside its base's `source`: who or where it comes from. Left out when it has none (so such an export still imports into a Recipeasy from before it; one with a source is refused there as an unknown field), and by every export from before it: none. |
 | `created_at`, `updated_at` | timestamp | |
 
 ### `files`
@@ -210,6 +211,8 @@ with their grams in brackets when they are known and the line is not typed in a 
 that recipe's (or variant's) file; numbered steps, with their duration, temperature and photos (relative links into
 `photos/`); then the description and notes.
 
+- A variant with a source of its own that is not its base's starts `Variant by: X · based on <base> (source: Y)`, as its
+  page does, and has no separate source line.
 - A recipe's file shows its photo. A variant's file shows its own photo, or none: its base's photo is in the base's
   file, which it links to.
 - A variant with changes its patch could not apply starts with "Needs review: N changes could not be applied", and

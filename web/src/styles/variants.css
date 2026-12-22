@@ -3,6 +3,8 @@
 .variant-of {
   margin: -0.25rem 0 0.75rem;
   color: var(--muted);
+  /* A source may be a long web address (#286). */
+  overflow-wrap: anywhere;
 }
 
 .variant-switcher ul {

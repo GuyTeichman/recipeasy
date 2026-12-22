@@ -133,6 +133,15 @@ export function sourceUrl(source: string): string | null {
 }
 
 /**
+ * A variant's own source to credit beside its base's (#286): null when it has none, or when it is
+ * the base's own, which the page then shows once.
+ */
+export function creditedSource(own: string | null | undefined, base: string | null): string | null {
+  const text = own?.trim() ?? '';
+  return text === '' || text === base?.trim() ? null : text;
+}
+
+/**
  * A yield with what goes beside it, as the view reads it: "18 cupcakes (muffin tin)", "30 cupcakes
  * (to frost)", "1.5 l (to fill; loaf tin)". The amount comes from the backend, scaled and rounded.
  */

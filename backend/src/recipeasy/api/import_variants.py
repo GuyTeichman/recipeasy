@@ -4,8 +4,8 @@
 line and step was paired (certain or a guess) and what the draft cannot express; it writes nothing. `save-as-variant`
 saves the cook's operations (the proposal, possibly edited) as a variant of a saved recipe, and `save-with-base` saves
 a base still in review as a recipe and this import as its variant, both or neither. Either marks the import saved,
-as `save` does, and its review photo becomes the variant's own. `save-with-variations` saves a base import and
-several of its variations at once, all or none (#290). Owner only.
+as `save` does, and its review photo and its draft's source (#286) become the variant's own. `save-with-variations`
+saves a base import and several of its variations at once, all or none (#290). Owner only.
 """
 
 from collections.abc import Callable, Mapping, Sequence
@@ -323,7 +323,7 @@ def propose_import_variant(conn: Connection, job_id: str, body: VariantProposalI
     '/{job_id}/save-as-variant', dependencies=[Owner], status_code=201, responses=NOT_FOUND | CONFLICT, **_AS_STORED
 )
 def save_import_as_variant(conn: Connection, data_dir: DataDir, job_id: str, body: SaveAsVariantIn) -> VariantOut:
-    """Save the import as a variant of a saved recipe, and mark it saved; its review photo becomes the variant's.
+    """Save the import as a variant of a saved recipe, and mark it saved; its photo and source become the variant's.
 
     Its step photos are not kept, accepted ones too: a variant's own steps can't hold photos (#310). They are deleted,
     so say so before saving while the import's `step_photos` has any accepted.

@@ -19,7 +19,7 @@ an image, HTML or a heading is backslash-escaped, which a renderer shows as the 
 import re
 import unicodedata
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from recipeasy.domain.display import (
     DisplayPreference,
@@ -98,6 +98,7 @@ class RecipeFile:
 
     recipe: Recipe  # resolved: lines with their ingredient names and grams, tags with their names
     variant_name: str | None = None  # None for a base recipe
+    variant_source: str | None = None  # a variant's own source (#286); `recipe.source` is its base's
     base_file: str | None = None  # a variant's base's file name
     stale: tuple[StaleOperation, ...] = ()  # a variant's operations that could not be applied
 
@@ -167,8 +168,15 @@ def recipe_markdown(
     out = [f'# {_inline(recipe.title)}' + (f': {_inline(page.variant_name)}' if page.variant_name else '')]
     if page.variant_name is None and recipe.aliases:  # a recipe's other names (#268); a variant has its own name
         out += ['', 'Also known as: ' + ', '.join(_inline(alias) for alias in recipe.aliases)]
+    # A variant's own source, credited beside its base's; the same source is said once, as the base's.
+    credited = page.variant_source if page.variant_source != (recipe.source or '').strip() else None
     if page.base_file is not None:
-        out += ['', f'A variant of [{_inline(recipe.title)}]({page.base_file}).']
+        base = f'[{_inline(recipe.title)}]({page.base_file})'
+        if credited:
+            of = f' (source: {_inline(recipe.source)})' if recipe.source else ''
+            out += ['', f'Variant by: {_inline(credited)} · based on {base}{of}.']
+        else:
+            out += ['', f'A variant of {base}.']
     if page.stale:
         count = len(page.stale)
         changes = '1 change' if count == 1 else f'{count} changes'
@@ -178,7 +186,7 @@ def recipe_markdown(
         ]
     if recipe.photo:
         out += ['', f'![{_inline(recipe.title)}](../{recipe.photo})']
-    facts = _facts(recipe)
+    facts = _facts(replace(recipe, source=None) if credited else recipe)
     if facts:
         out += ['', *(f'- {fact}' for fact in facts)]
     if recipe.lines:

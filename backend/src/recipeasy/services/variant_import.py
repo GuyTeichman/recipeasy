@@ -131,9 +131,11 @@ def save_as_variant(
     """
     with db.transaction(conn):
         imports_repo.check_in_review(conn, job_id)
-        _check_unchanged(_job_in_review(conn, job_id), updated_at)
+        job = _job_in_review(conn, job_id)
+        _check_unchanged(job, updated_at)
+        source = (job.draft or {}).get('source')
         return imports_repo.save_job_as_variant(
-            conn, job_id, lambda: _create_variant(conn, base_recipe_id, name, operations())
+            conn, job_id, lambda: _create_variant(conn, base_recipe_id, name, operations(), source)
         )
 
 
@@ -255,12 +257,13 @@ def save_with_variations(
             variant_name = variation.name or (draft.get('title') or '').strip()
             if not variant_name:
                 raise InvalidFieldError((*at, 'name'), 'name the variant: the draft has no title')
+            source = draft.get('source')
             try:
                 saved = imports_repo.save_job_as_variant(
                     conn,
                     variation.job_id,
-                    lambda ops=ops, variant_name=variant_name: _create_variant(
-                        conn, saved_base.recipe.id, variant_name, ops
+                    lambda ops=ops, variant_name=variant_name, source=source: _create_variant(
+                        conn, saved_base.recipe.id, variant_name, ops, source
                     ),
                 )
             except InvalidFieldError as error:
@@ -508,10 +511,20 @@ def _refuse_problems(problems: Sequence[Problem], unsure: frozenset[str], where:
 
 
 def _create_variant(
-    conn: sqlite3.Connection, base_recipe_id: str, name: str, operations: Sequence[Operation]
+    conn: sqlite3.Connection, base_recipe_id: str, name: str, operations: Sequence[Operation], source: str | None
 ) -> Variant:
-    """Store a new variant through the variant path, refusing an operation it would newly break."""
-    variant = Variant(id=str(uuid.uuid4()), base_recipe_id=base_recipe_id, name=name, operations=tuple(operations))
+    """Store a new variant through the variant path, refusing an operation it would newly break.
+
+    `source` is the import's own (#286), kept also when it is the base's (both read from one page): the page shows it
+    once, and the variant keeps its credit if the base's source is changed later.
+    """
+    variant = Variant(
+        id=str(uuid.uuid4()),
+        base_recipe_id=base_recipe_id,
+        name=name,
+        operations=tuple(operations),
+        source=source,
+    )
     stored = variants_repo.create_variant(conn, variant)
     variant_review.check_save(conn, stored, previous=None)
     return stored
