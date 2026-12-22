@@ -1,0 +1,74 @@
+name: Prepare release
+
+# Run by the author (Actions > Prepare release > Run workflow). Opens the release PR and nothing more: merging that
+# PR is the approval, and release.yml publishes it. See docs/design/workflow.md, "Releases".
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: 'Pre-1.0: minor = features or a breaking change, patch = fixes only'
+        type: choice
+        options: [patch, minor, major]
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: prepare-release
+
+jobs:
+  prepare:
+    name: prepare
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # push the release branch
+      pull-requests: write # open the PR
+      actions: write # start CI on the branch
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: false
+      - name: The last release was published
+        run: |
+          version="$(cd backend && uv version --short)"
+          git rev-parse -q --verify "refs/tags/v${version}" > /dev/null || {
+            echo "::error::v${version} is on main but has no tag. Publish it first (the Release workflow)."
+            exit 1
+          }
+      - name: Bump the version and date the changelog
+        id: bump
+        env:
+          BUMP: ${{ inputs.bump }}
+        run: |
+          version="$(uv run --no-project python tools/prepare_release.py "${BUMP}")"
+          echo "version=${version}" >> "${GITHUB_OUTPUT}"
+      # A push that fails because the branch exists means that release is already being prepared.
+      - name: Push the release branch
+        env:
+          VERSION: ${{ steps.bump.outputs.version }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -c "release-v${VERSION}"
+          git commit -m "Release v${VERSION}" -- CHANGELOG.md backend/pyproject.toml backend/uv.lock
+          git push origin "release-v${VERSION}"
+      - name: Open the PR and start CI on it
+        env:
+          VERSION: ${{ steps.bump.outputs.version }}
+        run: |
+          branch="release-v${VERSION}"
+          printf '%s\n' "Merging this PR publishes **v${VERSION}**: the Release workflow then runs the tests, builds the" \
+            "web app, and creates the tag and the GitHub Release." > body.md
+          gh pr create --base main --head "${branch}" --title "Release v${VERSION}" --label skip-changelog \
+            --body-file body.md || {
+            echo "::error::Could not open the PR. Open it yourself: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/compare/main...${branch}?expand=1 (or allow GitHub Actions to create pull requests in Settings > Actions > General)."
+            exit 1
+          }
+          # GitHub starts no pull_request run for a PR its own token opened, so the required checks are started here.
+          gh workflow run ci.yml --ref "${branch}"

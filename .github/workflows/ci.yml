@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # Started by prepare-release.yml on the release PR it opens, for which GitHub starts no pull_request run.
+  workflow_dispatch:
 
 # Read-only token: no job writes anything. gitleaks-action lists a PR's commits (pull-requests: read);
 # its leak review comments need write access, so they are turned off below and a leak just fails the job.

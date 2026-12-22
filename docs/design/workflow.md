@@ -109,11 +109,19 @@ Never merge `assets` into `main`. The `ui-screenshots` skill automates steps 1�
 ## Releases
 
 Versions follow SemVer (pre-1.0: minor = features, patch = fixes). The single version source is
-`backend/pyproject.toml`. Maintainer-only; use the `release` skill. In short: move
-`[Unreleased]` in `CHANGELOG.md` to a dated version section and bump the version (`uv version
---bump minor|patch`) in a `release-vX.Y.Z` PR; after it merges, tag `vX.Y.Z` on `main` and push
-the tag; `.github/workflows/release.yml` creates the GitHub Release with notes grouped by label.
-The release workflow also attaches the built web app (`recipeasy-web-vX.Y.Z.tar.gz`, with its SHA-256),
+`backend/pyproject.toml`. Maintainer-only; use the `release` skill. In short:
+
+1. The author runs **Prepare release** (Actions tab) and picks `patch`, `minor` or `major`. It bumps the
+   version, moves `[Unreleased]` in `CHANGELOG.md` to a dated section, and opens the `release-vX.Y.Z` PR.
+   It needs *Allow GitHub Actions to create and approve pull requests* (Settings → Actions → General);
+   without it, the run pushes the branch and prints the link to open the PR from.
+2. The author merges that PR, which is the approval to publish: `.github/workflows/release.yml` runs the tests,
+   builds the web app, then creates the tag and the GitHub Release, with notes grouped by label. It does
+   nothing for a merge whose version already has a tag.
+
+GitHub starts no `pull_request` run for a PR its own token opened, so *Prepare release* starts CI on the branch
+itself (`workflow_dispatch` in `ci.yml`). No secret is stored for any of this, and nothing bypasses `main`'s rules.
+The release has the built web app attached (`recipeasy-web-vX.Y.Z.tar.gz`, with its SHA-256),
 which the home host's update script installs; see [`docs/deploy.md`](../deploy.md).
 
 ## Dependencies
