@@ -8,25 +8,25 @@ description: >-
 
 # Releasing Recipeasy
 
-Tag pushes and published releases can't be cleanly undone — follow the order exactly and stop
-at each **confirm** step for the author's go-ahead.
+Two workflows do the work; the author picks the version and merges. A published release can't be
+cleanly undone, so follow the order and stop at the **confirm** step for the author's go-ahead.
 
-1. **Preflight.** On an up-to-date `main`: `git status` clean, latest CI on `main` green, no open
-   PR the author wants in this release.
-2. **Pick the version** (SemVer; pre-1.0: minor = features, patch = fixes; `breaking` label →
-   minor pre-1.0, major after). Propose it with the `[Unreleased]` summary — **confirm**.
-3. **Release PR.** Branch `release-vX.Y.Z`:
-   - `cd backend && uv version X.Y.Z` (updates `pyproject.toml` and `uv.lock`).
-   - In `CHANGELOG.md`, rename `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD` and add a fresh
-     empty `## [Unreleased]` above it.
-   - Commit, push, open the PR labelled `skip-changelog`. The author merges it.
-4. **Tag** — **confirm** first. On the merged `main`:
-   `git pull && git tag -a vX.Y.Z -m "vX.Y.Z" && git push origin vX.Y.Z`.
-5. **Verify.** `.github/workflows/release.yml` checks the tag matches `pyproject.toml`, runs the
-   tests, builds the web app, and creates the GitHub Release with label-grouped notes and the
-   deploy artifact attached: `recipeasy-web-vX.Y.Z.tar.gz` and its `.sha256`. Confirm the run succeeded and
-   the release exists (`gh release view vX.Y.Z`); if the version check failed, delete the tag
-   (local and remote) only with the author's OK, fix, and re-tag.
+1. **Preflight.** Latest CI on `main` green, no open PR the author wants in this release.
+2. **Pick the bump** (SemVer; pre-1.0: minor = features or a breaking change, patch = fixes only;
+   from 1.0, major = breaking). Propose it with the `[Unreleased]` summary, and say if it migrates
+   the database — **confirm**.
+3. **Prepare.** `gh workflow run prepare-release.yml --ref main -f bump=minor` (or the author: Actions →
+   Prepare release → Run workflow). It bumps the version, dates `[Unreleased]` in `CHANGELOG.md`,
+   and opens the `Release vX.Y.Z` PR. If it cannot open the PR, it still pushes the branch and
+   prints the link to open it from.
+4. **The author presses *Approve workflows to run* on the PR, and merges it when green. That publishes**: `release.yml` sees a version on `main` without a
+   tag, runs the tests, builds the web app, and creates the tag and the GitHub Release with
+   label-grouped notes and `recipeasy-web-vX.Y.Z.tar.gz` with its `.sha256`. Never push a tag by hand.
+   - Other PRs merged while it is open: close it, delete its branch and prepare again, so the
+     changelog has their lines under the right version.
+5. **Verify.** The run succeeded and `gh release view vX.Y.Z` shows both files. The tag is created
+   last, so a failed run leaves nothing to clean up: re-run it, or after a fix is merged,
+   `gh workflow run release.yml --ref main`.
 6. **Deploy** — the author runs it on the home host; nothing reaches into the home network. On
    the host's checkout: `scripts\update.ps1` (PC, elevated PowerShell) or `scripts/update.sh`
    (Pi). It backs up, checks out the tag, syncs the backend, swaps in the release's web app,

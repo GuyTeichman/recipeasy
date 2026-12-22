@@ -1,48 +1,94 @@
 name: Release
 
+# Publishes the version in backend/pyproject.toml when it reaches main and has no tag yet, which is what merging a
+# release PR (prepare-release.yml) does. The tag is created last, with the GitHub Release, so a run that fails leaves
+# nothing behind: re-run it, or, if the fix needed another merge, start it by hand on main.
 on:
   push:
-    tags: ['v*.*.*']
+    branches: [main]
+    paths: [backend/pyproject.toml]
+  workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release
 
 jobs:
-  release:
-    name: release
+  build:
+    name: build
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
       - uses: astral-sh/setup-uv@v7
-      - name: Tag is on main
-        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
-      - name: Tag matches backend version
-        working-directory: backend
+        with:
+          enable-cache: false
+      # Sets `tag` only for a version not released yet; every step and job below depends on it.
+      - name: Is this a new version?
+        id: version
         run: |
-          version="$(uv version --short)"
-          test "v${version}" = "${GITHUB_REF_NAME}" || { echo "Tag ${GITHUB_REF_NAME} != pyproject v${version}"; exit 1; }
+          version="$(cd backend && uv version --short)"
+          if git rev-parse -q --verify "refs/tags/v${version}" > /dev/null; then
+            echo "v${version} is already released: nothing to do." | tee -a "${GITHUB_STEP_SUMMARY}"
+            exit 0
+          fi
+          [[ "${version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::${version} is not X.Y.Z"; exit 1; }
+          grep -qF "## [${version}] - " CHANGELOG.md || { echo "::error::CHANGELOG.md has no ${version} section"; exit 1; }
+          echo "tag=v${version}" >> "${GITHUB_OUTPUT}"
       - name: Tests
+        if: steps.version.outputs.tag
         working-directory: backend
-        run: uv sync --locked && uv run pytest -q
+        run: uv sync --locked && uv run pytest -q -n auto
       - uses: actions/setup-node@v7
+        if: steps.version.outputs.tag
         with:
           node-version-file: web/.nvmrc
       # The deploy artifact (#50): the built web app, which scripts/update.* on the home host download beside the
       # tagged checkout, so the host needs no Node. Pulled by the host; nothing here reaches into the home network.
       - name: Build the web app
+        if: steps.version.outputs.tag
         working-directory: web
         run: npm ci && npm test && npm run build
       - name: Package the web app
+        if: steps.version.outputs.tag
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
-          archive="recipeasy-web-${GITHUB_REF_NAME}.tar.gz"
-          tar -czf "${archive}" -C web/dist .
-          sha256sum "${archive}" > "${archive}.sha256"
-      - name: Create GitHub Release
+          mkdir release
+          archive="recipeasy-web-${TAG}.tar.gz"
+          tar -czf "release/${archive}" -C web/dist .
+          cd release && sha256sum "${archive}" > "${archive}.sha256"
+      - uses: actions/upload-artifact@v7
+        if: steps.version.outputs.tag
+        with:
+          name: release
+          path: release/
+          if-no-files-found: error
+
+  # Apart from the build, so no dependency's code ever runs in a job that can write to the repository.
+  publish:
+    name: publish
+    needs: build
+    if: needs.build.outputs.tag
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: release
+      - name: Create the tag and the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.build.outputs.tag }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" --generate-notes --verify-tag \
-            "recipeasy-web-${GITHUB_REF_NAME}.tar.gz" "recipeasy-web-${GITHUB_REF_NAME}.tar.gz.sha256"
+          gh release create "${TAG}" --repo "${GITHUB_REPOSITORY}" --target "${GITHUB_SHA}" --title "${TAG}" \
+            --generate-notes "release/recipeasy-web-${TAG}.tar.gz" "release/recipeasy-web-${TAG}.tar.gz.sha256"
