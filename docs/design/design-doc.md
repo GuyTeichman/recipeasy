@@ -604,7 +604,7 @@ Decided in #9; built in #51 (the offline copy) and #106 (revisions, the conflict
 **Revisions and conflicts (#106)**
 
 - Each recipe has a revision, one more with each write to its own data. A save, a region change or a photo change may send the revision it expects, and is refused with a 409 carrying the recipe as it is now if the recipe has moved on. `POST /api/recipes` takes an id the client minted, so a retried create is never stored twice.
-- A refused save shows the conflict screen: each changed field as it was, in the edit and on the server now. The cook edits on top of the server's version, saves theirs over it, or keeps the server's. Nothing merges on its own.
+- A refused save shows the conflict screen: each changed field as it was, in the edit and on the server now, with a changed order of the lines or of the steps as one entry (#313). The cook edits on top of the server's version, saves theirs over it, or keeps the server's. Nothing merges on its own.
 
 **Local drafts (#106)**
 

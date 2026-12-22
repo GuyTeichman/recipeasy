@@ -2,16 +2,22 @@ import { useMemo } from 'react';
 import { useListAllVariants, useListRecipes } from '../api/generated/recipeasy';
 import type { ItemNames } from './conflict';
 
-/** Every recipe's title and variant's name by id, as far as loaded: sub-recipe lines hold only ids. */
-export function useItemNames(): ItemNames {
-  const { data: recipes } = useListRecipes();
-  const { data: variants } = useListAllVariants();
-  return useMemo(
+/**
+ * Every recipe's title and variant's name by id, for sub-recipe lines, which hold only ids. Wait
+ * while `loading`: two sub-recipes not named yet read the same. `failed` when some never loaded.
+ */
+export function useItemNames(): { names: ItemNames; loading: boolean; failed: boolean } {
+  const recipes = useListRecipes();
+  const variants = useListAllVariants();
+  const names = useMemo(
     () =>
       new Map([
-        ...(recipes ?? []).map((recipe) => [recipe.id, recipe.title] as const),
-        ...(variants ?? []).map((variant) => [variant.id, variant.name] as const),
+        ...(recipes.data ?? []).map((recipe) => [recipe.id, recipe.title] as const),
+        ...(variants.data ?? []).map((variant) => [variant.id, variant.name] as const),
       ]),
-    [recipes, variants],
+    [recipes.data, variants.data],
   );
+  const loading = recipes.isLoading || variants.isLoading;
+  const missing = recipes.data === undefined || variants.data === undefined;
+  return { names, loading, failed: missing && !loading };
 }
