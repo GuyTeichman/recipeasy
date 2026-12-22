@@ -268,6 +268,30 @@ export function singleSave(
   };
 }
 
+/** A proposal in a line: how many ingredients and steps it changes, and how many it removes. */
+export function proposalSummary(proposal: VariantProposalOut): string {
+  const count = (wanted: (change: string) => boolean) => {
+    const lines = proposal.lines.filter((row) => wanted(row.change)).length;
+    const steps = proposal.steps.filter((row) => wanted(row.change)).length;
+    return [
+      lines > 0 ? `${lines} ${lines === 1 ? 'ingredient' : 'ingredients'}` : null,
+      steps > 0 ? `${steps} ${steps === 1 ? 'step' : 'steps'}` : null,
+    ]
+      .filter(Boolean)
+      .join(' and ');
+  };
+  const changed = count((change) => !['same', 'kept', 'remove'].includes(change));
+  const removed = count((change) => change === 'remove');
+  const guesses = [...proposal.lines, ...proposal.steps].filter((row) => !row.certain).length;
+  const parts = [
+    changed && `changes ${changed}`,
+    removed && `removes ${removed}`,
+    guesses > 0 && `${guesses} ${guesses === 1 ? 'guess' : 'guesses'} to check`,
+  ].filter(Boolean);
+  if (!changed && !removed) parts.unshift('changes nothing it can save');
+  return sentence(parts.join('; '));
+}
+
 /** An import read beside this one as its variation. */
 export interface Variation {
   id: string;

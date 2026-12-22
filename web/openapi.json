@@ -7410,6 +7410,12 @@
             "title": "Variant Complete",
             "description": "For a variant found beside its base: whether the source writes it out in full (#320), so what it leaves out is not in it. False, as in a draft stored before it: it holds only its changes",
             "default": false
+          },
+          "variant_cut_off": {
+            "type": "boolean",
+            "title": "Variant Cut Off",
+            "description": "For a variant: whether the document begins or ends within it (#320), so part is missing",
+            "default": false
           }
         },
         "additionalProperties": false,
@@ -11098,6 +11104,8 @@
           "new_tag",
           "meta",
           "changes_text",
+          "cut_off",
+          "mostly_removed",
           "does_not_apply"
         ],
         "title": "ProblemReason",
@@ -16762,7 +16770,7 @@
               }
             ],
             "title": "Draft Holds",
-            "description": "'whole_recipe': what the draft lacks is removed; 'changes_only': it is kept. Default: 'changes_only' for a draft a model read as a variant (`variant_of_import`) and not as a complete one (`variant_complete`)"
+            "description": "'whole_recipe': what the draft lacks is removed; 'changes_only': it is kept. Default: 'changes_only' for a draft a model read as a variant (`variant_of_import`, or `variant_changes` alone) and not as a complete one (`variant_complete`)"
           },
           "line_pairs": {
             "items": {

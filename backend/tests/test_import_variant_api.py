@@ -776,7 +776,8 @@ def test_a_complete_variant_drops_what_it_leaves_out_and_a_partial_one_keeps_it(
     lines = [SPONGE_LINES[0], CHOCOLATE_LINES[2], SPONGE_LINES[2]]
     vegan = new_import(
         client,
-        {'title': 'Invented vegan sponge', 'lines': lines, 'steps': [], 'variant_of_import': base['id']} | complete,
+        {'title': 'Invented vegan sponge', 'lines': lines, 'steps': SPONGE_STEPS, 'variant_of_import': base['id']}
+        | complete,
     )
     assert propose(client, vegan['id'], {})['draft_holds'] == holds
 
@@ -786,6 +787,28 @@ def test_a_complete_variant_drops_what_it_leaves_out_and_a_partial_one_keeps_it(
     path = f'/api/recipes/{saved["recipe"]["id"]}/variants/{saved["variants"][0]["id"]}/view'
     view = answer(client.get(path, params={'units': 'as_entered'}))
     assert [(line['name'], line['text']) for line in view['lines']] == expected
+
+
+@pytest.mark.parametrize(
+    'cut',
+    [{'variant_cut_off': True}, {'steps': []}, {'variant_changes': ['Leave out the eggs.']}],
+)
+def test_a_complete_variant_that_may_not_be_whole_is_never_saved_unseen(client, cut):
+    base = new_import(client, sponge_draft())
+    whole = {'title': 'Invented vegan sponge', 'lines': SPONGE_LINES, 'steps': SPONGE_STEPS}
+    vegan = new_import(client, whole | {'variant_of_import': base['id'], 'variant_complete': True} | cut)
+    assert propose(client, vegan['id'], {})['complete'] is False
+    save_with_variations(client, base['id'], {'variations': [{'import_id': vegan['id']}]}, 422)
+
+
+def test_an_unlinked_draft_with_changes_in_words_holds_only_its_changes(client):
+    # Its base was itself a variant, so the link was dropped: the few lines it has are still only its changes.
+    base = new_import(client, sponge_draft())
+    lime = new_import(client, COCOA_CHANGES | {'variant_changes': ['Add 30 g cocoa.']})
+    body = {'base_import_id': base['id']}
+    assert propose(client, lime['id'], body)['draft_holds'] == 'changes_only'
+    whole = new_import(client, COCOA_CHANGES | {'variant_changes': ['Add 30 g cocoa.'], 'variant_complete': True})
+    assert propose(client, whole['id'], body)['draft_holds'] == 'whole_recipe'
 
 
 def test_save_with_variations_saves_nothing_when_one_variation_fails(client, data_dir):

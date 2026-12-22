@@ -31,6 +31,7 @@ import {
   problemText,
   type ProposalRow,
   proposalRows,
+  proposalSummary,
   singleSave,
   type Variation,
   withPair,
@@ -540,7 +541,7 @@ export function SaveWithVariations({
               <p className={note ? 'review-note' : 'muted small'}>
                 {note ??
                   (proposal
-                    ? summary(proposal)
+                    ? proposalSummary(proposal)
                     : item.ticked
                       ? ''
                       : 'Not saved now: it stays in review.')}
@@ -605,22 +606,4 @@ export function SaveWithVariations({
       )}
     </section>
   );
-}
-
-/** A proposal in a line: how many ingredients and steps it changes. */
-function summary(proposal: VariantProposalOut): string {
-  const changed = (rows: { change: string }[]) =>
-    rows.filter((row) => row.change !== 'same' && row.change !== 'kept').length;
-  const lines = changed(proposal.lines);
-  const steps = changed(proposal.steps);
-  const parts = [
-    lines > 0 ? `${lines} ${lines === 1 ? 'ingredient' : 'ingredients'}` : null,
-    steps > 0 ? `${steps} ${steps === 1 ? 'step' : 'steps'}` : null,
-  ].filter(Boolean);
-  const guesses = [...proposal.lines, ...proposal.steps].filter((row) => !row.certain).length;
-  const what =
-    parts.length === 0 ? 'Changes nothing it can save' : `Changes ${parts.join(' and ')}`;
-  return guesses > 0
-    ? `${what}; ${guesses} ${guesses === 1 ? 'guess' : 'guesses'} to check.`
-    : `${what}.`;
 }

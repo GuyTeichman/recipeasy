@@ -1060,6 +1060,46 @@ def test_only_a_recipe_across_the_shared_page_is_joined_others_of_the_same_name_
     assert titles(client, job['id']) == ['Invented sauce', 'Invented sauce', 'Invented scones', 'Rye']
 
 
+def read_in_two_parts(app, client, extractor, first, second):
+    """Each draft of a 9-page PDF read in two parts, by title."""
+    caps(app, max_input=500)
+    extractor.tokens_per_page = 100
+    extractor.replies = [ok(recipes(*first)), ok(recipes(*second))]
+    job = upload(client, long_pdf(9), 'book.pdf', 'application/pdf')
+    assert client.post(f'/api/imports/{job["id"]}/extract').status_code == 200
+    jobs = [client.get(f'/api/imports/{i["id"]}').json() for i in client.get('/api/imports').json()]
+    assert len(jobs) == len({j['draft']['title'] for j in jobs})
+    return {j['draft']['title']: j for j in jobs}
+
+
+def full_version(of):
+    return honey('Invented vegan cake', kind='variant', variant_of=of, complete=True)
+
+
+@pytest.mark.parametrize('linked_first', [True, False])
+def test_a_full_version_on_the_shared_page_keeps_its_link(app, client, extractor, linked_first):
+    # The same recipe twice, line for line: one part saw its base, the other did not.
+    plain = honey('Invented vegan cake')
+    if linked_first:
+        first, second = [honey(), full_version(0)], [plain, honey('Rye')]
+    else:
+        first, second = [honey('Rye'), plain], [full_version(1), honey()]
+    jobs = read_in_two_parts(app, client, extractor, first, second)
+    vegan = jobs['Invented vegan cake']['draft']
+    assert vegan['variant_of_import'] == jobs['Invented honey cake']['id']
+    assert vegan['variant_complete'] is True
+
+
+def test_a_full_version_that_a_variation_in_the_next_part_builds_on_is_its_base(app, client, extractor):
+    lime = honey('Invented lime cake', kind='variant', variant_of=0, changes=['Use lime.'], steps=[])
+    first, second = [honey(), full_version(0)], [honey('Invented vegan cake'), lime]
+    jobs = read_in_two_parts(app, client, extractor, first, second)
+    vegan = jobs['Invented vegan cake']
+    assert (vegan['draft']['variant_of_import'], vegan['draft_problem']) == (None, None)
+    assert vegan['draft']['variant_complete'] is True
+    assert jobs['Invented lime cake']['draft']['variant_of_import'] == vegan['id']
+
+
 def test_joined_parts_never_make_a_variant_of_a_variant(app, client, extractor):
     # Part 1: A is a variant of B. Part 2: B is a variant of A, and the fuller copy of each is kept.
     caps(app, max_input=500)
