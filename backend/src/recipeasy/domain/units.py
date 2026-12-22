@@ -11,14 +11,18 @@ Design choices (see docs/design/design-doc.md, "Units and scaling"):
 - An unqualified "cup", "pint", "quart", "gallon" or "fl oz" (and "tsp"/"tbsp") is the US customary unit; UK
   (imperial) units must be named as such. An import records which one the source meant.
 - The Israeli measures (#181) are units of their own, system 'il': a cup (כוס) of 240 ml and the
-  15 ml and 5 ml spoons (כף, כפית). Only their Hebrew words name them, so an English "cup" is never
+  15 ml and 5 ml spoons (כף, כפית). Only its Hebrew words name the cup, so an English "cup" is never
   one, and an Israeli cup is never taken for a metric amount: a bracketed metric one after it is
   preferred, as after a US cup. Hebrew words for metric units are aliases too, written with an
   ASCII or a Hebrew geresh and gershayim ("ק\"ג", "ק״ג").
+- The French spoons (#296) are the same 15 ml and 5 ml, so their names ("c. à soupe", "càc") are aliases of
+  `il_tbsp` and `il_tsp`: a second pair of equal units would only be a second name to keep apart. "cc" is left
+  out (also a cubic centimetre), and so is "tasse", a cup of no single size.
 - Volume <-> weight needs the ingredient's density (g/ml); counted items need its weight per
   item (g). Either one missing raises, never a guess.
 """
 
+import unicodedata
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Literal
@@ -37,6 +41,7 @@ __all__ = [
     'UnitError',
     'UnknownUnitError',
     'convert',
+    'fold_accents',
     'get_unit',
     'normalise',
 ]
@@ -102,7 +107,7 @@ _POUND_G = 453.59237  # international pound (1959)
 _US_FL_OZ_ML = 231 * 16.387064 / 128  # US gallon is 231 in^3; 1 in = 2.54 cm -> 29.5735295625
 _UK_FL_OZ_ML = 4546.09 / 160  # imperial gallon is 4.54609 l -> 28.4130625
 
-GRAM = Unit('g', Dimension.MASS, 1.0, ('gram', 'grams', 'גרם', 'גרמים', "ג'", "גר'"), 'metric')
+GRAM = Unit('g', Dimension.MASS, 1.0, ('gram', 'grams', 'gr', 'גרם', 'גרמים', "ג'", "גר'"), 'metric')
 MILLILITRE = Unit(
     'ml',
     Dimension.VOLUME,
@@ -110,6 +115,11 @@ MILLILITRE = Unit(
     ('millilitre', 'millilitres', 'milliliter', 'milliliters', 'מ"ל', 'מיליליטר', 'מיליליטרים'),
     'metric',
 )
+
+# How French writes "spoon" before "à soupe" or "à café": "c. à soupe", "cuil. à café", "cuillères à soupe".
+_CUILLERE = ('c', 'cuil', 'cuill', 'cuillère', 'cuillères', 'cuillerée', 'cuillerées')
+_A_SOUPE = (*(f'{spoon} à soupe' for spoon in _CUILLERE), 'c à s', 'cs', 'càs')
+_A_CAFE = (*(f'{spoon} à {drink}' for spoon in _CUILLERE for drink in ('café', 'thé')), 'c à c', 'càc')
 
 _TABLE = (
     GRAM,
@@ -188,9 +198,10 @@ _TABLE = (
         ('uk gallon', 'uk gallons', 'uk gal', 'imperial gallon', 'imperial gallons', 'imperial gal'),
         'uk',
     ),
-    # The measures Israeli recipes mean by כוס, כף and כפית: a 240 ml cup and the metric spoons.
-    Unit('il_tsp', Dimension.VOLUME, 5.0, ('כפית', 'כפיות'), 'il'),
-    Unit('il_tbsp', Dimension.VOLUME, 15.0, ('כף', 'כפות'), 'il'),
+    # The measures Israeli recipes mean by כוס, כף and כפית: a 240 ml cup and the metric spoons,
+    # which are the French ones too.
+    Unit('il_tsp', Dimension.VOLUME, 5.0, ('כפית', 'כפיות', *_A_CAFE), 'il'),
+    Unit('il_tbsp', Dimension.VOLUME, 15.0, ('כף', 'כפות', *_A_SOUPE), 'il'),
     Unit('il_cup', Dimension.VOLUME, 240.0, ('כוס', 'כוסות'), 'il'),
     Unit('piece', Dimension.COUNT, 1.0, ('pieces', 'pc', 'pcs', 'item', 'items', 'whole')),
     Unit('clove', Dimension.COUNT, 1.0, ('cloves',)),
@@ -207,9 +218,14 @@ UNITS: dict[str, Unit] = {unit.name: unit for unit in _TABLE}
 _QUOTES = str.maketrans({'\u05f3': "'", '\u2019': "'", '\u05f4': '"', '\u201d': '"', '\u201c': '"'})
 
 
+def fold_accents(text: str) -> str:
+    """The text without its accents ("cuillère" -> "cuillere"), whether typed as one character or as a mark."""
+    return ''.join(c for c in unicodedata.normalize('NFD', text) if not unicodedata.category(c).startswith('M'))
+
+
 def _normalise_name(name: str) -> str:
-    """Lookup key: case-insensitive, dots and underscores ignored, whitespace collapsed, Hebrew quotes as ASCII."""
-    return ' '.join(name.lower().translate(_QUOTES).replace('.', ' ').replace('_', ' ').split())
+    """Lookup key: case, accents, dots and underscores ignored, whitespace collapsed, Hebrew quotes as ASCII."""
+    return ' '.join(fold_accents(name.lower()).translate(_QUOTES).replace('.', ' ').replace('_', ' ').split())
 
 
 _BY_ALIAS: dict[str, Unit] = {_normalise_name(alias): unit for unit in _TABLE for alias in (unit.name, *unit.aliases)}

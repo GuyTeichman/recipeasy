@@ -401,8 +401,12 @@ def _blank(text: str | None) -> bool:
     return text is not None and not name_key(text)
 
 
-def validate_recipe(recipe: Recipe) -> None:
+def validate_recipe(recipe: Recipe, *, stored: bool = False) -> None:
     """Raise InvalidFieldError, naming the field, for the first rule the recipe breaks before it can be stored.
+
+    `stored`: the recipe was saved before, as an export's was. The rules that depend on which names the unit table
+    knows are then left out, since it may have learned some since ("pièces" was free text until #296): two yields in
+    one measure, and a bracketed amount beside the line's. Such a recipe stays as it is until it is next edited.
 
     Order is list order: a step's input steps must come before it in `recipe.steps`. Checks needing
     the database (do the ingredients exist, do the ids belong to this recipe) are the repository's.
@@ -415,11 +419,13 @@ def validate_recipe(recipe: Recipe) -> None:
     if recipe.yield_quantity is not None and recipe.yield_label is not None:
         raise InvalidFieldError(('yield_label',), 'a yield is a quantity and unit or a label, not both')
     _validate_extra_yields(recipe)
+    if not stored:
+        _check_yields_distinct(recipe)
     _validate_aliases(recipe)
     _validate_servings_and_weight(recipe)
     if recipe.work_time_s is not None and recipe.total_time_s is not None and recipe.total_time_s < recipe.work_time_s:
         raise InvalidFieldError(('total_time_s',), 'total time must not be shorter than work time')
-    _validate_lines(recipe.lines)
+    _validate_lines(recipe.lines, stored=stored)
     _validate_steps(recipe.steps, {line.id: line for line in recipe.lines})
     seen: set[str] = set()
     for index, tag in enumerate(recipe.tags):
@@ -483,7 +489,6 @@ def _validate_extra_yields(recipe: Recipe) -> None:
                 f'{extra.unit!r} reads as a multiple of the whole recipe, so no line could take it from an extra '
                 'yield; make it the main yield, or leave it out',
             )
-    _check_yields_distinct(recipe)
 
 
 def _check_yields_distinct(recipe: Recipe) -> None:
@@ -544,19 +549,20 @@ def _validate_servings_and_weight(recipe: Recipe) -> None:
         raise InvalidFieldError(('measured_weight_g',), 'measured_weight_g must be a positive number of grams')
 
 
-def _validate_lines(lines: tuple[IngredientLine, ...]) -> None:
+def _validate_lines(lines: tuple[IngredientLine, ...], *, stored: bool) -> None:
     seen: set[str] = set()
     for index, line in enumerate(lines):
         if line.id in seen:
             raise InvalidFieldError(('lines', index, 'id'), f'line {line.id} is listed twice')
         seen.add(line.id)
-        validate_line(line, ('lines', index))
+        validate_line(line, ('lines', index), stored=stored)
 
 
-def validate_line(line: IngredientLine, loc: tuple[str | int, ...]) -> None:
+def validate_line(line: IngredientLine, loc: tuple[str | int, ...], *, stored: bool = False) -> None:
     """Raise InvalidFieldError at `loc` + the field for the first per-line rule `line` breaks.
 
-    The rules a line obeys wherever it is stored: in a recipe, or in a variant's patch.
+    The rules a line obeys wherever it is stored: in a recipe, or in a variant's patch. `stored`: see
+    `validate_recipe`.
     """
     if (line.ingredient_id is None) == (line.sub_recipe_id is None):
         raise InvalidFieldError((*loc, 'ingredient_id'), 'a line names exactly one of ingredient_id and sub_recipe_id')
@@ -571,7 +577,7 @@ def validate_line(line: IngredientLine, loc: tuple[str | int, ...]) -> None:
             (*loc, 'quantity_text'), 'a sub-recipe line takes a single amount or multiple, not a range'
         )
     # Display and scaling read a range's low end from the typed text: stale text would show wrong amounts.
-    if (problem := quantity_text_problem(line.quantity_text, line.quantity, line.unit)) is not None:
+    if (problem := quantity_text_problem(line.quantity_text, line.quantity, line.unit, stored=stored)) is not None:
         # A number typed with no quantity is a missing quantity, not wrong text.
         field = 'quantity' if line.quantity is None else 'quantity_text'
         raise InvalidFieldError((*loc, field), problem)

@@ -28,6 +28,8 @@ Design choices (see docs/design/design-doc.md, "Import pipeline" and "Units and 
   the name and "או Y" in the note, so the name can match the catalogue. A line starting with a unit
   word in the singular ("כוס סוכר", a cup of sugar; "כוס וחצי", a cup and a half) is one of it, as
   the singular says. A number after its noun ("ביצה אחת") is not read.
+- French spoons are the 15 ml and 5 ml ones (#296), and a "tasse" is a free-text unit: it has no single size. A
+  one-letter "c" or "t" is no US unit where `ranges.is_foreign_letter` says what follows is foreign ("c. de miel").
 - A line written name first, "Heavy Cream 2 cups (475ml)", is read as "2 cups (475ml) Heavy Cream" would be,
   further brackets going to the note, but only when everything after the name is one amount with a unit or an
   item size; and its amount, unit, size and name are at most medium, since the order is assumed. A number glued
@@ -46,13 +48,17 @@ from typing import Literal
 
 from recipeasy.domain.catalogue import ItemSize
 from recipeasy.domain.ranges import (
+    FOREIGN_OF,
+    UNIT_NAME_WORD,
     QuantityTextError,
+    is_foreign_letter,
+    is_whole_unit_name,
     leading_amount,
     quantity_from_text,
     quantity_text_problem,
     range_low_end,
 )
-from recipeasy.domain.units import UNITS, Dimension, Quantity, Unit, UnitError, convert, get_unit
+from recipeasy.domain.units import UNITS, Dimension, Quantity, Unit, UnitError, convert, fold_accents, get_unit
 
 __all__ = [
     'MAX_LINE_LENGTH',
@@ -168,6 +174,8 @@ _PACKAGE_WORDS = frozenset(
         # Hebrew: a can, a packet, a bag, a box, a jar, a bottle, a pinch; singular, construct and plural.
         *('פחית', 'פחיות', 'חבילה', 'חבילת', 'חבילות', 'שקית', 'שקיות', 'קופסה', 'קופסת', 'קופסאות'),
         *('צנצנת', 'צנצנות', 'בקבוק', 'בקבוקים', 'קורט', 'קורטים'),
+        # A French or German cup, of no single size (150 to 250 ml): kept as typed, never the US cup (#296).
+        *('tasse', 'tasses', 'tassen'),
     }
 )
 # Hebrew unit words in the singular, which say "one" when no number comes before them ("כוס סוכר": a cup of
@@ -187,8 +195,10 @@ _NOT_UNITS = frozenset({'egg', 'eggs', 'whole', 'item', 'items'})
 # so it is matched by case and read at medium confidence: the two differ threefold.
 _SHORTHAND = {'T': 'us_tbsp', 't': 'us_tsp'}
 # Table units a recipe may mean something else by: a bare "oz" before a liquid is often fluid ounces,
-# and "cl" is shorthand for a clove as well as a centilitre. Read, but at medium confidence.
-_AMBIGUOUS_ALIASES = frozenset({'oz', 'ounce', 'ounces', 'cl'})
+# "cl" is shorthand for a clove as well as a centilitre, and "cs" for a case. Read, but at medium confidence.
+_AMBIGUOUS_ALIASES = frozenset({'oz', 'ounce', 'ounces', 'cl', 'gr', 'cs', 'cas', 'cac'})
+# "gr" is a gram from this many up; "2 gr. onions" are as likely green.
+_LEAST_GR = 5
 # Common spellings the unit table does not list.
 _EXTRA_ALIASES = {'tbs': 'us_tbsp', 'tbsps': 'us_tbsp', 'tbl': 'us_tbsp', 'tsps': 'us_tsp'}
 _QUALIFIERS = frozenset({'us', 'uk', 'imperial'})
@@ -200,9 +210,8 @@ _NAME_ENDING_IN_SIZE = re.compile(r'\s(extra[- ]large|x-large|xl|small|medium|la
 # A name ending in one of these is tied to the amount after it ("Zest of 2 lemons", "Juice from 1 lime").
 _TYING_WORDS = frozenset({'of', 'from', 'for', 'to', 'about', 'approx', 'approx.', 'approximately', 'and', 'or'})
 
-# One word of a unit name ("fl.", "oz"); a unit name is at most three ("us fl oz"). A Hebrew abbreviation
-# carries a geresh or gershayim, ASCII or Hebrew ("ג'", "ק\"ג", "מ״ל").
-_WORD = re.compile(r'\s*([\u05d0-\u05ea]+["\'\u05f3\u05f4\u2019\u201c\u201d][\u05d0-\u05ea]*|[^\W\d_]+\.?)')
+# One word of a unit name; a unit name is at most three ("us fl oz", "c. à soupe").
+_WORD = re.compile(rf'\s*({UNIT_NAME_WORD})')
 _MAX_UNIT_WORDS = 3
 
 # An amount that is no number: "a pinch of", "pinch of", "a handful".
@@ -216,7 +225,8 @@ _AMOUNT_WORD_ONLY = re.compile(rf'(?:an?\s+)?(?P<word>{"|".join(_AMOUNT_WORDS)})
 _UNMEASURED = ('to taste', 'as needed')
 # Right after an amount, another is added or offered: "1 cup plus 2 tbsp", "2 or 3", "2 to about 3".
 # Hebrew: או (or), עד (to), ועוד (plus).
-_COMPOUND = re.compile(r'\s*(?:[-–—+&]|(?:to|or|and|plus|או|עד|ועוד)\b)', re.IGNORECASE)
+# French: à (to), before a number.
+_COMPOUND = re.compile(r'\s*(?:[-–—+&]|(?:to|or|and|plus|או|עד|ועוד)\b|(?:à|a\u0300)\s*\d)', re.IGNORECASE)
 # After the leading number: a space, a glued unit ("200g"), a bracket, a times sign or the end. "2% milk",
 # "1, 2 eggs" and "2-inch" start with no amount this parser can read.
 _AFTER_NUMBER = re.compile(r'$|[\s(×]|[^\W\d_]')
@@ -224,7 +234,11 @@ _PACKAGE_TIMES = re.compile(r'\s*[x×]\s*', re.IGNORECASE)
 _OPENING = re.compile(r'\s*\(')
 # A slash after the number with a space before it: "1 / 2 cup" is a spaced fraction, not 1.
 _SPACED_SLASH = re.compile(r'\s*/')
+# "of" between the amount and the name. The foreign one ("de miel", "d'huile") is dropped only after a unit those
+# languages write too: "1 lb de Cecco pasta" and "2 d'anjou pears" keep their names.
 _OF = re.compile(r'(?:of|של)\s+', re.IGNORECASE)
+_FOREIGN_OF = re.compile(FOREIGN_OF)
+_FOREIGN_UNIT_WORDS = frozenset({'tasse', 'tasses', 'tassen'})
 # A one-letter "C" for a unit, which after a name may be degrees Celsius ("Oven 180 C").
 _CAPITAL_C = re.compile(r'(?<![^\W\d_])C(?![^\W\d_])')
 # Between a name and the amount after it: "Flour - 2 cups", "Flour: 2 cups".
@@ -254,6 +268,7 @@ class _UnitRead:
     unit: Unit | None  # None for a package word
     end: int
     assumed: bool = False  # US by rule, or a one-letter T/t: read at medium confidence
+    few_is_green: bool = False  # "gr": a gram, or in a small count ("2 gr. onions") perhaps "green"
     uk_twin: Unit | None = None  # the UK unit an unqualified US one may be, when no one said which
 
 
@@ -315,8 +330,8 @@ class _Parser:
             name = name[:start].rstrip()
         if note is not None and note.strip():
             notes.append(note.strip())
-        if lead.quantity_text is not None and (of := _OF.match(name)) is not None:
-            name = name[of.end() :]
+        if lead.quantity_text is not None:
+            name = _without_of(name, lead.unit)
         name, alternative = _split_alternative(name)
         if alternative is not None:
             notes.insert(0, alternative)
@@ -351,6 +366,8 @@ class _Parser:
             lead.unit = self._unit(pos, packages_only=True)
         elif self._size_at(pos) is None:
             lead.unit = self._unit(pos)
+        if lead.unit is not None and lead.unit.few_is_green and (_quantity(line[:pos], None) or 0) < _LEAST_GR:
+            lead.unit = None
         if lead.unit is not None and not _has_name(line, lead.unit.end):
             if lead.unit.unit is None or lead.unit.unit.dimension is not Dimension.COUNT:
                 return None  # "2 cups": no ingredient
@@ -574,7 +591,9 @@ class _Parser:
             ends.append(match.end())
         for count in range(len(words), 0, -1):
             typed, end = ' '.join(words[:count]), ends[count - 1]
-            read = None if packages_only else self._table_unit(typed, end)
+            read = None
+            if not packages_only and not is_foreign_letter(typed, self.line, end):
+                read = self._table_unit(typed, end) if is_whole_unit_name(typed, self.line, end) else None
             if read is None and typed.lower() in _PACKAGE_WORDS:
                 read = _UnitRead(typed, None, end)
             if read is None and not packages_only and typed.lower() in _MULTIPLE_WORDS:
@@ -596,7 +615,9 @@ class _Parser:
             return None
         twin = UNITS.get('uk_' + unit.name.removeprefix('us_')) if unit.name.startswith('us_') else None
         if twin is None or key.split()[0] in _QUALIFIERS or self.customary == 'us':
-            return _UnitRead(unit.name, unit, end, assumed=key in _AMBIGUOUS_ALIASES)
+            return _UnitRead(
+                unit.name, unit, end, assumed=fold_accents(key) in _AMBIGUOUS_ALIASES, few_is_green=key == 'gr'
+            )
         if self.customary == 'uk':
             return _UnitRead(twin.name, twin, end)
         return _UnitRead(unit.name, unit, end, assumed=True, uk_twin=twin)
@@ -757,6 +778,21 @@ def _quantity(quantity_text: str | None, unit: str | None) -> float | None:
         return quantity_from_text(quantity_text, unit=unit)
     except QuantityTextError:
         return None
+
+
+def _without_of(name: str, unit: _UnitRead | None) -> str:
+    """The name without the "of" before it ("of flour", "de miel"); a foreign one only after a unit that may be too."""
+    if (of := _OF.match(name)) is not None:
+        return name[of.end() :]
+    if unit is None:
+        return name
+    table_unit = unit.unit
+    foreign = (
+        unit.stored.lower() in _FOREIGN_UNIT_WORDS if table_unit is None else table_unit.system in ('metric', 'il')
+    )
+    # What matches has no accent itself, so it ends at the same place in the name as typed.
+    found = _FOREIGN_OF.match(fold_accents(name)) if foreign else None
+    return name if found is None else name[found.end() :]
 
 
 def _has_name(line: str, pos: int) -> bool:

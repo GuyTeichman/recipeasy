@@ -3371,7 +3371,7 @@ export interface TranslateImportsSetting {
 }
 
 /**
- * metric (g, kg, mg, ml, l, dl, cl); us or uk for a unit whose size differs between the two (cup, pint, quart, gallon, fl oz, tsp, tbsp); il for the Israeli cup (240 ml) and spoons (15 and 5 ml), named only by their Hebrew words; null for a unit US and UK share (lb, oz) and for counted items (egg, stick)
+ * metric (g, kg, mg, ml, l, dl, cl); us or uk for a unit whose size differs between the two (cup, pint, quart, gallon, fl oz, tsp, tbsp); il for the Israeli cup (240 ml) and spoons (15 and 5 ml), named by their Hebrew words, the spoons by their French ones too ("c. à soupe"); null for a unit US and UK share (lb, oz) and for counted items (egg, stick)
  */
 export type UnitOutSystem = (typeof UnitOutSystem)[keyof typeof UnitOutSystem] | null;
 
@@ -3388,9 +3388,9 @@ export const UnitOutSystem = {
 export interface UnitOut {
   /** Canonical name, e.g. us_cup; what a line should send as its unit */
   name: string;
-  /** For a picker: "cup (US)", "cup (UK)", "cup (IL)", "g" */
+  /** For a picker: "cup (US)", "cup (UK)", "cup (IL)", "tbsp (15 ml)", "g" */
   label: string;
-  /** metric (g, kg, mg, ml, l, dl, cl); us or uk for a unit whose size differs between the two (cup, pint, quart, gallon, fl oz, tsp, tbsp); il for the Israeli cup (240 ml) and spoons (15 and 5 ml), named only by their Hebrew words; null for a unit US and UK share (lb, oz) and for counted items (egg, stick) */
+  /** metric (g, kg, mg, ml, l, dl, cl); us or uk for a unit whose size differs between the two (cup, pint, quart, gallon, fl oz, tsp, tbsp); il for the Israeli cup (240 ml) and spoons (15 and 5 ml), named by their Hebrew words, the spoons by their French ones too ("c. à soupe"); null for a unit US and UK share (lb, oz) and for counted items (egg, stick) */
   system: UnitOutSystem;
   dimension: Dimension;
   /** Other names typed text may use; an unqualified "cup" is the US cup */
