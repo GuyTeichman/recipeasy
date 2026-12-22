@@ -2,36 +2,18 @@ import { fireEvent, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { RecipeSummaryOut, TagNodeOut, TagOut } from '../api/generated/recipeasy.schemas';
 import { renderApp, stubApi, stubFetch } from '../test/render';
+import { recipeSummary, tagOut } from '../test/builders';
 
-const LAYER: TagOut = { id: 't-layer', name: 'Multi-layer cake', kind: 'type' };
-const FRENCH: TagOut = { id: 't-french', name: 'French', kind: 'cuisine' };
-const SOUP: TagOut = { id: 't-soup', name: 'Soup', kind: 'type' };
+const LAYER: TagOut = tagOut({ id: 't-layer', name: 'Multi-layer cake', kind: 'type' });
+const FRENCH: TagOut = tagOut({ id: 't-french', name: 'French', kind: 'cuisine' });
+const SOUP: TagOut = tagOut({ id: 't-soup', name: 'Soup', kind: 'type' });
 
 function summary(fields: Partial<RecipeSummaryOut>): RecipeSummaryOut {
-  return {
+  return recipeSummary({
     id: 'r1',
     title: 'Quince tart',
-    description: null,
-    yield_quantity: null,
-    yield_unit: null,
-    yield_label: null,
-    extra_yields: [],
-    aliases: [],
-    work_time_s: null,
-    total_time_s: null,
-    complexity: null,
-    tin_size: null,
-    servings_low: null,
-    servings_high: null,
-    measured_weight_g: null,
-    region: null,
-    region_inferred: false,
-    photo_url: null,
-    tags: [],
-    created_at: '2026-01-01T00:00:00Z',
-    updated_at: '2026-01-01T00:00:00Z',
     ...fields,
-  };
+  });
 }
 
 const RECIPES = [

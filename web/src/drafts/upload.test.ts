@@ -13,60 +13,33 @@ import {
   putDraftPhoto,
 } from './store';
 import { conflictCurrent, retryPhotos, type UploadApi, uploadDraft } from './upload';
+import { lineOut, recipeOut, stepOut } from '../test/builders';
 
 const ID = '3f2b8c1e-7d4a-4e9b-a6c2-5b1d0e8f9a47';
 
 /** An invented scone as the server stores it, at `revision`. */
 function scone(revision = 1, overrides: Partial<RecipeOut> = {}): RecipeOut {
-  return {
+  return recipeOut({
     id: 'r-scone',
     title: 'Cheese scone',
-    description: null,
     yield_quantity: 8,
     yield_unit: 'scones',
-    yield_label: null,
-    extra_yields: [],
-    aliases: [],
-    work_time_s: null,
-    total_time_s: null,
-    complexity: null,
-    tin_size: null,
-    servings_low: null,
-    servings_high: null,
-    measured_weight_g: null,
     region: 'eu',
-    region_inferred: false,
-    photo_url: null,
-    tags: [],
-    created_at: '2026-01-01T00:00:00Z',
-    updated_at: '2026-01-01T00:00:00Z',
     revision,
-    source: null,
-    warnings: [],
-    notes: null,
     lines: [
-      {
+      lineOut({
         id: 'l-flour',
-        group_label: null,
         quantity_text: '225 g',
         quantity: 225,
         unit: 'g',
-        item_size: null,
         ingredient_id: 'i-flour',
         ingredient_name: 'self-raising flour',
-        sub_recipe_id: null,
-        sub_recipe_variant_id: null,
-        optional: false,
-        prep_note: null,
         normalised_quantity: 225,
         normalised_unit: 'g',
-        sub_recipe_factor: null,
-        scaled_by: 1,
-      },
+      }),
     ],
-    steps: [],
     ...overrides,
-  };
+  });
 }
 
 const newForm = (): RecipeDraft => ({ ...emptyDraft(), title: 'Oat biscuits' });
@@ -328,28 +301,19 @@ describe('uploading an edit', () => {
 
 describe('telling a lost answer from a real difference', () => {
   const steps = [
-    {
+    stepOut({
       id: 's-rub',
       text: 'Rub in the butter.',
-      duration_s: null,
-      temperature: null,
-      temperature_unit: null,
       input_line_ids: ['l-flour'],
-      input_step_ids: [],
-      portions: {},
-      photos: [],
-    },
-    {
+    }),
+    stepOut({
       id: 's-bake',
       text: 'Bake.',
       duration_s: 900,
       temperature: 220,
       temperature_unit: 'C' as const,
-      input_line_ids: [],
       input_step_ids: ['s-rub'],
-      portions: {},
-      photos: [],
-    },
+    }),
   ];
 
   it('a retried new recipe with lines and steps, found saved as sent, counts as sent', async () => {
@@ -416,28 +380,14 @@ describe('telling a lost answer from a real difference', () => {
 
 describe('a draft’s photos', () => {
   const twoSteps = [
-    {
+    stepOut({
       id: 's-rub',
       text: 'Rub in.',
-      duration_s: null,
-      temperature: null,
-      temperature_unit: null,
-      input_line_ids: [],
-      input_step_ids: [],
-      portions: {},
-      photos: [],
-    },
-    {
+    }),
+    stepOut({
       id: 's-bake',
       text: 'Bake.',
-      duration_s: null,
-      temperature: null,
-      temperature_unit: null,
-      input_line_ids: [],
-      input_step_ids: [],
-      portions: {},
-      photos: [],
-    },
+    }),
   ];
 
   /** A new draft with two steps typed (keys new-a, new-b) and photos on the recipe and step 2. */
@@ -554,17 +504,10 @@ describe('a draft’s photos', () => {
 
 describe('a draft’s photos, when things go wrong', () => {
   const steps = [
-    {
+    stepOut({
       id: 's-bake',
       text: 'Bake.',
-      duration_s: null,
-      temperature: null,
-      temperature_unit: null,
-      input_line_ids: [],
-      input_step_ids: [],
-      portions: {},
-      photos: [],
-    },
+    }),
   ];
 
   async function savedWithPhoto(target: DraftPhoto['target'], extra: Partial<DraftPhoto> = {}) {

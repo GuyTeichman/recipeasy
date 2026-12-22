@@ -14,6 +14,7 @@ import {
   shelfOrder,
   UNTAGGED,
 } from './shelves';
+import { tagOut } from '../test/builders';
 
 // A small invented hierarchy, shaped like the starter tags: Ganache under both Frostings and
 // Fillings, Layer cakes under Cakes, and one flat cuisine tag.
@@ -44,7 +45,7 @@ function entry(key: string, tags: TagNodeOut[], updatedAt = '2026-01-01T00:00:00
     name: key,
     variantOf: null,
     photoUrl: null,
-    tags: tags.map(({ id, name, kind }) => ({ id, name, kind })),
+    tags: tags.map(({ id, name, kind }) => tagOut({ id, name, kind })),
     updatedAt,
     work_time_s: null,
     total_time_s: null,

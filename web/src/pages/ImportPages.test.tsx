@@ -9,6 +9,7 @@ import { REPLACE_QUESTION, REPLACE_TYPED_QUESTION } from '../import-review/extra
 import { REMOVE_IMPORT_PHOTO_QUESTION } from '../import-review/ImportPhoto';
 import { DISCARD_IMPORT_QUESTION } from './ImportReviewPage';
 import { DISCARD_QUESTION } from '../recipe-form/useUnsavedChangesWarning';
+import { importJob } from '../test/builders';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -68,31 +69,22 @@ function draft(): Draft {
 }
 
 function job(overrides: Partial<ImportJobOut> = {}): ImportJobOut {
-  return {
+  return importJob({
     id: 'j1',
     status: 'review',
     source_kind: 'url',
     source_url: 'https://recipes.example.test/oat-bars',
     final_url: 'https://recipes.example.test/oat-bars',
-    original_name: null,
     original_url: '/api/imports/j1/original',
     media_type: 'text/html',
     charset: 'utf-8',
-    size_bytes: 1200,
-    sha256: 'a'.repeat(64),
     draft_version: 1,
     draft: draft(),
-    draft_raw: null,
-    draft_problem: null,
     recipe_id: null,
     created_at: '2026-12-01T10:00:00Z',
     updated_at: '2026-12-01T10:00:00Z',
-    duplicates: [],
-    extracted_from: null,
-    model_outcome: null,
-    extraction: { state: 'off', provider: null, model: null, local: null, translate: null },
     ...overrides,
-  };
+  });
 }
 
 function savedRecipe(): RecipeOut {

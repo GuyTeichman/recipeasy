@@ -2,76 +2,47 @@ import { describe, expect, it } from 'vitest';
 import type { LineOut, RecipeOut, StepOut } from '../api/generated/recipeasy.schemas';
 import { changedFields, droppedPhotos, overwriteRequest, revisionConflict } from './conflict';
 import { draftFromRecipe, emptyLine, type RecipeDraft } from './draft';
+import { lineOut, recipeOut, stepOut, tagOut } from '../test/builders';
 
 function line(id: string, name: string, overrides: Partial<LineOut> = {}): LineOut {
-  return {
+  return lineOut({
     id,
-    group_label: null,
     quantity_text: '100 g',
     quantity: 100,
     unit: 'g',
-    item_size: null,
     ingredient_id: `i-${id}`,
     ingredient_name: name,
-    sub_recipe_id: null,
-    sub_recipe_variant_id: null,
-    optional: false,
-    prep_note: null,
     normalised_quantity: 100,
     normalised_unit: 'g',
-    sub_recipe_factor: null,
-    scaled_by: 1,
     ...overrides,
-  };
+  });
 }
 
 function step(id: string, text: string, overrides: Partial<StepOut> = {}): StepOut {
-  return {
+  return stepOut({
     id,
     text,
-    duration_s: null,
-    temperature: null,
-    temperature_unit: null,
-    input_line_ids: [],
-    input_step_ids: [],
-    portions: {},
-    photos: [],
     ...overrides,
-  };
+  });
 }
 
 /** An invented lemon drizzle at revision 1: two lines, two steps. */
 function drizzle(overrides: Partial<RecipeOut> = {}): RecipeOut {
-  return {
+  return recipeOut({
     id: 'r-drizzle',
     title: 'Lemon drizzle',
-    description: null,
     yield_quantity: 1,
     yield_unit: 'loaf',
-    yield_label: null,
-    extra_yields: [],
-    aliases: [],
     work_time_s: 900,
     total_time_s: 3600,
     complexity: 2,
-    tin_size: null,
-    servings_low: null,
-    servings_high: null,
-    measured_weight_g: null,
     region: 'eu',
-    region_inferred: false,
-    photo_url: null,
-    tags: [{ id: 't-cake', name: 'Cake', kind: 'type' }],
-    created_at: '2026-01-01T00:00:00Z',
-    updated_at: '2026-01-01T00:00:00Z',
+    tags: [tagOut({ id: 't-cake', name: 'Cake', kind: 'type' })],
     revision: 1,
-    source: null,
-    warnings: [],
-    notes: null,
     lines: [line('l-flour', 'flour', { quantity_text: '200 g' }), line('l-sugar', 'sugar')],
     steps: [step('s-mix', 'Mix.'), step('s-bake', 'Bake.', { duration_s: 2700 })],
     ...overrides,
-  };
+  });
 }
 
 const draftOf = (recipe: RecipeOut): RecipeDraft => draftFromRecipe(recipe);
@@ -185,8 +156,8 @@ describe('changedFields', () => {
     const current = draftOf(
       drizzle({
         tags: [
-          { id: 't-tea', name: 'Teatime', kind: 'occasion' },
-          { id: 't-cake', name: 'Cake', kind: 'type' },
+          tagOut({ id: 't-tea', name: 'Teatime', kind: 'occasion' }),
+          tagOut({ id: 't-cake', name: 'Cake', kind: 'type' }),
         ],
       }),
     );

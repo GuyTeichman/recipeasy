@@ -21,42 +21,28 @@ import {
   tagsNeedingIds,
   variantErrorsToForm,
 } from './patch';
+import { lineOut, recipeOut, stepOut, tagOut } from '../test/builders';
 
 function line(id: string, ingredient: string, overrides: Partial<LineOut> = {}): LineOut {
-  return {
+  return lineOut({
     id,
-    group_label: null,
     quantity_text: '100 g',
     quantity: 100,
     unit: 'g',
-    item_size: null,
     ingredient_id: `i-${ingredient}`,
     ingredient_name: ingredient,
-    sub_recipe_id: null,
-    sub_recipe_variant_id: null,
-    optional: false,
-    prep_note: null,
     normalised_quantity: 100,
     normalised_unit: 'g',
-    sub_recipe_factor: null,
-    scaled_by: 1,
     ...overrides,
-  };
+  });
 }
 
 function step(id: string, text: string, overrides: Partial<StepOut> = {}): StepOut {
-  return {
+  return stepOut({
     id,
     text,
-    duration_s: null,
-    temperature: null,
-    temperature_unit: null,
-    input_line_ids: [],
-    input_step_ids: [],
-    portions: {},
-    photos: [],
     ...overrides,
-  };
+  });
 }
 
 /**
@@ -64,15 +50,12 @@ function step(id: string, text: string, overrides: Partial<StepOut> = {}): StepO
  * line; creaming uses butter and sugar, baking uses the flour and the creaming step.
  */
 function shortbread(): RecipeOut {
-  return {
+  return recipeOut({
     id: 'r-shortbread',
     title: 'Hazelnut shortbread',
     description: 'Short and nutty.',
     yield_quantity: 16,
     yield_unit: 'fingers',
-    yield_label: null,
-    extra_yields: [],
-    aliases: [],
     work_time_s: 1200,
     total_time_s: 3600,
     complexity: 3,
@@ -80,16 +63,10 @@ function shortbread(): RecipeOut {
     servings_low: 8,
     servings_high: 16,
     measured_weight_g: 450,
-    region: null,
-    region_inferred: false,
-    photo_url: null,
-    warnings: [],
-    tags: [{ id: 't-biscuit', name: 'Biscuit', kind: 'type' }],
+    tags: [tagOut({ id: 't-biscuit', name: 'Biscuit', kind: 'type' })],
     created_at: '2026-12-01T10:00:00Z',
     updated_at: '2026-12-01T10:00:00Z',
     revision: 1,
-    source: null,
-    notes: null,
     lines: [
       line('l-flour', 'flour', { quantity_text: '200 g', quantity: 200 }),
       line('l-butter', 'butter', { prep_note: 'soft' }),
@@ -113,7 +90,7 @@ function shortbread(): RecipeOut {
         input_step_ids: ['s-cream'],
       }),
     ],
-  };
+  });
 }
 
 const titles = new Map([
@@ -764,7 +741,7 @@ describe('tagsNeedingIds', () => {
     const start = baseDraft();
     const vegan = { ...emptyTag(), name: 'Vegan', kind: 'other' as const };
     const renamed = { ...start.tags[0]!, name: 'Cookie' };
-    const known = [{ id: 't-biscuit', name: 'Biscuit', kind: 'type' as const }];
+    const known = [tagOut({ id: 't-biscuit', name: 'Biscuit', kind: 'type' })];
     expect(tagsNeedingIds([vegan, start.tags[0]!], known)).toEqual({
       ids: new Map([['t-biscuit', 't-biscuit']]),
       missing: [vegan],

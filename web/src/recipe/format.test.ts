@@ -10,6 +10,7 @@ import {
   sourceUrl,
   yieldWithAside,
 } from './format';
+import { lineView } from '../test/builders';
 
 describe('formatDuration', () => {
   it.each([
@@ -59,25 +60,13 @@ describe('sourceUrl', () => {
 });
 
 function line(id: string, group_label: string | null): LineView {
-  return {
+  return lineView({
     id,
     group_label,
     text: '1 g',
-    weight_text: null,
-    quantity_text: null,
     name: id,
-    display_name: null,
     ingredient_id: null,
-    sub_recipe_id: null,
-    item_size: null,
-    optional: false,
-    prep_note: null,
-    note: null,
-    region_tag: null,
-    translation: null,
-    flags: [],
-    sub_recipe: null,
-  };
+  });
 }
 
 describe('groupLines', () => {

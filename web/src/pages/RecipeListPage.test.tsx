@@ -2,50 +2,24 @@ import { fireEvent, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { RecipeSummaryOut, VariantListEntryOut } from '../api/generated/recipeasy.schemas';
 import { renderApp, stubApi, stubFetch } from '../test/render';
+import { recipeSummary, variantListEntry } from '../test/builders';
 
 function summary(fields: Partial<RecipeSummaryOut>): RecipeSummaryOut {
-  return {
+  return recipeSummary({
     id: 'r1',
     title: 'Quince tart',
-    description: null,
-    yield_quantity: null,
-    yield_unit: null,
-    yield_label: null,
-    extra_yields: [],
-    aliases: [],
-    work_time_s: null,
-    total_time_s: null,
-    complexity: null,
-    tin_size: null,
-    servings_low: null,
-    servings_high: null,
-    measured_weight_g: null,
-    region: null,
-    region_inferred: false,
-    photo_url: null,
-    tags: [],
-    created_at: '2026-01-01T00:00:00Z',
-    updated_at: '2026-01-01T00:00:00Z',
     ...fields,
-  };
+  });
 }
 
 function variantEntry(fields: Partial<VariantListEntryOut>): VariantListEntryOut {
-  return {
+  return variantListEntry({
     id: 'v1',
     recipe_id: 'r1',
     name: 'Pear tart',
     base_title: 'Quince tart',
-    work_time_s: null,
-    total_time_s: null,
-    complexity: null,
-    problem: null,
-    photo_url: null,
-    tags: [],
-    created_at: '2026-01-01T00:00:00Z',
-    updated_at: '2026-01-01T00:00:00Z',
     ...fields,
-  };
+  });
 }
 
 /** Answer the recipe list and the variant list (#283); every other request is a 404. */

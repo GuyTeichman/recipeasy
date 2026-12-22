@@ -7,6 +7,7 @@ import type {
   SearchHitOut,
 } from '../api/generated/recipeasy.schemas';
 import { renderApp, requestedUrls, stubApi } from '../test/render';
+import { tagOut } from '../test/builders';
 
 // Invented ids, in the lowercase uuid form the app mints.
 const CAKE_TAG = '0b6c1d2e-0000-4000-8000-0000000000a1';
@@ -55,7 +56,7 @@ const POUND = hit({
   work_time_s: 1200,
   total_time_s: 4500,
   complexity: 3,
-  tags: [{ id: CAKE_TAG, name: 'Cake', kind: 'type' }],
+  tags: [tagOut({ id: CAKE_TAG, name: 'Cake', kind: 'type' })],
 });
 const LEMON = hit({ variant_id: 'lemon', variant_name: 'Lemon drizzle' });
 const SOUP = hit({ recipe_id: 'soup', title: 'Leek soup' });
@@ -74,7 +75,7 @@ function stubSearch(
       case '/api/derived-tags':
         return guide;
       case '/api/tags':
-        return [200, [{ id: CAKE_TAG, name: 'Cake', kind: 'type' }]];
+        return [200, [tagOut({ id: CAKE_TAG, name: 'Cake', kind: 'type' })]];
       case '/api/categories':
         return [200, []];
       case '/api/ingredients':
@@ -372,7 +373,9 @@ describe('search page', () => {
 
   it('shows recipe text as text, never as markup', async () => {
     const title = '<img src=x onerror="alert(1)">Fudge';
-    stubSearch([hit({ title, tags: [{ id: CAKE_TAG, name: '<b>bold</b>', kind: 'type' }] })]);
+    stubSearch([
+      hit({ title, tags: [tagOut({ id: CAKE_TAG, name: '<b>bold</b>', kind: 'type' })] }),
+    ]);
     const { container } = renderApp('/search');
     expect(await screen.findByRole('link', { name: title })).toBeInTheDocument();
     expect(screen.getByText('<b>bold</b>')).toBeInTheDocument();
