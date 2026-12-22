@@ -13,6 +13,8 @@ export interface TagPlace {
   path: string;
   /** The names of the other tags it sits under. */
   alsoUnder: string[];
+  /** ", under Frostings, Buttercreams" for a tag listed more than once, to tell its places apart. */
+  where: string;
   children: TagPlace[];
 }
 
@@ -30,14 +32,21 @@ export function tagNames(ids: readonly string[], tags: readonly TagNodeOut[]): s
 /** The type tags nested, top tags in the shelves' default order. The server keeps out cycles. */
 export function tagOutline(tags: readonly TagNodeOut[]): TagPlace[] {
   const parents = tagParents(tags);
-  const place = (tag: TagNodeOut, above?: { id: string; path: string }): TagPlace => {
+  const place = (
+    tag: TagNodeOut,
+    above?: { id: string; path: string; names: string[] },
+  ): TagPlace => {
     const path = above ? `${above.path}/${tag.id}` : tag.id;
     const others = (parents.get(tag.id) ?? []).filter((id) => id !== above?.id);
+    const names = above?.names ?? [];
+    const twice = [...withAncestors(tag.id, parents)].some((id) => parents.get(id)!.length > 1);
+    const here = { id: tag.id, path, names: [...names, tag.name] };
     return {
       tag,
       path,
+      where: twice ? `, under ${names.join(', ')}` : '',
       alsoUnder: tagNames(others, tags),
-      children: tagsUnder(tag.id, tags).map((child) => place(child, { id: tag.id, path })),
+      children: tagsUnder(tag.id, tags).map((child) => place(child, here)),
     };
   };
   return shelfOrder(tags, { order: [] }).flatMap((id) => {
@@ -80,10 +89,21 @@ function movesUnder(children: TagNodeOut[], how: string, targets: string[]) {
 export function deleteEffect(tag: TagNodeOut, tags: readonly TagNodeOut[]): string {
   const children = tagsUnder(tag.id, tags);
   if (children.length === 0) return '';
-  const above = tagNames(tagParents(tags).get(tag.id) ?? [], tags);
-  return above.length > 0
-    ? movesUnder(children, 'up under', above)
-    : leftWithout(tag, children, tags);
+  const parents = tagParents(tags);
+  const above = parents.get(tag.id) ?? [];
+  // By the parents each child gains: it may be under some of them already.
+  const moving = new Map<string, TagNodeOut[]>();
+  const staying: TagNodeOut[] = [];
+  for (const child of children) {
+    const gained = above.filter((id) => !parents.get(child.id)?.includes(id));
+    if (gained.length === 0) staying.push(child);
+    else moving.set(gained.join(), [...(moving.get(gained.join()) ?? []), child]);
+  }
+  return (
+    [...moving]
+      .map(([gained, group]) => movesUnder(group, 'up under', tagNames(gained.split(','), tags)))
+      .join('') + leftWithout(tag, staying, tags)
+  );
 }
 
 /**
@@ -98,14 +118,23 @@ export function mergeEffect(
   const parents = tagParents(tags);
   const aboveKept = withAncestors(kept.id, parents);
   const children = tagsUnder(tag.id, tags);
-  const moving = children.filter((child) => kept.kind === 'type' && !aboveKept.has(child.id));
+  const moving = children.filter(
+    (child) =>
+      kept.kind === 'type' && !aboveKept.has(child.id) && !parents.get(child.id)?.includes(kept.id),
+  );
   const gained = (parents.get(tag.id) ?? []).filter(
     (id) =>
       kept.kind === 'type' &&
       !parents.get(kept.id)?.includes(id) &&
       !withAncestors(id, parents).has(kept.id),
   );
+  const keptParents = parents.get(kept.id) ?? [];
+  const also = keptParents.some((id) => id !== tag.id) ? 'also ' : '';
+  const unshelved = keptParents.length === 0 ? ', no longer a shelf of its own' : '';
   return [
+    tag.kind === 'type' &&
+      kept.kind !== 'type' &&
+      ` ${kept.name} is not a type tag, so those recipes come off the shelves they are on through ${tag.name}.`,
     moving.length > 0 && movesUnder(moving, 'under', [kept.name]),
     leftWithout(
       tag,
@@ -114,8 +143,28 @@ export function mergeEffect(
       ),
       tags,
     ),
-    gained.length > 0 && ` ${kept.name} is then also under ${listed(tagNames(gained, tags))}.`,
+    gained.length > 0 &&
+      ` ${kept.name} is then ${also}under ${listed(tagNames(gained, tags))}${unshelved}.`,
   ]
     .filter(Boolean)
     .join('');
+}
+
+/**
+ * The parents chosen in an open editor, once the stored ones changed under it (a parent deleted or
+ * merged): the stored ones now, with what the cook added since `before` and without what they
+ * removed. An added tag not in `allowed` any more is dropped.
+ */
+export function keepParentEdits(
+  before: readonly string[],
+  chosen: readonly string[],
+  now: readonly string[],
+  allowed: ReadonlySet<string>,
+): string[] {
+  if (before.join() === now.join())
+    return chosen.filter((id) => now.includes(id) || allowed.has(id));
+  return [
+    ...now.filter((id) => !before.includes(id) || chosen.includes(id)),
+    ...chosen.filter((id) => !before.includes(id) && !now.includes(id) && allowed.has(id)),
+  ];
 }

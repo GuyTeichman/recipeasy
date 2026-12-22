@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { TagNodeOut } from '../api/generated/recipeasy.schemas';
-import { deleteEffect, mergeEffect, tagOutline, type TagPlace } from './tagOutline';
+import {
+  deleteEffect,
+  keepParentEdits,
+  mergeEffect,
+  tagOutline,
+  type TagPlace,
+} from './tagOutline';
 
 const tag = (
   id: string,
@@ -54,6 +60,24 @@ describe('tagOutline', () => {
     expect(new Set(all).size).toBe(11);
   });
 
+  it('says where a place is, from the top tag down, only for a tag listed more than once', () => {
+    const where = (places: TagPlace[]): string[] =>
+      places.flatMap((place) => [`${place.tag.name}${place.where}`, ...where(place.children)]);
+    expect(where(tagOutline(TAGS))).toEqual([
+      'Cakes',
+      'Meringues',
+      'Meringue buttercreams, under Meringues',
+      'Swiss meringue buttercream, under Meringues, Meringue buttercreams',
+      'Frostings',
+      'Buttercreams',
+      'Meringue buttercreams, under Frostings, Buttercreams',
+      'Swiss meringue buttercream, under Frostings, Buttercreams, Meringue buttercreams',
+      'Ganache, under Frostings',
+      'Fillings',
+      'Ganache, under Fillings',
+    ]);
+  });
+
   it('reads tags listed without parents (an old offline copy) as top tags', () => {
     const old = [CAKES, SMBC].map(({ id, name, kind }) => ({ id, name, kind }) as TagNodeOut);
     expect(lines(tagOutline(old))).toEqual(['Cakes', 'Swiss meringue buttercream']);
@@ -70,6 +94,23 @@ describe('deleteEffect', () => {
   it('under a top tag, tells those left with no parent from those with another', () => {
     expect(deleteEffect(FROST, TAGS)).toBe(
       ' Buttercreams becomes a shelf of its own. Ganache stays under its other parents.',
+    );
+  });
+
+  it('says a tag moves only under what it is not under yet', () => {
+    // Under Buttercreams and Frostings already; Rolled is under Meringues too, Piped under neither.
+    const tags = [
+      { ...BUTTER, parents: ['frost', 'mer'] },
+      FROST,
+      MER,
+      tag('both', 'Both', ['butter', 'frost', 'mer']),
+      tag('piped', 'Piped', ['butter']),
+      tag('rolled', 'Rolled', ['butter', 'mer']),
+    ];
+    expect(deleteEffect(tags[0]!, tags)).toBe(
+      ' The tag under it, Piped, moves up under Frostings and Meringues.' +
+        ' The tag under it, Rolled, moves up under Frostings.' +
+        ' Both stays under its other parents.',
     );
   });
 
@@ -115,14 +156,50 @@ describe('mergeEffect', () => {
     );
   });
 
+  it('says when the kept tag stops being a shelf, or is under the new place only', () => {
+    expect(mergeEffect(SMBC, CAKES, TAGS)).toBe(
+      ' Cakes is then under Meringue buttercreams, no longer a shelf of its own.',
+    );
+    // Swiss meringue buttercream was under the merged tag alone.
+    expect(mergeEffect(MBC, SMBC, TAGS)).toBe(
+      ' Swiss meringue buttercream is then under Buttercreams and Meringues.',
+    );
+  });
+
+  it('does not say a tag moves under the kept tag when it is there already', () => {
+    // Ganache is under both.
+    expect(mergeEffect(FILL, FROST, TAGS)).toBe(' Ganache stays under its other parents.');
+  });
+
   it('says which tags cannot move: into a flat tag, or one that is under them', () => {
     expect(mergeEffect(FROST, FRENCH, TAGS)).toBe(
-      ' Buttercreams becomes a shelf of its own. Ganache stays under its other parents.',
+      ' French is not a type tag, so those recipes come off the shelves they are on through' +
+        ' Frostings.' +
+        ' Buttercreams becomes a shelf of its own. Ganache stays under its other parents.',
     );
     // Frostings into Swiss meringue buttercream, which is under Buttercreams.
     expect(mergeEffect(FROST, SMBC, TAGS)).toBe(
       ' The tag under it, Ganache, moves under Swiss meringue buttercream.' +
         ' Buttercreams becomes a shelf of its own.',
     );
+  });
+});
+
+describe('keepParentEdits', () => {
+  const all = new Set(['a', 'b', 'c', 'd']);
+  it('leaves the choice alone while the stored parents are the ones it began from', () => {
+    expect(keepParentEdits(['a', 'b'], ['c', 'b'], ['a', 'b'], all)).toEqual(['c', 'b']);
+  });
+
+  it('takes a change of the stored parents, and keeps what the cook added and removed', () => {
+    // b was deleted, so the server put the tag under d; the cook had added c and removed a.
+    expect(keepParentEdits(['a', 'b'], ['b', 'c'], ['a', 'd'], all)).toEqual(['d', 'c']);
+    // An untouched choice follows the stored one.
+    expect(keepParentEdits(['a'], ['a'], ['d'], all)).toEqual(['d']);
+  });
+
+  it('drops an added tag that is gone, whether or not the stored parents changed', () => {
+    expect(keepParentEdits([], ['gone'], [], all)).toEqual([]);
+    expect(keepParentEdits(['a'], ['a', 'gone'], ['d'], all)).toEqual(['d']);
   });
 });

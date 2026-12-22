@@ -2,7 +2,7 @@
 
 A fresh install has the starter taxonomy, where Curds sits under Fillings. A recipe's new type tag, Possets, starts as
 a shelf of its own; the cook puts it under Curds and Sauces, and the recipe moves to the Fillings and Sauces shelves
-without a reload. The rules the server keeps are shown beside the tag.
+without a reload, and says so on its own page. The rules the server keeps are shown beside the tag.
 """
 
 from playwright.sync_api import Page, expect
@@ -43,6 +43,11 @@ def test_a_tag_put_under_others_moves_its_recipe_to_their_shelves(page: Page, se
     page.get_by_role('link', name='Recipes').click()
     expect(shelves.locator('h2')).to_have_text(['Fillings 1', 'Sauces 1'])
     expect(shelves.locator('.shelf-card-title')).to_have_text([POSSET, POSSET])
+
+    shelves.locator('.shelf-card').first.click()
+    expect(page.get_by_role('list', name='Tags').get_by_role('listitem')).to_have_text(
+        ['Possets under Fillings, Sauces']
+    )
 
     tags = {tag['name']: tag for tag in server.api.get('/api/tags').json()}
     assert sorted(tags['Possets']['parents']) == sorted([tags['Curds']['id'], tags['Sauces']['id']])

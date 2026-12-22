@@ -790,7 +790,8 @@ def _without_of(name: str, unit: _UnitRead | None) -> str:
     foreign = (
         unit.stored.lower() in _FOREIGN_UNIT_WORDS if table_unit is None else table_unit.system in ('metric', 'il')
     )
-    found = _FOREIGN_OF.match(name) if foreign else None
+    # What matches has no accent itself, so it ends at the same place in the name as typed.
+    found = _FOREIGN_OF.match(fold_accents(name)) if foreign else None
     return name if found is None else name[found.end() :]
 
 
