@@ -1,0 +1,473 @@
+import { describe, expect, it } from 'vitest';
+import type {
+  Draft,
+  ImportSummaryOut,
+  ProposalProblemOut,
+  VariantProposalOut,
+} from '../api/generated/recipeasy.schemas';
+import {
+  type BatchItem,
+  batchBody,
+  batchCheck,
+  NO_PAIRS,
+  notExpressedText,
+  pairChoices,
+  pairsBody,
+  problemText,
+  proposalRows,
+  singleSave,
+  variationsOf,
+  withPair,
+} from './variantProposal';
+
+const NAMES = new Map([
+  ['i-flour', 'Plain flour'],
+  ['i-butter', 'Butter'],
+  ['i-sugar', 'Caster sugar'],
+  ['i-cocoa', 'Cocoa powder'],
+  ['i-lemon', 'Lemon'],
+]);
+const TITLES = new Map([['r-curd', 'Invented lemon curd']]);
+
+/** The invented cocoa sponge, read as its changes only beside the invented sponge. */
+function cocoaDraft(): Draft {
+  return {
+    title: 'Invented cocoa sponge',
+    variant_of_import: 'j-base',
+    lines: [
+      {
+        text: '250 g flour',
+        quantity_text: '250 g',
+        quantity: 250,
+        unit: 'g',
+        name: 'flour',
+        ingredient_id: 'i-flour',
+      },
+      {
+        text: '30g cocoa, sifted',
+        quantity_text: '30 g',
+        quantity: 30,
+        unit: 'g',
+        name: 'cocoa',
+        ingredient_id: 'i-cocoa',
+        prep_note: 'sifted',
+      },
+      { text: '1 spoon of something', status: 'unparsed' },
+    ],
+    steps: [{ text: 'Sift the cocoa with the flour.' }, { text: 'Bake for 35 minutes.' }],
+  };
+}
+
+/** What the server proposes for it against the base import's stand-in (ids b-…). */
+function cocoaProposal(overrides: Partial<VariantProposalOut> = {}): VariantProposalOut {
+  return {
+    base: {
+      kind: 'import',
+      recipe_id: 'r-stand-in',
+      title: 'Invented sponge',
+      import_id: 'j-base',
+      import_updated_at: '2026-12-01T10:00:00Z',
+    },
+    base_lines: [
+      { id: 'b-flour', text: '200 g Plain flour', group_label: null },
+      { id: 'b-butter', text: '100 g Butter', group_label: null },
+      { id: 'b-sugar', text: '150 g Caster sugar', group_label: null },
+    ],
+    base_steps: [
+      { id: 'b-cream', text: 'Cream the butter and sugar.' },
+      { id: 'b-bake', text: 'Bake for 30 minutes.' },
+    ],
+    draft_updated_at: '2026-12-02T09:00:00Z',
+    draft_holds: 'changes_only',
+    name: 'Invented cocoa sponge',
+    operations: [
+      { op: 'rescale_line', line_id: 'b-flour', factor: 1.25 },
+      {
+        op: 'add_line',
+        after_line_id: 'b-flour',
+        line: {
+          id: 'n-cocoa',
+          quantity_text: '30 g',
+          quantity: 30,
+          unit: 'g',
+          ingredient_id: 'i-cocoa',
+        },
+      },
+      {
+        op: 'add_step',
+        after_step_id: 'b-bake',
+        step: { id: 'n-sift', text: 'Sift the cocoa with the flour.' },
+      },
+      { op: 'replace_step', step_id: 'b-bake', step: { text: 'Bake for 35 minutes.' } },
+    ],
+    lines: [
+      {
+        base_line_id: 'b-flour',
+        draft_line: 0,
+        change: 'rescale',
+        certain: true,
+        basis: 'ingredient',
+      },
+      { base_line_id: null, draft_line: 1, change: 'add', certain: true, basis: null },
+      { base_line_id: 'b-butter', draft_line: null, change: 'kept', certain: true, basis: null },
+      { base_line_id: 'b-sugar', draft_line: null, change: 'kept', certain: false, basis: 'name' },
+    ],
+    steps: [
+      { base_step_id: null, draft_step: 0, change: 'add', certain: false, basis: null },
+      { base_step_id: 'b-bake', draft_step: 1, change: 'replace', certain: false, basis: 'place' },
+      { base_step_id: 'b-cream', draft_step: null, change: 'kept', certain: true, basis: null },
+    ],
+    problems: [
+      {
+        part: 'line',
+        index: 2,
+        reason: 'unparsed',
+        message: 'the line could not be read: fill in its amount and ingredient',
+        field: null,
+      },
+      {
+        part: 'recipe',
+        index: null,
+        reason: 'changes_text',
+        message: 'the source says "Add cocoa": check the proposal does this',
+        field: 'variant_changes',
+      },
+    ],
+    not_expressed: ['yield', 'notes'],
+    complete: false,
+    ...overrides,
+  };
+}
+
+describe('a proposal as the review shows it', () => {
+  it('names each line and step as kept, changed, replaced, added or removed, beside the base', () => {
+    const rows = proposalRows(cocoaProposal(), cocoaDraft(), NAMES, TITLES);
+
+    expect(rows.lines).toEqual([
+      {
+        key: 'line-d0',
+        status: 'changed',
+        label: 'Amount changed (×1.25)',
+        before: '200 g Plain flour',
+        after: '250 g Plain flour',
+        guess: false,
+        byCook: false,
+        draftIndex: 0,
+        baseId: 'b-flour',
+      },
+      {
+        key: 'line-d1',
+        status: 'added',
+        label: 'Added',
+        before: null,
+        after: '30 g Cocoa powder, sifted',
+        guess: false,
+        byCook: false,
+        draftIndex: 1,
+        baseId: null,
+      },
+      {
+        key: 'line-b-butter',
+        status: 'kept',
+        label: 'Kept from the base',
+        before: '100 g Butter',
+        after: null,
+        guess: false,
+        byCook: false,
+        draftIndex: null,
+        baseId: 'b-butter',
+      },
+      {
+        key: 'line-b-sugar',
+        status: 'kept',
+        label: 'Kept from the base',
+        before: '150 g Caster sugar',
+        after: null,
+        guess: true,
+        byCook: false,
+        draftIndex: null,
+        baseId: 'b-sugar',
+      },
+    ]);
+    expect(rows.steps.map((row) => [row.label, row.before, row.after, row.guess])).toEqual([
+      ['Added', null, 'Sift the cocoa with the flour.', true],
+      ['Changed', 'Bake for 30 minutes.', 'Bake for 35 minutes.', true],
+      ['Kept from the base', 'Cream the butter and sugar.', null, false],
+    ]);
+  });
+
+  it('calls a swap replaced, an unchanged pair the same, a removal removed, and a pairing the cook made by them', () => {
+    const proposal = cocoaProposal({
+      draft_holds: 'whole_recipe',
+      lines: [
+        {
+          base_line_id: 'b-flour',
+          draft_line: 0,
+          change: 'same',
+          certain: true,
+          basis: 'ingredient',
+        },
+        { base_line_id: 'b-butter', draft_line: 1, change: 'swap', certain: true, basis: 'cook' },
+        { base_line_id: 'b-sugar', draft_line: null, change: 'remove', certain: true, basis: null },
+      ],
+    });
+
+    const rows = proposalRows(proposal, cocoaDraft(), NAMES, TITLES).lines;
+
+    expect(rows.map((row) => [row.status, row.label, row.before, row.after, row.byCook])).toEqual([
+      ['kept', 'Same', '200 g Plain flour', '250 g Plain flour', false],
+      ['replaced', 'Replaced', '100 g Butter', '30 g Cocoa powder, sifted', true],
+      ['removed', 'Removed', '150 g Caster sugar', null, false],
+    ]);
+  });
+
+  it('names a draft line by its sub-recipe, else its name as read, else its text', () => {
+    const draft: Draft = {
+      title: 'Invented lemon sponge',
+      lines: [
+        { text: '2 tbsp curd', quantity_text: '2 tbsp', name: 'curd', sub_recipe_id: 'r-curd' },
+        { text: '1 lemon zest', quantity_text: '1', name: 'lemon zest' },
+        { text: 'a pinch of salt' },
+        { text: 'butter', name: 'butter', ingredient_id: 'i-butter', optional: true },
+      ],
+      steps: [],
+    };
+    const proposal = cocoaProposal({
+      lines: [0, 1, 2, 3].map((index) => ({
+        base_line_id: null,
+        draft_line: index,
+        change: 'add' as const,
+        certain: true,
+        basis: null,
+      })),
+      steps: [],
+    });
+
+    const rows = proposalRows(proposal, draft, NAMES, TITLES).lines;
+
+    expect(rows.map((row) => row.after)).toEqual([
+      '2 tbsp Invented lemon curd',
+      '1 lemon zest',
+      'a pinch of salt',
+      'Butter (optional)',
+    ]);
+  });
+});
+
+describe('fixing a pairing', () => {
+  it('offers each base line, nothing, or the proposal as it was', () => {
+    expect(pairChoices(cocoaProposal(), 'line')).toEqual([
+      { value: '', label: 'As proposed' },
+      { value: 'none', label: 'Nothing in the base: a new one' },
+      { value: 'b-flour', label: '200 g Plain flour' },
+      { value: 'b-butter', label: '100 g Butter' },
+      { value: 'b-sugar', label: '150 g Caster sugar' },
+    ]);
+    expect(pairChoices(cocoaProposal(), 'step').map((choice) => choice.label)).toEqual([
+      'As proposed',
+      'Nothing in the base: a new one',
+      'Step 1: Cream the butter and sugar.',
+      'Step 2: Bake for 30 minutes.',
+    ]);
+  });
+
+  it('sends what the cook chose, and takes a base line from the draft line that had it', () => {
+    let pairs = withPair(NO_PAIRS, 'line', 1, 'b-butter');
+    pairs = withPair(pairs, 'line', 0, 'none');
+    pairs = withPair(pairs, 'step', 1, 'b-cream');
+    expect(pairsBody(pairs)).toEqual({
+      line_pairs: [
+        { draft_line: 1, base_line_id: 'b-butter' },
+        { draft_line: 0, base_line_id: null },
+      ],
+      step_pairs: [{ draft_step: 1, base_step_id: 'b-cream' }],
+    });
+
+    // The butter moves to line 0; line 1 is left to the proposal. Back to "as proposed" drops line 0's.
+    pairs = withPair(pairs, 'line', 0, 'b-butter');
+    expect(pairsBody(pairs).line_pairs).toEqual([{ draft_line: 0, base_line_id: 'b-butter' }]);
+    pairs = withPair(pairs, 'line', 0, '');
+    expect(pairsBody(pairs)).toEqual({
+      line_pairs: [],
+      step_pairs: [{ draft_step: 1, base_step_id: 'b-cream' }],
+    });
+  });
+});
+
+describe('what the variant will not hold', () => {
+  it('says where each problem is, in the draft’s own words', () => {
+    const [line, recipe] = cocoaProposal().problems as [ProposalProblemOut, ProposalProblemOut];
+    expect(problemText(line, cocoaDraft())).toBe(
+      'Ingredient 3 (“1 spoon of something”): the line could not be read: fill in its amount and ingredient.',
+    );
+    expect(problemText(recipe, cocoaDraft())).toBe(
+      'The source says "Add cocoa": check the proposal does this.',
+    );
+    expect(
+      problemText(
+        { part: 'step', index: 1, reason: 'no_text', message: 'the step has no text', field: null },
+        cocoaDraft(),
+      ),
+    ).toBe('Step 2: the step has no text.');
+  });
+
+  it('lists what the patch cannot store, as kept from the base', () => {
+    expect(notExpressedText([])).toBeNull();
+    expect(notExpressedText(['notes'])).toBe(
+      'Not saved on the variant: the notes. A variant cannot change these yet; it keeps the base’s.',
+    );
+    expect(notExpressedText(['yield', 'tin_size', 'line_order'])).toBe(
+      'Not saved on the variant: the yield, the tin size and the order of the ingredients. A variant cannot change these yet; it keeps the base’s.',
+    );
+  });
+});
+
+describe('saving one variation', () => {
+  it('saves with its base while the base is in review, else as a variant of the saved recipe', () => {
+    expect(singleSave(cocoaProposal(), '  Cocoa sponge ')).toEqual({
+      kind: 'with-base',
+      body: {
+        base_import_id: 'j-base',
+        name: 'Cocoa sponge',
+        operations: cocoaProposal().operations,
+        base_updated_at: '2026-12-01T10:00:00Z',
+        updated_at: '2026-12-02T09:00:00Z',
+      },
+    });
+    const saved = cocoaProposal({
+      base: {
+        kind: 'recipe',
+        recipe_id: 'r-sponge',
+        title: 'Invented sponge',
+        import_id: null,
+        import_updated_at: null,
+      },
+    });
+    expect(singleSave(saved, 'Cocoa sponge')).toEqual({
+      kind: 'as-variant',
+      body: {
+        base_recipe_id: 'r-sponge',
+        name: 'Cocoa sponge',
+        operations: saved.operations,
+        updated_at: '2026-12-02T09:00:00Z',
+      },
+    });
+  });
+});
+
+describe('a base with its variations', () => {
+  const imports: ImportSummaryOut[] = [
+    {
+      id: 'j-base',
+      source_kind: 'file',
+      title: 'Invented sponge',
+      created_at: '',
+      duplicates: 0,
+      variant_of_import: null,
+    },
+    {
+      id: 'j-lemon',
+      source_kind: 'file',
+      title: 'Invented lemon sponge',
+      created_at: '',
+      duplicates: 0,
+      variant_of_import: 'j-base',
+    },
+    {
+      id: 'j-other',
+      source_kind: 'url',
+      title: 'Invented scones',
+      created_at: '',
+      duplicates: 0,
+      variant_of_import: null,
+    },
+    {
+      id: 'j-cocoa',
+      source_kind: 'file',
+      title: null,
+      created_at: '',
+      duplicates: 0,
+      variant_of_import: 'j-base',
+    },
+    {
+      id: 'j-deep',
+      source_kind: 'file',
+      title: 'Invented lemon-lime sponge',
+      created_at: '',
+      duplicates: 0,
+      variant_of_import: 'j-lemon',
+    },
+  ];
+
+  it('are the imports read beside it, in the order listed', () => {
+    expect(variationsOf(imports, 'j-base')).toEqual([
+      { id: 'j-lemon', title: 'Invented lemon sponge' },
+      { id: 'j-cocoa', title: 'Untitled variation' },
+    ]);
+    expect(variationsOf(imports, 'j-other')).toEqual([]);
+  });
+
+  const ready = (id: string, name: string, extra: Partial<BatchItem> = {}): BatchItem => ({
+    id,
+    title: name,
+    ticked: true,
+    name,
+    proposal: cocoaProposal({ problems: [], complete: true }),
+    failed: false,
+    acknowledged: false,
+    ...extra,
+  });
+
+  it('can be saved when every ticked one has a proposal, a name of its own and no problem left unchecked', () => {
+    const items = [ready('j-lemon', 'Lemon sponge'), ready('j-cocoa', 'Cocoa sponge')];
+    expect(batchCheck(items)).toEqual({ ready: true, count: 2, notes: {} });
+  });
+
+  it('flags each ticked variation that needs the cook, and passes over unticked ones', () => {
+    const items = [
+      ready('a', 'One', { proposal: null }),
+      ready('b', 'Two', { proposal: null, failed: true }),
+      ready('c', 'Three', { proposal: cocoaProposal() }),
+      ready('d', 'Four', { proposal: cocoaProposal(), acknowledged: true }),
+      ready('e', '  '),
+      ready('f', 'four '),
+      ready('g', 'Seven', { proposal: cocoaProposal(), ticked: false }),
+    ];
+
+    expect(batchCheck(items)).toEqual({
+      ready: false,
+      count: 6,
+      notes: {
+        a: 'Still working out its changes…',
+        b: 'Its changes could not be worked out: untick it, or reload to try again.',
+        c: 'Check what it leaves out (below), or untick it.',
+        e: 'Give it a name.',
+        f: 'Another variation has this name.',
+      },
+    });
+    expect(batchCheck([ready('a', 'One', { ticked: false })])).toEqual({
+      ready: false,
+      count: 0,
+      notes: {},
+    });
+  });
+
+  it('sends each ticked variation with its name and the operations shown, against the base as compared', () => {
+    const items = [
+      ready('j-lemon', ' Lemon sponge '),
+      ready('j-cocoa', 'Cocoa sponge', { ticked: false }),
+    ];
+
+    expect(batchBody(items)).toEqual({
+      variations: [
+        {
+          import_id: 'j-lemon',
+          name: 'Lemon sponge',
+          operations: cocoaProposal().operations,
+          updated_at: '2026-12-02T09:00:00Z',
+        },
+      ],
+      base_updated_at: '2026-12-01T10:00:00Z',
+    });
+  });
+});

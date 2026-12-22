@@ -27,6 +27,8 @@ repos:
         # --enforce-all: without it the hook only checks files staged in this run, so in CI (nothing
         # staged) it could never fail.
         args: [--maxkb=500, --enforce-all]
+        # The OpenAPI schema is generated from the backend and grows with the API; it is text, diffed as such.
+        exclude: ^web/openapi\.json$
       - id: end-of-file-fixer
       - id: trailing-whitespace
   - repo: local

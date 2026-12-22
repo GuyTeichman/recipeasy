@@ -4,10 +4,11 @@
 line and step was paired (certain or a guess) and what the draft cannot express; it writes nothing. `save-as-variant`
 saves the cook's operations (the proposal, possibly edited) as a variant of a saved recipe, and `save-with-base` saves
 a base still in review as a recipe and this import as its variant, both or neither. Either marks the import saved,
-as `save` does, and its review photo becomes the variant's own. Owner only.
+as `save` does, and its review photo becomes the variant's own. `save-with-variations` saves a base import and
+several of its variations at once, all or none (#290). Owner only.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Literal
 
 from fastapi import APIRouter
@@ -21,7 +22,7 @@ from recipeasy.api.recipes import Id, Name, RecipeOut
 from recipeasy.api.variant_portions import OperationIn, stored_operations
 from recipeasy.api.variants import OPERATIONS_DESCRIPTION, VariantOut
 from recipeasy.domain.patch import Operation
-from recipeasy.domain.recipe import Recipe
+from recipeasy.domain.recipe import IngredientLine, Recipe
 from recipeasy.domain.variant_proposal import LineBasis, ProblemReason, StepBasis
 from recipeasy.repositories import recipes as recipes_repo
 from recipeasy.repositories import resolution as resolution_repo
@@ -34,6 +35,24 @@ Change = Literal['same', 'rescale', 'replace', 'swap', 'add', 'remove', 'kept']
 
 # Each response holds only the fields an operation was given, so an explicit null stays distinct from "not given".
 _AS_STORED = {'response_model_exclude_unset': True}
+
+
+class LinePairIn(BaseModel):
+    """The cook's own pairing of a draft line: the base line it is, or none (a line the variant adds)."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    draft_line: int = Field(ge=0, description="Its index in the draft's `lines`")
+    base_line_id: Id | None = Field(description='The base line it is; null to pair it with none')
+
+
+class StepPairIn(BaseModel):
+    """The cook's own pairing of a draft step: the base step it is, or none (a step the variant adds)."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    draft_step: int = Field(ge=0, description="Its index in the draft's `steps`")
+    base_step_id: Id | None = Field(description='The base step it is; null to pair it with none')
 
 
 class VariantProposalIn(BaseModel):
@@ -51,6 +70,15 @@ class VariantProposalIn(BaseModel):
         description="'whole_recipe': what the draft lacks is removed; 'changes_only': it is kept. Default: "
         "'changes_only' for a draft a model read as a variant (`variant_of_import`), which holds only the changes",
     )
+    line_pairs: list[LinePairIn] = Field(
+        default_factory=list,
+        max_length=500,
+        description="The cook's pairings of draft lines, made before the rest (basis 'cook'); 422 at one naming a line "
+        'the draft could not read, a base line there is not, or a line twice',
+    )
+    step_pairs: list[StepPairIn] = Field(
+        default_factory=list, max_length=200, description="The cook's pairings of draft steps, as `line_pairs`"
+    )
 
 
 class ProposalBaseOut(BaseModel):
@@ -67,6 +95,21 @@ class ProposalBaseOut(BaseModel):
     )
 
 
+class BaseLineOut(BaseModel):
+    """A line of the base, as a proposal shows it."""
+
+    id: Id
+    text: str = Field(description='Its amount and what it measures, as the base has them')
+    group_label: str | None
+
+
+class BaseStepOut(BaseModel):
+    """A step of the base, as a proposal shows it."""
+
+    id: Id
+    text: str
+
+
 class LinePairingOut(BaseModel):
     """How a base line and a draft line were matched, and what the proposal does with them."""
 
@@ -81,7 +124,7 @@ class LinePairingOut(BaseModel):
     basis: LineBasis | None = Field(
         description="Why they were paired: the same 'ingredient' (in its group, or 'ingredient_other_group'), the "
         "same 'place' between paired lines, the same top 'category', or both; 'name': kept by the name of a draft "
-        'line that could not be read'
+        "line that could not be read; 'cook': as the cook paired them (`line_pairs`)"
     )
 
 
@@ -92,7 +135,9 @@ class StepPairingOut(BaseModel):
     draft_step: int | None = Field(description="Its index in the draft's `steps`")
     change: Change
     certain: bool
-    basis: StepBasis | None = Field(description="'text': the same text; 'similar_text'; 'place': similar, in place")
+    basis: StepBasis | None = Field(
+        description="'text': the same text; 'similar_text'; 'place': similar, in place; 'cook': as the cook paired them"
+    )
 
 
 class ProposalProblemOut(BaseModel):
@@ -109,6 +154,11 @@ class VariantProposalOut(BaseModel):
     """A proposed variant: its name and patch, how the draft was paired with the base, and what is left out."""
 
     base: ProposalBaseOut
+    draft_updated_at: str = Field(
+        description="This import's draft as compared: a save with these operations sends it back as `updated_at`"
+    )
+    base_lines: list[BaseLineOut] = Field(description="The base's lines, in order, by the ids the pairings name")
+    base_steps: list[BaseStepOut] = Field(description="The base's steps, in order")
     draft_holds: DraftHolds
     name: str | None = Field(description="The draft's title, the variant's name by default")
     operations: list[Operation] = Field(description='The proposed patch, as `POST /api/recipes/{id}/variants` takes it')
@@ -133,6 +183,9 @@ class SaveAsVariantIn(BaseModel):
     base_recipe_id: Id
     name: Name = Field(description="Unique among the base's variants, compared by name key")
     operations: list[OperationIn] = Field(description=OPERATIONS_DESCRIPTION)
+    updated_at: str | None = Field(
+        default=None, description="The proposal's `draft_updated_at`: a draft edited since is a 409 (#290)"
+    )
 
 
 class SaveWithBaseIn(BaseModel):
@@ -151,6 +204,46 @@ class SaveWithBaseIn(BaseModel):
         default=None,
         description="With `operations`: the proposal's `base.import_updated_at`; a base draft changed since is a 409",
     )
+    updated_at: str | None = Field(
+        default=None, description="The proposal's `draft_updated_at`: this draft edited since is a 409 (#290)"
+    )
+
+
+class VariationIn(BaseModel):
+    """One import to save as a variant of the base."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    import_id: Id
+    name: Name | None = Field(default=None, description="The variant's name; default: the draft's title")
+    operations: list[OperationIn] | None = Field(
+        default=None,
+        description='The patch, as proposed against the base import (its stand-in ids); default: the proposal made '
+        'now, refused if it has problems',
+    )
+    updated_at: str | None = Field(
+        default=None, description="Its proposal's `draft_updated_at`: a draft edited since is a 409"
+    )
+
+
+class SaveWithVariationsIn(BaseModel):
+    """Save this import as a recipe and each variation as its variant."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    variations: list[VariationIn] = Field(min_length=1, max_length=50)
+    base_updated_at: str | None = Field(
+        default=None,
+        description="With any variation's `operations`: the proposals' `base.import_updated_at`; a base draft changed "
+        'since is a 409',
+    )
+
+
+class SavedWithVariationsOut(BaseModel):
+    """The base recipe and its new variants, in the order sent."""
+
+    recipe: RecipeOut
+    variants: list[VariantOut]
 
 
 class SavedWithBaseOut(BaseModel):
@@ -173,6 +266,8 @@ def propose_import_variant(conn: Connection, job_id: str, body: VariantProposalI
         base_recipe_id=body.base_recipe_id,
         base_import_id=body.base_import_id,
         draft_holds=body.draft_holds,
+        line_pairs=[(pair.draft_line, pair.base_line_id) for pair in body.line_pairs],
+        step_pairs=[(pair.draft_step, pair.base_step_id) for pair in body.step_pairs],
     )
     proposal = result.proposal
     return VariantProposalOut(
@@ -183,6 +278,12 @@ def propose_import_variant(conn: Connection, job_id: str, body: VariantProposalI
             import_id=result.base.import_id,
             import_updated_at=result.base.import_updated_at,
         ),
+        draft_updated_at=result.draft_updated_at,
+        base_lines=[
+            BaseLineOut(id=line.id, text=_line_text(line, result.sub_recipe_titles), group_label=line.group_label)
+            for line in result.base_recipe.lines
+        ],
+        base_steps=[BaseStepOut(id=step.id, text=step.text) for step in result.base_recipe.steps],
         draft_holds=result.draft_holds,
         name=proposal.name,
         operations=list(proposal.operations),
@@ -222,7 +323,12 @@ def save_import_as_variant(conn: Connection, data_dir: DataDir, job_id: str, bod
         return _stored(conn, body.operations, lambda: recipes_repo.get_recipe(conn, body.base_recipe_id))
 
     saved = variant_import.save_as_variant(
-        conn, job_id, base_recipe_id=body.base_recipe_id, name=body.name, operations=operations
+        conn,
+        job_id,
+        base_recipe_id=body.base_recipe_id,
+        name=body.name,
+        operations=operations,
+        updated_at=body.updated_at,
     )
     if saved.unused_photo is not None:  # a photo offered and never taken: only now that the save committed
         photos.remove(data_dir, saved.unused_photo)
@@ -252,10 +358,60 @@ def save_import_with_base(conn: Connection, data_dir: DataDir, job_id: str, body
         name=body.name,
         operations=None if sent is None else operations,
         base_updated_at=body.base_updated_at,
+        updated_at=body.updated_at,
     )
     for photo in saved.unused_photos:
         photos.remove(data_dir, photo)
     return SavedWithBaseOut(recipe=RecipeOut.from_domain(saved.recipe), variant=VariantOut.from_domain(saved.variant))
+
+
+@router.post(
+    '/{job_id}/save-with-variations',
+    dependencies=[Owner],
+    status_code=201,
+    responses=NOT_FOUND | CONFLICT,
+    **_AS_STORED,
+)
+def save_import_with_variations(
+    conn: Connection, data_dir: DataDir, job_id: str, body: SaveWithVariationsIn
+) -> SavedWithVariationsOut:
+    """Save this import as a recipe and each variation as its variant, in one transaction: all or none (#290).
+
+    As `save-with-base` for each variation in turn, this import the base: 422 under `variations`, at the variation's
+    place, for one that cannot be saved; 409 if any import is saved already, a name is taken twice, or the base draft
+    changed since `base_updated_at`. Each review photo becomes its variant's own.
+    """
+
+    def operations(sent: list[OperationIn] | None) -> Callable[[Recipe], tuple[Operation, ...]] | None:
+        if sent is None:
+            return None
+        return lambda base: _stored(conn, sent, lambda: base)
+
+    saved = variant_import.save_with_variations(
+        conn,
+        job_id,
+        [
+            variant_import.VariationToSave(
+                variation.import_id, variation.name, operations(variation.operations), variation.updated_at
+            )
+            for variation in body.variations
+        ],
+        base_updated_at=body.base_updated_at,
+    )
+    for photo in saved.unused_photos:
+        photos.remove(data_dir, photo)
+    return SavedWithVariationsOut(
+        recipe=RecipeOut.from_domain(saved.recipe), variants=[VariantOut.from_domain(v) for v in saved.variants]
+    )
+
+
+def _line_text(line: IngredientLine, sub_recipe_titles: Mapping[str, str]) -> str:
+    """A base line in a few words: "200 g All-purpose flour, sifted (optional)"."""
+    what = line.ingredient_name or (sub_recipe_titles.get(line.sub_recipe_id or '') or 'a recipe')
+    text = ' '.join(part for part in (line.quantity_text, what) if part)
+    if line.prep_note:
+        text += f', {line.prep_note}'
+    return f'{text} (optional)' if line.optional else text
 
 
 def _stored(conn: Connection, operations: list[OperationIn], base: Callable[[], Recipe]) -> tuple[Operation, ...]:

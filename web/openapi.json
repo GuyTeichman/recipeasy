@@ -5783,6 +5783,79 @@
         }
       }
     },
+    "/api/imports/{job_id}/save-with-variations": {
+      "post": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Save Import With Variations",
+        "description": "Save this import as a recipe and each variation as its variant, in one transaction: all or none (#290).\n\nAs `save-with-base` for each variation in turn, this import the base: 422 under `variations`, at the variation's\nplace, for one that cannot be saved; 409 if any import is saved already, a name is taken twice, or the base draft\nchanged since `base_updated_at`. Each review photo becomes its variant's own.",
+        "operationId": "save_import_with_variations",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveWithVariationsIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SavedWithVariationsOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Name taken, entity in use, a cycle, or a stored row this version cannot read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/model-usage": {
       "get": {
         "tags": [
@@ -6264,6 +6337,59 @@
         ],
         "title": "BackupStatusOut",
         "description": "How the backups are doing. Any state but `ok` is worth a banner."
+      },
+      "BaseLineOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "A lowercase uuid"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text",
+            "description": "Its amount and what it measures, as the base has them"
+          },
+          "group_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Group Label"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "text",
+          "group_label"
+        ],
+        "title": "BaseLineOut",
+        "description": "A line of the base, as a proposal shows it."
+      },
+      "BaseStepOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "A lowercase uuid"
+          },
+          "text": {
+            "type": "string",
+            "title": "Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "text"
+        ],
+        "title": "BaseStepOut",
+        "description": "A step of the base, as a proposal shows it."
       },
       "Body_add_step_photo": {
         "properties": {
@@ -8641,6 +8767,18 @@
             "type": "integer",
             "title": "Duplicates",
             "description": "How many other imports, saved ones too, have the same original or final URL"
+          },
+          "variant_of_import": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Variant Of Import",
+            "description": "The import holding this draft's base, for a variant found beside its base (#290)"
           }
         },
         "type": "object",
@@ -8649,7 +8787,8 @@
           "source_kind",
           "title",
           "created_at",
-          "duplicates"
+          "duplicates",
+          "variant_of_import"
         ],
         "title": "ImportSummaryOut",
         "description": "A job in review, as the list shows it."
@@ -9616,6 +9755,37 @@
         "title": "LineOut",
         "description": "A stored ingredient line; `normalised_quantity` is computed on save, null when it can't be converted."
       },
+      "LinePairIn": {
+        "properties": {
+          "draft_line": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Draft Line",
+            "description": "Its index in the draft's `lines`"
+          },
+          "base_line_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "A lowercase uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Line Id",
+            "description": "The base line it is; null to pair it with none"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "draft_line",
+          "base_line_id"
+        ],
+        "title": "LinePairIn",
+        "description": "The cook's own pairing of a draft line: the base line it is, or none (a line the variant adds)."
+      },
       "LinePairingOut": {
         "properties": {
           "base_line_id": {
@@ -9672,7 +9842,8 @@
                   "place",
                   "category",
                   "place_and_category",
-                  "name"
+                  "name",
+                  "cook"
                 ]
               },
               {
@@ -9680,7 +9851,7 @@
               }
             ],
             "title": "Basis",
-            "description": "Why they were paired: the same 'ingredient' (in its group, or 'ingredient_other_group'), the same 'place' between paired lines, the same top 'category', or both; 'name': kept by the name of a draft line that could not be read"
+            "description": "Why they were paired: the same 'ingredient' (in its group, or 'ingredient_other_group'), the same 'place' between paired lines, the same top 'category', or both; 'name': kept by the name of a draft line that could not be read; 'cook': as the cook paired them (`line_pairs`)"
           }
         },
         "type": "object",
@@ -13187,6 +13358,18 @@
             "type": "array",
             "title": "Operations",
             "description": "The patch, applied in order: each operation targets a line, step or tag of the base by its id. Lines and steps an operation adds carry a new lowercase uuid the client mints. A step body's portion may be sent as typed text ({\"text\": \"½ cup\"}): it is read against the line as the operations before it leave it, and stored as {kind, value, unit}"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At",
+            "description": "The proposal's `draft_updated_at`: a draft edited since is a 409 (#290)"
           }
         },
         "additionalProperties": false,
@@ -13294,6 +13477,18 @@
             ],
             "title": "Base Updated At",
             "description": "With `operations`: the proposal's `base.import_updated_at`; a base draft changed since is a 409"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At",
+            "description": "The proposal's `draft_updated_at`: this draft edited since is a 409 (#290)"
           }
         },
         "additionalProperties": false,
@@ -13303,6 +13498,38 @@
         ],
         "title": "SaveWithBaseIn",
         "description": "Save a base import as a recipe and this import as its variant."
+      },
+      "SaveWithVariationsIn": {
+        "properties": {
+          "variations": {
+            "items": {
+              "$ref": "#/components/schemas/VariationIn"
+            },
+            "type": "array",
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Variations"
+          },
+          "base_updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Updated At",
+            "description": "With any variation's `operations`: the proposals' `base.import_updated_at`; a base draft changed since is a 409"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "variations"
+        ],
+        "title": "SaveWithVariationsIn",
+        "description": "Save this import as a recipe and each variation as its variant."
       },
       "SavedWithBaseOut": {
         "properties": {
@@ -13320,6 +13547,27 @@
         ],
         "title": "SavedWithBaseOut",
         "description": "The base recipe and its new variant."
+      },
+      "SavedWithVariationsOut": {
+        "properties": {
+          "recipe": {
+            "$ref": "#/components/schemas/RecipeOut"
+          },
+          "variants": {
+            "items": {
+              "$ref": "#/components/schemas/VariantOut"
+            },
+            "type": "array",
+            "title": "Variants"
+          }
+        },
+        "type": "object",
+        "required": [
+          "recipe",
+          "variants"
+        ],
+        "title": "SavedWithVariationsOut",
+        "description": "The base recipe and its new variants, in the order sent."
       },
       "ScaledRecipeOut": {
         "properties": {
@@ -14894,6 +15142,37 @@
         "title": "StepOut",
         "description": "A stored method step; its inputs are line and step ids."
       },
+      "StepPairIn": {
+        "properties": {
+          "draft_step": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Draft Step",
+            "description": "Its index in the draft's `steps`"
+          },
+          "base_step_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "A lowercase uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Step Id",
+            "description": "The base step it is; null to pair it with none"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "draft_step",
+          "base_step_id"
+        ],
+        "title": "StepPairIn",
+        "description": "The cook's own pairing of a draft step: the base step it is, or none (a step the variant adds)."
+      },
       "StepPairingOut": {
         "properties": {
           "base_step_id": {
@@ -14944,7 +15223,8 @@
                 "enum": [
                   "text",
                   "similar_text",
-                  "place"
+                  "place",
+                  "cook"
                 ]
               },
               {
@@ -14952,7 +15232,7 @@
               }
             ],
             "title": "Basis",
-            "description": "'text': the same text; 'similar_text'; 'place': similar, in place"
+            "description": "'text': the same text; 'similar_text'; 'place': similar, in place; 'cook': as the cook paired them"
           }
         },
         "type": "object",
@@ -16373,6 +16653,24 @@
             ],
             "title": "Draft Holds",
             "description": "'whole_recipe': what the draft lacks is removed; 'changes_only': it is kept. Default: 'changes_only' for a draft a model read as a variant (`variant_of_import`), which holds only the changes"
+          },
+          "line_pairs": {
+            "items": {
+              "$ref": "#/components/schemas/LinePairIn"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "title": "Line Pairs",
+            "description": "The cook's pairings of draft lines, made before the rest (basis 'cook'); 422 at one naming a line the draft could not read, a base line there is not, or a line twice"
+          },
+          "step_pairs": {
+            "items": {
+              "$ref": "#/components/schemas/StepPairIn"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Step Pairs",
+            "description": "The cook's pairings of draft steps, as `line_pairs`"
           }
         },
         "additionalProperties": false,
@@ -16384,6 +16682,27 @@
         "properties": {
           "base": {
             "$ref": "#/components/schemas/ProposalBaseOut"
+          },
+          "draft_updated_at": {
+            "type": "string",
+            "title": "Draft Updated At",
+            "description": "This import's draft as compared: a save with these operations sends it back as `updated_at`"
+          },
+          "base_lines": {
+            "items": {
+              "$ref": "#/components/schemas/BaseLineOut"
+            },
+            "type": "array",
+            "title": "Base Lines",
+            "description": "The base's lines, in order, by the ids the pairings name"
+          },
+          "base_steps": {
+            "items": {
+              "$ref": "#/components/schemas/BaseStepOut"
+            },
+            "type": "array",
+            "title": "Base Steps",
+            "description": "The base's steps, in order"
           },
           "draft_holds": {
             "type": "string",
@@ -16502,6 +16821,9 @@
         "type": "object",
         "required": [
           "base",
+          "draft_updated_at",
+          "base_lines",
+          "base_steps",
           "draft_holds",
           "name",
           "operations",
@@ -17063,6 +17385,111 @@
         ],
         "title": "VariantView",
         "description": "The variant resolved, shown as the recipe view shows a recipe; `id` and `title` are its base's.\n\n`photo_url` is the variant's own photo, or its base's when it has none."
+      },
+      "VariationIn": {
+        "properties": {
+          "import_id": {
+            "type": "string",
+            "title": "Import Id",
+            "description": "A lowercase uuid"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name",
+            "description": "The variant's name; default: the draft's title"
+          },
+          "operations": {
+            "anyOf": [
+              {
+                "items": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ReplaceLine"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AddLine"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RemoveLine"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RescaleLine"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SwitchSubVariant"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ReplaceStepIn"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AddStepIn"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RemoveStep"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AddTag"
+                    },
+                    {
+                      "$ref": "#/components/schemas/RemoveTag"
+                    },
+                    {
+                      "$ref": "#/components/schemas/SetMeta"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "op",
+                    "mapping": {
+                      "add_line": "#/components/schemas/AddLine",
+                      "add_step": "#/components/schemas/AddStepIn",
+                      "add_tag": "#/components/schemas/AddTag",
+                      "remove_line": "#/components/schemas/RemoveLine",
+                      "remove_step": "#/components/schemas/RemoveStep",
+                      "remove_tag": "#/components/schemas/RemoveTag",
+                      "replace_line": "#/components/schemas/ReplaceLine",
+                      "replace_step": "#/components/schemas/ReplaceStepIn",
+                      "rescale_line": "#/components/schemas/RescaleLine",
+                      "set_meta": "#/components/schemas/SetMeta",
+                      "switch_sub_variant": "#/components/schemas/SwitchSubVariant"
+                    }
+                  }
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Operations",
+            "description": "The patch, as proposed against the base import (its stand-in ids); default: the proposal made now, refused if it has problems"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At",
+            "description": "Its proposal's `draft_updated_at`: a draft edited since is a 409"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "import_id"
+        ],
+        "title": "VariationIn",
+        "description": "One import to save as a variant of the base."
       }
     }
   }

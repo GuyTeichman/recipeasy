@@ -14,8 +14,8 @@ path every variant takes (`variants.create_variant`, `variant_review.check_save`
 import hashlib
 import sqlite3
 import uuid
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from typing import Any, Literal
 
 from recipeasy import db
@@ -39,11 +39,14 @@ __all__ = [
     'ProposalResult',
     'propose_variant',
     'save_as_variant',
+    'VariationToSave',
     'save_with_base',
+    'save_with_variations',
     'stand_in_id',
 ]
 
 DraftHolds = Literal['whole_recipe', 'changes_only']
+Pairs = Sequence[tuple[int, str | None]]  # the cook's pairings: (draft index, base id or None), in the order sent
 
 
 def stand_in_id(import_id: str, kind: str, index: int) -> str:
@@ -71,6 +74,9 @@ class ProposalResult:
     base: BaseRef
     draft_holds: DraftHolds
     proposal: Proposal
+    draft_updated_at: str  # the import's draft as compared: a save with these operations names it
+    base_recipe: Recipe  # the base as compared (a stand-in for an import), to show its lines and steps by id
+    sub_recipe_titles: Mapping[str, str] = field(default_factory=dict)  # each sub-recipe its lines name, by id
 
 
 def propose_variant(
@@ -80,21 +86,32 @@ def propose_variant(
     base_recipe_id: str | None = None,
     base_import_id: str | None = None,
     draft_holds: DraftHolds | None = None,
+    line_pairs: Pairs = (),
+    step_pairs: Pairs = (),
 ) -> ProposalResult:
     """Propose the patch turning a base into an import's draft; nothing is written.
 
     With neither base given, the draft's `variant_of_import` is the base: its recipe if saved, else its draft as a
     stand-in. `draft_holds` defaults to the changes only for a draft a model read as a variant (it transcribes only
-    what the variant changes), else the whole recipe. NotFoundError, ConflictError (saved, or no draft) or
-    InvalidFieldError (no base to compare with) as the API maps them.
+    what the variant changes), else the whole recipe. `line_pairs` and `step_pairs` are the cook's own pairings,
+    made before the rest (`variant_proposal.propose`). NotFoundError, ConflictError (saved, or no draft) or
+    InvalidFieldError (no base to compare with, or a pairing that names a line or step there is not) as the API maps
+    them.
     """
     with db.read_snapshot(conn):
         job = _job_in_review(conn, job_id)
         draft = _draft(job, 'import')
         base, base_ref = _base(conn, job, draft, base_recipe_id, base_import_id)
         holds = draft_holds or ('changes_only' if draft.get('variant_of_import') else 'whole_recipe')
-        proposal = _propose(conn, base, draft, whole=holds == 'whole_recipe')
-    return ProposalResult(base_ref, holds, proposal)
+        proposal = _propose(
+            conn, base, draft, whole=holds == 'whole_recipe', line_pairs=line_pairs, step_pairs=step_pairs
+        )
+        library = resolution_repo.library(conn)
+        titles = {}
+        for line in base.lines:
+            if line.sub_recipe_id is not None and (sub := library.recipe(line.sub_recipe_id)) is not None:
+                titles[line.sub_recipe_id] = sub.title
+    return ProposalResult(base_ref, holds, proposal, job.updated_at, base, titles)
 
 
 def save_as_variant(
@@ -104,14 +121,17 @@ def save_as_variant(
     base_recipe_id: str,
     name: str,
     operations: Callable[[], tuple[Operation, ...]],
+    updated_at: str | None = None,
 ) -> imports_repo.SavedVariantJob:
     """Save an import as a variant of a saved recipe, with the operations given, and mark the import saved.
 
     `operations` gives them as stored, read inside the transaction (a typed portion is read against the base as it is
     then). Every variant rule applies, as for `POST /api/recipes/{id}/variants`; nothing is written if one fails.
+    `updated_at`, if given, is the draft the operations were proposed from: one edited since is a ConflictError.
     """
     with db.transaction(conn):
         imports_repo.check_in_review(conn, job_id)
+        _check_unchanged(_job_in_review(conn, job_id), updated_at)
         return imports_repo.save_job_as_variant(
             conn, job_id, lambda: _create_variant(conn, base_recipe_id, name, operations())
         )
@@ -134,6 +154,7 @@ def save_with_base(
     name: str | None,
     operations: Callable[[Recipe], tuple[Operation, ...]] | None,
     base_updated_at: str | None,
+    updated_at: str | None = None,
 ) -> SavedWithBase:
     """Save a base import as a recipe and this import as its variant, in one transaction: both or neither.
 
@@ -142,13 +163,65 @@ def save_with_base(
     Without operations, the proposal is made now and saved, refused if it has problems: the cook must see those.
     `name` defaults to the draft's title.
     """
-    if job_id == base_import_id:
-        raise InvalidFieldError(('base_import_id',), 'an import cannot be the base of its own variant')
+    saved = save_with_variations(
+        conn,
+        base_import_id,
+        [VariationToSave(job_id, name, operations, updated_at)],
+        base_updated_at=base_updated_at,
+        where=(),
+        base_field='base_import_id',
+    )
+    return SavedWithBase(saved.recipe, saved.variants[0], saved.unused_photos)
+
+
+@dataclass(frozen=True)
+class VariationToSave:
+    """One import to save as a variant of the base: its name (None: the draft's title) and operations (None: the
+    proposal made now, refused if it has problems), given the base as saved."""
+
+    job_id: str
+    name: str | None
+    operations: Callable[[Recipe], tuple[Operation, ...]] | None
+    updated_at: str | None = None  # the draft the operations were proposed from; one edited since is refused
+
+
+@dataclass(frozen=True)
+class SavedWithVariations:
+    """The base recipe, each variant saved on it in the order given, and the suggested photos no import took."""
+
+    recipe: Recipe
+    variants: tuple[Variant, ...]
+    unused_photos: tuple[str, ...]
+
+
+def save_with_variations(
+    conn: sqlite3.Connection,
+    base_import_id: str,
+    variations: Sequence[VariationToSave],
+    *,
+    base_updated_at: str | None,
+    where: tuple[str | int, ...] = ('variations',),
+    base_field: str = 'base_import',
+) -> SavedWithVariations:
+    """Save a base import as a recipe and each of `variations` as its variant, in one transaction: all or none.
+
+    As `save_with_base`, for each variation in turn; a refusal names the variation by its place in `variations`
+    (under `where`), and nothing is written. Operations sent for any variation need `base_updated_at`.
+    """
+    job_ids = [variation.job_id for variation in variations]
+    if base_import_id in job_ids:
+        loc = (*where, job_ids.index(base_import_id), 'import_id') if where else (base_field,)
+        raise InvalidFieldError(loc, 'an import cannot be the base of its own variant')
+    for index, job_id in enumerate(job_ids):
+        if job_id in job_ids[:index]:
+            raise InvalidFieldError((*where, index, 'import_id'), 'this import is in the list already')
     with db.transaction(conn):
-        job = _job_in_review(conn, job_id)
-        draft = _draft(job, 'import')
-        base_job = _job_in_review(conn, base_import_id, field='base_import_id')
-        if operations is not None:
+        drafts = [
+            _own_draft(conn, v) if where == () else _variation_draft(conn, v, where, i)
+            for i, v in enumerate(variations)
+        ]
+        base_job = _job_in_review(conn, base_import_id, field=base_field)
+        if any(variation.operations is not None for variation in variations):
             if base_updated_at is None:
                 raise InvalidFieldError(
                     ('base_updated_at',), "give the base import's updated_at the operations were proposed against"
@@ -158,29 +231,70 @@ def save_with_base(
                     f'the base import {base_import_id} has changed since the operations were proposed: propose again'
                 )
         reading = _stand_in(conn, base_job)
-        _refuse_problems(reading.problems, reading.unsure, 'base_import')
+        _refuse_problems(reading.problems, reading.unsure, ('base_import',))
         ids = {line.id for line in reading.recipe.lines} | {step.id for step in reading.recipe.steps}
         try:
             saved_base = imports_repo.save_job(conn, base_import_id, reading.recipe, minted_ids=ids)
         except InvalidFieldError as error:
             raise InvalidFieldError(('base_import', *error.loc), error.message) from None
-        if operations is None:
-            proposal = _propose(conn, saved_base.recipe, draft, whole=_holds_whole(draft))
-            _refuse_problems(proposal.problems, frozenset(), 'proposal')
-            ops = proposal.operations
-        else:
-            ops = operations(saved_base.recipe)
-        variant_name = name or (draft.get('title') or '').strip()
-        if not variant_name:
-            raise InvalidFieldError(('name',), 'name the variant: the draft has no title')
-        saved = imports_repo.save_job_as_variant(
-            conn, job_id, lambda: _create_variant(conn, saved_base.recipe.id, variant_name, ops)
-        )
-    unused = tuple(photo for photo in (saved_base.unused_photo, saved.unused_photo) if photo is not None)
-    return SavedWithBase(recipes_repo.get_recipe(conn, saved_base.recipe.id), saved.variant, unused)
+        variants: list[Variant] = []
+        unused = [saved_base.unused_photo]
+        for index, (variation, draft) in enumerate(zip(variations, drafts, strict=True)):
+            at = (*where, index) if where else ()
+            if variation.operations is None:
+                proposal = _propose(conn, saved_base.recipe, draft, whole=_holds_whole(draft))
+                _refuse_problems(proposal.problems, frozenset(), (*at, 'proposal'))
+                ops = proposal.operations
+            else:
+                ops = variation.operations(saved_base.recipe)
+            variant_name = variation.name or (draft.get('title') or '').strip()
+            if not variant_name:
+                raise InvalidFieldError((*at, 'name'), 'name the variant: the draft has no title')
+            try:
+                saved = imports_repo.save_job_as_variant(
+                    conn,
+                    variation.job_id,
+                    lambda ops=ops, variant_name=variant_name: _create_variant(
+                        conn, saved_base.recipe.id, variant_name, ops
+                    ),
+                )
+            except InvalidFieldError as error:
+                raise InvalidFieldError((*at, *error.loc), error.message) from None
+            variants.append(saved.variant)
+            unused.append(saved.unused_photo)
+    photos = tuple(photo for photo in unused if photo is not None)
+    return SavedWithVariations(recipes_repo.get_recipe(conn, saved_base.recipe.id), tuple(variants), photos)
 
 
 # ---- helpers ----
+
+
+def _variation_draft(
+    conn: sqlite3.Connection, variation: 'VariationToSave', where: tuple[str | int, ...], index: int
+) -> dict[str, Any]:
+    """A variation's draft, refused at its place in the list: unknown (422), saved, with no draft or edited since
+    its operations were proposed (409)."""
+    try:
+        job = imports_repo.get_job(conn, variation.job_id)
+    except NotFoundError:
+        raise InvalidFieldError((*where, index, 'import_id'), f'no import with id {variation.job_id}') from None
+    if job.status != 'review':
+        raise ConflictError(f'import {variation.job_id} has already been saved')
+    _check_unchanged(job, variation.updated_at)
+    return _draft(job, 'import')
+
+
+def _own_draft(conn: sqlite3.Connection, variation: 'VariationToSave') -> dict[str, Any]:
+    """The draft of the one import `save_with_base` saves: unknown (404), saved, no draft or edited since (409)."""
+    job = _job_in_review(conn, variation.job_id)
+    _check_unchanged(job, variation.updated_at)
+    return _draft(job, 'import')
+
+
+def _check_unchanged(job: ImportJob, updated_at: str | None) -> None:
+    """ConflictError if the job's draft was edited since `updated_at` (None: not checked)."""
+    if updated_at is not None and updated_at != job.updated_at:
+        raise ConflictError(f'the import {job.id} has changed since its operations were proposed: propose again')
 
 
 def _job_in_review(conn: sqlite3.Connection, job_id: str, *, field: str | None = None) -> ImportJob:
@@ -272,7 +386,15 @@ def _ingredient_name(conn: sqlite3.Connection, ingredient_id: str | None) -> str
         return None
 
 
-def _propose(conn: sqlite3.Connection, base: Recipe, draft: dict[str, Any], *, whole: bool) -> Proposal:
+def _propose(
+    conn: sqlite3.Connection,
+    base: Recipe,
+    draft: dict[str, Any],
+    *,
+    whole: bool,
+    line_pairs: Pairs = (),
+    step_pairs: Pairs = (),
+) -> Proposal:
     """Compare, then check the proposal applies to its base with no stale operation (a bug if one does)."""
     library = resolution_repo.library(conn)
     categories = {category.id: category for category in catalogue.list_categories(conn)}
@@ -283,6 +405,8 @@ def _propose(conn: sqlite3.Connection, base: Recipe, draft: dict[str, Any], *, w
         return None if top is None else top.id
 
     reading = read_draft(draft, recipe_id=str(uuid.uuid4()), mint=lambda kind, index: str(uuid.uuid4()))
+    lines = _checked_pairs(line_pairs, 'line', reading.line_index, [line.id for line in base.lines])
+    steps = _checked_pairs(step_pairs, 'step', reading.step_index, [step.id for step in base.steps])
     proposal = propose(
         base,
         reading,
@@ -290,6 +414,8 @@ def _propose(conn: sqlite3.Connection, base: Recipe, draft: dict[str, Any], *, w
         category_of=category_of,
         tags=library.tags,
         new_id=lambda: str(uuid.uuid4()),
+        line_pairs=lines,
+        step_pairs=steps,
     )
     patch = Variant(id='', base_recipe_id=base.id, name='', operations=proposal.operations)
     stale = stale_operations(base, patch, library)
@@ -307,15 +433,40 @@ def _propose(conn: sqlite3.Connection, base: Recipe, draft: dict[str, Any], *, w
     return replace(proposal, problems=proposal.problems + extra)
 
 
-def _refuse_problems(problems: Sequence[Problem], unsure: frozenset[str], where: str) -> None:
+def _checked_pairs(
+    pairs: Pairs, kind: Literal['line', 'step'], read: Sequence[int], base_ids: Sequence[str]
+) -> dict[int, str | None]:
+    """The cook's pairings by draft index, each refused (422 at its place) unless its draft part was read, and each
+    draft part and base id is named once."""
+    found: dict[int, str | None] = {}
+    taken: set[str] = set()
+    for index, (draft_index, base_id) in enumerate(pairs):
+        at = (f'{kind}_pairs', index)
+        if draft_index not in read:
+            raise InvalidFieldError(
+                (*at, f'draft_{kind}'), f'the draft has no {kind} {draft_index + 1} the proposal can use: fix it first'
+            )
+        if draft_index in found:
+            raise InvalidFieldError((*at, f'draft_{kind}'), f'{kind} {draft_index + 1} is paired twice')
+        if base_id is not None and base_id not in base_ids:
+            raise InvalidFieldError((*at, f'base_{kind}_id'), f'the base has no {kind} {base_id}')
+        if base_id is not None and base_id in taken:
+            raise InvalidFieldError((*at, f'base_{kind}_id'), f'the base {kind} {base_id} is paired twice')
+        found[draft_index] = base_id
+        if base_id is not None:
+            taken.add(base_id)
+    return found
+
+
+def _refuse_problems(problems: Sequence[Problem], unsure: frozenset[str], where: tuple[str | int, ...]) -> None:
     """422 at the first problem: a draft saved by itself must have none, as the review's own save refuses them."""
     if problems:
         first = problems[0]
-        loc: tuple[str | int, ...] = (where, f'{first.part}s', first.index) if first.index is not None else (where,)
+        loc = (*where, f'{first.part}s', first.index) if first.index is not None else where
         raise InvalidFieldError(loc, first.message)
     if unsure:
         field = sorted(unsure)[0]
-        raise InvalidFieldError((where, field), f'the import could not read the {field}; check it first')
+        raise InvalidFieldError((*where, field), f'the import could not read the {field}; check it first')
 
 
 def _create_variant(

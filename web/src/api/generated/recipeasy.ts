@@ -81,7 +81,9 @@ import type {
   RevisionChangedOut,
   SaveAsVariantIn,
   SaveWithBaseIn,
+  SaveWithVariationsIn,
   SavedWithBaseOut,
+  SavedWithVariationsOut,
   ScaledRecipeOut,
   SearchHitOut,
   SearchRecipesParams,
@@ -11062,6 +11064,110 @@ export const useSaveImportWithBase = <
   TContext
 > => {
   return useMutation(getSaveImportWithBaseMutationOptions(options), queryClient);
+};
+
+export const getSaveImportWithVariationsUrl = (jobId: string) => {
+  return `/api/imports/${jobId}/save-with-variations`;
+};
+
+/**
+ * Save this import as a recipe and each variation as its variant, in one transaction: all or none (#290).
+ *
+ * As `save-with-base` for each variation in turn, this import the base: 422 under `variations`, at the variation's
+ * place, for one that cannot be saved; 409 if any import is saved already, a name is taken twice, or the base draft
+ * changed since `base_updated_at`. Each review photo becomes its variant's own.
+ * @summary Save Import With Variations
+ */
+export const saveImportWithVariations = async (
+  jobId: string,
+  saveWithVariationsIn: SaveWithVariationsIn,
+  options?: Parameters<typeof apiFetch>[1],
+): Promise<SavedWithVariationsOut> => {
+  return apiFetch<SavedWithVariationsOut>(getSaveImportWithVariationsUrl(jobId), {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(saveWithVariationsIn),
+  });
+};
+
+export const getSaveImportWithVariationsMutationKey = () => ['saveImportWithVariations'] as const;
+
+export const getSaveImportWithVariationsMutationOptions = <
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof saveImportWithVariations>>,
+    TError,
+    SaveImportWithVariationsMutationVariables,
+    TContext
+  >;
+  request?: SecondParameter<typeof apiFetch>;
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof saveImportWithVariations>>,
+  TError,
+  SaveImportWithVariationsMutationVariables,
+  TContext
+> => {
+  const mutationKey = getSaveImportWithVariationsMutationKey();
+  const { mutation: mutationOptions, request: requestOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey }, request: undefined };
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof saveImportWithVariations>>,
+    SaveImportWithVariationsMutationVariables
+  > = (props) => {
+    const { jobId, data } = props ?? {};
+
+    return saveImportWithVariations(jobId, data, requestOptions);
+  };
+
+  return { mutationFn, ...mutationOptions };
+};
+
+export type SaveImportWithVariationsMutationResult = NonNullable<
+  Awaited<ReturnType<typeof saveImportWithVariations>>
+>;
+export type SaveImportWithVariationsMutationBody = SaveWithVariationsIn;
+export type SaveImportWithVariationsMutationError = ErrorType<ErrorMessage | HTTPValidationError>;
+export type SaveImportWithVariationsMutationVariables = {
+  jobId: string;
+  data: SaveWithVariationsIn;
+};
+
+/**
+ * Save this import as a recipe and each variation as its variant, in one transaction: all or none (#290).
+ *
+ * As `save-with-base` for each variation in turn, this import the base: 422 under `variations`, at the variation's
+ * place, for one that cannot be saved; 409 if any import is saved already, a name is taken twice, or the base draft
+ * changed since `base_updated_at`. Each review photo becomes its variant's own.
+ * @summary Save Import With Variations
+ */
+export const useSaveImportWithVariations = <
+  TError = ErrorType<ErrorMessage | HTTPValidationError>,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof saveImportWithVariations>>,
+      TError,
+      SaveImportWithVariationsMutationVariables,
+      TContext
+    >;
+    request?: SecondParameter<typeof apiFetch>;
+  },
+  queryClient?: QueryClient,
+): UseMutationResult<
+  Awaited<ReturnType<typeof saveImportWithVariations>>,
+  TError,
+  SaveImportWithVariationsMutationVariables,
+  TContext
+> => {
+  return useMutation(getSaveImportWithVariationsMutationOptions(options), queryClient);
 };
 
 export const getGetModelUsageUrl = () => {

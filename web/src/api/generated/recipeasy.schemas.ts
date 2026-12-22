@@ -217,6 +217,26 @@ export interface BackupStatusOut {
   offsite: OffsiteStatusOut | null;
 }
 
+/**
+ * A line of the base, as a proposal shows it.
+ */
+export interface BaseLineOut {
+  /** A lowercase uuid */
+  id: string;
+  /** Its amount and what it measures, as the base has them */
+  text: string;
+  group_label: string | null;
+}
+
+/**
+ * A step of the base, as a proposal shows it.
+ */
+export interface BaseStepOut {
+  /** A lowercase uuid */
+  id: string;
+  text: string;
+}
+
 export interface BodyAddStepPhoto {
   /** A JPEG, PNG or WebP image: at most 10 MiB, and 120 megapixels (JPEG) or 40 (PNG, WebP) */
   file: Blob | File;
@@ -1385,6 +1405,8 @@ export interface ImportSummaryOut {
   created_at: string;
   /** How many other imports, saved ones too, have the same original or final URL */
   duplicates: number;
+  /** The import holding this draft's base, for a variant found beside its base (#290) */
+  variant_of_import: string | null;
 }
 
 /**
@@ -1618,6 +1640,19 @@ export interface LineOut {
 }
 
 /**
+ * The cook's own pairing of a draft line: the base line it is, or none (a line the variant adds).
+ */
+export interface LinePairIn {
+  /**
+   * Its index in the draft's `lines`
+   * @minimum 0
+   */
+  draft_line: number;
+  /** The base line it is; null to pair it with none */
+  base_line_id: string | null;
+}
+
+/**
  * 'same' (no operation), 'rescale', 'replace' (unit, note, size or optional flag), 'swap' (another ingredient in the base line's place: its steps keep using it), 'add', 'remove', or 'kept' (a base line the draft does not list: a changes-only draft, or a line of its name the draft could not read)
  */
 export type LinePairingOutChange = (typeof LinePairingOutChange)[keyof typeof LinePairingOutChange];
@@ -1633,7 +1668,7 @@ export const LinePairingOutChange = {
 } as const;
 
 /**
- * Why they were paired: the same 'ingredient' (in its group, or 'ingredient_other_group'), the same 'place' between paired lines, the same top 'category', or both; 'name': kept by the name of a draft line that could not be read
+ * Why they were paired: the same 'ingredient' (in its group, or 'ingredient_other_group'), the same 'place' between paired lines, the same top 'category', or both; 'name': kept by the name of a draft line that could not be read; 'cook': as the cook paired them (`line_pairs`)
  */
 export type LinePairingOutBasis =
   (typeof LinePairingOutBasis)[keyof typeof LinePairingOutBasis] | null;
@@ -1645,6 +1680,7 @@ export const LinePairingOutBasis = {
   category: 'category',
   place_and_category: 'place_and_category',
   name: 'name',
+  cook: 'cook',
 } as const;
 
 /**
@@ -1659,7 +1695,7 @@ export interface LinePairingOut {
   change: LinePairingOutChange;
   /** False for a guess the cook should check */
   certain: boolean;
-  /** Why they were paired: the same 'ingredient' (in its group, or 'ingredient_other_group'), the same 'place' between paired lines, the same top 'category', or both; 'name': kept by the name of a draft line that could not be read */
+  /** Why they were paired: the same 'ingredient' (in its group, or 'ingredient_other_group'), the same 'place' between paired lines, the same top 'category', or both; 'name': kept by the name of a draft line that could not be read; 'cook': as the cook paired them (`line_pairs`) */
   basis: LinePairingOutBasis;
 }
 
@@ -2816,6 +2852,8 @@ export interface SaveAsVariantIn {
     | RemoveTag
     | SetMeta
   )[];
+  /** The proposal's `draft_updated_at`: a draft edited since is a 409 (#290) */
+  updated_at?: string | null;
 }
 
 /**
@@ -2843,6 +2881,49 @@ export interface SaveWithBaseIn {
       )[]
     | null;
   /** With `operations`: the proposal's `base.import_updated_at`; a base draft changed since is a 409 */
+  base_updated_at?: string | null;
+  /** The proposal's `draft_updated_at`: this draft edited since is a 409 (#290) */
+  updated_at?: string | null;
+}
+
+/**
+ * One import to save as a variant of the base.
+ */
+export interface VariationIn {
+  /** A lowercase uuid */
+  import_id: string;
+  /** The variant's name; default: the draft's title */
+  name?: string | null;
+  /** The patch, as proposed against the base import (its stand-in ids); default: the proposal made now, refused if it has problems */
+  operations?:
+    | (
+        | ReplaceLine
+        | AddLine
+        | RemoveLine
+        | RescaleLine
+        | SwitchSubVariant
+        | ReplaceStepIn
+        | AddStepIn
+        | RemoveStep
+        | AddTag
+        | RemoveTag
+        | SetMeta
+      )[]
+    | null;
+  /** Its proposal's `draft_updated_at`: a draft edited since is a 409 */
+  updated_at?: string | null;
+}
+
+/**
+ * Save this import as a recipe and each variation as its variant.
+ */
+export interface SaveWithVariationsIn {
+  /**
+   * @minItems 1
+   * @maxItems 50
+   */
+  variations: VariationIn[];
+  /** With any variation's `operations`: the proposals' `base.import_updated_at`; a base draft changed since is a 409 */
   base_updated_at?: string | null;
 }
 
@@ -2893,6 +2974,14 @@ export interface VariantOut {
 export interface SavedWithBaseOut {
   recipe: RecipeOut;
   variant: VariantOut;
+}
+
+/**
+ * The base recipe and its new variants, in the order sent.
+ */
+export interface SavedWithVariationsOut {
+  recipe: RecipeOut;
+  variants: VariantOut[];
 }
 
 /**
@@ -3118,6 +3207,19 @@ export interface StaleOperationOut {
   reason: StaleReason;
 }
 
+/**
+ * The cook's own pairing of a draft step: the base step it is, or none (a step the variant adds).
+ */
+export interface StepPairIn {
+  /**
+   * Its index in the draft's `steps`
+   * @minimum 0
+   */
+  draft_step: number;
+  /** The base step it is; null to pair it with none */
+  base_step_id: string | null;
+}
+
 export type StepPairingOutChange = (typeof StepPairingOutChange)[keyof typeof StepPairingOutChange];
 
 export const StepPairingOutChange = {
@@ -3131,7 +3233,7 @@ export const StepPairingOutChange = {
 } as const;
 
 /**
- * 'text': the same text; 'similar_text'; 'place': similar, in place
+ * 'text': the same text; 'similar_text'; 'place': similar, in place; 'cook': as the cook paired them
  */
 export type StepPairingOutBasis =
   (typeof StepPairingOutBasis)[keyof typeof StepPairingOutBasis] | null;
@@ -3140,6 +3242,7 @@ export const StepPairingOutBasis = {
   text: 'text',
   similar_text: 'similar_text',
   place: 'place',
+  cook: 'cook',
 } as const;
 
 /**
@@ -3151,7 +3254,7 @@ export interface StepPairingOut {
   draft_step: number | null;
   change: StepPairingOutChange;
   certain: boolean;
-  /** 'text': the same text; 'similar_text'; 'place': similar, in place */
+  /** 'text': the same text; 'similar_text'; 'place': similar, in place; 'cook': as the cook paired them */
   basis: StepPairingOutBasis;
 }
 
@@ -3446,6 +3549,16 @@ export interface VariantProposalIn {
   base_import_id?: string | null;
   /** 'whole_recipe': what the draft lacks is removed; 'changes_only': it is kept. Default: 'changes_only' for a draft a model read as a variant (`variant_of_import`), which holds only the changes */
   draft_holds?: VariantProposalInDraftHolds;
+  /**
+   * The cook's pairings of draft lines, made before the rest (basis 'cook'); 422 at one naming a line the draft could not read, a base line there is not, or a line twice
+   * @maxItems 500
+   */
+  line_pairs?: LinePairIn[];
+  /**
+   * The cook's pairings of draft steps, as `line_pairs`
+   * @maxItems 200
+   */
+  step_pairs?: StepPairIn[];
 }
 
 export type VariantProposalOutDraftHolds =
@@ -3461,6 +3574,12 @@ export const VariantProposalOutDraftHolds = {
  */
 export interface VariantProposalOut {
   base: ProposalBaseOut;
+  /** This import's draft as compared: a save with these operations sends it back as `updated_at` */
+  draft_updated_at: string;
+  /** The base's lines, in order, by the ids the pairings name */
+  base_lines: BaseLineOut[];
+  /** The base's steps, in order */
+  base_steps: BaseStepOut[];
   draft_holds: VariantProposalOutDraftHolds;
   /** The draft's title, the variant's name by default */
   name: string | null;
