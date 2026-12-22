@@ -34,7 +34,7 @@ from recipeasy.api.recipe_requests import RecipeIn, StepIn
 from recipeasy.api.recipe_responses import RecipeOut, photo_version
 from recipeasy.domain import draft as draft_schema
 from recipeasy.domain import model_draft, schema_org
-from recipeasy.domain.draft import NOT_STORED, Draft, DraftLine
+from recipeasy.domain.draft import MAX_IMPORT_STEP_PHOTOS, NOT_STORED, Draft, DraftLine
 from recipeasy.domain.errors import InvalidFieldError, NotFoundError
 from recipeasy.domain.extractor import DocumentRefusedError, ExtractionFailedError
 from recipeasy.domain.html_text import page_text
@@ -330,6 +330,14 @@ class ImportSaveIn(RecipeIn):
     """A reviewed import to save: a new recipe, its steps naming the import's photos on them."""
 
     steps: list[ImportSaveStep] = Field(default_factory=list)
+
+
+class ImportStepPhotosAcceptIn(BaseModel):
+    """Photos suggested for an import's steps, to use."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    photo_ids: list[Id] = Field(max_length=MAX_IMPORT_STEP_PHOTOS)
 
 
 ImportFile = Annotated[
@@ -722,12 +730,15 @@ def get_import_step_photo(
 
 
 @router.post('/{job_id}/step-photos/accept', dependencies=[Owner], responses=NOT_FOUND | CONFLICT)
-def accept_all_import_step_photos(request: Request, conn: Connection, job_id: str) -> ImportJobOut:
-    """Use every photo suggested for the import's steps, those on no step too (to be placed before saving).
+def accept_import_step_photos(
+    request: Request, conn: Connection, job_id: str, body: ImportStepPhotosAcceptIn
+) -> ImportJobOut:
+    """Use several of the photos suggested for the import's steps at once: the caller names them, since the steps in its
+    form may be ahead of the stored draft. One that is gone is passed over.
 
     As accepting one, it leaves the draft and `updated_at` alone: edits not yet saved stand. 409 once saved.
     """
-    imports_repo.accept_all_step_photos(conn, job_id)
+    imports_repo.accept_step_photos(conn, job_id, body.photo_ids)
     return _job_out(request, conn, job_id)
 
 

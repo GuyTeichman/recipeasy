@@ -35,10 +35,13 @@ const BUSY_TEXT: Record<Busy, string> = {
 export function ImportPhoto({
   job,
   title,
+  held,
   onBusyChange,
 }: {
   job: ImportJobOut;
   title: string;
+  /** Whether something else is changing or saving the import: its answer and this one's would cross. */
+  held: boolean;
   /** Told when a change starts and ends, so the page can hold "Save recipe" until the photo is stored. */
   onBusyChange?: (busy: boolean) => void;
 }) {
@@ -51,6 +54,13 @@ export function ImportPhoto({
     onBusyChange?.(next !== null);
   };
   const [error, setError] = useState<string | null>(null);
+  const disabled = held || busy !== null;
+  /** Put what the server said in the cache, once a reload already on its way can no longer undo it. */
+  const store = async (change: (was: ImportJobOut | undefined) => ImportJobOut | undefined) => {
+    const queryKey = getGetImportQueryKey(job.id);
+    await queryClient.cancelQueries({ queryKey });
+    queryClient.setQueryData<ImportJobOut>(queryKey, change);
+  };
   const url = job.photo_url ?? null;
   const suggested = job.suggested_photo_url ?? null;
   const note = job.suggested_photo_note ?? null;
@@ -60,7 +70,7 @@ export function ImportPhoto({
     setError(null);
     try {
       const out = await putImportPhoto(job.id, { file });
-      queryClient.setQueryData(getGetImportQueryKey(job.id), out);
+      await store(() => out);
     } catch (failure) {
       setError(photoErrorText('upload', failure));
     } finally {
@@ -74,9 +84,7 @@ export function ImportPhoto({
     setError(null);
     try {
       await deleteImportPhoto(job.id);
-      queryClient.setQueryData<ImportJobOut>(getGetImportQueryKey(job.id), (was) =>
-        was === undefined ? was : { ...was, photo_url: null },
-      );
+      await store((was) => was && { ...was, photo_url: null });
       // The Remove button that had focus is gone; keep focus here, not at the top of the page.
       headingRef.current?.focus();
     } catch (failure) {
@@ -91,7 +99,7 @@ export function ImportPhoto({
     setError(null);
     try {
       const out = await acceptImportSuggestedPhoto(job.id);
-      queryClient.setQueryData(getGetImportQueryKey(job.id), out);
+      await store(() => out);
       headingRef.current?.focus(); // the buttons that had focus are gone
     } catch (failure) {
       setError(photoErrorText('change', failure));
@@ -105,8 +113,8 @@ export function ImportPhoto({
     setError(null);
     try {
       await dismissImportSuggestedPhoto(job.id);
-      queryClient.setQueryData<ImportJobOut>(getGetImportQueryKey(job.id), (was) =>
-        was === undefined ? was : { ...was, suggested_photo_url: null, suggested_photo_note: null },
+      await store(
+        (was) => was && { ...was, suggested_photo_url: null, suggested_photo_note: null },
       );
       headingRef.current?.focus();
     } catch (failure) {
@@ -136,10 +144,10 @@ export function ImportPhoto({
           </p>
           <RecipePhoto url={suggested} title={title} caption="Suggested photo" />
           <div className="photo-actions">
-            <button type="button" onClick={() => void accept()} disabled={busy !== null}>
+            <button type="button" onClick={() => void accept()} disabled={disabled}>
               Use this photo
             </button>
-            <button type="button" onClick={() => void dismiss()} disabled={busy !== null}>
+            <button type="button" onClick={() => void dismiss()} disabled={disabled}>
               No thanks
             </button>
           </div>
@@ -149,11 +157,11 @@ export function ImportPhoto({
       <div className="photo-actions">
         <PhotoPicker
           label={url !== null ? 'Replace photo' : 'Add a photo'}
-          disabled={busy !== null}
+          disabled={disabled}
           onPick={upload}
         />
         {url !== null && (
-          <button type="button" onClick={() => void remove()} disabled={busy !== null}>
+          <button type="button" onClick={() => void remove()} disabled={disabled}>
             Remove photo
           </button>
         )}

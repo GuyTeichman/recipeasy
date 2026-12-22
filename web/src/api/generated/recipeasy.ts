@@ -59,6 +59,7 @@ import type {
   ImportCountsOut,
   ImportJobOut,
   ImportSaveIn,
+  ImportStepPhotosAcceptIn,
   ImportSummaryOut,
   IngredientIn,
   IngredientOut,
@@ -11308,46 +11309,50 @@ export const useDismissImportStepPhoto = <
   return useMutation(getDismissImportStepPhotoMutationOptions(options), queryClient);
 };
 
-export const getAcceptAllImportStepPhotosUrl = (jobId: string) => {
+export const getAcceptImportStepPhotosUrl = (jobId: string) => {
   return `/api/imports/${jobId}/step-photos/accept`;
 };
 
 /**
- * Use every photo suggested for the import's steps, those on no step too (to be placed before saving).
+ * Use several of the photos suggested for the import's steps at once: the caller names them, since the steps in its
+ * form may be ahead of the stored draft. One that is gone is passed over.
  *
  * As accepting one, it leaves the draft and `updated_at` alone: edits not yet saved stand. 409 once saved.
- * @summary Accept All Import Step Photos
+ * @summary Accept Import Step Photos
  */
-export const acceptAllImportStepPhotos = async (
+export const acceptImportStepPhotos = async (
   jobId: string,
+  importStepPhotosAcceptIn: ImportStepPhotosAcceptIn,
   options?: Parameters<typeof apiFetch>[1],
 ): Promise<ImportJobOut> => {
-  return apiFetch<ImportJobOut>(getAcceptAllImportStepPhotosUrl(jobId), {
+  return apiFetch<ImportJobOut>(getAcceptImportStepPhotosUrl(jobId), {
     ...options,
     method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(importStepPhotosAcceptIn),
   });
 };
 
-export const getAcceptAllImportStepPhotosMutationKey = () => ['acceptAllImportStepPhotos'] as const;
+export const getAcceptImportStepPhotosMutationKey = () => ['acceptImportStepPhotos'] as const;
 
-export const getAcceptAllImportStepPhotosMutationOptions = <
+export const getAcceptImportStepPhotosMutationOptions = <
   TError = ErrorType<ErrorMessage | HTTPValidationError>,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof acceptAllImportStepPhotos>>,
+    Awaited<ReturnType<typeof acceptImportStepPhotos>>,
     TError,
-    AcceptAllImportStepPhotosMutationVariables,
+    AcceptImportStepPhotosMutationVariables,
     TContext
   >;
   request?: SecondParameter<typeof apiFetch>;
 }): UseMutationOptions<
-  Awaited<ReturnType<typeof acceptAllImportStepPhotos>>,
+  Awaited<ReturnType<typeof acceptImportStepPhotos>>,
   TError,
-  AcceptAllImportStepPhotosMutationVariables,
+  AcceptImportStepPhotosMutationVariables,
   TContext
 > => {
-  const mutationKey = getAcceptAllImportStepPhotosMutationKey();
+  const mutationKey = getAcceptImportStepPhotosMutationKey();
   const { mutation: mutationOptions, request: requestOptions } = options
     ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
       ? options
@@ -11355,51 +11360,55 @@ export const getAcceptAllImportStepPhotosMutationOptions = <
     : { mutation: { mutationKey }, request: undefined };
 
   const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof acceptAllImportStepPhotos>>,
-    AcceptAllImportStepPhotosMutationVariables
+    Awaited<ReturnType<typeof acceptImportStepPhotos>>,
+    AcceptImportStepPhotosMutationVariables
   > = (props) => {
-    const { jobId } = props ?? {};
+    const { jobId, data } = props ?? {};
 
-    return acceptAllImportStepPhotos(jobId, requestOptions);
+    return acceptImportStepPhotos(jobId, data, requestOptions);
   };
 
   return { mutationFn, ...mutationOptions };
 };
 
-export type AcceptAllImportStepPhotosMutationResult = NonNullable<
-  Awaited<ReturnType<typeof acceptAllImportStepPhotos>>
+export type AcceptImportStepPhotosMutationResult = NonNullable<
+  Awaited<ReturnType<typeof acceptImportStepPhotos>>
 >;
-
-export type AcceptAllImportStepPhotosMutationError = ErrorType<ErrorMessage | HTTPValidationError>;
-export type AcceptAllImportStepPhotosMutationVariables = { jobId: string };
+export type AcceptImportStepPhotosMutationBody = ImportStepPhotosAcceptIn;
+export type AcceptImportStepPhotosMutationError = ErrorType<ErrorMessage | HTTPValidationError>;
+export type AcceptImportStepPhotosMutationVariables = {
+  jobId: string;
+  data: ImportStepPhotosAcceptIn;
+};
 
 /**
- * Use every photo suggested for the import's steps, those on no step too (to be placed before saving).
+ * Use several of the photos suggested for the import's steps at once: the caller names them, since the steps in its
+ * form may be ahead of the stored draft. One that is gone is passed over.
  *
  * As accepting one, it leaves the draft and `updated_at` alone: edits not yet saved stand. 409 once saved.
- * @summary Accept All Import Step Photos
+ * @summary Accept Import Step Photos
  */
-export const useAcceptAllImportStepPhotos = <
+export const useAcceptImportStepPhotos = <
   TError = ErrorType<ErrorMessage | HTTPValidationError>,
   TContext = unknown,
 >(
   options?: {
     mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof acceptAllImportStepPhotos>>,
+      Awaited<ReturnType<typeof acceptImportStepPhotos>>,
       TError,
-      AcceptAllImportStepPhotosMutationVariables,
+      AcceptImportStepPhotosMutationVariables,
       TContext
     >;
     request?: SecondParameter<typeof apiFetch>;
   },
   queryClient?: QueryClient,
 ): UseMutationResult<
-  Awaited<ReturnType<typeof acceptAllImportStepPhotos>>,
+  Awaited<ReturnType<typeof acceptImportStepPhotos>>,
   TError,
-  AcceptAllImportStepPhotosMutationVariables,
+  AcceptImportStepPhotosMutationVariables,
   TContext
 > => {
-  return useMutation(getAcceptAllImportStepPhotosMutationOptions(options), queryClient);
+  return useMutation(getAcceptImportStepPhotosMutationOptions(options), queryClient);
 };
 
 export const getAcceptImportStepPhotoUrl = (jobId: string, photoId: string) => {

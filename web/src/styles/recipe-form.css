@@ -489,6 +489,7 @@
 /* A photo an import suggests for a step (#310): large enough on a phone to see what it shows. */
 .step-photo-suggestion {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.75rem;
   margin-bottom: 0.75rem;
 }
@@ -504,8 +505,21 @@
   margin: 0 0 0.5rem;
 }
 
+/* Beside the photo where there is room for its controls, else under it. */
+.step-photo-suggestion > div {
+  flex: 1 1 11rem;
+  min-width: 0;
+}
+
+.step-photo-suggestion .photo-actions + .photo-actions {
+  margin-top: 0.5rem;
+}
+
+/* With "Move" beside it, or on a row of its own where "Move to…" would be cut off. */
 .step-photo-suggestion select {
-  max-width: 9rem;
+  flex: 1 1 8.5rem;
+  width: auto;
+  max-width: 100%;
 }
 
 .best-guess {

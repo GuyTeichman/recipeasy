@@ -285,6 +285,52 @@ describe('a variation’s review page', () => {
     );
   });
 
+  it.each(['a variation', 'a base with its variations'])(
+    'holds the step photos while %s is saved, until it fails (#310)',
+    async (what) => {
+      let refuse: (answer: [number, unknown]) => void = () => undefined;
+      const save = () =>
+        new Promise<[number, unknown]>((resolve) => {
+          refuse = resolve;
+        });
+      const offered = { id: 'p1', url: '/p1', best_guess: false, accepted: false };
+      const pictured = (draft: Draft): Draft => ({
+        ...draft,
+        steps: [{ text: 'Cream the butter and sugar.', photos: ['p1'] }],
+      });
+      const alone = what === 'a variation';
+      const id = alone ? 'j-lemon' : 'j-base';
+      const answer = {
+        ...job(id, pictured(alone ? lemonDraft() : spongeDraft())),
+        step_photos: [offered],
+      };
+      fakeApi(
+        routes({
+          ...(alone && { 'GET /api/imports': () => [200, []] }),
+          [`GET /api/imports/${id}`]: () => [200, answer],
+          'POST /api/imports/j-lemon/save-with-base': save,
+          'POST /api/imports/j-base/save-with-variations': save,
+        }),
+      );
+      renderApp(`/imports/${id}`);
+      const use = await screen.findByRole('button', { name: 'Use photo 1 of step 1' });
+      expect(use).toBeEnabled();
+      if (alone) {
+        await screen.findByText('Added');
+        fireEvent.click(screen.getByLabelText(/^I have checked these/));
+      } else {
+        fireEvent.click(await screen.findByRole('checkbox', { name: 'Invented lemon sponge' }));
+      }
+      const name = alone ? 'Save base and this variant' : 'Save base + 1 variation';
+      const button = await screen.findByRole('button', { name });
+      await waitFor(() => expect(button).toBeEnabled());
+      fireEvent.click(button);
+      await waitFor(() => expect(use).toBeDisabled());
+      refuse([422, { detail: 'not now' }]);
+      await waitFor(() => expect(use).toBeEnabled());
+    },
+  );
+
   it('cannot be saved until the cook has checked what it leaves out', async () => {
     const calls = fakeApi(
       routes({

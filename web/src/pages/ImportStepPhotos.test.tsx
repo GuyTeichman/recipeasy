@@ -1,6 +1,7 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ImportJobOut } from '../api/generated/recipeasy.schemas';
+import { REPLACE_QUESTION, replaceQuestion } from '../import-review/extract';
 import { importJob } from '../test/builders';
 import { fakeApi, type Routes } from '../test/fakeApi';
 import { renderApp } from '../test/render';
@@ -33,6 +34,10 @@ function job(step_photos = [WHISK, BAKE], fields: Partial<ImportJobOut> = {}): I
   });
 }
 
+const dish = job([WHISK, BAKE], {
+  suggested_photo_url: '/api/imports/j1/suggested-photo?v=dish',
+});
+
 function open(extra: Routes = {}, answer = job()) {
   const calls = fakeApi({
     'GET /api/units': () => [200, UNITS],
@@ -49,11 +54,23 @@ function open(extra: Routes = {}, answer = job()) {
 
 const step = (n: number) => within(screen.getByRole('listitem', { name: `Step ${n}` }));
 const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }));
-const move = (name: string, to: string) => {
-  const select = screen.getByRole('combobox', { name });
+const choose = (which: string, to: string) => {
+  const select = screen.getByRole('combobox', { name: `Where to move ${which}` });
   const option = within(select).getByRole<HTMLOptionElement>('option', { name: to });
   fireEvent.change(select, { target: { value: option.value } });
 };
+const move = (which: string, to: string) => {
+  choose(which, to);
+  click(`Move ${which}`);
+};
+/** An answer given later, by hand. */
+function later() {
+  let give: (answer: [number, unknown]) => void = () => undefined;
+  const answer = new Promise<[number, unknown]>((resolve) => {
+    give = resolve;
+  });
+  return { answer, give };
+}
 /** The photos of each step in the body last sent to this path. */
 const sentPhotos = (calls: { path: string; body: unknown }[], path: string) =>
   (calls.findLast((c) => c.path === path)!.body as { steps: { photos: string[] }[] }).steps.map(
@@ -101,17 +118,60 @@ describe('step photos an import suggests (#310)', () => {
 
   it('uses them all at once, while there are at least two to use', async () => {
     const used = [WHISK, BAKE].map((p) => ({ ...p, accepted: true }));
-    open({ 'POST /api/imports/j1/step-photos/accept': () => [200, job(used)] });
+    const calls = open({ 'POST /api/imports/j1/step-photos/accept': () => [200, job(used)] });
     await screen.findByRole('button', { name: 'Use all step photos' });
     click('Use all step photos');
     expect(await screen.findAllByText('Used: saved with this step.')).toHaveLength(2);
     expect(screen.queryByRole('button', { name: 'Use all step photos' })).toBeNull();
+    expect(calls.find((c) => c.path.endsWith('/step-photos/accept'))?.body).toEqual({
+      photo_ids: ['p-whisk', 'p-bake'],
+    });
+    expect(screen.getByRole('group', { name: 'Step photos' })).toHaveFocus();
+    expect(screen.getByText('2 step photos used.')).toHaveRole('status');
+  });
+
+  it('leaves the photos on no step as they are when it uses all', async () => {
+    const calls = open({}, job([WHISK, BAKE, photo('p-extra')]));
+    expect(await screen.findByText(/^2 photos were found for the steps/)).toBeInTheDocument();
+    click('Remove step 1');
+    // Two are left on no step: one to use is no "all".
+    expect(screen.queryByRole('button', { name: 'Use all step photos' })).toBeNull();
+    move('photo 1 of those on no step', 'Step 1');
+    click('Use all step photos');
+    await waitFor(() =>
+      expect(calls.find((c) => c.path.endsWith('/step-photos/accept'))?.body).toEqual({
+        photo_ids: ['p-whisk', 'p-bake'],
+      }),
+    );
+  });
+
+  it('puts focus on the named photos of the step, and says what was done', async () => {
+    open({
+      'POST /api/imports/j1/step-photos/p-whisk/accept': () => [
+        200,
+        job([{ ...WHISK, accepted: true }, BAKE]),
+      ],
+      'DELETE /api/imports/j1/step-photos/p-bake': () => [204, null],
+    });
+    await screen.findByRole('button', { name: 'Use photo 1 of step 1' });
+    click('Use photo 1 of step 1');
+    expect(await screen.findByText('Photo 1 of step 1 used.')).toHaveRole('status');
+    expect(screen.getByRole('group', { name: 'Photos for step 1' })).toHaveFocus();
+    click('No thanks to photo 1 of step 2');
+    expect(await screen.findByText('Photo 1 of step 2 removed.')).toHaveRole('status');
+    expect(screen.getByRole('group', { name: 'Photos for step 2' })).toHaveFocus();
+    move('photo 1 of step 1', 'Step 2');
+    expect(screen.getByText('Photo 1 of step 1 moved to step 2.')).toHaveRole('status');
+    expect(screen.getByRole('group', { name: 'Photos for step 2' })).toHaveFocus();
   });
 
   it('moves one to another step, an edit "Save progress" stores', async () => {
     const calls = open({ 'PUT /api/imports/j1/draft': () => [200, job()] });
     await screen.findByRole('button', { name: 'Use photo 1 of step 2' });
-    move('Move photo 1 of step 2', 'Step 1');
+    expect(screen.getByRole('button', { name: 'Move photo 1 of step 2' })).toBeDisabled();
+    choose('photo 1 of step 2', 'Step 1');
+    expect(step(2).getByRole('img')).toBeInTheDocument(); // arrowing through the steps moves nothing
+    click('Move photo 1 of step 2');
 
     expect(step(1).getAllByRole('img')).toHaveLength(2);
     expect(step(2).queryByRole('img')).toBeNull();
@@ -133,7 +193,7 @@ describe('step photos an import suggests (#310)', () => {
     expect(refusal).toHaveFocus();
     expect(calls.some((c) => c.path === '/api/imports/j1/save')).toBe(false);
 
-    move('Move photo 1 of those on no step', 'Step 1');
+    move('photo 1 of those on no step', 'Step 1');
     await waitFor(() => expect(refusal).not.toBeInTheDocument());
     click('Save recipe');
     await waitFor(() => expect(calls.some((c) => c.path === '/api/imports/j1/save')).toBe(true));
@@ -176,6 +236,80 @@ describe('step photos an import suggests (#310)', () => {
     await screen.findByText('Used: saved with this step.');
     click('Remove photo 1 of step 1');
     expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
+  });
+
+  it('cannot be changed while the recipe is being saved, and can again if that fails', async () => {
+    const save = later();
+    open({ 'POST /api/imports/j1/save': () => save.answer }, dish);
+    const use = await screen.findByRole('button', { name: 'Use photo 1 of step 1' });
+    choose('photo 1 of step 1', 'Step 2');
+    click('Save recipe');
+    await waitFor(() => expect(use).toBeDisabled());
+    expect(screen.getByRole('button', { name: 'Move photo 1 of step 1' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Use this photo' })).toBeDisabled();
+    save.give([500, { detail: 'broken' }]);
+    await waitFor(() => expect(use).toBeEnabled());
+  });
+
+  it.each(['step', 'dish'])(
+    'a change to a %s photo is not undone by a reload that began before it',
+    async (which) => {
+      const reload = later();
+      let gets = 0;
+      open({
+        'GET /api/imports/j1': () => (gets++ === 0 ? [200, dish] : reload.answer),
+        // A failure starts the reload.
+        'POST /api/imports/j1/step-photos/p-bake/accept': () => [404, { detail: 'no such photo' }],
+        'POST /api/imports/j1/step-photos/p-whisk/accept': () => [
+          200,
+          { ...dish, step_photos: [{ ...WHISK, accepted: true }, BAKE] },
+        ],
+        'DELETE /api/imports/j1/suggested-photo': () => [204, null],
+      });
+      await screen.findByRole('button', { name: 'Use photo 1 of step 2' });
+      click('Use photo 1 of step 2');
+      await waitFor(() => expect(gets).toBe(2));
+      const changed = () =>
+        which === 'step'
+          ? screen.queryByText('Used: saved with this step.') !== null
+          : screen.queryByRole('group', { name: 'Suggested photo' }) === null;
+      expect(changed()).toBe(false);
+      if (which === 'step') click('Use photo 1 of step 1');
+      else {
+        const suggestion = within(screen.getByRole('group', { name: 'Suggested photo' }));
+        fireEvent.click(suggestion.getByRole('button', { name: 'No thanks' }));
+      }
+      await waitFor(() => expect(changed()).toBe(true));
+      await act(async () => {
+        reload.give([200, dish]);
+        await new Promise((done) => setTimeout(done, 20)); // long enough for it to arrive
+      });
+      expect(changed()).toBe(true);
+    },
+  );
+
+  it('holds the dish photo while a step photo is changed', async () => {
+    const accept = later();
+    open({ 'POST /api/imports/j1/step-photos/p-whisk/accept': () => accept.answer }, dish);
+    await screen.findByRole('button', { name: 'Use photo 1 of step 1' });
+    click('Use photo 1 of step 1');
+    const useDish = screen.getByRole('button', { name: 'Use this photo' });
+    await waitFor(() => expect(useDish).toBeDisabled());
+    accept.give([200, dish]);
+    await waitFor(() => expect(useDish).toBeEnabled());
+  });
+
+  it('are spoken of before the original is read again, once one is used', () => {
+    const used = [{ ...WHISK, accepted: true }, BAKE];
+    const of = (media_type: string, photos = used) =>
+      replaceQuestion(job(photos, { media_type } as Partial<ImportJobOut>));
+    expect(of('application/pdf', [WHISK])).toBe(REPLACE_QUESTION);
+    for (const type of ['application/pdf', 'image/png']) {
+      expect(of(type)).toContain(REPLACE_QUESTION);
+      expect(of(type)).toContain('step photo you chose to use is deleted');
+    }
+    expect(of('text/html')).toContain('step photo you chose to use is kept');
+    expect(of('text/html')).toContain('no step');
   });
 
   it('cannot be used while a model reads the import', async () => {

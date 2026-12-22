@@ -633,11 +633,14 @@ def accept_step_photo(conn: sqlite3.Connection, job_id: str, photo_id: str) -> N
         conn.execute("UPDATE import_step_photo SET state = 'accepted' WHERE id = ?", (photo_id,))
 
 
-def accept_all_step_photos(conn: sqlite3.Connection, job_id: str) -> None:
-    """Mark every photo suggested for a job's steps accepted, as `accept_step_photo` does one."""
+def accept_step_photos(conn: sqlite3.Connection, job_id: str, photo_ids: Sequence[str]) -> None:
+    """Mark these photos accepted, as `accept_step_photo` does one; an id the job has no photo of is passed over."""
     with db.transaction(conn):
         _in_review(conn, job_id)
-        conn.execute("UPDATE import_step_photo SET state = 'accepted' WHERE import_job_id = ?", (job_id,))
+        conn.executemany(
+            "UPDATE import_step_photo SET state = 'accepted' WHERE id = ? AND import_job_id = ?",
+            [(photo_id, job_id) for photo_id in photo_ids],
+        )
 
 
 def dismiss_step_photo(conn: sqlite3.Connection, job_id: str, photo_id: str) -> str | None:

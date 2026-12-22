@@ -60,6 +60,8 @@ export function useSaveProgress(
     setNote(null);
     try {
       const out = await updateImportDraft(jobId, built.draft);
+      // A reload already on its way must not put the old draft back.
+      await queryClient.cancelQueries({ queryKey: getGetImportQueryKey(jobId) });
       // The form keeps its state; the cache holds what is stored, for the next visit.
       queryClient.setQueryData(getGetImportQueryKey(jobId), out);
       void queryClient.invalidateQueries({ queryKey: getListImportsQueryKey() });

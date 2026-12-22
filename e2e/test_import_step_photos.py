@@ -30,7 +30,8 @@ def test_step_photos_used_and_moved_in_review_are_on_the_recipe_page(page: Page,
     page.get_by_role('button', name='No thanks to photo 1 of step 2').click()
     expect(page.get_by_role('img', name='Suggested photo 1 of step 2')).to_have_count(0)
     # The third step's goes to the fourth, after the one there, and is used; that one is left as offered.
-    page.get_by_label('Move photo 1 of step 3').select_option(label='Step 4')
+    page.get_by_label('Where to move photo 1 of step 3').select_option(label='Step 4')
+    page.get_by_role('button', name='Move photo 1 of step 3').click()
     page.get_by_role('button', name='Use photo 2 of step 4').click()
     expect(page.get_by_role('button', name='Remove photo 2 of step 4')).to_be_visible()
 

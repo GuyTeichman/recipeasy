@@ -197,7 +197,9 @@ as a variant keeps none, since a variant's own steps can't hold photos. Reading 
 accepted ones too, along with the draft. This is why the instruction's version went from 8 to 9.
 
 A web page's step photos do not come from the model: Recipeasy finds them in the page's article when it is captured.
-Reading the page with the model leaves them on the same steps when there are as many, else on none, for you to place.
+Reading the page with the model leaves them on the same steps when there are as many and the steps are still as they
+were imported. If you changed, moved or replaced a step first, or the page was already read once, they are on no step,
+for you to place.
 
 **Settings** has a *Reading imports with a model* line: which model reads imports and, for Claude, this month's
 spend against the cap. Both come from `GET /api/model-usage` and `GET /api/imports/{id}/extract/estimate`.

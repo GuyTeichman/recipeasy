@@ -36,7 +36,7 @@ import json
 import math
 import re
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from typing import Any
@@ -241,18 +241,20 @@ def page_draft(body: bytes, charset: str | None, url: str) -> dict[str, Any] | N
         return draft
 
 
-def step_images(document: str, url: str) -> list[str | None]:
-    """For each step of the draft `page_draft` gives, the photo the recipe data names for it alone (#310), or None.
+def step_images(document: str, url: str) -> tuple[list[str | None], set[str]]:
+    """For each step of the draft `page_draft` gives, the photo the recipe data names for it alone (#310), or None;
+    and every photo it names for the dish.
 
     Many sites name the dish's photo for every step: one named twice, or for the recipe itself, shows no step.
     """
     found = find_recipe(document)
     if found is None:
-        return []
+        return [], set()
     read = _Draft(found.node, found.index, url)
-    dish = read.build()['image_url']
+    read.build()
+    dish = set(read.image_urls(read.get('image')))
     named = Counter(read.step_images)
-    return [image if image != dish and named[image] == 1 else None for image in read.step_images]
+    return [image if image not in dish and named[image] == 1 else None for image in read.step_images], dish
 
 
 @dataclass(frozen=True)
@@ -680,17 +682,17 @@ class _Draft:
         self.draft['tags'] = tags
 
     def _image(self) -> None:
-        self.draft['image_url'] = self._image_url(self.get('image'))
+        self.draft['image_url'] = next(self.image_urls(self.get('image')), None)
 
-    def _image_url(self, value: Any) -> str | None:
+    def image_urls(self, value: Any) -> Iterator[str]:
+        """The addresses an `image` value names, in order."""
         for entry in _entries(value):
             entry = _deref(entry, self.index)
             raw = entry.get('url') or entry.get('contentUrl') if isinstance(entry, dict) else entry
             url = raw.strip() if isinstance(raw, str) else None
             # Kept as text only: never fetched here. Only an http(s) address, so it is never a script or data URL.
             if url and len(url) <= MAX_URL and _HTTP_URL.fullmatch(url):
-                return draft_schema.clean_text(url)
-        return None
+                yield draft_schema.clean_text(url)
 
     # -- lines --
 
@@ -762,6 +764,7 @@ class _Draft:
             return section
         text = _first_text(entry.get('text'), self.index)
         children = entry.get('itemListElement')
+        image = next(self.image_urls(entry.get('image')), None)
         before = len(steps)
         if 'HowToSection' in types:
             heading = _first_text(entry.get('name'), self.index)
@@ -770,10 +773,13 @@ class _Draft:
             return section if len(steps) == before else None
         if text is None and children is not None:  # a step made of directions
             self._read_instructions(children, steps, section, depth + 1)
-            return section if len(steps) == before else None
+            if len(steps) == before:
+                return section
+            self.step_images[before] = self.step_images[before] or image  # the step's own, beside its first direction
+            return None
         text = text or _first_text(entry.get('name'), self.index)
         duration = entry.get('totalTime') or entry.get('performTime')
-        self._add_step(steps, text, duration, section, self._image_url(entry.get('image')))
+        self._add_step(steps, text, duration, section, image)
         return section if len(steps) == before else None
 
     def _add_step(

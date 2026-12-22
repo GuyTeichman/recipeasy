@@ -149,7 +149,8 @@ def test_a_base_keeps_its_step_photos_and_its_variant_none(client, extractor, da
     for photo in (first, last):
         post(client, f'/api/imports/{base_job["id"]}/step-photos/{photo["id"]}/accept', None, status=200)
     # The variant's own photo is accepted too: nothing but the review's warning says it is not kept.
-    variant_job = post(client, f'/api/imports/{variant_id}/step-photos/accept', None, status=200)
+    [own] = get(client, f'/api/imports/{variant_id}')['step_photos']
+    variant_job = post(client, f'/api/imports/{variant_id}/step-photos/accept', {'photo_ids': [own['id']]}, status=200)
     assert [photo['accepted'] for photo in variant_job['step_photos']] == [True]
     assert len(files(data_dir)) == 4
 
@@ -179,9 +180,9 @@ def test_reading_the_page_again_replaces_the_photos_and_leaves_no_file(client, e
     }
     extractor.replies = [ok(recipes(READING)), ok(recipes(again)), ok(recipes(CARD))]
     base = f'/api/imports/{upload(client)["id"]}'
-    post(client, f'{base}/extract', None, status=200)
+    offered = post(client, f'{base}/extract', None, status=200)['step_photos']
     before = files(data_dir)
-    post(client, f'{base}/step-photos/accept', None, status=200)
+    post(client, f'{base}/step-photos/accept', {'photo_ids': [photo['id'] for photo in offered]}, status=200)
 
     job = post(client, f'{base}/extract?replace=true', None, status=200)
 

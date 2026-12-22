@@ -251,6 +251,7 @@ export function SaveAsVariant({
   recipeTitles,
   recipes,
   onSaved,
+  onSavingChange,
 }: {
   job: ImportJobOut;
   unsaved: boolean;
@@ -258,6 +259,8 @@ export function SaveAsVariant({
   recipeTitles: ReadonlyMap<string, string>;
   recipes: readonly RecipeSummaryOut[];
   onSaved: (recipeId: string) => void;
+  /** Told when a save starts and when it fails, so the page can hold the photos meanwhile (#310). */
+  onSavingChange: (saving: boolean) => void;
 }) {
   const draft = job.draft;
   const linked = draft?.variant_of_import ?? null;
@@ -267,7 +270,11 @@ export function SaveAsVariant({
   const [pairs, setPairs] = useState<Pairs>(NO_PAIRS);
   const [name, setName] = useState<string | null>(null);
   const [acknowledged, setAcknowledged] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [saving, setSavingState] = useState(false);
+  const setSaving = (next: boolean) => {
+    setSavingState(next);
+    onSavingChange(next);
+  };
   const [failure, setFailure] = useState<string | null>(null);
   const queryClient = useQueryClient();
   const body: VariantProposalIn = {
@@ -452,6 +459,7 @@ export function SaveWithVariations({
   names,
   recipeTitles,
   onSaved,
+  onSavingChange,
 }: {
   job: ImportJobOut;
   variations: readonly Variation[];
@@ -459,9 +467,15 @@ export function SaveWithVariations({
   names: ReadonlyMap<string, string>;
   recipeTitles: ReadonlyMap<string, string>;
   onSaved: (recipeId: string) => void;
+  /** Told when a save starts and when it fails, so the page can hold the photos meanwhile (#310). */
+  onSavingChange: (saving: boolean) => void;
 }) {
   const [states, setStates] = useState<Readonly<Record<string, ItemState>>>({});
-  const [saving, setSaving] = useState(false);
+  const [saving, setSavingState] = useState(false);
+  const setSaving = (next: boolean) => {
+    setSavingState(next);
+    onSavingChange(next);
+  };
   const [failure, setFailure] = useState<string | null>(null);
   const state = (id: string) => states[id] ?? FRESH;
   const update = (id: string, change: Partial<ItemState>) =>

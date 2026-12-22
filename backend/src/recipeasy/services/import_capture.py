@@ -22,6 +22,7 @@ from recipeasy.domain.ingredient_matching import CatalogueEntry, IngredientIndex
 from recipeasy.fetcher import FetchedPage, FetchError
 from recipeasy.repositories import catalogue as catalogue_repo
 from recipeasy.repositories import imports as imports_repo
+from recipeasy.repositories.imports import ImportJob
 from recipeasy.services import photo_suggestion
 
 log = logging.getLogger(__name__)
@@ -155,19 +156,40 @@ def _suggest_step_photos(
 
 def _step_photo_urls(page: FetchedPage, steps: list[str]) -> list[tuple[int, str]]:
     """(step index, photo address) for each photo to offer: the one the recipe data names for the step, else those the
-    article shows beside its words."""
+    article shows beside its words. Never one the recipe data names for the dish."""
     if not steps:
         return []
     document = schema_org.decode_page(page.body, page.charset)
-    own = schema_org.step_images(document, page.url)
+    own, dish = schema_org.step_images(document, page.url)
     if len(own) != len(steps):  # the draft was read from the page's text
         own = [None] * len(steps)
     in_article = match_step_photos(read_article(document, page.url), steps)
     wanted = []
     for step, (image, shown) in enumerate(zip(own, in_article, strict=True)):
-        urls = [image] if image else [photo.url for photo in shown if photo.url not in own]
+        urls = [image] if image else [photo.url for photo in shown if photo.url not in own and photo.url not in dish]
         wanted += [(step, url) for url in urls]
     return wanted[:MAX_PHOTOS]
+
+
+def captured_steps(job: ImportJob, data_dir: Path) -> list[str] | None:
+    """The words of the steps a page or a typed text was drafted with when captured, read from its original again (free:
+    no model); None if it cannot be read, or gives no draft."""
+    try:
+        path = imports.locate(data_dir, job.original_path)
+        if path is None:
+            return None
+        data, source = path.read_bytes(), job.final_url or job.source_url
+        if job.media_type == 'text/plain':
+            draft = text_recipe.text_draft(data.decode('utf-8'), title=None, source=None).draft
+        else:
+            draft = schema_org.page_draft(data, job.charset, source or '')
+            if draft is None:
+                document = schema_org.decode_page(data, job.charset)
+                draft = text_recipe.text_draft(page_text(document), title=page_heading(document), source=source).draft
+        return None if draft is None else [step['text'] for step in draft_schema.validate_draft(draft)['steps']]
+    except Exception:  # untrusted input: not knowing costs only the photos' places
+        log.warning('import %s: its first steps could not be read again', job.id, exc_info=True)
+        return None
 
 
 def capture_text(conn: sqlite3.Connection, data_dir: Path, text: str) -> str:

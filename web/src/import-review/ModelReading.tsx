@@ -14,7 +14,7 @@ import {
   costText,
   extractFailure,
   extractLabel,
-  REPLACE_QUESTION,
+  replaceQuestion,
   REPLACE_TYPED_QUESTION,
   whereText,
 } from './extract';
@@ -61,7 +61,7 @@ export function ModelReading({
   const again = job.draft !== null || job.draft_raw !== null;
   const elsewhere = extraction.state === 'running' && !reading;
   const read = async () => {
-    const question = again ? REPLACE_QUESTION : dirty ? REPLACE_TYPED_QUESTION : null;
+    const question = again ? replaceQuestion(job) : dirty ? REPLACE_TYPED_QUESTION : null;
     if (question !== null && !window.confirm(question)) return;
     setReading(true);
     setFailure(null);

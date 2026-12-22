@@ -5787,9 +5787,9 @@
         "tags": [
           "imports"
         ],
-        "summary": "Accept All Import Step Photos",
-        "description": "Use every photo suggested for the import's steps, those on no step too (to be placed before saving).\n\nAs accepting one, it leaves the draft and `updated_at` alone: edits not yet saved stand. 409 once saved.",
-        "operationId": "accept_all_import_step_photos",
+        "summary": "Accept Import Step Photos",
+        "description": "Use several of the photos suggested for the import's steps at once: the caller names them, since the steps in its\nform may be ahead of the stored draft. One that is gone is passed over.\n\nAs accepting one, it leaves the draft and `updated_at` alone: edits not yet saved stand. 409 once saved.",
+        "operationId": "accept_import_step_photos",
         "parameters": [
           {
             "name": "job_id",
@@ -5801,6 +5801,16 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportStepPhotosAcceptIn"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -9500,6 +9510,26 @@
         ],
         "title": "ImportStepPhotoOut",
         "description": "A photo suggested for a step of an import in review (#310)."
+      },
+      "ImportStepPhotosAcceptIn": {
+        "properties": {
+          "photo_ids": {
+            "items": {
+              "type": "string",
+              "description": "A lowercase uuid"
+            },
+            "type": "array",
+            "maxItems": 40,
+            "title": "Photo Ids"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "photo_ids"
+        ],
+        "title": "ImportStepPhotosAcceptIn",
+        "description": "Photos suggested for an import's steps, to use."
       },
       "ImportSummaryOut": {
         "properties": {

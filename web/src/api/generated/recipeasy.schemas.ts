@@ -1561,6 +1561,14 @@ export interface ImportSaveIn {
   tags?: TagIn[];
 }
 
+/**
+ * Photos suggested for an import's steps, to use.
+ */
+export interface ImportStepPhotosAcceptIn {
+  /** @maxItems 40 */
+  photo_ids: string[];
+}
+
 export type ImportSummaryOutSourceKind =
   (typeof ImportSummaryOutSourceKind)[keyof typeof ImportSummaryOutSourceKind];
 

@@ -1,4 +1,4 @@
-import { type ReactNode, useId } from 'react';
+import { type ReactNode, useState } from 'react';
 import type { ImportStepPhotoOut } from '../api/generated/recipeasy.schemas';
 import { StepThumbnail } from '../recipe/StepPhotos';
 import type { StepDraft } from '../recipe-form/draft';
@@ -21,7 +21,12 @@ export function StepPhotoSuggestions({
   const photos = photosOn(shared.stepPhotos.placement, shared.stepPhotos.photos, stepKey);
   const offered = photos.filter((photo) => !photo.accepted).length;
   return (
-    <div id={photosId(stepKey)} tabIndex={-1}>
+    <div
+      id={photosId(stepKey)}
+      tabIndex={-1}
+      role="group"
+      aria-label={`Photos for step ${stepNumber}`}
+    >
       <PhotoGroup place={stepKey} photos={photos} where={`step ${stepNumber}`} {...shared}>
         {offered > 0 ? (
           <>
@@ -39,14 +44,19 @@ export function StepPhotoSuggestions({
 /** Above the steps: "Use all step photos", and the photos that are on no step. */
 export function StepPhotosNote({ stepPhotos, steps, disabled }: Shared) {
   const { photos, placement } = stepPhotos;
-  const offered = photos.filter((photo) => !photo.accepted).length;
   const unplaced = onNoStep(placement, photos, steps);
+  // One on no step is left as it is: used, it would only stand in the way of saving.
+  const offered = photos.filter((photo) => !photo.accepted && !unplaced.includes(photo));
   return (
-    <div id={photosId(NO_STEP)} tabIndex={-1}>
-      {offered >= 2 && (
+    <div id={photosId(NO_STEP)} tabIndex={-1} role="group" aria-label="Step photos">
+      {offered.length >= 2 && (
         <div className="photo-suggestion">
-          <p>{offered} photos were found for the steps. None is kept unless you use it.</p>
-          <button type="button" disabled={disabled} onClick={() => void stepPhotos.acceptAll()}>
+          <p>{offered.length} photos were found for the steps. None is kept unless you use it.</p>
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => void stepPhotos.acceptAll(offered.map((photo) => photo.id))}
+          >
             Use all step photos
           </button>
         </div>
@@ -85,12 +95,11 @@ function PhotoGroup({
   where: string;
   children: ReactNode;
 } & Shared) {
-  const labelId = useId();
   const failure = stepPhotos.failure?.place === place ? stepPhotos.failure.text : null;
   if (photos.length === 0) return failure === null ? null : <Failure text={failure} />;
   return (
-    <div className="photo-suggestion" role="group" aria-labelledby={labelId}>
-      <p id={labelId}>{children}</p>
+    <div className="photo-suggestion">
+      <p>{children}</p>
       <ul className="step-photo-edit-list">
         {photos.map((photo, index) => {
           const which = `photo ${index + 1} of ${where}`;
@@ -112,7 +121,7 @@ function PhotoGroup({
                       type="button"
                       aria-label={`Use ${which}`}
                       disabled={disabled}
-                      onClick={() => void stepPhotos.accept(photo.id, place)}
+                      onClick={() => void stepPhotos.accept(photo.id, which, place)}
                     >
                       Use
                     </button>
@@ -121,39 +130,74 @@ function PhotoGroup({
                     type="button"
                     aria-label={`${photo.accepted ? 'Remove' : 'No thanks to'} ${which}`}
                     disabled={disabled}
-                    onClick={() => void stepPhotos.dismiss(photo, place)}
+                    onClick={() => void stepPhotos.dismiss(photo, which, place)}
                   >
                     {photo.accepted ? 'Remove' : 'No thanks'}
                   </button>
-                  {steps.some((step) => step.key !== place) && (
-                    <select
-                      aria-label={`Move ${which}`}
-                      disabled={disabled}
-                      value=""
-                      onChange={(event) => stepPhotos.move(photo.id, event.target.value)}
-                    >
-                      <option value="">Move to…</option>
-                      {steps.map((step, i) => {
-                        if (step.key === place) return null;
-                        const full =
-                          photosOn(stepPhotos.placement, stepPhotos.photos, step.key).length >=
-                          MAX_STEP_PHOTOS;
-                        return (
-                          <option key={step.key} value={step.key} disabled={full}>
-                            Step {i + 1}
-                            {full ? ' (full)' : ''}
-                          </option>
-                        );
-                      })}
-                    </select>
-                  )}
                 </div>
+                {steps.some((step) => step.key !== place) && (
+                  <MovePhoto
+                    photoId={photo.id}
+                    which={which}
+                    place={place}
+                    stepPhotos={stepPhotos}
+                    steps={steps}
+                    disabled={disabled}
+                  />
+                )}
               </div>
             </li>
           );
         })}
       </ul>
       {failure !== null && <Failure text={failure} />}
+    </div>
+  );
+}
+
+/** Choosing a step and moving there are two acts: with a keyboard, a select changes on each arrow press. */
+function MovePhoto({
+  photoId,
+  which,
+  place,
+  stepPhotos,
+  steps,
+  disabled,
+}: { photoId: string; which: string; place: string } & Shared) {
+  const [chosen, setChosen] = useState('');
+  const options = steps.map((step, index) => ({
+    key: step.key,
+    number: index + 1,
+    full: photosOn(stepPhotos.placement, stepPhotos.photos, step.key).length >= MAX_STEP_PHOTOS,
+  }));
+  // The step chosen may have been removed or filled since.
+  const target = options.find((step) => step.key === chosen && !step.full);
+  return (
+    <div className="photo-actions">
+      <select
+        aria-label={`Where to move ${which}`}
+        disabled={disabled}
+        value={target?.key ?? ''}
+        onChange={(event) => setChosen(event.target.value)}
+      >
+        <option value="">Move to…</option>
+        {options
+          .filter((step) => step.key !== place)
+          .map((step) => (
+            <option key={step.key} value={step.key} disabled={step.full}>
+              Step {step.number}
+              {step.full ? ' (full)' : ''}
+            </option>
+          ))}
+      </select>
+      <button
+        type="button"
+        aria-label={`Move ${which}`}
+        disabled={disabled || target === undefined}
+        onClick={() => target && stepPhotos.move(photoId, which, target.key, target.number)}
+      >
+        Move
+      </button>
     </div>
   );
 }

@@ -99,8 +99,11 @@ export function ImportReview({
     knownTags,
   );
   const { unsaved } = progress;
-  // A reading or a save of the draft answers with the photos as they were when it began.
-  const photosHeld = busy || photoBusy || progress.saving;
+  // "Save recipe", or a save as a variant, until it fails: once saved, the page is left.
+  const [saving, setSaving] = useState(false);
+  // A reading or a save takes the photos, and the steps they are on, as they were when it began.
+  const held = busy || saving || progress.saving;
+  const photosHeld = held || photoBusy;
   const allowLeaving = useUnsavedChangesWarning(unsaved);
   const { discarding, error: discardError, discard } = useDiscardImport(job.id, allowLeaving);
   // The variations read beside this draft (#290): saved with it as its variants, if the cook says so.
@@ -121,6 +124,16 @@ export function ImportReview({
   );
 
   const onSubmit = async (body: RecipeReplace, draft: RecipeDraft) => {
+    setSaving(true);
+    try {
+      await saveRecipe(body, draft);
+    } catch (error) {
+      setSaving(false);
+      throw error;
+    }
+  };
+
+  const saveRecipe = async (body: RecipeReplace, draft: RecipeDraft) => {
     const putBack = await aliases.save(draft);
     let saved;
     try {
@@ -203,6 +216,7 @@ export function ImportReview({
               names={names}
               recipeTitles={recipeTitles}
               onSaved={onVariantSaved}
+              onSavingChange={setSaving}
             />
           ) : (
             <SaveAsVariant
@@ -213,6 +227,7 @@ export function ImportReview({
               recipeTitles={recipeTitles}
               recipes={recipes}
               onSaved={onVariantSaved}
+              onSavingChange={setSaving}
             />
           )}
         </div>
@@ -230,11 +245,12 @@ export function ImportReview({
           <ImportPhoto
             job={job}
             title={current.title.trim() || 'This recipe'}
+            held={held || stepPhotos.busy !== null}
             onBusyChange={setDishPhotoBusy}
           />
           {/* Outside what is held below, where it would not be announced. */}
-          <p role="status" className="live-status">
-            {stepPhotos.busy}
+          <p role="status" className={stepPhotos.busy === null ? 'sr-only' : 'live-status'}>
+            {stepPhotos.busy ?? stepPhotos.done}
           </p>
           {/* Held while a photo change is on its way: a save or discard meanwhile would leave it out. */}
           <div inert={photoBusy}>
