@@ -17,10 +17,10 @@ from PIL import Image
 from recipeasy.domain import model_draft
 
 # An invented "gâteau au miel", as a translating model writes it: "200 g de farine" is "200 g flour", "3 oeufs" is
-# "3 eggs", "1 c. à soupe de miel" is "1 tbsp honey"; "Préchauffer le four" is "Preheat the oven".
+# "3 eggs", "100 g de miel" is "100 g honey"; "Préchauffer le four" is "Preheat the oven". Units are kept as written.
 HONEY_CAKE = CARD | {
     'title': 'Invented honey cake',
-    'ingredient_groups': [{'label': 'For the cake', 'lines': ['200 g flour', '3 eggs', '1 tbsp honey']}],
+    'ingredient_groups': [{'label': 'For the cake', 'lines': ['200 g flour', '3 eggs', '100 g honey']}],
     'steps': ['Preheat the oven.', 'Mix everything and bake for 40 minutes.'],
     'unsure': [],
 }
@@ -55,11 +55,11 @@ def test_a_translated_photo_saves_as_the_english_recipe_the_cook_reviewed(client
     assert draft['source_language'] == 'French'
     assert out['original_url'] == f'/api/imports/{job["id"]}/original'
     assert draft['title'] == 'Invented honey cake'
-    # Our reader reads the English lines with the card's own numbers: 200 g, 3, 1 tbsp (an unqualified tbsp is US).
+    # Our reader reads the English lines with the card's own numbers and units: 200 g, 3, 100 g.
     assert [(line['quantity'], line['unit'], line['name']) for line in draft['lines']] == [
         (200, 'g', 'flour'),
         (3, None, 'eggs'),
-        (1, 'us_tbsp', 'honey'),
+        (100, 'g', 'honey'),
     ]
     assert {line['group_label'] for line in draft['lines']} == {'For the cake'}
 
@@ -85,7 +85,7 @@ def test_a_translated_photo_saves_as_the_english_recipe_the_cook_reviewed(client
 
     view = get(client, f'/api/recipes/{recipe["id"]}/view', units='as_entered')
     assert view['title'] == 'Invented honey loaf'
-    assert [line['text'] for line in view['lines']] == ['200 g', '3', '1 tbsp']
+    assert [line['text'] for line in view['lines']] == ['200 g', '3', '100 g']
     assert [step['text'] for step in view['steps']] == ['Preheat the oven.', 'Mix everything and bake for 40 minutes.']
     saved = get(client, f'/api/recipes/{recipe["id"]}')
     assert 'source_language' not in saved

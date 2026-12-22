@@ -137,9 +137,11 @@ the original's size and pages. Nothing is sent to work it out, and a PDF isn't o
 
 **Settings → Translating imports** has *Translate imported recipes into English*, on by default. While it is on, the
 model writes a recipe in another language in English: the title, other names, group headings, ingredient lines,
-steps, notes, description, yield and servings. Every number, amount and unit is kept as the document has it, the
-unit named in English ("2 tasses" becomes "2 cups", never grams), so Recipeasy reads the amounts as it reads any
-English line. Ingredients get the names an English-speaking cook uses ("sucre glace" is icing sugar). The model also
+steps, notes, description, yield and servings. Every number, amount and unit is kept exactly as the document has it,
+the unit in its own words ("2 כוסות סוכר" becomes "2 כוסות sugar"), so Recipeasy reads each amount as the document
+means it: a Hebrew כוס stays an Israeli cup, never an English "cup" taken for a US one. A unit Recipeasy can't read
+stays text for you to set. Ingredients get the names an English-speaking cook uses ("sucre glace" is icing sugar). A
+recipe already in English is copied as written. The model also
 says which language it read. The review then shows "Translated from French — check names and amounts against the
 original", with a link to the original; the note is never saved with the recipe. Turned off, the model copies the
 recipe as written, in its own language, exactly as before. The setting changes only later readings, and is kept in
