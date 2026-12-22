@@ -1,4 +1,5 @@
-"""Where a model says a recipe's dish photo is (#220), read strictly, and mapped onto the image to crop.
+"""Where a model says a recipe's dish photo (#220), or a photo of a step (#310), is: read strictly, and mapped onto
+the image to crop.
 
 A model reading a photo or a PDF may give, beside a recipe, the box around its photo of the finished dish: the page
 (for a PDF), the size of the image or page as it saw it, and the box's edges in those pixels from the top left. The
@@ -87,10 +88,8 @@ def _read(value: Any) -> PhotoBox | str | None:
     if left is None or right is None or top is None or bottom is None:
         return f'its edges are not whole pixels inside its {width} x {height} frame'
     least = MIN_SHARE * min(width, height)
-    if right - left < least or bottom - top < least:  # inside out, empty, or too small to be the dish
-        return (
-            f'it is {right - left} x {bottom - top} pixels in a frame of {width} x {height}: too small to be the dish'
-        )
+    if right - left < least or bottom - top < least:  # inside out, empty, or too small to be a photo
+        return f'it is {right - left} x {bottom - top} pixels in a frame of {width} x {height}: too small to be a photo'
     return PhotoBox(page, width, height, left, top, right, bottom)
 
 

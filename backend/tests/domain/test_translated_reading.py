@@ -45,7 +45,7 @@ def reply(**top) -> str:
 
 
 def test_the_prompt_version_is_bumped_for_translation():
-    assert model_draft.PROMPT_VERSION == 7
+    assert model_draft.PROMPT_VERSION == 8
 
 
 def test_off_the_prompt_schema_and_instruction_are_the_untranslated_ones():
