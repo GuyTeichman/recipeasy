@@ -1,0 +1,167 @@
+/* ---- shared controls ---- */
+
+.segmented {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin-bottom: 0.5rem;
+}
+
+.segmented label {
+  display: inline-flex;
+  gap: 0.375rem;
+  align-items: center;
+  min-height: 2.75rem; /* a comfortable touch target */
+}
+
+.scaled-banner,
+.save-notice {
+  margin: 0 0 1rem;
+  padding: 0.5rem 0.75rem;
+  border-left: 4px solid var(--flag-border);
+  border-radius: 0.25rem;
+  color: var(--flag-ink);
+  background: var(--flag-bg);
+}
+
+.flags {
+  margin: 0.25rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.flag {
+  display: inline-block;
+  margin: 0.125rem 0.25rem 0 0;
+  padding: 0.0625rem 0.5rem;
+  border: 1px solid var(--flag-border);
+  border-radius: 0.375rem;
+  font-size: 0.8125rem;
+  color: var(--flag-ink);
+  background: var(--flag-bg);
+}
+
+.inline-error {
+  margin: 0 0 1rem;
+  padding: 0.5rem 0.75rem;
+  border-left: 4px solid #8a1c12;
+  border-radius: 0.25rem;
+  color: #8a1c12;
+  background: #f7dcd6;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.page-heading {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.page-heading h1 {
+  margin: 0;
+}
+
+/* An editor link while offline: still there to show where editing lives, but going nowhere. */
+.link-disabled {
+  color: var(--muted);
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.button-link,
+.recipe-form button,
+.photo-editor button,
+.photo-not-saved button,
+.conflict-actions button,
+.draft-actions button,
+.account-form button,
+.model-reading button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem; /* a comfortable touch target */
+  padding: 0.25rem 1rem;
+  border: 1px solid var(--muted);
+  border-radius: 0.5rem;
+  font: inherit;
+  color: var(--ink);
+  text-decoration: none;
+  background: #fff;
+  cursor: pointer;
+}
+
+.button-link.primary,
+.recipe-form button.primary,
+.conflict-actions button.primary,
+.draft-actions button.primary,
+.account-form button.primary {
+  border-color: var(--accent);
+  font-weight: 600;
+  color: #fff;
+  background: var(--accent);
+}
+
+.recipe-form button:disabled,
+.photo-editor button:disabled,
+.photo-not-saved button:disabled,
+.conflict-actions button:disabled,
+.draft-actions button:disabled,
+.account-form button:disabled,
+.model-reading button:disabled,
+.button-link:disabled,
+.file-input:disabled + label {
+  cursor: default;
+  opacity: 0.45;
+}
+
+/* Mounted even when idle (a live region must exist before its text); empty, it takes no room. */
+.live-status:empty {
+  margin: 0;
+}
+
+.save-status:empty {
+  margin: 0;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+  margin: 0.25rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chips li {
+  display: inline-flex;
+  align-items: center;
+  padding-left: 0.625rem;
+  border-radius: 999px;
+  font-size: 0.875rem;
+  background: #f3e3d1;
+}
+
+.chip-remove {
+  min-width: 2.75rem;
+  min-height: 2.75rem; /* a comfortable touch target */
+  border: none;
+  font: inherit;
+  font-size: 1.125rem;
+  color: var(--ink);
+  background: none;
+  cursor: pointer;
+}
+
+.small {
+  font-size: 0.875rem;
+}
