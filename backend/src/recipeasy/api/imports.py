@@ -31,15 +31,13 @@ from recipeasy.api.recipe_photos import (
 )
 from recipeasy.api.recipe_requests import RecipeIn
 from recipeasy.api.recipe_responses import RecipeOut, photo_version
-from recipeasy.api.tags import TagKind
 from recipeasy.domain import draft as draft_schema
 from recipeasy.domain import model_draft, schema_org
-from recipeasy.domain.catalogue import ItemSize, RegionKey
+from recipeasy.domain.draft import NOT_STORED, Draft, DraftLine
 from recipeasy.domain.errors import InvalidFieldError, NotFoundError
 from recipeasy.domain.extractor import DocumentRefusedError, ExtractionFailedError
 from recipeasy.domain.html_text import page_text
 from recipeasy.domain.ranges import QuantityTextError, quantity_from_text
-from recipeasy.domain.recipe import MAX_ALIAS_LENGTH, MAX_ALIASES, MAX_EXTRA_YIELDS
 from recipeasy.repositories import imports as imports_repo
 from recipeasy.repositories import settings as settings_repo
 from recipeasy.repositories.imports import ImportJob
@@ -83,41 +81,8 @@ _SERVED = {
 }
 
 SourceKind = Literal['url', 'file', 'text']
-Level = Literal['high', 'medium', 'low']
-LinePart = Literal['quantity', 'unit', 'item_size', 'name', 'prep_note', 'optional', 'ingredient']
-StepPart = Literal['text', 'duration_s', 'temperature', 'temperature_unit']
-ExtraYieldPart = Literal['quantity', 'unit', 'note', 'tin']
-RecipePart = Literal[
-    'title', 'description', 'yield_quantity', 'yield_unit', 'yield_label', 'servings_low', 'servings_high',
-    'work_time_s', 'total_time_s', 'complexity', 'tin_size', 'source', 'notes', 'region',
-]  # fmt: skip
 
-_Text = Annotated[str | None, Field(max_length=draft_schema.MAX_TEXT)]
-_Name = Annotated[str | None, Field(max_length=draft_schema.MAX_NAME)]
-_Number = Annotated[float | None, Field(ge=0, allow_inf_nan=False)]
-_Whole = Annotated[int | None, Field(ge=0)]
-_TextItem = Annotated[str, Field(max_length=draft_schema.MAX_TEXT)]
-
-
-# ---- the draft, version 1 (domain/draft.py is the authority; these describe it for the API) ----
-
-
-class DraftCandidate(BaseModel):
-    """A catalogue ingredient offered for a line's name that matched none, with how alike the names are."""
-
-    model_config = ConfigDict(extra='forbid')
-
-    ingredient_id: str
-    score: float = Field(ge=0, le=1, allow_inf_nan=False, description='0 to 1; a suggestion, never a match')
-
-
-class DraftRecipeOffer(BaseModel):
-    """A recipe a line's name may be (#45): a saved one, or another import still in review. Exactly one."""
-
-    model_config = ConfigDict(extra='forbid')
-
-    recipe_id: str | None = None
-    import_id: str | None = Field(default=None, description='An import still in review; saved, it becomes a recipe')
+# ---- responses ----
 
 
 class OfferedRecipeOut(BaseModel):
@@ -126,57 +91,6 @@ class OfferedRecipeOut(BaseModel):
     recipe_id: str | None
     import_id: str | None = Field(description='An import still in review: to save before a line can use it')
     title: str
-
-
-class DraftLine(BaseModel):
-    """An ingredient line of a draft: the line as written, and what was read from it (any part may be unset)."""
-
-    model_config = ConfigDict(extra='forbid')
-
-    text: str = Field(max_length=draft_schema.MAX_LINE_LENGTH, description='The line as written')
-    status: Literal['parsed', 'unparsed'] = Field(
-        default='parsed', description='`unparsed`: kept only as its text, to fix by hand'
-    )
-    group_label: _Name = None
-    quantity_text: _Name = None
-    quantity: _Number = None
-    unit: _Name = None
-    item_size: ItemSize | None = None
-    name: _Name = Field(default=None, description='The ingredient as named in the source')
-    ingredient_id: str | None = Field(
-        default=None,
-        description='The catalogue ingredient it matched; null if none. How sure the match is: `confidence.ingredient`',
-    )
-    candidates: list[DraftCandidate] = Field(
-        default_factory=list,
-        max_length=draft_schema.MAX_CANDIDATES,
-        description='Ingredients to offer when the name matched none (several alike, or only similar), best first',
-    )
-    new_ingredient_name: _Name = Field(
-        default=None, description='The name proposed for a new ingredient when none matched; never created by itself'
-    )
-    sub_recipe_id: str | None = None
-    sub_recipe_variant_id: str | None = Field(
-        default=None, description='The variant of `sub_recipe_id` the cook linked, if any; never set by an import'
-    )
-    recipe_offers: list[DraftRecipeOffer] = Field(
-        default_factory=list,
-        max_length=draft_schema.MAX_OFFERS,
-        description="Recipes whose title is the line's name, to offer as its sub-recipe; never linked by themselves",
-    )
-    optional: bool = False
-    prep_note: _Text = None
-    confidence: dict[LinePart, Level] = Field(default_factory=dict, description='A part with no entry is high')
-    amount_in_brackets: bool = Field(
-        default=False,
-        description="Whether `quantity` is the text's lone bracketed amount in `unit`, not its leading number "
-        "('1/2 tsp (3g)' kept as 3 g): a form can show the precise measure in its place. Worked out when the draft "
-        'is served, never stored; ignored when sent',
-    )
-    checked: list[LinePart] = Field(
-        default_factory=list,
-        description='Parts the cook confirmed in the review (#220): no longer unsure; `confidence` is kept as read',
-    )
 
 
 def _amount_in_brackets(line: DraftLine) -> bool:
@@ -196,180 +110,10 @@ def _amount_in_brackets(line: DraftLine) -> bool:
     )
 
 
-def _served(draft: 'Draft') -> 'Draft':
+def _served(draft: Draft) -> Draft:
     """The stored draft as served: each line saying whether its quantity is its text's bracketed amount."""
     lines = [line.model_copy(update={'amount_in_brackets': _amount_in_brackets(line)}) for line in draft.lines]
     return draft.model_copy(update={'lines': lines})
-
-
-# Served, never stored: a draft sent back is stored without it.
-_NOT_STORED = {'lines': {'__all__': {'amount_in_brackets'}}}
-
-
-class DraftSuggestedInput(BaseModel):
-    """An input a step seems to use, for the cook to confirm: a line its text names (#46), one or two or more to
-    choose between, by index in `lines`; or an earlier step a model read it as using (#230), by index in `steps`.
-    Exactly one of the two lists is filled."""
-
-    model_config = ConfigDict(extra='forbid')
-
-    lines: list[Annotated[int, Field(ge=0)]] = Field(
-        default_factory=list,
-        max_length=draft_schema.MAX_CHOICES,
-        description="Indexes into the draft's `lines`; two or more when the text could mean any one of them",
-    )
-    steps: list[Annotated[int, Field(ge=0)]] = Field(
-        default_factory=list,
-        max_length=draft_schema.MAX_CHOICES,
-        description="Indexes of earlier steps in the draft's `steps` whose output it uses (#230)",
-    )
-    mention: str = Field(max_length=draft_schema.MAX_NAME, description='The words of the step that named it')
-    portion: Literal['½', '⅓', '⅔', '¼', '¾'] | None = Field(
-        default=None, description='A fraction of the input the text says it uses ("half the butter"); null: the whole'
-    )
-    confidence: Level = Field(default='high', description='`low` for a choice between lines')
-
-
-class DraftPortion(BaseModel):
-    """How much of one of a draft step's inputs it uses, as typed (#220): a line or another step, by index."""
-
-    model_config = ConfigDict(extra='forbid')
-
-    line: _Whole = None
-    step: _Whole = None
-    text: str = Field(max_length=draft_schema.MAX_NAME)
-
-
-class DraftStep(BaseModel):
-    """A step of a draft."""
-
-    model_config = ConfigDict(extra='forbid')
-
-    text: str = Field(max_length=draft_schema.MAX_TEXT)
-    duration_s: _Whole = None
-    temperature: Annotated[float | None, Field(allow_inf_nan=False)] = None
-    temperature_unit: Literal['C', 'F'] | None = None
-    confidence: dict[StepPart, Level] = Field(default_factory=dict, description='A part with no entry is high')
-    suggested_inputs: list[DraftSuggestedInput] = Field(
-        default_factory=list,
-        max_length=draft_schema.MAX_SUGGESTIONS,
-        description='Lines or earlier steps it seems to use, for the cook to confirm; none is an input until confirmed',
-    )
-    checked: list[StepPart] = Field(
-        default_factory=list,
-        description='Parts the cook confirmed in the review (#220): no longer unsure; `confidence` is kept as read',
-    )
-    input_lines: list[Annotated[int, Field(ge=0)]] = Field(
-        default_factory=list,
-        max_length=draft_schema.MAX_LINES,
-        description="What the cook made the step use (#220): indexes into the draft's `lines`",
-    )
-    input_steps: list[Annotated[int, Field(ge=0)]] = Field(
-        default_factory=list, max_length=draft_schema.MAX_STEPS, description='Indexes of other steps in `steps`'
-    )
-    portions: list[DraftPortion] = Field(
-        default_factory=list,
-        max_length=draft_schema.MAX_LINES + draft_schema.MAX_STEPS,
-        description='How much of an input it uses, as typed; checked when the recipe is saved',
-    )
-
-
-class DraftExtraYield(BaseModel):
-    """An extra yield the import read (#259): the same batch in other terms. A range leaves the quantity unset."""
-
-    model_config = ConfigDict(extra='forbid')
-
-    quantity: _Number = Field(default=None, description='Unset for a range ("18 to 24 cupcakes"), kept in `note`')
-    unit: _Name = None
-    note: _Name = None
-    tin: _Name = None
-    confidence: dict[ExtraYieldPart, Level] = Field(default_factory=dict, description='A part with no entry is high')
-    checked: list[ExtraYieldPart] = Field(default_factory=list, description='Parts the cook confirmed in the review')
-
-
-class DraftTag(BaseModel):
-    """A manual tag a draft proposes."""
-
-    model_config = ConfigDict(extra='forbid')
-
-    name: str = Field(max_length=draft_schema.MAX_NAME)
-    kind: TagKind
-
-
-class Draft(BaseModel):
-    """An import's draft (version 1): a recipe as `RecipeIn` has it, but looser; every field may be empty.
-
-    At most 500 lines, 200 steps and 50 tags; every string is stored cleaned of control characters and bidi
-    overrides. Nothing is checked against the catalogue until the reviewed recipe is saved.
-    """
-
-    model_config = ConfigDict(extra='forbid')
-
-    title: _Name = None
-    description: _Text = None
-    yield_quantity: _Number = None
-    yield_unit: _Name = None
-    yield_label: _Name = None
-    servings_low: _Whole = None
-    servings_high: _Whole = None
-    work_time_s: _Whole = None
-    total_time_s: _Whole = None
-    complexity: _Whole = None
-    tin_size: _Name = None
-    source: _Text = None
-    notes: _Text = None
-    region: RegionKey | None = None
-    image_url: Annotated[
-        str | None, Field(max_length=draft_schema.MAX_URL, pattern=r'^[Hh][Tt][Tt][Pp][Ss]?://[^\s<>"]+$')
-    ] = Field(default=None, description="The source's picture, an http(s) address kept as text; never fetched")
-    variant_of_import: str | None = Field(
-        default=None, description='For a variant found beside its base in one original: the import holding the base'
-    )
-    variant_changes: list[_TextItem] = Field(
-        default_factory=list,
-        max_length=draft_schema.MAX_CHANGES,
-        description="A variant's differences from its base, as the source writes them",
-    )
-    region_inferred: bool = Field(default=False, description='Whether `region` was inferred rather than chosen')
-    region_clues: list[Annotated[str, Field(max_length=draft_schema.MAX_NAME)]] = Field(
-        default_factory=list, max_length=draft_schema.MAX_CLUES, description='What the region was inferred from'
-    )
-    tags: list[DraftTag] = Field(default_factory=list, max_length=draft_schema.MAX_TAGS)
-    extra_yields: list[DraftExtraYield] = Field(
-        default_factory=list,
-        max_length=MAX_EXTRA_YIELDS,
-        description='The same batch in other terms, as read (#259); none in a draft stored before them',
-    )
-    aliases: list[Annotated[str, Field(max_length=MAX_ALIAS_LENGTH)]] = Field(
-        default_factory=list,
-        max_length=MAX_ALIASES,
-        description='Other names the cook gave it in the review (#268); none in a draft stored before them',
-    )
-    alias_suggestions: list[Annotated[str, Field(max_length=MAX_ALIAS_LENGTH)]] = Field(
-        default_factory=list,
-        max_length=MAX_ALIASES,
-        description=(
-            'Other names the source gives the recipe (#270), only ever suggested: the cook adds each to `aliases` '
-            'or none; none in a draft stored before them'
-        ),
-    )
-    lines: list[DraftLine] = Field(default_factory=list, max_length=draft_schema.MAX_LINES)
-    steps: list[DraftStep] = Field(default_factory=list, max_length=draft_schema.MAX_STEPS)
-    confidence: dict[RecipePart, Level] = Field(default_factory=dict, description='A field with no entry is high')
-    checked: list[RecipePart] = Field(
-        default_factory=list,
-        description='Parts the cook confirmed in the review (#220): no longer unsure; `confidence` is kept as read',
-    )
-    measured_weight_g: _Number = Field(default=None, description='What the whole recipe weighs, if the cook weighed it')
-    source_language: str | None = Field(
-        default=None,
-        max_length=draft_schema.MAX_LANGUAGE,
-        description='The language a model translated this draft from into English (#294), such as "Hebrew", for the '
-        "review's note only: never saved with the recipe. Null when it was not translated",
-    )
-
-
-# ---- responses ----
 
 
 class DuplicateOut(BaseModel):
@@ -790,7 +534,7 @@ def update_import_draft(request: Request, conn: Connection, job_id: str, body: D
 
     409 once the import is saved, or if its stored draft was written by a newer Recipeasy.
     """
-    imports_repo.update_draft(conn, job_id, body.model_dump(mode='json', exclude=_NOT_STORED))
+    imports_repo.update_draft(conn, job_id, body.model_dump(mode='json', exclude=NOT_STORED))
     return _job_out(request, conn, job_id)
 
 

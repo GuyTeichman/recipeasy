@@ -105,7 +105,8 @@ stored form is a compatibility contract that is hard to change once real variant
 
   Each such operation is reported with a reason, so the variant can be marked `needs_review` (#29).
   The rest of the patch still applies.
-- `patch.py` is the one domain module allowed to import pydantic. It does no I/O, and the format's
+- `patch.py` may import pydantic, as may the domain's other stored formats: the export format
+  (`export_format.py`) and the import draft (`draft.py`). Pydantic does no I/O, and a format's
   validator belongs with the format. The other domain modules stay free of it, as the import guard
   test checks.
 
