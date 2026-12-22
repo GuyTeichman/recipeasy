@@ -17,6 +17,7 @@ import type {
   VariantProposalOut,
 } from '../api/generated/recipeasy.schemas';
 import { sentence } from '../recipe-form/draft';
+import { notKeptText } from './stepPhotos';
 import {
   AS_PROPOSED,
   type BatchItem,
@@ -284,6 +285,7 @@ export function SaveAsVariant({
   if (draft === null) return null;
   const sorted = [...recipes].sort((a, b) => a.title.localeCompare(b.title));
   const shownName = name ?? proposal.data?.name ?? '';
+  const notKept = notKeptText(job.step_photos);
   const problems = proposal.data !== undefined && proposal.data.problems.length > 0;
   const save = async () => {
     if (proposal.data === undefined) return;
@@ -404,6 +406,7 @@ export function SaveAsVariant({
               <Link to={`/imports/${proposal.data.base.import_id}`}>Open its review</Link>
             </p>
           )}
+          {notKept && <p className="field-hint">{notKept}</p>}
           {unsaved && (
             <p className="field-hint">
               Save progress first: the variant is made from this draft as last saved.
@@ -527,6 +530,7 @@ export function SaveWithVariations({
           const proposal = proposals[i]?.data;
           const draft = drafts[i]?.data?.draft ?? null;
           const note = check.notes[item.id];
+          const notKept = item.ticked ? notKeptText(drafts[i]?.data?.step_photos) : null;
           return (
             <li key={item.id} className={note ? 'needs-cook' : undefined}>
               <label className="variation-tick">
@@ -545,6 +549,7 @@ export function SaveWithVariations({
                       ? ''
                       : 'Not saved now: it stays in review.')}
               </p>
+              {notKept && <p className="field-hint">{notKept}</p>}
               {proposal && draft && (
                 <details open={(note !== undefined && proposal.problems.length > 0) || undefined}>
                   <summary>Its changes</summary>

@@ -46,8 +46,8 @@ export interface RecipeFormProps {
   /** Where "Cancel" goes; omitted, there is no Cancel. */
   cancel?: ReactNode;
   /**
-   * What to show under each step for its photos, which are saved on their own, not with the form;
-   * omitted, nothing (an import draft has no saved steps to attach photos to).
+   * What to show under each step for its photos, which are kept apart from the form's draft: a stored
+   * recipe's own, or those an import suggests; omitted, nothing.
    */
   stepPhotos?: (step: StepDraft, stepNumber: number) => ReactNode;
   /** Asked before a step is removed; false keeps it. Omitted, steps are removed without asking. */
@@ -118,7 +118,7 @@ const FIRST_FIELD: Record<'lines' | 'steps' | 'tags', string> = {
 };
 
 /** Recipe fields that have an input of their own; an error on any other top-level path is shown above the form. */
-const TOP_FIELDS = new Set<string>([...RECIPE_PATHS, 'extra_yields', 'aliases']);
+const TOP_FIELDS = new Set<string>([...RECIPE_PATHS, 'extra_yields', 'aliases', 'step_photos']);
 
 /**
  * The recipe editor: every field, ingredient lines and steps that can be added, removed and moved,

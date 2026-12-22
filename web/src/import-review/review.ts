@@ -33,6 +33,7 @@ import {
   typedFields,
 } from '../recipe-form/draft';
 import { RECIPE_FIELDS, RECIPE_PATHS, type RecipePath } from '../recipe-form/fields';
+import type { Placement } from './stepPhotos';
 
 /** How sure the import is of a field, below high (a field with no mark is high). */
 export type Level = 'medium' | 'low';
@@ -110,6 +111,8 @@ export interface Review {
   regionClues: string[];
   /** By the step's form key: only steps with any. None is an input until the cook confirms it. */
   suggestions: Record<string, StepSuggestion[]>;
+  /** The suggested photos on each step (#310), by the step's form key: only steps with any. */
+  photos: Record<string, readonly string[]>;
   /**
    * The import's own draft, and each line and step of it by form key: what the form does not show
    * (each line as written, its candidates, how sure the import was), kept for saving progress.
@@ -239,6 +242,7 @@ export function reviewFromImport(
     lines: {},
     regionClues: [],
     suggestions: {},
+    photos: {},
     imported: imported ?? null,
     lineSources: {},
     stepSources: {},
@@ -306,6 +310,7 @@ export function reviewFromImport(
         : [];
     });
     if (suggestions.length > 0) review.suggestions[key] = suggestions;
+    if (step.photos?.length) review.photos[key] = step.photos;
     return {
       key,
       text: step.text,
@@ -634,6 +639,7 @@ export function progressDraft(
   current: RecipeDraft,
   checked: ReadonlySet<string>,
   suggestions: Readonly<Record<string, StepSuggestion[]>>,
+  photos: Placement = review.photos,
 ): { draft: Draft } | { problem: string } {
   const body = toRequest(current);
   const unreadable: string[] = [];
@@ -750,6 +756,7 @@ export function progressDraft(
           step: portion.step ?? null,
           text: portion.text,
         })),
+        photos: [...(photos[step.key] ?? [])],
         // The suggestions still open, by the lines' and steps' places now; one confirmed is an
         // input above.
         suggested_inputs: openSuggestions(suggestions, current, step.key).map((suggestion) => ({

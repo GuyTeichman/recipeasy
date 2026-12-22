@@ -486,6 +486,33 @@
   list-style: none;
 }
 
+/* A photo an import suggests for a step (#310): large enough on a phone to see what it shows. */
+.step-photo-suggestion {
+  display: flex;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.step-photo-suggestion .step-thumbnail,
+.step-photo-suggestion .photo-placeholder {
+  flex: none;
+  width: 7rem;
+  height: 7rem;
+}
+
+.step-photo-suggestion p {
+  margin: 0 0 0.5rem;
+}
+
+.step-photo-suggestion select {
+  max-width: 9rem;
+}
+
+.best-guess {
+  font-size: 0.875rem;
+  color: var(--flag-ink);
+}
+
 /* Thumbnail, caption and buttons on one row; the caption takes what room is left, then wraps under. */
 .step-photo-edit {
   display: flex;

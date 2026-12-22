@@ -269,6 +269,22 @@ describe('a variation’s review page', () => {
     expect(section).toHaveTextContent('Saves Invented sponge as a recipe too');
   });
 
+  it('says before saving that the step photos chosen are not kept (#310)', async () => {
+    const chosen = { id: 'p1', url: '/p1', best_guess: false, accepted: true };
+    const lemon = { ...job('j-lemon', lemonDraft()), step_photos: [chosen] };
+    fakeApi(
+      routes({
+        'GET /api/imports': () => [200, []],
+        'GET /api/imports/j-lemon': () => [200, lemon],
+      }),
+    );
+    renderApp('/imports/j-lemon');
+    await screen.findByText('Added');
+    expect(proposalSection()).toHaveTextContent(
+      'A variant can’t hold step photos: the one you chose to use is not kept.',
+    );
+  });
+
   it('cannot be saved until the cook has checked what it leaves out', async () => {
     const calls = fakeApi(
       routes({
