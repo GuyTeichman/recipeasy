@@ -69,7 +69,8 @@ class VariantProposalIn(BaseModel):
     draft_holds: DraftHolds | None = Field(
         default=None,
         description="'whole_recipe': what the draft lacks is removed; 'changes_only': it is kept. Default: "
-        "'changes_only' for a draft a model read as a variant (`variant_of_import`), which holds only the changes",
+        "'changes_only' for a draft a model read as a variant (`variant_of_import`, or "
+        '`variant_changes` alone) and not as a complete one (`variant_complete`)',
     )
     line_pairs: list[LinePairIn] = Field(
         default_factory=list,

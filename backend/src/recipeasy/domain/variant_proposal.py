@@ -19,8 +19,9 @@ base's. Each pairing records whether it is **certain** or a **guess**, so a revi
 - steps pair by the same text (folded): certain; else by similar text and the same place: a guess.
 
 A draft written as the variant's changes only (a model's reading of a variant beside its base, which transcribes
-only the lines and steps it adds or replaces) is compared with `whole=False`: what the draft does not list is kept
-from the base, never removed, and only the same top category pairs a swap.
+only the lines and steps it adds or replaces, unless the source writes it out in full) is compared
+with `whole=False`: what the draft does not list is kept from the base, never removed, and only the same top
+category pairs a swap.
 
 The draft's silence is never a claim: a step with no inputs keeps the base step's, a time or a duration the draft
 leaves empty keeps the base's, and a tag the base has and the draft lacks is kept. Pure: no database, no FastAPI.
@@ -102,7 +103,10 @@ class ProblemReason(StrEnum):
     NO_NAME = 'no_name'  # a draft with no title, which would be the variant's name
     NEW_TAG = 'new_tag'  # a tag the library does not have: a patch adds only an existing one
     META = 'meta'  # a time, servings or weight a variant cannot set (out of range)
-    CHANGES_TEXT = 'changes_text'  # a change the source states in words, which a changes-only draft may not list
+    CHANGES_TEXT = 'changes_text'  # a change the source states in words, which the draft may not list
+    CUT_OFF = 'cut_off'  # a version the document cuts off: the draft misses part of it
+    MOSTLY_REMOVED = 'mostly_removed'  # a version read as whole that has at most half the base's lines or steps
+    KEPT_UNSAID = 'kept_unsaid'  # a version not read as whole that says no change: what it lacks is kept
     DOES_NOT_APPLY = 'does_not_apply'  # an operation stale on the base it was proposed for (never expected)
 
 
@@ -133,6 +137,10 @@ class DraftReading:
     unread_names: Mapping[int, str] = field(default_factory=dict)
     unsure: frozenset[str] = frozenset()
     changes: tuple[str, ...] = ()  # the variant's differences from its base, as the source words them
+    from_model: bool = False  # a model said it is a version of another recipe, rather than the cook
+    cut_off: bool = False  # the document begins or ends within it
+    line_count: int = 0  # every line and step of the draft, the ones left out with a problem too
+    step_count: int = 0
 
 
 Change = Literal['same', 'rescale', 'replace', 'swap', 'add', 'remove', 'kept']
@@ -220,7 +228,19 @@ def read_draft(draft: Mapping[str, Any], *, recipe_id: str, mint: Callable[[str,
         part for part, level in (draft.get('confidence') or {}).items() if level == 'low' and part not in checked
     )
     changes = tuple(draft.get('variant_changes') or ())
-    return DraftReading(recipe, tuple(line_index), tuple(step_index), tuple(problems), unread, unsure, changes)
+    return DraftReading(
+        recipe,
+        tuple(line_index),
+        tuple(step_index),
+        tuple(problems),
+        unread,
+        unsure,
+        changes,
+        from_model=bool(draft.get('variant_of_import') or draft.get('variant_complete')),
+        cut_off=bool(draft.get('variant_cut_off')),
+        line_count=len(draft.get('lines') or ()),
+        step_count=len(draft.get('steps') or ()),
+    )
 
 
 def _unsure_parts(raw: Mapping[str, Any]) -> list[str]:
@@ -441,19 +461,21 @@ def propose(
     meta = _meta_operation(base, draft.recipe, draft.unsure, problems)
     if meta is not None:
         operations.append(meta)
-    if not whole:
-        # What a changes-only draft leaves out is kept, so a removal the source states only in words ("leave out the
-        # walnuts") would be lost: each such change is the cook's to check against the proposal, never assumed covered.
-        problems += [
-            Problem(
-                'recipe',
-                None,
-                ProblemReason.CHANGES_TEXT,
-                f'the source says "{change}": check the proposal does this',
-                field='variant_changes',
-            )
-            for change in draft.changes
-        ]
+    # What a changes-only draft leaves out is kept, so a removal the source states only in words ("leave out the
+    # walnuts") would be lost: each such change is the cook's to check against the proposal, never assumed covered.
+    # Beside a whole draft (#320) they are the best sign that it holds only changes after all.
+    problems += [
+        Problem(
+            'recipe',
+            None,
+            ProblemReason.CHANGES_TEXT,
+            f'the source says "{change}": check the proposal does this',
+            field='variant_changes',
+        )
+        for change in draft.changes
+    ]
+    problems += _may_miss_parts(base, draft, whole)
+    problems += _kept_unsaid(draft, whole, builder.line_pairings())
     name = (draft.recipe.title or '').strip() or None
     if name is None:
         problems.append(Problem('recipe', None, ProblemReason.NO_NAME, 'the draft has no title to name the variant'))
@@ -465,6 +487,44 @@ def propose(
         problems=tuple(problems),
         not_expressed=_not_expressed(base, draft.recipe) + builder.reordered(),
     )
+
+
+def _may_miss_parts(base: Recipe, draft: DraftReading, whole: bool) -> list[Problem]:
+    """Signs that a version a model read lacks part of what the source gives (#320), for the cook to check.
+
+    One read as whole is asked about when it has at most half as many lines, or steps, as its base: no method, or
+    one that only refers to the base's ("make as above"). Counts, not pairings, so that a swapped ingredient or a
+    reworded method, which removes as much as it adds, is never asked about. A base the cook picked is not either.
+    """
+    found = []
+    if draft.cut_off:
+        fate = 'removed' if whole else 'kept from the base'
+        message = f'the document cuts this version off, so what it does not show is {fate}: check the original'
+        found.append(Problem('recipe', None, ProblemReason.CUT_OFF, message))
+    if whole and draft.from_model:
+        for field_name, one, has, had in (
+            ('lines', 'ingredient', draft.line_count, len(base.lines)),
+            ('steps', 'step', draft.step_count, len(base.steps)),
+        ):
+            if had and 2 * has <= had:
+                count = f'{has or "no"} {one}{"" if has == 1 else "s"}'
+                message = f'this version has {count} where the base has {had}: check the original gives them all'
+                found.append(Problem('recipe', None, ProblemReason.MOSTLY_REMOVED, message, field=field_name))
+    return found
+
+
+def _kept_unsaid(draft: DraftReading, whole: bool, pairings: Sequence[LinePairing]) -> list[Problem]:
+    """A linked version neither read as whole nor said to change anything, though base ingredients it lacks are kept.
+
+    So a full ingredient list with "method as above" comes: kept, a vegan version would silently have the eggs. One
+    with its changes in words, or cut off, is asked about already.
+    """
+    kept = sum(pairing.change == 'kept' for pairing in pairings)
+    if whole or not draft.from_model or draft.changes or draft.cut_off or not kept:
+        return []
+    count = f'{kept} ingredient{"" if kept == 1 else "s"}'
+    message = f'{count} it does not list would be kept from the base: check the original uses them'
+    return [Problem('recipe', None, ProblemReason.KEPT_UNSAID, message, field='lines')]
 
 
 def _source_key(line: IngredientLine) -> tuple[str, str]:

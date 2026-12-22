@@ -23,6 +23,7 @@ FLOUR = '6739b077-67da-449a-8c97-5a0254029b13'  # All-purpose flour
 BUTTER = '0a74503f-86fa-47f7-8a36-a621bb45d106'  # Butter
 OIL = '8fd7c384-8f5c-4aef-939c-f0816e0c8739'  # Sunflower oil
 SUGAR = '62172916-e38a-4e56-a9a8-ed8184544131'  # Granulated sugar
+EGG = 'a3a6b963-6907-4629-95a0-320bde2fd067'  # Egg
 COCOA = '3658df1c-294a-4954-a574-a00dcc23c717'  # Cocoa powder
 UNKNOWN = '00000000-0000-4000-8000-000000000000'
 
@@ -747,11 +748,82 @@ def test_save_with_variations_saves_the_base_and_each_variation_on_it(client, da
     ]
 
 
+@pytest.mark.parametrize(
+    ('complete', 'holds', 'expected'),
+    [
+        # Written out in full: oil in the butter's place, and the egg it leaves out removed.
+        (
+            {'variant_complete': True},
+            'whole_recipe',
+            [('All-purpose flour', '200 g'), ('Sunflower oil', '90 g'), ('Granulated sugar', '150 g')],
+        ),
+        # The same lines read as changes only (a draft from before the field): the oil added, nothing removed.
+        (
+            {},
+            'changes_only',
+            [
+                ('All-purpose flour', '200 g'),
+                ('Sunflower oil', '90 g'),
+                ('Butter', '100 g'),
+                ('Granulated sugar', '150 g'),
+                ('Egg', '2'),
+            ],
+        ),
+    ],
+)
+def test_a_complete_variant_drops_what_it_leaves_out_and_a_partial_one_keeps_it(client, complete, holds, expected):
+    base = new_import(client, sponge_draft(lines=[*SPONGE_LINES, line('2 eggs', 2, None, EGG)]))
+    lines = [SPONGE_LINES[0], CHOCOLATE_LINES[2], SPONGE_LINES[2]]
+    vegan = new_import(
+        client,
+        {'title': 'Invented vegan sponge', 'lines': lines, 'steps': SPONGE_STEPS, 'variant_of_import': base['id']}
+        | complete,
+    )
+    proposal = propose(client, vegan['id'], {})
+    assert proposal['draft_holds'] == holds
+
+    # No operations: the group save makes the proposal itself, and must read the draft the same way.
+    body = {'variations': [{'import_id': vegan['id']}]}
+    if holds == 'changes_only':
+        # It says nothing of the eggs it would keep, so the cook checks the proposal and sends it.
+        assert [problem['reason'] for problem in proposal['problems']] == ['kept_unsaid']
+        save_with_variations(client, base['id'], body, 422)
+        body['variations'][0]['operations'] = proposal['operations']
+        body['base_updated_at'] = base['updated_at']
+    saved = save_with_variations(client, base['id'], body)
+
+    path = f'/api/recipes/{saved["recipe"]["id"]}/variants/{saved["variants"][0]["id"]}/view'
+    view = answer(client.get(path, params={'units': 'as_entered'}))
+    assert [(line['name'], line['text']) for line in view['lines']] == expected
+
+
+@pytest.mark.parametrize(
+    'cut',
+    [{'variant_cut_off': True}, {'steps': []}, {'variant_changes': ['Leave out the eggs.']}],
+)
+def test_a_complete_variant_that_may_not_be_whole_is_never_saved_unseen(client, cut):
+    base = new_import(client, sponge_draft())
+    whole = {'title': 'Invented vegan sponge', 'lines': SPONGE_LINES, 'steps': SPONGE_STEPS}
+    vegan = new_import(client, whole | {'variant_of_import': base['id'], 'variant_complete': True} | cut)
+    assert propose(client, vegan['id'], {})['complete'] is False
+    save_with_variations(client, base['id'], {'variations': [{'import_id': vegan['id']}]}, 422)
+
+
+def test_an_unlinked_draft_with_changes_in_words_holds_only_its_changes(client):
+    # Its base was itself a variant, so the link was dropped: the few lines it has are still only its changes.
+    base = new_import(client, sponge_draft())
+    lime = new_import(client, COCOA_CHANGES | {'variant_changes': ['Add 30 g cocoa.']})
+    body = {'base_import_id': base['id']}
+    assert propose(client, lime['id'], body)['draft_holds'] == 'changes_only'
+    whole = new_import(client, COCOA_CHANGES | {'variant_changes': ['Add 30 g cocoa.'], 'variant_complete': True})
+    assert propose(client, whole['id'], body)['draft_holds'] == 'whole_recipe'
+
+
 def test_save_with_variations_saves_nothing_when_one_variation_fails(client, data_dir):
     base, cocoa, oil = variations(client)
     body = {
         'variations': [
-            {'import_id': cocoa['id'], 'name': 'Invented sponge two'},
+            {'import_id': cocoa['id'], 'name': 'Invented sponge two', 'operations': []},
             {'import_id': oil['id'], 'name': 'Invented sponge two', 'operations': []},
         ],
         'base_updated_at': base['updated_at'],

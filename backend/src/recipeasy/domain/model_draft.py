@@ -4,8 +4,9 @@ A model only **transcribes**. It is given one document (a photo, a PDF, or text)
 prompt, with no tools, and asked for one JSON object of this module's schema (`OUTPUT_SCHEMA`): every recipe in the
 document, each with its fields as written, ingredient lines and steps as text, and the paths of anything it could not
 read clearly (`unsure`). A document may hold several recipes: a cookbook's pages, a base with its variants (each
-variant transcribed as its differences from the base), or an assembly whose lines name other recipes ("1 vanilla
-sponge"), whose names are offered as sub-recipes and never linked (`offer_recipes`).
+variant transcribed as its differences from the base, or whole where the document writes it
+out in full, #320), or an assembly whose lines name other recipes ("1 vanilla sponge"), whose names
+are offered as sub-recipes and never linked (`offer_recipes`).
 Our own code does the structuring: the line parser (#42) reads quantity, unit and name from each line, the yield
 reader (#41) reads servings and yield, our rules infer the region, and the import then matches ingredients (#43)
 and suggests step inputs (#46). The model never sets an ingredient, a quantity number, a flag, a tag, the source
@@ -75,8 +76,9 @@ __all__ = [
 
 # Bumped whenever the prompt or the schema changes, so a reply can be told apart from an older one.
 # 3: the steps a step uses (#230); 4: the dish photo's place (#220); 5: every yield stated, "or" and all (#259);
-# 6: the other names a recipe is given (#270); 7: translated into English, when the setting is on (#294)
-PROMPT_VERSION = 7
+# 6: the other names a recipe is given (#270); 7: translated into English, when the setting is on (#294);
+# 8: a version written out in full is a complete variant (#320)
+PROMPT_VERSION = 8
 
 _UNSURE_AND_EMPTY = (
     'Mark anything you cannot read clearly as unsure, by listing its path within that recipe (such as '
@@ -108,7 +110,14 @@ USER_INSTRUCTION = (
     'cups, or enough for 30 cupcakes"), and the servings it states (such as "Serves 8") into "servings_text"; '
     'leave them null if the recipe states none. A recipe given as a variation of another one in the document (such '
     'as a chocolate version of a vanilla cake) is kind "variant", with "variant_of" the index of its base, its '
-    'differences from the base in "changes" as written, and only the lines and steps it adds or replaces. A recipe '
+    'differences from the base in "changes" as written, and only the lines and steps it adds or replaces. When '
+    'written out in full, another version of a recipe in the document (vegan, whipped, gluten free, or another flavour '
+    'of the same formula) is also kind "variant", with "variant_of" the index of that recipe (a "recipe", never '
+    'another variant) and all its lines and steps. "complete" is true only if every ingredient and every step is '
+    'written out there (not "as above", not cut off), else false; "changes" may be empty only if it is true. A '
+    'different recipe '
+    '(another cake, or a filling or sauce it is used with) is kind "recipe", even if it shares a theme or an '
+    'occasion; when unsure, use "recipe". A recipe '
     'that uses another recipe keeps that line as written. If a recipe is cut off where the document begins or ends, '
     'set "starts_before_document" or "continues_after_document". In "step_uses", list each step that uses what an '
     'earlier step made (such as "the egg mixture"): its index, the earlier step\'s index, the words that name it, '
@@ -198,6 +207,8 @@ RECIPE_SCHEMA: dict[str, Any] = {
                 'additionalProperties': False,
             },
         },
+        # Optional (#320): whether a variant is written out in full; a reply without it is read as before.
+        'complete': {'type': 'boolean'},
         # Optional (#270): a reply without it is read as before. Checked by `draft.suggested_aliases`, never trusted.
         'aliases': {'type': 'array', 'items': {'type': 'string'}},
         # Optional (#220): a reply without it is read as before. Checked by `photo_box.read_photo_box`, never trusted.
@@ -321,6 +332,9 @@ class Transcription:
     photo_problem: str | None = None  # why a box the model gave was refused, for the log (#246); never shown
     # Other names the document gives the recipe (#270), as `draft.suggested_aliases` kept them: only ever suggested.
     aliases: tuple[str, ...] = ()
+    complete: bool = (
+        False  # a variant written out in full (#320), not only its changes; set on a recipe only by `_keep_bases`
+    )
 
 
 @dataclass(frozen=True)
@@ -366,7 +380,7 @@ def parse_reply(text: str, *, translated: bool = False) -> Reply:
     if not isinstance(document, dict):
         raise ModelReplyError('the reply must be a JSON object')
     _fields(document, ['recipes'], '', optional=('source_language',))
-    recipes = _list(document, 'recipes', MAX_RECIPES, _recipe)
+    recipes = _keep_bases(_list(document, 'recipes', MAX_RECIPES, _recipe))
     return Reply(
         tuple(_check_variant(recipe, index, recipes) for index, recipe in enumerate(recipes)),
         source_language=_language(document.get('source_language')) if translated else None,
@@ -403,7 +417,9 @@ def _recipe(value: Any, where: str) -> Transcription:
     if not isinstance(value, dict):
         raise ModelReplyError(f'{where}: must be an object')
     # `step_uses` may be left out: it only ever offers, so a reply without it is read with none (#230).
-    _fields({'step_uses': None} | value, RECIPE_SCHEMA['required'], f'{where}.', optional=('photo', 'aliases'))
+    _fields(
+        {'step_uses': None} | value, RECIPE_SCHEMA['required'], f'{where}.', optional=('photo', 'aliases', 'complete')
+    )
     groups = _list(value, 'ingredient_groups', MAX_GROUPS, _group, where)
     if sum(len(group.lines) for group in groups) > draft_schema.MAX_LINES:
         raise ModelReplyError(f'{where}.ingredient_groups: must hold at most {draft_schema.MAX_LINES} lines in all')
@@ -437,6 +453,7 @@ def _recipe(value: Any, where: str) -> Transcription:
         photo_problem=photo_box_problem(value.get('photo')),
         # A variant shares its base's names; anything off the rules is dropped, never a failed reply.
         aliases=tuple(draft_schema.suggested_aliases(value.get('aliases'), title)) if kind == 'recipe' else (),
+        complete=kind == 'variant' and value.get('complete') is True,
     )
 
 
@@ -502,6 +519,21 @@ def _says(text: str, words: str) -> bool:
     """Whether a step's text says `words`, whole words only ("e" is not in "egg"): spaces collapsed, case folded."""
     said = ' '.join(draft_schema.clean_text(text).split()).casefold()
     return re.search(rf'(?<!\w){re.escape(words.casefold())}(?!\w)', said) is not None
+
+
+def _keep_bases(recipes: list[Transcription]) -> list[Transcription]:
+    """The recipes, with a complete variant that a changes-only one builds on read as a recipe of its own (#320).
+
+    A base is never a variant, so linking it would leave the other's few lines with no base to complete them. It is
+    still complete: a whole recipe, whatever it is compared with.
+    """
+    bases = {
+        r.variant_of for i, r in enumerate(recipes) if r.kind == 'variant' and not r.complete and r.variant_of != i
+    }
+    return [
+        replace(recipe, kind='recipe', variant_of=None) if recipe.complete and i in bases else recipe
+        for i, recipe in enumerate(recipes)
+    ]
 
 
 def _check_variant(recipe: Transcription, index: int, recipes: list[Transcription]) -> Transcription:
@@ -603,16 +635,19 @@ def variant_base(reply: Reply, index: int) -> int | None:
 
 
 VARIANT_NOTE = 'A variant of {}: this draft holds only what it changes. Add the rest of the recipe before saving it.'
+COMPLETE_VARIANT_NOTE = 'A complete version of {}: save it as its variant, or as a recipe of its own.'
 CUT_NOTE = 'Some text was too long for the draft and was cut: check it against the original.'
 
 
 def review_note(reply: Reply, index: int) -> str | None:
-    """What the cook must know beside the `index`th draft: that a variant's draft is partial, or that text was cut."""
+    """What the cook must know beside the `index`th draft: that a variant's draft is partial or complete, or that text
+    was cut."""
     recipe = reply.recipes[index]
     notes = []
     base = variant_base(reply, index)
     if base is not None:
-        notes.append(VARIANT_NOTE.format(reply.recipes[base].title or 'another recipe found here'))
+        note = COMPLETE_VARIANT_NOTE if recipe.complete else VARIANT_NOTE
+        notes.append(note.format(reply.recipes[base].title or 'another recipe found here'))
     if _was_cut(recipe):
         notes.append(CUT_NOTE)
     return ' '.join(notes) or None
@@ -664,6 +699,9 @@ def draft_from_recipe(reply: Transcription) -> dict[str, Any]:
             {'lines': [], 'steps': [use.uses], 'mention': use.words, 'portion': use.portion, 'confidence': _MEDIUM}
         )
     draft['variant_changes'] = [change[: draft_schema.MAX_TEXT] for change in reply.changes]
+    draft['variant_complete'] = reply.complete
+    is_version = reply.kind == 'variant' or reply.complete
+    draft['variant_cut_off'] = is_version and (reply.starts_before or reply.continues_after)
     # Only offered: the cook adds each, or none (#270). Checked again against the title as the draft keeps it.
     draft['alias_suggestions'] = draft_schema.suggested_aliases(list(reply.aliases), draft['title'])
 

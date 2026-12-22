@@ -879,6 +879,8 @@ def test_a_page_with_recipe_data_gets_its_draft(app, client):
         'region': 'eu',  # grams and °C, and nothing against them
         'image_url': None,
         'variant_of_import': None,
+        'variant_complete': False,
+        'variant_cut_off': False,
         'variant_changes': [],
         'region_inferred': True,
         'region_clues': ['grams', '°C'],

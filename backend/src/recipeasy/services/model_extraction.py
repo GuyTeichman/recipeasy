@@ -542,7 +542,8 @@ def _join(reads: list[tuple[Part, ReadReply]], stopped: str | None) -> ReadReply
     nothing or were not read.
 
     Parts share only their edge page, so only the last recipe of a part and the first of the next can be the same
-    one; when their titles match, the fuller copy is kept. Recipes of the same name anywhere else are kept, both.
+    one; when their titles match, the fuller copy is kept, or of two as full the one linked to its
+    base. Recipes of the same name anywhere else are kept, both.
     A variant whose base turns out to be a variant itself (each part saw a different side) stands alone instead.
     """
     if len(reads) == 1 and stopped is None:
@@ -573,7 +574,7 @@ def _join(reads: list[tuple[Part, ReadReply]], stopped: str | None) -> ReadReply
             first = offset
             title = fold(entries[first][0]['title'] or '')
             if title and title == fold(entries[previous_last][0]['title'] or ''):
-                if _fullness(entries[first][0]) > _fullness(entries[previous_last][0]):
+                if _copy_rank(entries[first]) > _copy_rank(entries[previous_last]):
                     replaced[previous_last] = first
                 else:
                     replaced[first] = previous_last
@@ -592,18 +593,33 @@ def _join(reads: list[tuple[Part, ReadReply]], stopped: str | None) -> ReadReply
         base = entries[index][1]
         base = None if base is None else position[final(base)]
         bases.append(None if base == position[index] else base)
-    # A base is a whole recipe, never a variant (as model_draft._check_variant holds for one reply).
+    drafts = tuple(entries[index][0] for index in kept)
+    # As model_draft holds for one reply: a complete variant that a changes-only one builds on is a recipe of its
+    # own (`_keep_bases`), and a base is a whole recipe, never a variant (`_check_variant`).
+    built_on = {base for base, draft in zip(bases, drafts, strict=True) if not draft['variant_complete']}
+    linked = bases
+    bases = [None if draft['variant_complete'] and i in built_on else bases[i] for i, draft in enumerate(drafts)]
     bases = [None if base is not None and bases[base] is not None else base for base in bases]
     notes = [entries[index][2] for index in kept]
+    for i, draft in enumerate(drafts):
+        if draft['variant_complete'] and linked[i] is not None and bases[i] is None:
+            # No longer offered as a variant: only what else its note says still holds.
+            notes[i] = model_draft.CUT_NOTE if model_draft.CUT_NOTE in (notes[i] or '') else None
     if said is not None:
         notes[0] = said if notes[0] is None else f'{notes[0]} {said}'
-    drafts = tuple(entries[index][0] for index in kept)
     boxes = tuple(entries[index][3] for index in kept)
     return ReadReply('ok', drafts=drafts, bases=tuple(bases), notes=tuple(notes), photos=boxes, problem=said)
 
 
-def _fullness(draft: dict[str, Any]) -> int:
-    return len(json.dumps(draft, default=str, ensure_ascii=False))
+# What a draft says of itself for being read as a variant or not (a variant is offered no aliases), not of the recipe.
+_KIND_FIELDS = ('variant_complete', 'variant_cut_off', 'alias_suggestions')
+
+
+def _copy_rank(entry: tuple[dict[str, Any], int | None, str | None, PhotoBox | None]) -> tuple[int, bool]:
+    """Which of two copies of a recipe to keep: the fuller, then the one linked to its base (#320)."""
+    draft, base = entry[0], entry[1]
+    recipe = {field: value for field, value in draft.items() if field not in _KIND_FIELDS}
+    return len(json.dumps(recipe, default=str, ensure_ascii=False)), base is not None
 
 
 def _store(

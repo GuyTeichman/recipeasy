@@ -657,5 +657,79 @@ def test_a_changes_only_draft_asks_the_cook_to_check_each_change_its_source_word
     [problem] = proposal.problems
     assert (problem.reason, problem.field) == (ProblemReason.CHANGES_TEXT, 'variant_changes')
     assert 'Leave out the eggs.' in problem.message
-    # A whole draft lists every line, so its words add nothing to check.
-    assert proposal_for(document).problems == ()
+    # Beside a whole draft too (#320): changes in words are the best sign that it is not whole after all.
+    [problem] = [p for p in proposal_for(document).problems if p.reason == ProblemReason.CHANGES_TEXT]
+    assert 'Leave out the eggs.' in problem.message
+
+
+LINKED = uid(61)
+VEGAN_LINES = [
+    line('200 g flour', 200, 'g', FLOUR),
+    line('100 g margarine', 100, 'g', MARGARINE),
+    line('150 g sugar', 150, 'g', SUGAR),
+]
+
+
+def vegan(lines, steps, **fields):
+    """A version the model read as written out in full, beside its base."""
+    return draft(lines, steps, variant_of_import=LINKED, variant_complete=True, **fields)
+
+
+def reasons(proposal):
+    return [(p.reason, p.field) for p in proposal.problems]
+
+
+def test_an_ordinary_vegan_version_has_nothing_to_check():
+    # The butter swapped, the eggs and their step left out: 3 of 4 lines and 2 of 3 steps.
+    proposal = proposal_for(vegan(VEGAN_LINES, [BASE_STEPS[0], BASE_STEPS[2]]))
+    assert proposal.problems == ()
+    assert [op for op in proposal.operations if isinstance(op, RemoveLine)] == [
+        RemoveLine(op='remove_line', line_id=L_EGGS)
+    ]
+
+
+def test_a_method_written_in_other_words_has_nothing_to_check():
+    # No step pairs, so all three are removed, but as many take their place.
+    steps = [{'text': 'Whisk everything wet.'}, {'text': 'Stir through dry goods.'}, {'text': 'Cook till golden.'}]
+    assert proposal_for(vegan(VEGAN_LINES, steps)).problems == ()
+
+
+@pytest.mark.parametrize('steps', [[], [{'text': 'Make as the loaf above.'}]])
+def test_a_complete_version_that_loses_most_of_the_method_is_for_the_cook_to_check(steps):
+    proposal = proposal_for(vegan(VEGAN_LINES, steps))
+    assert reasons(proposal) == [(ProblemReason.MOSTLY_REMOVED, 'steps')]
+
+
+def test_a_complete_version_that_loses_most_of_the_ingredients_is_for_the_cook_to_check():
+    for lines in ([], VEGAN_LINES[:2]):  # none, or 2 of the base's 4
+        proposal = proposal_for(vegan(lines, BASE_STEPS))
+        assert reasons(proposal) == [(ProblemReason.MOSTLY_REMOVED, 'lines')]
+
+
+def test_an_import_the_cook_compares_with_a_recipe_is_not_asked_about():
+    # Not the model's link: the cook chose the base, and sees what is removed.
+    assert proposal_for(draft(VEGAN_LINES, [])).problems == ()
+
+
+def test_a_changes_only_version_that_says_no_change_is_for_the_cook_to_check():
+    # A full list with "method as above" is not complete, so the base's eggs are kept: never unseen.
+    document = draft(VEGAN_LINES, [], variant_of_import=LINKED)
+    [problem] = proposal_for(document, whole=False).problems
+    assert problem.reason == ProblemReason.KEPT_UNSAID
+    assert problem.message.startswith('1 ingredient ')  # the eggs; the margarine takes the butter's place
+
+
+def test_a_changes_only_version_is_not_asked_about_twice_or_with_nothing_kept():
+    said = draft(VEGAN_LINES, [], variant_of_import=LINKED, variant_changes=['Leave out the eggs.'])
+    assert [reason for reason, _ in reasons(proposal_for(said, whole=False))] == [ProblemReason.CHANGES_TEXT]
+    eggs = line('2 eggs', 2, None, EGG)
+    nothing_kept = draft([*VEGAN_LINES, eggs], [], variant_of_import=LINKED)
+    assert proposal_for(nothing_kept, whole=False).problems == ()
+
+
+@pytest.mark.parametrize(('whole', 'fate'), [(True, 'removed'), (False, 'kept from the base')])
+def test_a_version_cut_off_at_the_documents_edge_is_for_the_cook_to_check(whole, fate):
+    document = draft(VEGAN_LINES, BASE_STEPS, variant_of_import=LINKED, variant_cut_off=True)
+    [problem] = proposal_for(document, whole=whole).problems
+    assert problem.reason == ProblemReason.CUT_OFF
+    assert fate in problem.message

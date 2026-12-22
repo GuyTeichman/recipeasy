@@ -1254,3 +1254,20 @@ describe('a translated draft (#294)', () => {
     expect(result.draft.source_language).toBeNull();
   });
 });
+
+describe('a variant written out in full (#320)', () => {
+  it('stays complete with saved progress; a draft stored before it holds only its changes', () => {
+    const saved = (imported: Draft) => {
+      const { draft: initial, review } = reviewFromImport(imported, NAMES);
+      const result = progressDraft(review, initial, initial, new Set(), review.suggestions);
+      if (!('draft' in result)) throw new Error(result.problem);
+      return [result.draft.variant_complete, result.draft.variant_cut_off];
+    };
+    expect(saved({ ...scones(), variant_complete: true, variant_cut_off: true })).toEqual([
+      true,
+      true,
+    ]);
+    const { variant_complete: _, variant_cut_off: __, ...old } = scones();
+    expect(saved(old as Draft)).toEqual([false, false]);
+  });
+});

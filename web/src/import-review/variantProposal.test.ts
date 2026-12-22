@@ -15,6 +15,7 @@ import {
   pairsBody,
   problemText,
   proposalRows,
+  proposalSummary,
   singleSave,
   variationsOf,
   withPair,
@@ -469,5 +470,36 @@ describe('a base with its variations', () => {
       ],
       base_updated_at: '2026-12-01T10:00:00Z',
     });
+  });
+});
+
+describe('a proposal in a line (#320)', () => {
+  const line = (change: 'same' | 'swap' | 'add' | 'remove' | 'kept', certain = true) => ({
+    base_line_id: null,
+    draft_line: null,
+    change,
+    certain,
+    basis: null,
+  });
+  const step = (change: 'same' | 'replace' | 'remove') => ({
+    base_step_id: null,
+    draft_step: null,
+    change,
+    certain: true,
+    basis: null,
+  });
+  const said = (overrides: Partial<VariantProposalOut>) =>
+    proposalSummary(cocoaProposal({ lines: [], steps: [], ...overrides }));
+
+  it('counts what is removed apart from what is changed', () => {
+    const lines = [line('same'), line('swap', false), line('add'), line('remove'), line('remove')];
+    expect(said({ lines, steps: [step('replace'), step('remove')] })).toBe(
+      'Changes 2 ingredients and 1 step; removes 2 ingredients and 1 step; 1 guess to check.',
+    );
+    expect(said({ lines: [line('same'), line('remove')] })).toBe('Removes 1 ingredient.');
+  });
+
+  it('says when there is nothing to save', () => {
+    expect(said({ lines: [line('same'), line('kept')] })).toBe('Changes nothing it can save.');
   });
 });

@@ -289,7 +289,7 @@ describe('a variation’s review page', () => {
     fireEvent.change(within(proposalSection()).getByLabelText('Variant name'), {
       target: { value: ' Lemon sponge ' },
     });
-    fireEvent.click(screen.getByLabelText('I have checked these: save the variant without them'));
+    fireEvent.click(screen.getByLabelText('I have checked these: save the variant as proposed'));
     expect(save).toBeEnabled();
     fireEvent.click(save);
 
@@ -370,7 +370,7 @@ describe('a variation’s review page', () => {
     fireEvent.change(screen.getByLabelText('In the base, this ingredient is'), {
       target: { value: 'b-butter' },
     });
-    fireEvent.click(screen.getByLabelText('I have checked these: save the variant without them'));
+    fireEvent.click(screen.getByLabelText('I have checked these: save the variant as proposed'));
 
     fireEvent.click(screen.getByRole('button', { name: 'Save progress' }));
 
@@ -378,7 +378,7 @@ describe('a variation’s review page', () => {
       expect(screen.getByLabelText('In the base, this ingredient is')).toHaveValue(''),
     );
     expect(
-      screen.getByLabelText('I have checked these: save the variant without them'),
+      screen.getByLabelText('I have checked these: save the variant as proposed'),
     ).not.toBeChecked();
     expect(calls.filter((c) => c.path.endsWith('/variant-proposal')).at(-1)?.body).toEqual({
       line_pairs: [],
@@ -471,7 +471,7 @@ describe('a base’s review page, with its variations', () => {
     expect(save).toBeDisabled();
 
     fireEvent.click(
-      within(lemonItem).getByLabelText('I have checked these: save the variant without them'),
+      within(lemonItem).getByLabelText('I have checked these: save the variant as proposed'),
     );
     expect(save).toBeEnabled();
     fireEvent.click(save);
