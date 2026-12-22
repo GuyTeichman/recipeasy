@@ -188,6 +188,7 @@
   border-radius: 0.25rem;
   color: #8a1c12;
   background: #f7dcd6;
+  overflow-wrap: anywhere; /* it may quote a long web address */
 }
 
 .form-errors p {
