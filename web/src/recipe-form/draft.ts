@@ -420,7 +420,7 @@ function separatorErrors(fields: Record<string, string>): FieldErrors {
   );
 }
 
-// The backend's bound (api/recipes.py MAX_SERVINGS); checking here too keeps a typo off the network.
+// The backend's bound (api/recipe_fields.py MAX_SERVINGS); checking here too keeps a typo off the network.
 const MAX_SERVINGS = 10_000;
 
 /**
