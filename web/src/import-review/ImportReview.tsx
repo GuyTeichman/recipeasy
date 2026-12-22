@@ -149,7 +149,9 @@ export function ImportReview({
   // The router scrolls to no hash by itself, and leaves a page opened from far down another as far down.
   useEffect(() => {
     if (hash !== `#${VARIANT_SAVE_ID}`) {
-      if (isVariation) heading.current?.scrollIntoView?.();
+      if (!isVariation) return;
+      heading.current?.scrollIntoView?.();
+      heading.current?.focus({ preventScroll: true });
       return;
     }
     const section = document.getElementById(VARIANT_SAVE_ID);
@@ -257,7 +259,9 @@ export function ImportReview({
       <p className="back">
         <Link to="/imports">All imports</Link>
       </p>
-      <h1 ref={heading}>Review the import</h1>
+      <h1 ref={heading} tabIndex={isVariation ? -1 : undefined}>
+        Review the import
+      </h1>
       {base && (
         <p>
           A variation of{' '}

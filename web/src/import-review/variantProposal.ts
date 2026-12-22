@@ -232,11 +232,18 @@ function draftIdentities(draft: Draft, kind: 'line' | 'step'): string[] {
   );
 }
 
+/** The base's lines by what they name, so an edited amount is the same line here too. */
 function baseIdentities(proposal: VariantProposalOut, kind: 'line' | 'step'): string[] {
   return identities(
     kind === 'step'
       ? proposal.base_steps.map((step) => same(step.text))
-      : proposal.base_lines.map((line) => same(JSON.stringify([line.text, line.group_label]))),
+      : proposal.base_lines.map((line) => {
+          const what = line.ingredient_id ?? line.sub_recipe_id;
+          return {
+            short: JSON.stringify([what]),
+            full: JSON.stringify([what, line.text, line.group_label]),
+          };
+        }),
   );
 }
 
@@ -436,14 +443,26 @@ function sorted(problems: readonly ProposalProblemOut[]) {
   return { unpicked, others: problems.length - unpicked };
 }
 
+/** Pairings the cook chose whose lines are gone or changed, so that they are not dropped in silence. */
+export const droppedText = (count: number): string =>
+  count === 1
+    ? 'A pairing you chose no longer applies'
+    : `${count} pairings you chose no longer apply`;
+
 /** What the cook has left to do on a variation whose proposal has problems, and where. */
-function leftText(problems: readonly ProposalProblemOut[]): string {
+function leftText(problems: readonly ProposalProblemOut[], dropped: number): string {
   const { unpicked, others } = sorted(problems);
   const parts = [
     unpicked > 0 && `pick or create ${counted(unpicked, 'ingredient')} in its review`,
     others > 0 && `check ${counted(others, 'point')} in “Its changes”`,
   ].filter(Boolean);
-  return `Still to do: ${parts.join('; ')}. Or untick it.`;
+  return [
+    dropped > 0 && `${droppedText(dropped)}: check “Its changes”.`,
+    parts.length > 0 && `Still to do: ${parts.join('; ')}.`,
+    'Or untick it.',
+  ]
+    .filter(Boolean)
+    .join(' ');
 }
 
 /** Everything of the draft the variant will not hold, in a few words each. */
@@ -505,7 +524,10 @@ export interface BatchItem {
   ticked: boolean;
   name: string;
   proposal: VariantProposalOut | null;
-  failed: boolean;
+  /** What could not be had from the server, if anything: its proposal or its draft. */
+  failed: 'changes' | 'draft' | null;
+  /** How many of the cook's pairings no longer apply, until the cook has checked the proposal. */
+  dropped: number;
   /** The cook has read what the proposal leaves out, and saves it without. */
   acknowledged: boolean;
 }
@@ -528,11 +550,11 @@ export function batchCheck(items: readonly BatchItem[]): {
     count += 1;
     const key = nameKey(item.name);
     const note = item.failed
-      ? 'Its changes could not be worked out: untick it, or reload to try again.'
+      ? `${item.failed === 'draft' ? 'Its draft could not be loaded' : 'Its changes could not be worked out'}: untick it, or reload to try again.`
       : item.proposal === null
         ? 'Still working out its changes…'
-        : item.proposal.problems.length > 0 && !item.acknowledged
-          ? leftText(item.proposal.problems)
+        : !item.acknowledged && (item.dropped > 0 || item.proposal.problems.length > 0)
+          ? leftText(item.proposal.problems, item.dropped)
           : key === ''
             ? 'Give it a name.'
             : seen.has(key)

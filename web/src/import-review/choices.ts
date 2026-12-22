@@ -23,16 +23,45 @@ export const CHOICES_KEY = 'recipeasy.variantChoices';
 
 type AllChoices = Readonly<Record<string, Choices>>;
 
-let all: AllChoices = read();
 const listeners = new Set<() => void>();
 
+const textOrNull = (value: unknown) => value === null || typeof value === 'string';
+
+function isPair(value: unknown): value is StoredPair {
+  const pair = value as Partial<StoredPair> | null;
+  return (
+    (pair?.kind === 'line' || pair?.kind === 'step') &&
+    typeof pair.draft === 'string' &&
+    textOrNull(pair.base)
+  );
+}
+
+function isChoices(value: unknown): value is Choices {
+  const choices = value as Partial<Choices> | null;
+  return (
+    typeof choices?.ticked === 'boolean' &&
+    textOrNull(choices.name) &&
+    textOrNull(choices.base) &&
+    textOrNull(choices.accepted) &&
+    Array.isArray(choices.pairs) &&
+    choices.pairs.every(isPair)
+  );
+}
+
+/** What the tab has kept, less any entry that is not of this shape (another version's, say). */
 function read(): AllChoices {
   try {
-    return JSON.parse(sessionStorage.getItem(CHOICES_KEY) ?? '{}') as AllChoices;
+    const stored: unknown = JSON.parse(sessionStorage.getItem(CHOICES_KEY) ?? '{}');
+    const entries = Object.entries(stored ?? {}) as [string, unknown][];
+    return Object.fromEntries(
+      entries.filter((entry): entry is [string, Choices] => isChoices(entry[1])),
+    );
   } catch {
     return {};
   }
 }
+
+let all: AllChoices = read();
 
 function write(next: AllChoices) {
   all = next;
@@ -49,8 +78,10 @@ const subscribe = (listener: () => void) => {
   return () => void listeners.delete(listener);
 };
 
+export const storedChoices = (): AllChoices => all;
+
 /** The choices of each import that has any; `FRESH` for the rest. */
-export const useChoices = (): AllChoices => useSyncExternalStore(subscribe, () => all);
+export const useChoices = (): AllChoices => useSyncExternalStore(subscribe, storedChoices);
 
 export function updateChoices(importId: string, change: Partial<Choices>) {
   write({ ...all, [importId]: { ...(all[importId] ?? FRESH), ...change } });
