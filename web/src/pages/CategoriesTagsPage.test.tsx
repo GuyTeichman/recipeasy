@@ -8,6 +8,7 @@ import type {
 } from '../api/generated/recipeasy.schemas';
 import { type Call, fakeApi, type Routes } from '../test/fakeApi';
 import { renderApp } from '../test/render';
+import { tagOut } from '../test/builders';
 
 const PATH = '/categories-and-tags';
 
@@ -28,9 +29,9 @@ const INGREDIENTS = [
 ];
 
 const TAGS: TagOut[] = [
-  { id: 't-loaf', name: 'Loaf', kind: 'type' },
-  { id: 't-picnic', name: 'Picnic', kind: 'occasion' },
-  { id: 't-pinic', name: 'Pinic', kind: 'occasion' },
+  tagOut({ id: 't-loaf', name: 'Loaf', kind: 'type' }),
+  tagOut({ id: 't-picnic', name: 'Picnic', kind: 'occasion' }),
+  tagOut({ id: 't-pinic', name: 'Pinic', kind: 'occasion' }),
 ];
 
 const USAGE: TagUsageOut[] = [

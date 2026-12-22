@@ -5,69 +5,42 @@ import { DISCARD_QUESTION } from '../recipe-form/useUnsavedChangesWarning';
 import { type Answer, fakeApi, type Routes } from '../test/fakeApi';
 import { renderApp } from '../test/render';
 import { UNITS } from '../test/units';
+import { lineOut, lineView, recipeOut, recipeView, stepOut, stepView } from '../test/builders';
 
 /** An invented soda bread as GET /api/recipes/:id returns it. */
 function sodaBread(): RecipeOut {
-  return {
+  return recipeOut({
     id: 'r-soda',
     title: 'Test soda bread',
-    description: null,
     yield_quantity: 1,
     yield_unit: 'loaf',
-    yield_label: null,
-    extra_yields: [],
-    aliases: [],
     work_time_s: 600,
     total_time_s: 3000,
     complexity: 2,
-    tin_size: null,
-    servings_low: null,
-    servings_high: null,
-    measured_weight_g: null,
-    region: null,
-    region_inferred: false,
-    photo_url: null,
-    tags: [],
-    created_at: '2026-01-01T00:00:00Z',
-    updated_at: '2026-01-01T00:00:00Z',
     revision: 1,
-    source: null,
-    warnings: [],
-    notes: null,
     lines: [
-      {
+      lineOut({
         id: 'l-flour',
-        group_label: null,
         quantity_text: '500 g',
         quantity: 500,
         unit: 'g',
-        item_size: null,
         ingredient_id: 'i-flour',
         ingredient_name: 'wholemeal flour',
-        sub_recipe_id: null,
-        sub_recipe_variant_id: null,
-        optional: false,
-        prep_note: null,
         normalised_quantity: 500,
         normalised_unit: 'g',
-        sub_recipe_factor: null,
-        scaled_by: 1,
-      },
+      }),
     ],
     steps: [
-      {
+      stepOut({
         id: 's-mix',
         text: 'Mix and bake.',
         duration_s: 2400,
         temperature: 200,
         temperature_unit: 'C',
         input_line_ids: ['l-flour'],
-        input_step_ids: [],
-        portions: {},
-        photos: [],
-      },
+      }),
     ],
-  };
+  });
 }
 
 afterEach(() => vi.restoreAllMocks());
@@ -255,79 +228,34 @@ describe('edit recipe page', () => {
 
 /** A line of a recipe view, named `name`. */
 function viewLine(id: string, name: string): RecipeView['lines'][number] {
-  return {
+  return lineView({
     id,
-    group_label: null,
     text: '100 g',
-    weight_text: null,
     quantity_text: '100 g',
     name,
-    display_name: null,
     ingredient_id: null,
-    sub_recipe_id: null,
-    item_size: null,
-    optional: false,
-    prep_note: null,
-    note: null,
-    region_tag: null,
-    translation: null,
     flags: ['portion_overused'],
-    sub_recipe: null,
-  };
+  });
 }
 
 /** A step of a recipe view. */
 function viewStep(id: string): RecipeView['steps'][number] {
-  return {
+  return stepView({
     id,
     text: 'Mix and bake.',
-    duration_s: null,
-    temperature: null,
-    temperature_unit: null,
-    input_line_ids: [],
-    input_step_ids: [],
-    portions: {},
-    photos: [],
-    flags: [],
-  };
+  });
 }
 
 /** The soda bread as its view (GET /api/recipes/:id/view) shows it, without lines or steps. */
 function sodaView(): RecipeView {
-  return {
+  return recipeView({
     id: 'r-soda',
     title: 'Test soda bread',
-    description: null,
-    factor: 1,
     units: 'metric_weight',
     yield_quantity: 1,
     yield_unit: 'loaf',
-    yield_label: null,
-    extra_yields: [],
-    aliases: [],
     yield_text: '1 loaf',
-    work_time_s: null,
-    total_time_s: null,
-    complexity: null,
-    tin_size: null,
-    servings_low: null,
-    servings_high: null,
-    servings_text: null,
-    measured_weight_g: null,
-    measured_weight_text: null,
-    targets_measured_weight: false,
-    photo_url: null,
-    source: null,
-    notes: null,
-    region: null,
-    region_inferred: false,
-    region_suggestion: { region: null, clues: [] },
-    tags: [],
-    derived_tags: null,
-    flags: [],
-    lines: [],
-    steps: [],
-  };
+  });
 }
 
 describe('photo on the edit page', () => {
@@ -353,40 +281,16 @@ describe('photo on the edit page', () => {
     let photo = start;
     let finishUpload = () => {};
     const recipe = () => ({ ...sodaBread(), photo_url: photo });
-    const view = (): RecipeView => ({
-      id: 'r-soda',
-      title: 'Test soda bread',
-      description: null,
-      factor: 1,
-      units: 'metric_weight',
-      yield_quantity: 1,
-      yield_unit: 'loaf',
-      yield_label: null,
-      extra_yields: [],
-      aliases: [],
-      yield_text: '1 loaf',
-      work_time_s: null,
-      total_time_s: null,
-      complexity: null,
-      tin_size: null,
-      servings_low: null,
-      servings_high: null,
-      servings_text: null,
-      measured_weight_g: null,
-      measured_weight_text: null,
-      targets_measured_weight: false,
-      photo_url: photo,
-      source: null,
-      notes: null,
-      region: null,
-      region_inferred: false,
-      region_suggestion: { region: null, clues: [] },
-      tags: [],
-      derived_tags: null,
-      flags: [],
-      lines: [],
-      steps: [],
-    });
+    const view = (): RecipeView =>
+      recipeView({
+        id: 'r-soda',
+        title: 'Test soda bread',
+        units: 'metric_weight',
+        yield_quantity: 1,
+        yield_unit: 'loaf',
+        yield_text: '1 loaf',
+        photo_url: photo,
+      });
     const upload = (): Answer => {
       photo = '/api/recipes/r-soda/photo?v=new';
       return [200, recipe()];
@@ -872,17 +776,11 @@ describe('step photos on the edit page: overlapping and failed changes', () => {
     url: `/api/recipes/r-soda/steps/${step}/photos/p${n}?v=${n}`,
     caption,
   });
-  const bakeStep = {
+  const bakeStep = stepOut({
     id: 's-bake',
     text: 'Bake until hollow.',
-    duration_s: null,
-    temperature: null,
-    temperature_unit: null,
-    input_line_ids: [],
-    input_step_ids: [],
-    portions: {},
     photos: [] as ReturnType<typeof photo>[],
-  };
+  });
   /** The soda bread with these photos on its mix step and, optionally, a second (bake) step. */
   const recipeWith = (
     mix: ReturnType<typeof photo>[],
@@ -1189,17 +1087,11 @@ describe('a save that meets a newer version (#106)', () => {
       ...onThePc(),
       steps: [
         ...onThePc().steps,
-        {
+        stepOut({
           id: 's-glaze',
           text: 'Glaze.',
-          duration_s: null,
-          temperature: null,
-          temperature_unit: null,
-          input_line_ids: [],
-          input_step_ids: [],
-          portions: {},
           photos: [{ id: 'p1', url: '/api/p1', caption: null }],
-        },
+        }),
       ],
     });
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);

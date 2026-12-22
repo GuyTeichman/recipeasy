@@ -9,6 +9,7 @@ import type {
 import { RECENT_PICKS_KEY, VIEW_KEY } from '../shelves/storage';
 import { fakeApi } from '../test/fakeApi';
 import { renderApp } from '../test/render';
+import { recipeSummary, tagOut, variantListEntry } from '../test/builders';
 
 // The Recipes page's shelves (#285), with invented recipes on a small hierarchy shaped like the
 // starter tags: Ganache sits under Frostings and Fillings; Layer cakes and Cheesecakes under Cakes.
@@ -29,35 +30,18 @@ const TAGS = [
   tag('sauces', 'Sauces'),
   tag('french', 'French', [], 'cuisine'),
 ];
-const tagOut = (id: string) => {
+const tagFor = (id: string) => {
   const { name, kind } = TAGS.find((t) => t.id === id)!;
-  return { id, name, kind };
+  return tagOut({ id, name, kind });
 };
 
 function recipe(id: string, title: string, tags: string[], updated: string): RecipeSummaryOut {
-  return {
+  return recipeSummary({
     id,
     title,
-    description: null,
-    yield_quantity: null,
-    yield_unit: null,
-    yield_label: null,
-    extra_yields: [],
-    aliases: [],
-    work_time_s: null,
-    total_time_s: null,
-    complexity: null,
-    tin_size: null,
-    servings_low: null,
-    servings_high: null,
-    measured_weight_g: null,
-    region: null,
-    region_inferred: false,
-    photo_url: null,
-    tags: tags.map(tagOut),
-    created_at: '2026-01-01T00:00:00Z',
+    tags: tags.map(tagFor),
     updated_at: updated,
-  };
+  });
 }
 
 const RECIPES = [
@@ -69,20 +53,15 @@ const RECIPES = [
 ];
 // A variant of the sponge whose patch adds Ganache: its own card, filed by its own tags.
 const VARIANTS: VariantListEntryOut[] = [
-  {
+  variantListEntry({
     id: 'mocha',
     recipe_id: 'sponge',
     name: 'Invented mocha sponge',
     base_title: 'Invented sponge',
-    work_time_s: null,
-    total_time_s: null,
-    complexity: null,
-    problem: null,
-    photo_url: null,
-    tags: ['ganache', 'layer'].map(tagOut),
+    tags: ['ganache', 'layer'].map(tagFor),
     created_at: '2026-06-01T00:00:00Z',
     updated_at: '2026-06-01T00:00:00Z',
-  },
+  }),
 ];
 
 function serve(layout: ShelfLayoutSetting = { order: [], hidden: [] }) {

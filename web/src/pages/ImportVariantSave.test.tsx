@@ -9,6 +9,7 @@ import type {
 import { fakeApi, type Routes } from '../test/fakeApi';
 import { renderApp } from '../test/render';
 import { UNITS } from '../test/units';
+import { importJob } from '../test/builders';
 
 /**
  * Saving an import as a variant from its review page (#290): an invented sponge, read with its lemon
@@ -68,30 +69,20 @@ function cocoaDraft(): Draft {
 }
 
 function job(id: string, draft: Draft): ImportJobOut {
-  return {
+  return importJob({
     id,
     status: 'review',
     source_kind: 'file',
-    source_url: null,
-    final_url: null,
     original_name: 'card.pdf',
     original_url: `/api/imports/${id}/original`,
     media_type: 'application/pdf',
-    charset: null,
-    size_bytes: 1200,
-    sha256: 'a'.repeat(64),
     draft_version: 1,
     draft,
-    draft_raw: null,
-    draft_problem: null,
     recipe_id: null,
     created_at: '2026-12-01T10:00:00Z',
     updated_at: `2026-12-01T10:00:0${id.length % 10}Z`,
-    duplicates: [],
     extracted_from: id === 'j-base' ? null : 'j-base',
-    model_outcome: null,
-    extraction: { state: 'off', provider: null, model: null, local: null, translate: null },
-  };
+  });
 }
 
 const BASE_JOB = job('j-base', spongeDraft());

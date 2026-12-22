@@ -22,55 +22,38 @@ import {
 } from './draft';
 import { UNITS } from '../test/units';
 import { takenNames } from './names';
+import { lineOut, recipeOut, stepOut, tagOut } from '../test/builders';
 
 function line(id: string, name: string, overrides: Partial<LineOut> = {}): LineOut {
-  return {
+  return lineOut({
     id,
-    group_label: null,
     quantity_text: '100',
     quantity: 100,
     unit: 'g',
-    item_size: null,
     ingredient_id: `ing-${id}`,
     ingredient_name: name,
-    sub_recipe_id: null,
-    sub_recipe_variant_id: null,
-    optional: false,
-    prep_note: null,
     normalised_quantity: 100,
     normalised_unit: 'g',
-    sub_recipe_factor: null,
-    scaled_by: 1,
     ...overrides,
-  };
+  });
 }
 
 function step(id: string, text: string, overrides: Partial<StepOut> = {}): StepOut {
-  return {
+  return stepOut({
     id,
     text,
-    duration_s: null,
-    temperature: null,
-    temperature_unit: null,
-    input_line_ids: [],
-    input_step_ids: [],
-    portions: {},
-    photos: [],
     ...overrides,
-  };
+  });
 }
 
 /** An invented shortbread: three lines, two steps, the second using the first. */
 function shortbread(): RecipeOut {
-  return {
+  return recipeOut({
     id: 'r1',
     title: 'Test shortbread',
     description: 'Crumbly.',
     yield_quantity: 12,
     yield_unit: 'fingers',
-    yield_label: null,
-    extra_yields: [],
-    aliases: [],
     work_time_s: 900,
     total_time_s: 3600,
     complexity: 2,
@@ -80,14 +63,8 @@ function shortbread(): RecipeOut {
     measured_weight_g: 480,
     region: 'eu',
     region_inferred: true,
-    photo_url: null,
-    tags: [{ id: 't1', name: 'Biscuit', kind: 'type' }],
-    created_at: '2026-01-01T00:00:00Z',
-    updated_at: '2026-01-01T00:00:00Z',
+    tags: [tagOut({ id: 't1', name: 'Biscuit', kind: 'type' })],
     revision: 1,
-    source: null,
-    warnings: [],
-    notes: null,
     lines: [
       line('l-flour', 'flour', { quantity_text: '1 1/2 cups', quantity: 1.5, unit: 'cup' }),
       line('l-butter', 'butter'),
@@ -103,7 +80,7 @@ function shortbread(): RecipeOut {
         input_step_ids: ['s-cream'],
       }),
     ],
-  };
+  });
 }
 
 describe('draftFromRecipe', () => {

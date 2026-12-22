@@ -15,168 +15,117 @@ import { reportReachable } from '../offline/connection';
 import { fakeApi, type Routes } from '../test/fakeApi';
 import { renderApp } from '../test/render';
 import { UNITS } from '../test/units';
+import {
+  lineOut,
+  lineView,
+  recipeOut,
+  recipeView,
+  stepOut,
+  stepView,
+  tagOut,
+} from '../test/builders';
 
 // ---- an invented shortbread, its vegan variant, and what the API says about them ----
 
-function lineOut(id: string, name: string, text: string, quantity: number): LineOut {
-  return {
+function storedLine(id: string, name: string, text: string, quantity: number): LineOut {
+  return lineOut({
     id,
-    group_label: null,
     quantity_text: text,
     quantity,
     unit: 'g',
-    item_size: null,
     ingredient_id: `i-${id}`,
     ingredient_name: name,
-    sub_recipe_id: null,
-    sub_recipe_variant_id: null,
-    optional: false,
-    prep_note: null,
     normalised_quantity: quantity,
     normalised_unit: 'g',
-    sub_recipe_factor: null,
-    scaled_by: 1,
-  };
+  });
 }
 
 function shortbread(): RecipeOut {
-  return {
+  return recipeOut({
     id: 'r1',
     title: 'Shortbread',
     description: 'Short and sandy.',
     yield_quantity: 12,
     yield_unit: 'fingers',
-    yield_label: null,
-    extra_yields: [],
-    aliases: [],
     work_time_s: 900,
     total_time_s: 2700,
     complexity: 2,
-    tin_size: null,
     servings_low: 6,
     servings_high: 8,
     measured_weight_g: 450,
-    region: null,
-    region_inferred: false,
-    photo_url: null,
-    warnings: [],
-    tags: [{ id: 't-biscuit', name: 'Biscuit', kind: 'type' }],
+    tags: [tagOut({ id: 't-biscuit', name: 'Biscuit', kind: 'type' })],
     created_at: '2026-12-01T00:00:00Z',
     updated_at: '2026-12-01T00:00:00Z',
     revision: 1,
-    source: null,
-    notes: null,
     lines: [
-      lineOut('flour', 'Spelt flour', '200 g', 200),
-      lineOut('butter', 'Butter', '100 g', 100),
-      lineOut('sugar', 'Caster sugar', '50 g', 50),
+      storedLine('flour', 'Spelt flour', '200 g', 200),
+      storedLine('butter', 'Butter', '100 g', 100),
+      storedLine('sugar', 'Caster sugar', '50 g', 50),
     ],
     steps: [
-      {
+      stepOut({
         id: 's-rub',
         text: 'Rub the butter into the flour and sugar.',
-        duration_s: null,
-        temperature: null,
-        temperature_unit: null,
         input_line_ids: ['flour', 'butter', 'sugar'],
-        input_step_ids: [],
-        portions: {},
-        photos: [],
-      },
-      {
+      }),
+      stepOut({
         id: 's-bake',
         text: 'Bake until pale gold.',
         duration_s: 1500,
         temperature: 160,
         temperature_unit: 'C',
-        input_line_ids: [],
         input_step_ids: ['s-rub'],
-        portions: {},
-        photos: [],
-      },
+      }),
     ],
-  };
+  });
 }
 
-function lineView(id: string, name: string, text: string): LineView {
-  return {
+function shownLine(id: string, name: string, text: string): LineView {
+  return lineView({
     id,
-    group_label: null,
     text,
-    weight_text: null,
     quantity_text: text,
     name,
-    display_name: null,
     ingredient_id: `i-${id}`,
-    sub_recipe_id: null,
-    item_size: null,
-    optional: false,
-    prep_note: null,
-    note: null,
-    region_tag: null,
-    translation: null,
-    flags: [],
-    sub_recipe: null,
-  };
+  });
 }
 
-function stepView(id: string, text: string): StepView {
-  return {
+function shownStep(id: string, text: string): StepView {
+  return stepView({
     id,
     text,
-    duration_s: null,
-    temperature: null,
-    temperature_unit: null,
-    input_line_ids: [],
-    input_step_ids: [],
-    portions: {},
-    photos: [],
-    flags: [],
-  };
+  });
 }
 
 function baseView(): RecipeView {
-  return {
+  return recipeView({
     id: 'r1',
     title: 'Shortbread',
     description: 'Short and sandy.',
-    factor: 1,
     units: 'metric_weight',
     yield_quantity: 12,
     yield_unit: 'fingers',
-    yield_label: null,
-    extra_yields: [],
-    aliases: [],
     yield_text: '12 fingers',
     work_time_s: 900,
     total_time_s: 2700,
     complexity: 2,
-    tin_size: null,
     servings_low: 6,
     servings_high: 8,
     servings_text: '6\u20138',
     measured_weight_g: 450,
     measured_weight_text: '450 g',
     targets_measured_weight: true,
-    photo_url: null,
-    source: null,
-    notes: null,
-    region: null,
-    region_inferred: false,
-    region_suggestion: { region: null, clues: [] },
-    tags: [{ id: 't-biscuit', name: 'Biscuit', kind: 'type' }],
-    derived_tags: null,
-    flags: [],
+    tags: [tagOut({ id: 't-biscuit', name: 'Biscuit', kind: 'type' })],
     lines: [
-      lineView('flour', 'Spelt flour', '200 g'),
-      lineView('butter', 'Butter', '100 g'),
-      lineView('sugar', 'Caster sugar', '50 g'),
+      shownLine('flour', 'Spelt flour', '200 g'),
+      shownLine('butter', 'Butter', '100 g'),
+      shownLine('sugar', 'Caster sugar', '50 g'),
     ],
     steps: [
-      stepView('s-rub', 'Rub the butter into the flour and sugar.'),
-      stepView('s-bake', 'Bake until pale gold.'),
+      shownStep('s-rub', 'Rub the butter into the flour and sugar.'),
+      shownStep('s-bake', 'Bake until pale gold.'),
     ],
-  };
+  });
 }
 
 /** The vegan variant: butter swapped for coconut oil, sugar gone, a rest step added, a tag swapped. */
@@ -212,9 +161,9 @@ function veganView(): VariantView {
   return {
     ...base,
     work_time_s: 600,
-    tags: [{ id: 't-vegan', name: 'Vegan', kind: 'other' }],
-    lines: [base.lines[0]!, lineView('butter', 'Coconut oil', '90 g')],
-    steps: [stepView('a-mix', 'Mix everything.'), base.steps[1]!],
+    tags: [tagOut({ id: 't-vegan', name: 'Vegan', kind: 'other' })],
+    lines: [base.lines[0]!, shownLine('butter', 'Coconut oil', '90 g')],
+    steps: [shownStep('a-mix', 'Mix everything.'), base.steps[1]!],
     photo_is_base: base.photo_url !== null,
     variant: { id: 'v-vegan', name: 'vegan', status: 'ok' },
     stale_operations: [],
@@ -419,9 +368,9 @@ describe('variant view', () => {
             ...base,
             factor,
             lines: [
-              lineView('flour', 'Spelt flour', `${200 * factor} g`),
-              lineView('butter', 'Butter', `${100 * factor} g`),
-              lineView('sugar', 'Caster sugar', `${50 * factor} g`),
+              shownLine('flour', 'Spelt flour', `${200 * factor} g`),
+              shownLine('butter', 'Butter', `${100 * factor} g`),
+              shownLine('sugar', 'Caster sugar', `${50 * factor} g`),
             ],
           },
         ];
@@ -433,8 +382,8 @@ describe('variant view', () => {
           factor: 1.25,
           measured_weight_g: 1500,
           lines: [
-            lineView('flour', 'Spelt flour', '250 g'),
-            lineView('butter', 'Coconut oil', '112.5 g'),
+            shownLine('flour', 'Spelt flour', '250 g'),
+            shownLine('butter', 'Coconut oil', '112.5 g'),
           ],
         },
       ],
@@ -1093,7 +1042,7 @@ describe('new variant page', () => {
 
   it('finds a new tag by name first, then adds it by id', async () => {
     const calls = api({
-      'POST /api/tags': () => [200, { id: 't-vegan', name: 'Vegan', kind: 'other' }],
+      'POST /api/tags': () => [200, tagOut({ id: 't-vegan', name: 'Vegan', kind: 'other' })],
       'POST /api/recipes/r1/variants': () => [201, { ...vegan(), id: 'v-new' }],
     });
     renderApp('/recipes/r1/variants/new');
@@ -1133,23 +1082,16 @@ describe('edit variant page', () => {
     return {
       ...base,
       work_time_s: 600,
-      tags: [{ id: 't-vegan', name: 'Vegan', kind: 'other' }],
+      tags: [tagOut({ id: 't-vegan', name: 'Vegan', kind: 'other' })],
       lines: [
         base.lines[0]!,
-        { ...lineOut('butter', 'Coconut oil', '90 g', 90), ingredient_id: 'i-oil' },
+        { ...storedLine('butter', 'Coconut oil', '90 g', 90), ingredient_id: 'i-oil' },
       ],
       steps: [
-        {
+        stepOut({
           id: 'a-mix',
           text: 'Mix everything.',
-          duration_s: null,
-          temperature: null,
-          temperature_unit: null,
-          input_line_ids: [],
-          input_step_ids: [],
-          portions: {},
-          photos: [],
-        },
+        }),
         // Removing the rubbing step dropped it from the baking step's inputs.
         { ...base.steps[1]!, input_step_ids: [] },
       ],
@@ -1256,7 +1198,7 @@ describe('edit variant page', () => {
 
   it('refuses to save a broken change aimed at a line the cook then edited, before storing any tag', async () => {
     const calls = editApi({
-      'POST /api/tags': () => [200, { id: 't-x', name: 'Crisp', kind: 'other' }],
+      'POST /api/tags': () => [200, tagOut({ id: 't-x', name: 'Crisp', kind: 'other' })],
     });
     renderApp('/recipes/r1/variants/v-vegan/edit');
 
@@ -1422,17 +1364,12 @@ describe('a variant edited after its base was (#281)', () => {
       line: { quantity_text: '90 g', quantity: 90, unit: 'g', ingredient_id: 'i-oil' },
     },
   ];
-  const dust = {
+  const dust = stepOut({
     id: 's-dust',
     text: 'Dust with sugar.',
-    duration_s: null,
-    temperature: null,
-    temperature_unit: null,
     input_line_ids: ['salt'],
     input_step_ids: ['s-bake'],
-    portions: {},
-    photos: [],
-  };
+  });
 
   function baseAfter(): RecipeOut {
     const base = shortbread();
@@ -1440,7 +1377,7 @@ describe('a variant edited after its base was (#281)', () => {
       ...base,
       revision: 2,
       notes: 'Rest the dough overnight.',
-      lines: [...base.lines, lineOut('salt', 'Sea salt', '1 g', 1)],
+      lines: [...base.lines, storedLine('salt', 'Sea salt', '1 g', 1)],
       steps: [...base.steps, dust],
     };
   }
@@ -1453,7 +1390,7 @@ describe('a variant edited after its base was (#281)', () => {
         .filter((line) => !removed.has(line.id))
         .map((line) =>
           line.id === 'butter'
-            ? { ...lineOut('butter', 'Coconut oil', '90 g', 90), ingredient_id: 'i-oil' }
+            ? { ...storedLine('butter', 'Coconut oil', '90 g', 90), ingredient_id: 'i-oil' }
             : line,
         ),
       steps: base.steps

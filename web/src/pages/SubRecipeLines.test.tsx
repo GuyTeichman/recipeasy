@@ -7,44 +7,21 @@ import type {
   SubRecipeView,
 } from '../api/generated/recipeasy.schemas';
 import { renderApp, stubApi, withoutVariants } from '../test/render';
+import { lineView, recipeView, stepView, subRecipeView } from '../test/builders';
 
 // Sub-recipe lines on the recipe view, with the invented layer cake as the backend would send it:
 // every amount, factor and flag below is the backend's, so these tests only check what is shown.
 
 function line(fields: Partial<LineView> & Pick<LineView, 'id' | 'name'>): LineView {
-  return {
-    display_name: null, // the page then shows `name`
-    group_label: null,
-    text: null,
-    weight_text: null,
-    quantity_text: null,
-    ingredient_id: 'i-' + fields.id,
-    sub_recipe_id: null,
-    item_size: null,
-    optional: false,
-    prep_note: null,
-    note: null,
-    region_tag: null,
-    translation: null,
-    flags: [],
-    sub_recipe: null,
-    ...fields,
-  };
+  return lineView({ ingredient_id: 'i-' + fields.id, ...fields });
 }
 
 function step(id: string, text: string, flags: StepView['flags'] = []): StepView {
-  return {
+  return stepView({
     id,
     text,
-    duration_s: null,
-    temperature: null,
-    temperature_unit: null,
-    input_line_ids: [],
-    input_step_ids: [],
-    portions: {},
-    photos: [],
     flags,
-  };
+  });
 }
 
 function subLine(
@@ -64,21 +41,16 @@ function subLine(
   });
 }
 
-const brownButter: SubRecipeView = {
+const brownButter: SubRecipeView = subRecipeView({
   id: 'r-bb',
   title: 'Brown butter',
-  factor: 1,
   factor_text: '1×',
-  has_flags: false,
   yield_text: '100 g',
-  tin_size: null,
-  extra_yields: [],
-  flags: [],
   lines: [line({ id: 'bb-butter', name: 'Cultured butter', text: '120 g' })],
   steps: [step('bb-1', 'Cook until nutty.')],
-};
+});
 
-const sponge: SubRecipeView = {
+const sponge: SubRecipeView = subRecipeView({
   id: 'r-sponge',
   title: 'Hazelnut sponge',
   factor: 2,
@@ -86,7 +58,6 @@ const sponge: SubRecipeView = {
   has_flags: true,
   yield_text: '1.8 kg',
   tin_size: '20 cm round',
-  extra_yields: [],
   flags: ['tin_size'],
   lines: [
     line({ id: 'sp-flour', name: 'Hazelnut flour', text: '400 g' }),
@@ -94,61 +65,29 @@ const sponge: SubRecipeView = {
     subLine('sp-bb', '100 g', brownButter),
   ],
   steps: [step('sp-1', 'Whisk and bake.', ['step_needs_review'])],
-};
+});
 
-const crumble: SubRecipeView = {
+const crumble: SubRecipeView = subRecipeView({
   id: 'r-crumble',
   title: 'Nib crumble',
   factor: null,
   factor_text: null,
-  has_flags: false,
   yield_text: '150 g',
-  tin_size: null,
-  extra_yields: [],
-  flags: [],
   lines: [line({ id: 'cr-nibs', name: 'Cocoa nibs', text: '100 g' })],
-  steps: [],
-};
+});
 
 function layerCake(): RecipeView {
-  return {
+  return recipeView({
     id: 'r-cake',
     title: 'Hazelnut layer cake',
-    description: null,
-    factor: 1,
     units: 'as_entered',
-    yield_quantity: null,
-    yield_unit: null,
-    yield_label: null,
-    extra_yields: [],
-    aliases: [],
-    yield_text: null,
-    work_time_s: null,
-    total_time_s: null,
-    complexity: null,
-    tin_size: null,
-    servings_low: null,
-    servings_high: null,
-    servings_text: null,
-    measured_weight_g: null,
-    measured_weight_text: null,
-    targets_measured_weight: false,
-    photo_url: null,
-    source: null,
-    notes: null,
-    region: null,
-    region_inferred: false,
-    region_suggestion: { region: null, clues: [] },
-    tags: [],
-    derived_tags: null,
-    flags: [],
     lines: [
       subLine('cake-sponge', '2×', sponge),
       subLine('cake-crumble', null, crumble, ['unknown_sub_recipe_factor']),
       line({ id: 'cake-nibs', name: 'Cocoa nibs', text: '10 g' }),
     ],
     steps: [step('cake-1', 'Stack and fill.')],
-  };
+  });
 }
 
 const ingredientList = () => screen.getByRole('region', { name: 'Ingredients' }) as HTMLElement;

@@ -15,58 +15,30 @@ import {
   putDraft,
   putDraftPhoto,
 } from './store';
+import { lineOut, recipeOut } from '../test/builders';
 
 /** An invented recipe as the server stores it. */
 function soda(revision = 3, overrides: Partial<RecipeOut> = {}): RecipeOut {
-  return {
+  return recipeOut({
     id: 'r-soda',
     title: 'Test soda bread',
-    description: null,
     yield_quantity: 1,
     yield_unit: 'loaf',
-    yield_label: null,
-    extra_yields: [],
-    aliases: [],
-    work_time_s: null,
-    total_time_s: null,
-    complexity: null,
-    tin_size: null,
-    servings_low: null,
-    servings_high: null,
-    measured_weight_g: null,
-    region: null,
-    region_inferred: false,
-    photo_url: null,
-    tags: [],
-    created_at: '2026-01-01T00:00:00Z',
-    updated_at: '2026-01-01T00:00:00Z',
     revision,
-    source: null,
-    warnings: [],
-    notes: null,
     lines: [
-      {
+      lineOut({
         id: 'l-flour',
-        group_label: null,
         quantity_text: '500 g',
         quantity: 500,
         unit: 'g',
-        item_size: null,
         ingredient_id: 'i-flour',
         ingredient_name: 'wholemeal flour',
-        sub_recipe_id: null,
-        sub_recipe_variant_id: null,
-        optional: false,
-        prep_note: null,
         normalised_quantity: 500,
         normalised_unit: 'g',
-        sub_recipe_factor: null,
-        scaled_by: 1,
-      },
+      }),
     ],
-    steps: [],
     ...overrides,
-  };
+  });
 }
 
 const ID = '0b7c2d4e-6f81-4a3b-9c5d-7e9f1a2b3c4d';

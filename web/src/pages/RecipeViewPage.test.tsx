@@ -12,41 +12,21 @@ import { getOfflineState, reloadOfflineState } from '../offline/store';
 import { UNIT_PREFERENCE_KEY } from '../recipe/useUnitPreference';
 import { fakeApi } from '../test/fakeApi';
 import { renderApp, requestedUrls, stubApi, withoutVariants } from '../test/render';
+import { lineView, recipeView, stepView, subRecipeView, tagOut } from '../test/builders';
 
 function line(fields: Partial<LineView> & Pick<LineView, 'id' | 'name'>): LineView {
-  return {
-    display_name: null, // the page then shows `name`
-    group_label: null,
-    text: null,
-    weight_text: null,
-    quantity_text: null,
-    ingredient_id: 'i-' + fields.id,
-    sub_recipe_id: null,
-    item_size: null,
-    optional: false,
-    prep_note: null,
-    note: null,
-    region_tag: null,
-    translation: null,
-    flags: [],
-    sub_recipe: null,
-    ...fields,
-  };
+  return lineView({ ingredient_id: 'i-' + fields.id, ...fields });
 }
 
 /** The invented biscuits as the backend would show them, unscaled. */
 function biscuits(): RecipeView {
-  return {
+  return recipeView({
     id: 'r1',
     title: 'Lemon-thyme biscuits',
     description: 'Crisp and short.',
-    factor: 1,
     units: 'as_entered',
     yield_quantity: 24,
     yield_unit: 'biscuits',
-    yield_label: null,
-    extra_yields: [],
-    aliases: [],
     yield_text: '24 biscuits',
     work_time_s: 1200,
     total_time_s: 2700,
@@ -58,15 +38,11 @@ function biscuits(): RecipeView {
     measured_weight_g: 600,
     measured_weight_text: '600 g',
     targets_measured_weight: true,
-    photo_url: null,
     source: 'https://example.com/biscuits',
     notes: 'Keeps a week.',
     region: 'eu',
-    region_inferred: false,
     region_suggestion: { region: 'eu', clues: [{ region: 'eu', text: 'grams', weak: false }] },
-    tags: [{ id: 't1', name: 'Biscuit', kind: 'type' }],
-    derived_tags: null,
-    flags: [],
+    tags: [tagOut({ id: 't1', name: 'Biscuit', kind: 'type' })],
     lines: [
       line({ id: 'flour', name: 'Spelt flour', group_label: 'Dough', text: '250 g' }),
       line({ id: 'egg', name: 'Duck egg', group_label: 'Dough', text: '2 eggs', item_size: 'l' }),
@@ -81,32 +57,21 @@ function biscuits(): RecipeView {
       }),
     ],
     steps: [
-      {
+      stepView({
         id: 's1',
         text: 'Rub the butter into the flour.',
         duration_s: 300,
-        temperature: null,
-        temperature_unit: null,
         input_line_ids: ['flour'],
-        input_step_ids: [],
-        portions: {},
-        photos: [],
-        flags: [],
-      },
-      {
+      }),
+      stepView({
         id: 's2',
         text: 'Bake until golden.',
-        duration_s: null,
         temperature: 180,
         temperature_unit: 'C',
-        input_line_ids: [],
         input_step_ids: ['s1'],
-        portions: {},
-        photos: [],
-        flags: [],
-      },
+      }),
     ],
-  };
+  });
 }
 
 /** The same recipe scaled 1.25x: the backend's strings and flags. */
@@ -1187,16 +1152,12 @@ describe('recipe view: flow chart', () => {
   /** The biscuits with a sub-recipe: a curd made from the juice, spooned onto the baked biscuits. */
   function withCurd(): RecipeView {
     const recipe = biscuits();
-    const curd: SubRecipeView = {
+    const curd: SubRecipeView = subRecipeView({
       id: 'r-curd',
       title: 'Lemon curd',
       factor: 0.5,
       factor_text: '½×',
-      has_flags: false,
       yield_text: '200 g',
-      tin_size: null,
-      extra_yields: [],
-      flags: [],
       lines: [
         line({ id: 'c-yolk', name: 'Egg yolk', text: '2' }),
         line({ id: 'c-juice', name: 'Lemon juice', text: '50 ml' }),
@@ -1210,7 +1171,7 @@ describe('recipe view: flow chart', () => {
           input_line_ids: ['c-yolk', 'c-juice'],
         },
       ],
-    };
+    });
     return {
       ...recipe,
       lines: [
@@ -1507,14 +1468,12 @@ describe('extra yields (#257)', () => {
   });
 
   it('shows a sub-recipe’s extra yields when it is opened in place', async () => {
-    const sub: SubRecipeView = {
+    const sub: SubRecipeView = subRecipeView({
       id: 'r-cream',
       title: 'Vanilla buttercream',
       factor: 0.5,
       factor_text: '½×',
-      has_flags: false,
       yield_text: '3 cups',
-      tin_size: null,
       extra_yields: [
         {
           quantity: 15,
@@ -1525,10 +1484,7 @@ describe('extra yields (#257)', () => {
           flags: [],
         },
       ],
-      flags: [],
-      lines: [],
-      steps: [],
-    };
+    });
     stubView(() => ({
       ...biscuits(),
       lines: [

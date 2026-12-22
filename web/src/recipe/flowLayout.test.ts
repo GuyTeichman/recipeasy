@@ -6,28 +6,16 @@ import type {
   SubRecipeView,
 } from '../api/generated/recipeasy.schemas';
 import { type FlowChart, type FlowStepCell, layoutFlowChart } from './flowLayout';
+import { lineView, stepView, subRecipeView } from '../test/builders';
 
 function line(id: string, fields: Partial<LineView> = {}): LineView {
-  return {
+  return lineView({
     id,
-    group_label: null,
     text: null,
-    weight_text: null,
-    quantity_text: null,
     name: id,
-    display_name: null,
     ingredient_id: 'i-' + id,
-    sub_recipe_id: null,
-    item_size: null,
-    optional: false,
-    prep_note: null,
-    note: null,
-    region_tag: null,
-    translation: null,
-    flags: [],
-    sub_recipe: null,
     ...fields,
-  };
+  });
 }
 
 function step(
@@ -36,18 +24,13 @@ function step(
   steps: string[] = [],
   portions: Record<string, PortionView> = {},
 ): StepView {
-  return {
+  return stepView({
     id,
     text: `Step ${id}`,
-    duration_s: null,
-    temperature: null,
-    temperature_unit: null,
     input_line_ids: lines,
     input_step_ids: steps,
     portions,
-    photos: [],
-    flags: [],
-  };
+  });
 }
 
 /**
@@ -179,19 +162,14 @@ describe('layoutFlowChart', () => {
   });
 
   describe('a sub-recipe', () => {
-    const sponge: SubRecipeView = {
+    const sponge: SubRecipeView = subRecipeView({
       id: 'r-sponge',
       title: 'Sponge',
       factor: 2,
       factor_text: '2×',
-      has_flags: false,
-      yield_text: null,
-      tin_size: null,
-      extra_yields: [],
-      flags: [],
       lines: [line('s-flour'), line('s-eggs')],
       steps: [step('whisk', ['s-eggs', 's-flour']), step('bake-sponge', [], ['whisk'])],
-    };
+    });
     const lines = [
       line('cake', { sub_recipe_id: 'r-sponge', ingredient_id: null, sub_recipe: sponge }),
       line('cream'),
@@ -228,19 +206,13 @@ describe('layoutFlowChart', () => {
   });
 
   it('opens a sub-recipe whose steps record no inputs into its lines and its written method', () => {
-    const biscuits: SubRecipeView = {
+    const biscuits: SubRecipeView = subRecipeView({
       id: 'r-biscuits',
       title: 'Oat biscuits',
-      factor: 1,
       factor_text: '1×',
-      has_flags: false,
-      yield_text: null,
-      tin_size: null,
-      extra_yields: [],
-      flags: [],
       lines: [line('b-oats'), line('b-butter')],
       steps: [step('b-mix'), step('b-bake')],
-    };
+    });
     const lines = [
       line('biscuits', { sub_recipe_id: 'r-biscuits', ingredient_id: null, sub_recipe: biscuits }),
       line('curd'),
@@ -324,19 +296,13 @@ describe('layoutFlowChart', () => {
   });
 
   it('names the sub-recipe of a step a row takes the rest of', () => {
-    const sauce: SubRecipeView = {
+    const sauce: SubRecipeView = subRecipeView({
       id: 'r-sauce',
       title: 'Caramel',
-      factor: 1,
       factor_text: '1×',
-      has_flags: false,
-      yield_text: null,
-      tin_size: null,
-      extra_yields: [],
-      flags: [],
       lines: [line('k-sugar')],
       steps: [step('k1', ['k-sugar']), step('k2', [], ['k1']), step('k3', [], ['k1'])],
-    };
+    });
     const lines = [
       line('sauce', { sub_recipe_id: 'r-sauce', ingredient_id: null, sub_recipe: sauce }),
     ];
@@ -346,19 +312,12 @@ describe('layoutFlowChart', () => {
   });
 
   it('gives an opened sub-recipe with steps but no lines a row for its method', () => {
-    const empty: SubRecipeView = {
+    const empty: SubRecipeView = subRecipeView({
       id: 'r-x',
       title: 'Syrup',
-      factor: 1,
       factor_text: '1×',
-      has_flags: false,
-      yield_text: null,
-      tin_size: null,
-      extra_yields: [],
-      flags: [],
-      lines: [],
       steps: [step('x1')],
-    };
+    });
     const lines = [line('syrup', { sub_recipe_id: 'r-x', ingredient_id: null, sub_recipe: empty })];
     const chart = layoutFlowChart(lines, [step('soak', ['syrup'])], new Set(['syrup']));
     expect(grid(chart)).toEqual([
