@@ -1,0 +1,419 @@
+"""An import's suggested step photos (#310): who says which step, what accepting changes, and what never gets lost.
+
+The happy paths are flows (`integration/test_flow_import_step_photos.py`); these are the edges. The model is
+`FakeExtractor`; every image and PDF is drawn here, and every recipe is invented.
+"""
+
+import io
+import threading
+from decimal import Decimal
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+from images import encode
+from model_fakes import CARD, FakeExtractor, ok, recipes
+from PIL import Image
+
+from recipeasy import db, photos
+from recipeasy.main import create_app
+from recipeasy.repositories import imports as imports_repo
+from recipeasy.repositories import recipe_photos as photos_repo
+from recipeasy.services import import_capture, model_extraction, photo_suggestion
+from recipeasy.services.model_budget import Budget
+
+BOX = {'page': 1, 'width': 200, 'height': 150, 'left': 100, 'top': 0, 'right': 200, 'bottom': 75}
+TWO = CARD | {'step_photos': [BOX | {'step': 0, 'best_guess': False}, BOX | {'step': 1, 'best_guess': True}]}
+
+TYPED = (
+    'Invented honey cake\n\nIngredients\n200 g flour\n3 eggs\n100 g honey\n\n'
+    'Method\nWhisk the eggs.\nBake for 40 minutes.\n'
+)
+
+
+@pytest.fixture
+def data_dir(tmp_path):
+    return tmp_path / 'data'
+
+
+@pytest.fixture
+def extractor():
+    return FakeExtractor(replies=[ok(recipes(TWO))])
+
+
+@pytest.fixture
+def app(data_dir, extractor):
+    app = create_app(data_dir=data_dir)
+    app.state.extractor = extractor
+    return app
+
+
+@pytest.fixture
+def client(app):
+    with TestClient(app) as test_client:
+        yield test_client
+
+
+@pytest.fixture
+def conn(client, data_dir):
+    connection = db.connect(data_dir / db.DATABASE_FILENAME)
+    yield connection
+    connection.close()
+
+
+def answer(response, status=200):
+    assert response.status_code == status, response.text
+    return response.json() if response.content else None
+
+
+def drawn(colour=(220, 30, 30), size=(400, 300)) -> bytes:
+    return encode(Image.new('RGB', size, colour), 'PNG')
+
+
+def upload(client, data=None, name='card.png', kind='image/png') -> str:
+    return answer(client.post('/api/imports/file', files={'file': (name, data or drawn(), kind)}), 201)['id']
+
+
+def read(client, job_id, **params):
+    return answer(client.post(f'/api/imports/{job_id}/extract', params=params))
+
+
+def files(data_dir) -> int:
+    folder = data_dir / 'photos'
+    return len(list(folder.iterdir())) if folder.exists() else 0
+
+
+def placed(job) -> list[list[str]]:
+    return [step['photos'] for step in job['draft']['steps']]
+
+
+def save_body(*steps) -> dict:
+    return {'title': 'Invented honey cake', 'steps': [{'text': 'Whisk.', 'photos': list(ids)} for ids in steps]}
+
+
+# ---- accepting and dismissing ----
+
+
+def test_accepting_or_dismissing_never_writes_the_draft(client):
+    job = read(client, upload(client))
+    base, (first, second) = f'/api/imports/{job["id"]}', [photo['id'] for photo in job['step_photos']]
+
+    accepted = answer(client.post(f'{base}/step-photos/{first}/accept'))
+    assert [p['accepted'] for p in accepted['step_photos']] == [True, False]
+    assert client.delete(f'{base}/step-photos/{second}').status_code == 204
+
+    after = answer(client.get(base))
+    # The review remounts its form, dropping unsaved edits, when `updated_at` changes: it must not.
+    assert after['updated_at'] == accepted['updated_at'] == job['updated_at']
+    assert [p['id'] for p in after['step_photos']] == [first]
+    assert placed(after) == [[first], []]  # the draft as read no longer names the one dismissed
+
+
+def test_a_reading_in_flight_stands_when_a_photo_is_accepted_or_dismissed_meanwhile(client, extractor, data_dir):
+    job = read(client, upload(client))
+    base, (first, second) = f'/api/imports/{job["id"]}', [photo['id'] for photo in job['step_photos']]
+    extractor.replies = [ok(recipes(TWO))]
+    extractor.gate, extractor.started = threading.Event(), threading.Event()
+    answers = []
+    worker = threading.Thread(target=lambda: answers.append(client.post(f'{base}/extract', params={'replace': True})))
+    worker.start()
+    try:
+        assert extractor.started.wait(10)
+        answer(client.post(f'{base}/step-photos/{first}/accept'))
+        assert client.delete(f'{base}/step-photos/{second}').status_code == 204
+    finally:
+        extractor.gate.set()
+        worker.join(10)
+    again = answer(answers[0])
+    assert len(again['step_photos']) == 2 and files(data_dir) == 2
+
+
+def test_accepting_all_accepts_every_one_and_twice_is_the_same(client):
+    job = read(client, upload(client))
+    for _ in range(2):
+        out = answer(client.post(f'/api/imports/{job["id"]}/step-photos/accept'))
+        assert [p['accepted'] for p in out['step_photos']] == [True, True]
+
+
+def test_a_photo_of_another_import_or_none_is_not_found(client, extractor, data_dir):
+    extractor.replies *= 2
+    mine, other = read(client, upload(client)), read(client, upload(client, drawn((30, 30, 220))))
+    foreign = other['step_photos'][0]['id']
+    base = f'/api/imports/{mine["id"]}/step-photos'
+    assert client.get(f'{base}/{foreign}').status_code == 404
+    assert client.post(f'{base}/{foreign}/accept').status_code == 404
+    assert client.delete(f'{base}/{foreign}').status_code == 204  # nothing of this import's to drop
+    assert answer(client.get(f'/api/imports/{other["id"]}'))['step_photos'] == other['step_photos']
+    assert files(data_dir) == 4
+    assert client.post('/api/imports/none/step-photos/accept').status_code == 404
+
+
+def test_a_dismissed_photo_is_deleted_accepted_or_not_and_again_is_fine(client, data_dir):
+    job = read(client, upload(client))
+    answer(client.post(f'/api/imports/{job["id"]}/step-photos/accept'))
+    url = f'/api/imports/{job["id"]}/step-photos/{job["step_photos"][0]["id"]}'
+    assert client.delete(url).status_code == 204
+    assert files(data_dir) == 1
+    assert client.delete(url).status_code == 204
+
+
+# ---- the draft says which step ----
+
+
+def test_a_draft_edit_keeps_only_this_imports_photos_and_loses_none_of_them(client, extractor, data_dir):
+    extractor.replies *= 2
+    job, other = read(client, upload(client)), read(client, upload(client, drawn((30, 30, 220))))
+    first, second = [photo['id'] for photo in job['step_photos']]
+    draft = job['draft']
+    # The second step is removed; the first names another import's photo and one that never was.
+    unknown = '00000000-0000-4000-8000-000000000000'
+    draft['steps'] = [draft['steps'][0] | {'photos': [other['step_photos'][0]['id'], first, unknown]}]
+
+    out = answer(client.put(f'/api/imports/{job["id"]}/draft', json=draft))
+
+    assert placed(out) == [[first]]
+    assert [p['id'] for p in out['step_photos']] == [first, second]  # on no step now, still there to move
+    assert files(data_dir) == 4
+    draft['steps'][0]['photos'] = [first, second]
+    assert placed(answer(client.put(f'/api/imports/{job["id"]}/draft', json=draft))) == [[first, second]]
+
+
+def test_a_photo_on_two_steps_or_a_seventh_on_one_is_refused(client):
+    job = read(client, upload(client))
+    draft, first = job['draft'], job['step_photos'][0]['id']
+    for photos_of in ([[first], [first]], [[first] * 7, []]):
+        draft['steps'] = [step | {'photos': ids} for step, ids in zip(draft['steps'], photos_of, strict=True)]
+        assert client.put(f'/api/imports/{job["id"]}/draft', json=draft).status_code == 422
+
+
+# ---- saving and discarding ----
+
+
+def test_saving_is_refused_while_an_accepted_photo_is_on_no_step(client, data_dir):
+    job = read(client, upload(client))
+    base, (first, second) = f'/api/imports/{job["id"]}', [photo['id'] for photo in job['step_photos']]
+    answer(client.post(f'{base}/step-photos/accept'))
+
+    refused = answer(client.post(f'{base}/save', json=save_body([first])), 422)
+
+    assert 'a photo you chose to use is on no step' in str(refused)
+    assert answer(client.get(base))['status'] == 'review'
+    assert answer(client.get('/api/recipes')) == []
+    assert files(data_dir) == 2
+    recipe = answer(client.post(f'{base}/save', json=save_body([second, first])), 201)
+    assert len(recipe['steps'][0]['photos']) == 2
+
+
+@pytest.mark.parametrize('wrong', ['gone', 'twice'])
+def test_saving_a_photo_that_is_gone_or_on_two_steps_is_refused(client, wrong):
+    job = read(client, upload(client))
+    base, first = f'/api/imports/{job["id"]}', job['step_photos'][0]['id']
+    if wrong == 'gone':
+        client.delete(f'{base}/step-photos/{first}')
+    refused = answer(client.post(f'{base}/save', json=save_body([first], [first])), 422)
+    assert 'steps' in str(refused) and 'photos' in str(refused)
+    assert answer(client.get(base))['status'] == 'review'
+
+
+def test_photos_never_accepted_are_deleted_on_saving_whether_named_or_not(client, data_dir):
+    job = read(client, upload(client))
+    body = save_body([job['step_photos'][0]['id']], [])
+    recipe = answer(client.post(f'/api/imports/{job["id"]}/save', json=body), 201)
+    assert [step['photos'] for step in recipe['steps']] == [[], []]
+    assert files(data_dir) == 0
+    assert client.post(f'/api/imports/{job["id"]}/step-photos/accept').status_code == 409
+
+
+def test_a_save_that_fails_keeps_the_photos_with_the_import(client, data_dir):
+    job = read(client, upload(client))
+    answer(client.post(f'/api/imports/{job["id"]}/step-photos/accept'))
+    body = save_body([p['id'] for p in job['step_photos']]) | {'yield_quantity': 3}  # a quantity with no unit
+    assert client.post(f'/api/imports/{job["id"]}/save', json=body).status_code == 422
+    assert files(data_dir) == 2
+    assert len(answer(client.get(f'/api/imports/{job["id"]}'))['step_photos']) == 2
+
+
+def test_a_plain_new_recipe_takes_no_import_photos(client):
+    assert client.post('/api/recipes', json=save_body([])).status_code == 422
+
+
+def test_a_base_draft_with_an_accepted_photo_on_no_step_is_refused(client, extractor, data_dir):
+    plain = TWO | {'ingredient_groups': [], 'servings_text': None, 'unsure': []}
+    variant = plain | {'kind': 'variant', 'variant_of': 0, 'title': 'Invented lemon cake', 'step_photos': []}
+    extractor.replies = [ok(recipes(plain, variant))]
+    base = read(client, upload(client))
+    [variant_id] = [item['id'] for item in answer(client.get('/api/imports')) if item['id'] != base['id']]
+    answer(client.post(f'/api/imports/{base["id"]}/step-photos/accept'))
+    draft = base['draft'] | {'steps': base['draft']['steps'][:1]}
+    base = answer(client.put(f'/api/imports/{base["id"]}/draft', json=draft))
+
+    body = {'base_import_id': base['id'], 'operations': [], 'base_updated_at': base['updated_at']}
+    refused = answer(client.post(f'/api/imports/{variant_id}/save-with-base', json=body), 422)
+
+    assert 'base_import' in str(refused) and 'on no step' in str(refused)
+    assert files(data_dir) == 2
+
+
+def test_discarding_deletes_them_and_reading_again_deletes_a_siblings(client, extractor, data_dir):
+    extractor.replies = [ok(recipes(TWO, TWO | {'title': 'Invented scones'})), ok(recipes(CARD))]
+    job = read(client, upload(client))
+    assert files(data_dir) == 4
+    read(client, job['id'], replace=True)
+    assert files(data_dir) == 0 and len(answer(client.get('/api/imports'))) == 1
+
+    extractor.replies = [ok(recipes(TWO))]
+    other = read(client, upload(client, drawn((30, 30, 220))))
+    assert files(data_dir) == 2
+    assert client.delete(f'/api/imports/{other["id"]}').status_code == 204
+    assert files(data_dir) == 0
+
+
+def test_the_sweep_and_a_backup_know_them(client, conn, data_dir):
+    job = read(client, upload(client))
+    kept = {photo.path for photo in imports_repo.get_job(conn, job['id']).step_photos}
+    assert len(kept) == 2 and photos_repo.photo_paths(conn) == kept
+    assert photos.sweep(data_dir, photos_repo.photo_paths(conn), grace_s=0) == []
+
+
+# ---- offering photos found any other way (the plain function) ----
+
+
+def offered(conn, data_dir, job_id, found):
+    photo_suggestion.offer_step_photos(conn, data_dir, job_id, found)
+    return imports_repo.get_job(conn, job_id)
+
+
+def test_photos_are_offered_for_a_typed_imports_steps_within_the_limits(client, conn, data_dir):
+    job_id = import_capture.capture_text(conn, data_dir, TYPED)
+    steps = len(imports_repo.get_job(conn, job_id).draft['steps'])
+    assert steps == 2
+    photo = photos.prepare(drawn())
+
+    job = offered(conn, data_dir, job_id, [(1, photo, True), (2, photo, False), (0, photo, False), (-1, photo, False)])
+
+    by_id = {found.id: found for found in job.step_photos}
+    assert [[by_id[i].best_guess for i in step['photos']] for step in job.draft['steps']] == [[False], [True]]
+    assert files(data_dir) == 2  # those for steps it does not have are not kept
+    job = offered(conn, data_dir, job_id, [(0, photo, False)] * 8)
+    assert [len(step['photos']) for step in job.draft['steps']] == [6, 0]
+    assert files(data_dir) == 6
+
+
+def test_forty_photos_an_import_at_most(client, conn, data_dir):
+    job_id = import_capture.capture_text(conn, data_dir, TYPED)
+    imports_repo.update_draft(conn, job_id, {'steps': [{'text': f'Step {n}.'} for n in range(9)]})
+    photo = photos.prepare(drawn())
+    job = offered(conn, data_dir, job_id, [(n // 5, photo, False) for n in range(45)])
+    assert len(job.step_photos) == files(data_dir) == 40
+
+
+def test_an_import_with_no_draft_takes_none_and_a_failure_leaves_no_file(client, conn, data_dir, monkeypatch):
+    job_id = import_capture.capture_text(conn, data_dir, 'Nothing to cook here.')
+    photo = photos.prepare(drawn())
+    assert offered(conn, data_dir, job_id, [(0, photo, False)]).step_photos == ()
+    assert files(data_dir) == 0
+
+    def locked(*args):
+        raise RuntimeError('invented')
+
+    monkeypatch.setattr(imports_repo, 'set_step_photos', locked)
+    with pytest.raises(RuntimeError):
+        photo_suggestion.offer_step_photos(conn, data_dir, job_id, [(0, photo, False)])
+    assert files(data_dir) == 0
+
+
+def test_a_text_read_again_keeps_its_photos_on_no_step_until_placed(client, extractor, conn, data_dir):
+    job_id = import_capture.capture_text(conn, data_dir, TYPED)
+    offered(conn, data_dir, job_id, [(0, photos.prepare(drawn()), False)])
+    extractor.replies = [ok(recipes(TWO))]  # boxes in a text mean nothing
+
+    job = read(client, job_id, replace=True)
+
+    assert job['draft']['title'] == CARD['title']
+    assert placed(job) == [[], []] and len(job['step_photos']) == 1 and files(data_dir) == 1
+
+
+# ---- cutting: pages, one budget, failures ----
+
+PAGE_COLOURS = [(220, 30, 30), (30, 180, 30), (30, 30, 220), (230, 220, 30), (200, 40, 200)]
+
+
+def scanned(colours) -> bytes:
+    """A PDF whose every 200 x 150 pt page is one image, white with its left half in the page's own colour."""
+    pages = []
+    for colour in colours:
+        page = Image.new('RGB', (200, 150), 'white')
+        page.paste(colour, (0, 0, 100, 150))
+        pages.append(page)
+    out = io.BytesIO()
+    pages[0].save(out, 'PDF', save_all=True, append_images=pages[1:], resolution=72)
+    return out.getvalue()
+
+
+def near(colour, expected) -> bool:
+    return all(abs(a - b) < 12 for a, b in zip(colour, expected, strict=True))  # the PDF holds JPEGs
+
+
+def middle(client, url) -> tuple[tuple[int, int], tuple[int, int, int]]:
+    with Image.open(io.BytesIO(client.get(url).content)) as image:
+        return image.size, image.convert('RGB').getpixel((image.width // 2, image.height // 2))
+
+
+LEFT = {'width': 400, 'height': 300, 'left': 0, 'top': 0, 'right': 200, 'bottom': 300}
+
+
+def test_a_photo_on_another_page_of_a_pdf_read_in_parts_is_cut_from_the_right_page(app, client, extractor):
+    # 5 pages at 100 tokens, 300 a request: parts [1-3] and [3-5]. The second part's page 2 is the PDF's page 4; its
+    # page 4 is past the part, so names nothing.
+    app.state.budget = Budget(Decimal(20), Decimal(3), 300)
+    extractor.tokens_per_page = 100
+    in_first = CARD | {'step_photos': [LEFT | {'page': 2, 'step': 1, 'best_guess': False}]}
+    in_second = CARD | {
+        'title': 'Invented scones',
+        'step_photos': [LEFT | {'page': page, 'step': 0, 'best_guess': False} for page in (2, 4, 3)],
+    }
+    extractor.replies = [ok(recipes(in_first)), ok(recipes(in_second))]
+    first = read(client, upload(client, scanned(PAGE_COLOURS), 'book.pdf', 'application/pdf'))
+    [other] = [item['id'] for item in answer(client.get('/api/imports')) if item['id'] != first['id']]
+    second = answer(client.get(f'/api/imports/{other}'))
+
+    size, colour = middle(client, first['step_photos'][0]['url'])
+    assert size == (100, 150) and near(colour, PAGE_COLOURS[1])
+    assert [len(ids) for ids in placed(first)] == [0, 1]
+    found = [middle(client, photo['url'])[1] for photo in second['step_photos']]
+    assert len(found) == 2 and near(found[0], PAGE_COLOURS[3]) and near(found[1], PAGE_COLOURS[4])
+
+
+def test_the_dish_is_cut_first_and_one_budget_covers_the_steps(client, extractor, data_dir, monkeypatch, caplog):
+    # A clock that stands at 0 for the start and the dish's turn, then is past the budget.
+    ticks = iter([0.0, 0.0])
+    monkeypatch.setattr(model_extraction, 'time', SimpleNamespace(monotonic=lambda: next(ticks, 1000.0)))
+    extractor.replies = [ok(recipes(TWO | {'photo': BOX}))]
+    with caplog.at_level('INFO', logger='recipeasy.services.model_extraction'):
+        job = read(client, upload(client))
+    assert job['suggested_photo_url'] is not None and job['step_photos'] == []
+    assert job['draft']['title'] == CARD['title'] and files(data_dir) == 1
+    assert caplog.text.count('no more photos cut') == 1
+
+
+def test_a_photo_that_cannot_be_cut_costs_only_itself_and_is_logged(client, extractor, caplog):
+    turned = BOX | {'width': 150, 'height': 200, 'left': 0, 'right': 150, 'step': 0, 'best_guess': False}
+    refused = BOX | {'right': 260, 'step': 0, 'best_guess': False}
+    extractor.replies = [ok(recipes(CARD | {'step_photos': [turned, refused, *TWO['step_photos']]}))]
+    with caplog.at_level('INFO', logger='recipeasy.services.model_extraction'):
+        job = read(client, upload(client))
+    assert [len(ids) for ids in placed(job)] == [1, 1]
+    assert 'recipe 1: no photo of step 1 cut: the 150 x 200 frame is not the shape' in caplog.text
+    assert 'recipe 1: the step photo box is refused: its edges are not whole pixels' in caplog.text
+
+
+def test_a_reading_that_cannot_be_stored_leaves_no_file(client, extractor, data_dir, monkeypatch):
+    def refuse(*args, **kwargs):
+        raise RuntimeError('invented')
+
+    job_id = upload(client)
+    monkeypatch.setattr(imports_repo, 'set_step_photos', refuse)
+    with pytest.raises(RuntimeError):
+        client.post(f'/api/imports/{job_id}/extract')
+    assert files(data_dir) == 0
+    assert answer(client.get(f'/api/imports/{job_id}'))['draft'] is None

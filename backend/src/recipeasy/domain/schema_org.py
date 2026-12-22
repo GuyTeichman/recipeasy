@@ -774,7 +774,8 @@ class _Draft:
                 confidence['duration_s'] = _LOW
         step['confidence'] = confidence
         step['suggested_inputs'] = []  # filled in once the lines are matched (#46)
-        step |= {'checked': [], 'input_lines': [], 'input_steps': [], 'portions': []}  # the cook's, in review (#220)
+        step |= {'checked': [], 'input_lines': [], 'input_steps': [], 'portions': []}  # the cook's (#220)
+        step['photos'] = []  # named once they are stored (#310)
         steps.append(step)
 
     def _author_and_notes(self) -> None:

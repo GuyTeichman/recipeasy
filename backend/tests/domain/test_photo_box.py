@@ -138,7 +138,7 @@ def test_a_speck_in_a_tall_screenshot_is_still_refused():
         (GOOD | {'width': 0}, 'its frame is not whole pixels from 1 to 10000'),
         (GOOD | {'page': 0}, 'its page is not a whole number from 1 to 2000'),
         (GOOD | {'right': 801}, 'its edges are not whole pixels inside its 800 x 600 frame'),
-        (GOOD | {'right': 220}, 'it is 20 x 300 pixels in a frame of 800 x 600: too small to be the dish'),
+        (GOOD | {'right': 220}, 'it is 20 x 300 pixels in a frame of 800 x 600: too small to be a photo'),
     ],
 )
 def test_why_a_box_is_refused_is_said_in_numbers_only(value, reason):

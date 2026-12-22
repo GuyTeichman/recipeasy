@@ -316,6 +316,9 @@ def propose_import_variant(conn: Connection, job_id: str, body: VariantProposalI
 def save_import_as_variant(conn: Connection, data_dir: DataDir, job_id: str, body: SaveAsVariantIn) -> VariantOut:
     """Save the import as a variant of a saved recipe, and mark it saved; its review photo becomes the variant's.
 
+    Its step photos are not kept, accepted ones too: a variant's own steps can't hold photos (#310). They are deleted,
+    so say so before saving while the import's `step_photos` has any accepted.
+
     Every variant rule applies, as for `POST /api/recipes/{id}/variants`: 422 at an operation whose target the base
     does not have, 409 if the name is taken or the import is saved already; nothing is written then. The import
     records the base as the recipe it was saved as.
@@ -332,8 +335,8 @@ def save_import_as_variant(conn: Connection, data_dir: DataDir, job_id: str, bod
         operations=operations,
         updated_at=body.updated_at,
     )
-    if saved.unused_photo is not None:  # a photo offered and never taken: only now that the save committed
-        photos.remove(data_dir, saved.unused_photo)
+    for photo in saved.unused_photos:  # offered and never taken, or a step's: only now that the save committed
+        photos.remove(data_dir, photo)
     return VariantOut.from_domain(saved.variant)
 
 
@@ -345,7 +348,8 @@ def save_import_with_base(conn: Connection, data_dir: DataDir, job_id: str, body
 
     The base is saved from its draft as stored, every recipe rule applying (422 under `base_import`); the variant
     from `operations`, or the proposal made now. 409 if either import is saved already, or the base draft changed
-    since `base_updated_at`.
+    since `base_updated_at`. The base's accepted step photos are saved on its steps (422 while one is on no step); this
+    import's are deleted, as `save-as-variant` says.
     """
     sent = body.operations
 
@@ -381,7 +385,8 @@ def save_import_with_variations(
 
     As `save-with-base` for each variation in turn, this import the base: 422 under `variations`, at the variation's
     place, for one that cannot be saved; 409 if any import is saved already, a name is taken twice, or the base draft
-    changed since `base_updated_at`. Each review photo becomes its variant's own.
+    changed since `base_updated_at`. Each review photo becomes its variant's own. Step photos are
+    kept for the base and deleted for each variation, as `save-with-base` says.
     """
 
     def operations(sent: list[OperationIn] | None) -> Callable[[Recipe], tuple[Operation, ...]] | None:

@@ -5056,7 +5056,7 @@
           "imports"
         ],
         "summary": "Update Import Draft",
-        "description": "Replace an import's draft with the reviewed one, which also drops any raw extractor output.\n\n409 once the import is saved, or if its stored draft was written by a newer Recipeasy.",
+        "description": "Replace an import's draft with the reviewed one, which also drops any raw extractor output.\n\n409 once the import is saved, or if its stored draft was written by a newer Recipeasy. Moving a step photo (#310)\nis an edit here, of the steps' `photos`; an id the import has no photo of (dismissed meanwhile) is dropped.",
         "operationId": "update_import_draft",
         "parameters": [
           {
@@ -5129,7 +5129,7 @@
           "imports"
         ],
         "summary": "Save Import",
-        "description": "Save the reviewed import as a new recipe, the body exactly as `POST /api/recipes` takes it.\n\nIn one transaction the recipe is created and the import marked saved, its draft cleared; it and its original\nare kept for as long as the recipe is. 409 if it was saved already; 422 for any recipe rule, the import then\nleft in review.",
+        "description": "Save the reviewed import as a new recipe, the body as `POST /api/recipes` takes it, with each step's photos.\n\nIn one transaction the recipe is created and the import marked saved, its draft cleared; it and its original\nare kept for as long as the recipe is. 409 if it was saved already; 422 for any recipe rule, the import then\nleft in review.\n\nA step's accepted photos (#310), named in its `photos`, become its own; any other suggested photo is deleted. 422 at\n`step_photos` while an accepted one is on no step sent, and at a step's `photos` for one the import does not have.",
         "operationId": "save_import",
         "parameters": [
           {
@@ -5147,7 +5147,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/RecipeIn"
+                "$ref": "#/components/schemas/ImportSaveIn"
               }
             }
           }
@@ -5626,6 +5626,297 @@
         }
       }
     },
+    "/api/imports/{job_id}/step-photos/{photo_id}": {
+      "get": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Get Import Step Photo",
+        "description": "Download a photo suggested for a step of an import in review. Cached for good only at its URL.",
+        "operationId": "get_import_step_photo",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          },
+          {
+            "name": "photo_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Photo Id"
+            }
+          },
+          {
+            "name": "v",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The version the photo URL carries; only the current one may be cached for good",
+              "title": "V"
+            },
+            "description": "The version the photo URL carries; only the current one may be cached for good"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The photo",
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Dismiss Import Step Photo",
+        "description": "Turn down a photo suggested for a step, or take back one accepted: its file is deleted. 204 if it was gone\nalready; 409 once saved.",
+        "operationId": "dismiss_import_step_photo",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          },
+          {
+            "name": "photo_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Photo Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Name taken, entity in use, a cycle, or a stored row this version cannot read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/imports/{job_id}/step-photos/accept": {
+      "post": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Accept All Import Step Photos",
+        "description": "Use every photo suggested for the import's steps, those on no step too (to be placed before saving).\n\nAs accepting one, it leaves the draft and `updated_at` alone: edits not yet saved stand. 409 once saved.",
+        "operationId": "accept_all_import_step_photos",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportJobOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Name taken, entity in use, a cycle, or a stored row this version cannot read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/imports/{job_id}/step-photos/{photo_id}/accept": {
+      "post": {
+        "tags": [
+          "imports"
+        ],
+        "summary": "Accept Import Step Photo",
+        "description": "Use a photo suggested for a step: it is saved with the step it is on. 404 if there is none; 409 once saved.",
+        "operationId": "accept_import_step_photo",
+        "parameters": [
+          {
+            "name": "job_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Job Id"
+            }
+          },
+          {
+            "name": "photo_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Photo Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportJobOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No entity with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Name taken, entity in use, a cycle, or a stored row this version cannot read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorMessage"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/imports/{job_id}/variant-proposal": {
       "post": {
         "tags": [
@@ -5705,7 +5996,7 @@
           "imports"
         ],
         "summary": "Save Import As Variant",
-        "description": "Save the import as a variant of a saved recipe, and mark it saved; its review photo becomes the variant's.\n\nEvery variant rule applies, as for `POST /api/recipes/{id}/variants`: 422 at an operation whose target the base\ndoes not have, 409 if the name is taken or the import is saved already; nothing is written then. The import\nrecords the base as the recipe it was saved as.",
+        "description": "Save the import as a variant of a saved recipe, and mark it saved; its review photo becomes the variant's.\n\nIts step photos are not kept, accepted ones too: a variant's own steps can't hold photos (#310). They are deleted,\nso say so before saving while the import's `step_photos` has any accepted.\n\nEvery variant rule applies, as for `POST /api/recipes/{id}/variants`: 422 at an operation whose target the base\ndoes not have, 409 if the name is taken or the import is saved already; nothing is written then. The import\nrecords the base as the recipe it was saved as.",
         "operationId": "save_import_as_variant",
         "parameters": [
           {
@@ -5778,7 +6069,7 @@
           "imports"
         ],
         "summary": "Save Import With Base",
-        "description": "Save a base import as a recipe and this import as its variant, in one transaction: if either fails, neither is.\n\nThe base is saved from its draft as stored, every recipe rule applying (422 under `base_import`); the variant\nfrom `operations`, or the proposal made now. 409 if either import is saved already, or the base draft changed\nsince `base_updated_at`.",
+        "description": "Save a base import as a recipe and this import as its variant, in one transaction: if either fails, neither is.\n\nThe base is saved from its draft as stored, every recipe rule applying (422 under `base_import`); the variant\nfrom `operations`, or the proposal made now. 409 if either import is saved already, or the base draft changed\nsince `base_updated_at`. The base's accepted step photos are saved on its steps (422 while one is on no step); this\nimport's are deleted, as `save-as-variant` says.",
         "operationId": "save_import_with_base",
         "parameters": [
           {
@@ -5851,7 +6142,7 @@
           "imports"
         ],
         "summary": "Save Import With Variations",
-        "description": "Save this import as a recipe and each variation as its variant, in one transaction: all or none (#290).\n\nAs `save-with-base` for each variation in turn, this import the base: 422 under `variations`, at the variation's\nplace, for one that cannot be saved; 409 if any import is saved already, a name is taken twice, or the base draft\nchanged since `base_updated_at`. Each review photo becomes its variant's own.",
+        "description": "Save this import as a recipe and each variation as its variant, in one transaction: all or none (#290).\n\nAs `save-with-base` for each variation in turn, this import the base: 422 under `variations`, at the variation's\nplace, for one that cannot be saved; 409 if any import is saved already, a name is taken twice, or the base draft\nchanged since `base_updated_at`. Each review photo becomes its variant's own. Step photos are\nkept for the base and deleted for each variation, as `save-with-base` says.",
         "operationId": "save_import_with_variations",
         "parameters": [
           {
@@ -7906,6 +8197,15 @@
             "title": "Suggested Inputs",
             "description": "Lines or earlier steps it seems to use, for the cook to confirm; none is an input until confirmed"
           },
+          "photos": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 6,
+            "title": "Photos",
+            "description": "The import's step photos (#310) that are for this step, by id, in order; each on one step only. Whether one was accepted is in the import's `step_photos`. An id the import has no photo of is dropped"
+          },
           "checked": {
             "items": {
               "type": "string",
@@ -8796,6 +9096,14 @@
             ],
             "title": "Suggested Photo Note",
             "description": "Why the page's photo could not be offered, in a line; null if nothing to say"
+          },
+          "step_photos": {
+            "items": {
+              "$ref": "#/components/schemas/ImportStepPhotoOut"
+            },
+            "type": "array",
+            "title": "Step Photos",
+            "description": "Photos suggested for the recipe's steps (#310), each on the draft step whose `photos` names it; one on no step (its step was removed, or the draft read again) is to be moved to a step or dismissed. Never applied: the cook accepts or dismisses each. Saving as a variant keeps none, accepted ones too"
           }
         },
         "type": "object",
@@ -8825,6 +9133,367 @@
         ],
         "title": "ImportJobOut",
         "description": "An import job: where it came from, its original, and its draft (or the raw output that failed validation)."
+      },
+      "ImportSaveIn": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "yield_quantity": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Yield Quantity"
+          },
+          "yield_unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Yield Unit",
+            "description": "Free text: g, kg, cookies, slices…"
+          },
+          "yield_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Yield Label"
+          },
+          "extra_yields": {
+            "items": {
+              "$ref": "#/components/schemas/ExtraYieldIn"
+            },
+            "type": "array",
+            "maxItems": 5,
+            "title": "Extra Yields",
+            "description": "The same batch as the main yield, stated in other terms, in order: \"6 cups\", \"30 cupcakes\" (to frost), \"18 cupcakes\" (muffin tin). At most 5, and only beside a main yield. A line of another recipe may ask for an amount in any of them: one the main yield cannot be converted to is taken against the first extra yield that can"
+          },
+          "aliases": {
+            "items": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "type": "array",
+            "maxItems": 10,
+            "title": "Aliases",
+            "description": "Other names the recipe is known by, in order: \"Depression cake\", \"Wacky cake\". At most 10, each at most 200 characters. Searched like the title, and offered on import like it. Compared with case, spacing, punctuation and accents folded, no two recipes share one, and none is another recipe's title: a collision is a 422 on the alias (or, on a title that is another recipe's alias, on the title)"
+          },
+          "work_time_s": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 31622400.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Work Time S"
+          },
+          "total_time_s": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 31622400.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Time S",
+            "description": "At least `work_time_s`"
+          },
+          "complexity": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 10.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Complexity"
+          },
+          "tin_size": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tin Size",
+            "description": "Free text, e.g. \"23 cm round\""
+          },
+          "servings_low": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 10000.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Servings Low",
+            "description": "How many it serves; alone it is one number (\"Serves 8\"), with `servings_high` a range"
+          },
+          "servings_high": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 10000.0,
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Servings High",
+            "description": "The high end of a range (\"Serves 8-10\"); needs `servings_low`, and is at least it"
+          },
+          "measured_weight_g": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measured Weight G",
+            "description": "What the whole recipe weighs, in grams. A weight of this recipe asked for by another recipe's line is taken against it when the yield is not a weight (\"400 g\" of a sponge yielding \"2 layers\")"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "region": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "us",
+                  "eu"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region",
+            "description": "Where the recipe's text comes from, which says what its item sizes mean (a US large egg is 50 g, an EU one 60 g): 'us', or 'eu' (EU and UK). Null when unknown: counted items whose weight depends on it then have no grams"
+          },
+          "region_inferred": {
+            "type": "boolean",
+            "title": "Region Inferred",
+            "description": "True when the app inferred `region` from the recipe; false when the cook set it. Sent true with a null `region`, it asks the app to infer it on save from the lines' units and the steps' oven temperatures (cups, °F: US; grams, millilitres, °C: EU/UK); it stays null, still marked inferred, when they disagree or say nothing. A region sent with it is stored as sent",
+            "default": false
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/LineIn"
+            },
+            "type": "array",
+            "title": "Lines"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/ImportSaveStep"
+            },
+            "type": "array",
+            "title": "Steps"
+          },
+          "tags": {
+            "items": {
+              "$ref": "#/components/schemas/TagIn"
+            },
+            "type": "array",
+            "title": "Tags"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "title"
+        ],
+        "title": "ImportSaveIn",
+        "description": "A reviewed import to save: a new recipe, its steps naming the import's photos on them."
+      },
+      "ImportSaveStep": {
+        "properties": {
+          "text": {
+            "type": "string",
+            "title": "Text"
+          },
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "maximum": 31622400.0,
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
+          },
+          "temperature": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature"
+          },
+          "temperature_unit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "C",
+                  "F"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Temperature Unit"
+          },
+          "input_lines": {
+            "items": {
+              "type": "integer",
+              "minimum": 0.0
+            },
+            "type": "array",
+            "title": "Input Lines",
+            "description": "Indexes into `lines` of this body"
+          },
+          "input_steps": {
+            "items": {
+              "type": "integer",
+              "minimum": 0.0
+            },
+            "type": "array",
+            "title": "Input Steps",
+            "description": "Indexes of earlier steps in `steps`"
+          },
+          "portions": {
+            "items": {
+              "$ref": "#/components/schemas/PortionIn"
+            },
+            "type": "array",
+            "title": "Portions",
+            "description": "How much of an input it uses, for inputs that take less than the whole"
+          },
+          "photos": {
+            "items": {
+              "type": "string",
+              "description": "A lowercase uuid"
+            },
+            "type": "array",
+            "maxItems": 6,
+            "title": "Photos",
+            "description": "The import's step photos on this step (#310), by id, in order, as the draft's step has them. The accepted ones become its photos; the rest are deleted"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "ImportSaveStep",
+        "description": "A step of a reviewed import, with the import's photos on it."
+      },
+      "ImportStepPhotoOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id",
+            "description": "As the draft's `steps.N.photos` name it"
+          },
+          "url": {
+            "type": "string",
+            "title": "Url",
+            "description": "Where to GET it, versioned like a recipe photo"
+          },
+          "best_guess": {
+            "type": "boolean",
+            "title": "Best Guess",
+            "description": "True: paired with its step by what it shows and its order alone, with no number or caption"
+          },
+          "accepted": {
+            "type": "boolean",
+            "title": "Accepted",
+            "description": "True: saved with the step it is on; else deleted when the import is saved"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "url",
+          "best_guess",
+          "accepted"
+        ],
+        "title": "ImportStepPhotoOut",
+        "description": "A photo suggested for a step of an import in review (#310)."
       },
       "ImportSummaryOut": {
         "properties": {
@@ -11748,244 +12417,6 @@
         ],
         "title": "RecipeCreate",
         "description": "A new recipe (POST), optionally under an id the client minted."
-      },
-      "RecipeIn": {
-        "properties": {
-          "title": {
-            "type": "string",
-            "title": "Title"
-          },
-          "description": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Description"
-          },
-          "yield_quantity": {
-            "anyOf": [
-              {
-                "type": "number",
-                "exclusiveMinimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Yield Quantity"
-          },
-          "yield_unit": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Yield Unit",
-            "description": "Free text: g, kg, cookies, slices…"
-          },
-          "yield_label": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Yield Label"
-          },
-          "extra_yields": {
-            "items": {
-              "$ref": "#/components/schemas/ExtraYieldIn"
-            },
-            "type": "array",
-            "maxItems": 5,
-            "title": "Extra Yields",
-            "description": "The same batch as the main yield, stated in other terms, in order: \"6 cups\", \"30 cupcakes\" (to frost), \"18 cupcakes\" (muffin tin). At most 5, and only beside a main yield. A line of another recipe may ask for an amount in any of them: one the main yield cannot be converted to is taken against the first extra yield that can"
-          },
-          "aliases": {
-            "items": {
-              "type": "string",
-              "maxLength": 200
-            },
-            "type": "array",
-            "maxItems": 10,
-            "title": "Aliases",
-            "description": "Other names the recipe is known by, in order: \"Depression cake\", \"Wacky cake\". At most 10, each at most 200 characters. Searched like the title, and offered on import like it. Compared with case, spacing, punctuation and accents folded, no two recipes share one, and none is another recipe's title: a collision is a 422 on the alias (or, on a title that is another recipe's alias, on the title)"
-          },
-          "work_time_s": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "maximum": 31622400.0,
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Work Time S"
-          },
-          "total_time_s": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "maximum": 31622400.0,
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Total Time S",
-            "description": "At least `work_time_s`"
-          },
-          "complexity": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "maximum": 10.0,
-                "minimum": 1.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Complexity"
-          },
-          "tin_size": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Tin Size",
-            "description": "Free text, e.g. \"23 cm round\""
-          },
-          "servings_low": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "maximum": 10000.0,
-                "minimum": 1.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Servings Low",
-            "description": "How many it serves; alone it is one number (\"Serves 8\"), with `servings_high` a range"
-          },
-          "servings_high": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "maximum": 10000.0,
-                "minimum": 1.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Servings High",
-            "description": "The high end of a range (\"Serves 8-10\"); needs `servings_low`, and is at least it"
-          },
-          "measured_weight_g": {
-            "anyOf": [
-              {
-                "type": "number",
-                "exclusiveMinimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Measured Weight G",
-            "description": "What the whole recipe weighs, in grams. A weight of this recipe asked for by another recipe's line is taken against it when the yield is not a weight (\"400 g\" of a sponge yielding \"2 layers\")"
-          },
-          "source": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Source"
-          },
-          "notes": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Notes"
-          },
-          "region": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "us",
-                  "eu"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Region",
-            "description": "Where the recipe's text comes from, which says what its item sizes mean (a US large egg is 50 g, an EU one 60 g): 'us', or 'eu' (EU and UK). Null when unknown: counted items whose weight depends on it then have no grams"
-          },
-          "region_inferred": {
-            "type": "boolean",
-            "title": "Region Inferred",
-            "description": "True when the app inferred `region` from the recipe; false when the cook set it. Sent true with a null `region`, it asks the app to infer it on save from the lines' units and the steps' oven temperatures (cups, °F: US; grams, millilitres, °C: EU/UK); it stays null, still marked inferred, when they disagree or say nothing. A region sent with it is stored as sent",
-            "default": false
-          },
-          "lines": {
-            "items": {
-              "$ref": "#/components/schemas/LineIn"
-            },
-            "type": "array",
-            "title": "Lines"
-          },
-          "steps": {
-            "items": {
-              "$ref": "#/components/schemas/StepIn"
-            },
-            "type": "array",
-            "title": "Steps"
-          },
-          "tags": {
-            "items": {
-              "$ref": "#/components/schemas/TagIn"
-            },
-            "type": "array",
-            "title": "Tags"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "title"
-        ],
-        "title": "RecipeIn",
-        "description": "A new recipe. A yield is a quantity with a unit, or a label, or neither."
       },
       "RecipeOut": {
         "properties": {

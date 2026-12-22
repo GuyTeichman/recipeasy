@@ -5,13 +5,14 @@
  * sections) and its line in the conflict view (conflict.ts) are written by hand: a test and a type
  * ask for them.
  */
-import type { RecipeIn } from '../api/generated/recipeasy.schemas';
+import type { RecipeCreate } from '../api/generated/recipeasy.schemas';
 
 /** A recipe field with a row below, by its API name, which is also its form (error) path. */
 export type RecipePath = Exclude<
-  keyof RecipeIn,
-  // Lists, and the region with its "inferred" flag: each has its own shape in the draft.
-  'lines' | 'steps' | 'tags' | 'extra_yields' | 'aliases' | 'region' | 'region_inferred'
+  keyof RecipeCreate,
+  // The id a device may give it. Lists, and the region with its "inferred" flag: each has its own
+  // shape in the draft.
+  'id' | 'lines' | 'steps' | 'tags' | 'extra_yields' | 'aliases' | 'region' | 'region_inferred'
 >;
 
 interface RecipeField<Value> {
@@ -53,7 +54,7 @@ export const RECIPE_FIELDS = {
   },
   source: { prop: 'source', kind: 'text', name: 'source', inVariant: false },
   notes: { prop: 'notes', kind: 'text', name: 'notes', inVariant: false },
-} as const satisfies { [Path in RecipePath]: RecipeField<RecipeIn[Path]> };
+} as const satisfies { [Path in RecipePath]: RecipeField<RecipeCreate[Path]> };
 
 export const RECIPE_PATHS = Object.keys(RECIPE_FIELDS) as RecipePath[];
 

@@ -10,7 +10,8 @@ are offered as sub-recipes and never linked (`offer_recipes`).
 Our own code does the structuring: the line parser (#42) reads quantity, unit and name from each line, the yield
 reader (#41) reads servings and yield, our rules infer the region, and the import then matches ingredients (#43)
 and suggests step inputs (#46). The model never sets an ingredient, a quantity number, a flag, a tag, the source
-or a picture: it may say where a dish photo is (#220), which our code cuts out and only offers to the cook.
+or a picture: it may say where the photos of the dish (#220) and of each step (#310) are, which our code cuts out and
+only offers to the cook.
 
 The model may also say which **earlier steps** a step uses ("fold in the egg mixture": step 1), with a fraction where
 the text states one (#230). Words alone cannot tell which step made "the egg mixture"; a model reading the whole
@@ -40,6 +41,7 @@ from recipeasy.domain.ingredient_matching import fold, name_forms
 from recipeasy.domain.ingredient_parser import ParseStatus
 from recipeasy.domain.photo_box import PhotoBox, photo_box_problem, read_photo_box
 from recipeasy.domain.ranges import QuantityTextError, leading_amount, quantity_from_text, range_low_end
+from recipeasy.domain.recipe import MAX_STEP_PHOTOS
 from recipeasy.domain.schema_org import (
     MAX_DURATION_S,
     draft_line,
@@ -77,8 +79,8 @@ __all__ = [
 # Bumped whenever the prompt or the schema changes, so a reply can be told apart from an older one.
 # 3: the steps a step uses (#230); 4: the dish photo's place (#220); 5: every yield stated, "or" and all (#259);
 # 6: the other names a recipe is given (#270); 7: translated into English, when the setting is on (#294);
-# 8: a version written out in full is a complete variant (#320)
-PROMPT_VERSION = 8
+# 8: a version written out in full is a complete variant (#320); 9: the step photos' places (#310)
+PROMPT_VERSION = 9
 
 _UNSURE_AND_EMPTY = (
     'Mark anything you cannot read clearly as unsure, by listing its path within that recipe (such as '
@@ -124,7 +126,14 @@ USER_INSTRUCTION = (
     'finished dish, give where it is in that recipe\'s "photo": "page", the page it is on (1 for the document\'s '
     'first page; null for a single image), "width" and "height", the size in pixels of that page or image as you see '
     'it, and "left", "top", "right" and "bottom", the photograph\'s edges in those pixels, measured from the top left '
-    'corner. Leave "photo" null if there is no such photograph. In "aliases", list only the other names the '
+    'corner. Leave "photo" null if there is no such photograph. In "step_photos", list each photograph that shows a '
+    'step being done, never the finished dish: "step", the index in "steps" of the step it shows, from 0; "page" (1 '
+    'for a single image), "width", "height", "left", "top", "right" and "bottom", as for "photo"; and "best_guess". '
+    'Where the photographs are numbered and the text cites the numbers, or their captions name the step, go by that, '
+    'with "best_guess" false: one step may cite several photographs, and they may be on another page than the step. '
+    'Otherwise go by what each photograph shows and the order they are in, with "best_guess" true. Leave out a '
+    "photograph if you are unsure which step it shows. List one step's photographs in order, at most 6. In "
+    '"aliases", list only the other names the '
     'document itself gives a recipe (such as "also known as Wacky cake" or "a.k.a. SMBC"), as written; leave it '
     'empty if it gives none, and never make one up.'
 )
@@ -161,9 +170,13 @@ _LINE_PARTS = ('quantity', 'unit', 'item_size', 'name', 'prep_note', 'optional')
 
 _TEXT_OR_NULL = {'type': ['string', 'null']}
 _MINUTES_OR_NULL = {'type': ['integer', 'null']}
+# A photo's box (`photo_box.FIELDS`) but its page.
+_FRAME_AND_EDGES = {name: {'type': 'integer'} for name in ('width', 'height', 'left', 'top', 'right', 'bottom')}
 
 # What the model is asked for: kept to plain JSON Schema (types, required, no extra fields) that both providers'
-# structured output accepts. Sizes are not in it; they are enforced by `parse_reply`.
+# structured output accepts. Sizes are not in it; they are enforced by `parse_reply`. Claude takes at most
+# 16 fields that may be of two types (null or a value) and 24 optional ones in all, and writes an optional field only in
+# its place in the order here: a new one goes last, after the required ones.
 RECIPE_SCHEMA: dict[str, Any] = {
     'type': 'object',
     'properties': {
@@ -214,20 +227,27 @@ RECIPE_SCHEMA: dict[str, Any] = {
             'anyOf': [
                 {
                     'type': 'object',
-                    'properties': {
-                        'page': {'type': ['integer', 'null']},
-                        'width': {'type': 'integer'},
-                        'height': {'type': 'integer'},
-                        'left': {'type': 'integer'},
-                        'top': {'type': 'integer'},
-                        'right': {'type': 'integer'},
-                        'bottom': {'type': 'integer'},
-                    },
-                    'required': ['page', 'width', 'height', 'left', 'top', 'right', 'bottom'],
+                    'properties': {'page': {'type': ['integer', 'null']}} | _FRAME_AND_EDGES,
+                    'required': ['page', *_FRAME_AND_EDGES],
                     'additionalProperties': False,
                 },
                 {'type': 'null'},
             ]
+        },
+        # Optional (#310), and flat, its page always a number, to keep the schema small. Checked by `_step_photos`.
+        'step_photos': {
+            'type': 'array',
+            'items': {
+                'type': 'object',
+                'properties': {
+                    'step': {'type': 'integer'},
+                    'best_guess': {'type': 'boolean'},
+                    'page': {'type': 'integer'},
+                }
+                | _FRAME_AND_EDGES,
+                'required': ['step', 'best_guess', 'page', *_FRAME_AND_EDGES],
+                'additionalProperties': False,
+            },
         },
     },
     'required': [
@@ -305,6 +325,15 @@ class StepUse:
 
 
 @dataclass(frozen=True)
+class StepPhotoBox:
+    """Where the model says a photo of a step is (#310), the step by index in the recipe."""
+
+    step: int
+    best_guess: bool  # paired by the photo's look and order, with no number or caption to go by
+    box: PhotoBox
+
+
+@dataclass(frozen=True)
 class Transcription:
     """One recipe of a validated reply, as the model transcribed it: still only text and whole minutes."""
 
@@ -331,6 +360,8 @@ class Transcription:
     # Other names the document gives the recipe (#270), as `draft.suggested_aliases` kept them: only ever suggested.
     aliases: tuple[str, ...] = ()
     complete: bool = False  # a variant written out in full (#320), not only its changes; never set on a recipe
+    step_photos: tuple[StepPhotoBox, ...] = ()
+    step_photo_problems: tuple[str, ...] = ()  # as `photo_problem`, for each entry refused
 
 
 @dataclass(frozen=True)
@@ -414,7 +445,10 @@ def _recipe(value: Any, where: str) -> Transcription:
         raise ModelReplyError(f'{where}: must be an object')
     # `step_uses` may be left out: it only ever offers, so a reply without it is read with none (#230).
     _fields(
-        {'step_uses': None} | value, RECIPE_SCHEMA['required'], f'{where}.', optional=('photo', 'aliases', 'complete')
+        {'step_uses': None} | value,
+        RECIPE_SCHEMA['required'],
+        f'{where}.',
+        optional=('photo', 'aliases', 'complete', 'step_photos'),
     )
     groups = _list(value, 'ingredient_groups', MAX_GROUPS, _group, where)
     if sum(len(group.lines) for group in groups) > draft_schema.MAX_LINES:
@@ -426,6 +460,7 @@ def _recipe(value: Any, where: str) -> Transcription:
     if variant_of is not None and (isinstance(variant_of, bool) or not isinstance(variant_of, int)):
         raise ModelReplyError(f'{where}.variant_of: must be a whole number')
     steps = tuple(_list(value, 'steps', draft_schema.MAX_STEPS, _text, where))
+    step_photos, step_photo_problems = _step_photos(value.get('step_photos'), len(steps))
     return Transcription(
         kind=kind,
         variant_of=variant_of,
@@ -450,7 +485,37 @@ def _recipe(value: Any, where: str) -> Transcription:
         # A variant shares its base's names; anything off the rules is dropped, never a failed reply.
         aliases=tuple(draft_schema.suggested_aliases(value.get('aliases'), title)) if kind == 'recipe' else (),
         complete=kind == 'variant' and value.get('complete') is True,
+        step_photos=step_photos,
+        step_photo_problems=step_photo_problems,
     )
+
+
+def _step_photos(value: Any, steps: int) -> tuple[tuple[StepPhotoBox, ...], tuple[str, ...]]:
+    """The step photos a reply places (#310), and why each entry refused is, in fixed words (never the reply's own).
+
+    Untrusted (rule 8), and only ever offered, so nothing here fails the reply: an entry naming no step of the recipe,
+    or whose box `photo_box` refuses, is dropped. At most MAX_IMPORT_STEP_PHOTOS entries are read, and a step keeps its
+    first MAX_STEP_PHOTOS.
+    """
+    kept: list[StepPhotoBox] = []
+    problems: list[str] = []
+    for entry in value[: draft_schema.MAX_IMPORT_STEP_PHOTOS] if isinstance(value, list) else ():
+        if not isinstance(entry, dict) or not isinstance(entry.get('best_guess'), bool):
+            problems.append('not an object with a step, a best_guess and a box')
+            continue
+        step = entry.get('step')
+        if not _index(step) or step >= steps:
+            problems.append('its step is not one of the recipe')
+            continue
+        given = {key: item for key, item in entry.items() if key not in ('step', 'best_guess')}
+        box = read_photo_box(given)
+        if box is None:
+            problems.append(photo_box_problem(given) or 'it gives no box')
+        elif sum(photo.step == step for photo in kept) >= MAX_STEP_PHOTOS:
+            problems.append(f'step {step + 1} has {MAX_STEP_PHOTOS} already')
+        else:
+            kept.append(StepPhotoBox(step, entry['best_guess'], box))
+    return tuple(kept), tuple(problems)
 
 
 def _step_uses(value: Any, steps: tuple[str, ...]) -> tuple[StepUse, ...]:
@@ -870,6 +935,7 @@ def _step(text: str, unsure: bool) -> dict[str, Any]:
         'input_lines': [],
         'input_steps': [],
         'portions': [],
+        'photos': [],  # named once they are stored (#310)
     }
 
 

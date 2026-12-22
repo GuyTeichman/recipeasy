@@ -112,6 +112,7 @@ def test_a_line_and_a_step_keep_their_values_and_gain_their_defaults():
             'input_lines': [],
             'input_steps': [],
             'portions': [],
+            'photos': [],
         }
     ]
     assert draft['tags'] == [{'name': 'Cake', 'kind': 'type'}]
@@ -702,7 +703,7 @@ def test_a_draft_is_stored_as_exactly_this_text():
         '"steps": [{"text": "Mix.", "duration_s": null, "temperature": null, "temperature_unit": null, '
         '"confidence": {}, "checked": [], '
         '"suggested_inputs": [{"lines": [0], "steps": [], "mention": "cup", "portion": null, "confidence": "high"}], '
-        '"input_lines": [0], "input_steps": [], "portions": []}], '
+        '"input_lines": [0], "input_steps": [], "portions": [], "photos": []}], '
         '"confidence": {}, "checked": [], "measured_weight_g": null, "source_language": null, '
         '"variant_complete": false}'
     )

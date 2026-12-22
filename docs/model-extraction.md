@@ -183,6 +183,19 @@ offered on the review page: "Use this photo?". It is never applied on its own. *
 import's photo, saved with the recipe; **No thanks** deletes it. Saving the recipe without taking it, discarding the
 import, or reading it again deletes it too. This is why the instruction's version went from 3 to 4.
 
+### Photos of the steps (#310)
+
+In the same request the model is also asked where the photographs of the steps are: for each, the step it shows, its
+place as for the dish photo, and whether the pairing is a best guess. When the photographs are numbered and the text
+cites the numbers (or captions name the step), it goes by those, also across pages; otherwise by what they show and
+their order, marked as a best guess. One it is unsure of is left out. A dozen photos add roughly a thousand tokens to
+the reply, well inside its limit.
+
+Each is checked, cut and stored exactly as the dish photo is, at most 6 a step and 40 an import, all within the same two
+minutes. They are only offered: the ones you accept are saved with their steps, the rest are deleted. An import saved
+as a variant keeps none, since a variant's own steps can't hold photos. Reading a photo or PDF again replaces them, the
+accepted ones too, along with the draft. This is why the instruction's version went from 8 to 9.
+
 **Settings** has a *Reading imports with a model* line: which model reads imports and, for Claude, this month's
 spend against the cap. Both come from `GET /api/model-usage` and `GET /api/imports/{id}/extract/estimate`.
 
