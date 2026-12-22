@@ -16113,7 +16113,7 @@
           "label": {
             "type": "string",
             "title": "Label",
-            "description": "For a picker: \"cup (US)\", \"cup (UK)\", \"cup (IL)\", \"g\""
+            "description": "For a picker: \"cup (US)\", \"cup (UK)\", \"cup (IL)\", \"tbsp (15 ml)\", \"g\""
           },
           "system": {
             "anyOf": [

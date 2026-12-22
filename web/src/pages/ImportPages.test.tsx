@@ -135,12 +135,43 @@ describe('tags in the import review (#316)', () => {
         job({ draft: { ...draft(), tags: [{ name: 'french', kind: 'type' }] } }),
       ),
     );
-    renderApp('/imports/j1');
+    const { router } = renderApp('/imports/j1');
 
     expect(await screen.findByText('Cuisine', { selector: '.tag-kind' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Add tag' }));
     fireEvent.focus(screen.getByRole('textbox', { name: 'Tag 2' }));
     expect(screen.getByRole('button', { name: 'Tarts Type' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove tag 2' }));
+
+    // Shown so without being a change of the cook's: leaving asks nothing.
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    fireEvent.click(screen.getByRole('link', { name: 'All imports' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/imports'));
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it('stores the tag with its own kind when progress is saved', async () => {
+    const stored = job({ draft: { ...draft(), tags: [{ name: 'french', kind: 'type' }] } });
+    const calls = fakeApi(
+      reviewRoutes(
+        {
+          'GET /api/tags': () => [
+            200,
+            [{ id: 't-fr', name: 'French', kind: 'cuisine', parents: [] }],
+          ],
+          'PUT /api/imports/j1/draft': () => [200, stored],
+        },
+        stored,
+      ),
+    );
+    renderApp('/imports/j1');
+    await screen.findByText('Cuisine', { selector: '.tag-kind' });
+    fireEvent.click(screen.getByRole('button', { name: 'Save progress' }));
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === 'PUT')?.body).toMatchObject({
+        tags: [{ name: 'french', kind: 'cuisine' }],
+      }),
+    );
   });
 });
 

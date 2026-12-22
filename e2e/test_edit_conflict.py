@@ -1,7 +1,8 @@
 """Edit a recipe while it is saved elsewhere → the conflict screen lists what differs → save mine over it (#304).
 
-The other save changes only an egg's size, which variant of the sponge a line uses, and how much of a line a step
-uses. The conflict screen used to list none of these, so "Save mine over it" undid them without a word.
+The other save changes only an egg's size, which variant of the sponge a line uses, how much of a line a step uses, and
+the order of the ingredients (#313). The conflict screen used to list none of these, so "Save mine over it" undid them
+without a word.
 """
 
 import re
@@ -18,7 +19,7 @@ def created(server, path: str, body: dict) -> dict:
     return response.json()
 
 
-def test_a_conflict_lists_a_changed_size_variant_and_portion(page: Page, server):
+def test_a_conflict_lists_a_changed_size_variant_portion_and_order(page: Page, server):
     egg = created(server, '/api/ingredients', {'name': 'Test egg'})
     sponge = created(server, '/api/recipes', {'title': 'Invented sponge', 'yield_quantity': 1, 'yield_unit': 'cake'})
     lime, plum = (
@@ -42,18 +43,19 @@ def test_a_conflict_lists_a_changed_size_variant_and_portion(page: Page, server)
     page.goto(f'{server.url}/recipes/{trifle["id"]}/edit')
     page.get_by_label('Title').fill('Invented party trifle')
 
-    # Meanwhile, in another tab: large eggs, the Plum sponge, and half of the eggs in the custard.
+    # Meanwhile, in another tab: large eggs, the Plum sponge, half of the eggs in the custard, sponge first.
     other = page.context.new_page()
     other.goto(page.url)
     other.get_by_role('listitem', name='Ingredient 1').get_by_label('Size').select_option('large')
     other.get_by_label('Variant of Invented sponge').select_option('Plum')
     other.get_by_role('listitem', name='Step 1').get_by_label('How much of 3 Test egg').fill('1/2')
+    other.get_by_role('button', name='Move line 1 down').click()
     other.get_by_role('button', name='Save changes').click()
     other.wait_for_url(RECIPE_PAGE)
     other.close()
     elsewhere = server.api.get(recipe_url).json()
-    assert [line['item_size'] for line in elsewhere['lines']] == ['l', None]
-    assert [line['sub_recipe_variant_id'] for line in elsewhere['lines']] == [None, plum['id']]
+    assert [line['item_size'] for line in elsewhere['lines']] == [None, 'l']
+    assert [line['sub_recipe_variant_id'] for line in elsewhere['lines']] == [plum['id'], None]
     egg_line = trifle['lines'][0]['id']
     assert elsewhere['steps'][0]['portions'][egg_line]['value'] == 0.5
 
@@ -61,7 +63,13 @@ def test_a_conflict_lists_a_changed_size_variant_and_portion(page: Page, server)
     expect(page.get_by_role('heading', name='Invented trifle changed while you were editing')).to_be_visible()
     changes = page.locator('.conflict-field')
     expect(changes.get_by_role('heading')).to_have_text(
-        ['Title', 'Ingredient: Test egg', 'Ingredient: Invented sponge', 'Step: Make the custard.']
+        [
+            'Title',
+            'Ingredient: Test egg',
+            'Ingredient: Invented sponge',
+            'Order of the ingredients',
+            'Step: Make the custard.',
+        ]
     )
     # When you started, your edit, now on the server.
     expect(changes.nth(1).get_by_role('definition')).to_have_text(
@@ -74,7 +82,8 @@ def test_a_conflict_lists_a_changed_size_variant_and_portion(page: Page, server)
             '1 x Invented sponge (variant Plum) (changed)',
         ]
     )
-    expect(changes.nth(3).get_by_role('definition')).to_have_text(
+    expect(changes.nth(3).get_by_role('definition')).to_have_text(['As it was', 'As it was', 'Changed (changed)'])
+    expect(changes.nth(4).get_by_role('definition')).to_have_text(
         [
             'Make the custard. Uses: 3 Test egg (size medium)',
             'Make the custard. Uses: 3 Test egg (size medium)',

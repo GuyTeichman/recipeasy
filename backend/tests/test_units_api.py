@@ -101,5 +101,5 @@ def test_the_israeli_cup_and_spoons_are_named_by_their_hebrew_words_only(client)
         'dimension': 'volume',
         'aliases': ['כוס', 'כוסות'],
     }
-    assert (units['il_tbsp']['label'], units['il_tsp']['label']) == ('tbsp (IL)', 'tsp (IL)')
+    assert (units['il_tbsp']['label'], units['il_tsp']['label']) == ('tbsp (15 ml)', 'tsp (5 ml)')
     assert 'cup' not in units['il_cup']['aliases']

@@ -88,7 +88,11 @@ export function ImportReview({
   const [reading, setReading] = useState(false);
   const busy = reading || job.extraction.state === 'running';
   const [photoBusy, setPhotoBusy] = useState(false);
-  const progress = useSaveProgress(job.id, { review, initial, current, checked, suggestions });
+  const progress = useSaveProgress(
+    job.id,
+    { review, initial, current, checked, suggestions },
+    knownTags,
+  );
   const { unsaved } = progress;
   const allowLeaving = useUnsavedChangesWarning(unsaved);
   const { discarding, error: discardError, discard } = useDiscardImport(job.id, allowLeaving);

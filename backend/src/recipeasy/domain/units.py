@@ -41,6 +41,7 @@ __all__ = [
     'UnitError',
     'UnknownUnitError',
     'convert',
+    'fold_accents',
     'get_unit',
     'normalise',
 ]
@@ -106,7 +107,7 @@ _POUND_G = 453.59237  # international pound (1959)
 _US_FL_OZ_ML = 231 * 16.387064 / 128  # US gallon is 231 in^3; 1 in = 2.54 cm -> 29.5735295625
 _UK_FL_OZ_ML = 4546.09 / 160  # imperial gallon is 4.54609 l -> 28.4130625
 
-GRAM = Unit('g', Dimension.MASS, 1.0, ('gram', 'grams', 'גרם', 'גרמים', "ג'", "גר'"), 'metric')
+GRAM = Unit('g', Dimension.MASS, 1.0, ('gram', 'grams', 'gr', 'גרם', 'גרמים', "ג'", "גר'"), 'metric')
 MILLILITRE = Unit(
     'ml',
     Dimension.VOLUME,
@@ -117,7 +118,7 @@ MILLILITRE = Unit(
 
 # How French writes "spoon" before "à soupe" or "à café": "c. à soupe", "cuil. à café", "cuillères à soupe".
 _CUILLERE = ('c', 'cuil', 'cuill', 'cuillère', 'cuillères', 'cuillerée', 'cuillerées')
-_A_SOUPE = (*(f'{spoon} à soupe' for spoon in _CUILLERE), 'c à s', 'c s', 'cs', 'càs')
+_A_SOUPE = (*(f'{spoon} à soupe' for spoon in _CUILLERE), 'c à s', 'cs', 'càs')
 _A_CAFE = (*(f'{spoon} à {drink}' for spoon in _CUILLERE for drink in ('café', 'thé')), 'c à c', 'càc')
 
 _TABLE = (
@@ -217,10 +218,14 @@ UNITS: dict[str, Unit] = {unit.name: unit for unit in _TABLE}
 _QUOTES = str.maketrans({'\u05f3': "'", '\u2019': "'", '\u05f4': '"', '\u201d': '"', '\u201c': '"'})
 
 
+def fold_accents(text: str) -> str:
+    """The text without its accents ("cuillère" -> "cuillere"), whether typed as one character or as a mark."""
+    return ''.join(c for c in unicodedata.normalize('NFD', text) if not unicodedata.category(c).startswith('M'))
+
+
 def _normalise_name(name: str) -> str:
     """Lookup key: case, accents, dots and underscores ignored, whitespace collapsed, Hebrew quotes as ASCII."""
-    unaccented = ''.join(char for char in unicodedata.normalize('NFD', name.lower()) if not unicodedata.combining(char))
-    return ' '.join(unaccented.translate(_QUOTES).replace('.', ' ').replace('_', ' ').split())
+    return ' '.join(fold_accents(name.lower()).translate(_QUOTES).replace('.', ' ').replace('_', ' ').split())
 
 
 _BY_ALIAS: dict[str, Unit] = {_normalise_name(alias): unit for unit in _TABLE for alias in (unit.name, *unit.aliases)}
