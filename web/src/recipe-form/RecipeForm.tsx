@@ -23,6 +23,7 @@ import type { TakenNames } from './names';
 import { StepsSection } from './StepsSection';
 import { TagsSection } from './TagsSection';
 import { TextField } from './TextField';
+import type { KnownTags } from './useKnownTags';
 
 export interface RecipeFormProps {
   /** The draft to start from: blank, a stored recipe, or an import to review. */
@@ -104,6 +105,8 @@ export interface RecipeFormProps {
   takenNames?: TakenNames;
   /** Other names an import read, offered under "Also known as" for the cook to add (#270). */
   aliasSuggestions?: readonly string[];
+  /** The stored tags, suggested as one is typed (#316); omitted, tags are plainly typed. */
+  knownTags?: KnownTags;
 }
 
 /** Each item's first control, which takes focus when the item before it is removed. */
@@ -145,6 +148,7 @@ export function RecipeForm({
   initialErrors,
   takenNames,
   aliasSuggestions,
+  knownTags,
 }: RecipeFormProps) {
   const [draft, setDraft] = useState(initial);
   const [errors, setErrors] = useState<FieldErrors>(() => initialErrors ?? {});
@@ -331,7 +335,7 @@ export function RecipeForm({
         stepHint={stepHint}
         onInsert={insertStepAt}
       />
-      <TagsSection form={form} note={sectionNotes.tags} />
+      <TagsSection form={form} note={sectionNotes.tags} knownTags={knownTags} />
 
       <section className="form-section" aria-labelledby="source-heading">
         <h2 id="source-heading">Source and notes</h2>

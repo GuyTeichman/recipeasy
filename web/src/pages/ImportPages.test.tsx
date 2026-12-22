@@ -119,6 +119,31 @@ function reviewRoutes(extra: Routes = {}, answer: ImportJobOut = job()): Routes 
 
 const ingredient = (n: number) => screen.getByRole('listitem', { name: `Ingredient ${n}` });
 
+describe('tags in the import review (#316)', () => {
+  it('gives a tag the import read the kind it is stored with, and suggests the others', async () => {
+    fakeApi(
+      reviewRoutes(
+        {
+          'GET /api/tags': () => [
+            200,
+            [
+              { id: 't-fr', name: 'French', kind: 'cuisine', parents: [] },
+              { id: 't-tart', name: 'Tarts', kind: 'type', parents: [] },
+            ],
+          ],
+        },
+        job({ draft: { ...draft(), tags: [{ name: 'french', kind: 'type' }] } }),
+      ),
+    );
+    renderApp('/imports/j1');
+
+    expect(await screen.findByText('Cuisine', { selector: '.tag-kind' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Add tag' }));
+    fireEvent.focus(screen.getByRole('textbox', { name: 'Tag 2' }));
+    expect(screen.getByRole('button', { name: 'Tarts Type' })).toBeInTheDocument();
+  });
+});
+
 describe('import start page', () => {
   it('lists the imports waiting for review, flagging duplicates', async () => {
     fakeApi({

@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- The tag box suggests the tags you already have (#316), in the recipe form, the import review, a variant's changes and a draft kept on the device. Opened empty it lists them all, type tags arranged as on the shelves; typing narrows the list, and each tag says where it sits ("Swiss meringue buttercream, under Frostings, Meringues"). Picking one fills in its name and kind, and a name typed in full counts as that tag, with its kind. A name no tag has is marked "New tag", so a typo is noticed. Offline, the suggestions come from the copy on the device, and no name is called new.
+
 ### Fixed
 - When a recipe was saved elsewhere while you edited it, the conflict screen now lists every change to an ingredient or step (#304). It left out an item's size, which variant of a sub-recipe a line uses, and what a step uses and how much of it, so "Save mine over it" could undo such a change unseen. Each is now shown in words: "3 egg (size large)", "1 x Sponge (variant Plum)", "Uses: ½ of 200 g sugar". A difference in form only, such as a space, is not listed.
 - French spoons are read as spoons (#296). "1 c. à soupe de miel" was read as a US cup, 16 times too much; it is now a 15 ml tablespoon of "miel", and "c. à café" or "c. à thé" a 5 ml teaspoon, however they are abbreviated ("c.à.s", "càs", "cs", "cuillères à soupe"). A one-letter "c." or "t." that is French or Spanish for something else ("c. à table", "c. de azúcar", "c.c.") is left in the text for you to set, never read as a US cup or teaspoon. "Tasse" is kept as its own word, since it has no single size, and a "de" or "d'" after the amount is no longer part of the ingredient's name. "1 c flour" is still a cup. Recipes already saved are not changed.

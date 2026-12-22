@@ -101,6 +101,26 @@ describe('offline, the recipe editors keep a draft on the device', () => {
     expect(await screen.findByLabelText('Title')).toHaveValue('Rye crackers');
   });
 
+  it('suggests tags from the offline copy, but never calls one new (#316)', async () => {
+    api({
+      'GET /api/tags': () => [200, [{ id: 't-fr', name: 'French', kind: 'cuisine', parents: [] }]],
+    });
+    reportReachable(false);
+    await stored({ form: { ...emptyDraft(), title: 'Rye crackers' } });
+    renderApp(`/drafts/${ID}`);
+    fireEvent.click(await screen.findByRole('button', { name: 'Add tag' }));
+    const tag = screen.getByRole('textbox', { name: 'Tag 1' });
+    fireEvent.change(tag, { target: { value: 'Swedish' } });
+    expect(screen.queryByText(/New tag/)).toBeNull();
+    fireEvent.change(tag, { target: { value: 'fre' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'French Cuisine' }));
+
+    // The kept draft has the tag's own kind, so its upload is not refused for it.
+    await waitFor(async () =>
+      expect((await getDraft(ID))?.form.tags).toMatchObject([{ name: 'French', kind: 'cuisine' }]),
+    );
+  });
+
   it('"Edit" starts from the copy on the device, expecting its revision, once per recipe', async () => {
     api();
     reportReachable(false);

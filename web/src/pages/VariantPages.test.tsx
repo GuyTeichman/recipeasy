@@ -1058,13 +1058,39 @@ describe('new variant page', () => {
     await waitFor(() =>
       expect(calls.some((c) => c.path === '/api/recipes/r1/variants')).toBe(true),
     );
-    expect(calls.find((c) => c.path === '/api/tags')?.body).toEqual({
+    expect(calls.find((c) => c.method === 'POST' && c.path === '/api/tags')?.body).toEqual({
       name: 'Vegan',
       kind: 'other',
     });
     expect(calls.find((c) => c.method === 'POST' && c.path.endsWith('/variants'))?.body).toEqual({
       name: 'vegan',
       operations: [{ op: 'add_tag', tag_id: 't-vegan' }],
+    });
+  });
+
+  it('suggests an existing tag, and adds it with its own kind (#316)', async () => {
+    const calls = api({
+      'GET /api/tags': () => [200, [{ id: 't-vegan', name: 'Vegan', kind: 'other', parents: [] }]],
+      'POST /api/tags': () => [200, tagOut({ id: 't-vegan', name: 'Vegan', kind: 'other' })],
+      'POST /api/recipes/r1/variants': () => [201, { ...vegan(), id: 'v-new' }],
+    });
+    renderApp('/recipes/r1/variants/new');
+
+    fireEvent.change(await screen.findByLabelText('Variant name'), { target: { value: 'vegan' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add tag' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Tag 2' }), { target: { value: 'veg' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Vegan Other' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Create variant' }));
+
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === 'POST' && c.path.endsWith('/variants'))?.body).toEqual({
+        name: 'vegan',
+        operations: [{ op: 'add_tag', tag_id: 't-vegan' }],
+      }),
+    );
+    expect(calls.find((c) => c.method === 'POST' && c.path === '/api/tags')?.body).toEqual({
+      name: 'Vegan',
+      kind: 'other',
     });
   });
 });
@@ -1217,7 +1243,7 @@ describe('edit variant page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save variant' }));
 
     expect(await screen.findByText(/you also edited that line/)).toBeInTheDocument();
-    expect(calls.some((c) => c.method === 'PUT' || c.path === '/api/tags')).toBe(false);
+    expect(calls.filter((c) => c.method !== 'GET')).toEqual([]);
   });
 
   it('says why a variant from a newer Recipeasy cannot be edited', async () => {

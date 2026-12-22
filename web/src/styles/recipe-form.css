@@ -421,6 +421,27 @@
   flex: 1 1 auto;
 }
 
+/* An existing tag's kind, in the place of a new one's select. */
+.tag-kind {
+  padding: 0 0.5rem;
+  color: var(--muted);
+}
+
+/* In the flow and scrolling in itself; short enough to show under the box with a phone's keyboard
+   open, and clear of the sticky Save bar when scrolled into view. */
+.tag-results {
+  max-height: 12rem;
+  margin-top: 0.25rem;
+  scroll-margin-bottom: 5rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.recipe-form .tag-results button {
+  flex-wrap: wrap;
+  gap: 0 0.5rem;
+}
+
 .form-actions {
   position: sticky;
   bottom: 0;
