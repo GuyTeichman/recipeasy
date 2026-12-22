@@ -138,12 +138,6 @@ def sweep(data_dir: Path, *, grace_s: float = SWEEP_GRACE_S) -> list[str]:
     return removed
 
 
-def build_document(conn: sqlite3.Connection) -> dict[str, Any]:
-    """The library as an export document without its `files` (see `domain.export_format`), read in one snapshot."""
-    with db.read_snapshot(conn):
-        return _document(conn)
-
-
 def _document(conn: sqlite3.Connection) -> dict[str, Any]:
     return {
         'format': export_format.FORMAT,

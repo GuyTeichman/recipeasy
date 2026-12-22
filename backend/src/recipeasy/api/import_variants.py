@@ -18,7 +18,8 @@ from recipeasy import photos
 from recipeasy.api.auth import Owner
 from recipeasy.api.deps import Connection, DataDir
 from recipeasy.api.errors import CONFLICT, NOT_FOUND
-from recipeasy.api.recipes import Id, Name, RecipeOut
+from recipeasy.api.recipe_fields import Id, Name
+from recipeasy.api.recipe_responses import RecipeOut
 from recipeasy.api.variant_portions import OperationIn, stored_operations
 from recipeasy.api.variants import OPERATIONS_DESCRIPTION, VariantOut
 from recipeasy.domain.patch import Operation

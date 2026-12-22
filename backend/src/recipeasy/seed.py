@@ -23,9 +23,10 @@ from pathlib import Path
 
 from recipeasy import db, photos
 from recipeasy.api.catalogue import IngredientIn
-from recipeasy.api.recipes import RecipeIn
+from recipeasy.api.recipe_requests import RecipeIn
 from recipeasy.config import Settings
 from recipeasy.repositories import catalogue as catalogue_repo
+from recipeasy.repositories import recipe_photos as photos_repo
 from recipeasy.repositories import recipes as recipes_repo
 from recipeasy.seed_data import INGREDIENTS, RECIPES, RecipeSpec
 
@@ -99,7 +100,7 @@ def seed(data_dir: Path) -> list[str]:
                 if (make_photo := spec.get('photo')) is not None:
                     stored = photos.save(data_dir, photos.prepare(make_photo()))
                     saved.append(stored)
-                    recipes_repo.set_photo(conn, recipe_id, stored)
+                    photos_repo.set_photo(conn, recipe_id, stored)
                 titles.append(spec['title'])
     except BaseException:
         for stored in saved:

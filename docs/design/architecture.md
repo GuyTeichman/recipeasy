@@ -60,9 +60,9 @@ A recipe has one meaning and several forms, each for its own reason, so a new fi
 1. **Stored:** a migration (rule 6), then read and written in `repositories/recipes.py`.
 2. **Domain:** `Recipe` and `validate_recipe` in `domain/recipe.py`; `domain/scaling.py` if it scales. A variant
    takes it from its base with no change (`apply` in `domain/patch.py` copies the base).
-3. **API:** `RecipeIn`, `RecipeReplace` and `RecipeSummaryOut` in `api/recipes.py`; `api/recipe_view.py` if the page
-   shows it. Then `npm run api`. **An older client's `PUT` must not erase the field.** Making it optional is not enough:
-   left out, it would be saved as its default. The route has to notice it is missing (`model_fields_set`) and tell
+3. **API:** `RecipeIn` and `RecipeReplace` in `api/recipe_requests.py`, `RecipeSummaryOut` in `api/recipe_responses.py`;
+   `api/recipe_view.py` if the page shows it. Then `npm run api`. **An older client's `PUT` must not erase the field.** Making it optional is not enough:
+   left out, it would be saved as its default. The route (`api/recipes.py`) has to notice it is missing (`model_fields_set`) and tell
    `update_recipe` to keep the stored value, as `keep_aliases` does, with a test of a `PUT` without it.
 4. **Export:** `RecipeDoc` in `domain/export_format.py`, written by `services/export.py` only when set, read by
    `services/library_import.py`; `docs/export-format.md`; the Markdown in `domain/export_markdown.py`.

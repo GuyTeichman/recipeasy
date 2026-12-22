@@ -10,7 +10,20 @@ from typing import Any
 from fastapi import Depends, FastAPI
 
 from recipeasy import db, fetcher, imports, photos, web
-from recipeasy.api import auth, catalogue, derived_tags, recipe_view, recipes, search, shopping_list, units, variants
+from recipeasy.api import (
+    auth,
+    catalogue,
+    derived_tags,
+    quantity_text,
+    recipe_photos,
+    recipe_view,
+    recipes,
+    search,
+    shopping_list,
+    tags,
+    units,
+    variants,
+)
 from recipeasy.api import backup as backup_api
 from recipeasy.api import export as export_api
 from recipeasy.api import import_variants as import_variants_api
@@ -25,7 +38,7 @@ from recipeasy.backup import BackupScheduler, BackupService
 from recipeasy.config import Settings
 from recipeasy.offsite import Offsite
 from recipeasy.repositories import imports as imports_repo
-from recipeasy.repositories import recipes as recipes_repo
+from recipeasy.repositories import recipe_photos as photos_repo
 from recipeasy.repositories import resolved, users
 from recipeasy.services import export, model_budget, model_extraction, photo_suggestion
 
@@ -71,7 +84,7 @@ def create_app(data_dir: Path | None = None, *, schedule_backups: bool = True) -
     try:
         # Files left by a crash mid-upload (written, never committed) or mid-replace (committed, old file
         # not yet deleted): nothing refers to them, so they would otherwise stay on disk for good.
-        photos.sweep(data_dir, recipes_repo.photo_paths(conn))
+        photos.sweep(data_dir, photos_repo.photo_paths(conn))
         imports.sweep(data_dir, imports_repo.original_paths(conn))
         # Exports written for a download that never finished.
         export.sweep(data_dir)
@@ -120,7 +133,10 @@ def create_app(data_dir: Path | None = None, *, schedule_backups: bool = True) -
     app.include_router(auth.router)
     app.include_router(users_api.router)
     app.include_router(catalogue.router)
+    app.include_router(quantity_text.router)
+    app.include_router(tags.router)
     app.include_router(recipes.router)
+    app.include_router(recipe_photos.router)
     app.include_router(recipe_view.router)
     app.include_router(units.router)
     app.include_router(quantity_checks_api.router)

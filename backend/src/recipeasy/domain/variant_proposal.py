@@ -477,15 +477,6 @@ def _group(line: IngredientLine) -> str:
     return fold(line.group_label or '')
 
 
-@dataclass
-class _Pair:
-    base: int | None  # index into the base's lines or steps
-    draft: int | None  # index into the draft reading's lines or steps
-    certain: bool
-    basis: str | None
-    change: Change = 'same'
-
-
 class _Builder:
     """The pairing and the operations, built in steps; indexes are into `base` and `draft.recipe`."""
 

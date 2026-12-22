@@ -19,7 +19,6 @@ from recipeasy.domain.catalogue import Tag
 from recipeasy.domain.names import name_key
 from recipeasy.domain.tag_hierarchy import graph_problem
 from recipeasy.main import create_app
-from recipeasy.repositories import recipes as recipes_repo
 from recipeasy.repositories import tags as tags_repo
 from recipeasy.starter_tags import MIGRATION, STARTER_TAGS
 
@@ -103,7 +102,7 @@ def the_cooks_tags(conn) -> dict[str, str]:
     """The cook's own tags: one same-named as a starter top tag (another kind), one same-named as a leaf."""
     made = {}
     for name, kind in (('frostings', 'occasion'), ('Brioche', 'type'), ('Weeknight', 'occasion')):
-        made[name] = recipes_repo.ensure_tag(conn, name, kind).id
+        made[name] = tags_repo.ensure_tag(conn, name, kind).id
     return made
 
 

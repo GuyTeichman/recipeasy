@@ -16,7 +16,7 @@ from PIL import Image
 
 from recipeasy import db, photos
 from recipeasy.main import create_app
-from recipeasy.repositories import recipes as recipe_repo
+from recipeasy.repositories import recipe_photos as photos_repo
 
 IMMUTABLE = 'private, max-age=31536000, immutable'
 REVALIDATE = 'private, no-cache'
@@ -353,7 +353,7 @@ def test_photo_paths_holds_recipe_step_and_variant_photos(client, data_dir, base
 
     conn = db.connect(data_dir / db.DATABASE_FILENAME)
     try:
-        paths = recipe_repo.photo_paths(conn)
+        paths = photos_repo.photo_paths(conn)
     finally:
         conn.close()
 

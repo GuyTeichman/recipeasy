@@ -17,6 +17,7 @@ from recipeasy.domain.recipe import IngredientLine, Recipe, Step
 from recipeasy.domain.variant import Variant
 from recipeasy.repositories import catalogue, resolved, search
 from recipeasy.repositories import recipes as recipe_repo
+from recipeasy.repositories import tags as tags_repo
 from recipeasy.repositories import variants as variant_repo
 
 
@@ -190,7 +191,7 @@ def test_a_variant_is_its_own_hit_with_its_name_patched_text_and_tags(conn):
         complexity=4,
         tags=(Tag(new_id(), 'Bread', 'type'),),
     )
-    picnic_tag = recipe_repo.ensure_tag(conn, 'Picnic', 'occasion')
+    picnic_tag = tags_repo.ensure_tag(conn, 'Picnic', 'occasion')
     plain = create_variant(
         conn,
         bun,

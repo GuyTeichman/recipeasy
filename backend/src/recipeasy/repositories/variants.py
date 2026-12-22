@@ -40,7 +40,7 @@ from recipeasy.domain.patch import (
     prepare_line_body,
 )
 from recipeasy.domain.variant import Variant, VariantStatus, status_for
-from recipeasy.repositories import patch_uses, recipes, resolved, variant_review
+from recipeasy.repositories import patch_uses, recipe_checks, resolved, sub_recipe_amounts, variant_review
 
 _NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
 
@@ -159,7 +159,9 @@ def update_variant(conn: sqlite3.Connection, variant: Variant) -> Variant:
         base_title = _base_title(conn, variant.base_recipe_id)
         key = _checked_name_key(conn, variant, base_title)
         operations = _prepared(conn, variant, base_title, kept=stored.operations)
-        recipes.check_variant_weight_still_serves_users(conn, variant.id, variant.name, stored.operations, operations)
+        sub_recipe_amounts.check_variant_weight_still_serves_users(
+            conn, variant.id, variant.name, stored.operations, operations
+        )
         status = _status(conn, variant, operations)
         conn.execute(
             'UPDATE variant SET name = ?, name_key = ?, format_version = ?, operations = ?, status = ?, '
@@ -272,7 +274,7 @@ def _prepared(
             if _take(unchanged, op):
                 prepared.append(op)
                 continue
-            recipes.check_line_references(
+            recipe_checks.check_line_references(
                 conn,
                 line_from_body(body, line_id),
                 loc,
@@ -284,7 +286,7 @@ def _prepared(
             if op.variant_id is not None:
                 _check_switch_cycle(conn, variant, op.variant_id, base_title)
             # An amount line switched to a variant must still have a factor, as a stored line choosing it must.
-            recipes.check_switch_amount(
+            sub_recipe_amounts.check_switch_amount(
                 conn, variant.base_recipe_id, op.line_id, op.variant_id, ('operations', index, 'variant_id')
             )
         prepared.append(op)
@@ -312,7 +314,7 @@ def _status(conn: sqlite3.Connection, variant: Variant, operations: tuple[Operat
 
 def _check_switch_cycle(conn: sqlite3.Connection, variant: Variant, switch_to: str, base_title: str) -> None:
     """Refuse switching a line to a variant that contains this variant or its base: it would contain itself."""
-    if not recipes.reaches(conn, [switch_to], [variant.base_recipe_id, variant.id]):
+    if not recipe_checks.reaches(conn, [switch_to], [variant.base_recipe_id, variant.id]):
         return  # also when `switch_to` does not exist: resolution reports that as stale
     row = conn.execute(
         'SELECT v.name, r.title FROM variant v JOIN recipe r ON r.id = v.base_recipe_id WHERE v.id = ?', (switch_to,)

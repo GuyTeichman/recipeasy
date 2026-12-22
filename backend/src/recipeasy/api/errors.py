@@ -172,7 +172,7 @@ def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(RevisionChangedError)
     async def _revision_changed(request: Request, exc: RevisionChangedError) -> JSONResponse:
         # Imported here: the recipe routes import this module for its response descriptions.
-        from recipeasy.api.recipes import RecipeOut
+        from recipeasy.api.recipe_responses import RecipeOut
 
         content = {
             'detail': str(exc),

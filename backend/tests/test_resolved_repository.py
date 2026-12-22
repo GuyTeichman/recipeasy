@@ -19,6 +19,7 @@ from recipeasy.domain.recipe import IngredientLine, Recipe
 from recipeasy.domain.variant import Variant
 from recipeasy.repositories import catalogue, resolved
 from recipeasy.repositories import recipes as recipe_repo
+from recipeasy.repositories import tags as tags_repo
 from recipeasy.repositories import variants as variant_repo
 
 
@@ -286,7 +287,7 @@ def test_every_ingredient_save_rebuilds_the_rows(conn, bakery, action):
 
 
 def test_a_variant_inherits_its_bases_tags_then_adds_and_removes(conn, bakery):
-    picnic = recipe_repo.ensure_tag(conn, 'Picnic', 'occasion')
+    picnic = tags_repo.ensure_tag(conn, 'Picnic', 'occasion')
     variant = create_variant(
         conn,
         bakery.cake,

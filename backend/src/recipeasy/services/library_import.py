@@ -411,7 +411,7 @@ class _Plan:
         )
         # The export's tags replace the target's: only starter tags as seeded, unused (`require_empty`).
         conn.execute('DELETE FROM tag')
-        recipes.restore_tags(conn, (Tag(t.id, t.name, t.kind) for t in doc.tags))
+        tags_repo.restore_tags(conn, (Tag(t.id, t.name, t.kind) for t in doc.tags))
         tags_repo.restore_links(conn, {t.id: t.parents for t in doc.tags if t.parents})
         for version, catch_up in SEED_CATCH_UP:
             if doc.schema_version < version:

@@ -651,7 +651,7 @@ class _Checks:
                 raise invalid(('files', name), 'no recipe, variant or step uses this file')
 
     def _no_recipe_contains_itself(self) -> None:
-        """No recipe or variant contains itself, by the edges a save's cycle check follows (`recipes.reaches`).
+        """No recipe or variant contains itself, by the edges a save's cycle check follows (`recipe_checks.reaches`).
 
         A recipe contains its lines' sub-recipes and the variants they choose; a variant its base, the sub-recipes
         its patch's line bodies name, and the variants it switches to. Read from the patch as stored, readable or not.

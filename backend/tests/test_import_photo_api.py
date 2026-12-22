@@ -16,7 +16,7 @@ from PIL import Image
 
 from recipeasy import db, photos
 from recipeasy.main import create_app
-from recipeasy.repositories import recipes as recipe_repo
+from recipeasy.repositories import recipe_photos as photos_repo
 
 UNKNOWN = '00000000-0000-4000-8000-000000000000'
 TEXT = 'Invented lemon loaf\n\n200 g flour\n2 eggs\n\nMix and bake.'
@@ -298,7 +298,7 @@ def test_photo_paths_holds_a_photo_added_in_review(client, data_dir, job):
 
     conn = db.connect(data_dir / db.DATABASE_FILENAME)
     try:
-        paths = recipe_repo.photo_paths(conn)
+        paths = photos_repo.photo_paths(conn)
     finally:
         conn.close()
 

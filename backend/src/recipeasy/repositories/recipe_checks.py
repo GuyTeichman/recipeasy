@@ -1,0 +1,206 @@
+"""What a recipe must pass before it is written, against what is stored: ids, references, names and cycles.
+
+`check` is the whole of a recipe save's; a variant's patch lines pass `check_line_references`. Amounts of a
+sub-recipe are checked in `sub_recipe_amounts`.
+"""
+
+import json
+import math
+import sqlite3
+from collections.abc import Collection
+
+from recipeasy.domain.catalogue import Region
+from recipeasy.domain.errors import CycleError, InvalidFieldError
+from recipeasy.domain.recipe import IngredientLine, Recipe, Step, normalise_line, recipe_name_key, validate_recipe
+from recipeasy.repositories import catalogue, tags
+from recipeasy.repositories.sub_recipe_amounts import check_sub_recipe_amount, check_sub_recipe_amounts
+
+
+def check(conn: sqlite3.Connection, recipe: Recipe, minted_ids: Collection[str]) -> None:
+    """Refuse the save, naming the field, before anything is written."""
+    validate_recipe(recipe)
+    _check_ids(conn, recipe.id, 'ingredient_line', 'lines', 'line', recipe.lines, minted_ids)
+    _check_ids(conn, recipe.id, 'step', 'steps', 'step', recipe.steps, minted_ids)
+    for index, line in enumerate(recipe.lines):
+        if line.ingredient_id is not None and not _exists(conn, 'ingredient', line.ingredient_id):
+            raise InvalidFieldError(('lines', index, 'ingredient_id'), f'no ingredient with id {line.ingredient_id}')
+        if line.sub_recipe_id is not None and not _exists(conn, 'recipe', line.sub_recipe_id):
+            raise InvalidFieldError(('lines', index, 'sub_recipe_id'), f'no recipe with id {line.sub_recipe_id}')
+        if line.sub_recipe_variant_id is not None:
+            _check_variant_of_sub_recipe(conn, index, line)
+    _check_normalised(conn, recipe)
+    _check_cycles(conn, recipe)
+    check_sub_recipe_amounts(conn, recipe)
+    tags.check_tags(conn, recipe.tags)
+    _check_names(conn, recipe)
+
+
+def _check_names(conn: sqlite3.Connection, recipe: Recipe) -> None:
+    """Refuse a name another recipe has (#268): an alias that is another's title or alias, a title another's alias.
+
+    Compared by `recipe_name_key`. Titles may repeat, as they always could; only an alias makes a name one recipe's.
+    """
+    others = conn.execute(
+        'SELECT r.title, a.alias_key FROM recipe r LEFT JOIN recipe_alias a ON a.recipe_id = r.id WHERE r.id != ?',
+        (recipe.id,),
+    ).fetchall()
+    titles = {recipe_name_key(row['title']): row['title'] for row in others}
+    aliased = {row['alias_key']: row['title'] for row in others if row['alias_key'] is not None}
+    title_key = recipe_name_key(recipe.title)
+    if title_key in aliased:
+        raise InvalidFieldError(('title',), f'{recipe.title!r} is another name of {aliased[title_key]!r}')
+    for index, alias in enumerate(recipe.aliases):
+        key = recipe_name_key(alias)
+        if key in aliased:
+            raise InvalidFieldError(('aliases', index), f'{alias!r} is already another name of {aliased[key]!r}')
+        if key in titles:
+            raise InvalidFieldError(('aliases', index), f'{alias!r} is the title of {titles[key]!r}')
+
+
+def _check_ids(
+    conn: sqlite3.Connection,
+    recipe_id: str,
+    table: str,
+    field: str,
+    kind: str,
+    items: tuple[IngredientLine, ...] | tuple[Step, ...],
+    minted_ids: Collection[str],
+) -> None:
+    """Every id must be newly minted or already belong to this recipe: stable ids are the app's, never the client's."""
+    for index, item in enumerate(items):
+        if item.id in minted_ids:
+            continue
+        row = conn.execute(f'SELECT recipe_id FROM {table} WHERE id = ?', (item.id,)).fetchone()
+        if row is None:
+            raise InvalidFieldError(
+                (field, index, 'id'), f'no {kind} with id {item.id}; leave the id out for a new {kind}'
+            )
+        if row['recipe_id'] != recipe_id:
+            raise InvalidFieldError((field, index, 'id'), f'{kind} {item.id} belongs to another recipe')
+
+
+def _check_variant_of_sub_recipe(conn: sqlite3.Connection, index: int, line: IngredientLine) -> None:
+    """A line's variant must exist and be a variant of the line's own sub-recipe."""
+    row = conn.execute(
+        'SELECT v.name, v.base_recipe_id, r.title FROM variant v JOIN recipe r ON r.id = v.base_recipe_id '
+        'WHERE v.id = ?',
+        (line.sub_recipe_variant_id,),
+    ).fetchone()
+    loc = ('lines', index, 'sub_recipe_variant_id')
+    if row is None:
+        raise InvalidFieldError(loc, f'no variant with id {line.sub_recipe_variant_id}')
+    if row['base_recipe_id'] != line.sub_recipe_id:
+        sub_title = conn.execute('SELECT title FROM recipe WHERE id = ?', (line.sub_recipe_id,)).fetchone()['title']
+        raise InvalidFieldError(
+            loc, f'{row["name"]!r} is a variant of {row["title"]!r}, not of the sub-recipe {sub_title!r}'
+        )
+
+
+def check_line_references(
+    conn: sqlite3.Connection,
+    line: IngredientLine,
+    loc: tuple[str | int, ...],
+    *,
+    recipe_id: str,
+    recipe_title: str,
+    variant_id: str | None = None,
+) -> None:
+    """The database checks a line must pass to be part of the recipe `recipe_id`, refused at `loc` + the field.
+
+    Its ingredient or sub-recipe exists; its grams are finite; its sub-recipe is not that recipe and
+    does not contain it; its amount suits the sub-recipe's yield. A variant's patch lines pass them too,
+    with `variant_id` naming that variant, which the sub-recipe must not contain either.
+    """
+    if line.ingredient_id is not None and not _exists(conn, 'ingredient', line.ingredient_id):
+        raise InvalidFieldError((*loc, 'ingredient_id'), f'no ingredient with id {line.ingredient_id}')
+    if line.sub_recipe_id is not None and not _exists(conn, 'recipe', line.sub_recipe_id):
+        raise InvalidFieldError((*loc, 'sub_recipe_id'), f'no recipe with id {line.sub_recipe_id}')
+    # A variant's line is weighed in its base's region: no patch operation changes the region.
+    region = conn.execute('SELECT region FROM recipe WHERE id = ?', (recipe_id,)).fetchone()
+    _check_line_normalised(conn, line, loc, region['region'] if region is not None else None)
+    _check_cycle(conn, line, recipe_id, recipe_title, variant_id)
+    check_sub_recipe_amount(conn, line, loc)
+
+
+def _check_normalised(conn: sqlite3.Connection, recipe: Recipe) -> None:
+    for index, line in enumerate(recipe.lines):
+        _check_line_normalised(conn, line, ('lines', index), recipe.region)
+
+
+def _check_line_normalised(
+    conn: sqlite3.Connection, line: IngredientLine, loc: tuple[str | int, ...], region: Region | None
+) -> None:
+    """Refuse a quantity too large to express in grams or millilitres, weighed in `region`: infinity is no amount."""
+    ingredient = catalogue.get_ingredient(conn, line.ingredient_id) if line.ingredient_id is not None else None
+    normalised = normalise_line(line, ingredient, region=region)
+    if normalised is not None and not math.isfinite(normalised.amount):
+        amount = f'{line.quantity:g} {line.unit}' if line.unit is not None else f'{line.quantity:g}'
+        raise InvalidFieldError((*loc, 'quantity'), f'{amount} is too large to convert to {normalised.unit.name}')
+
+
+def _check_cycles(conn: sqlite3.Connection, recipe: Recipe) -> None:
+    for line in recipe.lines:
+        _check_cycle(conn, line, recipe.id, recipe.title)
+
+
+# What a recipe or variant contains, one step at a time, as resolution would follow it. Nodes are recipe
+# and variant ids (both uuids, so they never clash). A recipe contains each of its lines' sub-recipes and
+# the variants those lines choose. A variant contains what its base does (conservatively, even lines
+# its patch removes), the sub-recipes its patch's line bodies name, and the variants it switches to.
+# Patch elements are read through the parent array (`v.operations` at `o.fullkey`), so an element that
+# is no object gives NULLs instead of a "malformed JSON" error.
+_CONTAINS = """
+WITH RECURSIVE
+  op(variant_id, kind, sub_recipe_id, switch_to) AS (
+    SELECT v.id,
+           json_extract(v.operations, o.fullkey || '.op'),
+           json_extract(v.operations, o.fullkey || '.line.sub_recipe_id'),
+           json_extract(v.operations, o.fullkey || '.variant_id')
+    FROM variant v, json_each(v.operations) AS o
+  ),
+  edge(src, dst) AS (
+    SELECT recipe_id, sub_recipe_id FROM ingredient_line WHERE sub_recipe_id IS NOT NULL
+    UNION ALL SELECT recipe_id, sub_recipe_variant_id FROM ingredient_line WHERE sub_recipe_variant_id IS NOT NULL
+    UNION ALL SELECT id, base_recipe_id FROM variant
+    UNION ALL SELECT variant_id, sub_recipe_id FROM op
+      WHERE kind IN ('add_line', 'replace_line') AND sub_recipe_id IS NOT NULL
+    UNION ALL SELECT variant_id, switch_to FROM op WHERE kind = 'switch_sub_variant' AND switch_to IS NOT NULL
+  ),
+  down(id) AS (
+    SELECT value FROM json_each(?)
+    UNION SELECT edge.dst FROM edge JOIN down ON edge.src = down.id
+  )
+SELECT 1 FROM down WHERE id IN (SELECT value FROM json_each(?)) LIMIT 1
+"""
+
+
+def reaches(conn: sqlite3.Connection, starts: Collection[str], targets: Collection[str]) -> bool:
+    """Whether any recipe or variant in `starts` contains any in `targets` at some depth, as stored now."""
+    # UNION (not UNION ALL) in the walk stops on repeats, so a loop already stored cannot hang it.
+    return conn.execute(_CONTAINS, (json.dumps(list(starts)), json.dumps(list(targets)))).fetchone() is not None
+
+
+def _check_cycle(
+    conn: sqlite3.Connection, line: IngredientLine, recipe_id: str, recipe_title: str, variant_id: str | None = None
+) -> None:
+    """Refuse a sub-recipe that is the recipe `recipe_id`, or already contains it (or `variant_id`) at any depth.
+
+    A line choosing a variant also contains what that variant's patch adds and switches to.
+    """
+    if line.sub_recipe_id is None:
+        return
+    if line.sub_recipe_id == recipe_id:
+        raise CycleError(f'recipe {recipe_title!r} cannot be a sub-recipe of itself')
+    starts = [line.sub_recipe_id] + ([line.sub_recipe_variant_id] if line.sub_recipe_variant_id else [])
+    targets = [recipe_id] + ([variant_id] if variant_id else [])
+    if reaches(conn, starts, targets):
+        what = repr(conn.execute('SELECT title FROM recipe WHERE id = ?', (line.sub_recipe_id,)).fetchone()[0])
+        if line.sub_recipe_variant_id is not None:
+            row = conn.execute('SELECT name FROM variant WHERE id = ?', (line.sub_recipe_variant_id,)).fetchone()
+            if row is not None:
+                what += f' (variant {row["name"]!r})'
+        raise CycleError(f'{what} already contains {recipe_title!r}, so it cannot be a sub-recipe of {recipe_title!r}')
+
+
+def _exists(conn: sqlite3.Connection, table: str, row_id: str) -> bool:
+    return conn.execute(f'SELECT 1 FROM {table} WHERE id = ?', (row_id,)).fetchone() is not None

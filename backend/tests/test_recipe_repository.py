@@ -15,6 +15,7 @@ from recipeasy.domain.catalogue import Ingredient, ItemSize, ItemWeight, Tag
 from recipeasy.domain.errors import CycleError, InUseError, InvalidFieldError, NotFoundError
 from recipeasy.domain.recipe import IngredientLine, Recipe, Step
 from recipeasy.repositories import catalogue
+from recipeasy.repositories import recipe_photos as photos_repo
 from recipeasy.repositories import recipes as repo
 
 
@@ -685,12 +686,12 @@ PHOTO_B = 'photos/fedcba9876543210fedcba9876543210.png'
 def test_set_photo_stores_the_path_and_returns_the_previous_one(conn, quince):
     tart = create(conn, lines=(new_line(150, 'g', ingredient_id=quince.id),), notes='Best warm.')
 
-    assert repo.set_photo(conn, tart.id, PHOTO_A) is None
-    assert repo.set_photo(conn, tart.id, PHOTO_B) == PHOTO_A
+    assert photos_repo.set_photo(conn, tart.id, PHOTO_A) is None
+    assert photos_repo.set_photo(conn, tart.id, PHOTO_B) == PHOTO_A
 
     stored = repo.get_recipe(conn, tart.id)
     assert stored.photo == PHOTO_B
-    assert repo.get_photo(conn, tart.id) == PHOTO_B
+    assert photos_repo.get_photo(conn, tart.id) == PHOTO_B
     assert stored.updated_at >= tart.updated_at
     # Only the photo (and updated_at, and the revision, once a write) changed: everything else is as created.
     assert stored.revision == tart.revision + 2
@@ -699,29 +700,29 @@ def test_set_photo_stores_the_path_and_returns_the_previous_one(conn, quince):
 
 def test_set_photo_to_none_clears_it(conn):
     tart = create(conn)
-    repo.set_photo(conn, tart.id, PHOTO_A)
-    assert repo.set_photo(conn, tart.id, None) == PHOTO_A
+    photos_repo.set_photo(conn, tart.id, PHOTO_A)
+    assert photos_repo.set_photo(conn, tart.id, None) == PHOTO_A
     assert repo.get_recipe(conn, tart.id).photo is None
-    assert repo.set_photo(conn, tart.id, None) is None  # clearing an empty photo is a no-op
+    assert photos_repo.set_photo(conn, tart.id, None) is None  # clearing an empty photo is a no-op
 
 
 def test_set_and_get_photo_of_a_missing_recipe_raise_not_found(conn):
     with pytest.raises(NotFoundError):
-        repo.set_photo(conn, new_id(), PHOTO_A)
+        photos_repo.set_photo(conn, new_id(), PHOTO_A)
     with pytest.raises(NotFoundError):
-        repo.get_photo(conn, new_id())
+        photos_repo.get_photo(conn, new_id())
 
 
 def test_updating_a_recipe_keeps_its_photo(conn):
     tart = create(conn)
-    repo.set_photo(conn, tart.id, PHOTO_A)
+    photos_repo.set_photo(conn, tart.id, PHOTO_A)
     edited = update(conn, replace(repo.get_recipe(conn, tart.id), title='Renamed tart', photo=None))
     assert edited.photo == PHOTO_A  # the body's photo is ignored: only set_photo writes it
 
 
 def test_delete_recipe_returns_its_photo_path_for_the_caller_to_delete(conn):
     with_photo, without = create(conn, 'Kept'), create(conn, 'Plain')
-    repo.set_photo(conn, with_photo.id, PHOTO_A)
+    photos_repo.set_photo(conn, with_photo.id, PHOTO_A)
     assert repo.delete_recipe(conn, with_photo.id) == [PHOTO_A]
     assert repo.delete_recipe(conn, without.id) == []
 
@@ -729,10 +730,10 @@ def test_delete_recipe_returns_its_photo_path_for_the_caller_to_delete(conn):
 def test_a_refused_delete_keeps_the_photo(conn):
     sponge = create(conn, 'Sponge')
     create(conn, 'Layer cake', lines=(new_line(2, 'x', sub_recipe_id=sponge.id),))
-    repo.set_photo(conn, sponge.id, PHOTO_A)
+    photos_repo.set_photo(conn, sponge.id, PHOTO_A)
     with pytest.raises(InUseError):
         repo.delete_recipe(conn, sponge.id)
-    assert repo.get_photo(conn, sponge.id) == PHOTO_A
+    assert photos_repo.get_photo(conn, sponge.id) == PHOTO_A
     assert not conn.in_transaction
 
 
@@ -786,10 +787,10 @@ def test_ingredient_update_recomputes_its_lines_in_the_same_transaction(conn, eg
 
 def test_photo_paths_lists_every_referenced_photo(conn):
     first, second, plain = create(conn, 'A'), create(conn, 'B'), create(conn, 'C')
-    repo.set_photo(conn, first.id, PHOTO_A)
-    repo.set_photo(conn, second.id, PHOTO_B)
+    photos_repo.set_photo(conn, first.id, PHOTO_A)
+    photos_repo.set_photo(conn, second.id, PHOTO_B)
     assert plain.photo is None
-    assert repo.photo_paths(conn) == {PHOTO_A, PHOTO_B}
+    assert photos_repo.photo_paths(conn) == {PHOTO_A, PHOTO_B}
 
 
 @pytest.mark.parametrize('text', ['200-300 g', '200 to 300', '200 to about 300'])
