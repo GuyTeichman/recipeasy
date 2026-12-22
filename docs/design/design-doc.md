@@ -623,8 +623,9 @@ in the PR that builds it.
   stay valid and are never rewritten. Open: how a variant's own yield meets extra yields and sub-recipe amounts.
 - **Type tags suggested for the recipes already saved** (#288): one pass by the model, each suggestion confirmed by the
   cook. It costs money, so it runs only on the author's go-ahead.
-- **Editing the type tag hierarchy in the app** (#272): the API sets a tag's parents; the Categories & tags page does
-  not offer it yet.
+
+Not decided: how to edit the type tag hierarchy in the app. The API sets a tag's parents (#272); the Categories & tags
+page does not offer it yet.
 
 ## Open questions and build phases
 

@@ -48,8 +48,8 @@ clean-context agent review stands in for a second pair of eyes. Only the author 
 ## Stacked PRs
 
 Preferred whenever an issue builds on work that is still in review: don't wait for the blocker to
-merge — stack on it. Independent issues run in parallel, dependent ones stack, and the author
-reviews a whole stack in one sitting, bottom to top.
+merge — stack on it. While several PRs are open they form one linear stack (below), and the author
+reviews it in one sitting, bottom to top.
 
 - **Branch off the parent's branch**, not `main`, and open the PR with `--base <parent-branch>`,
   so its diff shows only its own changes. CI runs on it as on any PR.
@@ -64,7 +64,7 @@ reviews a whole stack in one sitting, bottom to top.
   commits, merge each base into the PR above it. After a rebase the merged commits were rewritten, so
   merging conflicts: replay only each PR's own commits onto the new base instead, check that its change
   is the same as before, and push that feature branch with `--force-with-lease` (never `main`).
-- **Short stacks off `main`** (a tree is fine; keep them shallow, ≤ 3) merge bottom-up instead:
+- **Short stacks off `main`**, when the author asks for them instead (a tree is fine; keep them shallow, ≤ 3), merge bottom-up instead:
   merging a child first would merge it into the parent's *branch*, not `main`.
 - **After the parent squash-merges**, GitHub deletes its branch and retargets the children to
   `main` automatically, but each child's diff then repeats the parent's changes (the squash
@@ -84,8 +84,12 @@ reviews a whole stack in one sitting, bottom to top.
 When the author points Claude at a specific issue, Claude may create the branch, push it, and
 open the PR (`gh pr create`) without asking each time, and may push follow-up commits to that
 PR's branch. This includes the screenshot flow for that PR: pushing images under `pr-<N>/` to
-the `assets` branch and commenting on or editing that PR to attach them. This does **not** cover: merging, force-pushing (except a stacked feature branch after its base was rebased, [above](#stacked-prs)), pushing to `main`, changing repo
+the `assets` branch and commenting on or editing that PR to attach them. This does **not** cover: merging, force-pushing, pushing to `main`, changing repo
 settings or rulesets, creating releases or tags, or anything outside that issue.
+
+One exception, agreed with the author: when the base of a stacked PR was rebased, Claude may force-push that PR's own
+feature branch, for any open PR of the stack, to replay it onto the new base. Only with `--force-with-lease`, only after
+checking that the PR's change is the same as before, and never `main` or `assets`.
 
 ## Attaching screenshots to a PR
 
