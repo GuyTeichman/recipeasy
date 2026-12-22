@@ -41,6 +41,7 @@ everywhere when last checked (2026-12), and a review should keep it so.
 | `services/` | Work that spans several repositories, files or a model: capture, extraction, export, library import, variant import |
 | `repositories/` | SQL, and the save rules that need the database (uniqueness, cycles, amounts other recipes rely on) |
 | `providers/` | The model providers behind `domain/extractor.py` |
+| `auth/` | Password hashing and sign-in rate limits |
 | `domain/` | Pure logic: no FastAPI, no database, no files |
 | `db/` | Connections, transactions and the numbered migrations |
 
@@ -57,16 +58,22 @@ A recipe has one meaning and several forms, each for its own reason, so a new fi
 (#260) and aliases (#269) are worked examples.
 
 1. **Stored:** a migration (rule 6), then read and written in `repositories/recipes.py`.
-2. **Domain:** `Recipe` and `validate_recipe` in `domain/recipe.py`; `domain/resolution.py`, so a variant
-   gets it from its base; `domain/scaling.py` if it scales.
-3. **API:** `RecipeIn`, `RecipeReplace` (optional there, so an older client cannot erase it) and `RecipeSummaryOut` in
-   `api/recipes.py`; `api/recipe_view.py` if the page shows it. Then `npm run api`.
+2. **Domain:** `Recipe` and `validate_recipe` in `domain/recipe.py`; `domain/scaling.py` if it scales. A variant
+   takes it from its base with no change (`apply` in `domain/patch.py` copies the base).
+3. **API:** `RecipeIn`, `RecipeReplace` and `RecipeSummaryOut` in `api/recipes.py`; `api/recipe_view.py` if the page
+   shows it. Then `npm run api`. **An older client's `PUT` must not erase the field.** Making it optional is not enough:
+   left out, it would be saved as its default. The route has to notice it is missing (`model_fields_set`) and tell
+   `update_recipe` to keep the stored value, as `keep_aliases` does, with a test of a `PUT` without it.
 4. **Export:** `RecipeDoc` in `domain/export_format.py`, written by `services/export.py` only when set, read by
    `services/library_import.py`; `docs/export-format.md`; the Markdown in `domain/export_markdown.py`.
 5. **Import draft**, if an import can hold it: `domain/draft.py` *and* its API twin `Draft` in `api/imports.py`; the readers
-   (`schema_org.py`, `model_draft.py`); `variant_proposal.py`.
-6. **Search**, if it is searched: `domain/resolved.py`, with a new build version.
-7. **Web:** `recipe-form/draft.ts` and `RecipeForm.tsx`, the conflict view (`recipe-form/conflict.ts`), the import review
+   (`schema_org.py`, `model_draft.py`); `variant_proposal.py`. If a variant can't change it, also the lists that say so:
+   `NOT_EXPRESSED_FIELDS` there, its description in `api/import_variants.py`, and its label in
+   `web/src/import-review/variantProposal.ts`.
+6. **Search**, if it is searched: `domain/resolved.py`, and `repositories/resolved.py`, which also builds the rows of recipes that
+   can't be resolved and holds `BUILD_VERSION`, to raise.
+7. **Web:** `pages/RecipeViewPage.tsx` to show it; `recipe-form/draft.ts` and `RecipeForm.tsx`; `drafts/upload.ts`, which
+   must read a draft kept on a device from before the field existed; the conflict view (`recipe-form/conflict.ts`), the import review
    (`import-review/review.ts`), and which fields a variant may change (`pages/VariantEditPages.tsx`).
 
 ## Build phases
