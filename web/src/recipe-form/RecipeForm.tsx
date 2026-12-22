@@ -21,6 +21,7 @@ import { LinesSection } from './LinesSection';
 import type { ReadQuantity } from './AmountNote';
 import type { TakenNames } from './names';
 import { StepsSection } from './StepsSection';
+import { withTagKinds } from './tagChoices';
 import { TagsSection } from './TagsSection';
 import { TextField } from './TextField';
 import type { KnownTags } from './useKnownTags';
@@ -262,12 +263,15 @@ export function RecipeForm({
       focusTarget.current = 'first-error';
       return;
     }
-    const submitted = draft;
+    const submitted = withTagKinds(draft, knownTags?.tags ?? []);
+    setDraft(submitted); // so what the page is told of the draft is what is saved
     setSaving(true);
     try {
       await onSubmit(toRequest(submitted), submitted);
     } catch (error) {
       setErrors(saveErrors(error, submitted));
+      // A tag's kind may have changed elsewhere, or a variant's new tag been stored before the refusal.
+      knownTags?.refresh();
       focusTarget.current = 'first-error';
     } finally {
       setSaving(false);

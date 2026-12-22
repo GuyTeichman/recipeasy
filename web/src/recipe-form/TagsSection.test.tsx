@@ -12,7 +12,7 @@ const TAGS: TagNodeOut[] = [
   { id: 'frost', name: 'Frostings', kind: 'type', parents: [] },
   { id: 'ganache', name: 'Ganache', kind: 'type', parents: ['frost'] },
 ];
-const KNOWN: KnownTags = { tags: TAGS, complete: true };
+const KNOWN: KnownTags = { tags: TAGS, complete: true, failed: false, refresh: () => {} };
 const draftTag = (name: string, kind: TagDraft['kind'] = 'type'): TagDraft => ({
   key: `t-${name}`,
   name,
@@ -33,6 +33,7 @@ function renderTags(tags: TagDraft[] = [], knownTags: KnownTags | undefined = KN
   );
   const { rerender } = render(form(knownTags));
   return {
+    onSubmit,
     load: (known: KnownTags) => rerender(form(known)),
     savedTags: async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -98,7 +99,7 @@ describe('the tag box (#316)', () => {
   });
 
   it('offers what an incomplete list has, but never calls a tag new', async () => {
-    const { savedTags } = renderTags([], { tags: TAGS, complete: false });
+    const { savedTags } = renderTags([], { ...KNOWN, complete: false });
     add();
     type('Fr');
     expect(offered()).toHaveLength(2);
@@ -107,7 +108,7 @@ describe('the tag box (#316)', () => {
   });
 
   it('is a plain box without a list, and takes the kind once the list arrives', async () => {
-    const { load, savedTags } = renderTags([], { tags: [], complete: false });
+    const { load, savedTags } = renderTags([], { ...KNOWN, tags: [], complete: false });
     add();
     fireEvent.focus(box());
     type('French');
@@ -157,6 +158,81 @@ describe('the tag box (#316)', () => {
     expect(list()).not.toBeNull();
     fireEvent.keyUp(screen.getByRole('button', { name: 'Add tag' }), { key: 'Tab' });
     expect(list()).toBeNull();
+  });
+
+  it('Enter takes the exact match, else the only one completing what is typed, and never submits', () => {
+    const { onSubmit } = renderTags([draftTag('')]);
+    // False when the key's own action (submitting the form) was prevented.
+    const enter = () => fireEvent.keyDown(box(), { key: 'Enter' });
+
+    type('gan');
+    expect(enter()).toBe(false);
+    expect(box()).toHaveValue('Ganache');
+    expect(list()).toBeNull();
+    // "French" and "Frostings" both fit: the text and the list stay.
+    type('fr');
+    expect(enter()).toBe(false);
+    expect(box()).toHaveValue('fr');
+    expect(offered()).toHaveLength(2);
+    // Typed on past an existing name, it is the cook's own: never cut back to "Ganache".
+    type('Ganache tart');
+    expect(offered()).toEqual(['Ganache under Frostings']);
+    expect(enter()).toBe(false);
+    expect(box()).toHaveValue('Ganache tart');
+    // An empty box asks for nothing.
+    type('');
+    expect(enter()).toBe(false);
+    expect(box()).toHaveValue('');
+    type(' FRENCH ');
+    expect(enter()).toBe(false);
+    expect(box()).toHaveValue('French');
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('Enter takes the exact match among several', () => {
+    const tags: TagNodeOut[] = [
+      ...TAGS,
+      { id: 'layer', name: 'Layer cakes', kind: 'type', parents: ['cakes'] },
+    ];
+    renderTags([draftTag('')], { ...KNOWN, tags });
+    type('cakes');
+    expect(offered()).toHaveLength(2);
+    fireEvent.keyDown(box(), { key: 'Enter' });
+    expect(box()).toHaveValue('Cakes');
+    expect(list()).toBeNull();
+  });
+
+  it('reads the tags again after a refused save, so a kind changed elsewhere is put right', async () => {
+    const refresh = vi.fn<() => void>();
+    const { onSubmit, load, savedTags } = renderTags([draftTag('Ganache')], { ...KNOWN, refresh });
+    onSubmit.mockRejectedValueOnce(
+      Object.assign(new Error(), {
+        status: 422,
+        info: {
+          detail: [
+            {
+              type: 'value_error',
+              loc: ['body', 'tags', 0, 'kind'],
+              msg: "tag 'Ganache' already exists with kind 'other'",
+            },
+          ],
+        },
+      }),
+    );
+    expect(await savedTags()).toEqual([{ name: 'Ganache', kind: 'type' }]);
+    expect(await screen.findByText(/already exists with kind/)).toBeInTheDocument();
+    expect(refresh).toHaveBeenCalledOnce();
+
+    load({ ...KNOWN, tags: [{ id: 'ganache', name: 'Ganache', kind: 'other', parents: [] }] });
+    expect(screen.getByText('Other', { selector: '.tag-kind' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2));
+    expect(onSubmit.mock.lastCall?.[0].tags).toEqual([{ name: 'Ganache', kind: 'other' }]);
+  });
+
+  it('says when the tags could not be loaded', () => {
+    renderTags([], { ...KNOWN, tags: [], complete: false, failed: true });
+    expect(screen.getByText('Could not load the tags.')).toBeInTheDocument();
   });
 
   it('removing a tag moves focus to the next one without opening its list', () => {

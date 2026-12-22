@@ -6,6 +6,8 @@ import {
   updateImportDraft,
 } from '../api/generated/recipeasy';
 import { type RecipeDraft, sentence } from '../recipe-form/draft';
+import { withTagKinds } from '../recipe-form/tagChoices';
+import type { KnownTags } from '../recipe-form/useKnownTags';
 import { progressDraft, type Review, type StepSuggestion } from './review';
 
 /** The review as it stands, to store. */
@@ -21,6 +23,7 @@ interface Standing {
 export function useSaveProgress(
   jobId: string,
   { review, initial, current, checked, suggestions }: Standing,
+  { tags }: KnownTags,
 ) {
   const queryClient = useQueryClient();
   // What "Save progress" last stored (#220): leaving asks only about what came after it. Checked
@@ -37,7 +40,7 @@ export function useSaveProgress(
    * import stays in review, and coming back to it brings both back. Nothing is saved as a recipe.
    */
   const save = async () => {
-    const built = progressDraft(review, initial, current, checked, suggestions);
+    const built = progressDraft(review, initial, withTagKinds(current, tags), checked, suggestions);
     if ('problem' in built) {
       setNote({ text: built.problem, failed: true });
       return;
