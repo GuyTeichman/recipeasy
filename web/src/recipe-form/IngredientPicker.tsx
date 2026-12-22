@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { LineItem } from './draft';
 import { createFailure } from './createFailure';
 import { nameKey } from './names';
@@ -75,7 +75,9 @@ export function IngredientPicker({
     }
   }
 
-  useEffect(() => {
+  // A layout effect, so it runs with the render that shows the target. A plain effect left over from the render before
+  // could run after the pick and clear `focusNext` while the Change button is not there yet.
+  useLayoutEffect(() => {
     if (focusNext.current === null) return;
     (focusNext.current === 'input' ? inputRef : changeRef).current?.focus();
     focusNext.current = null;
