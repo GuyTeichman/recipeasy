@@ -356,17 +356,18 @@ def _resolve_by(resolve: Resolver, host: str, port: int, deadline: _Deadline, *,
     by itself when the system resolver gives up, and its answer is dropped. At most `MAX_LOOKUPS` run at once, a photo's
     within `_PHOTO_LOOKUPS` too.
     """
-    if photo and not _PHOTO_LOOKUPS.acquire(timeout=deadline.remaining()):
+    lookups, photo_lookups = _LOOKUPS, _PHOTO_LOOKUPS  # an abandoned lookup gives back the very slots it took
+    if photo and not photo_lookups.acquire(timeout=deadline.remaining()):
         raise FetchError('the site took too long to answer')
 
     def release() -> None:
-        _LOOKUPS.release()
+        lookups.release()
         if photo:
-            _PHOTO_LOOKUPS.release()
+            photo_lookups.release()
 
-    if not _LOOKUPS.acquire(blocking=False):
+    if not lookups.acquire(blocking=False):
         if photo:
-            _PHOTO_LOOKUPS.release()
+            photo_lookups.release()
         raise FetchError('too many lookups are already in progress; try again shortly')
     outcome: list = []
 
