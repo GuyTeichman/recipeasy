@@ -72,11 +72,12 @@ A recipe has one meaning and several forms, each for its own reason, so a new fi
    `web/src/import-review/variantProposal.ts`.
 6. **Search**, if it is searched: `domain/resolved.py`, and `repositories/resolved.py`, which also builds the rows of recipes that
    can't be resolved and holds `BUILD_VERSION`, to raise.
-7. **Web:** `pages/RecipeViewPage.tsx` to show it. `drafts/upload.ts` must read a draft kept on a device from before the
-   field existed. In the forms, a field with one input gets a row in `recipe-form/fields.ts` (a type error until it has one), which the draft,
-   the request, the import review and the variant form read; then an input in `RecipeForm.tsx` (a test asks for it) and a line in
-   the conflict view, `recipe-form/conflict.ts` (a type error until it has one). A list, or a field with a shape of its own, also goes
-   by hand into `recipe-form/draft.ts` and `import-review/review.ts`, and into `BASE_FIELDS` in
+7. **Web:** `pages/RecipeViewPage.tsx` to show it. `drafts/upload.ts` must read a draft kept on a device from
+   before the field existed. In the forms, a field with one input gets a row in `recipe-form/fields.ts` (a type error until it has one), which the
+   draft, the request, the import review and the variant form read. Then it needs an input in one of the form's
+   sections, such as `DetailsSection.tsx` (a test asks for it), and a line in the conflict view,
+   `recipe-form/conflict.ts` (a type error until it has one). A list, or a field with a shape of its own, also goes by
+   hand into `recipe-form/draft.ts` and `import-review/review.ts`, and into `BASE_FIELDS` in
    `pages/VariantEditPages.tsx` if a variant cannot change it.
 
 ## Build phases

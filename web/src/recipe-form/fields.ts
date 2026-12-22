@@ -1,8 +1,9 @@
 /**
  * The recipe's own one-input fields, each declared once: the draft's shape, reading and sending it,
  * the form's checks, the import review and what a variant may change all work from this table. A
- * field added to the API is a type error here until it has a row. Its input (RecipeForm.tsx) and its
- * line in the conflict view (conflict.ts) are written by hand: a test and a type ask for them.
+ * field added to the API is a type error here until it has a row. Its input (in one of the form's
+ * sections) and its line in the conflict view (conflict.ts) are written by hand: a test and a type
+ * ask for them.
  */
 import type { RecipeIn } from '../api/generated/recipeasy.schemas';
 
