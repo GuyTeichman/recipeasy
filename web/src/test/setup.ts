@@ -5,6 +5,7 @@ import { afterEach, vi } from 'vitest';
 import { resetSession } from '../auth/session';
 import { closeDrafts, DRAFTS_DB } from '../drafts/store';
 import { resetConnection } from '../offline/connection';
+import { forgetChoices } from '../import-review/choices';
 import { reloadOfflineState } from '../offline/store';
 
 // How long findBy… and waitFor wait: the default second is short for a page that refetches and navigates on a busy
@@ -27,6 +28,8 @@ afterEach(async () => {
   localStorage.removeItem('recipeasy.recipesView');
   localStorage.removeItem('recipeasy.luckyRecent');
   reloadOfflineState();
+  // Nor any choices made for a variation in review (#323).
+  forgetChoices();
   // Each test starts on a device that never signed in: no accounts, as before #47.
   resetSession();
 });

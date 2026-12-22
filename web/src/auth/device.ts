@@ -15,6 +15,7 @@
  *   account; signing out here, or another account signing in, drops them.
  * - The shopping list's chosen recipes go with the account too.
  */
+import { forgetChoices } from '../import-review/choices';
 import { signOut } from '../api/generated/recipeasy';
 import { clearOfflineCopy } from '../offline/controller';
 import { CHOSEN_KEY } from '../shopping/selection';
@@ -33,6 +34,7 @@ export function handleSessionChanges(env: DeviceEnv): () => void {
     if (change === 'signed_in') {
       env.clearQueries();
       forgetShoppingList();
+      forgetChoices();
     }
     if (change === 'returned') env.refreshOffline();
     else
@@ -75,6 +77,7 @@ export async function signOutHere({
   } finally {
     clearQueries();
     forgetShoppingList();
+    forgetChoices();
     signedOutHere();
   }
 }

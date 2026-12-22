@@ -178,6 +178,10 @@
   margin: 0.125rem 0 0.25rem;
 }
 
+.base-left ul {
+  margin: 0.25rem 0;
+}
+
 .variation-checklist .button-link {
   margin: 0.25rem 0;
 }
