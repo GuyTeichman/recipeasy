@@ -19,7 +19,7 @@ from PIL import Image
 from recipeasy import db, photos
 from recipeasy.fetcher import FetchLimits, fetch_image, fetch_page
 from recipeasy.main import create_app
-from recipeasy.repositories import recipes as recipe_repo
+from recipeasy.repositories import recipe_photos as photos_repo
 
 PUBLIC = '93.184.216.34'
 PHOTO_URL = 'https://cdn.example.test/invented-cake.jpg'
@@ -474,7 +474,7 @@ def test_photo_paths_holds_an_offer_and_the_sweep_keeps_it(client, extractor, da
     read(client, job['id'])
     conn = db.connect(data_dir / db.DATABASE_FILENAME)
     try:
-        assert recipe_repo.photo_paths(conn) == {columns(data_dir, job['id'])[1]}
+        assert photos_repo.photo_paths(conn) == {columns(data_dir, job['id'])[1]}
     finally:
         conn.close()
     assert photos.sweep(data_dir, {columns(data_dir, job['id'])[1]}, grace_s=0) == []

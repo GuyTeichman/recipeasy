@@ -58,7 +58,7 @@ from recipeasy import db, imports, locks, photos
 from recipeasy.config import REPO_ROOT, Settings
 from recipeasy.offsite import Offsite, OffsiteError, check_due
 from recipeasy.repositories import imports as imports_repo
-from recipeasy.repositories import recipes as recipes_repo
+from recipeasy.repositories import recipe_photos as photos_repo
 from recipeasy.repositories import resolved
 
 MANIFEST = 'MANIFEST.json'
@@ -419,7 +419,7 @@ def _referenced(database: Path) -> set[str]:
 
 
 def _referenced_paths(conn: sqlite3.Connection) -> set[str]:
-    paths = recipes_repo.photo_paths(conn) | imports_repo.original_paths(conn)
+    paths = photos_repo.photo_paths(conn) | imports_repo.original_paths(conn)
     # A path the app could never have written cannot be served or deleted either; it is not a file to require.
     return {path for path in paths if photos.is_stored_path(path) or imports.is_stored_path(path)}
 
@@ -484,7 +484,7 @@ def _counts(conn: sqlite3.Connection) -> dict[str, int]:
     return {
         'recipes': conn.execute('SELECT count(*) FROM recipe').fetchone()[0],
         'variants': conn.execute('SELECT count(*) FROM variant').fetchone()[0],
-        'photos': len(recipes_repo.photo_paths(conn)),
+        'photos': len(photos_repo.photo_paths(conn)),
         'originals': len(imports_repo.original_paths(conn)),
     }
 

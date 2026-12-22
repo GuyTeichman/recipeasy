@@ -1,4 +1,4 @@
-"""Managing manual tags (#174): rename (and change kind), merge one into another, delete, and count their uses.
+"""Manual tags: finding and storing them, and managing them (#174): rename (and change kind), merge, delete, count uses.
 
 A tag is used by recipes (`recipe_tag`, a foreign key) and by variants' patches (`add_tag` / `remove_tag`, an id
 inside JSON with no foreign key). A merge or delete rewrites both in one transaction, so no patch is left naming a
@@ -17,7 +17,8 @@ so a link change needs no rebuild. `seed_starter_tags` adds the starter taxonomy
 
 import json
 import sqlite3
-from collections.abc import Mapping, Sequence
+import uuid
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
 from recipeasy import db
@@ -27,8 +28,7 @@ from recipeasy.domain.names import name_key
 from recipeasy.domain.patch import FORMAT_VERSION, AddTag, Operation, RemoveTag, dump_operations
 from recipeasy.domain.tag_hierarchy import DroppedLink, check_kind, check_parents, merge_links, reattach_children
 from recipeasy.domain.variant import Variant
-from recipeasy.repositories import resolved
-from recipeasy.repositories.variants import variant_from_row
+from recipeasy.repositories import resolved, variants
 from recipeasy.starter_tags import STARTER_TAGS
 
 _NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
@@ -49,6 +49,57 @@ def get_tag(conn: sqlite3.Connection, tag_id: str) -> Tag:
     if row is None:
         raise NotFoundError(f'no tag with id {tag_id}')
     return Tag(row['id'], row['name'], row['kind'])
+
+
+def list_tags(conn: sqlite3.Connection) -> list[Tag]:
+    """Every stored manual tag, ordered by the name key of its name."""
+    rows = conn.execute('SELECT id, name, kind FROM tag ORDER BY name_key, id').fetchall()
+    return [Tag(row['id'], row['name'], row['kind']) for row in rows]
+
+
+def ensure_tag(conn: sqlite3.Connection, name: str, kind: str) -> Tag:
+    """The stored tag with this name key, storing a new one first if there is none.
+
+    InvalidFieldError on `kind` if the name is stored with another kind, as a recipe save refuses it.
+    """
+    with db.transaction(conn):
+        try:
+            check_tags(conn, (Tag('', name, kind),))
+        except InvalidFieldError as error:
+            raise InvalidFieldError(('kind',), error.message) from None
+        tag_id = store_tag(conn, Tag(str(uuid.uuid4()), name, kind))
+        row = conn.execute('SELECT id, name, kind FROM tag WHERE id = ?', (tag_id,)).fetchone()
+    return Tag(row['id'], row['name'], row['kind'])
+
+
+def check_tags(conn: sqlite3.Connection, tags: tuple[Tag, ...]) -> None:
+    """A tag is found by name key; one already stored must be named with its own kind."""
+    for index, tag in enumerate(tags):
+        row = conn.execute('SELECT name, kind FROM tag WHERE name_key = ?', (name_key(tag.name),)).fetchone()
+        if row is not None and row['kind'] != tag.kind:
+            raise InvalidFieldError(
+                ('tags', index, 'kind'), f'tag {row["name"]!r} already exists with kind {row["kind"]!r}'
+            )
+        if row is None and not conn.execute('SELECT 1 FROM tag_kind WHERE key = ?', (tag.kind,)).fetchone():
+            raise InvalidFieldError(('tags', index, 'kind'), f'no tag kind {tag.kind!r}')
+
+
+def store_tag(conn: sqlite3.Connection, tag: Tag) -> str:
+    """The id of the stored tag with this name key, storing `tag` first if there is none."""
+    key = name_key(tag.name)
+    row = conn.execute('SELECT id FROM tag WHERE name_key = ?', (key,)).fetchone()
+    if row is not None:
+        return row['id']
+    conn.execute('INSERT INTO tag (id, name, name_key, kind) VALUES (?, ?, ?, ?)', (tag.id, tag.name, key, tag.kind))
+    return tag.id
+
+
+def restore_tags(conn: sqlite3.Connection, tags: Iterable[Tag]) -> None:
+    """Store manual tags from an export with their ids; the caller checked their name keys are distinct."""
+    conn.executemany(
+        'INSERT INTO tag (id, name, name_key, kind) VALUES (?, ?, ?, ?)',
+        [(tag.id, tag.name, name_key(tag.name), tag.kind) for tag in tags],
+    )
 
 
 def usage(conn: sqlite3.Connection) -> list[TagUsage]:
@@ -138,7 +189,7 @@ def merge_tag(conn: sqlite3.Connection, tag_id: str, into_id: str) -> tuple[Tag,
         merged_links, dropped = merge_links(links(conn), tag_id, into_id, _all_tags(conn))
         # Patches first: each is worked out against its base's tags as they are before the merge.
         for row in _variant_rows(conn, tag_id):
-            variant = variant_from_row(row)  # every one is readable: refused above otherwise
+            variant = variants.variant_from_row(row)  # every one is readable: refused above otherwise
             base_tags = {
                 r['tag_id']
                 for r in conn.execute('SELECT tag_id FROM recipe_tag WHERE recipe_id = ?', (row['base_recipe_id'],))
@@ -200,7 +251,7 @@ def seed_starter_tags(conn: sqlite3.Connection) -> None:
 def _drop_from_patches(conn: sqlite3.Connection, tag_id: str) -> None:
     """Drop every add_tag / remove_tag of `tag_id` from every patch (each is readable: refused before otherwise)."""
     for row in _variant_rows(conn, tag_id):
-        variant = variant_from_row(row)
+        variant = variants.variant_from_row(row)
         kept = tuple(op for op in variant.operations if not _names_tag(op, tag_id))
         _store_operations(conn, variant, kept)
 
@@ -275,7 +326,7 @@ def _variant_rows(conn: sqlite3.Connection, tag_id: str) -> list[sqlite3.Row]:
 
 def _unreadable(row: sqlite3.Row) -> bool:
     try:
-        variant_from_row(row)
+        variants.variant_from_row(row)
     except UnreadableError:
         return True
     return False
@@ -286,7 +337,7 @@ def _variants_by_tag(conn: sqlite3.Connection) -> dict[str, set[str]]:
     users: dict[str, set[str]] = {}
     for row in conn.execute('SELECT * FROM variant').fetchall():
         try:
-            variant = variant_from_row(row)
+            variant = variants.variant_from_row(row)
         except UnreadableError:
             continue
         for op in variant.operations:

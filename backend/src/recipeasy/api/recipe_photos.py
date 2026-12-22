@@ -16,6 +16,7 @@ from recipeasy.api.recipe_fields import ExpectedRevision
 from recipeasy.api.recipe_responses import REVISION_CONFLICT, RecipeOut, photo_version
 from recipeasy.domain.errors import NotFoundError
 from recipeasy.domain.recipe import StepPhoto
+from recipeasy.repositories import recipe_photos as photos_repo
 from recipeasy.repositories import recipes as repo
 
 router = APIRouter(prefix='/api', tags=['recipes'])
@@ -88,11 +89,11 @@ def put_recipe_photo(
     its long edge, in sRGB, with its metadata (EXIF including GPS, XMP, colour profile) stripped. 413 if too
     large, 415 if not a JPEG, PNG or WebP image.
     """
-    repo.get_photo(conn, recipe_id)  # an unknown recipe is a cheap 404, before the image is examined
+    photos_repo.get_photo(conn, recipe_id)  # an unknown recipe is a cheap 404, before the image is examined
     repo.check_revision(conn, recipe_id, expected_revision)  # and a stale one a cheap 409
     stored = store_upload(data_dir, file)
     try:
-        previous = repo.set_photo(conn, recipe_id, stored, expected_revision=expected_revision)
+        previous = photos_repo.set_photo(conn, recipe_id, stored, expected_revision=expected_revision)
     except BaseException:
         photos.remove(data_dir, stored)  # the database never pointed at it: no orphan
         raise
@@ -109,7 +110,7 @@ def put_recipe_photo(
 )
 def get_recipe_photo(conn: Connection, data_dir: DataDir, recipe_id: str, v: PhotoVersion = None) -> FileResponse:
     """Download a recipe's photo; 404 if the recipe has none. Cached for good only at its `photo_url`."""
-    return serve_photo(data_dir, repo.get_photo(conn, recipe_id), f'recipe {recipe_id} has no photo', v)
+    return serve_photo(data_dir, photos_repo.get_photo(conn, recipe_id), f'recipe {recipe_id} has no photo', v)
 
 
 @router.delete(
@@ -119,7 +120,7 @@ def delete_recipe_photo(
     conn: Connection, data_dir: DataDir, recipe_id: str, expected_revision: ExpectedRevision = None
 ) -> Response:
     """Remove a recipe's photo; 204 also when it had none, which writes nothing (the revision stays)."""
-    previous = repo.set_photo(conn, recipe_id, None, expected_revision=expected_revision)
+    previous = photos_repo.set_photo(conn, recipe_id, None, expected_revision=expected_revision)
     if previous is not None:
         photos.remove(data_dir, previous)  # only now that the change has committed
     return Response(status_code=204)
@@ -164,12 +165,12 @@ def add_step_photo(
     404 if the recipe has no such step, 409 if it already has 6 photos, 413 if too large, 415 if not a JPEG,
     PNG or WebP image.
     """
-    repo.check_step_photo_room(conn, recipe_id, step_id)  # cheap 404/409, before the image is examined
+    photos_repo.check_step_photo_room(conn, recipe_id, step_id)  # cheap 404/409, before the image is examined
     repo.check_revision(conn, recipe_id, expected_revision)
     stored = store_upload(data_dir, file)
     try:
         photo = StepPhoto(str(uuid.uuid4()), stored, caption)
-        repo.add_step_photo(conn, recipe_id, step_id, photo, expected_revision=expected_revision)
+        photos_repo.add_step_photo(conn, recipe_id, step_id, photo, expected_revision=expected_revision)
     except BaseException:
         photos.remove(data_dir, stored)  # the database never pointed at it: no orphan
         raise
@@ -181,7 +182,7 @@ def get_step_photo(
     conn: Connection, data_dir: DataDir, recipe_id: str, step_id: str, photo_id: str, v: PhotoVersion = None
 ) -> FileResponse:
     """Download a step photo; 404 unless it is one of that step of that recipe. Cached for good only at its `url`."""
-    stored = repo.get_step_photo(conn, recipe_id, step_id, photo_id).path
+    stored = photos_repo.get_step_photo(conn, recipe_id, step_id, photo_id).path
     return serve_photo(data_dir, stored, f'step photo {photo_id} has no file', v)
 
 
@@ -203,7 +204,7 @@ def update_step_photo(
         changes['caption'] = body.caption
     if body.position is not None:
         changes['position'] = body.position
-    repo.update_step_photo(conn, recipe_id, step_id, photo_id, expected_revision=expected_revision, **changes)
+    photos_repo.update_step_photo(conn, recipe_id, step_id, photo_id, expected_revision=expected_revision, **changes)
     return RecipeOut.from_domain(repo.get_recipe(conn, recipe_id))
 
 
@@ -217,6 +218,6 @@ def delete_step_photo(
     expected_revision: ExpectedRevision = None,
 ) -> Response:
     """Remove a step photo and its file; the step's later photos move up one place."""
-    stored = repo.delete_step_photo(conn, recipe_id, step_id, photo_id, expected_revision=expected_revision)
+    stored = photos_repo.delete_step_photo(conn, recipe_id, step_id, photo_id, expected_revision=expected_revision)
     photos.remove(data_dir, stored)  # only now that the delete has committed
     return Response(status_code=204)

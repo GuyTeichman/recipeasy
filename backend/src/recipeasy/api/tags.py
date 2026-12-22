@@ -12,7 +12,6 @@ from recipeasy.api.errors import CONFLICT, NOT_FOUND
 from recipeasy.api.recipe_fields import Id, Name
 from recipeasy.domain.catalogue import Tag
 from recipeasy.domain.tag_hierarchy import MAX_LEVELS, MAX_PARENTS
-from recipeasy.repositories import recipes as repo
 from recipeasy.repositories import tags as tags_repo
 
 router = APIRouter(prefix='/api', tags=['recipes'])
@@ -68,7 +67,7 @@ def list_tags(conn: Connection) -> list[TagNodeOut]:
     The whole type tag hierarchy in one call: each tag lists the tags it sits under.
     """
     with db.read_snapshot(conn):
-        tags, links = repo.list_tags(conn), tags_repo.links(conn)
+        tags, links = tags_repo.list_tags(conn), tags_repo.links(conn)
     return [tag_node_out(tag, links.get(tag.id, ())) for tag in tags]
 
 
@@ -78,7 +77,7 @@ def ensure_tag(conn: Connection, body: TagIn) -> TagOut:
 
     422 at `kind` if the name is stored with another kind.
     """
-    tag = repo.ensure_tag(conn, body.name.strip(), body.kind)
+    tag = tags_repo.ensure_tag(conn, body.name.strip(), body.kind)
     return TagOut(id=tag.id, name=tag.name, kind=tag.kind)
 
 

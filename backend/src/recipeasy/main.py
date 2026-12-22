@@ -38,7 +38,7 @@ from recipeasy.backup import BackupScheduler, BackupService
 from recipeasy.config import Settings
 from recipeasy.offsite import Offsite
 from recipeasy.repositories import imports as imports_repo
-from recipeasy.repositories import recipes as recipes_repo
+from recipeasy.repositories import recipe_photos as photos_repo
 from recipeasy.repositories import resolved, users
 from recipeasy.services import export, model_budget, model_extraction, photo_suggestion
 
@@ -84,7 +84,7 @@ def create_app(data_dir: Path | None = None, *, schedule_backups: bool = True) -
     try:
         # Files left by a crash mid-upload (written, never committed) or mid-replace (committed, old file
         # not yet deleted): nothing refers to them, so they would otherwise stay on disk for good.
-        photos.sweep(data_dir, recipes_repo.photo_paths(conn))
+        photos.sweep(data_dir, photos_repo.photo_paths(conn))
         imports.sweep(data_dir, imports_repo.original_paths(conn))
         # Exports written for a download that never finished.
         export.sweep(data_dir)
