@@ -16,6 +16,7 @@ import {
 import type { CategoryOut, TagIn, TagOut } from '../api/generated/recipeasy.schemas';
 import { categoryTree, insideOf } from '../catalogue/tree';
 import { sentence } from '../recipe-form/draft';
+import { plural, serverMessage } from '../text';
 
 const KINDS: { value: TagIn['kind']; label: string }[] = [
   { value: 'type', label: 'Type' },
@@ -24,20 +25,10 @@ const KINDS: { value: TagIn['kind']; label: string }[] = [
   { value: 'other', label: 'Other' },
 ];
 
-const plural = (count: number, noun: string, nouns = `${noun}s`) =>
-  `${count} ${count === 1 ? noun : nouns}`;
-
 /** Why a write was refused, in the server's words when it gave any. */
 function failure(action: string, error: unknown): string {
-  const { info } = (error ?? {}) as { info?: { detail?: unknown } };
-  const detail = info?.detail;
-  const message =
-    typeof detail === 'string'
-      ? detail
-      : Array.isArray(detail) && typeof detail[0]?.msg === 'string'
-        ? (detail[0].msg as string)
-        : null;
-  return message !== null && message.trim() !== ''
+  const message = serverMessage(error);
+  return message !== null
     ? `Could not ${action}: ${sentence(message).replace(/^./, (c) => c.toLowerCase())}`
     : `Could not ${action}. Check that the server is running, then try again.`;
 }

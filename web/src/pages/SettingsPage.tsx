@@ -22,6 +22,7 @@ import { BackupSettings } from '../backup/BackupSettings';
 import { usageText } from '../import-review/extract';
 import { EditLink } from '../offline/OfflineParts';
 import { REGION_LABELS } from '../recipe/format';
+import { plural, serverMessage } from '../text';
 
 type Choice = NonNullable<KitchenRegionSettingRegion> | 'unset';
 
@@ -204,21 +205,11 @@ function ExportImport() {
   );
 }
 
-function plural(count: number, noun: string): string {
-  return `${count} ${noun}${count === 1 ? '' : 's'}`;
-}
-
 /** Why an import was refused, in the server's words: they name the place in the file that is wrong. */
 function importErrorText(error: unknown): string {
-  const { status, info } = (error ?? {}) as { status?: number; info?: { detail?: unknown } };
-  const detail = info?.detail;
-  const message =
-    typeof detail === 'string'
-      ? detail
-      : Array.isArray(detail) && typeof detail[0]?.msg === 'string'
-        ? (detail[0].msg as string)
-        : null;
-  if (message !== null && message.trim() !== '') {
+  const { status } = (error ?? {}) as { status?: number };
+  const message = serverMessage(error);
+  if (message !== null) {
     return `Could not import: ${message.trim().replace(/\.$/, '')}.`;
   }
   if (status === 413) return 'Could not import: the file is too large.';

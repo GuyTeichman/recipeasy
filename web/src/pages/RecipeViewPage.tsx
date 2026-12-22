@@ -52,6 +52,7 @@ import { noteViewed } from '../offline/controller';
 import { EditLink, PinControl } from '../offline/OfflineParts';
 import { pageKey } from '../offline/policy';
 import { useOfflineState } from '../offline/store';
+import { listed } from '../text';
 
 /** What a save hands the recipe view through the router: what the method uses more than all of. */
 export interface SavedState {
@@ -1041,11 +1042,6 @@ function failureText(error: { status?: number; info?: unknown }, offline: boolea
       : 'This recipe cannot be scaled that way.';
   }
   return 'Could not load the recipe. Check that the server is running, then reload.';
-}
-
-/** "a", "a and b", "a, b and c". */
-function listed(names: string[]): string {
-  return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
 }
 
 /**

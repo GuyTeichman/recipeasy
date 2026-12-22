@@ -11,7 +11,7 @@ import {
 import type { VariantOut } from '../api/generated/recipeasy.schemas';
 import { useOffline } from '../offline/connection';
 import { photoTooLarge, useObjectUrl } from '../drafts/localPhoto';
-import { PhotoPicker } from '../recipe-form/PhotoEditor';
+import { PhotoPicker, SavedPhotoEditor } from '../recipe-form/PhotoEditor';
 import { photoErrorText } from '../recipe-form/photoChanges';
 import { RecipePhoto } from '../recipe/RecipePhoto';
 
@@ -61,79 +61,24 @@ export function VariantPhotoEditor({
   url: string | null;
 }) {
   const offline = useOffline();
-  const headingId = useId();
-  const headingRef = useRef<HTMLHeadingElement>(null);
-  const [busy, setBusy] = useState<'upload' | 'remove' | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
   const changed = useVariantPhotoChanged(recipeId, variantId);
-
-  const upload = async (file: File) => {
-    setBusy('upload');
-    setError(null);
-    try {
-      const saved = await putVariantPhoto(recipeId, variantId, { file });
-      changed(saved.photo_url);
-    } catch (failure) {
-      setError(photoErrorText('upload', failure));
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const remove = async () => {
-    if (!window.confirm(REMOVE_QUESTION)) return;
-    setBusy('remove');
-    setError(null);
-    try {
-      await deleteVariantPhoto(recipeId, variantId);
-      changed(null);
-      // The Remove button that had focus is gone; keep focus here, not at the top of the page.
-      headingRef.current?.focus();
-    } catch (failure) {
-      setError(photoErrorText('remove', failure));
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const disabled = busy !== null || offline;
   return (
-    <section className="form-section photo-editor" aria-labelledby={headingId}>
-      <h2 id={headingId} ref={headingRef} tabIndex={-1}>
-        Photo
-      </h2>
-      {url !== null ? <RecipePhoto url={url} title={title} /> : <p className="muted">{NO_PHOTO}</p>}
-      <div className="photo-actions">
-        <PhotoPicker
-          label={url !== null ? 'Replace photo' : 'Add a photo'}
-          disabled={disabled}
-          onPick={upload}
-        />
-        {url !== null && (
-          <button type="button" onClick={remove} disabled={disabled}>
-            Remove photo
-          </button>
-        )}
-      </div>
-      {/* Always mounted: a live region added together with its text is often not announced. */}
-      <p role="status" className="live-status">
-        {busy === 'upload'
-          ? 'Uploading the photo…'
-          : busy === 'remove'
-            ? 'Removing the photo…'
-            : ''}
-      </p>
-      <p className="muted hint">
-        JPEG, PNG or WebP. Photo changes are saved straight away. The step photos are the base
-        recipe’s.
-      </p>
-      {error !== null && (
-        <p role="alert" className="inline-error">
-          {error}
-        </p>
-      )}
-    </section>
+    <SavedPhotoEditor
+      title={title}
+      url={url}
+      noPhoto={NO_PHOTO}
+      hint="JPEG, PNG or WebP. Photo changes are saved straight away. The step photos are the base recipe’s."
+      removeQuestion={REMOVE_QUESTION}
+      offline={offline}
+      save={async (file) => {
+        const saved = await putVariantPhoto(recipeId, variantId, { file });
+        changed(saved.photo_url);
+      }}
+      remove={async () => {
+        await deleteVariantPhoto(recipeId, variantId);
+        changed(null);
+      }}
+    />
   );
 }
 

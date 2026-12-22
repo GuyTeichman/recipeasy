@@ -48,6 +48,101 @@ export function PhotoPicker({
 }
 
 /**
+ * The photo section of a saved recipe or variant: add, replace or remove its photo, each saved at
+ * once by `save` and `remove`, apart from the form's Save.
+ */
+export function SavedPhotoEditor({
+  title,
+  url,
+  noPhoto,
+  hint,
+  removeQuestion,
+  offline = false,
+  save,
+  remove: removeSaved,
+}: {
+  title: string;
+  url: string | null;
+  /** Said in place of a photo when it has none. */
+  noPhoto: string;
+  hint: string;
+  removeQuestion: string;
+  /** The buttons are off: a photo change needs the server. */
+  offline?: boolean;
+  /** Send the photo and record the change; rejects with the API's error. */
+  save: (file: File) => Promise<void>;
+  remove: () => Promise<void>;
+}) {
+  const headingId = useId();
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const [busy, setBusy] = useState<'upload' | 'remove' | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const upload = async (file: File) => {
+    setBusy('upload');
+    setError(null);
+    try {
+      await save(file);
+    } catch (failure) {
+      setError(photoErrorText('upload', failure));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const remove = async () => {
+    if (!window.confirm(removeQuestion)) return;
+    setBusy('remove');
+    setError(null);
+    try {
+      await removeSaved();
+      // The Remove button that had focus is gone; keep focus here, not at the top of the page.
+      headingRef.current?.focus();
+    } catch (failure) {
+      setError(photoErrorText('remove', failure));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const disabled = busy !== null || offline;
+  return (
+    <section className="form-section photo-editor" aria-labelledby={headingId}>
+      <h2 id={headingId} ref={headingRef} tabIndex={-1}>
+        Photo
+      </h2>
+      {url !== null ? <RecipePhoto url={url} title={title} /> : <p className="muted">{noPhoto}</p>}
+      <div className="photo-actions">
+        <PhotoPicker
+          label={url !== null ? 'Replace photo' : 'Add a photo'}
+          disabled={disabled}
+          onPick={upload}
+        />
+        {url !== null && (
+          <button type="button" onClick={remove} disabled={disabled}>
+            Remove photo
+          </button>
+        )}
+      </div>
+      {/* Always mounted: a live region added together with its text is often not announced. */}
+      <p role="status" className="live-status">
+        {busy === 'upload'
+          ? 'Uploading the photo…'
+          : busy === 'remove'
+            ? 'Removing the photo…'
+            : ''}
+      </p>
+      <p className="muted hint">{hint}</p>
+      {error !== null && (
+        <p role="alert" className="inline-error">
+          {error}
+        </p>
+      )}
+    </section>
+  );
+}
+
+/**
  * Add, replace or remove a saved recipe's photo. The photo is its own resource on the server, so
  * each change is saved at once, apart from the form's Save. `url` comes from the cached recipe,
  * which every change updates, so leaving and coming back shows what the server now holds.
@@ -62,77 +157,22 @@ export function PhotoEditor({
   url: string | null;
 }) {
   const changed = useRecipePhotoChanged(recipeId);
-  const headingId = useId();
-  const headingRef = useRef<HTMLHeadingElement>(null);
-  const [busy, setBusy] = useState<'upload' | 'remove' | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  const upload = async (file: File) => {
-    setBusy('upload');
-    setError(null);
-    try {
-      const saved = await putRecipePhoto(recipeId, { file });
-      changed(() => saved);
-    } catch (failure) {
-      setError(photoErrorText('upload', failure));
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const remove = async () => {
-    if (!window.confirm(REMOVE_PHOTO_QUESTION)) return;
-    setBusy('remove');
-    setError(null);
-    try {
-      await deleteRecipePhoto(recipeId);
-      changed((recipe) => ({ ...recipe, photo_url: null }));
-      // The Remove button that had focus is gone; keep focus here, not at the top of the page.
-      headingRef.current?.focus();
-    } catch (failure) {
-      setError(photoErrorText('remove', failure));
-    } finally {
-      setBusy(null);
-    }
-  };
-
   return (
-    <section className="form-section photo-editor" aria-labelledby={headingId}>
-      <h2 id={headingId} ref={headingRef} tabIndex={-1}>
-        Photo
-      </h2>
-      {url !== null ? (
-        <RecipePhoto url={url} title={title} />
-      ) : (
-        <p className="muted">No photo yet.</p>
-      )}
-      <div className="photo-actions">
-        <PhotoPicker
-          label={url !== null ? 'Replace photo' : 'Add a photo'}
-          disabled={busy !== null}
-          onPick={upload}
-        />
-        {url !== null && (
-          <button type="button" onClick={remove} disabled={busy !== null}>
-            Remove photo
-          </button>
-        )}
-      </div>
-      {/* Always mounted: a live region added together with its text is often not announced. */}
-      <p role="status" className="live-status">
-        {busy === 'upload'
-          ? 'Uploading the photo…'
-          : busy === 'remove'
-            ? 'Removing the photo…'
-            : ''}
-      </p>
-      <p className="muted hint">JPEG, PNG or WebP. Photo changes are saved straight away.</p>
-      {error !== null && (
-        <p role="alert" className="inline-error">
-          {error}
-        </p>
-      )}
-    </section>
+    <SavedPhotoEditor
+      title={title}
+      url={url}
+      noPhoto="No photo yet."
+      hint="JPEG, PNG or WebP. Photo changes are saved straight away."
+      removeQuestion={REMOVE_PHOTO_QUESTION}
+      save={async (file) => {
+        const saved = await putRecipePhoto(recipeId, { file });
+        changed(() => saved);
+      }}
+      remove={async () => {
+        await deleteRecipePhoto(recipeId);
+        changed((recipe) => ({ ...recipe, photo_url: null }));
+      }}
+    />
   );
 }
 

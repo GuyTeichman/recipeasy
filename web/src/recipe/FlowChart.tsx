@@ -17,6 +17,7 @@ import {
   portionText,
   REGION_LABELS,
 } from './format';
+import { listed } from '../text';
 
 /**
  * The recipe as a flow chart: ingredients down the side, each step spanning what it combines, the
@@ -280,9 +281,4 @@ function sharedText(portion: PortionView | null, alsoIn: number[], of?: string):
   const later =
     alsoIn.length === 1 ? `step ${alsoIn[0]} takes` : `steps ${listed(alsoIn.map(String))} take`;
   return `${used}; ${later} some too`;
-}
-
-/** "3", "3 and 5", "3, 5 and 6". */
-function listed(items: string[]): string {
-  return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
 }

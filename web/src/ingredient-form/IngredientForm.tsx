@@ -31,6 +31,7 @@ import {
   type WeightDraft,
   type WeightRegion,
 } from './draft';
+import { listed } from '../text';
 
 const FLAG_CHOICES: { value: FlagValue; label: string }[] = [
   { value: 'yes', label: 'Yes' },
@@ -40,10 +41,6 @@ const FLAG_CHOICES: { value: FlagValue; label: string }[] = [
 
 /** An element id for a field path ("weights.new-3.weight_g"). */
 const inputId = (path: string) => `ingredient-${path.replaceAll('.', '-')}`;
-
-/** "a", "a and b", "a, b and c". */
-const listed = (items: string[]) =>
-  items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;
 
 export interface IngredientFormProps {
   initial: IngredientDraft;
