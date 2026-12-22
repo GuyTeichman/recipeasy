@@ -5,9 +5,19 @@ export const MULTIPLE = 'x';
 // Spellings of the multiple a stored or imported line may carry ('x' is what the form sends).
 const MULTIPLE_KEYS = new Set([MULTIPLE, '\u00d7', 'recipe', 'recipes', 'batch', 'batches']);
 
-/** The backend's lookup key for a unit name: case, dots, underscores and spacing ignored. */
+/** The backend's lookup key for a unit name (domain/units.py): case, accents, dots, underscores and spacing ignored,
+ * Hebrew and typographic quotes as ASCII. */
 export function unitKey(name: string): string {
-  return name.toLowerCase().replace(/[._]/g, ' ').split(/\s+/).filter(Boolean).join(' ');
+  return name
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .replace(/[\u05f3\u2019]/g, "'")
+    .replace(/[\u05f4\u201c\u201d]/g, '"')
+    .replace(/[._]/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean)
+    .join(' ');
 }
 
 /** Whether a unit is a multiple of a sub-recipe ("× the recipe"), which only a sub-recipe line has. */

@@ -34,14 +34,17 @@ import math
 import re
 import unicodedata
 from decimal import Decimal
+from itertools import islice
 from typing import NamedTuple
 
-from recipeasy.domain.units import Dimension, Quantity, Unit, UnitError, convert, get_unit
+from recipeasy.domain.units import Dimension, Quantity, Unit, UnitError, convert, fold_accents, get_unit
 
 __all__ = [
     'LeadingAmount',
     'QuantityTextError',
     'UNIT_NAME_WORD',
+    'is_foreign_letter',
+    'is_whole_unit_name',
     'leading_amount',
     'quantity_from_text',
     'quantity_text_problem',
@@ -247,7 +250,9 @@ def scaled_low_end(quantity_text: str | None, quantity: float, scaled_by: float)
 _TEXT_TOLERANCE = 1e-6
 
 
-def quantity_text_problem(quantity_text: str | None, quantity: float | None, unit: str | None = None) -> str | None:
+def quantity_text_problem(
+    quantity_text: str | None, quantity: float | None, unit: str | None = None, *, stored: bool = False
+) -> str | None:
     """Why the typed text disagrees with the line's quantity, or None when it agrees or can't be read.
 
     Display and scaling read a range's low end from the typed text, so text left stale by an edit
@@ -257,10 +262,13 @@ def quantity_text_problem(quantity_text: str | None, quantity: float | None, uni
     be read ("a pinch", "2 to about 3", "1/0") is accepted as is: only a reading that disagrees is a
     problem. For the bracketed amount of a dual unit ("1 stick (113 g)"), see the module docstring; a
     bare count (`unit` None) is in pieces.
+
+    `stored` text was accepted by an earlier save, when the unit table may not have known a bracket's unit ("1 boîte
+    (2 pièces)" before #296), so its bracket is not checked again.
     """
     if quantity_text is None:
         return None
-    if quantity is not None and (problem := _bracket_problem(quantity_text, quantity, unit)) is not None:
+    if quantity is not None and not stored and (problem := _bracket_problem(quantity_text, quantity, unit)) is not None:
         return problem
     if _bracket_stands_in(quantity_text, quantity, unit):
         return None
@@ -398,6 +406,69 @@ UNIT_NAME_WORD = (
     r'(?:[\u05d0-\u05ea]+["\'\u05f3\u05f4\u2019\u201c\u201d][\u05d0-\u05ea]*|(?:[^\W\d_][\u0300-\u036f]*)+\.?)'
 )
 _UNIT_NAME_WORD = re.compile(UNIT_NAME_WORD)
+
+# ---- a one-letter "c" or "t" that is no English cup or teaspoon (#296) ----
+
+# "de", "di" and "d'" after an amount, as French, Spanish, Portuguese and Italian write "of": in small letters or
+# all capitals, so a brand ("De Cecco", "Di Giorno", "D'Artagnan") and the English "de veined" are not one.
+_NOT_OF = (
+    r'(?!(?i:cecco|puy|arbol|la\s+rosa|giorno|saronno|bufala|anjou|artagnan|angelo|avignon|agen|espelette|lite|vita|olla|jour|pollo'
+    r'|luxe|caf|veined|seeded|boned|stemmed|shelled|husked|hulled|skinned|pitted|ribbed|fatted|gassed|germinated)\b)'
+)
+_CAPITALS = r'(?=[A-Z]{2})'
+FOREIGN_OF = (
+    rf'(?:(?:de|di)\s+{_NOT_OF}|(?:DE|DI)\s+{_NOT_OF}{_CAPITALS}'
+    rf"|d['\u2019]{_NOT_OF}(?=[a-z\u0153])|D['\u2019]{_NOT_OF}{_CAPITALS})"
+)
+"""A regex for a foreign "of" and what separates it from the name; the text's accents are folded first."""
+# What a spoon's abbreviation says after its letter, in those languages: which spoon, or how full. Only with an "of"
+# after it: "1 c. soupe de miel" is a spoon, "1 c. soupe mix" and "1 c creme de cassis" are cups.
+_SPOON_WORD = (
+    r'(?i:soupe|sopa|sopera|postre|sobremesa|dessert|table|cafe|caffe|cha|the|te'
+    r'|rase?|rasa|raso|bombee?|colmada|colmo|cheia|pleine|grande|pequena|petite)'
+)
+_FOREIGN_AFTER = re.compile(
+    rf'\s*\(?\s*(?:{FOREIGN_OF}|(?i:sopera|sobremesa)\b'
+    rf'|(?:(?i:a|da)\s+(?:\w+\s+)?)?(?:{_SPOON_WORD}\s*\)?\s+){{0,2}}{FOREIGN_OF})'
+)
+# "c. à ..." in any spelling of the accent; "à la" is English too ("1 c à la king sauce").
+_ACCENTED_A = re.compile(r'[\s-]*\(?\s*(?:[àáÀÁ]|[aA][\u0300\u0301])(?![^\W\d_]|[\u0300-\u036f]|\s+[lL][aA]\b|\s*\d)')
+# "c.c.", "c.s.", "c/s": written as one word. "1 c. s.r. flour" and "1 c s/r flour" are cups.
+_SECOND_LETTER = re.compile(r'(?:(?<=\.)|/)[csCS]\.?(?=[\s,;)]|$)')
+# Without its accent "à" is also the English "a": "c. a s." is a spoon with an "of" (or nothing) after it, and no unit
+# otherwise; "1 c a cafe blend" is a cup.
+_PLAIN_A_LETTER = re.compile(r'\s*[aA](?:\s|\.\s*)[csCS]\.?(?=[\s,;)]|$)')
+_AFTER_PLAIN_A = re.compile(rf'\s*(?:$|[(,/]|{FOREIGN_OF})')
+# After a name ending in one letter ("c. à s."), a letter or a mark joined to it is another word: "c a s'mores".
+_JOINED = re.compile(r"[^\W\d_]|['\u2019&-]|/[^\W\d_]")
+
+
+def is_foreign_letter(typed: str, text: str, end: int) -> bool:
+    """Whether `typed`, which ends at `end` in `text`, is a one-letter "c" or "t" of another language's abbreviation.
+
+    "c. à table", "c. de miel", "c. rasa de azúcar" and "c.c." are no US cup, whichever measure they are, so nothing
+    is read from them. When in doubt an English reading stays: "1 c. De Cecco pasta", "1 c crème de cassis".
+    """
+    if typed.lower().removesuffix('.') not in ('c', 't'):
+        return False
+    return (
+        _ACCENTED_A.match(text, end) is not None
+        or _PLAIN_A_LETTER.match(text, end) is not None
+        or _SECOND_LETTER.match(text, end) is not None
+        or _FOREIGN_AFTER.match(fold_accents(text[end:])) is not None
+    )
+
+
+def is_whole_unit_name(typed: str, text: str, end: int) -> bool:
+    """Whether a spoon's name ("c. à s.") is one, not the start of other words ("c a s'mores", "c a cafe blend")."""
+    words = [word.rstrip('.').lower() for word in unicodedata.normalize('NFC', typed).split()]
+    if len(words) == 1:
+        return True
+    if words[0] == 'c' and words[1] == 'a' and words[-1] != 'soupe':
+        return _AFTER_PLAIN_A.match(fold_accents(text[end:])) is not None
+    return len(words[-1]) > 1 or _JOINED.match(text, end) is None
+
+
 _SYSTEM_PREFIXES = ('us_', 'uk_', 'il_')
 
 
@@ -443,13 +514,19 @@ def _unit_word(rest: str) -> str | None:
     """The first unit name among `rest`'s first few words, longest first ("fl oz" before "fl"); None if none.
 
     Words are split as the line parser splits them, so "200g/7oz" names g and "1 cup(240ml)" a cup; a word in no
-    table before it ("2 heaped tbsp") is passed over, so the unit after it still counts.
+    table before it ("2 heaped tbsp") is passed over, so the unit after it still counts. "c. à table" names none.
     """
-    words = _UNIT_NAME_WORD.findall(rest)[:_MAX_SCANNED_WORDS]
+    words = list(islice(_UNIT_NAME_WORD.finditer(rest), _MAX_SCANNED_WORDS))
     for start in range(len(words)):
         for count in range(min(_MAX_UNIT_WORDS, len(words) - start), 0, -1):
-            typed = ' '.join(words[start : start + count])
-            if _table_unit(typed) is not None:
+            typed = ' '.join(word.group() for word in words[start : start + count])
+            end = words[start + count - 1].end()
+            if is_foreign_letter(typed, rest, end):
+                return None
+            # "C A&S flour": the words of a one-letter abbreviation have nothing but spaces and dots between them.
+            if len(words[start].group().rstrip('.')) == 1 and _table_unit(rest[words[start].start() : end]) is None:
+                continue
+            if _table_unit(typed) is not None and is_whole_unit_name(typed, rest, end):
                 return typed
     return None
 
