@@ -17,7 +17,8 @@ export function useItemNames(): { names: ItemNames; loading: boolean; failed: bo
       ]),
     [recipes.data, variants.data],
   );
-  const loading = recipes.isLoading || variants.isLoading;
+  // Only the first time: a retry after a failure must not take the comparison off the screen.
+  const loading = [recipes, variants].some((query) => query.isLoading && !query.isFetched);
   const missing = recipes.data === undefined || variants.data === undefined;
   return { names, loading, failed: missing && !loading };
 }

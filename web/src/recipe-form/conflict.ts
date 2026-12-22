@@ -218,9 +218,11 @@ const idOf = (item: { key: string; id?: string }) => item.id ?? item.key;
 const byId = <T extends { key: string; id?: string }>(items: readonly T[]) =>
   new Map(items.map((item) => [idOf(item), item]));
 
+const UNREADABLE = 'unreadable number';
+
 /** A sent value as text to compare. A number that cannot be read is not the same as none. */
 const comparable = (value: unknown) =>
-  JSON.stringify(value, (_, part: unknown) => (Number.isNaN(part) ? 'unreadable' : part));
+  JSON.stringify(value, (_, part: unknown) => (Number.isNaN(part) ? UNREADABLE : part));
 
 /**
  * What a save sends, to compare: every field, so none can be left out here. Lines and steps are by
@@ -305,14 +307,18 @@ export function changedFields(
     current: sentBody(current),
   };
   const changes: FieldChange[] = [];
-  /** `compared` is what each side sends, `details` what to add if the words alone read the same. */
+  /** `saved` is what each side sends, `details` what to add if the words alone read the same. */
   const add = (
     key: string,
     label: string,
     words: Versions<string | null>,
-    compared: Versions<string | undefined | null> = words,
+    saved: Versions<string | undefined | null> = words,
     details?: Versions<string>,
   ) => {
+    // Numbers that cannot be read all compare alike, so there the words decide too.
+    const compared = each((side) =>
+      saved[side]?.includes(UNREADABLE) ? `${saved[side]} ${words[side]}` : saved[side],
+    );
     const mineChanged = compared.mine !== compared.base;
     const currentChanged = compared.current !== compared.base;
     if (!mineChanged && !currentChanged) return;

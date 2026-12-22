@@ -440,6 +440,25 @@ describe('every field a save sends (#304)', () => {
     },
   );
 
+  // "1.125" is not read as typed (1125?), but a stored number can be written so.
+  it('lists a stored number changed for another when neither can be read as typed', () => {
+    const base = draftOf(drizzle());
+    const yields = onlyChange(
+      { ...base, yieldQuantity: '1.125' },
+      { ...base, yieldQuantity: '1.125' },
+      { ...base, yieldQuantity: '1.875' },
+    );
+    expect(yields.currentChanged).toBe(true);
+    expect(yields.mineChanged).toBe(false);
+
+    const at = (temperature: string) => ({
+      ...withStep({}),
+      steps: withStep({}).steps.map((s) => (s.id === 's-bake' ? { ...s, temperature } : s)),
+    });
+    expect(onlyChange(at('180.125'), at('180.125'), at('190.125')).currentChanged).toBe(true);
+    expect(changedFields(at('180.125'), at('180.125'), at('180.125'))).toEqual([]);
+  });
+
   it('says in words a line’s size, variant and unit, and what a step uses', () => {
     const words = (field: keyof typeof LINE_CHANGES) => {
       const [base, mine] = LINE_CHANGES[field];
