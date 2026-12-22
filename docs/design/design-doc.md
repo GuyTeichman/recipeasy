@@ -97,8 +97,9 @@ one is none; it has no length limit, as a recipe's has none.
   without the part in brackets when the base has no source. A web address (http or https) is a link; anything else
   stays text. With none, or when it is the base's own source, the page is as without one, so a source is said once.
 - *Kept* by every write that does not name it: a `PUT` that leaves `source` out (an older client, or the editor when it
-  was not touched), a photo change, a base edit, a tag merged or deleted. The editor refuses to save over one changed
-  elsewhere since it opened, and says what it is now.
+  was not touched), a photo change, a base edit, a tag merged or deleted. The editor refuses to save over one it
+  has seen change elsewhere since it opened (as for the patch, only once the page has loaded it again), and says what
+  it is now.
 - *From an import* saved as a variant: its draft's `source`, whichever way it is saved. It is stored even when it is the
   base's own (both read from one page), so the credit stays if the base's source is later changed.
 - *Not searched*, as a recipe's source is not.

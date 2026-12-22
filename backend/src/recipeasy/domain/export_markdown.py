@@ -169,11 +169,12 @@ def recipe_markdown(
     if page.variant_name is None and recipe.aliases:  # a recipe's other names (#268); a variant has its own name
         out += ['', 'Also known as: ' + ', '.join(_inline(alias) for alias in recipe.aliases)]
     # A variant's own source, credited beside its base's; the same source is said once, as the base's.
-    credited = page.variant_source if page.variant_source != (recipe.source or '').strip() else None
+    base_source = (recipe.source or '').strip()
+    credited = page.variant_source if page.variant_source != base_source else None
     if page.base_file is not None:
         base = f'[{_inline(recipe.title)}]({page.base_file})'
         if credited:
-            of = f' (source: {_inline(recipe.source)})' if recipe.source else ''
+            of = f' (source: {_inline(base_source)})' if base_source else ''
             out += ['', f'Variant by: {_inline(credited)} · based on {base}{of}.']
         else:
             out += ['', f'A variant of {base}.']

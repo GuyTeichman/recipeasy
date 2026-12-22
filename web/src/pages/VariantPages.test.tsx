@@ -1676,6 +1676,18 @@ describe('a variant edited after its base was (#281)', () => {
     },
   );
 
+  it('asks before leaving when only the variant’s source was changed (#286)', async () => {
+    server(swap, shortbread(), 'Dana Sample');
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+    renderApp('/recipes/r1/variants/v-vegan/edit');
+    fireEvent.change(await screen.findByLabelText('Variant source'), {
+      target: { value: 'Noor Sample' },
+    });
+    fireEvent.click(screen.getByRole('link', { name: 'Back to the variant' }));
+    await waitFor(() => expect(confirm).toHaveBeenCalledOnce());
+    expect(screen.getByLabelText('Variant source')).toHaveValue('Noor Sample');
+  });
+
   it.each([
     ['left alone, so the server keeps it', null, {}],
     ['changed', ' Noor Sample ', { source: 'Noor Sample' }],

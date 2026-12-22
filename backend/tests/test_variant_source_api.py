@@ -5,6 +5,7 @@ It sits beside the variant's photo, outside its patch. Every recipe, person and 
 
 import io
 import json
+import re
 import zipfile
 
 import pytest
@@ -282,3 +283,11 @@ def test_the_markdown_credits_both_as_the_page_does(client, base):
     for variant in (plain, same):  # as before variant sources; the same source is said once
         assert f'\n\nA variant of {of}.\n' in page(variant)
         assert source_fact in page(variant) and 'Variant by' not in page(variant)
+
+
+def test_the_markdown_leaves_out_a_base_source_that_is_only_spaces(client):
+    blank = client.post('/api/recipes', json={'title': 'Invented scone', 'source': '  '}).json()
+    add(client, blank, source='Dana Sample')
+    files = [body.decode() for name, body in entries(client.get('/api/export').content).items() if '/' in name]
+    [page] = [text for text in files if 'Variant by' in text]
+    assert re.search(r'Variant by: Dana Sample · based on \[Invented scone\]\([^)]+\)\.\n', page), page
