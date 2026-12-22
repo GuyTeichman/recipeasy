@@ -84,7 +84,7 @@ reviews a whole stack in one sitting, bottom to top.
 When the author points Claude at a specific issue, Claude may create the branch, push it, and
 open the PR (`gh pr create`) without asking each time, and may push follow-up commits to that
 PR's branch. This includes the screenshot flow for that PR: pushing images under `pr-<N>/` to
-the `assets` branch and commenting on or editing that PR to attach them. This does **not** cover: merging, force-pushing, pushing to `main`, changing repo
+the `assets` branch and commenting on or editing that PR to attach them. This does **not** cover: merging, force-pushing (except a stacked feature branch after its base was rebased, [above](#stacked-prs)), pushing to `main`, changing repo
 settings or rulesets, creating releases or tags, or anything outside that issue.
 
 ## Attaching screenshots to a PR
