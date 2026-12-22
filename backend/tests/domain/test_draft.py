@@ -1,8 +1,10 @@
 """The draft schema, version 1: what an import's draft may hold, how its text is cleaned, and how a problem is named."""
 
+import traceback
+
 import pytest
 
-from recipeasy.domain.draft import DraftError, clean_text, empty_draft, parse_draft_text, validate_draft
+from recipeasy.domain.draft import DraftError, clean_text, dump_draft, empty_draft, parse_draft_text, validate_draft
 
 SUGAR = '62172916-e38a-4e56-a9a8-ed8184544131'
 
@@ -560,3 +562,148 @@ def test_a_checked_mark_or_a_step_input_that_does_not_fit_is_refused(document, p
     with pytest.raises(DraftError) as caught:
         validate_draft(document)
     assert str(caught.value) == problem
+
+
+# ---- what is coerced, cleaned or refused, value by value: a stored draft must keep loading as it always has ----
+
+
+@pytest.mark.parametrize(
+    ('document', 'problem'),
+    [
+        # A number is never read from a boolean or text, and must be finite.
+        ({'yield_quantity': True}, 'yield_quantity: must be a number'),
+        ({'yield_quantity': '2'}, 'yield_quantity: must be a number'),
+        ({'yield_quantity': float('inf')}, 'yield_quantity: must be a number'),
+        ({'yield_quantity': float('-inf')}, 'yield_quantity: must be a number'),
+        ({'steps': [{'text': 'x', 'temperature': float('nan')}]}, 'steps.0.temperature: must be a number'),
+        ({'work_time_s': '60'}, 'work_time_s: must be a whole number'),
+        ({'work_time_s': float('nan')}, 'work_time_s: must be a whole number'),
+        ({'work_time_s': float('inf')}, 'work_time_s: must be a whole number'),
+        ({'work_time_s': -1}, 'work_time_s: must not be negative'),
+        ({'work_time_s': 2**53}, 'work_time_s: must be a whole number of at most 9007199254740991'),
+        ({'region_inferred': 'true'}, 'region_inferred: must be true or false'),
+        ({'region_inferred': None}, 'region_inferred: must be true or false'),
+        # Only a field that may be empty takes null; a list, an object or a required text does not.
+        ({'lines': None}, 'lines: must be a list'),
+        ({'confidence': None}, 'confidence: must be an object'),
+        ({'confidence': {'title': None}}, 'confidence.title: must be one of high, medium, low'),
+        ({'checked': 'title'}, 'checked: must be a list'),
+        ({'lines': [{'text': None}]}, 'lines.0.text: must be text'),
+        ({'lines': [{'text': 'x', 'status': None}]}, 'lines.0.status: must be one of parsed, unparsed'),
+        ({'region': ['us']}, 'region: must be one of us, eu'),
+        # Limits, each at one past the most.
+        ({'description': 'x' * 10_001}, 'description: must be at most 10000 characters'),
+        ({'source_language': 'x' * 41}, 'source_language: must be at most 40 characters'),
+        ({'image_url': 'https://example.com/' + 'x' * 2029}, 'image_url: must be at most 2048 characters'),
+        ({'image_url': 'https://example.com/a.png\n'}, 'image_url: must be an http or https address'),
+        ({'image_url': ''}, 'image_url: must be an http or https address'),
+        ({'variant_changes': ['x'] * 101}, 'variant_changes: must hold at most 100 items'),
+        ({'variant_changes': ['x' * 10_001]}, 'variant_changes.0: must be at most 10000 characters'),
+        ({'region_clues': ['x'] * 51}, 'region_clues: must hold at most 50 items'),
+        ({'extra_yields': [{}] * 6}, 'extra_yields: must hold at most 5 items'),
+        ({'aliases': ['x'] * 11}, 'aliases: must hold at most 10 items'),
+        ({'aliases': ['x' * 201]}, 'aliases.0: must be at most 200 characters'),
+        ({'alias_suggestions': ['x'] * 11}, 'alias_suggestions: must hold at most 10 items'),
+        ({'alias_suggestions': ['x' * 201]}, 'alias_suggestions.0: must be at most 200 characters'),
+        (
+            {'steps': [{'text': 'x', 'suggested_inputs': [{'mention': 'x'}] * 101}]},
+            'steps.0.suggested_inputs: must hold at most 100 items',
+        ),
+        ({'steps': [{'text': 'x', 'input_lines': [0] * 501}]}, 'steps.0.input_lines: must hold at most 500 items'),
+        ({'steps': [{'text': 'x', 'input_steps': [0] * 201}]}, 'steps.0.input_steps: must hold at most 200 items'),
+        ({'steps': [{'text': 'x', 'portions': [{}] * 701}]}, 'steps.0.portions: must hold at most 700 items'),
+        # An unknown field at every level; `amount_in_brackets` is worked out when a draft is served, never stored.
+        ({'lines': [{'text': 'x', 'amount_in_brackets': True}]}, 'lines.0.amount_in_brackets: is not a field'),
+        ({'steps': [{'text': 'x', 'colour': 1}]}, 'steps.0.colour: is not a field'),
+        ({'tags': [{'name': 'x', 'kind': 'type', 'id': 1}]}, 'tags.0.id: is not a field'),
+        ({'extra_yields': [{'label': 'x'}]}, 'extra_yields.0.label: is not a field'),
+        (
+            {'extra_yields': [{'checked': ['label']}]},
+            'extra_yields.0.checked.0: must be one of quantity, unit, note, tin',
+        ),
+        ({'steps': [{'text': 'x', 'portions': [{'text': 'x', 'of': 1}]}]}, 'steps.0.portions.0.of: is not a field'),
+        ({3: 'x'}, '3: is not a field'),
+        ({'\ud800': 1}, '\ud800: is not a field'),
+        # Of several problems one is reported: an unknown field, then the fields in the order they are stored (rules
+        # between fields, such as a part checked twice, only once every field is sound).
+        ({'title': 5, 'calories': 300}, 'calories: is not a field'),
+        ({'steps': 5, 'lines': 5, 'title': 5}, 'title: must be text'),
+        ({'steps': [{'text': 'x', 'suggested_inputs': 5, 'checked': 5}]}, 'steps.0.checked: must be a list'),
+    ],
+)
+def test_a_value_of_the_wrong_kind_or_past_a_limit_is_refused_never_coerced(document, problem):
+    with pytest.raises(DraftError) as caught:
+        validate_draft(document)
+    assert str(caught.value) == problem
+
+
+def test_a_refused_drafts_traceback_does_not_quote_the_recipe():
+    # Failures are logged with their traceback, and a recipe's text does not belong in the log.
+    document = {'title': ['An invented secret cake']}  # apart from the call, whose own line a traceback shows
+    with pytest.raises(DraftError) as caught:
+        validate_draft(document)
+    assert 'invented secret cake' not in ''.join(traceback.format_exception(caught.value))
+
+
+@pytest.mark.parametrize(
+    ('field', 'value', 'read'),
+    [
+        ('work_time_s', 3.0, 3),  # the one coercion: a model may well write 3.0
+        ('work_time_s', 2**53 - 1, 9007199254740991),
+        ('yield_quantity', 2, 2),
+        ('yield_quantity', 2.5, 2.5),
+        ('yield_quantity', 0, 0),
+        ('title', '', ''),
+        ('title', None, None),
+        # A limit counts the cleaned text: what is removed or composed does not count.
+        ('title', 'x' * 200 + '\x07\u202e\ud800', 'x' * 200),
+        ('title', 'e\u0301' * 200, 'é' * 200),
+        ('image_url', 'https://example.com/\u202ea.png', 'https://example.com/a.png'),
+        ('aliases', ['a\x00b'], ['ab']),
+        ('source_language', 'Hebrew\u202e', 'Hebrew'),
+    ],
+)
+def test_a_value_that_fits_is_kept_cleaned(field, value, read):
+    kept = validate_draft({field: value})[field]
+    assert kept == read
+    assert type(kept) is type(read)
+
+
+def test_a_draft_is_stored_as_exactly_this_text():
+    # What the database holds, character for character: every field, in this order, its text not escaped.
+    draft = validate_draft(
+        {
+            'lines': [{'text': '½ cup', 'candidates': [{'score': 1, 'ingredient_id': SUGAR}]}],
+            'steps': [{'text': 'Mix.', 'suggested_inputs': [{'mention': 'cup', 'lines': [0]}], 'input_lines': [0]}],
+            'tags': [{'kind': 'type', 'name': 'Cake'}],
+            'extra_yields': [{'unit': 'cupcakes'}],
+        }
+    )
+    assert dump_draft(draft) == (
+        '{"title": null, "description": null, "yield_quantity": null, "yield_unit": null, "yield_label": null, '
+        '"servings_low": null, "servings_high": null, "work_time_s": null, "total_time_s": null, "complexity": null, '
+        '"tin_size": null, "source": null, "notes": null, "region": null, "image_url": null, '
+        '"variant_of_import": null, "variant_changes": [], "region_inferred": false, "region_clues": [], '
+        '"tags": [{"name": "Cake", "kind": "type"}], '
+        '"extra_yields": [{"quantity": null, "unit": "cupcakes", "note": null, "tin": null, "confidence": {}, '
+        '"checked": []}], "aliases": [], "alias_suggestions": [], '
+        '"lines": [{"text": "½ cup", "status": "parsed", "group_label": null, "quantity_text": null, '
+        '"quantity": null, "unit": null, "item_size": null, "name": null, "ingredient_id": null, '
+        f'"candidates": [{{"ingredient_id": "{SUGAR}", "score": 1}}], "new_ingredient_name": null, '
+        '"sub_recipe_id": null, "sub_recipe_variant_id": null, "recipe_offers": [], "optional": false, '
+        '"prep_note": null, "confidence": {}, "checked": []}], '
+        '"steps": [{"text": "Mix.", "duration_s": null, "temperature": null, "temperature_unit": null, '
+        '"confidence": {}, "checked": [], '
+        '"suggested_inputs": [{"lines": [0], "steps": [], "mention": "cup", "portion": null, "confidence": "high"}], '
+        '"input_lines": [0], "input_steps": [], "portions": []}], '
+        '"confidence": {}, "checked": [], "measured_weight_g": null, "source_language": null}'
+    )
+
+
+def test_no_two_drafts_share_a_default():
+    first = validate_draft({'lines': [{'text': 'x'}]})
+    first['tags'].append('changed')
+    first['lines'][0]['confidence']['unit'] = 'low'
+    second = validate_draft({'lines': [{'text': 'x'}]})
+    assert second['tags'] == []
+    assert second['lines'][0]['confidence'] == {}

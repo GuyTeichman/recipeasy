@@ -14,17 +14,31 @@ entry is high. A part may also be `checked` (#220): the cook confirmed it in the
 changing it, so it is no longer marked as unsure. Checking never raises the confidence, which keeps saying how sure
 the import was: a checked mark is the cook's word, never the import's. A new optional field does not change the
 version; a breaking change does, with an upgrade on read.
+
+The models here are the only definition of a draft, used twice. The API takes and serves them as they are: it coerces
+as Pydantic does ("2" is a quantity of 2) and reports every problem. `validate_draft`, which everything stored goes
+through, validates the same models strictly, cleaning each string, and reports the first problem in plain words.
 """
 
 import json
-import math
 import re
 import unicodedata
-from collections.abc import Callable, Mapping
-from typing import Any, get_args
+from collections.abc import Callable
+from typing import Annotated, Any, Literal, get_args
+
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    ValidationError,
+    ValidationInfo,
+    WrapValidator,
+    model_validator,
+)
 
 from recipeasy.domain.catalogue import ItemSize, RegionKey
-from recipeasy.domain.ingredient_parser import MAX_LINE_LENGTH, Confidence, ParseStatus
+from recipeasy.domain.ingredient_parser import MAX_LINE_LENGTH
 from recipeasy.domain.recipe import MAX_ALIAS_LENGTH, MAX_ALIASES, MAX_EXTRA_YIELDS, recipe_name_key
 
 DRAFT_VERSION = 1
@@ -40,34 +54,38 @@ MAX_LANGUAGE = 40
 # As the draft column's CHECK has it: characters of the stored JSON.
 MAX_DRAFT_CHARS = 1_048_576
 
-TAG_KINDS = ('type', 'cuisine', 'occasion', 'other')
-CONFIDENCE_LEVELS = tuple(level.value for level in Confidence)
-LINE_STATUSES = tuple(status.value for status in ParseStatus)
-ITEM_SIZES = tuple(size.value for size in ItemSize)
-TEMPERATURE_UNITS = ('C', 'F')
-# The ingredient-line parser's parts, and `ingredient`: how sure the match to the catalogue is (#43).
-LINE_PARTS = ('quantity', 'unit', 'item_size', 'name', 'prep_note', 'optional', 'ingredient')
 MAX_CANDIDATES = 5
 # Recipes a line's name may be (#45): an existing recipe, or another import drafted from the same original. Offered
 # only, never linked: `sub_recipe_id` is set by the cook alone.
 MAX_OFFERS = 5
 # A variant's differences from its base, as the source writes them (#45).
 MAX_CHANGES = 100
-STEP_PARTS = ('text', 'duration_s', 'temperature', 'temperature_unit')
-# The parts of an extra yield (#259): the same batch in other terms, as the import read it.
-EXTRA_YIELD_PARTS = ('quantity', 'unit', 'note', 'tin')
 # A step's suggested inputs (#46): at most this many a step, each naming at most this many lines to pick from.
 MAX_SUGGESTIONS = 100
 MAX_CHOICES = 5
+# The largest whole number a JSON reader is sure to hold exactly (2^53 - 1); far past any time or count.
+MAX_WHOLE = 2**53 - 1
+
+Level = Literal['high', 'medium', 'low']
+# The ingredient-line parser's parts, and `ingredient`: how sure the match to the catalogue is (#43).
+LinePart = Literal['quantity', 'unit', 'item_size', 'name', 'prep_note', 'optional', 'ingredient']
+StepPart = Literal['text', 'duration_s', 'temperature', 'temperature_unit']
+ExtraYieldPart = Literal['quantity', 'unit', 'note', 'tin']
+RecipePart = Literal[
+    'title', 'description', 'yield_quantity', 'yield_unit', 'yield_label', 'servings_low', 'servings_high',
+    'work_time_s', 'total_time_s', 'complexity', 'tin_size', 'source', 'notes', 'region',
+]  # fmt: skip
+
 # The fractions a suggestion's portion may be: only those a step's text can say in words ("half the butter").
-SUGGESTED_PORTIONS = ('½', '⅓', '⅔', '¼', '¾')
+Portion = Literal['½', '⅓', '⅔', '¼', '¾']
+SUGGESTED_PORTIONS = get_args(Portion)
+
 
 # C0 and C1 controls (and DEL) except tab and newline; the explicit bidi embeddings and overrides (LRE, RLE,
 # PDF, LRO, RLO), which let text visually reorder what follows it. LRM, RLM and the isolates are kept: Hebrew
 # text uses them legitimately, and an isolate cannot leak past its own run. Lone surrogates, which JSON can
 # carry but UTF-8 (and so the database) cannot.
 _UNWANTED = re.compile('[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\ud800-\udfff]')
-_HTTP_URL = re.compile(r'https?://[^\s<>"]+', re.IGNORECASE)
 _UUID = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')
 
 Loc = tuple[str | int, ...]
@@ -88,344 +106,306 @@ def clean_text(text: str) -> str:
     return unicodedata.normalize('NFC', _UNWANTED.sub('', text))
 
 
-# ---- field checkers: each takes a value and its place, and returns the value cleaned or raises DraftError ----
+# ---- field types ----
+#
+# Types and limits hold for both uses. The checks below run only for `validate_draft`, which passes `_STORED`: on a
+# request body they would change what the API counts and reports, and `validate_draft` runs on it next anyway.
 
-Check = Callable[[Any, Loc], Any]
-
-
-def _text(limit: int) -> Check:
-    def check(value: Any, loc: Loc) -> str:
-        if not isinstance(value, str):
-            raise DraftError(loc, 'must be text')
-        value = clean_text(value)
-        if len(value) > limit:
-            raise DraftError(loc, f'must be at most {limit} characters')
-        return value
-
-    return check
+_STORED = {'stored': True}
 
 
-def _number(*, negative: bool = False) -> Check:
-    def check(value: Any, loc: Loc) -> float | int:
-        if isinstance(value, bool) or not isinstance(value, int | float) or not _finite(value):
-            raise DraftError(loc, 'must be a number')
-        if value < 0 and not negative:
-            raise DraftError(loc, 'must not be negative')
-        return value
-
-    return check
+# A check refuses a value with `ValueError(place within the value, message)`, which `_draft_error` reads back.
+def _when_stored(check: Callable[[Any], Any]) -> BeforeValidator:
+    return BeforeValidator(lambda value, info: check(value) if info.context is _STORED else value)
 
 
-def _finite(value: int | float) -> bool:
-    try:
-        return math.isfinite(value)
-    except OverflowError:  # an int past the largest float
-        return False
-
-
-# The largest whole number a JSON reader is sure to hold exactly (2^53 - 1); far past any time or count.
-MAX_WHOLE = 2**53 - 1
-
-
-def _whole(value: Any, loc: Loc) -> int:
-    if isinstance(value, float) and math.isfinite(value) and value.is_integer():
-        value = int(value)  # a model may well write 3.0
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise DraftError(loc, 'must be a whole number')
-    if value < 0:
-        raise DraftError(loc, 'must not be negative')
-    if value > MAX_WHOLE:
-        raise DraftError(loc, f'must be a whole number of at most {MAX_WHOLE}')
-    return value
-
-
-def _flag(value: Any, loc: Loc) -> bool:
-    if not isinstance(value, bool):
-        raise DraftError(loc, 'must be true or false')
-    return value
-
-
-def _choice(options: tuple[str, ...]) -> Check:
-    def check(value: Any, loc: Loc) -> str:
-        if not isinstance(value, str) or value not in options:
-            raise DraftError(loc, f'must be one of {", ".join(options)}')
-        return value
-
-    return check
-
-
-def _id(value: Any, loc: Loc) -> str:
+def _as_id(value: Any) -> str:
     if not isinstance(value, str) or not _UUID.fullmatch(value):
-        raise DraftError(loc, 'must be an id')
+        raise ValueError((), 'must be an id')
     return value
 
 
-def _http_url(value: Any, loc: Loc) -> str:
-    value = _text(MAX_URL)(value, loc)
-    if not _HTTP_URL.fullmatch(value):
-        raise DraftError(loc, 'must be an http or https address')
+def _as_whole(value: Any) -> Any:
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)  # a model may well write 3.0
+    if isinstance(value, int) and value > MAX_WHOLE:
+        raise ValueError((), f'must be a whole number of at most {MAX_WHOLE}')
     return value
 
 
-def _confidence(parts: tuple[str, ...]) -> Check:
-    level = _choice(CONFIDENCE_LEVELS)
-
-    def check(value: Any, loc: Loc) -> dict[str, str]:
-        if not isinstance(value, Mapping):
-            raise DraftError(loc, 'must be an object')
-        for key in value:
-            if key not in parts:
-                raise DraftError((*loc, str(key)), 'is not a field')
-        return {key: level(value[key], (*loc, key)) for key in value}
-
-    return check
+def _as_item_size(value: Any) -> ItemSize:
+    try:
+        return ItemSize(value)
+    except ValueError:
+        raise ValueError((), f'must be one of {", ".join(ItemSize)}') from None
 
 
-def _checked(parts: tuple[str, ...]) -> Check:
-    """The parts the cook has checked (#220): each one of `parts`, and named once."""
-    part = _choice(parts)
-
-    def check(value: Any, loc: Loc) -> list[str]:
-        if not isinstance(value, list):
-            raise DraftError(loc, 'must be a list')
-        checked: list[str] = []
-        # Each part once, so a list longer than `parts` fails at its first repeat, never after reading it all.
-        for index, element in enumerate(value):
-            name = part(element, (*loc, index))
-            if name in checked:
-                raise DraftError((*loc, index), 'names a part twice')
-            checked.append(name)
-        return checked
-
-    return check
+def _number_as_written(value: Any, check: Callable[[Any], float], info: ValidationInfo) -> float:
+    checked = check(value)
+    return value if info.context is _STORED else checked  # 180 is stored as 180, not 180.0
 
 
-def _list(item: Check, limit: int, *, least: int = 0) -> Check:
-    def check(value: Any, loc: Loc) -> list:
-        if not isinstance(value, list):
-            raise DraftError(loc, 'must be a list')
-        if len(value) > limit:
-            raise DraftError(loc, f'must hold at most {limit} items')
-        if len(value) < least:
-            raise DraftError(loc, f'must hold at least {least} item{"s" if least > 1 else ""}')
-        return [item(element, (*loc, index)) for index, element in enumerate(value)]
+_CLEANED = _when_stored(lambda value: clean_text(value) if isinstance(value, str) else value)
+_AS_WRITTEN = WrapValidator(_number_as_written)
 
-    return check
+# The limits come first in each: they then apply to what the check after them returns, so to the cleaned text.
+_TextItem = Annotated[str, Field(max_length=MAX_TEXT), _CLEANED]
+_NameItem = Annotated[str, Field(max_length=MAX_NAME), _CLEANED]
+_LineText = Annotated[str, Field(max_length=MAX_LINE_LENGTH), _CLEANED]
+_Alias = Annotated[str, Field(max_length=MAX_ALIAS_LENGTH), _CLEANED]
+_Language = Annotated[str, Field(max_length=MAX_LANGUAGE), _CLEANED]
+_HttpUrl = Annotated[str, Field(max_length=MAX_URL, pattern=r'^[Hh][Tt][Tt][Pp][Ss]?://[^\s<>"]+$'), _CLEANED]
+_Id = Annotated[str, _when_stored(_as_id)]
+_Index = Annotated[int, Field(ge=0), _when_stored(_as_whole)]
+_ItemSize = Annotated[ItemSize, _when_stored(_as_item_size)]
+_Score = Annotated[float, Field(ge=0, le=1, allow_inf_nan=False), _AS_WRITTEN]
+_Temperature = Annotated[float, Field(allow_inf_nan=False), _AS_WRITTEN]  # a freezer is below zero
+_Text = _TextItem | None
+_Name = _NameItem | None
+_Number = Annotated[float, Field(ge=0, allow_inf_nan=False), _AS_WRITTEN] | None
+_Whole = _Index | None
 
-
-_REQUIRED = object()
-
-
-class _Field:
-    """One field of an object: how to check it, and its value when left out (or `_REQUIRED`)."""
-
-    def __init__(self, check: Check, default: Any = None, *, nullable: bool = True) -> None:
-        self.check, self.default, self.nullable = check, default, nullable
-
-    def read(self, value: Any, loc: Loc) -> Any:
-        if value is None and self.nullable:
-            return None
-        return self.check(value, loc)
+# Served with a draft, never stored: worked out when it is read, and refused in a stored one.
+NOT_STORED = {'lines': {'__all__': {'amount_in_brackets'}}}
 
 
-def _object(fields: dict[str, _Field]) -> Check:
-    def check(value: Any, loc: Loc) -> dict[str, Any]:
-        if not isinstance(value, Mapping):
-            raise DraftError(loc, 'must be an object') if loc else DraftError((), 'the draft must be an object')
-        for key in value:
-            if key not in fields:
-                raise DraftError((*loc, str(key)), 'is not a field')
-        result = {}
-        for name, field in fields.items():
-            if name in value:
-                result[name] = field.read(value[name], (*loc, name))
-            elif field.default is _REQUIRED:
-                raise DraftError((*loc, name), 'is required')
-            else:
-                # A fresh list or dict each time, so no two drafts share a default.
-                result[name] = field.default() if callable(field.default) else field.default
-        return result
-
-    return check
+# ---- the draft ----
 
 
-_TEXT, _NAME = _text(MAX_TEXT), _text(MAX_NAME)
+class _Part(BaseModel):
+    """An object of a draft: an unknown field is refused, in a stored draft before anything else in the object."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    @model_validator(mode='before')
+    @classmethod
+    def _known_fields(cls, value: Any, info: ValidationInfo) -> Any:
+        if info.context is _STORED and isinstance(value, dict):
+            for key in value:
+                if key not in cls.model_fields or key == 'amount_in_brackets':
+                    raise ValueError((str(key),), 'is not a field')
+        return value
 
 
-def _score(value: Any, loc: Loc) -> float | int:
-    value = _number()(value, loc)
-    if value > 1:
-        raise DraftError(loc, 'must be at most 1')
-    return value
+def _checked_after_suggestions(schema: dict[str, Any]) -> None:
+    """A step's fields as the API has always listed them; they are declared in the order they are stored."""
+    for name in ('checked', 'input_lines', 'input_steps', 'portions'):
+        schema['properties'][name] = schema['properties'].pop(name)
 
 
-# An ingredient offered for a line's name that matched none: how alike the names are, 0 to 1 (#43).
-_CANDIDATE = _object(
-    {
-        'ingredient_id': _Field(_id, _REQUIRED, nullable=False),
-        'score': _Field(_score, _REQUIRED, nullable=False),
-    }
-)
+class DraftCandidate(_Part):
+    """A catalogue ingredient offered for a line's name that matched none, with how alike the names are."""
+
+    ingredient_id: _Id
+    score: _Score = Field(description='0 to 1; a suggestion, never a match')
 
 
-def _offer(value: Any, loc: Loc) -> dict[str, Any]:
-    offer = _OFFER_FIELDS(value, loc)
-    if (offer['recipe_id'] is None) == (offer['import_id'] is None):
-        raise DraftError(loc, 'must name either a recipe or an import')
-    return offer
+class DraftRecipeOffer(_Part):
+    """A recipe a line's name may be (#45): a saved one, or another import still in review. Exactly one."""
+
+    recipe_id: _Id | None = None
+    import_id: _Id | None = Field(default=None, description='An import still in review; saved, it becomes a recipe')
 
 
-_OFFER_FIELDS = _object({'recipe_id': _Field(_id), 'import_id': _Field(_id)})
+class DraftLine(_Part):
+    """An ingredient line of a draft: the line as written, and what was read from it (any part may be unset)."""
 
-_LINE = _object(
-    {
-        'text': _Field(_text(MAX_LINE_LENGTH), _REQUIRED, nullable=False),
-        # How the import read the line, kept as it read it: a cook's fixes to an unparsed line are in the fields
-        # below and in `checked` (#220).
-        'status': _Field(_choice(LINE_STATUSES), ParseStatus.PARSED.value, nullable=False),
-        'group_label': _Field(_NAME),
-        'quantity_text': _Field(_NAME),
-        'quantity': _Field(_number()),
-        'unit': _Field(_NAME),
-        'item_size': _Field(_choice(ITEM_SIZES)),
-        'name': _Field(_NAME),
-        'ingredient_id': _Field(_id),
-        'candidates': _Field(_list(_CANDIDATE, MAX_CANDIDATES), list, nullable=False),
-        'new_ingredient_name': _Field(_NAME),
-        'sub_recipe_id': _Field(_id),
-        # The variant of that recipe the cook linked, if any (#220): kept so saving progress never drops it.
-        'sub_recipe_variant_id': _Field(_id),
-        'recipe_offers': _Field(_list(_offer, MAX_OFFERS), list, nullable=False),
-        'optional': _Field(_flag, False, nullable=False),
-        'prep_note': _Field(_TEXT),
-        'confidence': _Field(_confidence(LINE_PARTS), dict, nullable=False),
-        'checked': _Field(_checked(LINE_PARTS), list, nullable=False),
-    }
-)
-
-# A line the step's text seems to use (#46), for the cook to confirm: by its index in the draft's `lines`. Two or
-# more are choices, one of which the text means ("sugar" in a recipe with brown and white sugar); `mention` is the
-# text that named it, and `portion` a fraction the text says ("half the butter"). Or, read by a model (#230), an
-# earlier step whose output it uses ("the egg mixture"), by its index in `steps`: a suggestion names lines or steps,
-# never both. `steps` is a field added after drafts were first stored, so one stored without it has none.
-_SUGGESTED_INPUT_FIELDS = _object(
-    {
-        'lines': _Field(_list(_whole, MAX_CHOICES), list, nullable=False),
-        'steps': _Field(_list(_whole, MAX_CHOICES), list, nullable=False),
-        'mention': _Field(_NAME, _REQUIRED, nullable=False),
-        'portion': _Field(_choice(SUGGESTED_PORTIONS)),
-        'confidence': _Field(_choice(CONFIDENCE_LEVELS), Confidence.HIGH.value, nullable=False),
-    }
-)
-
-
-def _suggested_input(value: Any, loc: Loc) -> dict[str, Any]:
-    suggestion = _SUGGESTED_INPUT_FIELDS(value, loc)
-    if not suggestion['lines'] and not suggestion['steps']:
-        raise DraftError(loc, 'must name lines or an earlier step')
-    if suggestion['lines'] and suggestion['steps']:
-        raise DraftError(loc, 'must name lines or an earlier step, not both')
-    return suggestion
+    text: _LineText = Field(description='The line as written')
+    status: Literal['parsed', 'unparsed'] = Field(
+        default='parsed', description='`unparsed`: kept only as its text, to fix by hand'
+    )
+    group_label: _Name = None
+    quantity_text: _Name = None
+    quantity: _Number = None
+    unit: _Name = None
+    item_size: _ItemSize | None = None
+    name: _Name = Field(default=None, description='The ingredient as named in the source')
+    ingredient_id: _Id | None = Field(
+        default=None,
+        description='The catalogue ingredient it matched; null if none. How sure the match is: `confidence.ingredient`',
+    )
+    candidates: list[DraftCandidate] = Field(
+        default_factory=list,
+        max_length=MAX_CANDIDATES,
+        description='Ingredients to offer when the name matched none (several alike, or only similar), best first',
+    )
+    new_ingredient_name: _Name = Field(
+        default=None, description='The name proposed for a new ingredient when none matched; never created by itself'
+    )
+    sub_recipe_id: _Id | None = None
+    sub_recipe_variant_id: _Id | None = Field(
+        default=None, description='The variant of `sub_recipe_id` the cook linked, if any; never set by an import'
+    )
+    recipe_offers: list[DraftRecipeOffer] = Field(
+        default_factory=list,
+        max_length=MAX_OFFERS,
+        description="Recipes whose title is the line's name, to offer as its sub-recipe; never linked by themselves",
+    )
+    optional: bool = False
+    prep_note: _Text = None
+    confidence: dict[LinePart, Level] = Field(default_factory=dict, description='A part with no entry is high')
+    amount_in_brackets: bool = Field(
+        default=False,
+        description="Whether `quantity` is the text's lone bracketed amount in `unit`, not its leading number "
+        "('1/2 tsp (3g)' kept as 3 g): a form can show the precise measure in its place. Worked out when the draft "
+        'is served, never stored; ignored when sent',
+    )
+    checked: list[LinePart] = Field(
+        default_factory=list,
+        description='Parts the cook confirmed in the review (#220): no longer unsure; `confidence` is kept as read',
+    )
 
 
-def _portion(value: Any, loc: Loc) -> dict[str, Any]:
-    portion = _PORTION_FIELDS(value, loc)
-    if (portion['line'] is None) == (portion['step'] is None):
-        raise DraftError(loc, 'must name either a line or a step')
-    return portion
+class DraftSuggestedInput(_Part):
+    """An input a step seems to use, for the cook to confirm: a line its text names (#46), one or two or more to
+    choose between, by index in `lines`; or an earlier step a model read it as using (#230), by index in `steps`.
+    Exactly one of the two lists is filled."""
+
+    lines: list[_Index] = Field(
+        default_factory=list,
+        max_length=MAX_CHOICES,
+        description="Indexes into the draft's `lines`; two or more when the text could mean any one of them",
+    )
+    steps: list[_Index] = Field(
+        default_factory=list,
+        max_length=MAX_CHOICES,
+        description="Indexes of earlier steps in the draft's `steps` whose output it uses (#230)",
+    )
+    mention: _NameItem = Field(description='The words of the step that named it')
+    portion: Portion | None = Field(
+        default=None, description='A fraction of the input the text says it uses ("half the butter"); null: the whole'
+    )
+    confidence: Level = Field(default='high', description='`low` for a choice between lines')
 
 
-_PORTION_FIELDS = _object(
-    {'line': _Field(_whole), 'step': _Field(_whole), 'text': _Field(_NAME, _REQUIRED, nullable=False)}
-)
+class DraftPortion(_Part):
+    """How much of one of a draft step's inputs it uses, as typed (#220): a line or another step, by index."""
 
-_STEP = _object(
-    {
-        'text': _Field(_TEXT, _REQUIRED, nullable=False),
-        'duration_s': _Field(_whole),
-        'temperature': _Field(_number(negative=True)),  # a freezer is below zero
-        'temperature_unit': _Field(_choice(TEMPERATURE_UNITS)),
-        'confidence': _Field(_confidence(STEP_PARTS), dict, nullable=False),
-        'checked': _Field(_checked(STEP_PARTS), list, nullable=False),
-        'suggested_inputs': _Field(_list(_suggested_input, MAX_SUGGESTIONS), list, nullable=False),
-        # What the cook made the step use in the review (#220), as a recipe's step has it: lines and other steps by
-        # index, and how much of each as typed. Loose like the rest: a later step or an unreadable portion is
-        # refused when the recipe is saved, not here.
-        'input_lines': _Field(_list(_whole, MAX_LINES), list, nullable=False),
-        'input_steps': _Field(_list(_whole, MAX_STEPS), list, nullable=False),
-        'portions': _Field(_list(_portion, MAX_LINES + MAX_STEPS), list, nullable=False),
-    }
-)
+    line: _Whole = None
+    step: _Whole = None
+    text: _NameItem
 
-_TAG = _object(
-    {
-        'name': _Field(_NAME, _REQUIRED, nullable=False),
-        'kind': _Field(_choice(TAG_KINDS), _REQUIRED, nullable=False),
-    }
-)
 
-# An extra yield the import read (#259): each part may be unset, as a range ("18 to 24 cupcakes") leaves its quantity
-# for the cook, its text kept in the note. Checked as the recipe's own extra yields only when the recipe is saved.
-_EXTRA_YIELD = _object(
-    {
-        'quantity': _Field(_number()),
-        'unit': _Field(_NAME),
-        'note': _Field(_NAME),
-        'tin': _Field(_NAME),
-        'confidence': _Field(_confidence(EXTRA_YIELD_PARTS), dict, nullable=False),
-        'checked': _Field(_checked(EXTRA_YIELD_PARTS), list, nullable=False),
-    }
-)
+class DraftStep(_Part):
+    """A step of a draft."""
 
-# The recipe's own fields, each of which may be null; the confidence of each is keyed by its name.
-_RECIPE_FIELDS = {
-    'title': _Field(_NAME),
-    'description': _Field(_TEXT),
-    'yield_quantity': _Field(_number()),
-    'yield_unit': _Field(_NAME),
-    'yield_label': _Field(_NAME),
-    'servings_low': _Field(_whole),
-    'servings_high': _Field(_whole),
-    'work_time_s': _Field(_whole),
-    'total_time_s': _Field(_whole),
-    'complexity': _Field(_whole),
-    'tin_size': _Field(_NAME),
-    'source': _Field(_TEXT),
-    'notes': _Field(_TEXT),
-    'region': _Field(_choice(get_args(RegionKey))),
-}
-RECIPE_PARTS = tuple(_RECIPE_FIELDS)
+    model_config = ConfigDict(json_schema_extra=_checked_after_suggestions)
 
-_DRAFT = _object(
-    _RECIPE_FIELDS
-    | {
-        # The source's picture, as an address only: never fetched by the import (#41).
-        'image_url': _Field(_http_url),
-        # A variant found beside its base in one original (#45): the import holding the base, and the differences.
-        'variant_of_import': _Field(_id),
-        'variant_changes': _Field(_list(_TEXT, MAX_CHANGES), list, nullable=False),
-        'region_inferred': _Field(_flag, False, nullable=False),
-        'region_clues': _Field(_list(_NAME, MAX_CLUES), list, nullable=False),
-        'tags': _Field(_list(_TAG, MAX_TAGS), list, nullable=False),
-        # Absent from a draft stored before #259: it reads as none.
-        'extra_yields': _Field(_list(_EXTRA_YIELD, MAX_EXTRA_YIELDS), list, nullable=False),
-        # Other names the cook gave it in the review (#268), kept with their progress; checked against the library
-        # only when the recipe is saved. Absent from a draft stored before them: it reads as none.
-        'aliases': _Field(_list(_text(MAX_ALIAS_LENGTH), MAX_ALIASES), list, nullable=False),
-        # Other names the source says the recipe has (#270): only offered, added by the cook alone. Absent from a draft
-        # stored before them: it reads as none.
-        'alias_suggestions': _Field(_list(_text(MAX_ALIAS_LENGTH), MAX_ALIASES), list, nullable=False),
-        'lines': _Field(_list(_LINE, MAX_LINES), list, nullable=False),
-        'steps': _Field(_list(_STEP, MAX_STEPS), list, nullable=False),
-        'confidence': _Field(_confidence(RECIPE_PARTS), dict, nullable=False),
-        'checked': _Field(_checked(RECIPE_PARTS), list, nullable=False),
-        # What the whole recipe weighs, in grams, if the cook weighed it in the review (#220); never imported.
-        'measured_weight_g': _Field(_number()),
-        # The language a model translated the draft from into English (#294), for the review's note only: never saved
-        # with the recipe. Null when it was not translated, and in a draft stored before translation.
-        'source_language': _Field(_text(MAX_LANGUAGE)),
-    }
-)
+    text: _TextItem
+    duration_s: _Whole = None
+    temperature: _Temperature | None = None
+    temperature_unit: Literal['C', 'F'] | None = None
+    confidence: dict[StepPart, Level] = Field(default_factory=dict, description='A part with no entry is high')
+    checked: list[StepPart] = Field(
+        default_factory=list,
+        description='Parts the cook confirmed in the review (#220): no longer unsure; `confidence` is kept as read',
+    )
+    suggested_inputs: list[DraftSuggestedInput] = Field(
+        default_factory=list,
+        max_length=MAX_SUGGESTIONS,
+        description='Lines or earlier steps it seems to use, for the cook to confirm; none is an input until confirmed',
+    )
+    input_lines: list[_Index] = Field(
+        default_factory=list,
+        max_length=MAX_LINES,
+        description="What the cook made the step use (#220): indexes into the draft's `lines`",
+    )
+    input_steps: list[_Index] = Field(
+        default_factory=list, max_length=MAX_STEPS, description='Indexes of other steps in `steps`'
+    )
+    portions: list[DraftPortion] = Field(
+        default_factory=list,
+        max_length=MAX_LINES + MAX_STEPS,
+        description='How much of an input it uses, as typed; checked when the recipe is saved',
+    )
+
+
+class DraftExtraYield(_Part):
+    """An extra yield the import read (#259): the same batch in other terms. A range leaves the quantity unset."""
+
+    quantity: _Number = Field(default=None, description='Unset for a range ("18 to 24 cupcakes"), kept in `note`')
+    unit: _Name = None
+    note: _Name = None
+    tin: _Name = None
+    confidence: dict[ExtraYieldPart, Level] = Field(default_factory=dict, description='A part with no entry is high')
+    checked: list[ExtraYieldPart] = Field(default_factory=list, description='Parts the cook confirmed in the review')
+
+
+class DraftTag(_Part):
+    """A manual tag a draft proposes."""
+
+    name: _NameItem
+    kind: Literal['type', 'cuisine', 'occasion', 'other']
+
+
+class Draft(_Part):
+    """An import's draft (version 1): a recipe as `RecipeIn` has it, but looser; every field may be empty.
+
+    At most 500 lines, 200 steps and 50 tags; every string is stored cleaned of control characters and bidi
+    overrides. Nothing is checked against the catalogue until the reviewed recipe is saved.
+    """
+
+    title: _Name = None
+    description: _Text = None
+    yield_quantity: _Number = None
+    yield_unit: _Name = None
+    yield_label: _Name = None
+    servings_low: _Whole = None
+    servings_high: _Whole = None
+    work_time_s: _Whole = None
+    total_time_s: _Whole = None
+    complexity: _Whole = None
+    tin_size: _Name = None
+    source: _Text = None
+    notes: _Text = None
+    region: RegionKey | None = None
+    image_url: _HttpUrl | None = Field(
+        default=None, description="The source's picture, an http(s) address kept as text; never fetched"
+    )
+    variant_of_import: _Id | None = Field(
+        default=None, description='For a variant found beside its base in one original: the import holding the base'
+    )
+    variant_changes: list[_TextItem] = Field(
+        default_factory=list,
+        max_length=MAX_CHANGES,
+        description="A variant's differences from its base, as the source writes them",
+    )
+    region_inferred: bool = Field(default=False, description='Whether `region` was inferred rather than chosen')
+    region_clues: list[_NameItem] = Field(
+        default_factory=list, max_length=MAX_CLUES, description='What the region was inferred from'
+    )
+    tags: list[DraftTag] = Field(default_factory=list, max_length=MAX_TAGS)
+    extra_yields: list[DraftExtraYield] = Field(
+        default_factory=list,
+        max_length=MAX_EXTRA_YIELDS,
+        description='The same batch in other terms, as read (#259); none in a draft stored before them',
+    )
+    aliases: list[_Alias] = Field(
+        default_factory=list,
+        max_length=MAX_ALIASES,
+        description='Other names the cook gave it in the review (#268); none in a draft stored before them',
+    )
+    alias_suggestions: list[_Alias] = Field(
+        default_factory=list,
+        max_length=MAX_ALIASES,
+        description=(
+            'Other names the source gives the recipe (#270), only ever suggested: the cook adds each to `aliases` '
+            'or none; none in a draft stored before them'
+        ),
+    )
+    lines: list[DraftLine] = Field(default_factory=list, max_length=MAX_LINES)
+    steps: list[DraftStep] = Field(default_factory=list, max_length=MAX_STEPS)
+    confidence: dict[RecipePart, Level] = Field(default_factory=dict, description='A field with no entry is high')
+    checked: list[RecipePart] = Field(
+        default_factory=list,
+        description='Parts the cook confirmed in the review (#220): no longer unsure; `confidence` is kept as read',
+    )
+    measured_weight_g: _Number = Field(default=None, description='What the whole recipe weighs, if the cook weighed it')
+    source_language: _Language | None = Field(
+        default=None,
+        description='The language a model translated this draft from into English (#294), such as "Hebrew", for the '
+        "review's note only: never saved with the recipe. Null when it was not translated",
+    )
 
 
 # Entries of a source's list of other names read at most: a long list is no longer read to its end.
@@ -457,15 +437,84 @@ def suggested_aliases(values: Any, title: str | None) -> list[str]:
     return found
 
 
+# Pydantic's errors in the draft's own words, which the review shows the cook.
+_MESSAGES = {
+    'string_type': 'must be text',
+    'string_too_long': 'must be at most {max_length} characters',
+    'string_pattern_mismatch': 'must be an http or https address',
+    'float_type': 'must be a number',
+    'finite_number': 'must be a number',
+    'int_type': 'must be a whole number',
+    'greater_than_equal': 'must not be negative',
+    'less_than_equal': 'must be at most {le:g}',
+    'bool_type': 'must be true or false',
+    'literal_error': 'must be one of {expected}',
+    'string_unicode': 'must be one of the known words',  # a word with a lone surrogate; text is cleaned of them first
+    'list_type': 'must be a list',
+    'too_long': 'must hold at most {max_length} items',
+    'dict_type': 'must be an object',
+    'model_type': 'must be an object',
+    'missing': 'is required',
+}
+
+
+def _draft_error(exc: ValidationError) -> DraftError:
+    """The first of Pydantic's errors, as the draft's own."""
+    error = exc.errors(include_url=False)[0]
+    kind, loc, context = error['type'], error['loc'], error.get('ctx', {})
+    if kind == 'value_error':  # one of the checks above, which knows its place only within the value
+        within, message = context['error'].args
+        return DraftError((*loc, *within), message)
+    if loc and loc[-1] == '[key]':  # a part `confidence` does not have
+        return DraftError(loc[:-1], 'is not a field')
+    if kind == 'model_type' and not loc:
+        return DraftError((), 'the draft must be an object')
+    if kind == 'literal_error':  # "'a', 'b' or 'c'"
+        context = {'expected': context['expected'].replace("'", '').replace(' or ', ', ')}
+    # Untrusted input must never crash this: an error not foreseen above keeps Pydantic's own words.
+    return DraftError(loc, _MESSAGES[kind].format(**context) if kind in _MESSAGES else error['msg'])
+
+
 def validate_draft(document: Any) -> dict[str, Any]:
     """The draft `document` checked against version 1 and cleaned, with every field present; DraftError if not."""
-    draft = _DRAFT(document, ())
+    try:
+        checked = Draft.model_validate(document, strict=True, context=_STORED)
+    except ValidationError as exc:
+        raise _draft_error(exc) from None  # Pydantic's error quotes the recipe, and failures are logged
+    draft = checked.model_dump(exclude=NOT_STORED)
+    _check_parts(draft)
     _check_suggested_lines(draft)
     _check_step_inputs(draft)
     _check_sub_recipe_variants(draft)
     if len(dump_draft(draft)) > MAX_DRAFT_CHARS:
         raise DraftError((), 'the draft is larger than 1 MiB')
     return draft
+
+
+def _check_parts(draft: dict[str, Any]) -> None:
+    """Each checked mark is made once, and an offer, a suggestion and a portion each name one kind of thing."""
+    objects = [((), draft)]
+    objects += [
+        ((field, i), item) for field in ('extra_yields', 'lines', 'steps') for i, item in enumerate(draft[field])
+    ]
+    for loc, item in objects:
+        for i, part in enumerate(item['checked']):
+            if part in item['checked'][:i]:
+                raise DraftError((*loc, 'checked', i), 'names a part twice')
+    for i, line in enumerate(draft['lines']):
+        for j, offer in enumerate(line['recipe_offers']):
+            if (offer['recipe_id'] is None) == (offer['import_id'] is None):
+                raise DraftError(('lines', i, 'recipe_offers', j), 'must name either a recipe or an import')
+    for i, step in enumerate(draft['steps']):
+        for j, suggestion in enumerate(step['suggested_inputs']):
+            loc = ('steps', i, 'suggested_inputs', j)
+            if not suggestion['lines'] and not suggestion['steps']:
+                raise DraftError(loc, 'must name lines or an earlier step')
+            if suggestion['lines'] and suggestion['steps']:
+                raise DraftError(loc, 'must name lines or an earlier step, not both')
+        for j, portion in enumerate(step['portions']):
+            if (portion['line'] is None) == (portion['step'] is None):
+                raise DraftError(('steps', i, 'portions', j), 'must name either a line or a step')
 
 
 def _check_suggested_lines(draft: dict[str, Any]) -> None:
@@ -536,4 +585,4 @@ def dump_draft(draft: dict[str, Any]) -> str:
 
 def empty_draft() -> dict[str, Any]:
     """The draft with nothing in it: what manual entry starts from."""
-    return _DRAFT({}, ())
+    return validate_draft({})
