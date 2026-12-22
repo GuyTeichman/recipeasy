@@ -106,6 +106,7 @@ class ProblemReason(StrEnum):
     CHANGES_TEXT = 'changes_text'  # a change the source states in words, which the draft may not list
     CUT_OFF = 'cut_off'  # a version the document cuts off: the draft misses part of it
     MOSTLY_REMOVED = 'mostly_removed'  # a version read as whole that has at most half the base's lines or steps
+    KEPT_UNSAID = 'kept_unsaid'  # a version not read as whole that says no change: what it lacks is kept
     DOES_NOT_APPLY = 'does_not_apply'  # an operation stale on the base it was proposed for (never expected)
 
 
@@ -474,6 +475,7 @@ def propose(
         for change in draft.changes
     ]
     problems += _may_miss_parts(base, draft, whole)
+    problems += _kept_unsaid(draft, whole, builder.line_pairings())
     name = (draft.recipe.title or '').strip() or None
     if name is None:
         problems.append(Problem('recipe', None, ProblemReason.NO_NAME, 'the draft has no title to name the variant'))
@@ -509,6 +511,20 @@ def _may_miss_parts(base: Recipe, draft: DraftReading, whole: bool) -> list[Prob
                 message = f'this version has {count} where the base has {had}: check the original gives them all'
                 found.append(Problem('recipe', None, ProblemReason.MOSTLY_REMOVED, message, field=field_name))
     return found
+
+
+def _kept_unsaid(draft: DraftReading, whole: bool, pairings: Sequence[LinePairing]) -> list[Problem]:
+    """A linked version neither read as whole nor said to change anything, though base ingredients it lacks are kept.
+
+    So a full ingredient list with "method as above" comes: kept, a vegan version would silently have the eggs. One
+    with its changes in words, or cut off, is asked about already.
+    """
+    kept = sum(pairing.change == 'kept' for pairing in pairings)
+    if whole or not draft.from_model or draft.changes or draft.cut_off or not kept:
+        return []
+    count = f'{kept} ingredient{"" if kept == 1 else "s"}'
+    message = f'{count} it does not list would be kept from the base: check the original uses them'
+    return [Problem('recipe', None, ProblemReason.KEPT_UNSAID, message, field='lines')]
 
 
 def _source_key(line: IngredientLine) -> tuple[str, str]:

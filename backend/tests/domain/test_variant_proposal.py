@@ -711,6 +711,22 @@ def test_an_import_the_cook_compares_with_a_recipe_is_not_asked_about():
     assert proposal_for(draft(VEGAN_LINES, [])).problems == ()
 
 
+def test_a_changes_only_version_that_says_no_change_is_for_the_cook_to_check():
+    # A full list with "method as above" is not complete, so the base's eggs are kept: never unseen.
+    document = draft(VEGAN_LINES, [], variant_of_import=LINKED)
+    [problem] = proposal_for(document, whole=False).problems
+    assert problem.reason == ProblemReason.KEPT_UNSAID
+    assert problem.message.startswith('1 ingredient ')  # the eggs; the margarine takes the butter's place
+
+
+def test_a_changes_only_version_is_not_asked_about_twice_or_with_nothing_kept():
+    said = draft(VEGAN_LINES, [], variant_of_import=LINKED, variant_changes=['Leave out the eggs.'])
+    assert [reason for reason, _ in reasons(proposal_for(said, whole=False))] == [ProblemReason.CHANGES_TEXT]
+    eggs = line('2 eggs', 2, None, EGG)
+    nothing_kept = draft([*VEGAN_LINES, eggs], [], variant_of_import=LINKED)
+    assert proposal_for(nothing_kept, whole=False).problems == ()
+
+
 @pytest.mark.parametrize(('whole', 'fate'), [(True, 'removed'), (False, 'kept from the base')])
 def test_a_version_cut_off_at_the_documents_edge_is_for_the_cook_to_check(whole, fate):
     document = draft(VEGAN_LINES, BASE_STEPS, variant_of_import=LINKED, variant_cut_off=True)

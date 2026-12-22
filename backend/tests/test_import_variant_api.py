@@ -779,10 +779,18 @@ def test_a_complete_variant_drops_what_it_leaves_out_and_a_partial_one_keeps_it(
         {'title': 'Invented vegan sponge', 'lines': lines, 'steps': SPONGE_STEPS, 'variant_of_import': base['id']}
         | complete,
     )
-    assert propose(client, vegan['id'], {})['draft_holds'] == holds
+    proposal = propose(client, vegan['id'], {})
+    assert proposal['draft_holds'] == holds
 
     # No operations: the group save makes the proposal itself, and must read the draft the same way.
-    saved = save_with_variations(client, base['id'], {'variations': [{'import_id': vegan['id']}]})
+    body = {'variations': [{'import_id': vegan['id']}]}
+    if holds == 'changes_only':
+        # It says nothing of the eggs it would keep, so the cook checks the proposal and sends it.
+        assert [problem['reason'] for problem in proposal['problems']] == ['kept_unsaid']
+        save_with_variations(client, base['id'], body, 422)
+        body['variations'][0]['operations'] = proposal['operations']
+        body['base_updated_at'] = base['updated_at']
+    saved = save_with_variations(client, base['id'], body)
 
     path = f'/api/recipes/{saved["recipe"]["id"]}/variants/{saved["variants"][0]["id"]}/view'
     view = answer(client.get(path, params={'units': 'as_entered'}))
@@ -815,7 +823,7 @@ def test_save_with_variations_saves_nothing_when_one_variation_fails(client, dat
     base, cocoa, oil = variations(client)
     body = {
         'variations': [
-            {'import_id': cocoa['id'], 'name': 'Invented sponge two'},
+            {'import_id': cocoa['id'], 'name': 'Invented sponge two', 'operations': []},
             {'import_id': oil['id'], 'name': 'Invented sponge two', 'operations': []},
         ],
         'base_updated_at': base['updated_at'],

@@ -215,8 +215,8 @@ export function LeftOut({
       {proposal.problems.length > 0 && (
         <>
           <p>
-            <strong>Not in the variant as proposed.</strong> Fix these in the review and save
-            progress to have them proposed again, or save without them:
+            <strong>Check these before saving.</strong> Fix what is wrong in the review and save
+            progress to have the changes proposed again, or save the variant as proposed:
           </p>
           <ul>
             {proposal.problems.map((problem, i) => (
@@ -229,7 +229,7 @@ export function LeftOut({
               checked={acknowledged}
               onChange={(event) => onAcknowledge(event.target.checked)}
             />
-            I have checked these: save the variant without them
+            I have checked these: save the variant as proposed
           </label>
         </>
       )}
