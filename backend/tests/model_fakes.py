@@ -40,6 +40,12 @@ def card(**changes) -> str:
     return recipes(CARD | changes)
 
 
+def step_photo(box: dict, step: int, *, best_guess: bool = False) -> dict:
+    """A step's photo as a reply gives it (#310): `box` is a dish photo's, whose six numbers go in one list."""
+    numbers = [box[name] for name in ('width', 'height', 'left', 'top', 'right', 'bottom')]
+    return {'step': step, 'best_guess': best_guess, 'page': box['page'], 'box': numbers}
+
+
 def recipes(*found: dict) -> str:
     """A reply holding these recipes, as JSON text."""
     return json.dumps({'recipes': list(found)}, ensure_ascii=False)

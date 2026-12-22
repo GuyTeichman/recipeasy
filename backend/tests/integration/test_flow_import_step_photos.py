@@ -14,7 +14,7 @@ import httpx
 import pytest
 from flows import PUBLIC, get, post, put, review_body, serve_page
 from images import encode
-from model_fakes import CARD, FakeExtractor, ok, recipes
+from model_fakes import CARD, FakeExtractor, ok, recipes, step_photo
 from PIL import Image
 
 from recipeasy.fetcher import FetchLimits, fetch_image
@@ -50,9 +50,9 @@ def box(colour, **fields) -> dict:
 READING = CARD | {
     'photo': box(RED),
     'step_photos': [
-        box(BLUE, step=0, best_guess=False),
-        box(GREEN, step=0, best_guess=False),
-        box(YELLOW, step=1, best_guess=True),
+        step_photo(box(BLUE), 0),
+        step_photo(box(GREEN), 0),
+        step_photo(box(YELLOW), 1, best_guess=True),
     ],
 }
 
@@ -139,7 +139,7 @@ def test_a_base_keeps_its_step_photos_and_its_variant_none(client, extractor, da
         'variant_of': 0,
         'title': 'Invented lemon cake',
         'steps': ['Grate the lemon zest.'],
-        'step_photos': [box(GREEN, step=0, best_guess=False)],
+        'step_photos': [step_photo(box(GREEN), 0)],
     }
     extractor.replies = [ok(recipes(plain, variant))]
     base_job = post(client, f'/api/imports/{upload(client)["id"]}/extract', None, status=200)
@@ -175,7 +175,7 @@ def test_a_base_keeps_its_step_photos_and_its_variant_none(client, extractor, da
 def test_reading_the_page_again_replaces_the_photos_and_leaves_no_file(client, extractor, data_dir):
     again = CARD | {
         'steps': ['Whisk it all together.'],
-        'step_photos': [box(YELLOW, step=0, best_guess=False)],
+        'step_photos': [step_photo(box(YELLOW), 0)],
     }
     extractor.replies = [ok(recipes(READING)), ok(recipes(again)), ok(recipes(CARD))]
     base = f'/api/imports/{upload(client)["id"]}'

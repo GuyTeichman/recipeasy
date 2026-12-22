@@ -14,7 +14,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 from images import encode
-from model_fakes import CARD, FakeExtractor, ok, recipes
+from model_fakes import CARD, FakeExtractor, ok, recipes, step_photo
 from PIL import Image
 from test_import_photo_schema import migrated_to
 
@@ -30,7 +30,7 @@ from recipeasy.services.model_budget import Budget
 REAL_FETCH_IMAGE = fetcher.fetch_image  # before conftest replaces it for each test
 NOW = datetime(2026, 12, 18, 3, 0, tzinfo=UTC)
 BOX = {'page': 1, 'width': 200, 'height': 150, 'left': 100, 'top': 0, 'right': 200, 'bottom': 75}
-TWO = CARD | {'step_photos': [BOX | {'step': 0, 'best_guess': False}, BOX | {'step': 1, 'best_guess': True}]}
+TWO = CARD | {'step_photos': [step_photo(BOX, 0), step_photo(BOX, 1, best_guess=True)]}
 
 TYPED = (
     'Invented honey cake\n\nIngredients\n200 g flour\n3 eggs\n100 g honey\n\n'
@@ -424,10 +424,10 @@ def test_a_photo_on_another_page_of_a_pdf_read_in_parts_is_cut_from_the_right_pa
     # page 4 is past the part, so names nothing.
     app.state.budget = Budget(Decimal(20), Decimal(3), 300)
     extractor.tokens_per_page = 100
-    in_first = CARD | {'step_photos': [LEFT | {'page': 2, 'step': 1, 'best_guess': False}]}
+    in_first = CARD | {'step_photos': [step_photo(LEFT | {'page': 2}, 1)]}
     in_second = CARD | {
         'title': 'Invented scones',
-        'step_photos': [LEFT | {'page': page, 'step': 0, 'best_guess': False} for page in (2, 4, 3)],
+        'step_photos': [step_photo(LEFT | {'page': page}, 0) for page in (2, 4, 3)],
     }
     extractor.replies = [ok(recipes(in_first)), ok(recipes(in_second))]
     first = read(client, upload(client, scanned(PAGE_COLOURS), 'book.pdf', 'application/pdf'))
@@ -444,7 +444,7 @@ def test_a_photo_on_another_page_of_a_pdf_read_in_parts_is_cut_from_the_right_pa
 def test_a_page_is_read_once_however_its_boxes_are_ordered(client, extractor, monkeypatch):
     # Two rounds over five pages, more than the images kept at a time.
     order = [1, 2, 3, 4, 5, 1, 2, 3, 4, 5]
-    boxes = [LEFT | {'page': page, 'step': i % 2, 'best_guess': False} for i, page in enumerate(order)]
+    boxes = [step_photo(LEFT | {'page': page}, i % 2) for i, page in enumerate(order)]
     extractor.replies = [ok(recipes(CARD | {'step_photos': boxes}))]
     reads = []
     image_data = pdf_pages.image_data
@@ -472,8 +472,8 @@ def test_the_dish_is_cut_first_and_one_budget_covers_the_steps(client, extractor
 
 
 def test_a_photo_that_cannot_be_cut_costs_only_itself_and_is_logged(client, extractor, caplog):
-    turned = BOX | {'width': 150, 'height': 200, 'left': 0, 'right': 150, 'step': 0, 'best_guess': False}
-    refused = BOX | {'right': 260, 'step': 0, 'best_guess': False}
+    turned = step_photo(BOX | {'width': 150, 'height': 200, 'left': 0, 'right': 150}, 0)
+    refused = step_photo(BOX | {'right': 260}, 0)
     extractor.replies = [ok(recipes(CARD | {'step_photos': [turned, refused, *TWO['step_photos']]}))]
     with caplog.at_level('INFO', logger='recipeasy.services.model_extraction'):
         job = read(client, upload(client))

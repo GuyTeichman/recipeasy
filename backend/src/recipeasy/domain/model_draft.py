@@ -128,7 +128,8 @@ USER_INSTRUCTION = (
     'it, and "left", "top", "right" and "bottom", the photograph\'s edges in those pixels, measured from the top left '
     'corner. Leave "photo" null if there is no such photograph. In "step_photos", list each photograph that shows a '
     'step being done, never the finished dish: "step", the index in "steps" of the step it shows, from 0; "page" (1 '
-    'for a single image), "width", "height", "left", "top", "right" and "bottom", as for "photo"; and "best_guess". '
+    'for a single image); "box", the six numbers [width, height, left, top, right, bottom] in that order, each as for '
+    '"photo"; and "best_guess". '
     'Where the photographs are numbered and the text cites the numbers, or their captions name the step, go by that, '
     'with "best_guess" false: one step may cite several photographs, and they may be on another page than the step. '
     'Otherwise go by what each photograph shows and the order they are in, with "best_guess" true. Leave out a '
@@ -171,7 +172,8 @@ _LINE_PARTS = ('quantity', 'unit', 'item_size', 'name', 'prep_note', 'optional')
 _TEXT_OR_NULL = {'type': ['string', 'null']}
 _MINUTES_OR_NULL = {'type': ['integer', 'null']}
 # A photo's box (`photo_box.FIELDS`) but its page.
-_FRAME_AND_EDGES = {name: {'type': 'integer'} for name in ('width', 'height', 'left', 'top', 'right', 'bottom')}
+_BOX_NUMBERS = ('width', 'height', 'left', 'top', 'right', 'bottom')
+_FRAME_AND_EDGES = {name: {'type': 'integer'} for name in _BOX_NUMBERS}
 
 # What the model is asked for: kept to plain JSON Schema (types, required, no extra fields) that both providers'
 # structured output accepts. Sizes are not in it; they are enforced by `parse_reply`. Claude takes at most
@@ -234,7 +236,8 @@ RECIPE_SCHEMA: dict[str, Any] = {
                 {'type': 'null'},
             ]
         },
-        # Optional (#310), and flat, its page always a number, to keep the schema small. Checked by `_step_photos`.
+        # Optional (#310). Its box is one list (`_BOX_NUMBERS`), not six named fields: with those Claude refused every
+        # reading ("The compiled grammar is too large"). Checked by `_step_photos`.
         'step_photos': {
             'type': 'array',
             'items': {
@@ -243,9 +246,9 @@ RECIPE_SCHEMA: dict[str, Any] = {
                     'step': {'type': 'integer'},
                     'best_guess': {'type': 'boolean'},
                     'page': {'type': 'integer'},
-                }
-                | _FRAME_AND_EDGES,
-                'required': ['step', 'best_guess', 'page', *_FRAME_AND_EDGES],
+                    'box': {'type': 'array', 'items': {'type': 'integer'}},
+                },
+                'required': ['step', 'best_guess', 'page', 'box'],
                 'additionalProperties': False,
             },
         },
@@ -507,7 +510,11 @@ def _step_photos(value: Any, steps: int) -> tuple[tuple[StepPhotoBox, ...], tupl
         if not _index(step) or step >= steps:
             problems.append('its step is not one of the recipe')
             continue
-        given = {key: item for key, item in entry.items() if key not in ('step', 'best_guess')}
+        numbers = entry.get('box')
+        if set(entry) != {'step', 'best_guess', 'page', 'box'} or not isinstance(numbers, list) or len(numbers) != 6:
+            problems.append('not a step, a best_guess, a page and a box of six numbers')
+            continue
+        given = {'page': entry['page'], **dict(zip(_BOX_NUMBERS, numbers, strict=True))}
         box = read_photo_box(given)
         if box is None:
             problems.append(photo_box_problem(given) or 'it gives no box')

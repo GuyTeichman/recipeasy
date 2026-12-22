@@ -13,8 +13,7 @@ from recipeasy.domain.draft import DraftError, dump_draft, parse_draft_text, val
 from recipeasy.domain.model_draft import StepPhotoBox, parse_reply
 from recipeasy.domain.photo_box import PhotoBox
 
-FRAME = {'page': 2, 'width': 200, 'height': 150}
-ENTRY = {'step': 1, 'best_guess': False, **FRAME, 'left': 100, 'top': 0, 'right': 200, 'bottom': 75}
+ENTRY = {'step': 1, 'best_guess': False, 'page': 2, 'box': [200, 150, 100, 0, 200, 75]}
 BOX = PhotoBox(page=2, width=200, height=150, left=100, top=0, right=200, bottom=75)
 IDS = [f'{n:08d}-0000-4000-8000-000000000000' for n in range(8)]
 
@@ -47,6 +46,14 @@ def test_the_schema_stays_within_what_claude_compiles(translate):
     assert sum(map(len, optional)) <= 24
 
 
+def test_the_schema_names_no_more_fields_than_claude_was_seen_to_compile():
+    # Its compiled size has a limit too, unpublished ("The compiled grammar is too large"): this many named fields
+    # were accepted on 2026-12-22, and five more, a step photo's box as six fields, refused. Before raising it, send
+    # one real request with the new schema.
+    objects = types_of(model_draft.output_schema(translate=True))
+    assert sum(len(o['properties']) for o in objects if isinstance(o.get('properties'), dict)) <= 40
+
+
 def test_step_photos_are_optional_and_listed_after_every_required_field():
     names = list(model_draft.RECIPE_SCHEMA['properties'])
     assert 'step_photos' not in model_draft.RECIPE_SCHEMA['required']
@@ -65,7 +72,7 @@ def test_the_instruction_pairs_by_number_first_and_says_when_it_guesses():
 
 def test_several_photos_a_step_are_read_in_order_with_their_pages_and_guesses():
     guess = ENTRY | {'step': 0, 'best_guess': True, 'page': 1}
-    second = ENTRY | {'left': 0, 'right': 100}
+    second = ENTRY | {'box': [200, 150, 0, 0, 100, 75]}
     recipe = reading([ENTRY, guess, second])
     assert recipe.step_photos == (
         StepPhotoBox(1, False, BOX),
@@ -91,8 +98,12 @@ def test_a_reply_without_them_reads_as_before():
         ENTRY | {'step': True},
         ENTRY | {'step': 1.0},
         ENTRY | {'best_guess': 'no'},
-        ENTRY | {'right': 201},
-        ENTRY | {'left': 199},  # a speck
+        ENTRY | {'box': [200, 150, 100, 0, 201, 75]},
+        ENTRY | {'box': [200, 150, 199, 0, 200, 75]},  # a speck
+        ENTRY | {'box': [200, 150, 100, 0, 200]},
+        ENTRY | {'box': [200, 150, 100, 0, 200, 75, 1]},
+        ENTRY | {'box': [200, 150, 100, 0, 200, '75']},
+        ENTRY | {'box': {'width': 200}},
         ENTRY | {'page': 0},
         ENTRY | {'path': '/etc/passwd'},
         {'step': 1, 'best_guess': False},
