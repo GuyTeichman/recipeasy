@@ -407,6 +407,20 @@ def test_photos_of_steps_changed_since_the_capture_are_on_no_step_when_read_agai
     assert [p['accepted'] for p in job['step_photos']] == [True, True] and files(data_dir) == 2
 
 
+def test_photos_never_go_to_another_recipe_the_model_lists_first(client, extractor, conn, data_dir):
+    job_id = import_capture.capture_text(conn, data_dir, TYPED)
+    photo = photos.prepare(drawn())
+    offered(conn, data_dir, job_id, [(0, photo, False), (1, photo, False)])
+    accept_all(client, answer(client.get(f'/api/imports/{job_id}')))
+    icing = CARD | {'title': 'Invented icing', 'steps': ['Melt the chocolate.', 'Whip the cream.']}
+    extractor.replies = [ok(recipes(icing, CARD))]
+
+    job = read(client, job_id, replace=True)
+
+    assert job['draft']['title'] == 'Invented icing' and placed(job) == [[], []]
+    assert [p['accepted'] for p in job['step_photos']] == [True, True] and files(data_dir) == 2
+
+
 @pytest.mark.parametrize('data', [True, False])
 def test_a_page_read_again_keeps_photos_where_the_cook_moved_them(client, extractor, conn, data_dir, data):
     page = web_page(told('one', 'two'))

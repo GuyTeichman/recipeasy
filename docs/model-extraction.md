@@ -197,7 +197,7 @@ as a variant keeps none, since a variant's own steps can't hold photos. Reading 
 accepted ones too, along with the draft. This is why the instruction's version went from 8 to 9.
 
 A web page's step photos do not come from the model: Recipeasy finds them in the page's article when it is captured.
-Reading the page with the model leaves them on the same steps when there are as many and the steps are still as they
+Reading the page with the model leaves them on the same steps when it finds one recipe, there are as many steps and the steps are still as they
 were imported. If you changed, moved or replaced a step first, or the page was already read once, they are on no step,
 for you to place.
 

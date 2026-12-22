@@ -20,7 +20,7 @@ import sqlite3
 import threading
 import time
 import traceback
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -668,11 +668,16 @@ def _copy_rank(entry: tuple[dict[str, Any], int | None, str | None, PhotoBox | N
     return len(json.dumps(recipe, default=str, ensure_ascii=False)), base is not None
 
 
-def _steps_in_place(job: ImportJob, draft: dict[str, Any], data_dir: Path) -> bool:
-    """Whether each step photo of the job can stay at its step's place in this new draft (#310): it has as many steps,
-    and those of the stored draft are still, in order and words, the ones the photos were matched with. The model reads
-    the original's order, so after the cook's own changes the same place may be another step."""
-    if not job.step_photos or job.draft is None or len(job.draft['steps']) != len(draft['steps']):
+def _steps_in_place(job: ImportJob, drafts: Sequence[dict[str, Any]], data_dir: Path) -> bool:
+    """Whether each step photo of the job can stay at its step's place in the new draft (#310).
+
+    It must be the only one (of several, the first may be another recipe) and have as many steps, and the stored
+    draft's steps must still be, in order and words, the ones the photos were matched with: the model reads the
+    original's order, so after the cook's own changes the same place may be another step.
+    """
+    if not job.step_photos or job.draft is None or len(drafts) != 1:
+        return False
+    if len(job.draft['steps']) != len(drafts[0]['steps']):
         return False
     return [step['text'] for step in job.draft['steps']] == captured_steps(job, data_dir)
 
@@ -698,7 +703,7 @@ def _store(
     with the draft replaced (#310), accepted ones too. Left alone (a page read again, often to translate it), they are
     on the same steps of the new draft, by place, if `_steps_in_place`; else on none, for the cook to place or dismiss.
     """
-    in_place = suggested is None and read.outcome == 'ok' and _steps_in_place(job, read.drafts[0], data_dir)
+    in_place = suggested is None and read.outcome == 'ok' and _steps_in_place(job, read.drafts, data_dir)
     unused: list[str] = []
     drafts = [prepare_draft(conn, job.id, draft) for draft in read.drafts]  # reads the catalogue; no write yet
     existing = imports_repo.saved_recipe_names(conn)
