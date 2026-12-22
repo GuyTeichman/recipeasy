@@ -152,7 +152,7 @@ def test_step_photos_below_the_recipe_card():
     card = '<div class="wprm-recipe-container"><h2>Walnut buns</h2><p>Serves 12.</p></div>'
     below = f'<h1>Walnut buns</h1><p>Jump down for photos.</p>{card}'
     assert matched(f'{below}<h2>How to make them, step by step</h2><h3>The dough</h3>{run}') == ONE_EACH
-    assert matched(f'{below}{run}<h2>More buns</h2>{run}') == [[], [], [], []]  # not said to be the method
+    assert matched(f'{below}<h2>Buns with cinnamon</h2>{run}') == [[], [], [], []]  # not said to be the method
 
 
 def test_the_alt_text_chooses_between_steps_one_paragraph_covers():
@@ -160,8 +160,9 @@ def test_the_alt_text_chooses_between_steps_one_paragraph_covers():
         f'<p>{TOLD[0]}</p>{img("one")}<p>{TOLD[1]} {TOLD[2]}</p>'
         '<img src="/photos/two.jpg" alt="Hands knead the smooth dough">'
         '<img src="/photos/three.jpg" alt="A rectangle spread with walnut paste">'
+        f'<p>{TOLD[3]}</p>{img("four")}'
     )
-    assert matched(page(body)) == [['one'], ['two'], ['three'], []]
+    assert matched(page(body)) == ONE_EACH
 
 
 def test_the_alt_text_chooses_the_side_when_a_photo_has_a_step_on_both():
@@ -172,6 +173,148 @@ def test_the_alt_text_chooses_the_side_when_a_photo_has_a_step_on_both():
         f'<img src="/photos/three.jpg" alt="{alts[1]}"><p>{TOLD[2]}</p><p>{TOLD[3]}</p>{img("served")}'
     )
     assert matched(page(body)) == [['one'], [], ['three'], []]
+
+
+HOW = '<h1>Walnut buns</h1><h2>How to make walnut buns</h2>'
+PHOTO_FIRST = ''.join(f'{img(name)}<p>{text}</p>' for name, text in zip(NAMES, TOLD, strict=True))
+TEXT_FIRST = ''.join(f'<p>{text}</p>{img(name)}' for name, text in zip(NAMES, TOLD, strict=True))
+NOTHING = [[], [], [], []]
+
+
+@pytest.mark.parametrize(
+    'body',
+    [
+        f'{PHOTO_FIRST}{img("served")}',  # photo first, or text first after a photo of the dish? either is possible
+        f'{PHOTO_FIRST}{img("served")}{img("served-again")}',
+        f'{img("dish")}{TEXT_FIRST}',
+        f'<p>{TOLD[0]}</p>{PHOTO_FIRST.partition("</p>")[2]}',  # the first step has no photo, or the last has none
+        # An alt text that names only the dish says nothing about the side.
+        f'{PHOTO_FIRST}{img("served")}'.replace('alt="', 'alt="Walnut buns, '),
+    ],
+)
+def test_nothing_is_offered_when_either_side_could_be_the_photos_text(body):
+    assert matched(HOW + body) == NOTHING
+
+
+@pytest.mark.parametrize(
+    'beside',
+    [
+        '<div>{photo}<p>{text}</p></div>',
+        '<div><div class="picture">{photo}</div><div><p>{text}</p></div></div>',
+        '<table><tr><td>{photo}</td><td>{text}</td></tr></table>',
+        '<div class="ad"></div><div>{photo}<p>{text}</p></div>',
+    ],
+)
+@pytest.mark.parametrize('end', ['', '<p>Enjoy them warm!</p>'])
+def test_a_shared_container_says_which_text_is_the_photos(beside, end):
+    run = ''.join(beside.format(photo=img(name), text=text) for name, text in zip(NAMES, TOLD, strict=True))
+    assert matched(f'{HOW}{run}{img("served")}{end}') == ONE_EACH
+
+
+def test_a_shared_container_with_the_text_first():
+    run = ''.join(f'<div><p>{text}</p>{img(name)}</div>' for name, text in zip(NAMES, TOLD, strict=True))
+    assert matched(f'{HOW}{img("dish")}{run}') == ONE_EACH
+
+
+def test_alt_texts_settle_the_side_when_the_run_does_not():
+    alts = ['Foamy yeast in milk', 'A smooth dough', 'Rectangle with walnut paste', 'Slices in a tin']
+    run = ''.join(
+        f'<img src="/photos/{name}.jpg" alt="{alt}"><p>{text}</p>'
+        for name, alt, text in zip(NAMES, alts, TOLD, strict=True)
+    )
+    assert matched(f'{HOW}{run}{img("served")}') == ONE_EACH
+
+
+def test_a_photo_that_matches_nothing_does_not_hide_the_side():
+    sauce = f'<p>Meanwhile, whisk the glaze.</p>{img("glaze")}'
+    assert matched(HOW + TEXT_FIRST.replace(img('two'), img('two') + sauce)) == ONE_EACH
+
+
+def test_the_finished_dish_at_the_open_end_of_a_run_is_not_offered():
+    assert matched(f'{HOW}{TEXT_FIRST}{img("served")}') == ONE_EACH
+    assert matched(f'{HOW}{img("dish")}{PHOTO_FIRST}') == ONE_EACH
+
+
+def test_photos_side_by_side_above_several_paragraphs_are_not_offered():
+    """Which photo goes with which paragraph is not said."""
+    row = f'{img("one")}{img("two")}<p>{TOLD[0]}</p><p>{TOLD[1]}</p>{img("three")}{img("four")}<p>{TOLD[2]}</p>'
+    assert matched(f'{HOW}{row}<p>{TOLD[3]}</p>') == NOTHING
+    below = f'<p>{TOLD[0]}</p><p>{TOLD[1]}</p>{img("one")}{img("two")}<p>{TOLD[2]}</p>{img("three")}'
+    first, second, third = read_article(f'{HOW}{below}', BASE).photos
+    assert (first.before, second.before, third.before) == (None, None, TOLD[2])
+
+
+@pytest.mark.parametrize(
+    'heading',
+    ['What you need', 'What goes into them', 'Key players', 'Shopping list', 'Before you start', 'Make ahead'],
+)
+def test_photos_in_sections_that_show_no_step_are_not_offered(heading):
+    other = f'<h2>{heading}</h2>{img("milk")}<p>{TOLD[0]}</p>'
+    assert matched(f'<h1>Buns</h1>{other}<h2>How to make them</h2>{PHOTO_FIRST}') == ONE_EACH
+    # Without a heading for the method, the names of the other sections have to do.
+    assert matched(f'<h1>Buns</h1>{other}<h2>Let us bake</h2>{PHOTO_FIRST}') == ONE_EACH
+
+
+@pytest.mark.parametrize('title', ['Walnut buns', 'How to make walnut buns'])
+def test_a_photo_before_the_method_section_is_not_offered(title):
+    dish = f'<h1>{title}</h1><p>Milk, honey and yeast, warm and foamy: buns!</p>{img("dish")}'
+    assert matched(f'{dish}<h2>How to make them</h2>{TEXT_FIRST}') == ONE_EACH
+
+
+def test_subsections_of_a_section_left_out_are_left_out_too():
+    tips = f'<h2>Tips</h2><h3>The dough</h3><p>{TOLD[3]}</p>{img("tip")}'
+    assert len(read_article(f'{HOW}{TEXT_FIRST}{tips}', BASE).photos) == 4
+
+
+def test_furniture_ends_with_its_own_element():
+    share = f'<div class="share-buttons"><div><div>Share</div></div><p>{TOLD[2]}</p>{img("share")}</div><svg/>'
+    assert matched(HOW + TEXT_FIRST.replace(img('one'), img('one') + share)) == ONE_EACH
+
+
+@pytest.mark.parametrize('wrapper', ['<form>{}</form>', '<div class="container sidebar-right">{}</div>'])
+def test_a_wrapper_around_the_page_is_not_furniture(wrapper):
+    article = read_article(wrapper.format(f'<h1>Buns</h1><p>{INTRO}</p><h2>Method</h2>{TEXT_FIRST}'), BASE)
+    assert article.introduction == INTRO
+    assert len(article.photos) == 4
+
+
+def test_a_forms_photos_and_text_are_not_the_articles():
+    form = f'<form><p>{TOLD[1]}</p>{img("sign-up")}</form>'
+    assert matched(HOW + TEXT_FIRST.replace(img('one'), img('one') + form)) == ONE_EACH
+
+
+def test_a_chatty_paragraph_still_matches_its_step():
+    """Three words of eight are the step's: words no step has count less."""
+    steps = [
+        'Knead flour, salt, water, oil, malt, rye, bran and seeds.',
+        'Bake loaves, turn, tap, cool, slice, wrap, freeze.',
+    ]
+    told = [
+        'Knead flour and salt, singing loudly, windows open, radio on.',
+        'Bake, turn and cool, humming softly past midnight, happy.',
+    ]
+    body = ''.join(f'<p>{text}</p>{img(name)}' for name, text in zip(NAMES, told, strict=False))
+    assert matched(HOW + body, steps) == [['one'], ['two']]
+
+
+def test_a_photo_out_of_order_is_not_pushed_to_a_worse_step():
+    steps = [
+        'Warm milk, honey and yeast.',
+        'Knead flour and salt.',
+        'Brush with warm milk and honey, then bake until golden.',
+    ]
+    told = ['Knead the flour and salt.', 'Warm milk, honey and yeast.', 'Bake until golden, then brush with milk.']
+    body = ''.join(f'<li>{text}{img(name)}</li>' for name, text in zip(NAMES, told, strict=False))
+    assert matched(HOW + body, steps) == [[], ['one'], ['three']]
+
+
+def test_a_few_shared_words_are_no_clear_match():
+    """One shared word, or two in a long text that says something else, are not enough."""
+    steps = ['Whisk eggs.', 'Fold flour gently through batter using large metal spoon without knocking air bubbles.']
+    one_word = f'<p>Whisk together sugar.</p>{img("one")}<p>Sift flour twice.</p>{img("two")}'
+    assert matched(HOW + one_word, steps) == [[], []]
+    told = 'Flour bubbles nicely whenever grandmother visits during winter holidays bringing marmalade sandwiches.'
+    assert matched(f'{HOW}<p>Whisk eggs.</p>{img("one")}<p>{told}</p>{img("two")}', steps) == [[], []]
 
 
 def test_an_article_without_step_photos_offers_nothing():
@@ -209,6 +352,13 @@ def test_lazy_loaded_and_relative_images(image):
         '<img src="file:///etc/passwd">',
         '<img src="http://[broken/one.jpg">',
         '<img src="data:image/png;base64,AAAA">',
+        '<img src="/spinner.gif">',
+        '<img src="https://ada:secret@kitchen.example/a.jpg">',
+        '<img src="http://:80/a.jpg">',
+        '<img src="https://kitchen.example:99999/a.jpg">',
+        '<img src="/a b.jpg">',
+        '<img src="/a\u202eb.jpg">',
+        f'<img src="/{"a" * 2_050}.jpg">',
         '<img>',
     ],
 )
@@ -227,9 +377,8 @@ def test_a_photo_shown_twice_is_read_once_with_its_alt_text_and_the_text_beside_
 
 
 def test_limits_on_photos():
-    many = ''.join(
-        f'<p>{TOLD[0]}</p>' + ''.join(img(f'a{n}') for n in range(9)) + f'<p>{TOLD[1]}</p>{img("b")}' for _ in 'x'
-    )
+    several = ''.join(img(f'a{n}') for n in range(9))
+    many = f'<p>{TOLD[0]}</p>{several}<p>{TOLD[1]}</p>{img("b")}'
     offered = matched(page(many))
     assert offered[0] == [f'a{n}' for n in range(MAX_PHOTOS_PER_STEP)] and offered[1] == ['b']
 
@@ -237,6 +386,21 @@ def test_limits_on_photos():
     steps = [f'Chop {noun} beside {noun}wood, then fry {noun}stone.' for noun in nouns]
     run = ''.join(f'<p>{step}</p>' + ''.join(img(f'{i}-{n}') for n in range(6)) for i, step in enumerate(steps))
     assert sum(map(len, matched(page(run), steps))) == MAX_PHOTOS == 40
+
+
+def test_limits_on_what_is_read():
+    photos = ''.join(f'<img src="/{n}.jpg">' for n in range(400))
+    assert len(read_article(f'<h1>Buns</h1>{photos}', BASE).photos) == 300
+    paragraphs = '<p>word</p>' * 6_000
+    assert read_article(f'<h1>Buns</h1>{paragraphs}{img("late")}', BASE).photos == []
+    (photo,) = read_article(f'<h1>Buns</h1><p>{"word " * 5_000}</p>{img("one")}', BASE).photos
+    assert len(photo.before or '') <= 2_000
+
+
+def test_a_short_caption_is_a_credit():
+    figure = '<figure><img src="/a.jpg"><figcaption>Photo: Ada</figcaption></figure>'
+    (photo,) = read_article(f'<h1>Buns</h1><p>Stir it all.</p>{figure}', BASE).photos
+    assert photo.before == 'Stir it all.'
 
 
 # ---- the introduction ----
@@ -273,6 +437,61 @@ def test_no_introduction_when_nothing_convincing(document):
     assert read_article(document, BASE).introduction is None
 
 
+@pytest.mark.parametrize(
+    'line',
+    [
+        'By Ada Baker, R.D.',
+        'Written by Ada Baker. Reviewed by Jo Miller, who bakes for a living and reads every one of these pages.',
+        'As an Amazon Associate I earn from qualifying purchases.',
+        'Advertisement. Continue reading below.',
+        'Scroll down for the full recipe card!',
+        'Share this with your friends!',
+    ],
+)
+def test_a_notice_is_not_part_of_the_introduction(line):
+    assert read_article(f'<h1>Buns</h1><p>{line}</p><p>{INTRO}</p>', BASE).introduction == INTRO
+
+
+@pytest.mark.parametrize(
+    'line',
+    [
+        'I bake these buns every winter and love to share it with the whole street when it is cold.',
+        'If your dough springs back, pin it down with a rolling pin for a minute and then carry on.',
+    ],
+)
+def test_ordinary_sentences_are_kept(line):
+    assert read_article(f'<h1>Buns</h1><p>{line}</p>', BASE).introduction == line
+
+
+@pytest.mark.parametrize(
+    'before',
+    [
+        '<h1>Ada Bakes</h1><h2>Bread and more</h2><h1>Buns</h1>',
+        '<h1>Ada Bakes</h1><h2>Bread</h2><p>So good.</p><h2>Menu</h2><h1>Buns</h1>',
+        '<h1>Buns</h1><h2>Soft and sticky</h2>',
+        '<h1>How to make buns, step by step</h1>',
+        '<h1>Buns</h1><div class="recipe-card-jump"><a>Jump</a></div>',
+        '<h1>Buns</h1><div class="tasty-recipes-quick-links"><a>Jump</a></div>',
+    ],
+)
+def test_what_may_stand_before_the_introduction(before):
+    document = f'{before}<p>{INTRO}</p><h2>The dough</h2>{TEXT_FIRST}'
+    assert read_article(document, BASE).introduction == INTRO
+    assert matched(document) == ONE_EACH
+
+
+def test_the_introduction_is_cleaned_as_other_imported_text():
+    said = f'<p>&amp;lt;b&amp;gt;Salt&amp;lt;/b&amp;gt; &amp;amp; honey\u202e \x07{INTRO}</p>'
+    assert read_article(f'<h1>Buns</h1>{said}', BASE).introduction == f'Salt & honey {INTRO}'
+
+
+def test_a_long_introduction_is_cut_at_a_paragraph():
+    document = f'<h1>Buns</h1>{f"<p>{INTRO}</p>" * 100}'
+    introduction = read_article(document, BASE).introduction or ''
+    assert introduction.endswith(INTRO)
+    assert 2_800 < len(introduction) <= 3_000
+
+
 def test_a_site_name_in_a_first_main_heading_does_not_start_the_introduction():
     blog = '<h1>Ada Bakes</h1><p>A blog about bread, buns and everything else that rises slowly.</p>'
     document = f'{blog}<h1>Buns</h1><p>{INTRO}</p>'
@@ -286,6 +505,8 @@ def test_a_site_name_in_a_first_main_heading_does_not_start_the_introduction():
     'document',
     [
         '<div class="comments">' * 200_000,
+        '<h1>Buns</h1>' + ('<p>' + '!' * 1_990 + 'a</p>') * 2_600,  # 5 MB of paragraphs that end no sentence
+        '<h1>Buns</h1>' + ('<p>' + '&lt;![' * 330 + '</p>') * 1_000,
         '<li>' * 200_000 + '<img src="/a.jpg">',
         '<p>word</p><img src="/a.jpg">' * 100_000,
         ''.join(f'<p>flour milk dough {n}</p><img src="/{n}.jpg">' for n in range(50_000)),
@@ -293,7 +514,7 @@ def test_a_site_name_in_a_first_main_heading_does_not_start_the_introduction():
         '<h1>' + '<b>x</b>' * 300_000,
         '<![' * 10_000,
         '<img srcset="' + 'a 1w,' * 200_000 + '">',
-        '<div class="' + 'x ' * 500_000 + '">',
+        '<h1>Buns</h1><div class="' + 'x ' * 2_500_000 + '">',
     ],
 )
 def test_hostile_pages_are_read_in_bounded_time(document):
