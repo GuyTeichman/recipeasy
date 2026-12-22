@@ -17,7 +17,7 @@ import httpx
 import pytest
 
 from recipeasy import fetcher
-from recipeasy.fetcher import FetchError, FetchLimits, fetch_page, is_public_address
+from recipeasy.fetcher import FetchError, FetchLimits, fetch_image, fetch_page, is_public_address
 
 PUBLIC_V4 = '93.184.216.34'
 PUBLIC_V6 = '2606:2800:220:1::1'
@@ -668,6 +668,56 @@ def test_a_long_host_from_a_redirect_is_cut_short_in_the_error():
     error = refused('https://example.com/', 'is not a public address', handler, table=table)
     assert long_host[:100] + '…' in str(error)
     assert long_host[:101] not in str(error)
+
+
+def test_photo_lookups_that_hang_leave_room_for_a_page(monkeypatch):
+    # Two captures at four photos at once, from hosts whose lookups never end: the next page is still found.
+    monkeypatch.setattr(fetcher, '_LOOKUPS', threading.BoundedSemaphore(8))
+    monkeypatch.setattr(fetcher, '_PHOTO_LOOKUPS', threading.BoundedSemaphore(4))
+    release, asked = threading.Event(), []
+
+    def hanging(host, port):
+        asked.append(host)
+        release.wait(10)
+        return [PUBLIC_V4]
+
+    def photo():
+        with pytest.raises(FetchError, match='took too long'):
+            fetch_image('https://photos.example/a.png', resolve=hanging, limits=FetchLimits(total_timeout_s=0.3))
+
+    fetches = [threading.Thread(target=photo) for _ in range(8)]
+    try:
+        for thread in fetches:
+            thread.start()
+        for thread in fetches:
+            thread.join(5)
+        assert len(asked) == 4  # given up on, and still running
+        assert fetch('https://example.com/').body == b'<html>cake</html>'
+    finally:
+        release.set()
+
+
+def test_a_photo_waits_for_its_turn_to_look_up_its_site(monkeypatch):
+    monkeypatch.setattr(fetcher, '_PHOTO_LOOKUPS', threading.BoundedSemaphore(1))
+    png = lambda request: httpx.Response(200, headers={'content-type': 'image/png'}, stream=httpx.ByteStream(b'x'))  # noqa: E731
+    found = []
+
+    def slow(host, port):
+        time.sleep(0.05)
+        return [PUBLIC_V4]
+
+    def photo():
+        image = fetch_image(
+            'https://photos.example/a.png', resolve=slow, limits=FetchLimits(), transport=httpx.MockTransport(png)
+        )
+        found.append(image.body)
+
+    fetches = [threading.Thread(target=photo) for _ in range(3)]
+    for thread in fetches:
+        thread.start()
+    for thread in fetches:
+        thread.join(5)
+    assert found == [b'x'] * 3
 
 
 def test_lookups_still_running_are_capped(monkeypatch):

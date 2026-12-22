@@ -60,6 +60,9 @@ MAX_ECHOED_CHARS = 100
 # so a resolver that hangs cannot pile up threads without bound.
 MAX_LOOKUPS = 8
 _LOOKUPS = threading.BoundedSemaphore(MAX_LOOKUPS)
+# How many of those may be for photos: a page names many, and hosts that never resolve must leave room for the next
+# page. Past it a photo waits its turn, since it is only ever offered and has its own time limit.
+_PHOTO_LOOKUPS = threading.BoundedSemaphore(4)
 _UNGUARDED = 'the fetch was stopped because its time limit could not be enforced'
 
 # NAT64 (RFC 6052) embeds an IPv4 address in its last 32 bits; `is_global` judges the prefix, not the
@@ -194,7 +197,7 @@ def _fetch(
     for hop in range(limits.max_redirects + 1):
         client, guard = _client(transport, network, deadline)
         with client:
-            response = _send(client, guard, target, limits, deadline, resolve, kind.accept)
+            response = _send(client, guard, target, limits, deadline, resolve, kind)
             try:
                 if response.status_code in REDIRECT_STATUSES:
                     if hop == limits.max_redirects:
@@ -329,7 +332,7 @@ def _is_valid_host(host: str) -> bool:
     return 0 < len(name) <= 253 and all(0 < len(label) <= 63 for label in name.split('.'))
 
 
-def _public_addresses(url: httpx.URL, resolve: Resolver, deadline: _Deadline) -> list[str]:
+def _public_addresses(url: httpx.URL, resolve: Resolver, deadline: _Deadline, *, photo: bool) -> list[str]:
     """The addresses to connect to for `url`, all of them checked to be public."""
     host = url.raw_host.decode('ascii')
     try:
@@ -337,7 +340,7 @@ def _public_addresses(url: httpx.URL, resolve: Resolver, deadline: _Deadline) ->
         addresses = [host]
     except ValueError:
         port = url.port or (443 if url.scheme == 'https' else 80)
-        addresses = _resolve_by(resolve, host, port, deadline)
+        addresses = _resolve_by(resolve, host, port, deadline, photo=photo)
     if not addresses:
         raise FetchError(f'could not find the site {_echo(host)}')
     for address in addresses:
@@ -346,14 +349,24 @@ def _public_addresses(url: httpx.URL, resolve: Resolver, deadline: _Deadline) ->
     return addresses
 
 
-def _resolve_by(resolve: Resolver, host: str, port: int, deadline: _Deadline) -> list[str]:
+def _resolve_by(resolve: Resolver, host: str, port: int, deadline: _Deadline, *, photo: bool) -> list[str]:
     """`resolve(host, port)`, given up on at the deadline.
 
     The lookup runs on a daemon thread because `getaddrinfo` cannot be interrupted; an abandoned lookup ends
-    by itself when the system resolver gives up, and its answer is dropped. At most `MAX_LOOKUPS` run at once.
+    by itself when the system resolver gives up, and its answer is dropped. At most `MAX_LOOKUPS` run at once, a photo's
+    within `_PHOTO_LOOKUPS` too.
     """
-    remaining = deadline.remaining()
+    if photo and not _PHOTO_LOOKUPS.acquire(timeout=deadline.remaining()):
+        raise FetchError('the site took too long to answer')
+
+    def release() -> None:
+        _LOOKUPS.release()
+        if photo:
+            _PHOTO_LOOKUPS.release()
+
     if not _LOOKUPS.acquire(blocking=False):
+        if photo:
+            _PHOTO_LOOKUPS.release()
         raise FetchError('too many lookups are already in progress; try again shortly')
     outcome: list = []
 
@@ -363,15 +376,15 @@ def _resolve_by(resolve: Resolver, host: str, port: int, deadline: _Deadline) ->
         except Exception as error:  # noqa: BLE001 - anything the resolver raises means the name was not found
             outcome.append(error)
         finally:
-            _LOOKUPS.release()
+            release()
 
     worker = threading.Thread(target=run, name='resolve', daemon=True)
     try:
         worker.start()
     except BaseException:
-        _LOOKUPS.release()
+        release()
         raise
-    worker.join(remaining)
+    worker.join(max(deadline.at - deadline.clock(), 0))
     if not outcome:
         raise FetchError('the site took too long to answer')
     if isinstance(outcome[0], Exception):
@@ -386,16 +399,16 @@ def _send(
     limits: FetchLimits,
     deadline: _Deadline,
     resolve: Resolver,
-    accept: str,
+    kind: _Kind,
 ) -> httpx.Response:
     """Send a GET for `url` to the first of its vetted addresses that accepts a connection."""
     deadline.remaining()  # a redirect hop is not even resolved once the time is up
-    addresses = _public_addresses(url, resolve, deadline)
+    addresses = _public_addresses(url, resolve, deadline, photo=kind is _IMAGE)
     host = url.raw_host.decode('ascii')
     headers = {
         'Host': url.netloc.decode('ascii'),
         'User-Agent': USER_AGENT,
-        'Accept': accept,
+        'Accept': kind.accept,
         'Accept-Encoding': ACCEPT_ENCODING,
     }
     for address in addresses:
