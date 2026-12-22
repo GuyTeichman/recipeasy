@@ -35,6 +35,7 @@ import {
   validateDraft,
   wantsMeasuredWeight,
 } from './draft';
+import { RECIPE_FIELDS, RECIPE_PATHS, type RecipePath } from './fields';
 import { type Catalogue, IngredientPicker } from './IngredientPicker';
 import { UnitPicker } from './UnitPicker';
 import { findUnit, isMultiple } from './units';
@@ -168,24 +169,7 @@ const FIRST_FIELD: Record<'lines' | 'steps' | 'tags', string> = {
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Recipe fields that have an input of their own; an error on any other top-level path is shown above the form. */
-const TOP_FIELDS = new Set([
-  'title',
-  'description',
-  'yield_quantity',
-  'yield_unit',
-  'yield_label',
-  'extra_yields',
-  'aliases',
-  'work_time_s',
-  'total_time_s',
-  'complexity',
-  'tin_size',
-  'servings_low',
-  'servings_high',
-  'measured_weight_g',
-  'source',
-  'notes',
-]);
+const TOP_FIELDS = new Set<string>([...RECIPE_PATHS, 'extra_yields', 'aliases']);
 /** Item fields shown beside their input; any other error on an item is shown at the foot of the item. */
 type ItemSection = 'lines' | 'steps' | 'tags' | 'extra_yields';
 const SHOWN_FIELDS: Record<ItemSection, string[]> = {
@@ -347,15 +331,17 @@ export function RecipeForm({
     </>
   );
 
-  const text = (path: string, name: keyof RecipeDraft, label: string, props: object = {}) => (
+  const text = (path: RecipePath, label: string, props: object = {}) => (
     <div className="field">
       <label htmlFor={inputId(path)}>{label}</label>
       <input
         type="text"
         {...field(path)}
         {...props}
-        value={draft[name] as string}
-        onChange={(event) => update({ ...draft, [name]: event.target.value }, path)}
+        value={draft[RECIPE_FIELDS[path].prop]}
+        onChange={(event) =>
+          update({ ...draft, [RECIPE_FIELDS[path].prop]: event.target.value }, path)
+        }
       />
       {errorFor(path)}
     </div>
@@ -557,7 +543,7 @@ export function RecipeForm({
       <section className="form-section" aria-labelledby="details-heading">
         <h2 id="details-heading">Details</h2>
         {sectionNotes.details}
-        {text('title', 'title', 'Title', { required: true, className: 'title-input' })}
+        {text('title', 'Title', { required: true, className: 'title-input' })}
         {draft.aliases !== undefined && !readOnlyFields?.has('aliases') && (
           <AliasField
             aliases={draft.aliases}
@@ -591,12 +577,12 @@ export function RecipeForm({
           {errorFor('description')}
         </div>
         <div className="field-row">
-          {text('yield_quantity', 'yieldQuantity', 'Makes', {
+          {text('yield_quantity', 'Makes', {
             inputMode: 'decimal',
             className: 'narrow',
           })}
-          {text('yield_unit', 'yieldUnit', 'Yield unit', { placeholder: 'cookies, g, slices' })}
-          {text('yield_label', 'yieldLabel', 'Or a yield label', { placeholder: 'one 23 cm cake' })}
+          {text('yield_unit', 'Yield unit', { placeholder: 'cookies, g, slices' })}
+          {text('yield_label', 'Or a yield label', { placeholder: 'one 23 cm cake' })}
         </div>
         {draft.extraYields !== undefined && (
           <ExtraYieldRows
@@ -635,26 +621,26 @@ export function RecipeForm({
           </span>
         )}
         <div className="field-row">
-          {text('work_time_s', 'workTime', 'Work time (min)', {
+          {text('work_time_s', 'Work time (min)', {
             inputMode: 'decimal',
             className: 'narrow',
           })}
-          {text('total_time_s', 'totalTime', 'Total time (min)', {
+          {text('total_time_s', 'Total time (min)', {
             inputMode: 'decimal',
             className: 'narrow',
           })}
-          {text('complexity', 'complexity', 'Complexity (1–10)', {
+          {text('complexity', 'Complexity (1–10)', {
             inputMode: 'numeric',
             className: 'narrow',
           })}
-          {text('tin_size', 'tinSize', 'Tin size', { placeholder: '23 cm round' })}
+          {text('tin_size', 'Tin size', { placeholder: '23 cm round' })}
         </div>
         <div className="field-row">
-          {text('servings_low', 'servingsLow', 'Serves', {
+          {text('servings_low', 'Serves', {
             inputMode: 'numeric',
             className: 'narrow',
           })}
-          {text('servings_high', 'servingsHigh', 'to (optional)', {
+          {text('servings_high', 'to (optional)', {
             // Read alone (a screen reader jumping to it), "to" needs what it belongs to; the visible text stays in it.
             'aria-label': 'Serves up to (optional)',
             inputMode: 'numeric',
@@ -1140,7 +1126,7 @@ export function RecipeForm({
       <section className="form-section" aria-labelledby="source-heading">
         <h2 id="source-heading">Source and notes</h2>
         {sectionNotes.source}
-        {text('source', 'source', 'Source', { placeholder: 'A book, a person or a web address' })}
+        {text('source', 'Source', { placeholder: 'A book, a person or a web address' })}
         <div className="field">
           <label htmlFor={inputId('notes')}>Notes</label>
           <textarea

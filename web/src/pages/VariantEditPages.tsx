@@ -22,6 +22,7 @@ import type {
   VariantOut,
 } from '../api/generated/recipeasy.schemas';
 import { draftFromRecipe, type RecipeDraft } from '../recipe-form/draft';
+import { RECIPE_FIELDS, RECIPE_PATHS } from '../recipe-form/fields';
 import { photoErrorText } from '../recipe-form/photoChanges';
 import { RecipeForm } from '../recipe-form/RecipeForm';
 import { useCatalogue } from '../recipe-form/useCatalogue';
@@ -54,17 +55,10 @@ function saveError(detail: unknown, status?: number): Error & { status?: number;
 
 /** A variant keeps these of its base: patch format v1 cannot change them (ADR-0003). */
 const BASE_FIELDS: ReadonlySet<string> = new Set([
-  'title',
-  'description',
-  'yield_quantity',
-  'yield_unit',
-  'yield_label',
+  ...RECIPE_PATHS.filter((path) => !RECIPE_FIELDS[path].inVariant),
   'extra_yields',
   'aliases', // a variant has its own name (#268): its base's other names are not its to change
-  'tin_size',
   'region',
-  'source',
-  'notes',
 ]);
 
 const INEXPRESSIBLE_LABELS: Record<Inexpressible, string> = {

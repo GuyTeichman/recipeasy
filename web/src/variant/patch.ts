@@ -27,6 +27,7 @@ import {
   type TagDraft,
   toRequest,
 } from '../recipe-form/draft';
+import { RECIPE_FIELDS, RECIPE_PATHS } from '../recipe-form/fields';
 
 /** One patch operation, as the variant API takes and returns it. */
 export type Operation = NonNullable<VariantIn['operations']>[number];
@@ -466,14 +467,7 @@ export function diffToOperations(input: DiffInput): Diff {
   }
 
   // ---- times, complexity, servings, measured weight ----
-  const metaFields = [
-    'work_time_s',
-    'total_time_s',
-    'complexity',
-    'servings_low',
-    'servings_high',
-    'measured_weight_g',
-  ] as const;
+  const metaFields = RECIPE_PATHS.filter((path) => RECIPE_FIELDS[path].inVariant);
   const metaUntouched = metaFields.every((f) => draftRequest[f] === initialRequest[f]);
   const storedMeta = live.filter((op) => op.op === 'set_meta');
   if (metaUntouched && storedMeta.length > 0) storedMeta.forEach((op) => add(op, 'meta'));
