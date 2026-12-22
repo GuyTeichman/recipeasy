@@ -24,7 +24,6 @@ jobs:
     permissions:
       contents: write # push the release branch
       pull-requests: write # open the PR
-      actions: write # start CI on the branch
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -48,7 +47,6 @@ jobs:
         run: |
           version="$(uv run --no-project python tools/prepare_release.py "${BUMP}")"
           echo "version=${version}" >> "${GITHUB_OUTPUT}"
-      # A push that fails because the branch exists means that release is already being prepared.
       - name: Push the release branch
         env:
           VERSION: ${{ steps.bump.outputs.version }}
@@ -57,18 +55,22 @@ jobs:
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git switch -c "release-v${VERSION}"
           git commit -m "Release v${VERSION}" -- CHANGELOG.md backend/pyproject.toml backend/uv.lock
-          git push origin "release-v${VERSION}"
-      - name: Open the PR and start CI on it
+          git push origin "release-v${VERSION}" || {
+            echo "::error::Could not push release-v${VERSION}. If the branch exists, this release is already being prepared: merge its PR, or delete the branch and run this again."
+            exit 1
+          }
+      # GitHub holds the checks of a PR opened with this token until someone with write access approves them. Starting
+      # ci.yml from here instead would not help: checks of a workflow_dispatch run never count as a PR's required checks.
+      - name: Open the PR
         env:
           VERSION: ${{ steps.bump.outputs.version }}
         run: |
           branch="release-v${VERSION}"
-          printf '%s\n' "Merging this PR publishes **v${VERSION}**: the Release workflow then runs the tests, builds the" \
-            "web app, and creates the tag and the GitHub Release." > body.md
-          gh pr create --base main --head "${branch}" --title "Release v${VERSION}" --label skip-changelog \
-            --body-file body.md || {
-            echo "::error::Could not open the PR. Open it yourself: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/compare/main...${branch}?expand=1 (or allow GitHub Actions to create pull requests in Settings > Actions > General)."
+          printf '%s\n' "1. Press **Approve workflows to run** below, which starts the checks." \
+            "2. Merge when they are green. That publishes **v${VERSION}**: the Release workflow runs the tests, builds the web app, and creates the tag and the GitHub Release." > body.md
+          url="$(gh pr create --base main --head "${branch}" --title "Release v${VERSION}" --label skip-changelog \
+            --body-file body.md)" || {
+            echo "::error::Could not open the PR. Open it yourself: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/compare/main...${branch}?expand=1&labels=skip-changelog (or allow GitHub Actions to create pull requests in Settings > Actions > General)."
             exit 1
           }
-          # GitHub starts no pull_request run for a PR its own token opened, so the required checks are started here.
-          gh workflow run ci.yml --ref "${branch}"
+          echo "Opened ${url}: approve its checks there, then merge to publish v${VERSION}." | tee -a "${GITHUB_STEP_SUMMARY}"

@@ -17,9 +17,9 @@ cleanly undone, so follow the order and stop at the **confirm** step for the aut
    the database — **confirm**.
 3. **Prepare.** `gh workflow run prepare-release.yml --ref main -f bump=minor` (or the author: Actions →
    Prepare release → Run workflow). It bumps the version, dates `[Unreleased]` in `CHANGELOG.md`,
-   and opens the `Release vX.Y.Z` PR with CI started on it. If it cannot open the PR, it still
-   pushes the branch and prints the link to open it from.
-4. **The author merges the PR. That publishes**: `release.yml` sees a version on `main` without a
+   and opens the `Release vX.Y.Z` PR. If it cannot open the PR, it still pushes the branch and
+   prints the link to open it from.
+4. **The author presses *Approve workflows to run* on the PR, and merges it when green. That publishes**: `release.yml` sees a version on `main` without a
    tag, runs the tests, builds the web app, and creates the tag and the GitHub Release with
    label-grouped notes and `recipeasy-web-vX.Y.Z.tar.gz` with its `.sha256`. Never push a tag by hand.
    - Other PRs merged while it is open: close it, delete its branch and prepare again, so the
