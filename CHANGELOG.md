@@ -6,6 +6,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- An import finds photos for its steps, over the API for now (#310). A model reading a photo or a PDF also says where the photographs of each step are, paired by the numbers the text cites when there are any, else by what they show, marked as a best guess (prompt version 8). Recipeasy cuts each from the original, at most 6 a step and 40 an import, and only offers them: `step_photos` on the import, to accept one, dismiss one or accept all, and to move to another step in the draft. The accepted ones are saved with the recipe's steps; the rest are deleted. An import saved as a variant keeps none, since a variant's own steps can't hold photos.
+
 ## [0.4.0] - 2026-12-22
 
 ### Added
