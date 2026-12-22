@@ -21,9 +21,11 @@ describe('groupUnits', () => {
       'Metric volume',
       'US measures',
       'UK (imperial) measures',
-      'Israeli measures',
+      'Israeli cup, 15 and 5 ml spoons',
       'Count',
     ]);
-    expect(groups.find((g) => g.label === 'Israeli measures')?.units).toEqual([IL_CUP]);
+    expect(groups.find((g) => g.label === 'Israeli cup, 15 and 5 ml spoons')?.units).toEqual([
+      IL_CUP,
+    ]);
   });
 });
