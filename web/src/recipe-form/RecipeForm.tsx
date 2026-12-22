@@ -39,6 +39,12 @@ export interface RecipeFormProps {
    */
   onSubmit: (body: RecipeReplace, draft: RecipeDraft) => Promise<void>;
   submitLabel: string;
+  /** The page's main action is another button (an import saved with its variations): style this as lesser. */
+  submitSecondary?: boolean;
+  /** Shown above the buttons, at the end of the form. */
+  beforeActions?: ReactNode;
+  /** Shown with the buttons, which stay in view as the form scrolls: one line. */
+  actionsNote?: ReactNode;
   /** Told whenever the form starts or stops differing from `initial`. */
   onDirtyChange?: (dirty: boolean) => void;
   /** Told the draft after every change, for a page that shows something derived from it. */
@@ -132,6 +138,9 @@ export function RecipeForm({
   readQuantity,
   onSubmit,
   submitLabel,
+  submitSecondary = false,
+  beforeActions,
+  actionsNote,
   onDirtyChange,
   onDraftChange,
   cancel,
@@ -362,8 +371,10 @@ export function RecipeForm({
         </div>
       </section>
 
+      {beforeActions && <div className="field-hint">{beforeActions}</div>}
       <div className="form-actions">
-        <button type="submit" className="primary" disabled={saving}>
+        {actionsNote && <div className="actions-note">{actionsNote}</div>}
+        <button type="submit" className={submitSecondary ? undefined : 'primary'} disabled={saving}>
           {saving ? 'Saving…' : submitLabel}
         </button>
         {cancel}

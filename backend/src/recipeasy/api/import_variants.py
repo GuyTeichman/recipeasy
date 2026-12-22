@@ -8,7 +8,7 @@ as `save` does, and its review photo becomes the variant's own. `save-with-varia
 several of its variations at once, all or none (#290). Owner only.
 """
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from typing import Literal
 
 from fastapi import APIRouter
@@ -24,7 +24,7 @@ from recipeasy.api.variant_portions import OperationIn, stored_operations
 from recipeasy.api.variants import OPERATIONS_DESCRIPTION, VariantOut
 from recipeasy.domain.patch import Operation
 from recipeasy.domain.recipe import IngredientLine, Recipe
-from recipeasy.domain.variant_proposal import LineBasis, ProblemReason, StepBasis
+from recipeasy.domain.variant_proposal import LineBasis, Problem, ProblemReason, StepBasis
 from recipeasy.repositories import recipes as recipes_repo
 from recipeasy.repositories import resolution as resolution_repo
 from recipeasy.services import variant_import
@@ -83,6 +83,16 @@ class VariantProposalIn(BaseModel):
     )
 
 
+class ProposalProblemOut(BaseModel):
+    """Part of the draft the proposal leaves out, for the cook to fix (never guessed)."""
+
+    part: Literal['line', 'step', 'recipe', 'tag']
+    index: int | None = Field(description="The line's or step's index in the draft")
+    reason: ProblemReason
+    message: str
+    field: str | None
+
+
 class ProposalBaseOut(BaseModel):
     """What the proposal was made against."""
 
@@ -95,6 +105,10 @@ class ProposalBaseOut(BaseModel):
     import_updated_at: str | None = Field(
         description="The base import's draft as compared: `save-with-base` with operations sends it back"
     )
+    problems: list[ProposalProblemOut] = Field(
+        description="What a save of this base would be refused for now (#323), to fix in its own review; a part's "
+        "index is in the base's draft. Empty for a saved recipe"
+    )
 
 
 class BaseLineOut(BaseModel):
@@ -103,6 +117,8 @@ class BaseLineOut(BaseModel):
     id: Id
     text: str = Field(description='Its amount and what it measures, as the base has them')
     group_label: str | None
+    ingredient_id: Id | None
+    sub_recipe_id: Id | None
 
 
 class BaseStepOut(BaseModel):
@@ -140,16 +156,6 @@ class StepPairingOut(BaseModel):
     basis: StepBasis | None = Field(
         description="'text': the same text; 'similar_text'; 'place': similar, in place; 'cook': as the cook paired them"
     )
-
-
-class ProposalProblemOut(BaseModel):
-    """Part of the draft the proposal leaves out, for the cook to fix (never guessed)."""
-
-    part: Literal['line', 'step', 'recipe', 'tag']
-    index: int | None = Field(description="The line's or step's index in the draft")
-    reason: ProblemReason
-    message: str
-    field: str | None
 
 
 class VariantProposalOut(BaseModel):
@@ -255,6 +261,13 @@ class SavedWithBaseOut(BaseModel):
     variant: VariantOut
 
 
+def _problems_out(problems: Sequence[Problem]) -> list[ProposalProblemOut]:
+    return [
+        ProposalProblemOut(part=p.part, index=p.index, reason=p.reason, message=p.message, field=p.field)
+        for p in problems
+    ]
+
+
 @router.post('/{job_id}/variant-proposal', dependencies=[Owner], responses=NOT_FOUND | CONFLICT, **_AS_STORED)
 def propose_import_variant(conn: Connection, job_id: str, body: VariantProposalIn) -> VariantProposalOut:
     """Propose the patch that makes this import's draft a variant of a base; nothing is written.
@@ -279,10 +292,17 @@ def propose_import_variant(conn: Connection, job_id: str, body: VariantProposalI
             title=result.base.title,
             import_id=result.base.import_id,
             import_updated_at=result.base.import_updated_at,
+            problems=_problems_out(result.base.problems),
         ),
         draft_updated_at=result.draft_updated_at,
         base_lines=[
-            BaseLineOut(id=line.id, text=_line_text(line, result.sub_recipe_titles), group_label=line.group_label)
+            BaseLineOut(
+                id=line.id,
+                text=_line_text(line, result.sub_recipe_titles),
+                group_label=line.group_label,
+                ingredient_id=line.ingredient_id,
+                sub_recipe_id=line.sub_recipe_id,
+            )
             for line in result.base_recipe.lines
         ],
         base_steps=[BaseStepOut(id=step.id, text=step.text) for step in result.base_recipe.steps],
@@ -301,10 +321,7 @@ def propose_import_variant(conn: Connection, job_id: str, body: VariantProposalI
             )
             for p in proposal.steps
         ],
-        problems=[
-            ProposalProblemOut(part=p.part, index=p.index, reason=p.reason, message=p.message, field=p.field)
-            for p in proposal.problems
-        ],
+        problems=_problems_out(proposal.problems),
         not_expressed=list(proposal.not_expressed),
         complete=not proposal.problems,
     )

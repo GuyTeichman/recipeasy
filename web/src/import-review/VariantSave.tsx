@@ -1,4 +1,4 @@
-import { keepPreviousData, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQueries, useQueryClient } from '@tanstack/react-query';
 import { useId, useState } from 'react';
 import { Link } from 'react-router';
 import {
@@ -12,17 +12,21 @@ import {
 import type {
   Draft,
   ImportJobOut,
+  ProposalProblemOut,
   RecipeSummaryOut,
   VariantProposalIn,
   VariantProposalOut,
 } from '../api/generated/recipeasy.schemas';
 import { sentence } from '../recipe-form/draft';
+import { type Choices, FRESH, forgetChoices, updateChoices, useChoices } from './choices';
 import { notKeptText } from './stepPhotos';
 import {
   AS_PROPOSED,
   type BatchItem,
   batchBody,
   batchCheck,
+  droppedText,
+  guessesIn,
   NO_PAIRS,
   notExpressedText,
   PAIR_NONE,
@@ -32,11 +36,19 @@ import {
   problemText,
   type ProposalRow,
   proposalRows,
-  proposalSummary,
+  proposalSignature,
+  readyText,
+  restoredPairs,
   singleSave,
+  type StoredPair,
+  storedPairs,
+  toDoText,
   type Variation,
   withPair,
 } from './variantProposal';
+
+/** The part of the page that saves the variants, for a link from the end of the form. */
+export const VARIANT_SAVE_ID = 'variant-save';
 
 /**
  * Saving an import as a variant (#290), on its review page: one variation on a base the cook picks,
@@ -50,6 +62,130 @@ const proposalKey = (jobId: string, version: string, body: VariantProposalIn) =>
   version,
   body,
 ];
+
+/** A variation to propose: its draft, the base it is held against, and the cook's kept pairings. */
+interface Asked {
+  id: string;
+  /** The version its draft or its base is at, so an edit asks again. */
+  version: string;
+  job: ImportJobOut | undefined;
+  /** The base; null while none is picked. */
+  against: Pick<VariantProposalIn, 'base_recipe_id' | 'base_import_id'> | null;
+  stored: readonly StoredPair[];
+}
+
+const NOT_ASKED = {
+  data: undefined,
+  error: null,
+  pairs: NO_PAIRS,
+  working: false,
+  /** The cook's pairings could not be looked up: the draft is missing, or not the one compared. */
+  unread: false,
+  /** How many of them no longer apply. */
+  dropped: 0,
+};
+
+/**
+ * Each variation's proposal with the cook's pairings. They are kept by what the lines are (#323), so
+ * the proposal without them comes first, for the lines as they are now; with none kept, it is all.
+ */
+function useProposals(asked: readonly Asked[]) {
+  const query = ({ id, version, against }: Asked, pairs: Pairs) => {
+    const body: VariantProposalIn = { ...against, ...pairsBody(pairs) };
+    return {
+      queryKey: proposalKey(id, version, body),
+      queryFn: ({ signal }: { signal: AbortSignal }) => proposeImportVariant(id, body, { signal }),
+      enabled: against !== null,
+      retry: false,
+      staleTime: 0,
+      // A re-pairing keeps the proposal on screen while the new one comes.
+      placeholderData: keepPreviousData,
+    };
+  };
+  const plain = useQueries({ queries: asked.map((item) => query(item, NO_PAIRS)) });
+  const pairs = asked.map(({ job, stored }, i) => {
+    const proposal = plain[i]?.isPlaceholderData ? undefined : plain[i]?.data;
+    return stored.length > 0 && job?.draft && proposal?.draft_updated_at === job.updated_at
+      ? restoredPairs(stored, job.draft, proposal)
+      : NO_PAIRS;
+  });
+  const paired = useQueries({ queries: asked.map((item, i) => query(item, pairs[i]!)) });
+  return asked.map((item, i) => {
+    if (item.against === null) {
+      return NOT_ASKED;
+    }
+    const [first, last] = [plain[i]!, paired[i]!];
+    // Kept pairings are looked up in the draft the proposal was made from.
+    const lookedUp =
+      item.job?.draft != null && first.data?.draft_updated_at === item.job.updated_at;
+    const applied = pairs[i]!.lines.size + pairs[i]!.steps.size;
+    return {
+      unread: item.stored.length > 0 && first.data !== undefined && !lookedUp,
+      dropped: lookedUp ? item.stored.length - applied : 0,
+      data: last.data,
+      error: first.error ?? last.error,
+      pairs: pairs[i]!,
+      working:
+        first.isFetching ||
+        last.isFetching ||
+        last.isPlaceholderData ||
+        (last.data === undefined && !last.isError),
+    };
+  });
+}
+
+/** The cook's choices for a variation with one more pairing, the rest kept as they now apply. */
+const pairedChoice = (
+  pairs: Pairs,
+  proposal: VariantProposalOut,
+  draft: Draft,
+  ...choice: ['line' | 'step', number, string]
+): Partial<Choices> => ({ pairs: storedPairs(withPair(pairs, ...choice), draft, proposal) });
+
+/**
+ * The cook's tick on a proposal. It is for the pairings shown: any that no longer apply are let go,
+ * so they are told of once.
+ */
+const checkedChoice = (
+  checked: boolean,
+  pairs: Pairs,
+  proposal: VariantProposalOut,
+  draft: Draft,
+): Partial<Choices> =>
+  checked
+    ? { accepted: proposalSignature(proposal), pairs: storedPairs(pairs, draft, proposal) }
+    : { accepted: null };
+
+/** What is left on the base before the server would save it: the save is held until then (#323). */
+function BaseLeft({
+  problems,
+  draft,
+  title,
+  how,
+}: {
+  problems: readonly ProposalProblemOut[];
+  draft: Draft | null;
+  title: string;
+  how: string;
+}) {
+  if (problems.length === 0) return null;
+  // An ingredient to pick is marked in the form; the rest is said here.
+  const others = problems.filter((problem) => problem.reason !== 'no_ingredient');
+  return (
+    <div className="base-left">
+      <p className="review-note">
+        {title}: {toDoText(problems)}. {how}
+      </p>
+      {others.length > 0 && (
+        <ul className="small">
+          {others.map((problem, i) => (
+            <li key={i}>{problemText(problem, draft)}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 /** Why a save or a proposal was refused, in a sentence; `place` names a variation by its index. */
 function failureText(error: unknown, place: (index: number) => string = () => ''): string {
@@ -196,24 +332,33 @@ function ProposalList({
 
 /**
  * What the variant will not hold, said plainly: the problems the proposal leaves out, and the
- * fields a variant cannot store. With problems, the cook ticks that they have read them to save.
+ * fields a variant cannot store. With problems, the cook ticks that they have read them to save; with
+ * guesses alone, the tick only says that they were checked.
  */
 export function LeftOut({
   proposal,
   draft,
+  dropped,
   acknowledged,
   onAcknowledge,
 }: {
   proposal: VariantProposalOut;
   draft: Draft;
+  /** The cook's pairings that no longer apply. */
+  dropped: number;
   acknowledged: boolean;
   onAcknowledge: (acknowledged: boolean) => void;
 }) {
   const notExpressed = notExpressedText(proposal.not_expressed);
-  if (proposal.problems.length === 0 && notExpressed === null) return null;
+  const problems = proposal.problems.length > 0;
+  const guesses = guessesIn(proposal) > 0;
+  if (!problems && !guesses && dropped === 0 && notExpressed === null) return null;
   return (
     <div className="left-out" role="note">
-      {proposal.problems.length > 0 && (
+      {dropped > 0 && (
+        <p>{droppedText(dropped)}: check the changes above, and pair it again if need be.</p>
+      )}
+      {problems ? (
         <>
           <p>
             <strong>Check these before saving.</strong> Fix what is wrong in the review and save
@@ -224,15 +369,19 @@ export function LeftOut({
               <li key={i}>{problemText(problem, draft)}</li>
             ))}
           </ul>
-          <label className="acknowledge">
-            <input
-              type="checkbox"
-              checked={acknowledged}
-              onChange={(event) => onAcknowledge(event.target.checked)}
-            />
-            I have checked these: save the variant as proposed
-          </label>
         </>
+      ) : (
+        guesses && <p>Check the guesses above, and pair by hand any that is wrong.</p>
+      )}
+      {(problems || guesses || dropped > 0) && (
+        <label className="acknowledge">
+          <input
+            type="checkbox"
+            checked={acknowledged}
+            onChange={(event) => onAcknowledge(event.target.checked)}
+          />
+          I have checked these: save the variant as proposed
+        </label>
       )}
       {notExpressed !== null && <p>{notExpressed}</p>}
     </div>
@@ -250,6 +399,7 @@ export function SaveAsVariant({
   names,
   recipeTitles,
   recipes,
+  others,
   onSaved,
   onSavingChange,
 }: {
@@ -258,6 +408,8 @@ export function SaveAsVariant({
   names: ReadonlyMap<string, string>;
   recipeTitles: ReadonlyMap<string, string>;
   recipes: readonly RecipeSummaryOut[];
+  /** How many more variations of its base are in review. */
+  others: number;
   onSaved: (recipeId: string) => void;
   /** Told when a save starts and when it fails, so the page can hold the photos meanwhile (#310). */
   onSavingChange: (saving: boolean) => void;
@@ -265,11 +417,12 @@ export function SaveAsVariant({
   const draft = job.draft;
   const linked = draft?.variant_of_import ?? null;
   const id = useId();
+  const choices = useChoices()[job.id] ?? FRESH;
+  const update = (change: Partial<Choices>) => updateChoices(job.id, change);
   // 'linked' for the base it was read beside; else a saved recipe's id; '' for none picked yet.
-  const [base, setBase] = useState(linked !== null ? 'linked' : '');
-  const [pairs, setPairs] = useState<Pairs>(NO_PAIRS);
-  const [name, setName] = useState<string | null>(null);
-  const [acknowledged, setAcknowledged] = useState(false);
+  const base = choices.base ?? (linked !== null ? 'linked' : '');
+  // Pairings are against one base, and so is the tick.
+  const setBase = (next: string | null) => update({ base: next, pairs: [], accepted: null });
   const [saving, setSavingState] = useState(false);
   const setSaving = (next: boolean) => {
     setSavingState(next);
@@ -277,35 +430,36 @@ export function SaveAsVariant({
   };
   const [failure, setFailure] = useState<string | null>(null);
   const queryClient = useQueryClient();
-  const body: VariantProposalIn = {
-    ...(base === 'linked' ? {} : { base_recipe_id: base }),
-    ...pairsBody(pairs),
-  };
-  const proposal = useQuery({
-    queryKey: proposalKey(job.id, job.updated_at, body),
-    queryFn: ({ signal }) => proposeImportVariant(job.id, body, { signal }),
-    enabled: draft !== null && base !== '',
-    retry: false,
-    staleTime: 0,
-    // A re-pairing keeps the proposal on screen while the new one comes.
-    placeholderData: keepPreviousData,
-  });
-  if (draft === null) return null;
+  const [proposal] = useProposals([
+    {
+      id: job.id,
+      version: job.updated_at,
+      job,
+      against:
+        draft === null || base === '' ? null : base === 'linked' ? {} : { base_recipe_id: base },
+      stored: choices.pairs,
+    },
+  ]);
+  if (draft === null || proposal === undefined) return null;
+  const shown = proposal.data;
   const sorted = [...recipes].sort((a, b) => a.title.localeCompare(b.title));
-  const shownName = name ?? proposal.data?.name ?? '';
+  const shownName = choices.name ?? shown?.name ?? '';
   const notKept = notKeptText(job.step_photos);
-  const problems = proposal.data !== undefined && proposal.data.problems.length > 0;
+  const acknowledged =
+    shown !== undefined && proposal.dropped === 0 && choices.accepted === proposalSignature(shown);
+  const baseProblems = shown?.base.problems ?? [];
   const save = async () => {
-    if (proposal.data === undefined) return;
+    if (shown === undefined) return;
     setSaving(true);
     setFailure(null);
     try {
-      const plan = singleSave(proposal.data, shownName);
+      const plan = singleSave(shown, shownName);
       const recipeId =
         plan.kind === 'with-base'
           ? (await saveImportWithBase(job.id, plan.body)).recipe.id
           : (await saveImportAsVariant(job.id, plan.body), plan.body.base_recipe_id);
       onSaved(recipeId);
+      forgetChoices([job.id]);
     } catch (error) {
       setFailure(failureText(error));
       setSaving(false);
@@ -317,13 +471,15 @@ export function SaveAsVariant({
   };
   const blocked =
     unsaved ||
-    proposal.data === undefined ||
-    proposal.isFetching ||
-    proposal.isPlaceholderData ||
+    shown === undefined ||
+    proposal.working ||
+    proposal.error !== null ||
+    baseProblems.length > 0 ||
     shownName.trim() === '' ||
-    (problems && !acknowledged);
+    proposal.unread ||
+    ((shown.problems.length > 0 || proposal.dropped > 0) && !acknowledged);
   return (
-    <details className="variant-save" open={linked !== null || undefined}>
+    <details id={VARIANT_SAVE_ID} className="variant-save" open={linked !== null || undefined}>
       <summary>Save as a variant</summary>
       <fieldset className="variant-base">
         <legend>Its base recipe</legend>
@@ -333,10 +489,7 @@ export function SaveAsVariant({
               type="radio"
               name={`${id}-base`}
               checked={base === 'linked'}
-              onChange={() => {
-                setBase('linked');
-                setPairs(NO_PAIRS);
-              }}
+              onChange={() => setBase(null)}
             />
             The recipe it was read beside
           </label>
@@ -346,10 +499,7 @@ export function SaveAsVariant({
             type="radio"
             name={`${id}-base`}
             checked={base !== 'linked'}
-            onChange={() => {
-              setBase('');
-              setPairs(NO_PAIRS);
-            }}
+            onChange={() => setBase('')}
           />
           A saved recipe
         </label>
@@ -361,10 +511,7 @@ export function SaveAsVariant({
             <select
               id={`${id}-recipe`}
               value={base}
-              onChange={(event) => {
-                setBase(event.target.value);
-                setPairs(NO_PAIRS);
-              }}
+              onChange={(event) => setBase(event.target.value)}
             >
               <option value="">Pick a recipe…</option>
               {sorted.map((recipe) => (
@@ -376,27 +523,35 @@ export function SaveAsVariant({
           </>
         )}
       </fieldset>
-      {proposal.isError && (
+      {proposal.error !== null && (
         <p role="alert" className="inline-error">
           Could not work out its changes: {failureText(proposal.error)}
         </p>
       )}
-      {proposal.isFetching && base !== '' && <p role="status">Working out its changes…</p>}
-      {proposal.data !== undefined && (
+      {proposal.unread && !proposal.working && (
+        <p role="alert" className="inline-error">
+          This draft was changed elsewhere: reload to go on from it.
+        </p>
+      )}
+      {proposal.working && <p role="status">Working out its changes…</p>}
+      {shown !== undefined && (
         <>
           <ProposalView
-            proposal={proposal.data}
+            proposal={shown}
             draft={draft}
             names={names}
             recipeTitles={recipeTitles}
-            pairs={pairs}
-            onPair={(kind, index, choice) => setPairs((was) => withPair(was, kind, index, choice))}
+            pairs={proposal.pairs}
+            onPair={(...choice) => update(pairedChoice(proposal.pairs, shown, draft, ...choice))}
           />
           <LeftOut
-            proposal={proposal.data}
+            proposal={shown}
             draft={draft}
             acknowledged={acknowledged}
-            onAcknowledge={setAcknowledged}
+            dropped={proposal.dropped}
+            onAcknowledge={(checked) =>
+              update(checkedChoice(checked, proposal.pairs, shown, draft))
+            }
           />
           <div className="field">
             <label htmlFor={`${id}-name`}>Variant name</label>
@@ -404,16 +559,24 @@ export function SaveAsVariant({
               id={`${id}-name`}
               type="text"
               value={shownName}
-              onChange={(event) => setName(event.target.value)}
+              onChange={(event) => update({ name: event.target.value })}
             />
           </div>
-          {proposal.data.base.kind === 'import' && (
+          {shown.base.kind === 'import' && (
             <p className="field-hint">
-              Saves {proposal.data.base.title} as a recipe too, from its draft as last saved there,
-              with this as its variant.{' '}
-              <Link to={`/imports/${proposal.data.base.import_id}`}>Open its review</Link>
+              Saves {shown.base.title} as a recipe too, from its draft as last saved there, with
+              this as its variant.{' '}
+              {others > 0 &&
+                `The other ${others === 1 ? 'variation stays' : `${others} variations stay`} in review. `}
+              <Link to={`/imports/${shown.base.import_id}`}>Open its review</Link>
             </p>
           )}
+          <BaseLeft
+            problems={baseProblems}
+            draft={null}
+            title={shown.base.title}
+            how="Fix this in its own review first."
+          />
           {notKept && <p className="field-hint">{notKept}</p>}
           {unsaved && (
             <p className="field-hint">
@@ -423,7 +586,7 @@ export function SaveAsVariant({
           <button type="button" disabled={blocked || saving} onClick={() => void save()}>
             {saving
               ? 'Saving…'
-              : proposal.data.base.kind === 'import'
+              : shown.base.kind === 'import'
                 ? 'Save base and this variant'
                 : 'Save as a variant'}
           </button>
@@ -438,15 +601,9 @@ export function SaveAsVariant({
   );
 }
 
-/** Each variation's state on the base's page, by import id. */
-interface ItemState {
-  ticked: boolean;
-  name: string | null;
-  acknowledged: boolean;
-  pairs: Pairs;
-}
-
-const FRESH: ItemState = { ticked: true, name: null, acknowledged: false, pairs: NO_PAIRS };
+/** Whether the cook gave it a name that is not its draft's title. */
+const ownName = (item: BatchItem, chosen: string | null | undefined): boolean =>
+  Boolean(chosen?.trim()) && chosen!.trim() !== (item.proposal?.name ?? item.title);
 
 /**
  * "Save base + all variations", on the page of a base with variations read beside it: a checklist,
@@ -470,49 +627,46 @@ export function SaveWithVariations({
   /** Told when a save starts and when it fails, so the page can hold the photos meanwhile (#310). */
   onSavingChange: (saving: boolean) => void;
 }) {
-  const [states, setStates] = useState<Readonly<Record<string, ItemState>>>({});
+  const choices = useChoices();
   const [saving, setSavingState] = useState(false);
   const setSaving = (next: boolean) => {
     setSavingState(next);
     onSavingChange(next);
   };
   const [failure, setFailure] = useState<string | null>(null);
-  const state = (id: string) => states[id] ?? FRESH;
-  const update = (id: string, change: Partial<ItemState>) =>
-    setStates((was) => ({ ...was, [id]: { ...(was[id] ?? FRESH), ...change } }));
-  const proposals = useQueries({
-    queries: variations.map((variation) => {
-      const body: VariantProposalIn = {
-        base_import_id: job.id,
-        ...pairsBody(state(variation.id).pairs),
-      };
-      return {
-        queryKey: proposalKey(variation.id, job.updated_at, body),
-        queryFn: ({ signal }: { signal: AbortSignal }) =>
-          proposeImportVariant(variation.id, body, { signal }),
-        retry: false,
-        staleTime: 0,
-        placeholderData: keepPreviousData,
-      };
-    }),
-  });
   // Each variation's draft, to show its lines by.
   const drafts = useQueries({
     queries: variations.map((variation) => getGetImportQueryOptions(variation.id)),
   });
+  const proposals = useProposals(
+    variations.map(({ id }, i) => ({
+      id,
+      version: job.updated_at,
+      job: drafts[i]?.data,
+      against: { base_import_id: job.id },
+      // Pairings made against a saved recipe picked on its own page are not for this base.
+      stored: choices[id]?.base == null ? (choices[id]?.pairs ?? []) : [],
+    })),
+  );
   const items: BatchItem[] = variations.map((variation, i) => {
-    const s = state(variation.id);
-    const proposal = proposals[i]?.data ?? null;
+    const s = choices[variation.id] ?? FRESH;
+    const { data, working, error, unread, dropped } = proposals[i]!;
+    const noDraft = unread || (drafts[i]?.isError === true && drafts[i]?.data === undefined);
+    // The kept pairings wait for the draft they are looked up in.
+    const waiting = working || (s.pairs.length > 0 && (drafts[i]?.isFetching ?? false));
     return {
       id: variation.id,
       title: variation.title,
       ticked: s.ticked,
-      name: s.name ?? proposal?.name ?? variation.title,
-      proposal: proposals[i]?.isFetching || proposals[i]?.isPlaceholderData ? null : proposal,
-      failed: proposals[i]?.isError ?? false,
-      acknowledged: s.acknowledged,
+      name: s.name ?? data?.name ?? variation.title,
+      proposal: waiting ? null : (data ?? null),
+      failed: error !== null ? 'changes' : noDraft && !waiting ? 'draft' : null,
+      dropped,
+      acknowledged: data !== undefined && dropped === 0 && s.accepted === proposalSignature(data),
     };
   });
+  // The same base in each: what the server would refuse it for, as last saved.
+  const baseProblems = proposals.find((p) => p.data !== undefined)?.data?.base.problems ?? [];
   const check = batchCheck(items);
   const all = check.count === variations.length;
   const save = async () => {
@@ -522,6 +676,7 @@ export function SaveWithVariations({
     try {
       const saved = await saveImportWithVariations(job.id, body);
       onSaved(saved.recipe.id);
+      forgetChoices(body.variations.map((v) => v.import_id));
     } catch (error) {
       const titles = body.variations.map(
         (v) => items.find((item) => item.id === v.import_id)?.title ?? '',
@@ -533,16 +688,26 @@ export function SaveWithVariations({
     }
   };
   return (
-    <section className="variant-save variations" aria-labelledby={`variations-${job.id}`}>
+    <section
+      id={VARIANT_SAVE_ID}
+      className="variant-save variations"
+      tabIndex={-1}
+      aria-labelledby={`variations-${job.id}`}
+    >
       <h2 id={`variations-${job.id}`}>Its variations</h2>
       <p>
-        The page holds {variations.length === 1 ? 'a variation' : `${variations.length} variations`}{' '}
-        of this recipe. Save this recipe with each one ticked as its variant, in one go:
+        Check this recipe and save progress, then open each variation, fix it and save progress
+        there. Back here, check what each one changes and save them all together.
       </p>
+      <BaseLeft
+        problems={baseProblems}
+        draft={job.draft}
+        title="This recipe"
+        how="Fix this below and save progress."
+      />
       <ul className="variation-checklist">
         {items.map((item, i) => {
-          const s = state(item.id);
-          const proposal = proposals[i]?.data;
+          const { data: proposal, pairs } = proposals[i]!;
           const draft = drafts[i]?.data?.draft ?? null;
           const note = check.notes[item.id];
           const notKept = item.ticked ? notKeptText(drafts[i]?.data?.step_photos) : null;
@@ -551,22 +716,28 @@ export function SaveWithVariations({
               <label className="variation-tick">
                 <input
                   type="checkbox"
-                  checked={s.ticked}
-                  onChange={(event) => update(item.id, { ticked: event.target.checked })}
+                  checked={item.ticked}
+                  onChange={(event) => updateChoices(item.id, { ticked: event.target.checked })}
                 />
                 {item.title}
               </label>
               <p className={note ? 'review-note' : 'muted small'}>
                 {note ??
-                  (proposal
-                    ? proposalSummary(proposal)
-                    : item.ticked
-                      ? ''
-                      : 'Not saved now: it stays in review.')}
+                  (!item.ticked
+                    ? 'Not saved now: it stays in review.'
+                    : proposal
+                      ? readyText(proposal, item.acknowledged)
+                      : '')}
               </p>
+              {item.ticked && ownName(item, choices[item.id]?.name) && (
+                <p className="muted small">To be saved as “{item.name.trim()}”.</p>
+              )}
+              <Link to={`/imports/${item.id}`} className="button-link">
+                Open its review <span className="sr-only">({item.title})</span>
+              </Link>
               {notKept && <p className="field-hint">{notKept}</p>}
               {proposal && draft && (
-                <details open={(note !== undefined && proposal.problems.length > 0) || undefined}>
+                <details>
                   <summary>Its changes</summary>
                   <div className="field">
                     <label htmlFor={`name-${item.id}`}>Variant name</label>
@@ -574,7 +745,7 @@ export function SaveWithVariations({
                       id={`name-${item.id}`}
                       type="text"
                       value={item.name}
-                      onChange={(event) => update(item.id, { name: event.target.value })}
+                      onChange={(event) => updateChoices(item.id, { name: event.target.value })}
                     />
                   </div>
                   <ProposalView
@@ -582,20 +753,23 @@ export function SaveWithVariations({
                     draft={draft}
                     names={names}
                     recipeTitles={recipeTitles}
-                    pairs={s.pairs}
-                    onPair={(kind, index, choice) =>
-                      update(item.id, { pairs: withPair(s.pairs, kind, index, choice) })
+                    pairs={pairs}
+                    onPair={(...choice) =>
+                      updateChoices(item.id, {
+                        base: null,
+                        ...pairedChoice(pairs, proposal, draft, ...choice),
+                      })
                     }
                   />
                   <LeftOut
                     proposal={proposal}
                     draft={draft}
-                    acknowledged={s.acknowledged}
-                    onAcknowledge={(acknowledged) => update(item.id, { acknowledged })}
+                    acknowledged={item.acknowledged}
+                    dropped={proposals[i]!.dropped}
+                    onAcknowledge={(checked) =>
+                      updateChoices(item.id, checkedChoice(checked, pairs, proposal, draft))
+                    }
                   />
-                  <p className="muted small">
-                    <Link to={`/imports/${item.id}`}>Open its review</Link> to fix its draft.
-                  </p>
                 </details>
               )}
             </li>
@@ -609,7 +783,7 @@ export function SaveWithVariations({
       )}
       <button
         type="button"
-        disabled={!check.ready || unsaved || saving}
+        disabled={!check.ready || baseProblems.length > 0 || unsaved || saving}
         onClick={() => void save()}
       >
         {saving

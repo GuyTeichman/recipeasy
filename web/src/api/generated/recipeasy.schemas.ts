@@ -226,6 +226,8 @@ export interface BaseLineOut {
   /** Its amount and what it measures, as the base has them */
   text: string;
   group_label: string | null;
+  ingredient_id: string | null;
+  sub_recipe_id: string | null;
 }
 
 /**
@@ -2129,6 +2131,7 @@ export const ProblemReason = {
   cut_off: 'cut_off',
   mostly_removed: 'mostly_removed',
   kept_unsaid: 'kept_unsaid',
+  refused: 'refused',
   does_not_apply: 'does_not_apply',
 } as const;
 
@@ -2138,20 +2141,6 @@ export const ProposalBaseOutKind = {
   recipe: 'recipe',
   import: 'import',
 } as const;
-
-/**
- * What the proposal was made against.
- */
-export interface ProposalBaseOut {
-  kind: ProposalBaseOutKind;
-  /** The base recipe's id; for an import, the id its recipe will have if saved with `save-with-base` */
-  recipe_id: string;
-  title: string;
-  /** The base import, when the base is still in review */
-  import_id: string | null;
-  /** The base import's draft as compared: `save-with-base` with operations sends it back */
-  import_updated_at: string | null;
-}
 
 export type ProposalProblemOutPart =
   (typeof ProposalProblemOutPart)[keyof typeof ProposalProblemOutPart];
@@ -2173,6 +2162,22 @@ export interface ProposalProblemOut {
   reason: ProblemReason;
   message: string;
   field: string | null;
+}
+
+/**
+ * What the proposal was made against.
+ */
+export interface ProposalBaseOut {
+  kind: ProposalBaseOutKind;
+  /** The base recipe's id; for an import, the id its recipe will have if saved with `save-with-base` */
+  recipe_id: string;
+  title: string;
+  /** The base import, when the base is still in review */
+  import_id: string | null;
+  /** The base import's draft as compared: `save-with-base` with operations sends it back */
+  import_updated_at: string | null;
+  /** What a save of this base would be refused for now (#323), to fix in its own review; a part's index is in the base's draft. Empty for a saved recipe */
+  problems: ProposalProblemOut[];
 }
 
 export type QuantityCheckInRegion =

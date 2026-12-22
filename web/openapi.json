@@ -6723,13 +6723,39 @@
               }
             ],
             "title": "Group Label"
+          },
+          "ingredient_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "A lowercase uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ingredient Id"
+          },
+          "sub_recipe_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "description": "A lowercase uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sub Recipe Id"
           }
         },
         "type": "object",
         "required": [
           "id",
           "text",
-          "group_label"
+          "group_label",
+          "ingredient_id",
+          "sub_recipe_id"
         ],
         "title": "BaseLineOut",
         "description": "A line of the base, as a proposal shows it."
@@ -11806,6 +11832,7 @@
           "cut_off",
           "mostly_removed",
           "kept_unsaid",
+          "refused",
           "does_not_apply"
         ],
         "title": "ProblemReason",
@@ -11854,6 +11881,14 @@
             ],
             "title": "Import Updated At",
             "description": "The base import's draft as compared: `save-with-base` with operations sends it back"
+          },
+          "problems": {
+            "items": {
+              "$ref": "#/components/schemas/ProposalProblemOut"
+            },
+            "type": "array",
+            "title": "Problems",
+            "description": "What a save of this base would be refused for now (#323), to fix in its own review; a part's index is in the base's draft. Empty for a saved recipe"
           }
         },
         "type": "object",
@@ -11862,7 +11897,8 @@
           "recipe_id",
           "title",
           "import_id",
-          "import_updated_at"
+          "import_updated_at",
+          "problems"
         ],
         "title": "ProposalBaseOut",
         "description": "What the proposal was made against."
