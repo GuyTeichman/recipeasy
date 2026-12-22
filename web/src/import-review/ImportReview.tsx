@@ -1,0 +1,301 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+import { Link, useNavigate } from 'react-router';
+import { getGetImportQueryKey, saveImport, useListImports } from '../api/generated/recipeasy';
+import type {
+  ImportJobOut,
+  RecipeReplace,
+  RecipeSummaryOut,
+  UnitOut,
+} from '../api/generated/recipeasy.schemas';
+import type { SavedState } from '../pages/RecipeViewPage';
+import { type RecipeDraft, sentence } from '../recipe-form/draft';
+import type { TakenNames } from '../recipe-form/names';
+import { readQuantity } from '../recipe-form/readQuantity';
+import { RecipeForm } from '../recipe-form/RecipeForm';
+import { useCatalogue } from '../recipe-form/useCatalogue';
+import { useUnsavedChangesWarning } from '../recipe-form/useUnsavedChangesWarning';
+import { ImportPhoto } from './ImportPhoto';
+import { LineReview } from './LineReview';
+import { ModelReading } from './ModelReading';
+import { Duplicates, Original } from './Original';
+import {
+  activeMarks,
+  confirmedInputs,
+  externalLink,
+  openSuggestions,
+  reviewErrors,
+  reviewFromImport,
+} from './review';
+import { reviewNotes } from './reviewNotes';
+import { StepSuggestions, SuggestionsNote } from './StepSuggestions';
+import { type KnownNames, useAliasOffers } from './useAliasOffers';
+import { useDiscardImport } from './useDiscardImport';
+import { useQuantityChecks } from './useQuantityChecks';
+import { useSaveProgress } from './useSaveProgress';
+import { variationsOf } from './variantProposal';
+import { SaveAsVariant, SaveWithVariations } from './VariantSave';
+
+/**
+ * An import's draft in the recipe form, beside its original: what the import was unsure of is marked,
+ * and it is saved as a recipe or a variant, kept for later, or discarded.
+ */
+export function ImportReview({
+  job,
+  names,
+  recipeTitles,
+  recipes,
+  taken,
+  known,
+  units,
+  unitsFailed,
+  onRead,
+}: {
+  job: ImportJobOut;
+  onRead: (importId: string) => void;
+  names: ReadonlyMap<string, string>;
+  recipeTitles: ReadonlyMap<string, string>;
+  recipes: readonly RecipeSummaryOut[];
+  taken: TakenNames;
+  known: KnownNames;
+  units: readonly UnitOut[];
+  unitsFailed: boolean;
+}) {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const catalogue = useCatalogue();
+  // Built once: the form keeps its own draft, and lines are known by the keys made here.
+  const [{ draft: initial, review }] = useState(() =>
+    reviewFromImport(job.draft, names, job.offered_recipes, recipeTitles),
+  );
+  const [current, setCurrent] = useState<RecipeDraft>(initial);
+  const [checked, setChecked] = useState<ReadonlySet<string>>(new Set());
+  // The step inputs suggested from each step's text, less those the cook removed or skipped (#46).
+  const [suggestions, setSuggestions] = useState(review.suggestions);
+  const [skipped, setSkipped] = useState(false);
+  const anySuggestion = current.steps.some(
+    (step) => openSuggestions(suggestions, current, step.key).length > 0,
+  );
+  const dropSuggestion = (stepKey: string, key: string) =>
+    setSuggestions((was) => ({
+      ...was,
+      [stepKey]: (was[stepKey] ?? []).filter((suggestion) => suggestion.key !== key),
+    }));
+  const aliases = useAliasOffers(review, known);
+  const [dirty, setDirty] = useState(false);
+  const [reading, setReading] = useState(false);
+  const busy = reading || job.extraction.state === 'running';
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const progress = useSaveProgress(job.id, { review, initial, current, checked, suggestions });
+  const { unsaved } = progress;
+  const allowLeaving = useUnsavedChangesWarning(unsaved);
+  const { discarding, error: discardError, discard } = useDiscardImport(job.id, allowLeaving);
+  // The variations read beside this draft (#290): saved with it as its variants, if the cook says so.
+  const imports = useListImports();
+  const variations = variationsOf(imports.data ?? [], job.id);
+  /** After a save as a variant, or of a base with its variations: the base recipe, with its variants. */
+  const onVariantSaved = (recipeId: string) => {
+    allowLeaving();
+    navigate(`/recipes/${recipeId}`);
+    void queryClient.invalidateQueries();
+  };
+
+  const amounts = useQuantityChecks(current);
+  const notes = reviewNotes(review, initial, current, checked, (paths) =>
+    setChecked((was) => new Set([...was, ...paths])),
+  );
+
+  const onSubmit = async (body: RecipeReplace, draft: RecipeDraft) => {
+    const putBack = await aliases.save(draft);
+    let saved;
+    try {
+      saved = await saveImport(job.id, body);
+    } catch (error) {
+      await putBack();
+      // Saved already (another tab): show that, rather than a form that can no longer save.
+      if ((error as { status?: number }).status === 409) {
+        void queryClient.invalidateQueries({ queryKey: getGetImportQueryKey(job.id) });
+      }
+      throw error;
+    }
+    allowLeaving();
+    const state: SavedState = {
+      recipeId: saved.id,
+      overused: saved.warnings.filter((flag) => flag.reason === 'portion_overused'),
+    };
+    // Leave first: refreshed now, this import would read as saved and replace the page mid-way.
+    navigate(`/recipes/${saved.id}`, { state });
+    void queryClient.invalidateQueries();
+  };
+
+  const image = externalLink(job.draft?.image_url);
+  return (
+    <>
+      <p className="back">
+        <Link to="/imports">All imports</Link>
+      </p>
+      <h1>Review the import</h1>
+      <ModelReading
+        job={job}
+        dirty={dirty}
+        reading={reading}
+        setReading={setReading}
+        onRead={onRead}
+      />
+      <p aria-live="polite" className={amounts.summary ? 'save-notice' : undefined}>
+        {amounts.summary}
+      </p>
+      <Duplicates job={job} />
+      {job.draft_problem && <p className="save-notice">{sentence(job.draft_problem)}</p>}
+      {job.draft?.source_language && (
+        // The review's own note (#294): never written into the recipe.
+        <p className="save-notice">
+          Translated from {job.draft.source_language} — check names and amounts against{' '}
+          <a href={job.original_url} target="_blank" rel="noopener noreferrer">
+            the original
+          </a>
+          .
+        </p>
+      )}
+      {job.draft_raw !== null && (
+        <details className="raw-draft">
+          <summary>What was read, which could not be used</summary>
+          <pre className="original-text">{job.draft_raw}</pre>
+        </details>
+      )}
+      {job.draft !== null && (
+        // As the form: out of reach while a model reads it, or while a photo change is on its way.
+        <div inert={busy || photoBusy}>
+          {variations.length > 0 ? (
+            <SaveWithVariations
+              // A draft saved again may have moved its lines: the cook's pairings start afresh.
+              key={job.updated_at}
+              job={job}
+              variations={variations}
+              unsaved={unsaved}
+              names={names}
+              recipeTitles={recipeTitles}
+              onSaved={onVariantSaved}
+            />
+          ) : (
+            <SaveAsVariant
+              key={job.updated_at}
+              job={job}
+              unsaved={unsaved}
+              names={names}
+              recipeTitles={recipeTitles}
+              recipes={recipes}
+              onSaved={onVariantSaved}
+            />
+          )}
+        </div>
+      )}
+      {unitsFailed && (
+        <p role="alert" className="inline-error">
+          Could not load the list of units: type units by hand, or reload to try again.
+        </p>
+      )}
+      {/* Out of reach while a model reads it: what is typed then would be replaced. */}
+      <div className="import-review" inert={busy}>
+        <Original job={job} image={image} />
+        <div className="import-form">
+          {/* Saved at once, apart from the form: the import keeps it until the recipe is saved. */}
+          <ImportPhoto
+            job={job}
+            title={current.title.trim() || 'This recipe'}
+            onBusyChange={setPhotoBusy}
+          />
+          {/* Held while a photo change is on its way: a save or discard meanwhile would leave it out. */}
+          <div inert={photoBusy}>
+            <RecipeForm
+              initial={initial}
+              units={units}
+              catalogue={catalogue}
+              readQuantity={readQuantity}
+              onSubmit={onSubmit}
+              submitLabel="Save recipe"
+              onDirtyChange={setDirty}
+              onDraftChange={setCurrent}
+              fieldNotes={notes}
+              takenNames={taken}
+              aliasSuggestions={review.imported?.alias_suggestions}
+              validate={(draft) => reviewErrors(activeMarks(review.marks, initial, draft, checked))}
+              lineHint={(line, choose) => (
+                <LineReview
+                  line={line}
+                  choose={choose}
+                  current={current}
+                  review={review}
+                  amounts={amounts}
+                  aliases={aliases}
+                  names={names}
+                  units={units}
+                  catalogue={catalogue}
+                />
+              )}
+              sectionNotes={{
+                steps: (anySuggestion || skipped) && (
+                  <SuggestionsNote
+                    skipped={skipped}
+                    skip={() => {
+                      setSuggestions({});
+                      setSkipped(true);
+                    }}
+                  />
+                ),
+              }}
+              stepHint={(step, stepNumber, { change, lineLabel }) => (
+                <StepSuggestions
+                  stepNumber={stepNumber}
+                  suggestions={openSuggestions(suggestions, current, step.key)}
+                  lineLabel={(lineKey) => {
+                    // A line with nothing picked yet is named as the original names it.
+                    const picked = current.lines.find((line) => line.key === lineKey)?.item;
+                    const name = picked ? null : review.lines[lineKey]?.name;
+                    return name ? `${lineLabel(lineKey)} ${name}` : lineLabel(lineKey);
+                  }}
+                  stepLabel={(stepKey) =>
+                    `step ${current.steps.findIndex((s) => s.key === stepKey) + 1}`
+                  }
+                  confirm={(key, inputKey, portion, kind) => {
+                    change(confirmedInputs(step, inputKey, portion, kind));
+                    dropSuggestion(step.key, key); // a choice is made once one of its lines is picked
+                  }}
+                  drop={(key) => dropSuggestion(step.key, key)}
+                />
+              )}
+              cancel={
+                <>
+                  <button
+                    type="button"
+                    disabled={progress.saving || discarding}
+                    onClick={() => void progress.save()}
+                  >
+                    {progress.saving ? 'Saving progress…' : 'Save progress'}
+                  </button>
+                  <button type="button" disabled={discarding} onClick={() => void discard()}>
+                    {discarding ? 'Discarding…' : 'Discard import'}
+                  </button>
+                </>
+              }
+            />
+          </div>
+          {/* "Saved" stands only until the next edit; a failure stays until the next try. */}
+          {progress.note && (progress.note.failed || !unsaved) && (
+            <p
+              role={progress.note.failed ? 'alert' : 'status'}
+              className={progress.note.failed ? 'inline-error' : 'save-notice'}
+            >
+              {progress.note.text}
+            </p>
+          )}
+          {discardError && (
+            <p role="alert" className="inline-error">
+              {discardError}
+            </p>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
