@@ -343,7 +343,7 @@ function EditConflict({
   const [error, setError] = useState<string | null>(null);
   // The edit exists only here now: leaving asks first, as the form did.
   const allowLeaving = useUnsavedChangesWarning(true);
-  const names = useItemNames();
+  const { names, loading, failed: namesFailed } = useItemNames();
   const changes = changedFields(
     draftFromRecipe(base),
     conflict.mine,
@@ -359,11 +359,13 @@ function EditConflict({
     });
   };
 
+  if (loading) return <p role="status">Loading the comparison…</p>;
   return (
     <ConflictView
       title={`${conflict.current.title} changed while you were editing`}
       intro="It was saved somewhere else since you opened it, so your changes were not saved. Compare the versions and choose what to keep."
       changes={changes}
+      namesFailed={namesFailed}
       busy={busy}
       error={error}
       onKeepServer={() => void leave(null)}

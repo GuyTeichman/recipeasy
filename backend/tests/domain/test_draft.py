@@ -639,8 +639,9 @@ def test_a_value_of_the_wrong_kind_or_past_a_limit_is_refused_never_coerced(docu
 
 def test_a_refused_drafts_traceback_does_not_quote_the_recipe():
     # Failures are logged with their traceback, and a recipe's text does not belong in the log.
+    document = {'title': ['An invented secret cake']}  # apart from the call, whose own line a traceback shows
     with pytest.raises(DraftError) as caught:
-        validate_draft({'title': ['An invented secret cake']})
+        validate_draft(document)
     assert 'invented secret cake' not in ''.join(traceback.format_exception(caught.value))
 
 
