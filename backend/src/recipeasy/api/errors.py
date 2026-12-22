@@ -1,6 +1,7 @@
 """Domain errors as HTTP responses: 404 not found, 409 conflict, 413/415 refused photo or import, 422 invalid field."""
 
 import email.message
+import math
 from typing import Any, Literal
 
 from fastapi import FastAPI, Request
@@ -124,9 +125,12 @@ async def reject_lone_surrogates(request: Request) -> None:
 
 
 def _safe(value: Any) -> Any:
-    """`value` with every string, keys included, made encodable: a lone surrogate becomes the escape `\\ud800`."""
+    """`value` with everything in it made encodable: a lone surrogate becomes the escape `\\ud800`, keys included,
+    and a number that is not finite its name (`nan`, `inf`)."""
     if isinstance(value, str):
         return value if _encodable(value) else value.encode('utf-8', 'backslashreplace').decode('utf-8')
+    if isinstance(value, float) and not math.isfinite(value):
+        return str(value)
     if isinstance(value, dict):
         return {_safe(key): _safe(item) for key, item in value.items()}
     if isinstance(value, list):
@@ -140,7 +144,7 @@ def install_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(RequestValidationError)
     async def _request_invalid(request: Request, exc: RequestValidationError) -> JSONResponse:
         # FastAPI's default handler, except that what it echoes (`input`, and `loc` for a bad key) is made encodable:
-        # a lone surrogate there made encoding the 422 fail, so the client got a 500. Text that encodes is unchanged,
+        # a lone surrogate or a NaN there made encoding the 422 fail, so the client got a 500. The rest is unchanged,
         # so `loc` and `msg` stay as they were and the web client still maps each error to its field.
         try:
             detail = _safe(jsonable_encoder(exc.errors()))
