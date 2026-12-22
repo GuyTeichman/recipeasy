@@ -104,6 +104,7 @@ TDD catches a mismatch between test and code, not a misunderstanding they share.
 cd backend
 uv sync                      # install (creates backend/.venv)
 uv run pytest                # tests (tests/integration/: golden-path flows through the real app, #222)
+uv run pytest -n 8           # the whole suite on 8 parallel workers (pytest-xdist; CI uses one per core)
 uv run pytest tests/integration   # just the golden paths (a few seconds)
 uv run ruff check . && uv run ruff format .
 uv run recipeasy             # serve on http://127.0.0.1:8000

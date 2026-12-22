@@ -161,6 +161,9 @@ def test_no_diet_tag_kind_because_diet_tags_are_derived(conn):
     assert conn.execute("SELECT 1 FROM tag_kind WHERE key = 'diet'").fetchone() is None
 
 
+# Fixed values, not uuid4(): they become test ids, which every parallel worker (pytest -n) must see the same.
+BAD_IDS = ['1', 'not-a-uuid', '1b4e28ba-2fa1-41d2-883f-0016d3cca427x']
+
 # ---- recipe ----
 
 
@@ -170,7 +173,7 @@ def test_minimal_recipe_gets_timestamps(conn):
     assert row['created_at'].endswith('Z') and row['created_at'] == row['updated_at']
 
 
-@pytest.mark.parametrize('bad_id', ['1', 'not-a-uuid', str(uuid.uuid4()) + 'x'])
+@pytest.mark.parametrize('bad_id', BAD_IDS)
 def test_id_must_be_36_characters(conn, bad_id):
     rejects(conn, "INSERT INTO recipe (id, title) VALUES (?, 'Pound cake')", (bad_id,))
 
@@ -800,7 +803,7 @@ UUID_TABLES = ['recipe', 'ingredient_category', 'ingredient', 'tag', 'ingredient
 
 
 @pytest.mark.parametrize('table', UUID_TABLES)
-@pytest.mark.parametrize('bad_id', ['1', 'not-a-uuid', str(uuid.uuid4()) + 'x'])
+@pytest.mark.parametrize('bad_id', BAD_IDS)
 def test_every_uuid_id_must_be_36_characters(conn, table, bad_id):
     with pytest.raises(sqlite3.IntegrityError):
         _insert_with_id(conn, table, bad_id)
