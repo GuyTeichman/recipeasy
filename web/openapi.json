@@ -3039,7 +3039,7 @@
           "variants"
         ],
         "summary": "Update Variant",
-        "description": "Replace a variant's name and operations; its status is worked out again from them.\n\n422 at an operation it would newly break (whose target the base does not have, or a `remove_tag` that changes\nnothing); one already broken in the stored version is kept, so sending back what was read always works. 409 if\nthe name is taken, or the stored variant was written by a newer Recipeasy (it is not overwritten).",
+        "description": "Replace a variant's name, operations and source; its status is worked out again from the operations.\n\nA source left out of the body is kept as stored.\n\n422 at an operation it would newly break (whose target the base does not have, or a `remove_tag` that changes\nnothing); one already broken in the stored version is kept, so sending back what was read always works. 409 if\nthe name is taken, or the stored variant was written by a newer Recipeasy (it is not overwritten).",
         "operationId": "update_variant",
         "parameters": [
           {
@@ -6006,7 +6006,7 @@
           "imports"
         ],
         "summary": "Save Import As Variant",
-        "description": "Save the import as a variant of a saved recipe, and mark it saved; its review photo becomes the variant's.\n\nIts step photos are not kept, accepted ones too: a variant's own steps can't hold photos (#310). They are deleted,\nso say so before saving while the import's `step_photos` has any accepted.\n\nEvery variant rule applies, as for `POST /api/recipes/{id}/variants`: 422 at an operation whose target the base\ndoes not have, 409 if the name is taken or the import is saved already; nothing is written then. The import\nrecords the base as the recipe it was saved as.",
+        "description": "Save the import as a variant of a saved recipe, and mark it saved; its photo and source become the variant's.\n\nIts step photos are not kept, accepted ones too: a variant's own steps can't hold photos (#310). They are deleted,\nso say so before saving while the import's `step_photos` has any accepted.\n\nEvery variant rule applies, as for `POST /api/recipes/{id}/variants`: 422 at an operation whose target the base\ndoes not have, 409 if the name is taken or the import is saved already; nothing is written then. The import\nrecords the base as the recipe it was saved as.",
         "operationId": "save_import_as_variant",
         "parameters": [
           {
@@ -16955,6 +16955,18 @@
             "type": "array",
             "title": "Operations",
             "description": "The patch, applied in order: each operation targets a line, step or tag of the base by its id. Lines and steps an operation adds carry a new lowercase uuid the client mints. A step body's portion may be sent as typed text ({\"text\": \"½ cup\"}): it is read against the line as the operations before it leave it, and stored as {kind, value, unit}"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source",
+            "description": "Who or where the variant comes from (a person, a book, a web address), separately from its base's `source`; free text, stored without the spaces around it. Null when it has none, which a blank one is"
           }
         },
         "additionalProperties": false,
@@ -17182,6 +17194,18 @@
             "title": "Photo Url",
             "description": "Where to GET the variant's own photo, null when it has none (its view then shows the base's); the query changes with each upload, so a cached copy is never shown for a new photo"
           },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source",
+            "description": "Who or where the variant comes from (a person, a book, a web address), separately from its base's `source`; free text, stored without the spaces around it. Null when it has none, which a blank one is"
+          },
           "created_at": {
             "type": "string",
             "title": "Created At"
@@ -17199,6 +17223,7 @@
           "status",
           "operations",
           "photo_url",
+          "source",
           "created_at",
           "updated_at"
         ],
@@ -17471,13 +17496,26 @@
             ],
             "title": "Status",
             "description": "'needs_review' while an operation is stale (its target gone since a base edit; derived diet and allergen tags are then hidden), 'ok' otherwise. Kept current by every save of the variant, its base or an ingredient it reads"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source",
+            "description": "Who or where the variant comes from (a person, a book, a web address), separately from its base's `source`; free text, stored without the spaces around it. Null when it has none, which a blank one is. The view's own `source` is the base's"
           }
         },
         "type": "object",
         "required": [
           "id",
           "name",
-          "status"
+          "status",
+          "source"
         ],
         "title": "VariantRef",
         "description": "Which variant a view shows."
@@ -17546,6 +17584,18 @@
             "type": "array",
             "title": "Operations",
             "description": "The patch, applied in order: each operation targets a line, step or tag of the base by its id. Lines and steps an operation adds carry a new lowercase uuid the client mints. A step body's portion may be sent as typed text ({\"text\": \"½ cup\"}): it is read against the line as the operations before it leave it, and stored as {kind, value, unit}"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source",
+            "description": "Who or where the variant comes from (a person, a book, a web address), separately from its base's `source`; free text, stored without the spaces around it. Null when it has none, which a blank one is. Left out, the stored one is kept; null removes it"
           }
         },
         "additionalProperties": false,
@@ -17555,7 +17605,7 @@
           "operations"
         ],
         "title": "VariantReplace",
-        "description": "The full replacement for a variant (PUT): both fields are required."
+        "description": "The full replacement for a variant (PUT): the name and the operations are required."
       },
       "VariantSummaryOut": {
         "properties": {

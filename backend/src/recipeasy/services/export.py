@@ -393,6 +393,8 @@ def _variants(conn: sqlite3.Connection) -> list[dict[str, Any]]:
             # Only when it has one (#176): an export with no variant photo stays readable by 0.1.0, whose export
             # model refuses a field it does not know.
             **({'photo': row['photo']} if row['photo'] is not None else {}),
+            # Only when it has one (#286), for the same reason.
+            **({'source': row['source']} if row['source'] is not None else {}),
             'created_at': row['created_at'],
             'updated_at': row['updated_at'],
         }

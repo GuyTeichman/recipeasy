@@ -60,6 +60,7 @@ def markdown_files(conn: sqlite3.Connection) -> dict[str, str]:
             pages[row['id']] = RecipeFile(
                 replace(resolved.recipe, photo=row['photo']),
                 variant_name=row['name'],
+                variant_source=row['source'],
                 base_file=names[row['base_recipe_id']],
                 stale=resolved.stale,
             )

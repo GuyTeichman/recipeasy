@@ -40,6 +40,7 @@ import {
   NOTE_LABELS,
   portionText,
   REGION_LABELS,
+  creditedSource,
   sourceUrl,
   UNIT_LABELS,
   yieldWithAside,
@@ -211,6 +212,8 @@ export function RecipeViewPage() {
     changes && base ? base.tags.filter((tag) => changes.tagsRemoved.has(tag.id)) : [];
   // A variant goes by its own name; the line under the heading says which recipe it varies (#283).
   const title = asVariant ? asVariant.variant.name : recipe.title;
+  // Its own source, shown with its base's in the line under the heading (#286).
+  const variantBy = asVariant ? creditedSource(asVariant.variant.source, recipe.source) : null;
   const editPath = asVariant
     ? `/recipes/${recipe.id}/variants/${asVariant.variant.id}/edit`
     : `/recipes/${recipe.id}/edit`;
@@ -262,7 +265,22 @@ export function RecipeViewPage() {
       )}
       {asVariant && (
         <p className="variant-of">
-          Variant of <Link to={`/recipes/${recipe.id}`}>{recipe.title}</Link>
+          {variantBy === null ? (
+            <>
+              Variant of <Link to={`/recipes/${recipe.id}`}>{recipe.title}</Link>
+            </>
+          ) : (
+            <>
+              Variant by: <SourceText source={variantBy} /> · based on{' '}
+              <Link to={`/recipes/${recipe.id}`}>{recipe.title}</Link>
+              {recipe.source?.trim() && (
+                <>
+                  {' '}
+                  (source: <SourceText source={recipe.source} />)
+                </>
+              )}
+            </>
+          )}
         </p>
       )}
       {/* A base save's notice: the variant view shares the base's id, so it is kept off there. */}
@@ -295,6 +313,7 @@ export function RecipeViewPage() {
       )}
       <Metadata
         recipe={recipe}
+        showSource={variantBy === null}
         changedMeta={marks.meta}
         base={changes ? base : undefined}
         addedTags={changes?.tagsAdded}
@@ -442,14 +461,29 @@ function MarkBadge({ mark }: { mark: Mark | undefined }) {
   return <span className={`mark-badge mark-badge-${mark}`}>{MARK_LABELS[mark]}</span>;
 }
 
+/** A source as the cook wrote it: a link only when it is a web address (rule 8), else text. */
+function SourceText({ source }: { source: string }) {
+  const url = sourceUrl(source);
+  return url === null ? (
+    source
+  ) : (
+    <a href={url} rel="noopener noreferrer" target="_blank">
+      {source}
+    </a>
+  );
+}
+
 function Metadata({
   recipe,
+  showSource,
   changedMeta = new Set(),
   base,
   addedTags = new Set(),
   removedTags = [],
 }: {
   recipe: RecipeView;
+  /** False when the line under a variant's heading gives the source already. */
+  showSource: boolean;
   changedMeta?: ReadonlySet<MetaField>;
   /** The base, for a variant: a time or complexity it clears shows the base's, struck through. */
   base?: RecipeView;
@@ -485,7 +519,6 @@ function Metadata({
       const value = view[field];
       return value === null ? null : format(value);
     };
-  const url = recipe.source ? sourceUrl(recipe.source) : null;
   return (
     <>
       <dl className="metadata">
@@ -523,15 +556,9 @@ function Metadata({
             )}
           </Fact>
         )}
-        {recipe.source && (
+        {showSource && recipe.source && (
           <Fact term="Source">
-            {url ? (
-              <a href={url} rel="noopener noreferrer" target="_blank">
-                {recipe.source}
-              </a>
-            ) : (
-              recipe.source
-            )}
+            <SourceText source={recipe.source} />
           </Fact>
         )}
       </dl>

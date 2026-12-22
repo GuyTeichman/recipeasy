@@ -533,6 +533,7 @@ def _variant(
         base_recipe_id=doc.base_recipe_id,
         name=doc.name,
         photo=doc.photo,  # its name in the export; `write` points it at the file as stored
+        source=doc.source,
         created_at=doc.created_at,
         updated_at=doc.updated_at,
     )

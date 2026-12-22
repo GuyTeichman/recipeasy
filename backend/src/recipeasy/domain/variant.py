@@ -4,9 +4,10 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
 
+from recipeasy.domain.names import name_key
 from recipeasy.domain.patch import Operation, StaleOperation
 
-__all__ = ['Variant', 'VariantReview', 'VariantStatus', 'status_for']
+__all__ = ['Variant', 'VariantReview', 'VariantStatus', 'clean_source', 'status_for']
 
 VariantStatus = Literal['ok', 'needs_review']
 """`needs_review` when the patch has a stale operation (e.g. one targeting a line the base no longer has)."""
@@ -25,8 +26,16 @@ class Variant:
     # Its own photo of the finished dish (#176), a stored path as `recipe.photo` is; None: it shows its base's.
     # A column of the variant row, not part of the patch, so it is written only by the photo endpoints and the import.
     photo: str | None = None
+    # Who or where it comes from (#286), free text as `recipe.source` is, and a column too. None: only its base's shows.
+    source: str | None = None
     created_at: str | None = None  # ISO 8601 UTC, set by the database
     updated_at: str | None = None
+
+
+def clean_source(source: str | None) -> str | None:
+    """A variant's source as stored: without the spaces around it, and None when blank."""
+    # The name key drops invisible characters too, so a source of only those is blank.
+    return source.strip() if source is not None and name_key(source) else None
 
 
 def status_for(stale: Sequence[StaleOperation]) -> VariantStatus:

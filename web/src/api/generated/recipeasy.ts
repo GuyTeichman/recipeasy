@@ -5848,7 +5848,9 @@ export const getUpdateVariantUrl = (recipeId: string, variantId: string) => {
 };
 
 /**
- * Replace a variant's name and operations; its status is worked out again from them.
+ * Replace a variant's name, operations and source; its status is worked out again from the operations.
+ *
+ * A source left out of the body is kept as stored.
  *
  * 422 at an operation it would newly break (whose target the base does not have, or a `remove_tag` that changes
  * nothing); one already broken in the stored version is kept, so sending back what was read always works. 409 if
@@ -5917,7 +5919,9 @@ export type UpdateVariantMutationVariables = {
 };
 
 /**
- * Replace a variant's name and operations; its status is worked out again from them.
+ * Replace a variant's name, operations and source; its status is worked out again from the operations.
+ *
+ * A source left out of the body is kept as stored.
  *
  * 422 at an operation it would newly break (whose target the base does not have, or a `remove_tag` that changes
  * nothing); one already broken in the stored version is kept, so sending back what was read always works. 409 if
@@ -11606,7 +11610,7 @@ export const getSaveImportAsVariantUrl = (jobId: string) => {
 };
 
 /**
- * Save the import as a variant of a saved recipe, and mark it saved; its review photo becomes the variant's.
+ * Save the import as a variant of a saved recipe, and mark it saved; its photo and source become the variant's.
  *
  * Its step photos are not kept, accepted ones too: a variant's own steps can't hold photos (#310). They are deleted,
  * so say so before saving while the import's `step_photos` has any accepted.
@@ -11675,7 +11679,7 @@ export type SaveImportAsVariantMutationError = ErrorType<ErrorMessage | HTTPVali
 export type SaveImportAsVariantMutationVariables = { jobId: string; data: SaveAsVariantIn };
 
 /**
- * Save the import as a variant of a saved recipe, and mark it saved; its review photo becomes the variant's.
+ * Save the import as a variant of a saved recipe, and mark it saved; its photo and source become the variant's.
  *
  * Its step photos are not kept, accepted ones too: a variant's own steps can't hold photos (#310). They are deleted,
  * so say so before saving while the import's `step_photos` has any accepted.

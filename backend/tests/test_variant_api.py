@@ -485,7 +485,7 @@ def test_view_shows_the_variant_resolved_and_scaled_like_the_recipe_view(client,
         2,
         'metric_weight',
     )
-    assert view['variant'] == {'id': variant['id'], 'name': 'Nibbed', 'status': 'ok'}
+    assert view['variant'] == {'id': variant['id'], 'name': 'Nibbed', 'status': 'ok', 'source': None}
     # Lines: flour 200 g x2 = 400 g; nibs 30 g x2 = 60 g, added after flour; butter 200 x1.5 x2 = 600 g; sugar gone.
     assert [(line['id'], line['name'], line['text']) for line in view['lines']] == [
         (flour, 'Hazelnut flour', '400 g'),

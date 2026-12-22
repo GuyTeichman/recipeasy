@@ -288,6 +288,8 @@ class VariantDoc(_Model):
     status: Literal['ok', 'needs_review'] = 'ok'
     # Its own photo (#176), an entry of `files`. Left out by an export from before it: none, so it shows its base's.
     photo: str | None = None
+    # Its own source (#286), beside its base's. Left out by an export from before it, and when it has none.
+    source: str | None = None
     created_at: Timestamp
     updated_at: Timestamp
 
